@@ -605,6 +605,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
         let e = x.e;
         let w = x.w();
         // the Archicad 25 place is known; try the later ones too
+        let mut found: Option<(i64, i64)> = None;
         for g in [x.drawn_geometry(), x.h.c + 0x18, x.h.c + 0x34] {
             if g + 8 > e {
                 continue;
@@ -613,18 +614,30 @@ pub fn read_drafting(objects: &Objects) -> Value {
             if n < 2 || g + 8 + 40 * n + 4 + 4 * n != e || u32(d, g + 8 + 40 * n) as i64 != n {
                 continue;
             }
-            let mut points = Vec::with_capacity(2 * n as usize);
-            for i in 0..2 * n {
-                points.push(w.c(g + 8 + 8 * i)?);
-            }
-            let mut handles = Vec::with_capacity(3 * n as usize);
-            for i in 0..3 * n {
-                handles.push(w.c(g + 8 + 16 * n + 8 * i)?);
-            }
-            let (pen, lt) = x.pen_and_type()?;
-            return Ok(placement_with(x, Obj::new().set("pen", pen).set("lineType", lt).set("points", Value::F64s(points)).set("handles", Value::F64s(handles))));
+            found = Some((g, n));
+            break;
         }
-        Err(Fail)
+        // Archicad 23: the drawn part at c+0x16 and no vertex-ID list (the handles end the payload)
+        if found.is_none() {
+            let g = x.h.c + 0x16;
+            if g + 8 <= e {
+                let n = u32(d, g + 4) as i64;
+                if n >= 2 && g + 8 + 40 * n == e {
+                    found = Some((g, n));
+                }
+            }
+        }
+        let (g, n) = found.ok_or(Fail)?;
+        let mut points = Vec::with_capacity(2 * n as usize);
+        for i in 0..2 * n {
+            points.push(w.c(g + 8 + 8 * i)?);
+        }
+        let mut handles = Vec::with_capacity(3 * n as usize);
+        for i in 0..3 * n {
+            handles.push(w.c(g + 8 + 16 * n + 8 * i)?);
+        }
+        let (pen, lt) = x.pen_and_type()?;
+        Ok(placement_with(x, Obj::new().set("pen", pen).set("lineType", lt).set("points", Value::F64s(points)).set("handles", Value::F64s(handles))))
     });
 
     let fills = r.each(HATCH, Some(at_note), |x| {
@@ -636,9 +649,18 @@ pub fn read_drafting(objects: &Objects) -> Value {
         let id = id.unwrap();
         let q = id.end;
         let block_end = q + 0x48 + u32(d, q + 0x44) as i64;
-        need(block_end <= e && e - 72 > q)?;
+        need(block_end <= e)?;
         let (shape, end) = polygon_at(&w, q + 0x6b)?;
-        need(end <= block_end && !shape.ends.is_empty() && u16(d, e - 60) == 1 && u16(d, e - 68) == 1)?;
+        need(end <= block_end && !shape.ends.is_empty())?;
+        // the tail's fields are counted back from the link list: 72 bytes to the contour pen in Archicad 25, 61 in 23
+        let back = if u16(d, e - 68) == 1 && u16(d, e - 60) == 1 {
+            72
+        } else if u16(d, e - 57) == 1 && u16(d, e - 49) == 1 {
+            61
+        } else {
+            0
+        };
+        need(back > 0 && e - back > q)?;
         let orientation = u16(d, q);
         let origin = w.pt(q + 8)?;
         let matrix = Value::Nums(vec![w.c(q + 0x18)?, w.c(q + 0x20)?, w.c(q + 0x28)?, w.c(q + 0x30)?]);
@@ -647,12 +669,12 @@ pub fn read_drafting(objects: &Objects) -> Value {
             Obj::new()
                 .set("id", js::string_from_utf16(&id.text))
                 .set("shape", shape.value())
-                .set("fill", i32(d, e - 58) as f64)
-                .set("pen", byte(d, e - 54) as f64)
-                .set("backgroundPen", s16(u16(d, e - 50)) as f64)
-                .set("contourPen", byte(d, e - 72) as f64)
-                .set("contourLineType", i32(d, e - 66) as f64)
-                .set("contourShown", byte(d, e - 62) == 1)
+                .set("fill", i32(d, e - back + 14) as f64)
+                .set("pen", byte(d, e - back + 18) as f64)
+                .set("backgroundPen", s16(u16(d, e - back + 22)) as f64)
+                .set("contourPen", byte(d, e - back) as f64)
+                .set("contourLineType", i32(d, e - back + 6) as f64)
+                .set("contourShown", byte(d, e - back + 10) == 1)
                 .set("orientation", orientation as f64)
                 .set("origin", origin)
                 .set("matrix", matrix)

@@ -41,7 +41,12 @@
 //   matrix, q+0x38 inner radius, q+0x44 the polygon block's length, a box at q+0x4b and the polygon
 //   at q+0x6b. Before the link list (E): E-72 contour pen, E-66 contour line type, E-62 contour
 //   shown, E-58 the fill's index, E-54 foreground pen, E-50 background pen (i16, -1 none). An area
-//   text is a Note linked to the fill.
+//   text is a Note linked to the fill. Archicad 23 (its chain reads as 25's) keeps the header, the
+//   ID string, q and the polygon block as 25 does, but its tail is 11 bytes shorter after the
+//   background pen: the same fields sit 11 bytes nearer E (pen at E-61, markers 01 00 at E-57 and E-49,
+//   line type at E-55, shown at E-51, fill at E-47, foreground pen at E-43, background at E-39).
+// - Spline in Archicad 23: the drawn part is 2 bytes earlier than 25's (g = c+0x16), and the point block
+//   ends the payload: no vertex-ID list after the handles (n points, 3n handles, then E).
 // - Word (text): c+2 u32 length to the location block, c+6 angle, c+0x23 the text (\r between
 //   paragraphs), then the paragraphs (01 01, u32 length, then: u32 from, u32 count, i32
 //   justification as the old Mac text engine had it (0 left, 1 centre, -1 right, 20 full), 24 zero
@@ -712,6 +717,15 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
     return { ...x.placement, ...penAndType(x), shape, closed: n >= 6 && p[0] === p[n - 2] && p[1] === p[n - 1] };
   });
 
+  // the spline whose point block (n points, then 3n handles) starts at g
+  const splineOf = (x: Common, g: number, n: number): DraftSpline => {
+    const points = new Float64Array(2 * n);
+    for (let i = 0; i < 2 * n; i++) points[i] = x.w.c(g + 8 + 8 * i);
+    const handles = new Float64Array(3 * n);
+    for (let i = 0; i < 3 * n; i++) handles[i] = x.w.c(g + 8 + 16 * n + 8 * i);
+    return { ...x.placement, ...penAndType(x), points, handles };
+  };
+
   const splines = each(SPLINE, atDrawn, (x): DraftSpline => {
     const d = x.w.d;
     // the Archicad 25 place is known; try the later one too
@@ -719,11 +733,13 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
       if (g + 8 > x.E) continue;
       const n = u32(d, g + 4);
       if (n < 2 || g + 8 + 40 * n + 4 + 4 * n !== x.E || u32(d, g + 8 + 40 * n) !== n) continue;
-      const points = new Float64Array(2 * n);
-      for (let i = 0; i < 2 * n; i++) points[i] = x.w.c(g + 8 + 8 * i);
-      const handles = new Float64Array(3 * n);
-      for (let i = 0; i < 3 * n; i++) handles[i] = x.w.c(g + 8 + 16 * n + 8 * i);
-      return { ...x.placement, ...penAndType(x), points, handles };
+      return splineOf(x, g, n);
+    }
+    // Archicad 23: the drawn part at c+0x16 and no vertex-ID list (the handles end the payload)
+    const g23 = x.h.c + 0x16;
+    if (g23 + 8 <= x.E) {
+      const n = u32(d, g23 + 4);
+      if (n >= 2 && g23 + 8 + 40 * n === x.E) return splineOf(x, g23, n);
     }
     throw new Fail();
   });
@@ -735,19 +751,22 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
     need(id !== null);
     const q = id!.end;
     const blockEnd = q + 0x48 + u32(d, q + 0x44);
-    need(blockEnd <= E && E - 72 > q);
+    need(blockEnd <= E);
     const { shape, end } = polygonAt(w, q + 0x6b);
-    need(end <= blockEnd && shape.ends.length >= 1 && u16(d, E - 60) === 1 && u16(d, E - 68) === 1);
+    need(end <= blockEnd && shape.ends.length >= 1);
+    // the tail's fields are counted back from the link list: 72 bytes to the contour pen in Archicad 25, 61 in 23
+    const back = u16(d, E - 68) === 1 && u16(d, E - 60) === 1 ? 72 : u16(d, E - 57) === 1 && u16(d, E - 49) === 1 ? 61 : 0;
+    need(back > 0 && E - back > q);
     return {
       ...x.placement,
       id: id!.text,
       shape,
-      fill: i32(d, E - 58),
-      pen: d[E - 54],
-      backgroundPen: (u16(d, E - 50) << 16) >> 16,
-      contourPen: d[E - 72],
-      contourLineType: i32(d, E - 66),
-      contourShown: d[E - 62] === 1,
+      fill: i32(d, E - back + 14),
+      pen: d[E - back + 18],
+      backgroundPen: (u16(d, E - back + 22) << 16) >> 16,
+      contourPen: d[E - back],
+      contourLineType: i32(d, E - back + 6),
+      contourShown: d[E - back + 10] === 1,
       orientation: u16(d, q),
       origin: w.pt(q + 8),
       matrix: [w.c(q + 0x18), w.c(q + 0x20), w.c(q + 0x28), w.c(q + 0x30)],

@@ -1,6 +1,6 @@
 // Checks the Archicad drafting reader (./drafting.ts) on payloads built here from made-up values,
 // laid out as Archicad 25, 26, 27, 28 and 29 lay them out: lines (26 too), arcs, a polyline with a curved edge (and a 26 one), a
-// spline, a fill with a hole and a curved edge, a text with a paragraph and a run, a dimension of
+// spline, a fill with a hole and a curved edge (and a spline and a fill as Archicad 23 lays them out), a text with a paragraph and a run, a dimension of
 // two points with derived data, a level dimension, zones (27, and 28 with its block), a camera, a hotspot, a group and a label,
 // with owner, story and group links, and a broken object that is counted, not thrown. With
 // PLN_SAMPLES set to a folder of .pln/.pla files it also reads every object of the drafting classes
@@ -201,6 +201,12 @@ add(POLYLINE, payload(POLYLINE, 27, (o) => { const c = header(o, 27, 0, 4, 1); d
 add(POLYLINE, payload(POLYLINE, 26, (o) => { const c = header(o, 26, 0, 4, 1); drawn(o, 26, c, 6, 2); o.u16(3).u16(0x3b).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 2, 1, 3, 1]], [], true); o.zeros(12); }, onPlan));
 // a spline of three points (Archicad 25)
 add(SPLINE, payload(SPLINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 6, 2); o.u8(1, 1).u16(0).u32(3).f64(0, 0, 1, 1, 2, 0).f64(0, 0.5, 0.3, 0.4, 0.4, 0, 0.5, 0, -0.3).u32(3).u32(1).u32(2).u32(3); }, onPlan));
+// a spline of three points in Archicad 23: the drawn part 2 bytes earlier (c+0x16), and no vertex-ID list after the handles
+add(SPLINE, payload(SPLINE, 25, (o) => {
+  const c = header(o, 25, 0, 4, 1);
+  o.u8(9, 0).u16(0xfffe).u16(1).u32(2).to(c + 0x16);
+  o.u16(1).u16(0).u32(3).f64(3, 3, 4, 3, 4, 4).f64(0, 0.5, 0.3, 0.4, 0.4, 0, 0.5, 0, -0.3);
+}, onPlan));
 
 // a fill: a square with a square hole and a curved edge on the outline (Archicad 29)
 const note = newGuid();
@@ -221,6 +227,24 @@ add(HATCH, payload(HATCH, 29, (o) => {
   const t = o.at;
   o.u8(11, 0).u16(0xfffe).u16(1).u32(5).u8(1, 0).u16(1).u32(3).u8(12, 0).u16(0xfffe).u16(0xffff).zeros(8).to(t + 72);
 }, [...onPlan, [0x11, L.note, note]]));
+
+// a fill in Archicad 23: 25's header, ID string, q and polygon block, but its tail 11 bytes shorter after the background pen
+add(HATCH, payload(HATCH, 25, (o) => {
+  const c = header(o, 25, 0, 4, 1);
+  o.to(c).str("F-23");
+  const q = o.at;
+  o.u16(2).u16(2).u32(0).f64(1, 2).f64(1, 0, 0, 1).f64(0).u8(0, 0, 2, 1);
+  const lenAt = o.at;
+  o.u32(0);
+  const block = o.at;
+  o.u8(1, 0x1f, 0).f64(0, 0, 4, 4);
+  polygon(o, [[0, 0, 4, 0, 4, 4, 0, 4, 0, 0], [1, 1, 1, 2, 2, 2, 2, 1, 1, 1]], []);
+  o.zeros(10);
+  o.patch32(lenAt, o.at - block);
+  if (lenAt !== q + 0x44) throw new Error("fill layout (23)");
+  const t = o.at;
+  o.u8(11, 0).u16(0xfffe).u16(1).u32(5).u8(1, 0).u16(1).u32(3).u8(12, 0).u16(0xfffe).u16(0xffff).to(t + 61);
+}, onPlan));
 
 // a text: one paragraph, centred, one run (Archicad 25)
 const content = "Ab\rCd";
@@ -314,9 +338,13 @@ const pl26 = r.polylines[1];
 check(!!pl26 && pl26.shape.points.length === 8 && pl26.shape.arcs.length === 0 && near(pl26.shape.points[6], 3) && !pl26.closed, "an Archicad 26 polyline");
 const sp = r.splines[0];
 check(!!sp && sp.points.length === 6 && sp.handles.length === 9 && near(sp.handles[8], -0.3), "a spline's points and handles");
+const sp23 = r.splines[1];
+check(!!sp23 && sp23.pen === 9 && sp23.lineType === 2 && sp23.points.length === 6 && near(sp23.points[4], 4) && sp23.handles.length === 9 && near(sp23.handles[8], -0.3), "an Archicad 23 spline: drawn part at c+0x16, no vertex-ID list");
 const fill = r.fills[0];
 check(!!fill && fill.id === "F-1" && fill.shape.ends.length === 2 && fill.shape.ends[1] === 10 && fill.shape.arcs[0] === 1, "a fill's outline, hole and curved edge (Archicad 29)");
 check(!!fill && fill.fill === 3 && fill.pen === 12 && fill.backgroundPen === -1 && fill.contourPen === 11 && fill.contourLineType === 5 && fill.contourShown && fill.areaText === note && near(fill.origin.y, 2), "a fill's pens, fill, contour and area text");
+const fill23 = r.fills[1];
+check(!!fill23 && fill23.id === "F-23" && fill23.shape.ends.length === 2 && fill23.shape.ends[1] === 10 && fill23.fill === 3 && fill23.pen === 12 && fill23.backgroundPen === -1 && fill23.contourPen === 11 && fill23.contourLineType === 5 && fill23.contourShown && fill23.areaText === null, "an Archicad 23 fill: its tail 61 bytes before the links (contour pen, line type, shown, fill, pens)");
 const text = r.texts[0];
 check(!!text && text.content === content && text.paragraphs[0]?.justify === "center" && text.runs[0]?.font === "Font" && near(text.runs[0].size, 2.5) && text.runs[0].pen === 14 && text.runs[0].style === 0x10, "a text's content, paragraph and run");
 check(!!text && near(text.point.x, 5) && near(text.width, 3) && near(text.height, 1.5) && near(text.angle, Math.PI / 6), "a text's place, size and angle");
