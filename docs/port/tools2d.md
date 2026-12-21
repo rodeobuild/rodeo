@@ -26,7 +26,7 @@ marker tools.
 - [ ] 🟡 **Hop over** — `web/src/app/tools/hopOver.ts` — stage hopOver hopArc, straightPieces — `web/packages/stage/src/hopOverWasm.check.ts` — distanceToPiece, hopPoints, hopRefusal, withHop per pointer move
 - [ ] 🟡 **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2006 — `web/packages/site/src/geoShapesWasm.check.ts` — geoToDrawing per sampled point, drawingToGeo, eastNorth, degree text
 - [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
-- [ ] 🟡 **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801 — `web/packages/building/src/gridLineWasm.check.ts` — nextGridLabel, offsetPath, radialPath, turnedPath, sideOf
+- [x] ✅ **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801, and 802 to 806 (nextGridLabel 802, offsetPath 803, radialPath 804, sideOf 805, turnedPath 806; `rust/src/grid_line.rs`) — `web/packages/building/src/gridPathsWasm.check.ts` — 13,000 made-up inputs agree to the bit (module strict); gridLineWasm.check.ts still passes
 - [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
 - [ ] 🟡 **Custom shape** — `web/src/app/tools/customShape.ts` — geom customShapeMath — `web/packages/geom/src/customShapeMathWasm.check.ts` — fitPoints per overlay, parsePath, placedBox, dragBox, boundsOf
 - [ ] 🟡 **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes, linearMaterialShapes — `web/packages/stage/src/cableShapesWasm.check.ts` — cableParts, nearestAlong, pathLength, bentPolyline (through the TS polylineOutline) per pointer move
@@ -64,6 +64,11 @@ marker tools.
 - [ ] ➖ **Closed-form and UI tools** — `web/src/app/tools/attrmap.ts`, `web/src/app/tools/arc.ts`, `web/src/app/tools/draw.ts`, `web/src/app/tools/wall.ts` — — — — arc, attrmap (fill mapping sums), callout, chamfer, clip, corner, dividing, eyedropper, fixedPoint, leader, locus, measure, mirror, oval, placeAt, protractor, regpoly, rotate, section, similar, slab, spiral, symbol, text, triangle, visibility, zoom and the rest: per-move arithmetic or UI
 
 ## Weak points
+
+- Grid paths, per call (module 8, ops 802 to 806), a four-point cornered line: offsetPath TypeScript 0.38 µs against 1.42 µs
+  module; nextGridLabel 0.21 µs against 0.60 µs; sideOf 0.20 µs against 1.08 µs. The module is slower for each (the
+  points cross as a flat array and the answer comes back as objects); kept for parity. Called once per pointer move in the
+  Duplicate and radial modes and once per grid line placed.
 
 ## Notes
 
