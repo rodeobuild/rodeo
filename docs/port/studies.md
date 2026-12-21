@@ -1,7 +1,6 @@
 # Studies (sun, moon, tide, climate, ground)
 
-Claimed by: worktree-agent-a5bd622c578e5d342 (team site)
-Claimed by: worktree-agent-acd37c9f108cbcd4d
+Claimed by: worktree-agent-aa0c417378699cd80 (team site3)
 Paths: `web/src/features/studies` `web/src/features/sunstudy`
 Crates: site (30 draw kit, 31–39 study kinds; the astro-backed helpers in the dispatcher), astro.
 
