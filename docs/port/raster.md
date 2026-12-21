@@ -24,10 +24,31 @@ distort, other), then the selection and retouch tools.
 - [ ] ➖ **Pixel selection tools** — `web/src/app/raster/select/tool.ts` — — — — tool state only: a pointer gesture, the target's read, the selection's op and the ants. Every pixel pass it makes is a package call (floodMask, the select ops' mask builders, quick and brush dabs, sampleOnGrid, feather, compositeRaster for Sample All Layers), so what is routed is routed in those packages' own lines. Its own loops are the picture pick and insideSelection's one lookup; 787 lines
 - [ ] 🟡 **Scripted pixel steps** — `web/src/app/raster/scripted.ts` — raster op 3801 to 3803 (module 38, `rust/src/scripted.rs`) — `web/packages/raster/src/scriptedWasm.check.ts` — clearRaster (the alpha cut), alphaMask and countSelected moved to `packages/raster/src/scripted.ts`, 325 compared, 0 differences; left: strokeRaster stays TypeScript (it drives each paint mode's dab, so its pixels are the modes' own lines); cropRaster is row copies of typed arrays (already native), and fillRaster and refineMask call package functions that are routed or left by their own lines
 - [x] ✅ **Retouch and heal** — `web/src/app/raster/paint/retouchHeal.ts` — raster op 3701 to 3705 (module 37, `rust/src/retouch.rs`) — `web/packages/raster/src/paint/retouchHealWasm.check.ts` — the dab, Red Eye and mover passes move to `packages/raster/src/paint/retouchHeal.ts`; a dab goes to the module as the window it touches; healBlend and inpaint stay package calls; 1,614 compared, 0 differences
+- [ ] 🟡 **Paint modes** — `web/src/app/raster/paint/basic.ts` and the rest — raster ops 3901 to 3904 (module 39, `rust/src/paint_basic.rs`: Brush, Pencil, Color Replacement, Mixer Brush) and 4001 to 4003 (module 40, `rust/src/paint_erase.rs`: Eraser, Background Eraser, Magic Eraser) and 4101 to 4102 (module 41, `rust/src/paint_fill.rs`: Paint Bucket, Gradient) — `web/packages/raster/src/paint/basicStrokeWasm.check.ts` (375 batches, 0 differences), `web/packages/raster/src/paint/eraseStrokeWasm.check.ts` (300 strokes and clicks, 0 differences) and `web/packages/raster/src/paint/fillStrokeWasm.check.ts` (200 calls, 0 differences) — a move's or path's dabs go to the module in one call (`dabs` on the mode, `dabAll` in paint/stroke.ts; the Paint tool and the picture tool batch them); left: the retouch brushes (art history, clone, pattern, history, blur, sharpen, smudge, dodge, burn, sponge), which still run dab by dab in TypeScript (module 42 next)
 - [x] ✅ **Perspective crop** — `web/src/app/raster/perspectiveCrop.ts` — raster op 1101 (module 11, `rust/src/perspective.rs`, through warpRaster; already in Rust) — `web/packages/raster/src/perspectiveWasm.check.ts` — the editor file is the tool, its shape and its UI; Apply's resample is warpRaster, routed before this session, so nothing new moved; 1,536 compared, 0 mismatches
 - [x] ✅ **Render layers' unpremultiply** — `web/src/features/render/passes.ts` — raster op 1906 — `web/packages/raster/src/unpremultiplyWasm.check.ts` — 1,024 × 768 in 0.77 ms against 1.95
 
 ## Weak points
+
+- Paint modes, basic (2048 × 2048, warm, best of two; TypeScript ms against module ms): a 100-dab drag in one call brush
+  10.1 against 94.5, pencil 1.0 against 80.7, colour replace 3.7 against 74.2, mixer 4.7 against 73.1; in moves of 3 dabs
+  brush 8.9 against 10.3, pencil 0.7 against 3.6, colour replace 4.6 against 8.1, mixer 5.5 against 7.7. A 2,000-dab drag in
+  one call: brush 130.8 against 150.1, pencil 4.5 against 84.1, colour replace 68.8 against 132.5, mixer 48.8 against 115.5;
+  in moves of 3: brush 130.0 against 103.5 (routed and faster), pencil 4.5 against 11.6, colour replace 68.9 against 93.3,
+  mixer 50.7 against 73.7. One call over a whole drag copies its window (about 1,660 px square here) in and out, which the
+  TypeScript never copies; the moves are small. Pencil and colour replace stay routed for parity. Next: keep the cover and
+  the picture's window in the module between a stroke's moves, and copy only the arrays a mode reads.
+- Paint modes, erase (same drag; TypeScript ms against module ms): Eraser, one call for 100 dabs 5.8 against 98.4, in moves
+  of 3 dabs 4.7 against 9.1; 2,000 dabs one call 71.9 against 141.6, moves 71.6 against 95.5. Background Eraser 100 dabs one
+  call 7.9 against 97.3, moves 8.2 against 10.7; 2,000 dabs one call 136.5 against 156.8, moves 132.3 against 106.9 (faster
+  in moves). Magic Eraser click over the whole 2048 × 2048 picture: 14.7 against 140.7. Both sides run the flood in the
+  module (701); the module side also copies the whole picture and its mask in and out for one click, and the TypeScript
+  body loops over the mask in place. Parity first: stays routed; next, a click's loop over the mask in the module without
+  the copies, if the copies are the cost.
+- Paint modes, fill (2048 × 2048, same warm run): Gradient, radial over the whole picture, TypeScript 1158.9 ms against module
+  284.7 ms (faster). Paint Bucket click (tolerance 32, contiguous), TypeScript 14.8 ms against module 78.6 ms (slower: the
+  module copies the whole picture in and out and the flood's mask with it, for a fill that touches a small region). Next for
+  the bucket: copy only the window the flood reaches, not the whole picture.
 
 - Colour modes, 2048 × 2048, TypeScript ms against module ms (warm, best of two): Bitmap diffusion 37.8 against 45.5 (the
   Float32 plane rounded on every store, and a Vec per call, not yet tuned); halftone 31.9 against 32.0 (level, not tuned); threshold 42.8 against 13.7; pattern 59.5 against 17.7; indexed local 8 colours 279 against 115; indexed
