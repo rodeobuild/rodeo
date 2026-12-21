@@ -157,6 +157,9 @@ check(handed.n === 4, `the module hands zero steps, fractional steps, a NaN poin
     const want = distanceToPieceTs(at, a, b);
     const got = distanceToPiece(at, a, b);
     check(Object.is(got, want), `distanceToPiece ${i}: module ${got} against TypeScript ${want}`);
+    // the fast lane, strict: the module must answer it (a hand-off would show here, not as a silent TypeScript answer)
+    const fastGot = wasm.fastNumber(1603, Float64Array.of(at.x, at.y, a.x, a.y, b.x, b.y), true);
+    check(Object.is(fastGot, want), `distanceToPiece fast lane ${i}: module ${String(fastGot)} against TypeScript ${want}`);
     cases++;
     nonEmpty += want === want ? 1 : 0;
   }

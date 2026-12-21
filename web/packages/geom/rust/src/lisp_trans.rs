@@ -67,3 +67,18 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {}", 6200 + own)),
     }
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 1 transPoint, the point, the two systems
+/// and the two flags as eleven numbers in, the three numbers out. Not finite gives false, so the TypeScript body answers.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        1 if input.len() == 11 && input[..9].iter().all(|x| x.is_finite()) => {
+            let p = v3(input, 0);
+            let world = if input[9] != 0.0 { ocs_to_world(p, v3(input, 3)) } else { p };
+            let res = if input[10] != 0.0 { world_to_ocs(world, v3(input, 6)) } else { world };
+            out.extend_from_slice(&res);
+            true
+        }
+        _ => false,
+    }
+}

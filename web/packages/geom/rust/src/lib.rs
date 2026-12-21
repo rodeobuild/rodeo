@@ -196,6 +196,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op / 100 {
         23 => anim_path::fast(op % 100, input, out),
+        28 => lisp_commands::fast(op % 100, input, out),
+        62 => lisp_trans::fast(op % 100, input, out),
         _ => false,
     }
 }

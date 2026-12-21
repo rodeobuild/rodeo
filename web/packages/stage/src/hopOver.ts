@@ -62,10 +62,17 @@ export function straightPiecesTs(verts: readonly HopVertex[]): HopPiece[] {
 
 /** How far `p` lies from the piece from `a` to `b`. */
 export function distanceToPiece(p: Pt, a: Pt, b: Pt): number {
-  const out = wasm.call(1603, [Float64Array.of(p.x, p.y, a.x, a.y, b.x, b.y)]);
-  if (out === NO_WASM) return distanceToPieceTs(p, a, b);
-  return (out as Float64Array)[0];
+  DIST_IN[0] = p.x;
+  DIST_IN[1] = p.y;
+  DIST_IN[2] = a.x;
+  DIST_IN[3] = a.y;
+  DIST_IN[4] = b.x;
+  DIST_IN[5] = b.y;
+  const out = wasm.fastNumber(1603, DIST_IN);
+  return out !== NO_WASM ? out : distanceToPieceTs(p, a, b);
 }
+/** distanceToPiece's six numbers for the fast lane, kept from call to call. */
+const DIST_IN = new Float64Array(6);
 
 /** distanceToPiece's TypeScript body (the one that runs without stage.wasm). */
 export function distanceToPieceTs(p: Pt, a: Pt, b: Pt): number {

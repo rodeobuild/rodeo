@@ -593,3 +593,15 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         _ => Err(format!("no operation {}", 2800 + own)),
     }
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 0 sideOf, six numbers in, one out.
+/// A number that is not finite is false, so the TypeScript body answers it, as the general call does.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        0 if input.len() == 6 && input.iter().all(|x| x.is_finite()) => {
+            out.push(side_of(&input[0..2], &input[2..4], &input[4..6]));
+            true
+        }
+        _ => false,
+    }
+}

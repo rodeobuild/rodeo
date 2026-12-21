@@ -438,3 +438,49 @@ fn cable_parts(length: f64, stock: &[f64]) -> Option<Vec<f64>> {
     parts.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     Some(parts)
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 3 pathLength ([count, x, y, ...] in, one
+/// number out), op 4 nearestAlong ([count, x, y, ..., closed, px, py] in; the distance and the point, three numbers) and op
+/// 5 cableParts ([length, stock...] in; status 0, the count and the parts). A shape the general call would refuse gives
+/// false, so the TypeScript body answers it (and words its messages).
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        3 => {
+            let Some(&n) = input.first() else { return false };
+            if !(n >= 0.0) || input.len() as f64 != 1.0 + 2.0 * n {
+                return false;
+            }
+            let pts: Vec<P> = (0..n as usize).map(|k| at(input[1 + 2 * k], input[2 + 2 * k])).collect();
+            out.push(path_length(&pts));
+            true
+        }
+        4 => {
+            let Some(&n) = input.first() else { return false };
+            if !(n >= 1.0) || input.len() as f64 != 1.0 + 2.0 * n + 3.0 || input.iter().any(|x| !x.is_finite()) {
+                return false;
+            }
+            let n = n as usize;
+            let pts: Vec<P> = (0..n).map(|k| at(input[1 + 2 * k], input[2 + 2 * k])).collect();
+            let closed = input[1 + 2 * n] != 0.0;
+            let p = at(input[2 + 2 * n], input[3 + 2 * n]);
+            let (d, q) = nearest_along(&pts, closed, p);
+            out.extend_from_slice(&[d, q.x, q.y]);
+            true
+        }
+        5 => {
+            if input.is_empty() || input.iter().any(|x| x.is_nan()) {
+                return false;
+            }
+            match cable_parts(input[0], &input[1..]) {
+                Some(parts) => {
+                    out.push(0.0);
+                    out.push(parts.len() as f64);
+                    out.extend(parts);
+                    true
+                }
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}

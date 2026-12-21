@@ -35,15 +35,24 @@ export function worldToOcsTs(p: V3, n: V3): V3 {
 
 /** The point p, from the object coordinate system `from` (null: the world) to `to` (null: the world). */
 export function transPoint(p: V3, from: V3 | null, to: V3 | null): V3 {
-  const f = new Float64Array(9);
-  f.set([p[0], p[1], p[2]], 0);
-  if (from !== null) f.set([from[0], from[1], from[2]], 3);
-  if (to !== null) f.set([to[0], to[1], to[2]], 6);
-  const out = wasm.call(6201, [f, Float64Array.of(from === null ? 0 : 1, to === null ? 0 : 1)]);
-  if (out === NO_WASM) return transPointTs(p, from, to);
-  const r = out as Float64Array;
+  const f = TRANS_IN;
+  f[0] = p[0];
+  f[1] = p[1];
+  f[2] = p[2];
+  f[3] = from?.[0] ?? 0;
+  f[4] = from?.[1] ?? 0;
+  f[5] = from?.[2] ?? 0;
+  f[6] = to?.[0] ?? 0;
+  f[7] = to?.[1] ?? 0;
+  f[8] = to?.[2] ?? 0;
+  f[9] = from === null ? 0 : 1;
+  f[10] = to === null ? 0 : 1;
+  const r = wasm.fast(6201, f);
+  if (r === NO_WASM) return transPointTs(p, from, to);
   return [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0];
 }
+/** transPoint's eleven numbers for the fast lane, kept from call to call. */
+const TRANS_IN = new Float64Array(11);
 
 export function transPointTs(p: V3, from: V3 | null, to: V3 | null): V3 {
   const world = from === null ? p : ocsToWorldTs(p, from);

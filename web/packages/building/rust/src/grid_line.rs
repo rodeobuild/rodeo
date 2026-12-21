@@ -397,3 +397,65 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {own}")),
     }
 }
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 2 nextGridLabel (the label's UTF-16
+/// units, then the skip's code points, the label's length first; the next label's UTF-16 units out), op 3 offsetPath
+/// (the path's pairs, then `by`; the offset points' pairs out, none for no path), op 5 sideOf (the path's pairs, then the
+/// point; one number). A shape the general call would refuse gives false, so the TypeScript body answers it.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        2 => {
+            let Some(&l) = input.first() else { return false };
+            if !(l >= 0.0) || l.fract() != 0.0 || input.len() as f64 - 1.0 < l {
+                return false;
+            }
+            let l = l as usize;
+            let mut label16: Vec<u16> = Vec::with_capacity(l);
+            for &u in &input[1..1 + l] {
+                if !(u >= 0.0 && u <= 65535.0 && u.fract() == 0.0) {
+                    return false;
+                }
+                label16.push(u as u16);
+            }
+            let mut skip = String::new();
+            for &c in &input[1 + l..] {
+                match (c >= 0.0 && c.fract() == 0.0).then(|| char::from_u32(c as u32)).flatten() {
+                    Some(ch) => skip.push(ch),
+                    None => return false,
+                }
+            }
+            let next = next_grid_label(&label16, &skip);
+            if String::from_utf16(&next).is_err() {
+                return false;
+            }
+            out.extend(next.iter().map(|&u| u as f64));
+            true
+        }
+        3 => {
+            if input.is_empty() || (input.len() - 1) % 2 != 0 {
+                return false;
+            }
+            let path: Vec<P> = input[..input.len() - 1].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+            match offset_path(&path, input[input.len() - 1]) {
+                Ok(Some(pts)) => {
+                    for p in pts {
+                        out.extend_from_slice(&[p.x, p.y]);
+                    }
+                    true
+                }
+                Ok(None) => true,
+                Err(_) => false,
+            }
+        }
+        5 => {
+            if input.len() < 2 || input.len() % 2 != 0 {
+                return false;
+            }
+            let n = input.len() - 2;
+            let path: Vec<P> = input[..n].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+            out.push(side_of(&path, P { x: input[n], y: input[n + 1] }));
+            true
+        }
+        _ => false,
+    }
+}

@@ -69,6 +69,18 @@ pub fn distance_to_piece(p: P, a: P, b: P) -> f64 {
     js::hypot2(p.0 - (a.0 + t * dx), p.1 - (a.1 + t * dy))
 }
 
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 3 distanceToPiece, six numbers in,
+/// one out. Anything else (the general call's hand-offs too) is false, so the TypeScript takes it.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        3 if input.len() == 6 => {
+            out.push(distance_to_piece((input[0], input[1]), (input[2], input[3]), (input[4], input[5])));
+            true
+        }
+        _ => false,
+    }
+}
+
 fn distance_to_piece_op(input: &Value) -> Result<Value, String> {
     let f = input.nums().ok_or_else(|| hand("the point and the piece are numbers"))?;
     if f.len() != 6 {

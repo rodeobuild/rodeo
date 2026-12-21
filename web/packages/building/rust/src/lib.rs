@@ -120,4 +120,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     }
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (rodeo_format::wasm::fast_call): the number-only operations, the same op numbers as `call`, the same
+/// answers to the bit. false for an op with no fast form, which the TypeScript then reads through its general call or its body.
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op / 100 {
+        8 => grid_line::fast(op % 100, input, out),
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);
