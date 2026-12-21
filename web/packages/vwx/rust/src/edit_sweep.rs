@@ -59,6 +59,37 @@ pub struct PathFrames {
     pub total: f64,
 }
 
+/// The fast lane (op 870, pathFrames, flat): input = [closed (1 or 0), lockPlane (1 or 0), m, then each point's x, y, z];
+/// the answer flat: segs, total, the lengths (their count, then each), the runs' dirs (count, then each x, y, z), the
+/// frames (count, then each run's right x, y, z and up x, y, z). The same maths as the general call's op 870 (path_frames).
+/// False where the input is not as written (the TypeScript then runs the general call).
+pub fn fast_path_frames(input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() < 3 || input[2] < 0.0 || input[2].fract() != 0.0 {
+        return false;
+    }
+    let m = input[2] as usize;
+    if input.len() != 3 + 3 * m {
+        return false;
+    }
+    let path: Vec<V3> = (0..m).map(|i| [input[3 + 3 * i], input[4 + 3 * i], input[5 + 3 * i]]).collect();
+    let pf = path_frames(&path, input[0] != 0.0, input[1] != 0.0);
+    out.push(pf.segs as f64);
+    out.push(pf.total);
+    out.push(pf.lengths.len() as f64);
+    out.extend_from_slice(&pf.lengths);
+    out.push(pf.dirs.len() as f64);
+    for d in &pf.dirs {
+        out.extend_from_slice(d);
+    }
+    out.push(pf.frames.len() as f64);
+    for (r, u) in &pf.frames {
+        out.extend_from_slice(r);
+        out.extend_from_slice(u);
+    }
+    true
+}
+
+
 pub fn path_frames(path: &[V3], closed: bool, lock_plane: bool) -> PathFrames {
     let m = path.len();
     // JavaScript's Array.from({ length: -1 }) is empty; m - 1 is -1 only for an empty open path

@@ -1010,64 +1010,203 @@ interface Placed {
 }
 
 /**
+ * The cursor over a flat answer (walls.rs Em::flat, read by replayFlat): a class, so reading makes no closure per element.
+ * `slots` holds the results of the earlier next and group events, in order.
+ */
+class FlatCursor {
+  f: Float64Array;
+  at = 0;
+  slots: string[] = [];
+  /** the answer's strings, each once (the table comes first in the answer) */
+  tbl: string[] = [];
+  constructor(f: Float64Array) {
+    this.f = f;
+  }
+  num(): number {
+    return this.f[this.at++]!;
+  }
+  /** a string of the table, by its index */
+  tab(): string {
+    return this.tbl[this.f[this.at++]!]!;
+  }
+  /** a run of UTF-16 units: a chunk a String.fromCharCode call (the same text as one call a unit) */
+  str(): string {
+    const f = this.f;
+    const n = f[this.at++]!;
+    if (n <= 4) {
+      let s = "";
+      for (let i = 0; i < n; i++) s += String.fromCharCode(f[this.at++]!);
+      return s;
+    }
+    let s = "";
+    for (let i = 0; i < n; i += 4096) {
+      const end = Math.min(n, i + 4096);
+      s += String.fromCharCode.apply(null, f.subarray(this.at, this.at + (end - i)) as unknown as number[]);
+      this.at += end - i;
+    }
+    return s;
+  }
+  /** a name: its pieces, each a run of text (0) or a slot (1) */
+  txt(): string {
+    const f = this.f;
+    const n = f[this.at++]!;
+    let s = "";
+    for (let i = 0; i < n; i++) s += f[this.at++] === 0 ? this.tab() : this.slots[f[this.at++]!];
+    return s;
+  }
+  shape(): Shape | null {
+    const f = this.f;
+    const k = f[this.at++];
+    if (k === 0) return null;
+    if (k === 1) {
+      const n = f[this.at++]!;
+      const outline: Pt[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = f[this.at++]!;
+        outline.push({ x, y: f[this.at++]! });
+      }
+      const z0 = f[this.at++]!;
+      const z1 = f[this.at++]!;
+      return { kind: "prism", outline, z0, z1 };
+    }
+    const nf = f[this.at++]!;
+    const faces: number[][] = [];
+    for (let i = 0; i < nf; i++) {
+      const m = f[this.at++]!;
+      const face: number[] = [];
+      for (let j = 0; j < m; j++) face.push(f[this.at++]!);
+      faces.push(face);
+    }
+    return { kind: "mesh", faces };
+  }
+}
+
+// the table's units, gathered for one decode (grown when a table is longer than any before)
+let tableUnits = new Uint16Array(256);
+// one decode of the whole table is the same text as one fromCharCode a unit only where UTF-16 is read as it is written
+// (little-endian) and no unit is a surrogate (a lone one is changed by a decoder): otherwise each string is read a unit at a time
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+const utf16Decoder = typeof TextDecoder === "function" && LITTLE_ENDIAN ? new TextDecoder("utf-16le") : null;
+
+/** reads the answer's table into c.tbl: its strings, each once */
+function readTable(c: FlatCursor): void {
+  const f = c.f;
+  const nt = c.num();
+  const lens: number[] = [];
+  let total = 0;
+  let at = c.at;
+  for (let t = 0; t < nt; t++) {
+    const n = f[at]!;
+    lens.push(n);
+    total += n;
+    at += n + 1;
+  }
+  if (utf16Decoder && total > 0) {
+    if (tableUnits.length < total) tableUnits = new Uint16Array(total * 2);
+    let k = 0;
+    let surrogate = false;
+    for (let t = 0, p = c.at; t < nt; t++) {
+      p++; // the length
+      for (let i = 0; i < lens[t]!; i++) {
+        const u = f[p++]!;
+        if (u >= 0xd800 && u <= 0xdfff) surrogate = true;
+        tableUnits[k++] = u;
+      }
+    }
+    if (!surrogate) {
+      const text = utf16Decoder.decode(new Uint8Array(tableUnits.buffer, 0, total * 2));
+      let q = 0;
+      for (let t = 0; t < nt; t++) {
+        c.tbl.push(text.substring(q, q + lens[t]!));
+        q += lens[t]!;
+      }
+      c.at = at;
+      return;
+    }
+  }
+  for (let t = 0; t < nt; t++) c.tbl.push(c.str());
+}
+
+
+/**
  * Replays the module's flat answer for an element (walls.rs, Em::flat) onto the output, in order: the fields it read are
  * marked on the reader, and its names, counters and groups come out as the TypeScript's would (a name is its pieces,
  * the slots being the results of the earlier next and group events, in order).
  */
-function replayFlat(f: ArrayLike<number>, r: Reader, out: Out): void {
-  let at = 0;
-  const str = (): string => {
-    const n = f[at++]!;
-    let s = "";
-    for (let i = 0; i < n; i++) s += String.fromCharCode(f[at++]!);
-    return s;
-  };
-  const slots: string[] = [];
-  const txt = (): string => {
-    const n = f[at++]!;
-    let s = "";
-    for (let i = 0; i < n; i++) s += f[at++] === 0 ? str() : slots[f[at++]!];
-    return s;
-  };
-  const shape = (): Shape | null => {
-    const k = f[at++];
-    if (k === 0) return null;
-    if (k === 1) {
-      const n = f[at++]!;
-      const outline: Pt[] = [];
-      for (let i = 0; i < n; i++) {
-        const x = f[at++]!;
-        outline.push({ x, y: f[at++]! });
-      }
-      const z0 = f[at++]!;
-      const z1 = f[at++]!;
-      return { kind: "prism", outline, z0, z1 };
-    }
-    const nf = f[at++]!;
-    const faces: number[][] = [];
-    for (let i = 0; i < nf; i++) {
-      const m = f[at++]!;
-      const face: number[] = [];
-      for (let j = 0; j < m; j++) face.push(f[at++]!);
-      faces.push(face);
-    }
-    return { kind: "mesh", faces };
-  };
-  for (let n = f[at++]!; n > 0; n--) r.raw(str());
-  for (let n = f[at++]!; n > 0; n--) {
-    const k = f[at++];
-    if (k === 1) slots.push(out.next(str()));
-    else if (k === 2) slots.push(out.group(txt()));
+function replayFlat(f: Float64Array, r: Reader, out: Out): void {
+  const c = new FlatCursor(f);
+  readTable(c);
+  for (let n = c.num(); n > 0; n--) r.raw(c.tab());
+  for (let n = c.num(); n > 0; n--) {
+    const k = f[c.at++];
+    if (k === 1) c.slots.push(out.next(c.tab()));
+    else if (k === 2) c.slots.push(out.group(c.txt()));
     else if (k === 3) {
-      const cat = str();
-      const name = txt();
-      const color = str();
-      const sh = shape();
-      const group = f[at++] === 1 ? txt() : undefined;
-      const opacity = f[at++] === 1 ? f[at++]! : undefined;
+      const cat = c.tab();
+      const name = c.txt();
+      const color = c.tab();
+      const sh = c.shape();
+      const group = f[c.at++] === 1 ? c.txt() : undefined;
+      const opacity = f[c.at++] === 1 ? f[c.at++]! : undefined;
       out.add(cat, name, color, sh, group, opacity);
-    } else out.note(txt());
+    } else out.note(c.txt());
   }
+}
+
+/**
+ * A kept buffer for a fast-lane input (the fast lane's readers in ../rust take it as numbers): slot 0 counts the numbers
+ * after it, text is its length then its UTF-16 units (0 for none), an absent number is NaN. Written by put, never a new
+ * array per element but when it grows.
+ */
+class FlatIn {
+  buf = new Float64Array(64);
+  n = 1;
+  reset(): void {
+    this.n = 1;
+  }
+  put(x: number): void {
+    if (this.n === this.buf.length) {
+      const g = new Float64Array(this.n * 2);
+      g.set(this.buf);
+      this.buf = g;
+    }
+    this.buf[this.n++] = x;
+  }
+  /** a number, or absent (NaN); false, with nothing written, where the value is another kind */
+  num(v: unknown): boolean {
+    if (v === undefined || v === null) this.put(Number.NaN);
+    else if (isNum(v)) this.put(v);
+    else return false;
+    return true;
+  }
+  /** text, or absent (0); false where it is empty or another kind */
+  text(v: unknown): boolean {
+    if (v === undefined || v === null) {
+      this.put(0);
+      return true;
+    }
+    if (typeof v !== "string" || v.length === 0) return false;
+    this.put(v.length);
+    for (let i = 0; i < v.length; i++) this.put(v.charCodeAt(i));
+    return true;
+  }
+  /** the input, with its count in slot 0 */
+  done(): Float64Array {
+    this.buf[0] = this.n - 1;
+    return this.buf;
+  }
+}
+
+/** the fast lane's answer for op on input, in holder's kept buffer (grown when it is longer); null where the lane does not take it. */
+function fastAnswer(op: number, input: Float64Array, holder: { out: Float64Array }): Float64Array | null {
+  let len = wasm.fastInto(op, input, holder.out);
+  if (len < 0) return null;
+  if (len > holder.out.length) {
+    holder.out = new Float64Array(len);
+    len = wasm.fastInto(op, input, holder.out);
+    if (len < 0) return null;
+  }
+  return holder.out;
 }
 
 /** walls, with the windows and doors in them: build operation 604, in Rust, marking the fields it read. */
@@ -2128,7 +2267,46 @@ function polygonOf(r: Reader, key: string): Pt[] {
 }
 
 /** a slab or a floor: build operation 605, in Rust, marking the fields it read */
+const SLAB_KEYS = new Set(["kind", "name", "category", "group", "outline", "top", "thickness", "color"]);
+const SLAB_IN = new FlatIn();
+const SLAB_OUT = { out: new Float64Array(256) };
+
+/**
+ * Writes a slab's spec into SLAB_IN as elements.rs slab_fast reads it: the name (text), the outline (its point count, then
+ * each point's x and y), top, thickness (absent as NaN), the colour (text), then floor (1 or 0). False where the spec holds
+ * anything else: the general call then reads it, and makes any error.
+ */
+function slabFlat(spec: Json, name: string | null | undefined, floor: boolean): boolean {
+  if (!isObj(spec)) return false;
+  for (const k in spec) if (spec[k] !== undefined && !SLAB_KEYS.has(k)) return false;
+  const i = SLAB_IN;
+  i.reset();
+  if (!i.text(name)) return false;
+  const o = spec.outline;
+  if (!Array.isArray(o)) return false;
+  i.put(o.length);
+  for (const p of o) {
+    if (Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1])) {
+      i.put(p[0]);
+      i.put(p[1]);
+    } else if (isObj(p) && isNum(p.x) && isNum(p.y)) {
+      i.put(p.x);
+      i.put(p.y);
+    } else return false;
+  }
+  if (!(i.num(spec.top) && i.num(spec.thickness) && i.text(spec.color))) return false;
+  i.put(floor ? 1 : 0);
+  return true;
+}
+
 function buildSlab(r: Reader, out: Out, floor: boolean): void {
+  if (slabFlat(r.spec, out.name, floor)) {
+    const f = fastAnswer(605, SLAB_IN.done(), SLAB_OUT);
+    if (f) {
+      replayFlat(f, r, out);
+      return;
+    }
+  }
   const res = wasm.call(605, [r.where, r.spec, out.name ?? null, floor ? "Floor" : "Slab"]);
   if (res === NO_WASM) return buildSlabTs(r, out, floor);
   replayFlat(res as Float64Array, r, out);
@@ -2200,8 +2378,42 @@ function buildChimneyTs(r: Reader, out: Out): void {
   }
 }
 
-/** steps and stairs: build operation 607, in Rust, marking the fields it read. */
+const STEPS_KEYS = new Set(["kind", "name", "category", "group", "at", "angle", "width", "count", "rise", "going", "base", "landing", "color"]);
+const STEPS_IN = new FlatIn();
+const STEPS_OUT = { out: new Float64Array(256) };
+
+/**
+ * Writes steps' spec into STEPS_IN as elements.rs steps_fast reads it: the name and colour as text, the point (x and y),
+ * then angle, width, count, rise, going, base and landing (absent as NaN). False where the spec holds anything else (a key
+ * it does not know, a value of another kind): the general call then reads it, and makes any error.
+ */
+function stepsFlat(spec: Json, name: string | null | undefined): boolean {
+  if (!isObj(spec)) return false;
+  for (const k in spec) if (spec[k] !== undefined && !STEPS_KEYS.has(k)) return false;
+  const i = STEPS_IN;
+  i.reset();
+  if (!i.text(name)) return false;
+  if (!i.text(spec.color)) return false;
+  const at = spec.at;
+  if (Array.isArray(at) && at.length === 2 && isNum(at[0]) && isNum(at[1])) {
+    i.put(at[0]);
+    i.put(at[1]);
+  } else if (isObj(at) && isNum(at.x) && isNum(at.y)) {
+    i.put(at.x);
+    i.put(at.y);
+  } else return false;
+  return i.num(spec.angle) && i.num(spec.width) && i.num(spec.count) && i.num(spec.rise) && i.num(spec.going) && i.num(spec.base) && i.num(spec.landing);
+}
+
+/** steps and stairs: build operation 607, on the fast lane when the spec is as stepsFlat writes it, else in Rust, marking the fields it read. */
 function buildSteps(r: Reader, out: Out): void {
+  if (stepsFlat(r.spec, out.name)) {
+    const f = fastAnswer(607, STEPS_IN.done(), STEPS_OUT);
+    if (f) {
+      replayFlat(f, r, out);
+      return;
+    }
+  }
   const res = wasm.call(607, [r.where, r.spec, out.name ?? null, "Steps"]);
   if (res === NO_WASM) return buildStepsTs(r, out);
   replayFlat(res as Float64Array, r, out);
@@ -2243,8 +2455,71 @@ const SURFACES: Record<SurfaceKind, { color: string; top: number; thickness: num
   decking: { color: "#8a6a48", top: 150, thickness: 150, category: "Paving", label: "Decking" },
 };
 
+const SURFACE_KEYS = new Set(["kind", "name", "category", "group", "outline", "path", "closed", "width", "top", "thickness", "color", "edging"]);
+const SURFACE_IN = new FlatIn();
+const SURFACE_OUT = { out: new Float64Array(256) };
+
+/** writes a list of points into a fast-lane input: its count, then each point's x and y; false where a point is another kind */
+function pointsInto(i: FlatIn, list: unknown): boolean {
+  if (!Array.isArray(list)) return false;
+  i.put(list.length);
+  for (const p of list) {
+    if (Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1])) {
+      i.put(p[0]);
+      i.put(p[1]);
+    } else if (isObj(p) && isNum(p.x) && isNum(p.y)) {
+      i.put(p.x);
+      i.put(p.y);
+    } else return false;
+  }
+  return true;
+}
+
+/**
+ * Writes a surface's spec into SURFACE_IN as elements.rs surface_fast reads it: the kind and name (text), top, thickness,
+ * the colour (text), then the shape (1 and an outline, or 2 and a path with its closed flag (NaN absent) and width (NaN
+ * absent)), then the edging (0 none, 1 true, 2 and its width, height and colour). False where the spec holds anything
+ * else: the general call then reads it, and makes any error.
+ */
+function surfaceFlat(spec: Json, name: string | null | undefined, kind: SurfaceKind): boolean {
+  if (!isObj(spec)) return false;
+  for (const k in spec) if (spec[k] !== undefined && !SURFACE_KEYS.has(k)) return false;
+  const i = SURFACE_IN;
+  i.reset();
+  if (!i.text(kind) || !i.text(name)) return false;
+  if (!(i.num(spec.top) && i.num(spec.thickness) && i.text(spec.color))) return false;
+  if (spec.outline !== undefined && spec.outline !== null) {
+    i.put(1);
+    if (!pointsInto(i, spec.outline)) return false;
+  } else if (spec.path !== undefined && spec.path !== null) {
+    i.put(2);
+    if (!pointsInto(i, spec.path)) return false;
+    const closed = spec.closed;
+    if (closed === undefined || closed === null) i.put(Number.NaN);
+    else if (typeof closed === "boolean") i.put(closed ? 1 : 0);
+    else return false;
+    if (!i.num(spec.width)) return false;
+  } else return false;
+  const e = spec.edging;
+  if (e === undefined || e === null || e === false) i.put(0);
+  else if (e === true) i.put(1);
+  else if (isObj(e)) {
+    i.put(2);
+    if (!(i.num(e.width) && i.num(e.height) && i.text(e.color))) return false;
+  } else return false;
+  return true;
+}
+
+
 /** a surface (ground, lawn, bed, water, paving and the rest): build operation 609, in Rust, marking the fields it read. */
 function buildSurface(r: Reader, out: Out, kind: SurfaceKind): void {
+  if (surfaceFlat(r.spec, out.name, kind)) {
+    const f = fastAnswer(609, SURFACE_IN.done(), SURFACE_OUT);
+    if (f) {
+      replayFlat(f, r, out);
+      return;
+    }
+  }
   const res = wasm.call(609, [r.where, r.spec, out.name ?? null, kind]);
   if (res === NO_WASM) return buildSurfaceTs(r, out, kind);
   replayFlat(res as Float64Array, r, out);

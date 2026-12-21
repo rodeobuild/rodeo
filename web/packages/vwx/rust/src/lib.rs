@@ -712,6 +712,8 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op {
         846 => edit_geom::fast_mitre(input, out),
         236 => geometry::fast_outline(input, out),
+        870 => edit_sweep::fast_path_frames(input, out),
+        1464 => radius_polyline::fast_radius(input, out),
         _ => false,
     }
 }

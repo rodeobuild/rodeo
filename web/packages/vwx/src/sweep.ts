@@ -145,8 +145,62 @@ export function sweepFacesTs(ring: number[], path: number[][], closed: boolean, 
 export function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
   // an empty path's segs is -1 in TypeScript (m - 1) and the module's is 0: no path has no points, so it stays TypeScript
   if (path.length === 0) return pathFramesTs(path, closed, lockPlane);
+  // the fast lane (op 870): the points as numbers in a kept buffer, the frames back flat; a point that is not three
+  // numbers goes the general call, which takes the arrays
+  const m = path.length;
+  if (PF_IN.length < 3 + 3 * m) PF_IN = new Float64Array(3 + 3 * m);
+  const inp = PF_IN;
+  inp[0] = closed ? 1 : 0;
+  inp[1] = lockPlane ? 1 : 0;
+  inp[2] = m;
+  let flat = true;
+  for (let i = 0; i < m && flat; i++) {
+    const p = path[i]!;
+    if (!Array.isArray(p) || p.length !== 3 || typeof p[0] !== "number" || typeof p[1] !== "number" || typeof p[2] !== "number") flat = false;
+    else {
+      inp[3 + 3 * i] = p[0];
+      inp[4 + 3 * i] = p[1];
+      inp[5 + 3 * i] = p[2];
+    }
+  }
+  if (flat) {
+    const sub = inp.subarray(0, 3 + 3 * m);
+    let len = wasm.fastInto(870, sub, PF_OUT);
+    if (len > PF_OUT.length) {
+      PF_OUT = new Float64Array(len);
+      len = wasm.fastInto(870, sub, PF_OUT);
+    }
+    if (len >= 0) return pathFramesFlat(PF_OUT);
+  }
   const out = wasm.call(870, [path, closed, lockPlane]);
   return out === NO_WASM ? pathFramesTs(path, closed, lockPlane) : (out as PathFrames);
+}
+
+// the fast lane's buffers for pathFrames (kept, grown between calls)
+let PF_IN = new Float64Array(64);
+let PF_OUT = new Float64Array(64);
+
+/** The PathFrames the fast lane's answer gives: segs, total, the lengths, the dirs, then the frames (each a count first). */
+function pathFramesFlat(f: Float64Array): PathFrames {
+  let at = 0;
+  const segs = f[at++]!;
+  const total = f[at++]!;
+  const nl = f[at++]!;
+  const lengths: number[] = new Array(nl);
+  for (let i = 0; i < nl; i++) lengths[i] = f[at++]!;
+  const nd = f[at++]!;
+  const dirs: number[][] = new Array(nd);
+  for (let i = 0; i < nd; i++) {
+    dirs[i] = [f[at++]!, f[at++]!, f[at++]!];
+  }
+  const nf = f[at++]!;
+  const frames: { right: number[]; up: number[] }[] = new Array(nf);
+  for (let i = 0; i < nf; i++) {
+    const right = [f[at++]!, f[at++]!, f[at++]!];
+    const up = [f[at++]!, f[at++]!, f[at++]!];
+    frames[i] = { right, up };
+  }
+  return { segs, dirs, frames, lengths, total };
 }
 
 /**
