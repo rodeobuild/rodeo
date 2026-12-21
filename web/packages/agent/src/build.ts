@@ -733,16 +733,18 @@ interface Reader {
   panes(key: string, def: [number, number]): [number, number];
   list(key: string): Json[];
   raw(key: string): unknown;
+  /** marks a field read, as raw does, without reading it (the replay of a flat answer) */
+  mark(key: string): void;
   unused(): string[];
 }
 
 function reader(o: Json, where: string): Reader {
-  const used = new Set<string>(["kind"]);
+  const used: string[] = ["kind"];
   const fail = (message: string): never => {
     throw new Error(`${where}: ${message}`);
   };
   const raw = (key: string): unknown => {
-    used.add(key);
+    used.push(key);
     return o[key] ?? undefined;
   };
   const point = (v: unknown, what: string): Pt => {
@@ -756,6 +758,9 @@ function reader(o: Json, where: string): Reader {
     has: (key) => o[key] !== undefined && o[key] !== null,
     fail,
     raw,
+    mark: (key) => {
+      used.push(key);
+    },
     num(key, def, lo, hi, unit = "") {
       const v = raw(key);
       if (v === undefined || v === null) return def === undefined ? fail(`${key} is needed (a number${unit === "°" ? " of degrees" : unit ? " of millimetres" : ""})`) : def;
@@ -841,7 +846,7 @@ function reader(o: Json, where: string): Reader {
       if (!Array.isArray(v) || !v.every(isObj)) return fail(`${key} must be a list of objects`);
       return v;
     },
-    unused: () => Object.keys(o).filter((k) => !used.has(k) && o[k] !== undefined),
+    unused: () => Object.keys(o).filter((k) => !used.includes(k) && o[k] !== undefined),
   };
 }
 
@@ -1010,6 +1015,104 @@ interface Placed {
 }
 
 /**
+ * The strings a flat answer names by index into this list (negative in the answer: -(index + 1)), in the order walls.rs
+ * VOCAB gives them.
+ */
+const FLAT_VOCAB: readonly string[] = [
+  "Walls",
+  "Floors",
+  "Windows",
+  "Glazing",
+  "Doors",
+  "Steps",
+  "Chimneys",
+  "Garden",
+  "Planting",
+  "Fences",
+  "Roof",
+  "Window",
+  "Door",
+  "Wall",
+  "Floor",
+  "Slab",
+  "Hedge",
+  "Dormer",
+  "Chimney",
+  "Tree",
+  "Shrub",
+  "Fence",
+  "Surface",
+  " ",
+  "frame",
+  "leaf",
+  "handle",
+  "sash",
+  "glazing bar",
+  "glass",
+  "panel",
+  "lintel",
+  "threshold",
+  "sill",
+  "sash lift",
+  "mullion",
+  "letterbox",
+  "ledge",
+  "knocker",
+  "fastener",
+  "drip",
+  "brace",
+  "board",
+  "slab",
+  "roof",
+  "parapet",
+  "step",
+  "stack",
+  "pot",
+  "cap",
+  "trunk",
+  "foliage",
+  "canopy",
+  "fruit",
+  "edging",
+  "cheek",
+  "wall",
+  "base",
+  "wallThickness",
+  "line",
+  "height",
+  "a",
+  "b",
+  "at",
+  "facing",
+  "angle",
+  "width",
+  "style",
+  "color",
+  "glassColor",
+  "glassOpacity",
+  "metalColor",
+  "panes",
+  "leaves",
+  "sillBoard",
+  "handles",
+  "frameDepth",
+  "reveal",
+  "frameColor",
+  "leafThickness",
+  "hinge",
+  "top",
+  "thickness",
+  "outline",
+  "path",
+  "closed",
+  "count",
+  "rise",
+  "going",
+  "landing",
+  "name",
+];
+
+/**
  * The cursor over a flat answer (walls.rs Em::flat, read by replayFlat): a class, so reading makes no closure per element.
  * `slots` holds the results of the earlier next and group events, in order.
  */
@@ -1025,9 +1128,10 @@ class FlatCursor {
   num(): number {
     return this.f[this.at++]!;
   }
-  /** a string of the table, by its index */
+  /** a string, by its index: negative for FLAT_VOCAB's, else the answer's table's */
   tab(): string {
-    return this.tbl[this.f[this.at++]!]!;
+    const v = this.f[this.at++]!;
+    return v < 0 ? FLAT_VOCAB[-v - 1]! : this.tbl[v]!;
   }
   /** a run of UTF-16 units: a chunk a String.fromCharCode call (the same text as one call a unit) */
   str(): string {
@@ -1152,7 +1256,7 @@ function readTable(c: FlatCursor): void {
 function replayFlat(f: Float64Array, r: Reader, out: Out): void {
   const c = new FlatCursor(f);
   readTable(c);
-  for (let n = c.num(); n > 0; n--) r.raw(c.tab());
+  for (let n = c.num(); n > 0; n--) r.mark(c.tab());
   for (let n = c.num(); n > 0; n--) {
     const k = f[c.at++];
     if (k === 1) c.slots.push(out.next(c.tab()));
@@ -1621,8 +1725,115 @@ function doorIn(q: Reader, hole: Hole, out: Out): void {
   }
 }
 
-/** A standalone window or door: build operation 606, in Rust, marking the fields it read. */
+/**
+ * The opening's fields, in the order elements.rs OPENING_KEYS reads them, each with its kind (and a pick's or flag's
+ * options, the style's depending on door or window). Written by openingFlat.
+ */
+const OPENING_LINE = ["outer", "centre", "center"] as const;
+const STONE_TIMBER = ["stone", "timber"] as const;
+const LEFT_RIGHT = ["left", "right"] as const;
+const OPENING_FIELDS: readonly (readonly [string, "num" | "bool" | "pt" | "panes" | "step" | "color" | "pick" | "flag" | "style", (readonly string[])?])[] = [
+  ["base", "num"], ["wallThickness", "num"], ["line", "pick", OPENING_LINE], ["height", "num"], ["sill", "num"],
+  ["a", "pt"], ["b", "pt"], ["at", "pt"], ["facing", "num"], ["angle", "num"], ["width", "num"], ["style", "style"],
+  ["color", "color"], ["glassColor", "color"], ["glassOpacity", "num"], ["metalColor", "color"], ["panes", "panes"],
+  ["leaves", "num"], ["sillBoard", "flag", STONE_TIMBER], ["handles", "bool"], ["lintel", "flag", STONE_TIMBER],
+  ["frame", "num"], ["frameDepth", "num"], ["reveal", "num"], ["frameColor", "color"], ["leafThickness", "num"],
+  ["hinge", "pick", LEFT_RIGHT], ["handle", "bool"], ["letterbox", "bool"], ["knocker", "bool"], ["step", "step"],
+];
+
+/**
+ * Writes an opening's spec into OPENING_IN as elements.rs opening_fast reads it: the name (text), the door flag, then two
+ * numbers for each field of OPENING_FIELDS (absent as NaN; a flag -1 for false, else its option's index; a point's y), then
+ * the colours as a text tail. False where the spec holds a value the reader would refuse (the general call then reads it
+ * and makes the message).
+ */
+const OPENING_IN = new FlatIn();
+const OPENING_OUT = { out: new Float64Array(1024) };
+
+function openingFlat(spec: Json, name: string | null | undefined, door: boolean): boolean {
+  if (!isObj(spec)) return false;
+  const i = OPENING_IN;
+  i.reset();
+  if (!i.text(name)) return false;
+  i.put(door ? 1 : 0);
+  const texts: [number, string][] = [];
+  for (let k = 0; k < OPENING_FIELDS.length; k++) {
+    const [key, kind, list] = OPENING_FIELDS[k]!;
+    const v = spec[key];
+    const absent = v === undefined || v === null;
+    let a = Number.NaN;
+    let b = Number.NaN;
+    if (kind === "num") {
+      if (!absent) {
+        if (!isNum(v)) return false;
+        a = v;
+      }
+    } else if (kind === "step") {
+      if (v === true) a = 150;
+      else if (v === false) a = 0;
+      else if (!absent) {
+        if (!isNum(v)) return false;
+        a = v;
+      }
+    } else if (kind === "bool") {
+      if (!absent) {
+        if (typeof v !== "boolean") return false;
+        a = v ? 1 : 0;
+      }
+    } else if (kind === "pick" || kind === "flag" || kind === "style") {
+      const opts: readonly string[] = kind === "style" ? (door ? DOOR_STYLES : WINDOW_STYLES) : list!;
+      if (!absent) {
+        if (kind === "flag" && v === false) a = -1;
+        else if (kind === "flag" && v === true) a = 0;
+        else if (typeof v === "string") {
+          const at = opts.indexOf(v.toLowerCase());
+          if (at < 0) return false;
+          a = at;
+        } else return false;
+      }
+    } else if (kind === "pt") {
+      if (!absent) {
+        if (Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1])) {
+          a = v[0];
+          b = v[1];
+        } else if (isObj(v) && isNum(v.x) && isNum(v.y)) {
+          a = v.x;
+          b = v.y;
+        } else return false;
+      }
+    } else if (kind === "panes") {
+      if (!absent) {
+        if (Array.isArray(v) && v.length === 2 && v.every((x) => isNum(x) && Number.isInteger(x) && x >= 1 && x <= 12)) {
+          a = v[0] as number;
+          b = v[1] as number;
+        } else return false;
+      }
+    } else if (kind === "color") {
+      if (!absent) {
+        if (typeof v !== "string" || v.length === 0) return false;
+        texts.push([k, v]);
+      }
+    }
+    i.put(a);
+    i.put(b);
+  }
+  i.put(texts.length);
+  for (const [k, s] of texts) {
+    i.put(k);
+    i.text(s);
+  }
+  return true;
+}
+
+/** an opening: build operation 606, on the fast lane when the spec is as openingFlat writes it, else in Rust, marking the fields it read. */
 function buildOpening(r: Reader, out: Out, door: boolean): void {
+  if (openingFlat(r.spec, out.name, door)) {
+    const f = fastAnswer(606, OPENING_IN.done(), OPENING_OUT);
+    if (f) {
+      replayFlat(f, r, out);
+      return;
+    }
+  }
   const res = wasm.call(606, [r.where, r.spec, out.name ?? null, door ? "Door" : "Window"]);
   if (res === NO_WASM) return buildOpeningTs(r, out, door);
   replayFlat(res as Float64Array, r, out);

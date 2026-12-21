@@ -5,7 +5,7 @@
 use crate::build::{ccw_loop, is_num, is_simple, signed_area, tidy, P};
 use crate::elements::{offset_loop, shade};
 use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
-use crate::walls::{clamp, clip, fpt, lit, meet, padd, part, pcross, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
+use crate::walls::{clamp, clip, fpt, lit, meet, padd, part, part_text, pcross, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Em, Frame, Hole, Txt};
 use rodeo_format::js;
 use rodeo_format::Value;
 
@@ -142,7 +142,7 @@ fn pitched_roof(em: &mut Em, put: &Put, poly: &[P], over: &[f64], fill: &[bool],
             let bottom: Vec<V3> = lp.iter().map(|q| [q.x, q.y, under(pl, *q)]).collect();
             let top_loop: Vec<V3> = upper.iter().map(|q| [q.x, q.y, top(i, *q)]).collect();
             slope += 1;
-            part(em, put.label, put.g, &format!("slope {slope}"), &look.color, mesh_of(&loft(&bottom, &top_loop)), "Roof", None);
+            part_text(em, put.label, put.g, &format!("slope {slope}"), &look.color, mesh_of(&loft(&bottom, &top_loop)), "Roof", None);
             tops.push((i, top_loop));
         }
     }
@@ -974,6 +974,6 @@ pub fn call(own_op: u32, input: &Value) -> Result<Value, String> {
     let mut rd = Rd::new(wh, spec);
     let mut em = Em::new();
     roof(&mut rd, &mut em, name)?;
-    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+    let used: Vec<&'static str> = rd.used.iter().skip(1).copied().collect();
     Ok(em.reply(&used))
 }

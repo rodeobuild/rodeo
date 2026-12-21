@@ -6,7 +6,7 @@
 //! An opening's unused fields become notes here, as the TypeScript's reader would.
 
 use crate::build::{is_num, signed_area, P};
-use crate::solids::{fmt, loft, mesh_of, prism_of, Rd, Shape, Unit};
+use crate::solids::{fmt, loft, mesh_of, prism_of, prism_of_clean, Rd, Shape, Unit};
 use rodeo_format::js;
 use rodeo_format::Value;
 use std::borrow::Cow;
@@ -29,6 +29,8 @@ const DOOR_STYLES: [&str; 7] = ["panel", "plank", "ledged", "glazed", "french", 
 #[derive(Clone, Debug)]
 pub(crate) enum Pc {
     S(String),
+    /// text known at compile time (a part's name, its " " and its kind): no String made for it
+    St(&'static str),
     Slot(usize),
 }
 
@@ -43,17 +45,13 @@ pub(crate) fn tx(parts: &[Txt]) -> Txt {
     parts.iter().flatten().cloned().collect()
 }
 
-/// One event the TypeScript replays onto its output (see `Em::flat` for the layout it arrives in).
-pub(crate) enum Ev {
-    Next(Cow<'static, str>),
-    Group(Txt),
-    Add { cat: &'static str, name: Txt, color: String, shape: Option<Shape>, group: Option<Txt>, opacity: Option<f64> },
-    Note(Txt),
-}
-
-/// The events the TypeScript replays onto its output, and the number of results they make.
+/// The events the TypeScript replays onto its output, written as they are made (the answer's layout: see `Em::flat`).
+/// An event is written into the answer's body at once, with no event object kept: a part's name is written from its label
+/// by reference (`add_named`), so a part makes no copy of its label and no String.
 pub(crate) struct Em {
-    pub(crate) ev: Vec<Ev>,
+    body: Vec<f64>,
+    nev: usize,
+    tab: Tab,
     slots: usize,
 }
 
@@ -116,6 +114,7 @@ impl<'a> Cur<'a> {
 }
 
 fn put_str(out: &mut Vec<f64>, s: &str) {
+    out.reserve(s.len() + 1);
     let at = out.len();
     out.push(0.0);
     for u in s.encode_utf16() {
@@ -139,55 +138,172 @@ impl std::hash::Hasher for Fx {
     }
 }
 
-/// The answer's string table: each distinct string once, under its index.
-/// The keys borrow the strings the answer is made from (the events and the fields read), so a string is copied once, into
-/// the answer's table.
-struct Tab<'a> {
-    list: Vec<&'a str>,
-    at: HashMap<&'a str, usize, std::hash::BuildHasherDefault<Fx>>,
+/// The strings a flat answer names by index into this list rather than its own table (written as -(index + 1), so a
+/// string is never written twice): the categories, the names and pieces of parts, and the fields read. build.ts's
+/// FLAT_VOCAB is the same list in the same order (the checks compare the answers, so a difference shows).
+pub(crate) const VOCAB: [&str; 91] = [
+    "Walls",
+    "Floors",
+    "Windows",
+    "Glazing",
+    "Doors",
+    "Steps",
+    "Chimneys",
+    "Garden",
+    "Planting",
+    "Fences",
+    "Roof",
+    "Window",
+    "Door",
+    "Wall",
+    "Floor",
+    "Slab",
+    "Hedge",
+    "Dormer",
+    "Chimney",
+    "Tree",
+    "Shrub",
+    "Fence",
+    "Surface",
+    " ",
+    "frame",
+    "leaf",
+    "handle",
+    "sash",
+    "glazing bar",
+    "glass",
+    "panel",
+    "lintel",
+    "threshold",
+    "sill",
+    "sash lift",
+    "mullion",
+    "letterbox",
+    "ledge",
+    "knocker",
+    "fastener",
+    "drip",
+    "brace",
+    "board",
+    "slab",
+    "roof",
+    "parapet",
+    "step",
+    "stack",
+    "pot",
+    "cap",
+    "trunk",
+    "foliage",
+    "canopy",
+    "fruit",
+    "edging",
+    "cheek",
+    "wall",
+    "base",
+    "wallThickness",
+    "line",
+    "height",
+    "a",
+    "b",
+    "at",
+    "facing",
+    "angle",
+    "width",
+    "style",
+    "color",
+    "glassColor",
+    "glassOpacity",
+    "metalColor",
+    "panes",
+    "leaves",
+    "sillBoard",
+    "handles",
+    "frameDepth",
+    "reveal",
+    "frameColor",
+    "leafThickness",
+    "hinge",
+    "top",
+    "thickness",
+    "outline",
+    "path",
+    "closed",
+    "count",
+    "rise",
+    "going",
+    "landing",
+    "name",
+];
+
+fn vocab_index(s: &str) -> Option<usize> {
+    static MAP: std::sync::OnceLock<HashMap<&'static str, usize, std::hash::BuildHasherDefault<Fx>>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| VOCAB.iter().enumerate().map(|(i, v)| (*v, i)).collect()).get(s).copied()
 }
 
-/// Up to this many strings, a table is searched in turn (a short compare beats hashing); past it, the map is built.
-const TAB_LINEAR: usize = 32;
-
-impl<'a> Default for Tab<'a> {
-    fn default() -> Self {
-        Tab { list: Vec::with_capacity(16), at: HashMap::default() }
-    }
+/// The answer's string table: each distinct string once, under its index. Strings known at compile time are kept as
+/// borrowed (`idx_s`); the rest are copied once, when first seen. Found by a hash (the fast Fx), since a part's name
+/// looks up several strings and a search through the list cost more than the hash.
+struct Tab {
+    list: Vec<Cow<'static, str>>,
+    at: HashMap<Cow<'static, str>, usize, std::hash::BuildHasherDefault<Fx>>,
+    /// the last index found for each compile-time string, by its address and length (direct-mapped): a static string's
+    /// address and text never change, so a hit is the same index as a lookup would give
+    recent: [(usize, usize, f64); 32],
 }
 
-impl<'a> Tab<'a> {
-    fn idx(&mut self, s: &'a str) -> f64 {
-        if self.list.len() <= TAB_LINEAR {
-            if let Some(i) = self.list.iter().position(|t| *t == s) {
-                return i as f64;
-            }
-            self.list.push(s);
-            if self.list.len() > TAB_LINEAR {
-                self.at = self.list.iter().enumerate().map(|(i, t)| (*t, i)).collect();
-            }
-            return (self.list.len() - 1) as f64;
-        }
-        if let Some(&i) = self.at.get(s) {
-            return i as f64;
-        }
+impl Tab {
+    fn push(&mut self, s: Cow<'static, str>) -> usize {
         let i = self.list.len();
+        self.at.insert(s.clone(), i);
         self.list.push(s);
-        self.at.insert(s, i);
-        i as f64
+        i
+    }
+
+    /// the index of s, adding it (copied) if it is new
+    fn idx(&mut self, s: &str) -> f64 {
+        match self.at.get(s) {
+            Some(&i) => i as f64,
+            None => self.push(Cow::Owned(s.to_string())) as f64,
+        }
+    }
+
+    /// the index of a string known at compile time, adding it (borrowed) if it is new
+    fn idx_s(&mut self, s: &'static str) -> f64 {
+        let (p, n) = (s.as_ptr() as usize, s.len());
+        let k = (p >> 3) & 31;
+        let hit = self.recent[k];
+        if hit.0 == p && hit.1 == n {
+            return hit.2;
+        }
+        let i = match vocab_index(s) {
+            Some(v) => -(v as f64) - 1.0,
+            None => match self.at.get(s) {
+                Some(&i) => i as f64,
+                None => self.push(Cow::Borrowed(s)) as f64,
+            },
+        };
+        self.recent[k] = (p, n, i);
+        i
     }
 }
-fn put_txt<'a>(out: &mut Vec<f64>, tab: &mut Tab<'a>, t: &'a Txt) {
-    out.push(t.len() as f64);
+
+/// The pieces of a name or note, each as put_txt writes them (no piece count).
+fn put_pieces(body: &mut Vec<f64>, tab: &mut Tab, t: &Txt) {
     for p in t {
         match p {
             Pc::S(s) => {
-                out.push(0.0);
-                out.push(tab.idx(s.as_str()));
+                let i = tab.idx(s.as_str());
+                body.push(0.0);
+                body.push(i);
+            }
+            Pc::St(s) => {
+                let i = tab.idx_s(s);
+                body.push(0.0);
+                body.push(i);
             }
             Pc::Slot(i) => {
-                out.push(1.0);
-                out.push(*i as f64);
+                body.push(1.0);
+                body.push(*i as f64);
             }
         }
     }
@@ -221,7 +337,12 @@ fn put_shape(out: &mut Vec<f64>, s: &Option<Shape>) {
 
 impl Em {
     pub(crate) fn new() -> Em {
-        Em { ev: Vec::new(), slots: 0 }
+        let tab = Tab {
+            list: Vec::with_capacity(16),
+            at: HashMap::with_capacity_and_hasher(32, std::hash::BuildHasherDefault::<Fx>::default()),
+            recent: [(usize::MAX, 0, 0.0); 32],
+        };
+        Em { body: Vec::with_capacity(256), nev: 0, tab, slots: 0 }
     }
 
     fn slot(&mut self) -> Txt {
@@ -229,85 +350,108 @@ impl Em {
         vec![Pc::Slot(self.slots - 1)]
     }
 
+    /// A name or note (Txt) into the body: its piece count, then its pieces.
+    fn put_txt(&mut self, t: &Txt) {
+        self.body.push(t.len() as f64);
+        put_pieces(&mut self.body, &mut self.tab, t);
+    }
+
     /// out.next(base): a name from the output's counter.
     pub(crate) fn next(&mut self, base: impl Into<Cow<'static, str>>) -> Txt {
-        self.ev.push(Ev::Next(base.into()));
+        let i = match base.into() {
+            Cow::Borrowed(s) => self.tab.idx_s(s),
+            Cow::Owned(s) => self.tab.idx(&s),
+        };
+        self.nev += 1;
+        self.body.push(1.0);
+        self.body.push(i);
         self.slot()
     }
 
     /// out.group(label): the group key for things named label.
     pub(crate) fn group(&mut self, label: &Txt) -> Txt {
-        self.ev.push(Ev::Group(label.clone()));
+        self.nev += 1;
+        self.body.push(2.0);
+        self.put_txt(label);
         self.slot()
     }
 
     /// out.add(category, name, colour, shape, group, opacity).
     pub(crate) fn add(&mut self, cat: &'static str, name: Txt, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
-        self.ev.push(Ev::Add { cat, name, color: color.to_string(), shape, group: group.cloned(), opacity });
+        self.nev += 1;
+        self.body.push(3.0);
+        let c = self.tab.idx_s(cat);
+        self.body.push(c);
+        self.put_txt(&name);
+        self.add_rest(color, shape, group, opacity);
+    }
+
+    /// out.add with the name `label`, then " " and `suffix`: the label is written by reference (no copy of it made).
+    pub(crate) fn add_named(&mut self, cat: &'static str, label: &Txt, suffix: &'static str, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
+        self.nev += 1;
+        self.body.push(3.0);
+        let c = self.tab.idx_s(cat);
+        self.body.push(c);
+        self.body.push((label.len() + 2) as f64);
+        put_pieces(&mut self.body, &mut self.tab, label);
+        let sp = self.tab.idx_s(" ");
+        self.body.push(0.0);
+        self.body.push(sp);
+        let sf = self.tab.idx_s(suffix);
+        self.body.push(0.0);
+        self.body.push(sf);
+        self.add_rest(color, shape, group, opacity);
+    }
+
+    /// the colour, shape, group and opacity of an add
+    fn add_rest(&mut self, color: &str, shape: Option<Shape>, group: Option<&Txt>, opacity: Option<f64>) {
+        let k = self.tab.idx(color);
+        self.body.push(k);
+        put_shape(&mut self.body, &shape);
+        match group {
+            Some(g) => {
+                self.body.push(1.0);
+                self.put_txt(g);
+            }
+            None => self.body.push(0.0),
+        }
+        match opacity {
+            Some(o) => {
+                self.body.push(1.0);
+                self.body.push(o);
+            }
+            None => self.body.push(0.0),
+        }
     }
 
     /// out.note(text): the TypeScript prefixes the element's name.
     pub(crate) fn note(&mut self, text: Txt) {
-        self.ev.push(Ev::Note(text));
+        self.nev += 1;
+        self.body.push(4.0);
+        self.put_txt(&text);
     }
 
     /// The answer: the fields read (`used`) and these events, in the flat layout above.
-    pub(crate) fn flat<'a, S: AsRef<str>>(&'a self, used: &'a [S]) -> Vec<f64> {
-        let mut tab = Tab::default();
-        let mut body: Vec<f64> = Vec::with_capacity(16 + 24 * self.ev.len());
-        body.push(used.len() as f64);
+    pub(crate) fn flat(&mut self, used: &[&'static str]) -> Vec<f64> {
+        let mut u: Vec<f64> = Vec::with_capacity(used.len() + 1);
+        u.push(used.len() as f64);
         for k in used {
-            body.push(tab.idx(k.as_ref()));
+            let i = self.tab.idx_s(k);
+            u.push(i);
         }
-        body.push(self.ev.len() as f64);
-        for ev in &self.ev {
-            match ev {
-                Ev::Next(base) => {
-                    body.push(1.0);
-                    body.push(tab.idx(base.as_ref()));
-                }
-                Ev::Group(label) => {
-                    body.push(2.0);
-                    put_txt(&mut body, &mut tab, label);
-                }
-                Ev::Add { cat, name, color, shape, group, opacity } => {
-                    body.push(3.0);
-                    body.push(tab.idx(cat));
-                    put_txt(&mut body, &mut tab, name);
-                    body.push(tab.idx(color.as_str()));
-                    put_shape(&mut body, shape);
-                    match group {
-                        Some(g) => {
-                            body.push(1.0);
-                            put_txt(&mut body, &mut tab, g);
-                        }
-                        None => body.push(0.0),
-                    }
-                    match opacity {
-                        Some(o) => {
-                            body.push(1.0);
-                            body.push(*o);
-                        }
-                        None => body.push(0.0),
-                    }
-                }
-                Ev::Note(text) => {
-                    body.push(4.0);
-                    put_txt(&mut body, &mut tab, text);
-                }
-            }
-        }
-        let mut out: Vec<f64> = Vec::with_capacity(body.len() + 8 * tab.list.len() + 1);
-        out.push(tab.list.len() as f64);
-        for s in &tab.list {
+        let mut out: Vec<f64> = Vec::with_capacity(self.body.len() + u.len() + 8 * self.tab.list.len() + 2);
+        out.push(self.tab.list.len() as f64);
+        for s in &self.tab.list {
             put_str(&mut out, s);
         }
-        out.extend(body);
+        out.extend(u);
+        out.push(self.nev as f64);
+        out.extend_from_slice(&self.body);
         out
     }
 
     /// The reply: the flat answer as a Float64Array (the TypeScript's decodeEvents reads it).
-    pub(crate) fn reply<S: AsRef<str>>(&self, used: &[S]) -> Value {
+    pub(crate) fn reply(&mut self, used: &[&'static str]) -> Value {
         Value::F64s(self.flat(used))
     }
 }
@@ -316,7 +460,7 @@ impl Em {
 
 impl<'a> Rd<'a> {
     /// bool: true or false; `def` when absent.
-    pub(crate) fn boolean(&mut self, key: &str, def: bool) -> Result<bool, String> {
+    pub(crate) fn boolean(&mut self, key: &'static str, def: bool) -> Result<bool, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -328,7 +472,7 @@ impl<'a> Rd<'a> {
     }
 
     /// pick: one of the options (any case); `def` when absent.
-    pub(crate) fn pick(&mut self, key: &str, options: &[&'static str], def: &'static str) -> Result<&'static str, String> {
+    pub(crate) fn pick(&mut self, key: &'static str, options: &[&'static str], def: &'static str) -> Result<&'static str, String> {
         let key = if self.window_alias && key == "style" { "windowStyle" } else { key };
         let v = self.raw(key);
         if Self::absent(v) {
@@ -344,7 +488,7 @@ impl<'a> Rd<'a> {
     }
 
     /// flag: false, true (the first option), or one of the options; `def` when absent (None: false).
-    pub(crate) fn flag(&mut self, key: &str, options: &[&'static str], def: Option<&'static str>) -> Result<Option<&'static str>, String> {
+    pub(crate) fn flag(&mut self, key: &'static str, options: &[&'static str], def: Option<&'static str>) -> Result<Option<&'static str>, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -364,7 +508,7 @@ impl<'a> Rd<'a> {
     }
 
     /// text: a non-empty string, trimmed; None when absent.
-    pub(crate) fn text(&mut self, key: &str) -> Result<Option<String>, String> {
+    pub(crate) fn text(&mut self, key: &'static str) -> Result<Option<String>, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(None);
@@ -376,7 +520,7 @@ impl<'a> Rd<'a> {
     }
 
     /// panes: [columns, rows], whole numbers from 1 to 12; a string "3x2", or {cols, rows}; `def` when absent.
-    pub(crate) fn panes(&mut self, key: &str, def: (f64, f64)) -> Result<(f64, f64), String> {
+    pub(crate) fn panes(&mut self, key: &'static str, def: (f64, f64)) -> Result<(f64, f64), String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -406,7 +550,7 @@ impl<'a> Rd<'a> {
     }
 
     /// list: a list of objects; none when absent.
-    pub(crate) fn list(&mut self, key: &str) -> Result<Vec<&'a Value>, String> {
+    pub(crate) fn list(&mut self, key: &'static str) -> Result<Vec<&'a Value>, String> {
         let v: &'a Value = self.raw(key);
         if Self::absent(v) {
             return Ok(Vec::new());
@@ -419,7 +563,7 @@ impl<'a> Rd<'a> {
     }
 
     /// has: the field is set (it does not count as read).
-    pub(crate) fn has(&self, key: &str) -> bool {
+    pub(crate) fn has(&self, key: &'static str) -> bool {
         !Self::absent(self.spec.get(key))
     }
 
@@ -428,7 +572,7 @@ impl<'a> Rd<'a> {
         match self.spec {
             Value::Obj(kv) => kv
                 .iter()
-                .filter(|(k, v)| !matches!(v, Value::Undefined) && !self.used.iter().any(|u| u == k.as_str()))
+                .filter(|(k, v)| !matches!(v, Value::Undefined) && !self.used.iter().any(|u| *u == k.as_str()))
                 .map(|(k, _)| k.as_str().to_string())
                 .collect(),
             _ => Vec::new(),
@@ -535,7 +679,15 @@ fn fv3(f: &Frame, s: f64, n: f64, z: f64) -> V3 {
 
 /// A box in a frame, as an upright prism.
 pub(crate) fn fbox(f: &Frame, s0: f64, s1: f64, n0: f64, n1: f64, z0: f64, z1: f64) -> Option<Shape> {
-    prism_of(&[fpt(f, s0, n0), fpt(f, s1, n0), fpt(f, s1, n1), fpt(f, s0, n1)], f.z + z0.min(z1), f.z + z0.max(z1))
+    let o = [fpt(f, s0, n0), fpt(f, s1, n0), fpt(f, s1, n1), fpt(f, s0, n1)];
+    let (zlo, zhi) = (f.z + z0.min(z1), f.z + z0.max(z1));
+    // a rectangle with every side over 0.02 mm is what tidy (0.01 mm) leaves as it is: each corner stands off the line
+    // through its neighbours by at least side/√2 (over 0.01), and no two corners are near: so prism_of's tidy is skipped
+    let side = |a: P, b: P| ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).sqrt();
+    if (0..4).all(|i| side(o[i], o[(i + 1) % 4]) > 0.02) {
+        return prism_of_clean(&o, zlo, zhi);
+    }
+    prism_of(&o, zlo, zhi)
 }
 
 /// A convex profile in a frame's s-z plane, run across from n0 to n1.
@@ -623,7 +775,7 @@ fn clear_of(r: &Run) -> (f64, f64) {
 }
 
 /// A path's points with repeats dropped; a last point back on the first closes it.
-pub(crate) fn path_of(rd: &mut Rd, key: &str, closed_def: bool) -> Result<(Vec<P>, bool), String> {
+pub(crate) fn path_of(rd: &mut Rd, key: &'static str, closed_def: bool) -> Result<(Vec<P>, bool), String> {
     let raw = rd.pts(key, 2)?;
     let closed0 = rd.boolean("closed", closed_def)?;
     let (path, closed, enough) = path_rules(&raw, closed0);
@@ -648,6 +800,216 @@ pub(crate) fn path_rules(raw: &[P], closed0: bool) -> (Vec<P>, bool, bool) {
 
 // ---- windows and doors --------------------------------------------------------------------------
 
+// ---- the fields of a window or door, read from the agent's spec (Rd) or from the fast lane's flat spec (FlatFields) ----
+
+/// The reads window_in, door_in and an opening's own fields make: each marks the field read, as Rd does, and fails as Rd
+/// does. Rd reads the spec; FlatFields reads the numbers the TypeScript writes for the fast lane (elements.rs opening_fast).
+pub(crate) trait Fields {
+    fn has(&self, key: &'static str) -> bool;
+    fn fail(&self, m: &str) -> String;
+    fn num(&mut self, key: &'static str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String>;
+    fn int(&mut self, key: &'static str, def: f64, lo: f64, hi: f64) -> Result<f64, String>;
+    fn color(&mut self, key: &'static str, def: &str) -> Result<String, String>;
+    fn pick(&mut self, key: &'static str, options: &[&'static str], def: &'static str) -> Result<&'static str, String>;
+    fn flag(&mut self, key: &'static str, options: &[&'static str], def: Option<&'static str>) -> Result<Option<&'static str>, String>;
+    fn boolean(&mut self, key: &'static str, def: bool) -> Result<bool, String>;
+    fn panes(&mut self, key: &'static str, def: (f64, f64)) -> Result<(f64, f64), String>;
+    fn pt(&mut self, key: &'static str) -> Result<P, String>;
+    /// a door's step: true is 150, false or absent 0, a height from 0 to 1000
+    fn step(&mut self) -> Result<f64, String>;
+}
+
+impl<'a> Fields for Rd<'a> {
+    fn has(&self, key: &'static str) -> bool {
+        Rd::has(self, key)
+    }
+    fn fail(&self, m: &str) -> String {
+        Rd::fail(self, m)
+    }
+    fn num(&mut self, key: &'static str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String> {
+        Rd::num(self, key, def, lo, hi, unit)
+    }
+    fn int(&mut self, key: &'static str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
+        Rd::int(self, key, def, lo, hi)
+    }
+    fn color(&mut self, key: &'static str, def: &str) -> Result<String, String> {
+        Rd::color(self, key, def)
+    }
+    fn pick(&mut self, key: &'static str, options: &[&'static str], def: &'static str) -> Result<&'static str, String> {
+        Rd::pick(self, key, options, def)
+    }
+    fn flag(&mut self, key: &'static str, options: &[&'static str], def: Option<&'static str>) -> Result<Option<&'static str>, String> {
+        Rd::flag(self, key, options, def)
+    }
+    fn boolean(&mut self, key: &'static str, def: bool) -> Result<bool, String> {
+        Rd::boolean(self, key, def)
+    }
+    fn panes(&mut self, key: &'static str, def: (f64, f64)) -> Result<(f64, f64), String> {
+        Rd::panes(self, key, def)
+    }
+    fn pt(&mut self, key: &'static str) -> Result<P, String> {
+        Rd::pt(self, key)
+    }
+    fn step(&mut self) -> Result<f64, String> {
+        let v: &'a Value = self.raw("step");
+        match v {
+            Value::Bool(true) => Ok(150.0),
+            Value::Undefined | Value::Null | Value::Bool(false) => Ok(0.0),
+            v => match is_num(v) {
+                Some(x) if (0.0..=1000.0).contains(&x) => Ok(x),
+                _ => Err(self.fail("step must be true, false or a height from 0 to 1000 mm")),
+            },
+        }
+    }
+}
+
+/// The keys of an opening's flat spec, in the order the TypeScript writes them (build.ts OPENING_SPEC): each key takes two
+/// numbers (the value, and a point's y; NaN absent), and a colour is written in the text tail instead.
+pub(crate) const OPENING_KEYS: [&str; 31] = [
+    "base", "wallThickness", "line", "height", "sill", "a", "b", "at", "facing", "angle", "width", "style", "color", "glassColor",
+    "glassOpacity", "metalColor", "panes", "leaves", "sillBoard", "handles", "lintel", "frame", "frameDepth", "reveal", "frameColor",
+    "leafThickness", "hinge", "handle", "letterbox", "knocker", "step",
+];
+
+/// The fields of an opening as the fast lane's flat spec gives them (elements.rs opening_fast): the numbers by key, and the
+/// colours by key. Each read marks its key used, as Rd does; a value the TypeScript could not write exactly is never here
+/// (it runs the general call), so a read that finds nothing it needs is a failure the general call would report.
+pub(crate) struct FlatFields {
+    pub(crate) vals: [[f64; 2]; 31],
+    pub(crate) texts: Vec<(usize, String)>,
+    pub(crate) door: bool,
+    pub(crate) used: Vec<&'static str>,
+}
+
+/// OPENING_KEYS' names with their indices, in name order (binary search: a read finds its field in a few compares).
+const OPENING_BY_NAME: [(&str, usize); 31] = [
+    ("a", 5), ("angle", 9), ("at", 7), ("b", 6), ("base", 0), ("color", 12), ("facing", 8), ("frame", 21), ("frameColor", 24),
+    ("frameDepth", 22), ("glassColor", 13), ("glassOpacity", 14), ("handle", 27), ("handles", 19), ("height", 3), ("hinge", 26),
+    ("knocker", 29), ("leafThickness", 25), ("leaves", 17), ("letterbox", 28), ("line", 2), ("lintel", 20), ("metalColor", 15),
+    ("panes", 16), ("reveal", 23), ("sill", 4), ("sillBoard", 18), ("step", 30), ("style", 11), ("wallThickness", 1), ("width", 10),
+];
+
+impl FlatFields {
+    fn slot(key: &str) -> usize {
+        match OPENING_BY_NAME.binary_search_by(|(k, _)| (*k).cmp(key)) {
+            Ok(p) => OPENING_BY_NAME[p].1,
+            Err(_) => usize::MAX,
+        }
+    }
+    fn value(&self, key: &str) -> f64 {
+        let i = Self::slot(key);
+        if i == usize::MAX {
+            f64::NAN
+        } else {
+            self.vals[i][0]
+        }
+    }
+    fn text(&self, key: &str) -> Option<&String> {
+        let i = Self::slot(key);
+        self.texts.iter().find(|(k, _)| *k == i).map(|(_, s)| s)
+    }
+    fn mark(&mut self, key: &'static str) {
+        self.used.push(key);
+    }
+}
+
+impl Fields for FlatFields {
+    fn has(&self, key: &'static str) -> bool {
+        !self.value(key).is_nan() || self.text(key).is_some()
+    }
+    fn fail(&self, _m: &str) -> String {
+        String::new()
+    }
+    fn num(&mut self, key: &'static str, def: Option<f64>, lo: f64, hi: f64, _unit: Unit) -> Result<f64, String> {
+        self.mark(key);
+        let x = self.value(key);
+        if x.is_nan() {
+            return def.ok_or_else(String::new);
+        }
+        if x < lo || x > hi {
+            return Err(String::new());
+        }
+        Ok(x)
+    }
+    fn int(&mut self, key: &'static str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
+        self.mark(key);
+        let x = self.value(key);
+        if x.is_nan() {
+            return Ok(def);
+        }
+        if x.fract() != 0.0 || x < lo || x > hi {
+            return Err(String::new());
+        }
+        Ok(x)
+    }
+    fn color(&mut self, key: &'static str, def: &str) -> Result<String, String> {
+        self.mark(key);
+        let v = self.text(key).cloned();
+        crate::elements::color_text(v, def).ok_or_else(String::new)
+    }
+    fn pick(&mut self, key: &'static str, options: &[&'static str], def: &'static str) -> Result<&'static str, String> {
+        self.mark(key);
+        let x = self.value(key);
+        if x.is_nan() {
+            return Ok(def);
+        }
+        options.get(x as usize).copied().filter(|_| x.fract() == 0.0 && x >= 0.0).ok_or_else(String::new)
+    }
+    fn flag(&mut self, key: &'static str, options: &[&'static str], def: Option<&'static str>) -> Result<Option<&'static str>, String> {
+        self.mark(key);
+        let x = self.value(key);
+        if x.is_nan() {
+            return Ok(def);
+        }
+        if x == -1.0 {
+            return Ok(None);
+        }
+        options.get(x as usize).copied().map(Some).filter(|_| x.fract() == 0.0 && x >= 0.0).ok_or_else(String::new)
+    }
+    fn boolean(&mut self, key: &'static str, def: bool) -> Result<bool, String> {
+        self.mark(key);
+        let x = self.value(key);
+        if x.is_nan() {
+            return Ok(def);
+        }
+        Ok(x == 1.0)
+    }
+    fn panes(&mut self, key: &'static str, def: (f64, f64)) -> Result<(f64, f64), String> {
+        self.mark(key);
+        let i = Self::slot(key);
+        if self.vals[i][0].is_nan() {
+            return Ok(def);
+        }
+        let ok = |x: f64| x.fract() == 0.0 && (1.0..=12.0).contains(&x);
+        let (c, r) = (self.vals[i][0], self.vals[i][1]);
+        if !(ok(c) && ok(r)) {
+            return Err(String::new());
+        }
+        Ok((c, r))
+    }
+    fn pt(&mut self, key: &'static str) -> Result<P, String> {
+        self.mark(key);
+        let i = Self::slot(key);
+        if self.vals[i][0].is_nan() || self.vals[i][1].is_nan() {
+            return Err(String::new());
+        }
+        Ok(P { x: self.vals[i][0], y: self.vals[i][1] })
+    }
+    fn step(&mut self) -> Result<f64, String> {
+        self.mark("step");
+        let x = self.value("step");
+        if x.is_nan() {
+            return Ok(0.0);
+        }
+        if (0.0..=1000.0).contains(&x) {
+            Ok(x)
+        } else {
+            Err(String::new())
+        }
+    }
+}
+
+
 /// The opening a window or door fills: its frame, size, wall thickness, the room for sills and lintels, and its label.
 pub(crate) struct Hole {
     pub(crate) f: Frame,
@@ -660,7 +1022,7 @@ pub(crate) struct Hole {
 }
 
 /// Frame width, depth and set-back fitted to the wall; a note only when the agent asked for what didn't fit.
-fn fit_frame(q: &mut Rd, em: &mut Em, hole: &Hole, def_depth: f64, min_depth: f64) -> Result<(f64, f64, f64), String> {
+fn fit_frame<Q: Fields>(q: &mut Q, em: &mut Em, hole: &Hole, def_depth: f64, min_depth: f64) -> Result<(f64, f64, f64), String> {
     let mut f = q.num("frame", Some(60.0), 15.0, 400.0, Unit::Mm)?;
     let mut d = min_depth.max(q.num("frameDepth", Some(def_depth), 15.0, 1000.0, Unit::Mm)?);
     let mut r = q.num("reveal", Some(100.0), 0.0, 2000.0, Unit::Mm)?;
@@ -703,11 +1065,17 @@ fn bars(f: &Frame, sa: f64, sb: f64, za: f64, zb: f64, n0: f64, n1: f64, cols: f
 }
 
 /// add one part of an opening, named `label name`, in its group.
-pub(crate) fn part(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>) {
+pub(crate) fn part(em: &mut Em, label: &Txt, g: &Txt, name: &'static str, color: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>) {
+    // the label, then " " and the name, written from the label by reference (no copy of it)
+    em.add_named(cat, label, name, color, shape, Some(g), op);
+}
+
+/// part, with a name made at run time (the same name text as part gives).
+pub(crate) fn part_text(em: &mut Em, label: &Txt, g: &Txt, name: &str, color: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>) {
     em.add(cat, tx(&[label.clone(), lit(&format!(" {name}"))]), color, shape, Some(g), op);
 }
 
-pub(crate) fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
+pub(crate) fn window_in<Q: Fields>(q: &mut Q, hole: &Hole, em: &mut Em) -> Result<(), String> {
     let f = hole.f;
     let (w, h) = (hole.w, hole.h);
     let label = hole.label.clone();
@@ -727,7 +1095,7 @@ pub(crate) fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), Stri
     let lintel = q.flag("lintel", &["stone", "timber"], None)?;
     let (ff, dd, rr) = fit_frame(q, em, hole, if style == "sash" { 120.0 } else { 70.0 }, if style == "sash" { 60.0 } else { 30.0 })?;
     let g = em.group(&label);
-    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
+    let fpart = |em: &mut Em, name: &'static str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
     let n_f0 = -rr - dd;
     let n_f1 = -rr;
 
@@ -839,7 +1207,7 @@ pub(crate) fn window_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), Stri
     Ok(())
 }
 
-pub(crate) fn door_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String> {
+pub(crate) fn door_in<Q: Fields>(q: &mut Q, hole: &Hole, em: &mut Em) -> Result<(), String> {
     let f = hole.f;
     let (w, h) = (hole.w, hole.h);
     let label = hole.label.clone();
@@ -857,19 +1225,11 @@ pub(crate) fn door_in(q: &mut Rd, hole: &Hole, em: &mut Em) -> Result<(), String
     let handle = q.boolean("handle", true)?;
     let letterbox = q.boolean("letterbox", false)?;
     let knocker = q.boolean("knocker", false)?;
-    let step_raw = q.raw("step");
-    let step = match step_raw {
-        Value::Bool(true) => 150.0,
-        Value::Undefined | Value::Null | Value::Bool(false) => 0.0,
-        v => match is_num(v) {
-            Some(x) if (0.0..=1000.0).contains(&x) => x,
-            _ => return Err(q.fail("step must be true, false or a height from 0 to 1000 mm")),
-        },
-    };
+    let step = q.step()?;
     let lintel = q.flag("lintel", &["stone", "timber"], None)?;
     let (ff, dd, rr) = fit_frame(q, em, hole, 100.0, (hole.t).min(lt + 25.0))?;
     let g = em.group(&label);
-    let fpart = |em: &mut Em, name: &str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
+    let fpart = |em: &mut Em, name: &'static str, c: &str, shape: Option<Shape>, cat: &'static str, op: Option<f64>| part(em, &label, &g, name, c, shape, cat, op);
     let n_f0 = -rr - dd;
     let n_f1 = -rr;
 
@@ -1236,6 +1596,6 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     let mut rd = Rd::new(wh, spec);
     let mut em = Em::new();
     walls(&mut rd, &mut em, name.as_deref())?;
-    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+    let used: Vec<&'static str> = rd.used.iter().skip(1).copied().collect();
     Ok(em.reply(&used))
 }
