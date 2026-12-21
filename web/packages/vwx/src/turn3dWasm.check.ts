@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { rng } from "./vwxMarionette.fixtures.ts";
-import { turnPoint3D, turnPointsFlat, turnPointsFlatTs, type Turn3D } from "./turn3d.ts";
+import { turnedBox3D, turnedBox3DTs, turnPoint3D, turnPointsFlat, turnPointsFlatTs, type Turn3D } from "./turn3d.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(fileURLToPath(new URL("../vwx.wasm", import.meta.url))));
@@ -100,6 +100,41 @@ for (let i = 0; i < ROUNDS; i++) {
   if (routed.length !== want.length || routed.some((v, j) => !Object.is(v, want[j]))) fail(`turn ${i}: the routed turnPointsFlat differs`);
 }
 
+// turnedBox (op 1474, turnedBox3D): the plan box of a turned object's triangles, against turnedBox3DTs, to the bit; null
+// for no points, NaN, -0, Infinity and partial triples (a list that is not whole triples is read up to its last whole one)
+let boxes = 0;
+let boxNull = 0;
+for (let i = 0; i < ROUNDS; i++) {
+  const n = rnd() < 0.05 ? 100 + Math.floor(rnd() * 100) : Math.floor(rnd() * 8);
+  const xyz = randomPoints(n);
+  const extra = rnd() < 0.1 ? Math.floor(rnd() * 3) : 0;
+  const tris = extra ? xyz.slice(0, Math.max(0, xyz.length - extra)) : xyz;
+  const t = randomTurn();
+  const want = turnedBox3DTs(tris, t);
+  if (want === null) boxNull++;
+  boxes++;
+  let got: unknown;
+  try {
+    got = wasm.strict(1474, [tris, Float64Array.from([...t.rows[0], ...t.rows[1], ...t.rows[2]]), Float64Array.from(t.centre)]);
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) {
+      counts.handedOver++;
+      continue;
+    }
+    throw e;
+  }
+  const g = got === null ? null : (() => {
+    const b = got as Float64Array;
+    return { x0: b[0], y0: b[1], x1: b[2], y1: b[3] };
+  })();
+  const same = g === null || want === null ? g === want : Object.is(g.x0, want.x0) && Object.is(g.y0, want.y0) && Object.is(g.x1, want.x1) && Object.is(g.y1, want.y1);
+  if (!same) fail(`box ${i} (${tris.length / 3} points): module ${JSON.stringify(g)}, the TypeScript ${JSON.stringify(want)} (op 1474)`);
+  const routed = turnedBox3D(tris, t);
+  const rsame = routed === null || want === null ? routed === want : Object.is(routed.x0, want.x0) && Object.is(routed.y0, want.y0) && Object.is(routed.x1, want.x1) && Object.is(routed.y1, want.y1);
+  if (!rsame) fail(`box ${i}: the routed turnedBox3D differs`);
+}
+console.log(`turn3dWasm: compared ${boxes} turned boxes (${boxNull} with no points) with turnedBox3DTs`);
+
 // the time of both sides, warm, on 1,000 points
 const time = (f: () => unknown): number => {
   for (let i = 0; i < 100; i++) f();
@@ -110,6 +145,7 @@ const time = (f: () => unknown): number => {
 const BIG = randomPoints(1000);
 const T = rotation([0, 0.3, 1], 37, [5, 6, 7]);
 console.log(`  turnPointsFlat, 1,000 points (us a call, warm): ${time(() => turnPointsFlatTs(BIG, T)).toFixed(2)} TS / ${time(() => turnPointsFlat(BIG, T)).toFixed(2)} routed`);
+console.log(`  turnedBox3D, 1,000 points (us a call, warm): ${time(() => turnedBox3DTs(BIG, T)).toFixed(2)} TS / ${time(() => turnedBox3D(BIG, T)).toFixed(2)} routed`);
 
 for (const s of shown) console.log(`FAIL ${s}`);
 console.log(`turn3dWasm: compared ${counts.turns} turns (${counts.rotations} rotations) over ${counts.points} points with the module, ${counts.handedOver} handed over`);

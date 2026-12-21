@@ -56,7 +56,6 @@ import {
   turnBodyTurn,
   turnFrame3D,
   turnInstance3D,
-  turnPoint3D,
   turnPoints3D,
   type Turn3D,
   unturnFrame,
@@ -172,6 +171,7 @@ import { SOURCE_TOLERANCE, type SourcePoly, sourceDataProblems } from "./sourceD
 import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes } from "./csg.ts";
 import { facesOf } from "./faces3d.ts";
 import { wallCrossing, wallTeeAt } from "./wallJoin.ts";
+import { turnedBox3D } from "./turn3d.ts";
 import { deviceLightValues, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
 import { isPathGroup, isProfileGroup, mappingBox, objectTriangles, writeLight } from "./model3d.ts";
 import { meshTriangleCount, simplifiedMesh } from "./meshSimplify.ts";
@@ -5500,12 +5500,7 @@ export class Session implements EditSession {
       } else if (r.type === SYMBOL_INSTANCE && this.only3D(r)) {
         // its bounds in plan: what it shows in 3D, turned
         let box: BBox | null = null;
-        for (const { triangles: t } of objectTriangles(this.doc, r)) {
-          for (let i = 0; i + 2 < t.length; i += 3) {
-            const [x, y] = turnPoint3D(turn, [t[i], t[i + 1], t[i + 2]]);
-            box = unionBox(box, { x0: x, y0: y, x1: x, y1: y });
-          }
-        }
+        for (const { triangles } of objectTriangles(this.doc, r)) box = unionBox(box, turnedBox3D(triangles, turn));
         if (!turnInstance3D(d, turn)) return void left++;
         if (box) writeBBox(d, box);
         p.set(r.index, d);

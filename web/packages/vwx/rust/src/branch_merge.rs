@@ -6,6 +6,7 @@
 //!        choices: [[key, "ours" | "theirs"], ...] (the TypeScript's Map, with the order it has)
 //!   1463 keepOnly(bytes, keep)                       -> the drawing with only the objects in keep (keep: the keys)
 //!   1472 renumberNamesAll(recs, lens, pairs)         -> the copied records, renumbered (units.ts writeDocument)
+//!   1475 writeDocument(drawings, lists, names, renumber) -> the drawing's bytes (units.ts writeDocument, write_document)
 //!
 //! Every stop is the TypeScript's: a reader's message passes as it is, and any other stop is handed to the TypeScript
 //! (to_typescript), which then runs its own body and throws its own error.
@@ -1067,6 +1068,54 @@ pub(crate) fn hash_spans(recs: &[u8], lens: &[f64], spans: &[f64]) -> R<Vec<Stri
     Ok(out)
 }
 
+/// writeDocument (op 1475, units.ts): the plan the TypeScript writeDocument builds, with its drawings as their bytes.
+/// `input[0]` the drawings (index 0 is home), `input[1]` each list key with its units as (key, index of the drawing),
+/// `input[2]` the name table's (index, name) entries or null (keep home's record), `input[3]` the renumber map's
+/// (from, to) pairs end to end. Each drawing is split again here, as the TypeScript split it, and written by write_document.
+fn write_document_op(input: &Value) -> R<Vec<u8>> {
+    let not_bytes = || to_typescript("a plan that does not hold drawings' bytes is the TypeScript's to report");
+    let srcs = input.at(0).as_arr().ok_or_else(not_bytes)?;
+    let mut units: Vec<Units> = Vec::with_capacity(srcs.len());
+    for s in srcs {
+        units.push(read_units(s.as_bytes().ok_or_else(not_bytes)?)?);
+    }
+    if units.is_empty() {
+        return Err(to_typescript("a plan with no drawing is the TypeScript's to report"));
+    }
+    let mut lists: HashMap<String, Vec<Placed>> = HashMap::new();
+    let list_entries: &[Value] = input.at(1).as_arr().unwrap_or(&[]);
+    for entry in list_entries {
+        let pair = entry.as_arr().ok_or_else(not_bytes)?;
+        let key = pair.first().and_then(Value::as_str).ok_or_else(not_bytes)?;
+        let items: &[Value] = pair.get(1).and_then(Value::as_arr).unwrap_or(&[]);
+        let mut list = Vec::with_capacity(items.len());
+        for it in items {
+            let e = it.as_arr().ok_or_else(not_bytes)?;
+            let unit_key = e.first().and_then(Value::as_str).ok_or_else(not_bytes)?;
+            let i = e.get(1).and_then(Value::as_f64).ok_or_else(not_bytes)?;
+            let from = units.get(i as usize).ok_or_else(not_bytes)?;
+            list.push(Placed { key: unit_key.to_string(), from });
+        }
+        lists.insert(key.to_string(), list);
+    }
+    let names = match input.at(2) {
+        Value::Arr(entries) => {
+            let mut out = Vec::with_capacity(entries.len());
+            for e in entries {
+                let pair = e.as_arr().ok_or_else(not_bytes)?;
+                let i = pair.first().and_then(Value::as_f64).ok_or_else(not_bytes)?;
+                let name = pair.get(1).and_then(Value::as_str).ok_or_else(not_bytes)?;
+                out.push((i as u64, name.to_string()));
+            }
+            Some(out)
+        }
+        _ => None,
+    };
+    let pairs = input.at(3).nums().unwrap_or_default();
+    let renumber: HashMap<u64, u64> = pairs.chunks_exact(2).map(|p| (p[0] as u64, p[1] as u64)).collect();
+    write_document(&Plan { home: &units[0], lists, names, renumber })
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let bytes = |i: usize| input.at(i).as_bytes().ok_or_else(|| to_typescript("an argument that is not bytes is the TypeScript's to read"));
     match op {
@@ -1093,6 +1142,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let pairs = input.at(2).nums().ok_or_else(|| to_typescript("a renumber map that is not numbers"))?;
             Ok(Value::Bytes(renumber_all(recs, &lens, &pairs)?))
         }
+        1475 => Ok(Value::Bytes(write_document_op(input)?)),
         1463 => {
             let u = bytes(0)?;
             let keep = read_keep(input.at(1))?;

@@ -16,10 +16,12 @@
 // An arrow's tip sits on the end, pointing out of the shape; dots and slashes are centred on it.
 // They draw in the pen colour, arrows and dots filled.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { setU16, u16 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
 import { hasNextOf } from "./nextRec.ts";
 import type { LineMarker, LineMarkers, MarkerStyle, Pt, Shape } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** The aux record (a child of the object) that holds its line markers. */
 export const LINE_MARKERS = 125;
@@ -187,8 +189,15 @@ function markerPath(m: LineMarker, { at, out }: End, k: number): MarkerPath | nu
 /**
  * What an object's markers draw at the ends of its shape, `k` shape units to the paper inch
  * (25.4 × the layer's scale in millimetres: markers keep their size on paper, as dashes do).
+ * One call into vwx.wasm (op 11, rust/src/markers.rs); markerPathsTs when the module is not in use.
  */
 export function markerPaths(s: Shape, markers: LineMarkers, k: number): MarkerPath[] {
+  const out = wasm.call(11, [s, markers, k]);
+  return out === NO_WASM ? markerPathsTs(s, markers, k) : (out as MarkerPath[]);
+}
+
+/** markerPaths' TypeScript body (the fallback when the module is not in use). */
+export function markerPathsTs(s: Shape, markers: LineMarkers, k: number): MarkerPath[] {
   const ends = shapeEnds(s);
   if (!ends) return [];
   const out: MarkerPath[] = [];
