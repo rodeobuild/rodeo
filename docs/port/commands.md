@@ -68,12 +68,22 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 - Rotate 3D, selectionBox (op 1470 pointsBox): the box of 20,000 triangles and 20,000 edges took 0.50 ms TypeScript and 1.22 ms routed (warm, best of three). Measured 2026-12-21 (the cost was the JS copy, not the call): the selection's Float32Arrays are now packed into one kept Float32Array with `set` per array (the copy loop took about 1.1 ms of the 1.4), and cross as f32, read in place by points_box_f32 (vwx op 1470 takes `Value::F32s`; a selection with any other array still crosses as f64). Node, bare harness, best of seven: TypeScript 0.56 to 0.62 ms, routed 0.60 (was 1.42 to 1.56). Chromium (`scripts/wasm-browser-bench/run.cjs`, same input): TypeScript 0.50 ms, routed 0.60 (the original body was not timed in Chromium; the stage with the per-call Float64 copy was 0.95). `pointsBoxWasm.check.ts`: 2,006 cases, 0 differences. Left open: 1.2x in Chromium, about 0.1 ms once per Rotate 3D command (not per pointer move): the message copy of 1.2 MB and the module's pass over 100,000 triples. Not resolved by the strict rule (more than 10%, more than 50 ns).
 
-- Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
-  blur 3,475 against 2,671, every effect 4,180 against 3,327; 512 × 512: 11.3 against 10.4, 25.2 against 17.7, 36.6 against 27.8.
-  The colour set is level because the glue copies the 64 MB picture three times (in, out, and back into the picture), about what
-  the arithmetic saves. A fresh instance's first colour call is slower (309 against 266 ms on 4096 square, Node). The blur's
-  per-store clamp was a branchy ToUint8Clamp at first (the 512 blur at 28 ms against 23 in TypeScript, warm); WebAssembly's
-  round-to-even instruction (`round_ties_even`) made it 18 against 22 ms, so keep that form.
+- Image effects (psd op 11), 4096 × 4096, TypeScript against the module (`imageEffectsWasm.check.ts` timings, 0 differences in 360
+  pictures and the named cases; 2026-12-21). Node, median of three: colour set 692 against 686 ms (level; was 691 against 680),
+  blur 3,551 against 445 (was 3,475 against 2,671), every effect 4,108 against 1,237 (was 4,180 against 3,327); 512 × 512: colour
+  11.0 against 9.9, blur 26.5 against 8.4, every 38.2 against 21.3. Profile (Node, cpu-prof): the blur was a column walk, each
+  of the four channels striding a whole row between samples, which took 2.7 s of the 2.9 s; it now slides the window's sums
+  row by row (exact whole-number sums, so the same bytes), and an identity tone pass (every colour setting neutral) is skipped,
+  which was 40% of a sharpen-only call. The bridge is not the cost: a plain call with the picture in and out is 4 to 6 ms
+  (copy in, answer read, copy out), so the colour set's time is the Rust tone loop, about 40 ns a pixel. The answer now goes
+  straight into the picture (`into`), one copy fewer.
+  Open, Chromium 156 (`scripts/wasm-browser-bench`, best of three): colour set TypeScript 171 ms against 650 to 710 routed
+  (about 4 times slower; was 157 against 651); blur 3,339 against 474 to 545 (about 6 times faster); every effect 3,549 against
+  1,264 to 1,446. The tone loop's per-pixel cost in V8's wasm is the gap: its disassembly (arm64, TurboFan) loads every f64
+  constant as movz/movk/fmov (five instructions) and each comparison as a compare and a branch, about 250 instructions a pixel
+  where the JIT's TypeScript takes about 60. A table for p / 255, the smoothstep's `/ 0.5` as `× 2` (exact), the NaN test as
+  `!(x > 0)`, and float min/max made no difference in Chromium (710 to 768 ms), so they stay simple. Left: wasm SIMD (f64x2,
+  two pixels a step) is the next lever; it is not built.
 - Align by increment, incrementMoves over 200 objects (`alignIncrementWasm.check.ts`, 4,000 cases, 0 differences, and the kept-input path checked against the objects too). The caller now writes each object's point and height straight into the kept input as it reads the object's box (`incrementInput`, `setIncrementRow`, `incrementMovesFromInput`): no row object is made, and the TypeScript body reads the same numbers (`incrementMovesNumbersTs`). Measured 2026-12-21 in Chromium 156, the whole caller for 200 boxes (the loop, the fill and the call): before, TypeScript 1.28 µs and routed 2.34 µs; now TypeScript 0.92 µs and routed 1.58 µs (gap 0.66 µs, was 1.06). Open: the 805 numbers copied in and the 600 copied out through the lane, once per command, not per move; the TypeScript's own arithmetic is 0.5 µs for 200 rows. Above the 50 ns floor, so not resolved; not profiled further.
 
 ## Notes

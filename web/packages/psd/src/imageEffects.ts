@@ -74,17 +74,23 @@ function contrastSlope(v: number): number {
 /** Applies `e` to the RGBA pixels `px` of a `w` × `h` picture, in place. */
 export function applyEffects(px: Uint8ClampedArray, w: number, h: number, e: ImageEffects): void {
   if (isPlain(e)) return;
-  const out = wasm.call(11, {
-    px: new Uint8Array(px.buffer, px.byteOffset, px.byteLength),
-    w,
-    h,
-    fx: new Float64Array([e.exposure, e.contrast, e.highlights, e.shadows, e.saturation, e.temperature, e.sharpness, e.sepia, e.softEdges, e.invert ? 1 : 0]),
-  });
+  // the answer is copied once, from the module straight into the picture (`into`), not into a copy and then the picture
+  const bytes = new Uint8Array(px.buffer, px.byteOffset, px.byteLength);
+  const out = wasm.call(
+    11,
+    {
+      px: bytes,
+      w,
+      h,
+      fx: new Float64Array([e.exposure, e.contrast, e.highlights, e.shadows, e.saturation, e.temperature, e.sharpness, e.sepia, e.softEdges, e.invert ? 1 : 0]),
+    },
+    { into: bytes },
+  );
   if (out === NO_WASM) {
     applyEffectsTs(px, w, h, e);
     return;
   }
-  px.set(out as Uint8Array);
+  if (out !== bytes) px.set(out as Uint8Array);
 }
 
 /** applyEffects in TypeScript: the body psd.wasm runs in its place. */
