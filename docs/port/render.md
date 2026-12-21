@@ -24,6 +24,7 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 - [x] ✅ **BVH build** — `web/src/features/render/bvh.worker.ts` — geom bvhBuild — `web/packages/geom/src/bvhBuildWasm.check.ts` — worker glue only
 - [ ] ➖ **Finish passes** — `web/src/features/render/finish.ts` — — — — depthNoise, edgeFar, whiteBalance are a few sums
 - [ ] ➖ **GPU engines, viewers and cloud** — `web/src/features/render/gpuEngine.ts`, `web/src/features/render/finalRender.ts`, `web/src/features/render/still.ts` — — — — THREE, shaders, DOM, network: viewer, motion, pathtrace, live, post, ssr, camera, batch, cloud, ai, studio and library UI
+- [ ] ➖ **Render image dialog and jobs** — `web/src/features/render/finalRender.ts` — codecs zip (zipFiles, routed; zip.ts is its fallback) — — — — the dialog, plan, job and picture glue; a few sums (the fit to a side, the shot sizes); the pixel work is in the engine lines above; per job
 
 ## Weak points
 
@@ -36,4 +37,4 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 ## Notes
 
-finalRender.ts was read by function list only.
+`finalRender.ts` is read now: its line is in the items above (a dialog and job file; the pixel work is in the engine lines).
