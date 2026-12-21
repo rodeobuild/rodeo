@@ -18,6 +18,7 @@ import {
   arc,
   arcTs,
   cameraAt,
+  cameraAtInput,
   cameraAtMany,
   cameraAtManyTs,
   cameraAtTs,
@@ -167,6 +168,8 @@ for (let n = 0; n < 500; n++) {
   check(same(keyAt(p, t), keyAtTs(p, t)), `keyAt #${n} t ${t}`);
   // the strict runs: the module itself answered these
   wasm.strict(2306, [...pathArgs(p), t]);
+  const fc = wasm.fast(2306, cameraAtInput(p, t), true) as Float64Array;
+  check(fc.length === 7 && [cam.eye.x, cam.eye.y, cam.eye.z, cam.target.x, cam.target.y, cam.target.z, cam.angle].every((v, i) => Object.is(fc[i], v)), `cameraAt fast lane #${n}`);
   wasm.strict(2307, [...pathArgs(p), Float64Array.from(times)]);
   wasm.strict(2308, [...pathArgs(p), t]);
   wasm.strict(2303, [...pathArgs(p), t]);

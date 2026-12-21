@@ -714,6 +714,11 @@ fn associated_frame(v: &[f64]) -> Result<Value, String> {
     if v.len() < 9 {
         return Err("the associated frame's numbers".into());
     }
+    Ok(Value::F64s(associated_frame_nums(v)))
+}
+
+/// The numbers of associated_frame (the fast lane writes them without a Value).
+fn associated_frame_nums(v: &[f64]) -> Vec<f64> {
     let (mode, axis) = (v[0], v[1]);
     let (ax, ay, bx, by) = (v[2], v[3], v[4], v[5]);
     let (u0x, u0y, near) = (v[6], v[7], v[8]);
@@ -721,13 +726,13 @@ fn associated_frame(v: &[f64]) -> Result<Value, String> {
     let len = js::hypot2(dx, dy);
     if mode == 0.0 {
         if axis == 3.0 {
-            return Ok(Value::F64s(if len > near { vec![dx / len, dy / len] } else { Vec::new() }));
+            return if len > near { vec![dx / len, dy / len] } else { Vec::new() };
         }
         let along = dx * u0x + dy * u0y;
         if along.abs() <= near {
-            return Ok(Value::F64s(Vec::new()));
+            return Vec::new();
         }
-        return Ok(Value::F64s(if along > 0.0 { vec![u0x, u0y] } else { vec![-u0x, -u0y] }));
+        return if along > 0.0 { vec![u0x, u0y] } else { vec![-u0x, -u0y] };
     }
     let (ux, uy) = if axis == 3.0 {
         (dx / len, dy / len)
@@ -737,7 +742,7 @@ fn associated_frame(v: &[f64]) -> Result<Value, String> {
         (1.0, 0.0)
     };
     let along = dx * ux + dy * uy;
-    Ok(Value::F64s(vec![ux, uy, len, along]))
+    vec![ux, uy, len, along]
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
@@ -797,4 +802,34 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         11 => Value::Num(path_length(&points_from(&v, 1), at(&v, 0) != 0.0)),
         _ => return Err(format!("no operation {own}")),
     })
+}
+
+/// The fast lane's form (lib.rs `fast`, 2026-12-21): the operations whose numbers are a few in and a record out, with
+/// the same answers as `call`: 2501 dimensionLayout (8 numbers), 2504 ordinateDrawing (9), 2507 angularLayout (11),
+/// 2512 associatedFrame (9, both modes). The input is exactly the count the TypeScript sends; any other count is not
+/// answered here.
+pub fn fast(own: u32, v: &[f64], out: &mut Vec<f64>) -> bool {
+    match (own, v.len()) {
+        (1, 8) => {
+            if let Some(l) = dimension_layout(pt(v, 0), pt(v, 2), pt(v, 4), at(v, 6) != 0.0, at(v, 7)) {
+                out.extend(linear_record(&l));
+            }
+            true
+        }
+        (4, 9) => {
+            out.extend(drawing_record(&ordinate_drawing(pt(v, 0), pt(v, 2), frame_from(v, 4), at(v, 7), at(v, 8))));
+            true
+        }
+        (7, 11) => {
+            if let Some(d) = angular_layout([pt(v, 0), pt(v, 2)], [pt(v, 4), pt(v, 6)], pt(v, 8), at(v, 10)) {
+                out.extend(drawing_record(&d));
+            }
+            true
+        }
+        (12, 9) => {
+            out.extend(associated_frame_nums(v));
+            true
+        }
+        _ => false,
+    }
 }

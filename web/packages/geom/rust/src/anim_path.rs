@@ -509,23 +509,30 @@ pub fn call(own: u32, input: &Value) -> R<Value> {
             if mn.len() < 3 || mx.len() < 3 || pos.len() < 3 {
                 return Err("a box's corners and a position, 3 numbers each".into());
             }
-            let centre = [(mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0, (mn[2] + mx[2]) / 2.0];
-            let radius = js::max(js::hypot3(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2.0, 1.0);
-            let half_v = rad(fov / 2.0);
-            let half_h = js::atan(js::tan(half_v) * aspect);
-            let distance = (radius / js::sin(js::min(half_v, half_h))) * margin;
-            let off = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
-            let flat = js::hypot(&[off[0], off[1]]);
-            let from = if flat > 1e-6 { js::atan2(off[1], off[0]) } else { -std::f64::consts::PI / 2.0 };
-            let rise = js::min(rad(60.0), js::max(rad(15.0), js::atan2(off[2], flat)));
-            let deg = |r: f64| (r * 180.0) / std::f64::consts::PI;
-            Value::Nums(vec![centre[0], centre[1], centre[2], distance, deg(from), deg(rise)])
+            Value::Nums(spin_setup(&mn, &mx, &pos, fov, aspect, margin).to_vec())
         }
         _ => return Err(format!("no animation path operation {own}")),
     })
 }
 
-/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 15 fitDistance(radius, angle).
+/// spinSetup's maths (op 2316 and its fast form): the centre, distance, from and rise (degrees) of a spin's camera.
+fn spin_setup(mn: &[f64], mx: &[f64], pos: &[f64], fov: f64, aspect: f64, margin: f64) -> [f64; 6] {
+    let centre = [(mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0, (mn[2] + mx[2]) / 2.0];
+    let radius = js::max(js::hypot3(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2.0, 1.0);
+    let half_v = rad(fov / 2.0);
+    let half_h = js::atan(js::tan(half_v) * aspect);
+    let distance = (radius / js::sin(js::min(half_v, half_h))) * margin;
+    let off = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
+    let flat = js::hypot(&[off[0], off[1]]);
+    let from = if flat > 1e-6 { js::atan2(off[1], off[0]) } else { -std::f64::consts::PI / 2.0 };
+    let rise = js::min(rad(60.0), js::max(rad(15.0), js::atan2(off[2], flat)));
+    let deg = |r: f64| (r * 180.0) / std::f64::consts::PI;
+    [centre[0], centre[1], centre[2], distance, deg(from), deg(rise)]
+}
+
+/// The fast lane's form of this module's number-only operations (lib.rs `fast`): op 15 fitDistance(radius, angle), op 6
+/// cameraAt(path, t) with the path flat: [type, points' count of numbers, the numbers, keys' count, the seven-number keys, t].
+/// The same answers as the general op 2306, without the message.
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
         15 if input.len() == 2 => {
@@ -533,6 +540,45 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.push((radius / js::sin(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2.0)) * 1.1);
             true
         }
+        16 if input.len() == 12 => {
+            out.extend_from_slice(&spin_setup(&input[0..3], &input[3..6], &input[6..9], input[9], input[10], input[11]));
+            true
+        }
+        6 => {
+            let Some((p, end)) = path_flat(input) else { return false };
+            if input.len() != end + 1 {
+                return false;
+            }
+            match camera_at(&p, input[end]) {
+                Ok(c) => {
+                    out.extend_from_slice(&[c.eye.x, c.eye.y, c.eye.z, c.target.x, c.target.y, c.target.z, c.angle]);
+                    true
+                }
+                Err(_) => false,
+            }
+        }
         _ => false,
     }
+}
+
+/// A path read flat (the fast lane's layout, see `fast`), and the index after it; None when it is not well formed
+/// (the TypeScript then runs its own body).
+fn path_flat(input: &[f64]) -> Option<(Path, usize)> {
+    let kind = *input.first()? as u32;
+    let np = *input.get(1)? as usize;
+    if np % 3 != 0 || input.len() < 2 + np + 1 {
+        return None;
+    }
+    let pts = &input[2..2 + np];
+    let nk = input[2 + np] as usize;
+    let kstart = 3 + np;
+    if nk % 7 != 0 || input.len() < kstart + nk {
+        return None;
+    }
+    let points = points_of(pts).ok()?;
+    let keys = keys_of(&input[kstart..kstart + nk]).ok()?;
+    if keys.iter().any(|k| k.at >= points.len()) {
+        return None;
+    }
+    Some((Path { kind, points, keys }, kstart + nk))
 }

@@ -40,3 +40,19 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {own} in scale objects")),
     }
 }
+
+/// The fast lane's form (lib.rs `fast`, 2026-12-21): op 2 distanceFactor as one number, NaN where the call answers null
+/// (a factor is never NaN), and op 1 scaleAbout as its six numbers.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        1 if input.len() == 4 => {
+            out.extend_from_slice(&scale_about(input[0], input[1], input[2], input[3]));
+            true
+        }
+        2 if input.len() == 2 => {
+            out.push(distance_factor(input[0], input[1]).unwrap_or(f64::NAN));
+            true
+        }
+        _ => false,
+    }
+}
