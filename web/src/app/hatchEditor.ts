@@ -15,14 +15,14 @@ import { colorSwatch } from "./panels/colorPicker.ts";
 import { previewPngs, previewSizes } from "./resourcePreview.ts";
 import { store } from "./state.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
+import { packHatchFamilies } from "@rodeo.build/geom/hatchLines";
+import { hatchPreviewSegments } from "@rodeo.build/geom/hatchPreview";
 import "./hatchEditor.css";
 
 const WHITE = 256;
 const BLACK = 257;
 /** the dialog's preview, CSS pixels */
 const PREVIEW_PX = 168;
-/** lines drawn into one preview at most (a stipple hatch has thousands of levels) */
-const MAX_SEGMENTS = 40000;
 /** spacing below which a level would draw solid (mm) */
 const MIN_SPACING = 1e-4;
 
@@ -77,62 +77,21 @@ function paintHatch(canvas: HTMLCanvasElement, px: number, hatch: HatchFill, doc
   if (!ctx) return;
   ctx.fillStyle = doc.color(hatch.background);
   ctx.fillRect(0, 0, px, px);
-  const gaps = hatch.lines.map((l) => {
-    const len = Math.hypot(l.period.x, l.period.y);
-    return len > 0 ? Math.abs((l.offset.y * l.period.x - l.offset.x * l.period.y) / len) : 0;
-  });
-  const usable = gaps.filter((g) => g > MIN_SPACING);
-  if (!usable.length) return;
-  // enough of it to see the pattern: eight of the closest lines across, more for wider levels
-  const least = Math.min(...usable);
-  const span = Math.min(40 * least, Math.max(8 * least, Math.max(...usable)));
+  // the lines of the preview tile, worked out by geom (hatchPreview.ts): the tile's span, then each level's segments
+  const segs = hatchPreviewSegments(packHatchFamilies(hatch.lines));
+  const span = segs[0];
+  if (span < 0) return;
   const k = px / span;
   ctx.setTransform(k, 0, 0, -k, 0, px);
   ctx.lineWidth = Math.max(1, px / 128) / k;
   ctx.lineCap = "butt";
-  const corners = [0, 0, span, 0, span, span, 0, span];
-  let segs = 0;
-  hatch.lines.forEach((l, i) => {
-    const len = Math.hypot(l.period.x, l.period.y);
-    const gap = gaps[i];
-    if (!(len > 0) || gap <= MIN_SPACING || segs >= MAX_SEGMENTS) return;
-    const ux = l.period.x / len;
-    const uy = l.period.y / len;
-    const signed = l.offset.y * ux - l.offset.x * uy;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let c = 0; c < 8; c += 2) {
-      const v = ((corners[c + 1] - l.base.y) * ux - (corners[c] - l.base.x) * uy) / signed;
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
-    }
+  let at = 1;
+  hatch.lines.forEach((l) => {
+    const n = segs[at++];
     const path = new Path2D();
-    const on = l.dash * len;
-    for (let j = Math.ceil(lo); j <= hi && segs < MAX_SEGMENTS; j++) {
-      const x = l.base.x + j * l.offset.x;
-      const y = l.base.y + j * l.offset.y;
-      let t0 = Infinity;
-      let t1 = -Infinity;
-      for (let c = 0; c < 8; c += 2) {
-        const t = (corners[c] - x) * ux + (corners[c + 1] - y) * uy;
-        t0 = Math.min(t0, t);
-        t1 = Math.max(t1, t);
-      }
-      if (l.dash >= 1) {
-        path.moveTo(x + t0 * ux, y + t0 * uy);
-        path.lineTo(x + t1 * ux, y + t1 * uy);
-        segs++;
-        continue;
-      }
-      if (on <= 0) continue;
-      for (let n = Math.floor(t0 / len); n * len <= t1 && segs < MAX_SEGMENTS; n++) {
-        const a = Math.max(t0, n * len);
-        const e = Math.min(t1, n * len + on);
-        if (e <= a) continue;
-        path.moveTo(x + a * ux, y + a * uy);
-        path.lineTo(x + e * ux, y + e * uy);
-        segs++;
-      }
+    for (let s = 0; s < n; s++, at += 4) {
+      path.moveTo(segs[at], segs[at + 1]);
+      path.lineTo(segs[at + 2], segs[at + 3]);
     }
     ctx.strokeStyle = doc.color(l.color);
     ctx.stroke(path);
