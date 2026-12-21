@@ -12,7 +12,7 @@ import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { cancelXt, drainXt, waitingXt } from "@rodeo.build/vwx/parasolid";
-import { exportForYear } from "@rodeo.build/vwx/yearExport";
+import { exportForAnyYear } from "@rodeo.build/vwx/oldYearExport";
 import type { DxfVersion } from "@rodeo.build/dxf/write";
 import type { PdfVersion } from "@rodeo.build/pdf/write";
 import { formatById, formats, outputFormat } from "./formats.ts";
@@ -92,7 +92,7 @@ async function writeBytes(
     case "vwx": {
       if (version === undefined) return doc.toBytes();
       // saved as it is, then made the file Vectorworks of that year saves
-      const older = exportForYear(doc.toBytes(), Number(version));
+      const older = exportForAnyYear(doc.toBytes(), Number(version));
       notes.push(...older.notes);
       return older.bytes;
     }

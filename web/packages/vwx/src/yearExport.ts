@@ -531,6 +531,11 @@ function counted(n: number, word: string): string {
   return `${n} ${n === 1 ? word : `${word}s`}`;
 }
 
+/** Whether `year` is one exportForYear writes by stepping records down: a year in VWX_EXPORT_YEARS from 2021 on (older ones have writers of their own, oldYearExport.ts). */
+function stepped(year: number): boolean {
+  return year >= 2021 && VWX_EXPORT_YEARS.includes(year);
+}
+
 /**
  * `bytes` (a .vwx as Rodeo saves it) as Vectorworks saves it for `year`. Throws for a year not in
  * VWX_EXPORT_YEARS, and for a drawing whose own year isn't known or is newer than 2027. A file
@@ -538,7 +543,7 @@ function counted(n: number, word: string): string {
  * sentences without a full stop.
  */
 export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
-  const from = VWX_EXPORT_YEARS.includes(year) ? fileYear(bytes) : null;
+  const from = stepped(year) ? fileYear(bytes) : null;
   if (from !== null && from <= NEWEST && from > year) {
     const out = wasm.call(1140, [bytes, year]);
     if (out !== NO_WASM) return out as { bytes: Uint8Array; notes: string[] };
@@ -548,7 +553,7 @@ export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Ar
 
 /** exportForYear in TypeScript: the same bytes and notes as vwx.wasm's (operation 1140, year_export.rs). */
 export function exportForYearTs(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
-  if (!VWX_EXPORT_YEARS.includes(year)) throw new Error(`Rodeo doesn't write Vectorworks ${year} files (it writes ${VWX_EXPORT_YEARS.join(", ")})`);
+  if (!stepped(year)) throw new Error(`Rodeo doesn't step drawings down to Vectorworks ${year} (it does to ${VWX_EXPORT_YEARS.filter(stepped).join(", ")}; oldYearExport.ts writes the older years)`);
   return exportForYearUnchecked(bytes, year);
 }
 

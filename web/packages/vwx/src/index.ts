@@ -9,7 +9,7 @@ import { vwxSpec } from "./info.ts";
 import { looksLikeMcd, mcdSession } from "./mcd.ts";
 import { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
-import { exportForYear } from "./yearExport.ts";
+import { exportForAnyYear } from "./oldYearExport.ts";
 
 export { vwxSpec, VWX_EXPORT_YEARS } from "./info.ts";
 
@@ -62,6 +62,6 @@ export const vwx: FormatLib<EditSession, EditSession> = {
   /** the drawing in its own year, or in `options.version` (one of VWX_EXPORT_YEARS) when that is older */
   write: (session, options) => {
     const bytes = session.doc.toBytes();
-    return options?.version === undefined ? bytes : exportForYear(bytes, Number(options.version)).bytes;
+    return options?.version === undefined ? bytes : exportForAnyYear(bytes, Number(options.version)).bytes;
   },
 };
