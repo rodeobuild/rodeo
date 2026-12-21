@@ -62,6 +62,24 @@ A picture crossing costs about 11.7 ms in and out (a threshold, a trivial loop, 
 over): diffusion 1.15 to 1.11×, halftone level. What is left is the source and destination going in; the way down is a
 picture held in the module between passes (as paint strokes now hold their start picture).
 
+### Sums of what JavaScript already holds (2026-12-21)
+
+A count or a length read over objects that live in JavaScript (treeFaces and treeLines: one `starts.length` a part, one
+`lines.length` a node) costs a few reads in TypeScript, and the module needs the whole graph crossed first, every part's
+corners with it: 500 trees, 0.73 ms TypeScript against 9.85 ms routed. No bridge change can make copying a model cheaper
+than reading its lengths where they are. The routed counts are now the TypeScript's, and the Rust ops stay, checked to the
+bit (import.md, Resolved). Port the work that makes the data (a reader, a mesher), and let it hand its counts back with
+it; never cross data only to add up its lengths.
+
+### The fast lane's own cost (measured 2026-12-21)
+
+geom.wasm, the echo op, four numbers in and read back, warm: the raw export alone 5 ns, the raw export with the four
+writes and one read 19 to 22 ns, the slot's `fastInto` or `fastNumber` 32 to 40 ns (an array input about 6 ns more than a
+Float64Array). Reading the two entry points off the exports object once, not per call, saved nothing measurable (the same
+run, old and new bridge alternated), so it was not kept. What is left is the call's own checks and copies, about 15 ns.
+For calls just over the 50 ns floor (cables, slope dimension, freeAt), the lever is fewer crossings: one fast op for
+everything a pointer move asks (cables' pathLength and nearestAlong together), not a cheaper crossing.
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).

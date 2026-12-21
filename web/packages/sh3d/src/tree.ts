@@ -1,6 +1,9 @@
 // treeFaces and treeLines (format's tree.ts: how many faces, lines, points and 2D objects a model's tree holds) in
-// sh3d.wasm (operations 4 and 5, format's tree.rs). The editor counts a tree's faces and lines before it places it (the
-// mesh import's importTree and the convert's placeMesh); with the module in use the tree crosses once and is counted there.
+// sh3d.wasm (operations 4 and 5, format's tree.rs), kept for parity and checked to the bit (treeCountWasm.check.ts). The
+// editor's routed counts (the mesh import's importTree and the convert's placeMesh) are the TypeScript's: a count reads a
+// length per part and node, and the module would need the whole tree crossed first, every part's corners with it
+// (2026-12-21: 500 trees, TypeScript 0.73 ms against 9.85 ms routed). Nothing the bridge can do makes copying a model
+// cheaper than reading its lengths where they are, so the counts stay TypeScript (docs/port/import.md, Resolved).
 
 import { NO_WASM, treeFaces as treeFacesTs, treeLines as treeLinesTs, type MeshTree } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -17,14 +20,12 @@ export function treeLinesInModule<S>(tree: MeshTree<S>, strict: boolean): TreeLi
   return strict ? (wasm.strict(5, tree) as TreeLineCounts) : (wasm.call(5, tree) as TreeLineCounts | typeof NO_WASM);
 }
 
-/** treeFaces: in sh3d.wasm when it is in use (and it does not hand the tree over), else format's treeFaces. */
+/** treeFaces for the editor: format's treeFaces (see the top of this file for why not the module). */
 export function treeFacesRouted<S>(tree: MeshTree<S>): number {
-  const got = treeFacesInModule(tree, false);
-  return got === NO_WASM ? treeFacesTs(tree) : got;
+  return treeFacesTs(tree);
 }
 
-/** treeLines: in sh3d.wasm when it is in use (and it does not hand the tree over), else format's treeLines. */
+/** treeLines for the editor: format's treeLines (see the top of this file for why not the module). */
 export function treeLinesRouted<S>(tree: MeshTree<S>): TreeLineCounts {
-  const got = treeLinesInModule(tree, false);
-  return got === NO_WASM ? treeLinesTs(tree) : got;
+  return treeLinesTs(tree);
 }
