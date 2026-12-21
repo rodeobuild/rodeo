@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 98 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 345 lines: 262 ✅, 0 🟡, 0 🟠, 0 ⬜, 83 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 97 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -62,7 +62,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Editing commands and calculators](commands.md) | 49 | 40 | 0 | 0 | 0 | 9 | 100% | 17 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% | 2 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [File formats (readers and writers)](formats.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 11 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% | 5 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% | 4 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% | 1 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Pixel editing (raster)](raster.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 3 |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle. |

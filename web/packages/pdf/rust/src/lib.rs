@@ -27,6 +27,7 @@
 //!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
 //!  163 [id]: close an open file
 //!  254 nearestColours(palette, colours): the palette index nearest each colour (palette.rs)
+//!  256 hold(key, palette), 257 drop(key), 259 heldNearest(key, [r, g, b]) (fast lane too): a palette held under a key
 //!  255 placeCorners(xyz, [yUp, mm]): a flat mesh part's corners in millimetres, y up turned to z up (place.rs)
 //!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups),
 //!   203 PdfText's calls in order (pdf_text.rs), 204 glyphWidth, 205 winAnsiExtraNames, 206 cyrillicName
@@ -196,8 +197,32 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(rodeo_format::Value::Nums(palette::nearest(&palette, &colours)))
         }
         255 => Ok(place::place_corners_value(&input)),
+        256 => {
+            // hold(key, palette): the palette kept under key (palette.rs); 257 drops it
+            let palette = input.at(1).nums().unwrap_or_default();
+            Ok(rodeo_format::Value::Num(palette::hold(input.at(0).as_f64().unwrap_or(-1.0), &palette)))
+        }
+        257 => Ok(rodeo_format::Value::Num(palette::drop_palette(input.at(0).as_f64().unwrap_or(-1.0)))),
+        259 => {
+            // heldNearest(key, [r, g, b]): the held palette's index nearest the colour, or -1 when key is not held
+            let colour = input.at(1).nums().unwrap_or_default();
+            Ok(rodeo_format::Value::Num(palette::held_nearest(input.at(0).as_f64().unwrap_or(-1.0), &colour)))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }
 
-rodeo_format::exports!(call);
+/// The fast lane (2026-12-21): the operations whose input and answer are a few numbers, the same maths as `call`'s.
+pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match op {
+        256 => palette::fast_hold(input, out),
+        257 => {
+            out.push(palette::drop_palette(input.first().copied().unwrap_or(-1.0)));
+            true
+        }
+        259 => palette::fast_held_nearest(input, out),
+        _ => false,
+    }
+}
+
+rodeo_format::exports!(call, fast);
