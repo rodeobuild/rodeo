@@ -4,7 +4,7 @@
 import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
 import { NO_WASM } from "@rodeo.build/format";
-import { flatPts, ptsOfFlat } from "./flatPoints.ts";
+import { FAST_PTS, flatPts, keptFlat, ptsOfFlat, ptsOfKept } from "./flatPoints.ts";
 import { wasm } from "./wasm.ts";
 
 export function arcRadii(shape: Shape): { rx: number; ry: number } | null {
@@ -121,10 +121,32 @@ export function handlesOf(shape: Shape): Pt[] {
   }
 }
 
+/** The points an edge runs between: a polyline's own vertices, else the points (controlsOf's points, without its objects). */
+function edgePointsOf(shape: Shape): readonly Pt[] {
+  if (shape.kind === "polyline" && shape.vertices) return shape.vertices.map((v) => v.p);
+  return shape.points;
+}
+
+/** edgesOf's answer buffer on the fast lane: an edge per point at most, so two numbers a point for up to FAST_PTS points. */
+const EDGE_OUT = new Float64Array(2 * FAST_PTS);
+
 /** Midpoint of each polygon/polyline edge, edge i running from point i to i + 1. */
 export function edgesOf(shape: Shape): Pt[] {
   if (shape.kind !== "polygon" && shape.kind !== "polyline") return [];
-  const pts = controlsOf(shape).map((v) => v.p);
+  const pts = edgePointsOf(shape);
+  const n = pts.length;
+  if (n <= FAST_PTS) {
+    // the fast lane (op 1102 in app_maths.rs): `closed` (1 or 0), then the points; the midpoints come back flat
+    const IN = keptFlat(2 * n + 1);
+    IN[0] = shape.closed ? 1 : 0;
+    for (let i = 0; i < n; i++) {
+      IN[2 * i + 1] = pts[i]!.x;
+      IN[2 * i + 2] = pts[i]!.y;
+    }
+    const k = wasm.fastInto(1102, IN, EDGE_OUT);
+    if (k < 0) return edgesOfTs(shape);
+    return ptsOfKept(EDGE_OUT, k);
+  }
   // routed to the module (op 1102): the midpoints of the edges, flat
   const mids = wasm.call(1102, [flatPts(pts), Boolean(shape.closed)]);
   if (mids === NO_WASM) return edgesOfTs(shape);
@@ -134,7 +156,7 @@ export function edgesOf(shape: Shape): Pt[] {
 /** edgesOf's TypeScript body. */
 export function edgesOfTs(shape: Shape): Pt[] {
   if (shape.kind !== "polygon" && shape.kind !== "polyline") return [];
-  const pts = controlsOf(shape).map((v) => v.p);
+  const pts = edgePointsOf(shape);
   const n = shape.closed ? pts.length : pts.length - 1;
   const out: Pt[] = [];
   for (let i = 0; i < n; i++) {

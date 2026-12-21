@@ -32,12 +32,24 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
-- Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts): its numbers are already in
-  geom per object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the
-  Path2D calls and the handle objects are canvas and object glue. A whole-list batch over the polygons would save one
-  call per polygon at each object-list change, not per gesture, and changes scene.ts's lazy cache; not done. Left as the lead's brief has it.
-
 ## Resolved weak points
+
+- Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts), 2026-12-21, measured in Chromium 156
+  (`scripts/wasm-browser-bench`, interleaved: module and TypeScript alternate in three rounds, best of each; made-up
+  drawing of 1,000 and 10,000 shapes, 40% rectangles, 25% polylines, 15% polygons, 5% polygons with a bridge, 15% arcs;
+  "bbox null" leaves the box to be worked out, "bbox set" carries it as a loaded drawing does). Before the fast lane
+  the module was 2.19 times the TypeScript at 1,000 shapes (1,543 against 705 ns a shape) and 1.86 at 10,000; the parts
+  were edgesOf 430 against 132 ns a shape, bboxOfPoints (bounds, geom 107) about 385 more, handlesOf 242 against 35.
+  Now, per shape, bbox null: 1,000 shapes TypeScript 550 ns, module 503 (0.91); 10,000 shapes 613 against 510 (0.83).
+  bbox set: 1,000 shapes 506 against 438 (0.87); 10,000 shapes 563 against 450 (0.80). Parts, module against TypeScript:
+  bridgeEdges (1101) 0.42 to 0.49 (the module's bridge walk is faster; it stays the general call), edgesOf (1102) 1.75
+  to 2.25 (the fast lane, about 30 ns more a call, on a list where each polygon's edges are built as objects in both),
+  bounds (107) 0.98 to 1.6 (fast lane now), handlesOf 1.3 to 1.5 (its rectangle check reads the bounds). Path2D, stroke and
+  handle objects are the same in both (about 170 to 195 ns a shape, canvas and object glue). Resolved on the whole build:
+  the module is level or faster on this input, so no whole-list batch was needed. What changed: geom 1102 and 107 now answer
+  through the fast lane for a few points (`fast` in geom/rust/src/lib.rs, geom.rs, app_maths.rs; `FAST_PTS` 32 points,
+  kept input lists in flatPoints.ts), and edgesOf reads the vertices without the ControlVertex objects. Bit-identical:
+  every check beside them ran (see the commit), 0 differences in the bench's bridges and edges.
 
 - Hit testing, planLinesHit (geom 4301), 2026-12-21: a held form (ops 4304 to 4306, hit_tests.rs HELD_PLANS, hitTests.ts
   heldPlanHit: the object's lines kept in the module from its second ask, the ask by key on the fast lane 4305). Measured

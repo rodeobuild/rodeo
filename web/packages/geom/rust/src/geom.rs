@@ -267,6 +267,39 @@ pub fn bbox_of_points(pts: &[P]) -> Option<[f64; 4]> {
     Some([x0, y0, x1, y1])
 }
 
+/// The fast lane of module 1 (op 107, bboxOfPoints): the points as a flat [x0, y0, …] list in, the box's four numbers
+/// out (none for no points). The same walk as bbox_of_points, on the numbers as they are.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        7 => {
+            if input.len() % 2 != 0 {
+                return false;
+            }
+            if input.is_empty() {
+                return true;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for c in input.chunks_exact(2) {
+                if c[0] < x0 {
+                    x0 = c[0];
+                }
+                if c[0] > x1 {
+                    x1 = c[0];
+                }
+                if c[1] < y0 {
+                    y0 = c[1];
+                }
+                if c[1] > y1 {
+                    y1 = c[1];
+                }
+            }
+            out.extend_from_slice(&[x0, y0, x1, y1]);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Whether segment a-b touches the box [x0, y0, x1, y1] (segmentTouchesBBox, Liang-Barsky clipping).
 pub fn segment_touches_bbox(a: P, b: P, bx: [f64; 4]) -> bool {
     let mut t0 = 0.0;

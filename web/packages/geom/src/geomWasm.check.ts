@@ -146,6 +146,12 @@ const boxArr = (b: { x0: number; y0: number; x1: number; y1: number } | null): n
 for (const { pts } of shapes) {
   compare(`module bboxOfPoints ${pts.length}`, wasm.strict(107, [flat(pts)]), boxArr(bboxOfPointsTs(pts)));
   compare(`bboxOfPoints wrapper ${pts.length}`, bboxOfPoints(pts), bboxOfPointsTs(pts));
+  if (pts.length > 0 && pts.length <= 32) {
+    // the fast lane (op 107 by fastInto, strict): four numbers out, or none for no points
+    const out = new Float64Array(4);
+    const k = wasm.fastInto(107, flat(pts), out, true);
+    compare(`fast bboxOfPoints ${pts.length}`, k === 4 ? [out[0], out[1], out[2], out[3]] : null, boxArr(bboxOfPointsTs(pts)));
+  }
 }
 const segs: { a: Pt; b: Pt }[] = [];
 for (let i = 0; i < 240; i++) {

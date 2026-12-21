@@ -358,6 +358,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 /// the centre and the two radii: seven numbers in; the answer's numbers out, none for null).
 pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match op {
+        // edgesOf's midpoints: input[0] is `closed` (1 or 0), then the flat points; the answer is the flat midpoints
+        1102 if !input.is_empty() => {
+            out.extend(midpoints(&input[1..], input[0] != 0.0));
+            true
+        }
         1105 if input.len() == 11 => {
             if let Some(b) = rect_reshape(&input[0..8], input[8], [input[9], input[10]]) {
                 out.extend_from_slice(&b);

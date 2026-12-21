@@ -3,6 +3,7 @@
 import type { BBox, Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { FAST_PTS, keptFlat } from "./flatPoints.ts";
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -520,8 +521,22 @@ function pairsOf(f: number[]): Pt[] {
   return res;
 }
 
-/** The bounding box of points, or null for none (bboxOfPointsTs, in geom.wasm when in use). */
+const BOX_OUT = new Float64Array(4);
+
+/** The bounding box of points, or null for none (bboxOfPointsTs, in geom.wasm when in use). A few points go by the fast
+ *  lane (op 107 in geom.rs's fast, 2026-12-21): the points filled into a kept list, the box read back from a kept one. */
 export function bboxOfPoints(pts: readonly Pt[]): BBox | null {
+  const n = pts.length;
+  if (n > 0 && n <= FAST_PTS) {
+    const IN = keptFlat(2 * n);
+    for (let i = 0; i < n; i++) {
+      IN[2 * i] = pts[i]!.x;
+      IN[2 * i + 1] = pts[i]!.y;
+    }
+    const k = wasm.fastInto(107, IN, BOX_OUT);
+    if (k === 4) return { x0: BOX_OUT[0]!, y0: BOX_OUT[1]!, x1: BOX_OUT[2]!, y1: BOX_OUT[3]! };
+    if (k < 0) return bboxOfPointsTs(pts);
+  }
   const out = wasm.call(107, [flatPts(pts)]);
   if (out === NO_WASM) return bboxOfPointsTs(pts);
   if (out === null) return null;

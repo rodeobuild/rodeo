@@ -213,8 +213,10 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         71 => shadow_frame::fast(op % 100, input, out),
         72 => join_holes::fast(op % 100, input, out),
         64 => guest_bulge::fast(op % 100, input, out),
-        // the rectangle and arc reshape (app_maths.rs, ops 1105 and 1106; the TypeScript calls them by full op number)
-        _ if op == 1105 || op == 1106 => app_maths::fast(op, input, out),
+        // bboxOfPoints (geom.rs, op 107: module 1)
+        _ if op == 107 => geom::fast(7, input, out),
+        // the edges' midpoints (app_maths.rs, op 1102), the rectangle and arc reshape (ops 1105 and 1106; the TypeScript calls them by full op number)
+        _ if op == 1102 || op == 1105 || op == 1106 => app_maths::fast(op, input, out),
         _ => false,
     }
 }
