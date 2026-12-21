@@ -13,6 +13,7 @@
 // checks.cjs drives the editor through these with Playwright and checks what the chat does.
 
 import { createServer } from "node:http";
+import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
@@ -40,6 +41,17 @@ const config = {
 const user = { id: "u1", email: "sam@example.com", name: "Sam", avatarUrl: null, plan: "free", supporterUntil: null, usage: { files: 0, bytes: 0 }, limits, admin: false, aiCredit: process.env.CREDIT ? 12.4 : null };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms / SPEED));
+
+// A simulated restart: when the user's message says "restart", the run's second model request
+// streams a little of its answer and then breaks off (its body stops decoding, which the browser
+// reports as a failed read); for the next 6 s the server is a gateway's 502 page (health and chat).
+// Then it answers normally, and the same step is asked again. reconnect.cjs checks this.
+const outage = { until: 0, armed: false };
+const GATEWAY_PAGE = "<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>";
+function gateway(res) {
+  res.writeHead(502, { "Content-Type": "text/html" });
+  res.end(GATEWAY_PAGE);
+}
 
 function json(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -69,12 +81,32 @@ async function chat(req, res) {
   const step = since.filter((m) => m.role === "assistant").length;
   const { pick } = await import(`${pathToFileURL(resolve(here, "scenarios.mjs")).href}?t=${Date.now()}`);
   const isWorker = !messages[0]?.content?.toString().includes("## Subagents") && messages[0]?.role === "system" && textOf(messages[0]).startsWith("You are a subagent");
+  if (Date.now() < outage.until) return gateway(res);
   const plan = pick({ asked, step, since, messages, model, isWorker, textOf });
 
-  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   const send = (delta, extra = {}) => res.write(`data: ${JSON.stringify({ choices: [{ delta, ...extra }] })}\n\n`);
   let gone = false;
   req.on("close", () => (gone = true));
+  // armed by a run's first request, fired by its second; the retry of that request is answered normally
+  if (!isWorker && step === 0 && /restart/i.test(asked)) outage.armed = true;
+  const trip = outage.armed && !isWorker && step === 1;
+  if (trip) {
+    outage.armed = false;
+    outage.until = Date.now() + 6000;
+    // The dev proxy (vite) turns a cut socket into a stall, so the break is made in the body: a gzip
+    // whose first block is stored (its words come out at once), then a block of a type that does not
+    // exist, so the browser's decoder fails there as it does when a stream is dropped.
+    const line = Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: "Walls first, then the roof. " } }] })}\n\n`);
+    const n = line.length;
+    const stored = Buffer.concat([Buffer.from([0x00, n & 0xff, n >> 8, (0xffff ^ n) & 0xff, (0xffff ^ n) >> 8]), line]);
+    const broken = Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3]), stored, Buffer.from([0x07]), Buffer.alloc(8)]);
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Content-Encoding": "gzip", "Cache-Control": "no-cache" });
+    res.write(broken);
+    await sleep(300);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   await sleep(plan.wait ?? 500);
   if (plan.think) {
     for (const piece of plan.think.match(/\S+\s*/g) ?? []) {
@@ -116,6 +148,7 @@ createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   const p = url.pathname;
   if (p === "/api/config") return json(res, 200, config);
+  if (p === "/api/health") return Date.now() < outage.until ? gateway(res) : json(res, 200, { ok: true, version: "stand-in" });
   if (p === "/api/me") return json(res, 200, process.env.SIGNED_OUT ? { user: null } : { user });
   if (p === "/api/ai/chat" && req.method === "POST") return void chat(req, res).catch((err) => {
     console.error(err);

@@ -8,6 +8,9 @@
 //
 //   node scripts/agents-check/checks.cjs [folder for its pictures]
 //
+// EDITOR=http://localhost:5181 points it at a dev editor on another port (npx vite --port 5181
+// --strictPort, with RODEO_SERVER=http://localhost:8091 and the stand-in started with PORT=8091).
+//
 // Each check prints ok or FAIL; it exits 1 when any fails.
 
 const { execSync } = require("node:child_process");
@@ -26,6 +29,7 @@ function playwright() {
 }
 const { chromium } = playwright();
 
+const EDITOR = (process.env.EDITOR || "http://localhost:5173").replace(/\/$/, "");
 const out = process.argv[2] || path.join(require("node:os").tmpdir(), "rodeo-agents-check");
 fs.mkdirSync(out, { recursive: true });
 let failed = 0;
@@ -48,7 +52,7 @@ const check = (ok, what, detail = "") => {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(20000));
 
   const open = async () => {
-    await page.goto("http://localhost:5173/", { waitUntil: "networkidle" });
+    await page.goto(`${EDITOR}/`, { waitUntil: "networkidle", timeout: 120000 });
     await page.getByRole("button", { name: "New drawing" }).click();
     await page.waitForTimeout(1000);
     const ext = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\/src\/app\/ext\.ts(\?|$)/.test(n)));

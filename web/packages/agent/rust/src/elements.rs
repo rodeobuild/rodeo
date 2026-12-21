@@ -292,7 +292,7 @@ fn surface_def(kind: &str) -> Option<Surf> {
     let s = |color, top, thickness, category, label, opacity| Some(Surf { color, top, thickness, category, label, opacity });
     match kind {
         "ground" => s("#8c9a64", -30.0, 200.0, "Garden", "Ground", None),
-        "lawn" => s("#6f9a3c", 0.0, 30.0, "Garden", "Lawn", None),
+        "lawn" => s("#6f9a3c", -10.0, 30.0, "Garden", "Lawn", None),
         "planting" => s("#5b4633", 5.0, 30.0, "Planting", "Planting bed", None),
         "water" => s("#4f7f99", 10.0, 30.0, "Garden", "Water", Some(70.0)),
         "gravel" => s("#c9bfa6", 10.0, 50.0, "Paving", "Gravel", None),

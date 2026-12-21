@@ -15,6 +15,8 @@ export interface Thread {
   cost: number;
   /** the file name of the drawing it worked in, as its last message was sent */
   drawing?: string;
+  /** true when it was saved during a run (and the run has not ended): a reload or a lost connection cut it off */
+  running?: boolean;
 }
 
 const DB = "rodeo-agents";
@@ -50,6 +52,13 @@ function run<T>(db: IDBDatabase, mode: IDBTransactionMode, fn: (s: IDBObjectStor
 export function newThread(): Thread {
   const now = Date.now();
   return { id: `t${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`, title: "New chat", created: now, updated: now, messages: [], cost: 0 };
+}
+
+/** One saved conversation by its id, or null. */
+export async function loadThread(id: string): Promise<Thread | null> {
+  const db = await open();
+  const got = db ? await run<Thread | undefined>(db, "readonly", (s) => s.get(id) as IDBRequest<Thread | undefined>).catch(() => memory.get(id)) : memory.get(id);
+  return got ?? null;
 }
 
 /** Every saved conversation, the latest first. */

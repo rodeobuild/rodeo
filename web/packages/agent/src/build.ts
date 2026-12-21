@@ -295,7 +295,7 @@ export interface SurfaceSpec extends BuildCommon {
   path?: Pt[];
   /** default 1000 (driveway 3000) */
   width?: number;
-  /** z of the surface, staggered by kind so one laid on another shows: ground -30, lawn 0, planting 5, gravel and water 10, path 15, paving, patio and driveway 20, decking 150 */
+  /** z of the surface, staggered by kind so one laid on another shows: ground -30, lawn -10 (under the floor's top at 0), planting 5, gravel and water 10, path 15, paving, patio and driveway 20, decking 150 */
   top?: number;
   thickness?: number;
   /** kerbs round the edge: true or { width 100, height 50, color } */
@@ -433,7 +433,7 @@ slab|floor: outline, top 0, thickness 200.
 roof: outline (wall line at eaves level, normally the walls' centre lines), eaves 2500 (z of the underside on that line), style gable|hip|half-hip|mono|flat|mansard, pitch 40 (5-75; thatch 50; mansard upper 25), ridge "long"|"short"|angle, overhang 300 past the wall face (thatch 400, flat 0), verge 200 (thatch 50), thickness 200 square to the slope (thatch 400), material tile|slate|thatch|metal|felt (thatch: bevelled eaves, ridge block), gableWalls true, wallThickness 300, wallLine "centre"|"outer", wallColor; mono: rises (direction, default 90) or high (edge index); flat: parapet (height); mansard: lowerPitch 70, lowerHeight 1800; dormers [{at (front middle, on the eaves line or up the slope), width 900, height 900, style gable|flat|eyebrow, windowStyle, windowColor, + window fields}] on rectangles. Rectangles are exact; L, T and U outlines get intersecting roofs, other convex ones a hipped roof, anything else a flat one.
 chimney: at + size [600,450] + angle, or outline; base 0, top (needed), color, cap true, pots 1 (0-4), potColor.
 steps: at (front middle of the bottom step), angle (direction it rises toward), width 1000, count 3, rise 170, going 280, base 0, landing 0.
-lawn|paving|patio|path|driveway|gravel|planting|water|decking|ground: outline, or path + width 1000 (driveway 3000); top staggered so one laid on another shows (ground -30, lawn 0, planting 5, gravel and water 10, path 15, paving, patio and driveway 20, decking 150), thickness, edging (true or {width 100, height 50, color}).
+lawn|paving|patio|path|driveway|gravel|planting|water|decking|ground: outline, or path + width 1000 (driveway 3000); top staggered so one laid on another shows (ground -30, lawn -10, planting 5, gravel and water 10, path 15, paving, patio and driveway 20, decking 150), thickness, edging (true or {width 100, height 50, color}).
 hedge: path, closed, width 600, height 1500, base 0.
 fence: path, closed, style panel|picket|post-and-rail|close-board, height 1800 (picket 1000, post-and-rail 1200), postSpacing 1800, base 0.
 tree: at, type deciduous|conifer|fruit, height 6000, spread 4000, base 0, color, trunkColor. shrub|bush: at, size 1200 or [diameter, height], base 0.
@@ -2232,7 +2232,7 @@ function buildStepsTs(r: Reader, out: Out): void {
 
 const SURFACES: Record<SurfaceKind, { color: string; top: number; thickness: number; category: string; label: string; opacity?: number }> = {
   ground: { color: "#8c9a64", top: -30, thickness: 200, category: "Garden", label: "Ground" },
-  lawn: { color: "#6f9a3c", top: 0, thickness: 30, category: "Garden", label: "Lawn" },
+  lawn: { color: "#6f9a3c", top: -10, thickness: 30, category: "Garden", label: "Lawn" },
   planting: { color: "#5b4633", top: 5, thickness: 30, category: "Planting", label: "Planting bed" },
   water: { color: "#4f7f99", top: 10, thickness: 30, category: "Garden", label: "Water", opacity: 70 },
   gravel: { color: "#c9bfa6", top: 10, thickness: 50, category: "Paving", label: "Gravel" },

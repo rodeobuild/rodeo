@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T12:46:00Z",
+    "agents-chat-carries-on",
+    "AI chats that carry on",
+    `The Agents chat rides out a lost connection or a Rodeo update: it says Reconnecting… and goes on by itself.
+- Each drawing's chat comes back after a reload, and a reply cut off part way offers Continue.
+- Lawns the agent builds sit just under the floor, and flat faces seen from far off in 3D no longer flicker.`,
+    "agent",
+  ),
+  release(
     "2026-12-21T12:45:00Z",
     "start-page-art",
     "A new Start page",

@@ -52,6 +52,8 @@ export interface StreamHandlers {
    * Without it, an answer that has begun to show isn't asked for again.
    */
   restart?(): void;
+  /** the server has gone (a restart, a deploy) and is waited for: true when that starts, false when it answers again */
+  reconnecting?(on: boolean): void;
 }
 
 export interface Usage {
@@ -93,25 +95,125 @@ export class ModelError extends Error {
  */
 const TRIES = 3;
 const RETRY_STATUS = new Set([0, 408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 529]);
+/** the statuses a gateway in front of the server answers with while the server is away */
+const GATEWAY_STATUS = new Set([408, 502, 503, 504, 520, 521, 522, 523]);
+/** the codes of a connection that failed: these are waited out for `reconnectTiming.windowMs`, not counted in TRIES */
+const RECONNECT_CODES = new Set(["unreachable", "broke_off", "gateway"]);
 /** the server's reasons that asking again won't change */
 const FINAL_CODES = new Set(["provider_credit", "provider_key", "provider_refused", "credit", "rate_limited"]);
 
+/**
+ * How a request waits for a server that has gone: from its first failure, it is tried again until
+ * `windowMs` has passed. Before each try the server is probed (`/api/health`, each probe given
+ * `probeMs`), with the pauses in `waits` between probes (the last one repeats). A server that
+ * answers its health check but keeps failing the request is not taken for one restarting: the
+ * request is asked again after the same pauses, and at most `comebacks` times. Exported so a
+ * check can shorten them.
+ */
+export const reconnectTiming = { windowMs: 180_000, probeMs: 5000, waits: [1000, 2000, 4000, 8000], comebacks: 5 };
+
 /** Sends one request and streams the answer through `on`; resolves with the whole of it. */
 export async function complete(req: ChatRequest, on: StreamHandlers, signal: AbortSignal): Promise<Completion> {
-  for (let attempt = 1; ; attempt++) {
-    let streamed = false;
-    try {
-      const res = await send(req, signal);
-      return await read(res, on, signal, () => (streamed = true));
-    } catch (err) {
-      if (signal.aborted) throw err;
-      const status = err instanceof ModelError ? err.status : 0;
-      const final = err instanceof ModelError && !!err.code && FINAL_CODES.has(err.code);
-      if ((streamed && !on.restart) || attempt >= TRIES || final || !RETRY_STATUS.has(status)) throw err;
-      on.restart?.();
-      await pause(attempt * 1500, signal);
+  let reconnecting = false;
+  /** the server answered (or the request gave up): the wait is over */
+  const back = (): void => {
+    if (!reconnecting) return;
+    reconnecting = false;
+    on.reconnecting?.(false);
+  };
+  let tries = 0;
+  /** when this request first found the server gone (0: it hasn't) */
+  let lost = 0;
+  /** how often the server has come back for this request: each costs a request again */
+  let comebacks = 0;
+  try {
+    for (;;) {
+      let streamed = false;
+      try {
+        const res = await send(req, signal);
+        back();
+        // the server is back: a later break gets a whole window of its own
+        lost = 0;
+        return await read(res, on, signal, () => (streamed = true));
+      } catch (err) {
+        if (signal.aborted) throw err;
+        const status = err instanceof ModelError ? err.status : 0;
+        const code = err instanceof ModelError ? err.code : undefined;
+        if (code && RECONNECT_CODES.has(code)) {
+          const now = Date.now();
+          lost ||= now;
+          if ((streamed && !on.restart) || now - lost >= reconnectTiming.windowMs || comebacks >= reconnectTiming.comebacks) throw err;
+          // what showed of the answer goes, thinking too; the dots stand while the server is waited for
+          on.restart?.();
+          if (!reconnecting) {
+            reconnecting = true;
+            on.reconnecting?.(true);
+          }
+          // asked again straight after the server came back, it failed again: the next try waits first
+          if (comebacks > 0) {
+            const waits = reconnectTiming.waits;
+            await nap(Math.min(waits[Math.min(comebacks - 1, waits.length - 1)], lost + reconnectTiming.windowMs - Date.now()), signal);
+          }
+          if (!(await awaitServer(signal, lost + reconnectTiming.windowMs))) throw err;
+          comebacks++;
+          continue;
+        }
+        tries++;
+        const final = !!code && FINAL_CODES.has(code);
+        if ((streamed && !on.restart) || tries >= TRIES || final || !RETRY_STATUS.has(status)) throw err;
+        on.restart?.();
+        await nap(tries * 1500, signal);
+      }
     }
+  } finally {
+    back();
   }
+}
+
+/**
+ * Waits until the server answers its health check, probing again as `waits` says, and goes to the
+ * browser's own "online" event while the browser is offline. False when `deadline` passes first.
+ */
+async function awaitServer(signal: AbortSignal, deadline: number): Promise<boolean> {
+  for (let n = 0; ; n++) {
+    if (signal.aborted) throw stopped();
+    if (Date.now() >= deadline) return false;
+    if (globalThis.navigator?.onLine === false) {
+      await nap(deadline - Date.now(), signal, true);
+      continue;
+    }
+    if (await probe(signal)) return true;
+    const waits = reconnectTiming.waits;
+    await nap(Math.min(waits[Math.min(n, waits.length - 1)], deadline - Date.now()), signal, true);
+  }
+}
+
+/** One look at the server's health: true when it answers in time. */
+async function probe(signal: AbortSignal): Promise<boolean> {
+  const ctl = new AbortController();
+  const stop = (): void => ctl.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = globalThis.setTimeout(stop, reconnectTiming.probeMs);
+  try {
+    const res = await fetch("/api/health", {
+      method: "GET",
+      headers: { "X-Requested-With": "openvwx" },
+      credentials: "include",
+      cache: "no-store",
+      signal: ctl.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    globalThis.clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/** The stop of a request: its wait ends at once. */
+function stopped(): DOMException {
+  return new DOMException("Stopped", "AbortError");
 }
 
 async function send(req: ChatRequest, signal: AbortSignal): Promise<Response> {
@@ -133,11 +235,11 @@ async function send(req: ChatRequest, signal: AbortSignal): Promise<Response> {
     });
   } catch (err) {
     if (signal.aborted) throw err;
-    throw new ModelError("The Rodeo server could not be reached", 0);
+    throw new ModelError("The Rodeo server could not be reached", 0, "unreachable");
   }
   if (!res.ok) {
     const { message, code } = await errorOf(res);
-    throw new ModelError(message, res.status, code);
+    throw new ModelError(message, res.status, code ?? (GATEWAY_STATUS.has(res.status) ? "gateway" : undefined));
   }
   if (!res.body) throw new ModelError("The answer had no body", 502);
   return res;
@@ -306,16 +408,27 @@ async function read(res: Response, on: StreamHandlers, signal: AbortSignal, star
   return { content, toolCalls, reasoning: details, finish, usage: all };
 }
 
-function pause(ms: number, signal: AbortSignal): Promise<void> {
+/**
+ * A pause of `ms`, ended at once by the stop. With `online`, it also ends when the browser says it
+ * is back online (only there is a window to say so).
+ */
+function nap(ms: number, signal: AbortSignal, online = false): Promise<void> {
   return new Promise((resolve, reject) => {
-    const t = window.setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(t);
-        reject(new DOMException("Stopped", "AbortError"));
-      },
-      { once: true },
-    );
+    if (signal.aborted) return reject(stopped());
+    const win = globalThis.window;
+    const end = (): void => {
+      globalThis.clearTimeout(timer);
+      signal.removeEventListener("abort", halt);
+      win?.removeEventListener("online", end);
+      resolve();
+    };
+    const halt = (): void => {
+      globalThis.clearTimeout(timer);
+      win?.removeEventListener("online", end);
+      reject(stopped());
+    };
+    const timer = globalThis.setTimeout(() => end(), Math.max(0, ms));
+    signal.addEventListener("abort", halt, { once: true });
+    if (online) win?.addEventListener("online", end, { once: true });
   });
 }

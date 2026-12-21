@@ -27,6 +27,8 @@ export type AgentEvent =
   | { readonly kind: "turn"; readonly sub?: string; readonly long: (text: string) => string }
   /** the step's answer broke off and is asked for again: what it showed so far goes */
   | { readonly kind: "restart"; readonly sub?: string }
+  /** the server has gone and the run is waiting for it (`on`), then it answers again (not `on`) */
+  | { readonly kind: "reconnecting"; readonly sub?: string; readonly on: boolean }
   | { readonly kind: "text"; readonly sub?: string; readonly delta: string }
   | { readonly kind: "reasoning"; readonly sub?: string; readonly delta: string }
   /** a tool call being written: its name and the next piece of its arguments (JSON) */
@@ -62,6 +64,11 @@ export interface RunOptions {
   readonly attachments: ReadonlyMap<string, File>;
   readonly signal: AbortSignal;
   onEvent(e: AgentEvent): void;
+  /**
+   * the planner's step is over: `added` is a copy of what the run has added to the conversation so
+   * far (closed, so no call is left without its result), for the panel to save as it goes
+   */
+  readonly onStep?: (added: ChatMessage[]) => void;
   /** asks the user to point at something for call `id` and resolves with their answer (the chat shows the request); rejects when the run stops */
   readonly pick?: (id: string, request: PickRequest) => Promise<PickAnswer>;
 }
@@ -113,6 +120,8 @@ interface Loop {
   readonly pictures: PictureRule;
   readonly sub?: string;
   readonly delegate?: (callId: string, tasks: readonly SubTask[]) => Promise<string>;
+  /** where the conversation the run adds to begins (the planner's onStep copies from here) */
+  readonly addedFrom?: number;
 }
 
 /** What a run added to the conversation, and how it ended. */
@@ -143,6 +152,7 @@ export async function runAgent(opts: RunOptions): Promise<RunEnd> {
       tools: toolsFor(true),
       pictures: PLANNER_PICTURES,
       delegate,
+      addedFrom: start,
     });
   } catch (err) {
     if (!opts.signal.aborted) {
@@ -184,6 +194,13 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
   const byName = new Map(l.tools.map((t) => [t.spec.function.name, t]));
   const specs = l.tools.map((t) => t.spec);
   const maxSteps = l.maxSteps ?? Infinity;
+  // the planner's steps are told to the panel as they end (its onStep); a subagent's are not
+  const stepEnded = (): void => {
+    if (l.sub || !opts.onStep) return;
+    const added = l.messages.slice(l.addedFrom ?? 0);
+    closeCalls(added, NOT_RUN_NOTE);
+    opts.onStep(added);
+  };
   for (let step = 0; step < maxSteps; step++) {
     const handles = new Handles();
     const sent = handles.messages([{ role: "system", content: l.system }, ...prunePictures(l.messages, l.pictures)]);
@@ -195,6 +212,7 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
         reasoning: (delta) => onEvent({ kind: "reasoning", sub: l.sub, delta }),
         toolInput: (index, name, delta) => onEvent({ kind: "writing", sub: l.sub, index, name, delta }),
         restart: () => onEvent({ kind: "restart", sub: l.sub }),
+        reconnecting: (on) => onEvent({ kind: "reconnecting", sub: l.sub, on }),
       },
       signal,
     );
@@ -209,7 +227,10 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
       // sent back next step, so the model goes on from its thinking rather than redoing it
       ...(answer.reasoning.length ? { reasoning_details: answer.reasoning } : {}),
     });
-    if (!calls.length) return content;
+    if (!calls.length) {
+      stepEnded();
+      return content;
+    }
     const pictures: Picture[] = [];
     // in order: edits depend on the ones before them
     for (const call of calls) {
@@ -223,6 +244,7 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
       for (const p of pictures) parts.push({ type: "text", text: p.caption }, { type: "image_url", image_url: { url: p.url } });
       l.messages.push({ role: "user", content: parts });
     }
+    stepEnded();
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   }
   const note = `I stopped after ${maxSteps} steps, the limit for a subagent, before finishing the task.`;
@@ -359,8 +381,13 @@ function safeLabel(tool: Tool, args: Record<string, unknown>): string {
   }
 }
 
+/** What a call that never ran says in the conversation, when the run stopped before it. */
+const STOPPED_NOTE = "Stopped by the user before this ran.";
+/** the same for a copy taken while the run goes on: the call was cut off before it ran */
+const NOT_RUN_NOTE = "Not run: the run was cut off before this call.";
+
 /** A run stopped between a tool call and its result still leaves every call answered, so the conversation can go on. */
-function closeCalls(messages: ChatMessage[]): void {
+function closeCalls(messages: ChatMessage[], note = STOPPED_NOTE): void {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role !== "assistant" || !m.tool_calls?.length) continue;
@@ -370,7 +397,7 @@ function closeCalls(messages: ChatMessage[]): void {
     // the results go straight after the calls, before any pictures
     let at = i + 1;
     while (at < messages.length && messages[at].role === "tool") at++;
-    messages.splice(at, 0, ...missing.map((c): ChatMessage => ({ role: "tool", tool_call_id: c.id, content: "Stopped by the user before this ran." })));
+    messages.splice(at, 0, ...missing.map((c): ChatMessage => ({ role: "tool", tool_call_id: c.id, content: note })));
     return;
   }
 }
