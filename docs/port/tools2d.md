@@ -28,7 +28,7 @@ marker tools.
 - [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
 - [ ] 🟡 **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801 — `web/packages/building/src/gridLineWasm.check.ts` — nextGridLabel, offsetPath, radialPath, turnedPath, sideOf
 - [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
-- [ ] 🟡 **Custom shape** — `web/src/app/tools/customShape.ts` — geom customShapeMath — `web/packages/geom/src/customShapeMathWasm.check.ts` — fitPoints per overlay, parsePath, placedBox, dragBox, boundsOf
+- [x] ✅ **Custom shape** — `web/src/app/tools/customShape.ts` — geom 17 (1703 to 1707) — `web/packages/geom/src/customShapeGeometryWasm.check.ts` — boundsOf, dragBox, fitPoints, placedBox and parsePath in `web/packages/geom/src/customShapeMath.ts` and `rust/src/custom_shape_math.rs`; cubicAt and quadAt stay TypeScript (the TypeScript parse still uses them)
 - [ ] 🟡 **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes, linearMaterialShapes — `web/packages/stage/src/cableShapesWasm.check.ts` — cableParts, nearestAlong, pathLength, bentPolyline (through the TS polylineOutline) per pointer move
 - [ ] 🟡 **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — aimTo and fixtureType in `web/packages/stage/src/fixture.ts` (437 lines, no Rust)
 - [x] ✅ **Detailing** — `web/src/app/tools/detailing.ts` — stage detailShapes — `web/packages/stage/src/detailShapesWasm.check.ts` — breaks, insulation, lumber, steel, fasteners, welds, plants, stipple
@@ -65,6 +65,7 @@ marker tools.
 
 ## Weak points
 
+- Custom shape boundsOf, 2,000 points: TypeScript 3.5 us, module 64 us. The points are packed into a Float64Array per call, which costs more than the bounds; kept for parity, not yet profiled.
 - Revision cloud outline, 20 corners at arc 6: TypeScript 42 µs, module 56 µs. Kept for parity; the call packs the outline and unpacks the points, and nothing is profiled yet.
 
 ## Notes
