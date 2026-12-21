@@ -66,14 +66,14 @@ pub(crate) struct Rd<'a> {
     pub(crate) wh: String,
     pub(crate) spec: &'a Value,
     /// the fields read so far (a reader's first is "kind", as in build.ts's reader)
-    pub(crate) used: Vec<String>,
+    pub(crate) used: Vec<&'static str>,
     /// set while a dormer's window is read: "color" reads windowColor (build.ts's wq)
     pub(crate) window_alias: bool,
 }
 
 impl<'a> Rd<'a> {
     pub(crate) fn new(wh: &str, spec: &'a Value) -> Rd<'a> {
-        Rd { wh: wh.to_string(), spec, used: vec!["kind".to_string()], window_alias: false }
+        Rd { wh: wh.to_string(), spec, used: vec!["kind"], window_alias: false }
     }
 }
 
@@ -83,8 +83,8 @@ impl<'a> Rd<'a> {
     }
 
     /// reads a field (marking it used) as the spec holds it: Undefined when absent.
-    pub(crate) fn raw(&mut self, key: &str) -> &'a Value {
-        self.used.push(key.to_string());
+    pub(crate) fn raw(&mut self, key: &'static str) -> &'a Value {
+        self.used.push(key);
         let spec: &'a Value = self.spec;
         spec.get(key)
     }
@@ -94,7 +94,7 @@ impl<'a> Rd<'a> {
     }
 
     /// num: a number within [lo, hi]; `def` when absent (None: the field is needed).
-    pub(crate) fn num(&mut self, key: &str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String> {
+    pub(crate) fn num(&mut self, key: &'static str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return match def {
@@ -112,7 +112,7 @@ impl<'a> Rd<'a> {
     }
 
     /// int: a whole number within [lo, hi]; `def` when absent.
-    pub(crate) fn int(&mut self, key: &str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
+    pub(crate) fn int(&mut self, key: &'static str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -127,7 +127,7 @@ impl<'a> Rd<'a> {
     }
 
     /// color: "#rrggbb" or "#rgb" (any case), as lower-case "#rrggbb"; `def` when absent.
-    pub(crate) fn color(&mut self, key: &str, def: &str) -> Result<String, String> {
+    pub(crate) fn color(&mut self, key: &'static str, def: &str) -> Result<String, String> {
         let key = if self.window_alias && key == "color" { "windowColor" } else { key };
         let v = self.raw(key);
         if Self::absent(v) {
@@ -158,7 +158,7 @@ impl<'a> Rd<'a> {
     }
 
     /// pt: a required point.
-    pub(crate) fn pt(&mut self, key: &str) -> Result<P, String> {
+    pub(crate) fn pt(&mut self, key: &'static str) -> Result<P, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Err(self.fail(&format!("{key} is needed (a point {{x, y}})")));
@@ -167,7 +167,7 @@ impl<'a> Rd<'a> {
     }
 
     /// size: one number for every component, or a list of three, each within [lo, hi] (mm).
-    pub(crate) fn size(&mut self, key: &str, def: [f64; 3], lo: f64, hi: f64) -> Result<[f64; 3], String> {
+    pub(crate) fn size(&mut self, key: &'static str, def: [f64; 3], lo: f64, hi: f64) -> Result<[f64; 3], String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -186,7 +186,7 @@ impl<'a> Rd<'a> {
     }
 
     /// pts: a list of at least `min` points, each [x, y] or {x, y}.
-    pub(crate) fn pts(&mut self, key: &str, min: usize) -> Result<Vec<P>, String> {
+    pub(crate) fn pts(&mut self, key: &'static str, min: usize) -> Result<Vec<P>, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Err(self.fail(&format!("{key} is needed (a list of at least {min} points {{x, y}})")));
@@ -222,7 +222,17 @@ pub(crate) fn rect_around(c: P, w: f64, d: f64, angle: f64) -> Vec<P> {
 
 /// prismOf: an upright prism, or None when the outline or the height comes to nothing.
 pub(crate) fn prism_of(outline: &[P], z0: f64, z1: f64) -> Option<Shape> {
-    let mut o = tidy(outline, 0.01);
+    prism_of_tidied(tidy(outline, 0.01), z0, z1)
+}
+
+/// prism_of for an outline that tidy leaves as it is (a rectangle with its sides over 0.02, walls.rs fbox): the same
+/// result with no tidy pass and no copy of the corners.
+pub(crate) fn prism_of_clean(outline: &[P], z0: f64, z1: f64) -> Option<Shape> {
+    let o: Vec<P> = outline.to_vec();
+    prism_of_tidied(o, z0, z1)
+}
+
+fn prism_of_tidied(mut o: Vec<P>, z0: f64, z1: f64) -> Option<Shape> {
     if o.len() < 3 || !(z1 - z0 > 0.05) || signed_area(&o).abs() < 0.5 {
         return None;
     }
@@ -457,7 +467,7 @@ pub(crate) fn build_solid(rd: &mut Rd, kind: &str) -> Result<(String, Option<Sha
 }
 
 /// polygonOf: a polygon's corners, tidied, simple, counter-clockwise.
-pub(crate) fn polygon_of(rd: &mut Rd, key: &str) -> Result<Vec<P>, String> {
+pub(crate) fn polygon_of(rd: &mut Rd, key: &'static str) -> Result<Vec<P>, String> {
     let poly = tidy(&rd.pts(key, 3)?, 0.5);
     if poly.len() < 3 {
         return Err(rd.fail(&format!("{key} needs at least 3 distinct corners")));
@@ -496,6 +506,6 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         Some(s) => shape_value(s),
         None => Value::Null,
     };
-    let used: Vec<Value> = rd.used.iter().skip(1).map(|k| Value::Str(k.clone())).collect();
+    let used: Vec<Value> = rd.used.iter().skip(1).map(|k| Value::Str(k.to_string())).collect();
     Ok(Obj::new().set("color", color).set("shape", shape_out).set("used", Value::Arr(used)).into())
 }

@@ -4,7 +4,7 @@
 
 use crate::build::{ccw_loop, circle, is_num, is_simple, nums_n, signed_area, tidy, P};
 use crate::solids::{fmt, loft, mesh_of, polygon_of, prism_of, rect_around, Rd, Shape, Unit};
-use crate::walls::{clamp, Pc, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, Frame, Hole, Txt};
+use crate::walls::{clamp, door_in, fbox, fprofile, lit, meet, padd, part, path_of, path_rules, pdist, pdot, pleft, pmul, pp, psub, punit, run_piece, tx, wall_runs, window_in, Cur, Em, FlatFields, Fields, Frame, Hole, Pc, Txt};
 use rodeo_format::js;
 use rodeo_format::Value;
 
@@ -19,8 +19,8 @@ fn own(em: &mut Em, name: Option<&str>, base: &str) -> Txt {
 }
 
 /// The reply: the fields read, and the events.
-fn finish(em: Em, rd: &Rd) -> Value {
-    let used: Vec<String> = rd.used.iter().skip(1).cloned().collect();
+fn finish(mut em: Em, rd: &Rd) -> Value {
+    let used: Vec<&'static str> = rd.used.iter().skip(1).copied().collect();
     em.reply(&used)
 }
 
@@ -103,9 +103,15 @@ fn toward(deg: f64) -> P {
 /// buildOpening: a standalone window or door, placed by at and facing (or angle), or by a and b.
 fn opening(input: &Value) -> Result<Value, String> {
     let (wh, spec, name, base_name) = inputs(input)?;
-    let door = base_name == "Door";
     let mut rd = Rd::new(wh, spec);
     let mut em = Em::new();
+    opening_core(&mut rd, &mut em, name, base_name)?;
+    Ok(finish(em, &rd))
+}
+
+/// The opening's reads and build, over its fields (Rd, or the flat spec of the fast lane).
+fn opening_core<Q: Fields>(rd: &mut Q, em: &mut Em, name: Option<&str>, base_name: &str) -> Result<(), String> {
+    let door = base_name == "Door";
     let base = rd.num("base", Some(0.0), -100_000.0, 100_000.0, Unit::Mm)?;
     let t = rd.num("wallThickness", Some(300.0), 20.0, 3000.0, Unit::Mm)?;
     let line = rd.pick("line", &["outer", "centre", "center"], "outer")?;
@@ -145,14 +151,50 @@ fn opening(input: &Value) -> Result<Value, String> {
     if line != "outer" {
         mid = padd(mid, pmul(n_out, t / 2.0));
     }
-    let label = own(&mut em, name, base_name);
+    let label = own(em, name, base_name);
     let hole = Hole { f: Frame { o: mid, s: pleft(n_out), n: n_out, z: base + sill }, w, h, t, horn: 150.0, above: 150.0, label };
     if door {
-        door_in(&mut rd, &hole, &mut em)?;
+        door_in(rd, &hole, em)
     } else {
-        window_in(&mut rd, &hole, &mut em)?;
+        window_in(rd, &hole, em)
     }
-    Ok(finish(em, &rd))
+}
+
+/// The opening on the fast lane (op 606 with flat input; build.ts's openingFlat writes it): the name (text, 0 for none), the
+/// door flag (1 for a door), then the fields in OPENING_KEYS order, each a value and a second number (NaN absent; a flag
+/// -1 for false, else its option's index; a point's y), then the text tail: the count of colours, then each as its key's
+/// index, its length and its UTF-16 units. Same answer as opening() on the numbers; false where a read would fail (the
+/// TypeScript then runs the general call, which makes the message).
+pub(crate) fn opening_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
+    let Some(&total) = input.first() else { return false };
+    let Some(body) = input.get(1..).and_then(|b| b.get(..total as usize)) else { return false };
+    let mut c = Cur::new(body);
+    let Some(name) = c.text() else { return false };
+    let Some(door) = c.num() else { return false };
+    let mut vals = [[f64::NAN; 2]; 31];
+    for v in vals.iter_mut() {
+        let (Some(x), Some(y)) = (c.num(), c.num()) else { return false };
+        *v = [x, y];
+    }
+    let Some(ntext) = c.count() else { return false };
+    let mut texts: Vec<(usize, String)> = Vec::with_capacity(ntext);
+    for _ in 0..ntext {
+        let Some(k) = c.count() else { return false };
+        let Some(Some(s)) = c.text() else { return false };
+        texts.push((k, s));
+    }
+    if !c.done() {
+        return false;
+    }
+    let mut q = FlatFields { vals, texts, door: door == 1.0, used: Vec::with_capacity(32) };
+    let mut em = Em::new();
+    let base_name = if q.door { "Door" } else { "Window" };
+    if opening_core(&mut q, &mut em, name.as_deref(), base_name).is_err() {
+        return false;
+    }
+    let used = std::mem::take(&mut q.used);
+    out.extend(em.flat(&used));
+    true
 }
 
 /// buildSteps: a flight of steps (boxes one above another), from a point, turning by an angle.
@@ -276,7 +318,7 @@ pub(crate) fn steps_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
 
 /// Rd::color on flat text: a "#rgb" or "#rrggbb" colour (any case) as lower-case "#rrggbb", `def` for none; None where it
 /// is not a colour (the general call then says so).
-fn color_text(v: Option<String>, def: &str) -> Option<String> {
+pub(crate) fn color_text(v: Option<String>, def: &str) -> Option<String> {
     let Some(s) = v else { return Some(def.to_string()) };
     let body = s.strip_prefix('#').filter(|b| (b.len() == 3 || b.len() == 6) && b.chars().all(|c| c.is_ascii_hexdigit()))?;
     let h = body.to_ascii_lowercase();
@@ -289,7 +331,7 @@ fn color_text(v: Option<String>, def: &str) -> Option<String> {
 }
 
 /// build.ts's size for two numbers (a width and depth): one number for both, or a list of two; `def` when absent.
-fn size2(rd: &mut Rd, key: &str, def: [f64; 2], lo: f64, hi: f64) -> Result<[f64; 2], String> {
+fn size2(rd: &mut Rd, key: &'static str, def: [f64; 2], lo: f64, hi: f64) -> Result<[f64; 2], String> {
     let v = rd.raw(key);
     if Rd::absent(v) {
         return Ok(def);
@@ -616,13 +658,13 @@ pub(crate) fn surface_fast(input: &[f64], out: &mut Vec<f64>) -> bool {
     };
     surface_emit(&mut em, &def, &label, top, thickness, color.as_str(), &outline, &sides, edging.as_ref());
     // the fields read, in the order surface() reads them
-    let mut used: Vec<String> = vec!["top".into(), "thickness".into(), "color".into()];
+    let mut used: Vec<&'static str> = vec!["top", "thickness", "color"];
     if shape == 1.0 {
-        used.push("outline".into());
+        used.push("outline");
     } else {
-        used.extend(["path", "closed", "width"].iter().map(|s| s.to_string()));
+        used.extend(["path", "closed", "width"]);
     }
-    used.push("edging".into());
+    used.push("edging");
     out.extend(em.flat(&used));
     true
 }
