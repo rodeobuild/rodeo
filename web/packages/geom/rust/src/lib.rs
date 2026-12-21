@@ -202,6 +202,7 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         33 => align_distribute::fast(op % 100, input, out),
         27 => engineering::fast(op % 100, input, out),
         29 => conductor::fast(op % 100, input, out),
+        67 => outline_points::fast(op % 100, input, out),
         25 => dimension_layout::fast(op % 100, input, out),
         34 => scale_objects::fast(op % 100, input, out),
         24 => calculator_maths::fast(op % 100, input, out),

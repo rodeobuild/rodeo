@@ -43,7 +43,10 @@ function moduleAnswer(pts: O.XY[]): ArrayLike<number> {
     flat[2 * i] = p.x;
     flat[2 * i + 1] = p.y;
   });
-  return wasm.strict(6701, [flat]) as ArrayLike<number>;
+  // the routed path: the fast lane (wasm.fastInto, 2026-12-21), run strictly so a hand-off throws
+  const out = new Float64Array(flat.length);
+  const k = wasm.fastInto(6701, flat, out, true);
+  return out.subarray(0, k);
 }
 
 function checkDrop(what: string, pts: O.XY[]): void {

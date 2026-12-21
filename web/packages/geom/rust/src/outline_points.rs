@@ -116,6 +116,18 @@ fn same(a: [f64; 2], b: [f64; 2]) -> bool {
 }
 
 /// dropRepeats: no repeat in a row, and no last point that repeats the first.
+/// The fast lane (lib.rs `fast`, 2026-12-21): dropRepeats (op 6701) on the flat x, y pairs, the kept points flat; the same
+/// function as the general call.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        1 if input.len() % 2 == 0 => {
+            out.extend(drop_repeats(input));
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn drop_repeats(f: &[f64]) -> Vec<f64> {
     let mut out: Vec<[f64; 2]> = Vec::with_capacity(f.len() / 2);
     for p in f.chunks_exact(2) {
