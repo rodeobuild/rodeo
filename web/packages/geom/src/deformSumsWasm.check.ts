@@ -36,6 +36,17 @@ callWasm.call = (op: number, input: unknown): unknown => {
   return realCall(op, input);
 };
 
+// farHeight and sizeOfPoints answer on the fast lane (wasm.fastNumber, 2026-12-21): counted and run strictly the same way
+const numWasm = wasm as unknown as { fastNumber: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFastNumber = numWasm.fastNumber;
+numWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown => {
+  if ((op === 1311 || op === 1312) && wasm.inUse()) {
+    moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+    return realFastNumber.call(wasm, op, input, true);
+  }
+  return realFastNumber.call(wasm, op, input, strict);
+};
+
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

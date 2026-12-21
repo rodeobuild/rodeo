@@ -147,11 +147,20 @@ export function quadAt(a: Pt, c: Pt, b: Pt, u: number): Pt {
 }
 
 /** The box round a set of points. Empty points give an empty box at the origin. */
+// The fast lane's input and answer (2026-12-21): the x and y pairs written into one kept array (made again only when the
+// point count changes), and the four numbers into a kept one, so a call makes no array.
+let BOUNDS_IN = new Float64Array(0);
+const BOUNDS_OUT = new Float64Array(4);
 export function boundsOf(points: readonly Pt[]): Box {
-  const out = wasm.call(1703, [Float64Array.from(points.flatMap((p) => [p.x, p.y]))]);
-  if (out === NO_WASM) return boundsOfTs(points);
-  const r = out as number[];
-  return { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+  const n = points.length * 2;
+  if (BOUNDS_IN.length !== n) BOUNDS_IN = new Float64Array(n);
+  for (let i = 0; i < points.length; i++) {
+    BOUNDS_IN[2 * i] = points[i]!.x;
+    BOUNDS_IN[2 * i + 1] = points[i]!.y;
+  }
+  const k = wasm.fastInto(1703, BOUNDS_IN, BOUNDS_OUT);
+  if (k < 0) return boundsOfTs(points);
+  return { x0: BOUNDS_OUT[0]!, y0: BOUNDS_OUT[1]!, x1: BOUNDS_OUT[2]!, y1: BOUNDS_OUT[3]! };
 }
 export function boundsOfTs(points: readonly Pt[]): Box {
   if (points.length === 0) return { x0: 0, y0: 0, x1: 0, y1: 0 };

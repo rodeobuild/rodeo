@@ -339,6 +339,18 @@ fn parse_path(d: &str) -> Option<Vec<Sub>> {
     Some(subs)
 }
 
+/// The fast lane (lib.rs `fast`, 2026-12-21): boundsOf (op 1703) on the numbers as they are, x and y pairs; the answer's four
+/// numbers. Same maths as `bounds_of`; an odd count is handed back to the general call's error.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        3 if input.len() % 2 == 0 => {
+            out.extend_from_slice(&bounds_of(input));
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         0 => {
