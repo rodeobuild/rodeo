@@ -21,8 +21,8 @@ doesn't apply.
 - [ ] 🟠 **Object index** — `web/packages/vwx/src/objectIndex.ts` — vwx `web/packages/vwx/rust/src/model_index.rs` (op 1092) — — — 50 ms on DWG, IFC and open; built in Rust for the PDF warm-up only. Checked 2026-12-21: op 1090 (the layer's list) takes 37.2 ms in the module against 53.8 ms TypeScript cold on the largest public sample (vwxObjectIndexWasm.check.ts: 418,054 results, 0 failures), but the editor's whole build (objectIndex.ts whole) also needs the layer runs, the unlisted objects, the part classes, the record of each object and the class counts, which no op returns; op 1091 per record is 309 ms against 10.8 ms and must not be routed. Blocked until a new op gives those; see Weak points
 - [ ] ⬜ **Record splicing** — `web/packages/vwx/src/model.ts` — — — — splicedRecs: 44 ms over four flows; a flat splice on a Vec of records
 - [ ] ⬜ **Object info** — `web/packages/vwx/src/model.ts` — — — — info_: 41 ms over five flows; port, or cache per object in the held model
-- [ ] 🟠 **Export PDF** — `web/packages/pdf/src/index.ts` — vwx op 1113 (held copy) — `web/packages/pdf/src/pdfHeldExport.check.ts` — routed once the dialog's warm-up has run; the cold total (warm-up plus first export) still loses at 100 and at 100,000+ objects; a typed PDF index is the lever
-- [ ] 🟠 **PDF layers page** — `web/packages/pdf/src/index.ts` — vwx op 1116 — `web/packages/pdf/src/layersPageHeld.check.ts` — same warm-up story as Export PDF
+- [ ] 🟠 **Export PDF** — `web/packages/pdf/src/index.ts` — vwx op 1113 (held copy) — `web/packages/pdf/src/pdfHeldExport.check.ts` — routed once the dialog's warm-up has run; cold (copy opened on the call), 2026-12-21: a tie at 100 objects, 1.9 to 2.8 times faster at 10,000 (14 to 26 ms against 25 to 36), and at 100,000 the module measured 114 ms in the check run and 227 to 303 ms in a timing run against 170 to 219 ms TypeScript (noisy: the cold path decides there). The largest public sample is 4.4 ms cold against 0.7 TypeScript, so cold routing stays off. Blocked: the copy and its index are vwx's (op 1092, model_index.rs, the gate in vwx model.ts exportPdfHeld), not pdf's; a typed index in pdf would still need the drawing's records to cross. See Weak points
+- [ ] 🟠 **PDF layers page** — `web/packages/pdf/src/index.ts` — vwx op 1116 — `web/packages/pdf/src/layersPageHeld.check.ts` — same warm-up story as Export PDF; 2026-12-21 cold on made-up drawings (layersPage, copy opened on the call): 0.7 ms TypeScript against 0.7 module at 100 objects, 25.5 against 12.9 at 10,000, 205 against 304 at 100,000 (cold routing stays off, as Export PDF). layersPageHeld.check.ts reported failing on a local VW 2008 sample (pre-existing; not run here)
 - [ ] 🟠 **Rust kept for checks only** — `web/packages/RUST-COVERAGE.md` — 68 functions — — — checked to the bit and measured slower than the TypeScript (allplan, citygml, rvt, shapefile, worksheet and others); their rows give the numbers; revisit once the crossings are cheaper
 - [ ] ➖ **Third-party engines** — `web/packages/RUST-COVERAGE.md` — — — — rhino3dm, web-ifc, OpenCascade (STEP, IGES, BREP, ACIS, FCStd), cadmpeg, openskp, cadkit (DGN V8), rvt-rs, laz-perf; the packages' own steps around them are routed where it pays
 - [x] ✅ **Format modules** — `web/packages/RUST.md` — 79 modules — `web/packages/vwx/src/vwxEditWasm.check.ts` — every format package reads and writes through its module, each with its own `*Wasm.check.ts`; 247 of 383 public functions routed
@@ -39,6 +39,15 @@ doesn't apply.
   RUST-COVERAGE.md); the hot spots above are most of the TypeScript.
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
   70 to 112 ms on a 50 MB drawing).
+- Export PDF cold (2026-12-21, `pdfHeldExport.check.ts` timing and a made-up run of 100, 10,000 and 100,000 text and line
+  objects, best of 3, copy opened per run): exportPdf in TypeScript with its index built against the module cold (copy and
+  index made on the call) and warm. 100 objects: 0.56 to 0.87 ms TypeScript, 0.64 to 0.67 cold, 0.22 to 0.25 warm (a tie).
+  10,000: 25 to 36 ms TypeScript, 14 to 26 cold, 6 to 7 warm. 100,000: 170 to 219 ms TypeScript, 114 to 303 cold, 58 to 62
+  warm (the check's own run: 219 TypeScript, 114 cold, 62 warm; the other runs had the cold side slower). Real samples are
+  the other way: the largest public sample exports in 0.7 ms TypeScript and 4.4 ms cold (copy and index on the call).
+  Layer pages (`layersPage`) the same shape: 100 objects 0.71 TypeScript, 0.66 cold; 10,000 25.5, 12.9; 100,000 205, 304.
+  Lever: the copy open and the index build are vwx's (op 1092, model_index.rs; the gate `warmOnly` in vwx model.ts), so a
+  pdf-side change cannot make cold win on real sheets; cold routing stays off until the copy opens cheaper.
 - Record type lookups (`get type`, line 1, not yet done): the getter returns a field, so the cost is the object walk.
   Node micro-benchmark over 147,423 Rec objects, 50 passes: `rec.type` 45 to 49 ms, a flat Uint8Array of the types
   5.7 to 7.0 ms (about 8 times per read). The lever is real, but the flat array must be kept per record list
