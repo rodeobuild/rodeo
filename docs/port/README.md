@@ -52,13 +52,13 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 151 ✅, 49 🟡, 6 🟠, 34 ⬜, 57 ➖. **63% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 297 lines: 152 ✅, 48 🟡, 6 🟠, 34 ⬜, 57 ➖. **63% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
 | [Building objects](building.md) | 22 | 18 | 2 | 0 | 0 | 2 | 90% |  | worktree-agent-ab68e1a582d4ea4bf |
-| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 2 | 5 | 0 | 3 | 1 | 20% |  | worktree-agent-aad145639188c9f42 (geomB) |
+| [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 3 | 4 | 0 | 3 | 1 | 30% |  | worktree-agent-aad145639188c9f42 (geomB) |
 | [Editing commands and calculators](commands.md) | 22 | 15 | 2 | 0 | 4 | 1 | 71% |  | worktree-agent-a0eeb7d4cdc34a9ab (team geom) |
 | [Dimensions and measuring](dims.md) | 7 | 3 | 2 | 0 | 0 | 2 | 60% |  |  |
 | [File formats (readers and writers)](formats.md) | 11 | 1 | 0 | 5 | 4 | 1 | 10% |  |  |

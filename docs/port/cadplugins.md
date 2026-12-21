@@ -2,7 +2,7 @@
 
 Claimed by: worktree-agent-aad145639188c9f42 (geomB)
 Paths: `web/src/features/cadplugins`
-Crates: geom (20 LISP curves, 28 LISP commands, 61 LISP selection, 62 LISP point input), dxf (LISP DXF lists).
+Crates: geom (20 LISP curves, 28 LISP commands, 61 LISP selection, 62 LISP point input, 63 LISP regions and circumcentre), dxf (LISP DXF lists).
 
 ## Brief
 
@@ -18,7 +18,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 - [ ] 🟡 **LISP extra commands** — `web/src/features/cadplugins/lisp/builtins/commands/extra.ts` — geom 28 (hitsOnLine, linePieces) — `web/packages/geom/src/lispCommandsWasm.check.ts` — TS left: edgesOf, pathOf (~55 lines), paramOf, STRETCH window tests, 3DMESH and surface face loops (~100 lines), newLength, quad
 - [x] ✅ **LISP selection** — `web/src/features/cadplugins/lisp/builtins/selection.ts` — geom 61 (ops 6101 windowInside, 6102 windowTouches, 6103 polygonEncloses, 6104 polygonCrosses, 6105 fenceHits; `web/packages/geom/src/lispSelect.ts`) — `web/packages/geom/src/lispSelectWasm.check.ts` — W, C, WP, CP and F: one batch of box flags per pick; the point pick (PT, one box) and the filter lists stay TypeScript
 - [ ] ⬜ **VLA object model meshing** — `web/src/features/cadplugins/lisp/vla/objects.ts` — — — — sphere, cone and cylinder faces, dedupe, ellipse radii, transform decomposition; per object made or read; ~140 lines
-- [ ] 🟡 **LISP region selection** — `web/src/features/cadplugins/lisp/builtins/commands/engine.ts` — — — — regionIds, segmentTouches, boxArea, circumcentre, crossLines (a local copy of a geom 28 function); ~70 lines
+- [x] ✅ **LISP region selection** — `web/src/features/cadplugins/lisp/builtins/commands/engine.ts` — geom 63 (op 6301 regionFlags, op 6302 circumcentre; `web/packages/geom/src/lispRegion.ts`) — `web/packages/geom/src/lispRegionWasm.check.ts` — regionIds and segmentTouches now call regionFlags; circumcentre moved to lispRegion.ts (draw.ts imports it). Left in engine.ts: boxArea (the pick's nearest-box sort, one line) and crossLines (no caller in src; dead code, not ported)
 - [ ] 🟡 **LISP point input** — `web/src/features/cadplugins/lisp/builtins/input.ts` — geom 62 (op 6201 transPoint: ocsAxes, ocsToWorld, worldToOcs) — `web/packages/geom/src/lispInputWasm.check.ts` — TS left: parsePointText (the typed point text, a regex parse of words; stays TypeScript as string work)
 - [ ] ⬜ **Guest document bulges** — `web/src/features/cadplugins/guestDoc.ts` — — — — bulgedVertices (~50 lines per polyline read), turnAbout
 - [ ] ⬜ **SketchUp Ruby geometry** — `web/src/features/cadplugins/ruby/api/10_geom.rb` — — — — mat_mul, mat_inverse, ear_clip run inside the Ruby guest; porting means native host functions; low
@@ -35,6 +35,8 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 - LISP point input (TRANS, op 6201): one point, 20,000 calls, TypeScript 9.02 ms against module 21.93 ms. Each call copies
   the point and two normals in and the answer out for a few multiplies, so the single call is slower on the module; it is
   one call per typed point, so the cost is small in use.
+- LISP region selection, one batch over 20,000 boxes: window TypeScript 0.85 ms, module 0.76 ms; crossing 0.78 ms against
+  0.72 ms; fence (a 6-point fence) 30.53 ms against 1.39 ms. circumcentre is a single call, as TRANS is.
 
 ## Notes
 
