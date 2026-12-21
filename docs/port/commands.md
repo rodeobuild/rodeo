@@ -29,7 +29,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Calculators** — `web/src/app/calculators.ts` — geom 24 (2401–2407) — `web/packages/geom/src/calculatorMathsWasm.check.ts` — belts, chains, triangles, areas
 - [x] ✅ **Simple beam statics** — `web/src/app/simpleBeam.ts` — geom 27 (2701) — `web/packages/geom/src/simpleBeamWasm.check.ts` — loadsOf, supportsOf, solveBeam in `rust/src/engineering.rs`; beamProblem returns codes
 - [x] ✅ **Section properties** — `web/src/app/engineeringProperties.ts` — geom 27 (2702, 2703) — `web/packages/geom/src/sectionPropertiesWasm.check.ts` — polygonSection, ellipseSection, sectionOf in `web/packages/geom/src/sectionProperties.ts`; the dialog and words stay in the editor
-- [ ] ⬜ **Conductor sizing** — `web/src/app/conductorSizing.ts` — — — — solveConductor, kAt, approxAwg; each dialog edit
+- [x] ✅ **Conductor sizing** — `web/src/app/conductorSizing.ts` — geom 29 (2901 to 2903) — `web/packages/geom/src/conductorSizingWasm.check.ts` — solveConductor, kAt, approxAwg in `web/packages/geom/src/conductorSizing.ts` and `rust/src/conductor.rs`; the dialog and words stay in the editor
 - [ ] ⬜ **Conduit fill** — `web/src/app/conduitSizing.ts` — — — — suggestedFill, conduitFor; each dialog edit
 - [ ] ⬜ **Align and distribute** — `web/src/app/alignDistribute.ts` — — — — alignAxis, distributeAxis, alignDistributeRows, axisRow; per command; ~180 lines
 - [ ] ⬜ **Align by increment** — `web/src/app/alignIncrement.ts` — — — — incrementMoves; per command
@@ -45,6 +45,8 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   profiled (the two passes over 20,001 steps are the likely cost).
 - Section properties, polygonSection (10 corners): TypeScript 222 ns, module 586 ns. Slower: the flat corner list is built
   per call and the answer is read back into an object. Kept for parity; a batch form would take the list once per gesture.
+- Conductor sizing, solveConductor: TypeScript 6.7 ns, module 404 ns. Slower: the call crosses an array of arrays and a
+  string per solve, which costs more than the arithmetic. Kept for parity; a flat numbers-only form would cut it.
 
 ## Notes
 
