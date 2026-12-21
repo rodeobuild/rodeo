@@ -197,6 +197,18 @@ console.log(`parsePath: ${pathCases} paths, ${read} read (answered by the module
 
 const big: Pt[] = [];
 for (let i = 0; i < 2000; i++) big.push({ x: Math.sin(i) * 400, y: Math.cos(i * 0.7) * 300 });
+// held outlines (ops 1708 to 1710): an outline asked again is kept in the module, and each later box comes from its copy
+let heldBoxes = 0;
+for (let i = 0; i < 300; i++) {
+  const pts: Pt[] = [];
+  for (let k = int(0, 40); k > 0; k--) pts.push(pt());
+  for (let r = 0; r < 3; r++) {
+    check(sameBox(boundsOf(pts), boundsOfTs(pts)), `held boundsOf case ${i} ask ${r}`);
+    heldBoxes++;
+  }
+}
+console.log(`held boundsOf: ${heldBoxes} asks of outlines asked again`);
+
 const bigPath = "M 0 0 " + Array.from({ length: 200 }, (_, i) => `C ${i} 1 ${i + 2} 9 ${i + 3} ${i % 7}`).join(" ") + " Z";
 function time(fn: () => unknown, reps: number): number {
   let best = Infinity;

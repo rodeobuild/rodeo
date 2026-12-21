@@ -347,6 +347,15 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend_from_slice(&bounds_of(input));
             true
         }
+        9 if input.len() == 1 => {
+            // 1709 boundsHeld(key): boundsOf on the outline held under key (four numbers), or the one number -1 when it is not held
+            let Some(key) = outline_key(input[0]) else { return false };
+            match HELD_OUTLINES.with(|h| h.borrow().get(&key).map(|pts| bounds_of(pts))) {
+                None => out.push(-1.0),
+                Some(b) => out.extend_from_slice(&b),
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -433,6 +442,48 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             }
             Ok(Value::Nums(out))
         }
+        8 => {
+            // 1708 holdBounds(key, x y pairs...): keeps the outline under key (replacing what is kept there). Answer 1.
+            let v = input.nums().ok_or_else(|| wasm::to_typescript("the outline's numbers"))?;
+            let key = match v.first().copied().and_then(outline_key) {
+                Some(k) => k,
+                None => return Err(wasm::to_typescript("a key that is not a whole number")),
+            };
+            if v.len() % 2 != 1 {
+                return Err(wasm::to_typescript("an outline in pairs"));
+            }
+            let fresh = HELD_OUTLINES.with(|h| h.borrow_mut().insert(key, v[1..].to_vec()).is_none());
+            if fresh {
+                wasm::hold(1);
+            }
+            Ok(Value::Num(1.0))
+        }
+        10 => {
+            // 1710 dropBounds(key): lets the outline under key go. Answer 1 when it was kept, else 0.
+            let key = input.at(0).as_f64().and_then(outline_key);
+            let gone = match key {
+                Some(k) => HELD_OUTLINES.with(|h| h.borrow_mut().remove(&k).is_some()),
+                None => false,
+            };
+            if gone {
+                wasm::release(1);
+            }
+            Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
+        }
         _ => Err(format!("no operation {own}")),
+    }
+}
+
+thread_local! {
+    /// The outlines held between calls (ops 1708 to 1710), by the key the TypeScript gave each outline's array.
+    static HELD_OUTLINES: std::cell::RefCell<std::collections::HashMap<u64, Vec<f64>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A held outline's key: a whole number from the TypeScript, never reused there.
+fn outline_key(x: f64) -> Option<u64> {
+    if x >= 0.0 && x.fract() == 0.0 {
+        Some(x as u64)
+    } else {
+        None
     }
 }

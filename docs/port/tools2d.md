@@ -70,8 +70,6 @@ marker tools.
 
 ## Weak points
 
-- Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
-- Custom shape boundsOf, 2,000 points: measured 2026-12-21 (`customShapeGeometryWasm.check.ts`): 5.8 µs routed against 3.8 µs TypeScript (was 64 µs). The 64 µs was the bug: the points were packed with flatMap and Float64Array.from, a new array per point. Now the points are written into a kept array and the answer read from a kept four-number array, on the fast lane (lib.rs arm 17, custom_shape_math.rs `fast`, op 1703). The 2 µs left is the copy of 4,000 numbers in and the loop, about the arithmetic; kept routed.
 - Cables (per pointer move), fast lane, bare harness 2026-12-21: pathLength routed 134 to 156 ns against TypeScript 66 to 73 (gap 69 to 89); nearestAlong routed 292 to 317 ns against 207 to 221 (gap 85 to 102). cableParts is resolved (see Resolved weak points). The rest is one Math.hypot per segment, which the module makes as a call back into JavaScript (js::hypot2 must ask the engine for Safari's rounding), and the bridge's fixed cost. Still over the bridge floor; kept routed. The cable inputs are now one kept array per length, with no view made per call.
 - Marker tools (stage markerShapes 6502 and 6518), measured 2026-12-21 (bare harness, `markerShapesWasm.check.ts` all passed, 5,400 cases, 0 differences): both now on the fast lane (flat answer into a kept array, the objects built in TypeScript from it), and the acos asked of the engine once per value. sectionMarker routed 1.74 to 1.79 µs against TypeScript 0.67 to 0.76 (was 2.72 to 2.79 against 0.71 to 0.74); slopeDimension routed 0.63 to 0.67 µs against 0.085 to 0.090 (was 1.51 to 1.55 against 0.09). Still over the floor: the Rust side makes an engine call for atan2 and its Vec allocations (the fast lane alone is 1.04 µs for a section), and the slope's label words are built in TypeScript on each call. Open.
 - Door and window params (building module, ops 1204 and 1205; the fast lane since 2026-12-21, `doorParamsWasm.check.ts` 7,500 inputs, 0 differences; `doorWindowShapes.check.ts` passes): the record's fields cross as a kept array of numbers (enums as codes, flags 1 or 0), and the parameters come back flat. Bare harness: doorParams routed 176 ns against TypeScript 96 to 99 (was 4.55 µs against 0.36; gap 77 ns, over the 50 ns floor); windowParams routed 216 ns against 157 (was 5.03 µs against 1.05 to 1.38; gap 59 ns). Both are once per pointer move over a wall. Open for the last 10 to 30 ns; the fixed cost of the fast lane and the eighteen reads through `get` are what is left.
@@ -83,6 +81,15 @@ The five files the Notes once listed (pluginInsert, walljoin, roofFaceAxis, site
 ## Resolved weak points
 
 Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
+
+- Double lines, ringOrder (geom 3702) on two outlines of 10,000 points, 2026-12-21: the outlines are read in place as flat pairs
+  (`flat_pairs`, `ring_order_flat` in double_line.rs) and the TypeScript writes each outline into a kept array (`pairsOf` in
+  doubleLine.ts) instead of a new array per call. `doubleLineWasm.check.ts`: all checks passed. Bench, best of 3 warm:
+  TypeScript 75.1 us, module 61.9 us (was 89 against 101).
+- Custom shape boundsOf (geom 1703), 2026-12-21, `customShapeGeometryWasm.check.ts`: the points are written into a kept array and
+  the answer read from a kept four-number array. A held form (ops 1708 to 1710, custom_shape_math.rs HELD_OUTLINES, fast-lane
+  1709) keeps an outline once it is asked twice, so later boxes ask by key: 2,000 points, TypeScript 3.5 to 3.7 us, module
+  1.5 to 2.1 us (was 5.8 against 3.8; the 64 us of the first version was a new array per point). 900 held asks checked, 0 differences.
 
 - Grid paths nextGridLabel (building 802), resolved 2026-12-21 (timing bench, 3 rounds, routed against TypeScript): "C" with no skip 0.081 to 0.096 µs routed against 0.186 to 0.188 TypeScript (was 0.40 against 0.22); "AB" skipping "IO" 0.152 to 0.160 against 0.272 to 0.274; "Z" skipping "I" 0.126 to 0.132 against 0.217; "A1.9" 0.133 to 0.138 against 0.091 to 0.093 (45 ns over, inside the floor). The Rust no longer makes strings: the skip is avoided only when it is non-empty, the search runs over UTF-16 units, the answer is checked for lone surrogates without a String, and the TypeScript writes the input into kept buffers and reads the answer with fastInto. gridPathsWasm.check.ts: 13,000 inputs, 0 differences; its strict patch now covers fastInto too.
 

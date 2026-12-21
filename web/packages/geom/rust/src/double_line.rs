@@ -39,6 +39,37 @@ pub fn ring_order(a: &[P], b: &[P]) -> (bool, bool) {
     (outer_is_a, hole_reversed)
 }
 
+/// The flat pairs of a Float64Array outline, read in place.
+fn flat_pairs(v: &Value) -> Result<&[f64], String> {
+    match v {
+        Value::F64s(f) if f.len() % 2 == 0 => Ok(f.as_slice()),
+        Value::F64s(_) => Err("the points come in pairs".into()),
+        _ => Err("the points must be a Float64Array".into()),
+    }
+}
+
+/// signed_area over flat pairs (x y per point): the same sum, in the same order, as geom's signed_area over the points.
+fn signed_area_flat(f: &[f64]) -> f64 {
+    let n = f.len() / 2;
+    let mut sum = 0.0;
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        sum += f[2 * j] * f[2 * i + 1] - f[2 * i] * f[2 * j + 1];
+        j = i;
+    }
+    sum / 2.0
+}
+
+/// ring_order over flat pairs: the same answer as ring_order on the points.
+fn ring_order_flat(a: &[f64], b: &[f64]) -> (bool, bool) {
+    let area_a = signed_area_flat(a);
+    let area_b = signed_area_flat(b);
+    let outer_is_a = area_a.abs() >= area_b.abs();
+    let (outer_area, inner_area) = if outer_is_a { (area_a, area_b) } else { (area_b, area_a) };
+    let hole_reversed = js::sign(inner_area) == js::sign(outer_area);
+    (outer_is_a, hole_reversed)
+}
+
 fn read_points(v: &Value) -> Result<Vec<P>, String> {
     let f = match v {
         Value::F64s(f) => f,
@@ -60,9 +91,10 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         // ringOrder(a x, y pairs, b x, y pairs): [a is the outer outline 1 or 0, the hole is reversed 1 or 0]
         2 => {
-            let a = read_points(input.at(0))?;
-            let b = read_points(input.at(1))?;
-            let (outer_is_a, hole_reversed) = ring_order(&a, &b);
+            // the outlines are read in place: their flat pairs' signed areas, the same sums in the same order as signed_area
+            let a = flat_pairs(input.at(0))?;
+            let b = flat_pairs(input.at(1))?;
+            let (outer_is_a, hole_reversed) = ring_order_flat(a, b);
             Ok(Value::Nums(vec![
                 if outer_is_a { 1.0 } else { 0.0 },
                 if hole_reversed { 1.0 } else { 0.0 },

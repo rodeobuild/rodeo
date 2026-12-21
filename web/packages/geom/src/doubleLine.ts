@@ -33,8 +33,21 @@ export function foldsBackTs(pts: readonly Pt[], closed: boolean): boolean {
  * Which of two nested closed outlines is the outer one (the larger in area), and whether the hole
  * runs the other way round: it does when both run the same way.
  */
+/** The two outlines' flat pairs, each in a kept array (grown when an outline has more points than it holds): slot 0 and 1. */
+const ringPairs: [Float64Array, Float64Array] = [new Float64Array(0), new Float64Array(0)];
+function pairsOf(pts: readonly Pt[], slot: 0 | 1): Float64Array {
+  const n = 2 * pts.length;
+  if (ringPairs[slot].length < n) ringPairs[slot] = new Float64Array(2 * n);
+  const f = ringPairs[slot];
+  for (let i = 0; i < pts.length; i++) {
+    f[2 * i] = pts[i]!.x;
+    f[2 * i + 1] = pts[i]!.y;
+  }
+  return f.subarray(0, n);
+}
+
 export function ringOrder(a: readonly Pt[], b: readonly Pt[]): { outerIsA: boolean; holeReversed: boolean } {
-  const out = wasm.call(3702, [flatPts(a), flatPts(b)]);
+  const out = wasm.call(3702, [pairsOf(a, 0), pairsOf(b, 1)]);
   if (out === NO_WASM) return ringOrderTs(a, b);
   const r = out as number[];
   return { outerIsA: r[0] === 1, holeReversed: r[1] === 1 };

@@ -151,7 +151,50 @@ export function quadAt(a: Pt, c: Pt, b: Pt, u: number): Pt {
 // point count changes), and the four numbers into a kept one, so a call makes no array.
 let BOUNDS_IN = new Float64Array(0);
 const BOUNDS_OUT = new Float64Array(4);
+// An outline asked twice is held in the module (ops 1708 to 1710, custom_shape_math.rs), so each later box asks by key and
+// sends nothing else. The outlines the editor asks about are cached per shape (one array each, replaced never), so the array
+// is the key; a key is never reused, and a module that does not hold it answers -1 (held again, asked once more).
+const BOUNDS_HOLD_OP = 1708;
+const BOUNDS_HELD_OP = 1709;
+const BOUNDS_DROP_OP = 1710;
+let nextOutlineKey = 1;
+const outlineKeyOf = new WeakMap<readonly Pt[], number>();
+const outlineAskedOnce = new WeakSet<readonly Pt[]>();
+const outlineRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(BOUNDS_DROP_OP, Float64Array.of(key));
+});
+const HELD_KEY_IN = new Float64Array(1);
+
+/** boundsOf on the outline the module holds under `key`, or null where the module cannot answer. */
+function heldBoundsOf(points: readonly Pt[], key: number): Box | null {
+  HELD_KEY_IN[0] = key;
+  let k = wasm.fastInto(BOUNDS_HELD_OP, HELD_KEY_IN, BOUNDS_OUT);
+  if (k === 1) {
+    // not held (yet): hold the outline from its own numbers, and ask once more
+    const packed = new Float64Array(1 + 2 * points.length);
+    packed[0] = key;
+    for (let i = 0; i < points.length; i++) {
+      packed[1 + 2 * i] = points[i]!.x;
+      packed[2 + 2 * i] = points[i]!.y;
+    }
+    if (wasm.call(BOUNDS_HOLD_OP, packed) === NO_WASM) return null;
+    k = wasm.fastInto(BOUNDS_HELD_OP, HELD_KEY_IN, BOUNDS_OUT);
+  }
+  return k === 4 ? { x0: BOUNDS_OUT[0]!, y0: BOUNDS_OUT[1]!, x1: BOUNDS_OUT[2]!, y1: BOUNDS_OUT[3]! } : null;
+}
+
 export function boundsOf(points: readonly Pt[]): Box {
+  let key = outlineKeyOf.get(points);
+  if (key === undefined && outlineAskedOnce.has(points)) {
+    // the second ask of this outline: from now on the module keeps it
+    key = nextOutlineKey++;
+    outlineKeyOf.set(points, key);
+    outlineRegistry.register(points, key);
+  }
+  if (key !== undefined) {
+    const held = heldBoundsOf(points, key);
+    if (held) return held;
+  } else outlineAskedOnce.add(points);
   const n = points.length * 2;
   if (BOUNDS_IN.length !== n) BOUNDS_IN = new Float64Array(n);
   for (let i = 0; i < points.length; i++) {
