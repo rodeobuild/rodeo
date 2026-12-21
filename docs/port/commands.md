@@ -34,7 +34,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [x] ✅ **Align and distribute** — `web/src/app/alignDistribute.ts` — geom 33 (3301, 3302) — `web/packages/geom/src/alignDistributeWasm.check.ts` — alignAxis, distributeAxis in `web/packages/geom/src/alignDistribute.ts` and `rust/src/align_distribute.rs`; the menu rows, axisRow and the dialog stay in the editor
 - [x] ✅ **Align by increment** — `web/src/app/alignIncrement.ts` — geom 33 (3303) — `web/packages/geom/src/alignIncrementWasm.check.ts` — incrementMoves in `web/packages/geom/src/alignIncrement.ts` and `rust/src/align_distribute.rs`; the document reads and the undo step stay in the editor
 - [x] ✅ **Scale objects maths** — `web/src/app/scaleObjectsMath.ts` — geom 34 (3401, 3402) — `web/packages/geom/src/scaleObjectsWasm.check.ts` — scaleAbout, distanceFactor in `web/packages/geom/src/scaleObjects.ts` and `rust/src/scale_objects.rs`, with scaleObjectsIn and the text sizes; `scaleObjectsMath.ts` re-exports them for the dialog and `scaleObjects.check.ts` (passes)
-- [ ] ⬜ **Building write** — `web/src/app/buildingWrite.ts` — — — — writeBuilding (~415 lines), slabRing, boxUvs, areaOf, alikeCorners: building model to drawing shapes; on generate; one-off but large
+- [ ] 🟡 **Building write** — `web/src/app/buildingWrite.ts` — building 42 (ops 4201 to 4206) — `web/packages/building/src/writeShapesWasm.check.ts` — the geometry under the walk, in `web/packages/building/src/writeShapes.ts` and `rust/src/write_shapes.rs`: areas (one call for every ready element), openingHoles (one call per generate), boxUvs (per body), firstAlike (per candidate frame), framesOf and ownBodies; 9,302 inputs, 0 differences. Left: the walk itself (walls, floors, meshes, sheets, rooms: session calls that stay TypeScript), propertyRecords and exactColors (field kinds and words); slabRing keeps its sign test in TypeScript (joinHoles is geom's)
 - [ ] ➖ **Command dialogs and glue** — `web/src/app/scaleObjects.ts`, `web/src/app/segments.ts`, `web/src/app/dividingLines.ts`, `web/src/app/coincident.ts`, `web/src/app/modifyByRecord.ts`, `web/src/app/organization.ts`, `web/src/app/detailScrewTables.ts`, `web/src/app/purge.ts`, `web/src/app/multipleViewports.ts` — — — — dialogs, data tables, a few divisions, document walks
 
 ## Weak points
@@ -63,6 +63,10 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   a flat array and the answer is an object); on a 200-corner room 7.5 µs against 6.7 µs. labelPoint on a 4-corner room 0.056
   µs against 1.16 µs; on 200 corners 0.41 µs against 5.3 µs (the module rebuilds the ring's flat copy each call). Both kept for
   parity; a drawSpace redraw calls each once.
+
+- Building write, per call (module 42): areasOf over six faces of four corners 0.76 µs TypeScript against 1.76 µs module (the
+  bodies cross as one flat array per call); boxUvsOf on the same body 3.3 µs against 3.9 µs; openingHoles over 200 openings
+  16.5 µs against 15.9 µs (level). Both kept for parity; the writer calls areasOf once per generate, boxUvsOf once per body.
 
 ## Notes
 

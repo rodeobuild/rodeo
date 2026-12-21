@@ -10,10 +10,10 @@
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
-import { faceCount, facesOf } from "@rodeo.build/format";
-import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
+import { faceCount } from "@rodeo.build/format";
+import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
 import { cornersInBatches, cornersOfBatch, type CornerOut } from "@rodeo.build/vwx/buildingCorners";
-import { joinHoles } from "./joinHoles.ts";
+import { areasOf, boxUvsOf, firstAlike, framesOf, openingHoles, ownBodies, slabRing, ALIKE } from "@rodeo.build/building/writeShapes";
 import { addSpace } from "./space/make.ts";
 import { F } from "@rodeo.build/vwx/space";
 
@@ -124,20 +124,17 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     // foot, for each of its doors and windows and each its file cuts out of it
     const holes = new Map<number, Pt[][]>();
     model.walls.forEach((w, k) => w.cutOuts?.length && holes.set(k, [...w.cutOuts]));
-    for (const o of model.openings) {
-      const w = o.wall !== undefined ? model.walls[o.wall] : undefined;
-      if (!w) continue;
-      const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
-      if (!(len > 0 && o.width > 0 && o.height > 0)) continue;
-      const along = ((o.at.x - w.start.x) * (w.end.x - w.start.x) + (o.at.y - w.start.y) * (w.end.y - w.start.y)) / len;
-      const [x0, x1, y0, y1] = [along - o.width / 2, along + o.width / 2, o.sill - w.bottom, o.sill - w.bottom + o.height];
-      (holes.get(o.wall!) ?? holes.set(o.wall!, []).get(o.wall!)!).push([
-        { x: x0, y: y0 },
-        { x: x1, y: y0 },
-        { x: x1, y: y1 },
-        { x: x0, y: y1 },
-      ]);
-    }
+    const cut = model.openings.filter((o) => o.wall !== undefined && model.walls[o.wall]);
+    const cutHoles = openingHoles(
+      cut.map((o) => {
+        const w = model.walls[o.wall!];
+        return { wallStart: w.start, wallEnd: w.end, wallBottom: w.bottom, at: o.at, width: o.width, height: o.height, sill: o.sill };
+      }),
+    );
+    cut.forEach((o, i) => {
+      const hole = cutHoles[i];
+      if (hole) (holes.get(o.wall!) ?? holes.set(o.wall!, []).get(o.wall!)!).push(hole);
+    });
     // a storey's walls in one change
     const wallsOn = new Map<number, number[]>();
     model.walls.forEach((w, k) => (wallsOn.get(w.storey) ?? wallsOn.set(w.storey, []).get(w.storey)!).push(k));
@@ -180,7 +177,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     let slabs = 0;
     const oneFloor = (f: Slab): void => {
       try {
-        const outline = s.addObject(layerOf(f.storey), { kind: "polygon", points: slabRing(f), closed: true }, classOf(f.category));
+        const outline = s.addObject(layerOf(f.storey), { kind: "polygon", points: slabRing(f.outline, f.holes), closed: true }, classOf(f.category));
         const [id] = s.extrudeObjects([outline], f.thickness);
         s.moveObjects3D([id], 0, 0, f.bottom - elevation(f.storey));
         carry(id, f.properties);
@@ -205,7 +202,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       try {
         outlines = s.addObjects(
           layerOf(storey),
-          group.map((f) => ({ kind: "polygon", points: slabRing(f), closed: true })),
+          group.map((f) => ({ kind: "polygon", points: slabRing(f.outline, f.holes), closed: true })),
           classOf(category),
         );
         if (outlines.length !== group.length) throw new Error("not an outline per floor");
@@ -257,7 +254,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       return {
         parts: bodies.map((b) => ({ xyz: b.xyz, starts: b.starts })),
         attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
-        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : facesOf(b).map((f) => boxUvs(f, model.materials[b.material!].texture!)))) } : {}),
+        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : boxUvsOf(b, model.materials[b.material!].texture!))) } : {}),
       };
     };
     // elements of one type whose bodies are alike in their own frames: a symbol for two or more. A
@@ -274,10 +271,14 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     type Ready = Item & { typeKey: string; placement: Placement };
     const ready = items.filter((item): item is Ready => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !faceCount(b))));
     const ownCorners = cornersInBatches(ready.map((item) => ({ bodies: item.bodies, frame: { ...item.placement, mirror: false } })));
+    // every ready element's bodies' areas in one call, each element taking its own share
+    const allAreas = areasOf(ready.flatMap((item) => item.bodies));
+    let areaAt = 0;
     for (const item of ready) {
       const variants = kinds.get(item.typeKey) ?? kinds.set(item.typeKey, []).get(item.typeKey)!;
       const shape = shapeOf(item.bodies);
-      const areas = item.bodies.map(areaOf);
+      const areas = allAreas.slice(areaAt, areaAt + item.bodies.length);
+      areaAt += item.bodies.length;
       const own: Frame = { ...item.placement, mirror: false };
       const ownOut = ownCorners.next().value as CornerOut;
       const w = item.opening && "wall" in item && item.wall !== undefined ? model.walls[item.wall] : undefined;
@@ -286,12 +287,13 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       let found = false;
       // the element's own frame is the first one framesOf gives: its corners are the ones worked out above
       if (like.length)
-        for (const turned of framesOf(own, square)) {
+        for (const t of framesOf(own.turn, square)) {
+          const turned: Frame = { at: own.at, turn: t.turn, mirror: t.mirror };
           const got = !turned.mirror && turned.turn === own.turn ? ownOut : cornersOfBatch([{ bodies: item.bodies, frame: turned }])[0];
           const { frame, corners } = got;
-          const same = like.find((v) => alikeCorners(v.corners, corners));
-          if (same) {
-            same.members.push({ item, frame });
+          const index = firstAlike(corners, like.map((v) => v.corners));
+          if (index >= 0) {
+            like[index].members.push({ item, frame });
             found = true;
             break;
           }
@@ -460,31 +462,6 @@ const ROOM_TEXTS: readonly [readonly string[], readonly string[]][] = [
 ];
 
 /** The first non-empty text of a room's parameters under one of `names`, in any of its property sets. */
-/**
- * A slab's outline as the one ring it is written as: its holes (a shaft, a stair opening) joined in by bridges walked
- * there and back (joinHoles, as Clip Surface makes a shape with holes), so the extrude it makes is open through each.
- */
-function slabRing(f: Slab): Pt[] {
-  const holes = (f.holes ?? []).filter((h) => h.length >= 3);
-  if (!holes.length) return f.outline;
-  // each hole runs the other way round from the outline, so the joined ring is simple and its fill leaves the holes open
-  const turn = Math.sign(signedArea(f.outline));
-  return joinHoles(
-    f.outline,
-    holes.map((h) => (Math.sign(signedArea(h)) === turn ? [...h].reverse() : h)),
-  );
-}
-
-/** Twice the signed area of a ring: positive anticlockwise (y up). */
-function signedArea(ring: readonly Pt[]): number {
-  let a = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const p = ring[i];
-    const q = ring[(i + 1) % ring.length];
-    a += p.x * q.y - q.x * p.y;
-  }
-  return a;
-}
 
 function roomText(sets: PropertySets, names: readonly string[]): string | undefined {
   for (const props of Object.values(sets))
@@ -495,33 +472,6 @@ function roomText(sets: PropertySets, names: readonly string[]): string | undefi
 /** Where an element's own frame lies: its origin and turn, and whether its own x runs backwards (a flipped door). */
 type Frame = Placement & { mirror: boolean };
 
-/** The frames an element might stand in: its own first, then a quarter turn round from it and square to its wall, each also mirrored. */
-function* framesOf(own: Frame, square: number | undefined): Generator<Frame> {
-  const turns = [own.turn];
-  for (const from of square === undefined ? [own.turn] : [own.turn, square])
-    for (let k = 0; k < 4; k++) {
-      const t = from + (k * Math.PI) / 2;
-      if (!turns.some((u) => Math.abs(Math.atan2(Math.sin(t - u), Math.cos(t - u))) < 1e-6)) turns.push(t);
-    }
-  for (const mirror of [false, true]) for (const turn of turns) yield { at: own.at, turn, mirror };
-}
-
-/** Bodies in an element's own frame: placed at its origin, turned back by its turn, and mirrored back when it is. */
-function ownBodies(bodies: readonly Body[], { at, turn, mirror }: Frame): Body[] {
-  const [c, n, m] = [Math.cos(turn), Math.sin(turn), mirror ? -1 : 1];
-  // each body's corners turned about the frame's origin, flat: the same numbers as its faces, in the same places
-  return bodies.map((b) => {
-    const xyz = new Float64Array(b.xyz.length);
-    for (let i = 0; i + 1 < b.starts.length; i++)
-      for (let k = b.starts[i], end = b.starts[i + 1]; k + 2 < end; k += 3) {
-        const [dx, dy] = [b.xyz[k] - at.x, b.xyz[k + 1] - at.y];
-        xyz[k] = m * (dx * c + dy * n);
-        xyz[k + 1] = dy * c - dx * n;
-        xyz[k + 2] = b.xyz[k + 2] - at.z;
-      }
-    return { ...b, xyz };
-  });
-}
 
 /** Bodies' faces counted, and their colours and materials: those alike share it. */
 function shapeOf(bodies: readonly Body[]): string {
@@ -531,69 +481,6 @@ function shapeOf(bodies: readonly Body[]): string {
 /** whole-object texture part (setObjectTexture) */
 const OVERALL = 3;
 
-/**
- * A face's place on its material's picture, (u, v) at each corner as fractions of one copy of it:
- * the face's corners on the plane it faces most (plan for a level face, else the upright plane
- * across x or y), turned by the texture's rotation and divided by its size.
- */
-export function boxUvs(face: readonly number[], texture: NonNullable<Material["texture"]>): number[] {
-  let [nx, ny, nz] = [0, 0, 0];
-  for (let k = 0; k + 2 < face.length; k += 3) {
-    const j = (k + 3) % face.length;
-    nx += (face[k + 1] - face[j + 1]) * (face[k + 2] + face[j + 2]);
-    ny += (face[k + 2] - face[j + 2]) * (face[k] + face[j]);
-    nz += (face[k] - face[j]) * (face[k + 1] + face[j + 1]);
-  }
-  const [ax, ay, az] = [Math.abs(nx), Math.abs(ny), Math.abs(nz)];
-  const turn = (texture.rotation * Math.PI) / 180;
-  const [c, n] = [Math.cos(turn), Math.sin(turn)];
-  const out: number[] = [];
-  for (let k = 0; k + 2 < face.length; k += 3) {
-    const [x, y, z] = [face[k], face[k + 1], face[k + 2]];
-    // along and up the plane, read the right way round from the side the face looks out of
-    const [a, b] = az >= ax && az >= ay ? [x, y] : ax >= ay ? [nx >= 0 ? y : -y, z] : [ny >= 0 ? -x : x, z];
-    out.push((a * c + b * n) / texture.width, (b * c - a * n) / texture.height);
-  }
-  return out;
-}
-
-/** A body's area (mm²): its faces' summed, each by its corners (Newell's). */
-function areaOf(body: Body): number {
-  // read in place from the flat faces (no array per face: a big model has hundreds of thousands): the same
-  // arithmetic in the same order as the face's own corners, so the same sum to the bit
-  const { xyz, starts } = body;
-  let sum = 0;
-  for (let i = 0; i + 1 < starts.length; i++) {
-    const base = starts[i];
-    const len = starts[i + 1] - base;
-    // plain lets: no iterator protocol per face
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    for (let k = 0; k + 2 < len; k += 3) {
-      const a = base + k;
-      const c = base + ((k + 3) % len);
-      x += (xyz[a + 1] - xyz[c + 1]) * (xyz[a + 2] + xyz[c + 2]);
-      y += (xyz[a + 2] - xyz[c + 2]) * (xyz[a] + xyz[c]);
-      z += (xyz[a] - xyz[c]) * (xyz[a + 1] + xyz[c + 1]);
-    }
-    sum += Math.hypot(x, y, z) / 2;
-  }
-  return sum;
-}
-
-/** How far apart two elements' corners may lie and the elements still be one symbol (mm): readers' geometry is often single precision. */
-const ALIKE = 1;
-
-/** True when two elements' corners, body by body, lie within ALIKE of each other. */
-function alikeCorners(a: readonly ArrayLike<number>[], b: readonly ArrayLike<number>[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].length !== b[i].length) return false;
-    for (let k = 0; k < a[i].length; k++) if (!(Math.abs(a[i][k] - b[i][k]) <= ALIKE)) return false;
-  }
-  return true;
-}
 
 /** A property's value as its field holds it: areas in m² or square feet, volumes in m³ or cubic feet. */
 /**
