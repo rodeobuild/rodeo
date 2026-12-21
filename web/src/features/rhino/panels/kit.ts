@@ -9,6 +9,7 @@
 import { h } from "../../../app/dom.ts";
 import { t } from "../../../app/i18n.ts";
 import { openContextMenu, type Row } from "../../../app/menu.ts";
+import { samePicks } from "../../../app/rowSelection.ts";
 import { store, type Topic } from "../../../app/state.ts";
 import "./panels.css";
 
@@ -165,6 +166,7 @@ export function rowList<T>(columns: readonly Column<T>[], o: RowListOptions<T>):
         }
         line.addEventListener("click", (e) => {
           if (e.target instanceof Element && e.target.closest("button, input, select")) return;
+          const before = { picked: new Set(picked), anchor };
           if (e.shiftKey && anchor) {
             const keys = rows.map(o.key);
             const [a, b] = [keys.indexOf(anchor), keys.indexOf(k)].sort((x, y) => x - y);
@@ -179,7 +181,8 @@ export function rowList<T>(columns: readonly Column<T>[], o: RowListOptions<T>):
             picked.add(k);
             anchor = k;
           }
-          changed();
+          // the second click of a double-click changes nothing: its row stays, for the double-click to land on
+          if (!samePicks(before, { picked, anchor })) changed();
         });
         line.addEventListener("dblclick", () => o.open?.(r));
         line.addEventListener("contextmenu", (e) => {

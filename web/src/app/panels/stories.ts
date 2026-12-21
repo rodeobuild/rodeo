@@ -50,6 +50,8 @@ export function mountStories(root: HTMLElement): void {
     const count = h("span", { cls: "count", text: String(st.layers.length), title: "Design layers on this story" });
     const row = h("div", { cls: `row story-row${st.index === selected ? " selected" : ""}`, attrs: { "data-story": String(st.index) } }, names, count);
     row.addEventListener("click", () => {
+      // a double-click's second click leaves the row in place, for the double-click to land on
+      if (selected === st.index) return;
       selected = st.index;
       render();
     });

@@ -2,8 +2,8 @@
 // order with visibility cycling, inline rename, drag to reorder, a context menu
 // (for a design layer, its story too), and create / delete (and, for design
 // layers, scale and elevation) controls. Cmd/Ctrl-click and Shift-click pick several
-// layers; their menu sets visibility for all, and Edit Layers… (design) or Page Setup…
-// (sheets) for all of them at once.
+// layers; the eye on any of them and their menu set visibility for all, and Edit Layers…
+// (design) or Page Setup… (sheets) for all of them at once.
 
 import type { LayerInfo, Visibility } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer } from "../commands.ts";
@@ -12,7 +12,7 @@ import { extensionLayerMarks, extensionLayerRows } from "../ext.ts";
 import { openContextMenu, type Row } from "../menu.ts";
 import { DISPLAY_MODES } from "../displayModes.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
-import { clickPicks, contextPicks, type Picks } from "../rowSelection.ts";
+import { clickPicks, contextPicks, rowsActedOn, samePicks, type Picks } from "../rowSelection.ts";
 import { store, type DisplayMode } from "../state.ts";
 import { toast } from "../toast.ts";
 import { pageSetup } from "../pageSetup.ts";
@@ -171,13 +171,16 @@ function activeLayer(): LayerInfo | undefined {
 
 function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLElement {
   const { list } = panel;
+  // picking redraws the rows, so the name is edited in the row the list shows then
+  const rename = (): void => {
+    const host = nameCell(list, layer.id);
+    if (host) editLayer(host, layer, panel.render);
+  };
   const names = h("div", { cls: "names", title: "Double-click to rename" }, h("div", { cls: "name", text: layer.name, attrs: { translate: "no" } }));
   if (layer.kind === "sheet") {
     names.append(h("div", { cls: "sub", text: layer.title || "Untitled sheet" }));
   }
-  const vis = visibilityButton(layer.visibility, () =>
-    attempt("Change visibility", (s) => s.setLayerVisibility(layer.id, NEXT_VISIBILITY[layer.visibility])),
-  );
+  const vis = visibilityButton(layer.visibility, () => setVisibility(rowsActedOn(panel.picks, layer.id), NEXT_VISIBILITY[layer.visibility]));
   const badge = h("span", {
     cls: layer.kind === "design" ? "badge" : "badge sheet",
     text: layer.kind === "design" ? `1:${layer.scale}` : "Sheet",
@@ -196,15 +199,18 @@ function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLEle
     const range = e.shiftKey;
     // a plain click makes the layer active; Cmd/Ctrl and Shift only pick it (the active layer stays)
     if (!toggle && !range) setActiveLayer(layer.id);
-    panel.picks = clickPicks(panel.order, panel.picks, layer.id, { toggle, range });
+    const picks = clickPicks(panel.order, panel.picks, layer.id, { toggle, range });
+    // the second click of a double-click changes nothing: its row stays, for the double-click to land on
+    if (samePicks(picks, panel.picks)) return;
+    panel.picks = picks;
     panel.render();
   });
-  names.addEventListener("dblclick", () => editLayer(names, layer, panel.render));
+  names.addEventListener("dblclick", rename);
   row.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     panel.picks = contextPicks(panel.picks, layer.id);
     panel.render();
-    openContextMenu(layerMenu(layer, names, panel), e.clientX, e.clientY);
+    openContextMenu(layerMenu(layer, rename, panel), e.clientX, e.clientY);
   });
 
   // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app
@@ -220,6 +226,23 @@ function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLEle
   return row;
 }
 
+/** The cell of a layer's name in the row the list shows for it now. */
+function nameCell(list: HTMLElement, id: string): HTMLElement | null {
+  return list.querySelector<HTMLElement>(`[data-id="${id}"] .names`);
+}
+
+/** Sets the visibility of the layers `ids`, in one undo step; ones already so are left alone. */
+function setVisibility(ids: readonly string[], v: Visibility): void {
+  const layers = store.session?.doc.layers() ?? [];
+  const todo = ids.filter((id) => layers.find((l) => l.id === id)?.visibility !== v);
+  if (todo.length === 0) return;
+  attempt("Change visibility", (s) =>
+    s.batch(() => {
+      for (const id of todo) s.setLayerVisibility(id, v);
+    }),
+  );
+}
+
 /** Visibility rows for several layers: the common state checked, none when they differ. */
 function visibilityItems(current: Visibility | null, set: (v: Visibility) => void): Row[] {
   return (["visible", "grayed", "hidden"] as const).map((v) => ({
@@ -232,19 +255,12 @@ function visibilityItems(current: Visibility | null, set: (v: Visibility) => voi
 }
 
 /** A right-click on a layer's row: its own menu, or for several picked layers the menu they share. */
-function layerMenu(layer: LayerInfo, names: HTMLElement, panel: LayerPanel): Row[] {
+function layerMenu(layer: LayerInfo, rename: () => void, panel: LayerPanel): Row[] {
   const s = store.session;
   const picked = panel.pickedLayers();
   const many = picked.length > 1 && picked.some((l) => l.id === layer.id);
   const targets = many ? picked : [layer];
   const current = targets.every((l) => l.visibility === targets[0].visibility) ? targets[0].visibility : null;
-  const setVisibility = (v: Visibility): void => {
-    attempt("Change visibility", (x) =>
-      x.batch(() => {
-        for (const l of targets) if (l.visibility !== v) x.setLayerVisibility(l.id, v);
-      }),
-    );
-  };
   const head: Row[] = many ? [] : [{ label: "Make Active", checked: () => store.activeLayerId === layer.id, run: () => setActiveLayer(layer.id) }, "-"];
   // the design layers' picks share a scale; a sheet's page is set the same way
   const shared: Row[] =
@@ -257,13 +273,13 @@ function layerMenu(layer: LayerInfo, names: HTMLElement, panel: LayerPanel): Row
     ? []
     : [
         ...(layer.kind === "design" ? ([{ label: "Story", items: () => storyRows(layer) }, "-"] as Row[]) : []),
-        { label: "Rename", run: () => editLayer(names, layer, panel.render) },
+        { label: "Rename", run: rename },
         { label: layer.kind === "design" ? "New Design Layer" : "New Sheet Layer", run: () => newLayer(layer.kind, panel.list, panel.render) },
         { label: "Duplicate", run: () => duplicateLayer(layer, panel.list, panel.render) },
         { label: "Delete", enabled: () => (s?.doc.layers().length ?? 0) > 1, run: () => void deleteLayer(layer) },
         ...withSeparator(extensionLayerRows(layer.id)),
       ];
-  return [...head, ...visibilityItems(current, setVisibility), "-", ...shared, ...single];
+  return [...head, ...visibilityItems(current, (v) => setVisibility(targets.map((l) => l.id), v)), "-", ...shared, ...single];
 }
 
 function withSeparator(rows: Row[]): Row[] {
@@ -352,7 +368,7 @@ function newLayer(kind: "design" | "sheet", list: HTMLElement, render: () => voi
 function renameNew(id: string, list: HTMLElement, render: () => void): void {
   requestAnimationFrame(() => {
     const layer = store.session?.doc.layers().find((l) => l.id === id);
-    const host = list.querySelector<HTMLElement>(`[data-id="${id}"] .names`);
+    const host = nameCell(list, id);
     if (!layer || !host) return;
     host.scrollIntoView({ block: "nearest" });
     editLayer(host, layer, render);

@@ -6,7 +6,7 @@ This page covers design layers, sheet layers, stories and classes: making and ed
 
 ### Design and sheet layers
 
-Create design and sheet layers, rename them, set sheet titles, visibility (visible / grayed / hidden) and scale, drag them to reorder, and delete them.
+Create design and sheet layers, rename them (double-click the name, or **Rename** on the right-click menu), set sheet titles, visibility (visible / grayed / hidden) and scale, drag them to reorder, and delete them.
 
 ### Layer options
 
@@ -72,7 +72,7 @@ In the Navigation palette and the Organization dialog, Cmd-click (Ctrl on Window
 - **Edit Class…** on several classes changes what they share: a field they differ in shows "Varies" and stays as each class has it unless it is changed.
 - **Edit Layers…** on several design layers sets their scale to one value (a blank field keeps each).
 - **Page Setup…** on several sheets sets their page to one size.
-- The visibility items on the right-click menu set it for all of them.
+- The visibility icon of any picked row, and the visibility items on the right-click menu, set it for all of them.
 
 Each change made in the Navigation palette is one undo step. The Organization dialog applies its picks on OK, as it does the rest.
 
