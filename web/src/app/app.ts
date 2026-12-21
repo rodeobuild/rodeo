@@ -381,6 +381,10 @@ const REBUILD_3D_DELAY_MS = 400;
 const PICTURE_DELAY_MS = 120;
 /** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
 const OPENING_FAR = 50;
+/** How many times larger a few stray objects must make everything drawn for a drawing to open without them (fitOpening, scene.mainBounds)… */
+const OPENING_STRAY = 4;
+/** …and the most of the drawn objects they may be */
+const OPENING_STRAY_SHARE = 0.01;
 /** what a plan pane's picture draws besides the drawing: no tool's marks */
 const PICTURE_OVERLAY: ToolOverlay = { moveDelta: () => null, fillPreview: () => null, drawOverlay: () => {} };
 
@@ -1783,7 +1787,8 @@ export class App {
    * The view a drawing first shows: everything drawn, as Fit gives, unless that is far larger than
    * what the active layer draws. Something then lies far off on another layer (stray geometry, as
    * drawings that came from other programs often keep, or a layer at another scale), and fitting it
-   * all would show the drawing as a dot: the active layer alone is fitted. Fit still fits it all.
+   * all would show the drawing as a dot: the active layer alone is fitted. So are a few objects far off on any layer
+   * (scene.mainBounds): the drawing opens without them. Fit still fits it all.
    */
   private fitOpening(): void {
     const all = store.view3d && this.view3d ? null : this.scene.drawnBounds(store.activeLayerId);
@@ -1794,6 +1799,15 @@ export class App {
       // a drawing laid out by page opens on its page: the layers near the active one, not the stray geometry far off
       const page = composesByPage(store.session?.doc) && store.activeLayerId ? this.scene.nearBounds(store.activeLayerId, OPENING_FAR * side(own)) : null;
       this.view.fit(page ?? own);
+      store.emit("view");
+      this.requestDraw();
+      return;
+    }
+    // a few objects far off (no more than one in a hundred) that make the drawing several times larger: it opens without them
+    const main = all && !composesByPage(store.session?.doc) ? this.scene.mainBounds(store.activeLayerId) : null;
+    if (all && main && main.left > 0 && main.left <= OPENING_STRAY_SHARE * main.total && side(all) > OPENING_STRAY * side(main.box)) {
+      stopGlide();
+      this.view.fit(main.box);
       store.emit("view");
       this.requestDraw();
     } else this.fit();

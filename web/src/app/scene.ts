@@ -499,6 +499,41 @@ export class Scene {
   }
 
   /**
+   * The bounds of what is drawn with a few stray objects far off left out (a drawing from another program often
+   * keeps some: a fill and its texts a kilometre from the building). The bulk is the box of the middle 98% of the
+   * drawn objects' centres, across and up; every object within the bulk's own size of it is kept, and the objects
+   * past that are `left` (of `total`). Null when nothing is drawn, or when a layer is drawn at another page factor.
+   */
+  mainBounds(activeId: string | null): { box: BBox; left: number; total: number } | null {
+    const boxes: BBox[] = [];
+    for (const layer of this.drawnLayers(activeId)) {
+      if (this.pageFactor(layer, activeId) !== 1) return null;
+      for (const obj of this.index(layer.id).objects) {
+        if ((!obj.shape && !obj.planLines) || !this.isObjectVisible(obj)) continue;
+        const b = this.shownBox(obj);
+        if (b) boxes.push(b);
+      }
+      for (const vp of this.viewports(layer.id)) if (vp.clip) boxes.push(vp.clip);
+    }
+    if (!boxes.length) return null;
+    const xs = boxes.map((b) => (b.x0 + b.x1) / 2).sort((a, b) => a - b);
+    const ys = boxes.map((b) => (b.y0 + b.y1) / 2).sort((a, b) => a - b);
+    const lo = Math.floor(0.01 * boxes.length);
+    const hi = Math.ceil(0.99 * boxes.length) - 1;
+    const side = Math.max(xs[hi]! - xs[lo]!, ys[hi]! - ys[lo]!);
+    const reach = { x0: xs[lo]! - side, y0: ys[lo]! - side, x1: xs[hi]! + side, y1: ys[hi]! + side };
+    let box: BBox | null = null;
+    let left = 0;
+    for (const b of boxes) {
+      const cx = (b.x0 + b.x1) / 2;
+      const cy = (b.y0 + b.y1) / 2;
+      if (cx < reach.x0 || cx > reach.x1 || cy < reach.y0 || cy > reach.y1) left++;
+      else box = unionBBox(box, b);
+    }
+    return box ? { box, left, total: boxes.length } : null;
+  }
+
+  /**
    * The bounds of the drawn layers that lie near the active layer's own bounds, as a drawing laid out by
    * page shows them: a layer whose centre is further than `reach` from the active layer's box (stray
    * geometry, far off) is left out. Null when the active layer draws nothing.
