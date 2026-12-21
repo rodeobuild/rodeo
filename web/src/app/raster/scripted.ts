@@ -13,7 +13,7 @@ import { spacingPx, walkLine } from "./paint/stroke.ts";
 import type { Param, Values } from "./run.ts";
 import { contract, expand, feather, solidFill } from "@rodeo.build/raster/select/ops";
 import type { PixelSelection } from "@rodeo.build/raster/selection";
-import { cloneRaster, maskBounds, newMask, type Mask, type PixelRect, type Raster, type Rgb } from "@rodeo.build/raster/types";
+import { cloneRaster, maskBounds, type Mask, type PixelRect, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 // ---- coordinates -------------------------------------------------------------------
 
@@ -201,24 +201,9 @@ export function fillRaster(src: Raster, mask: Mask | null, rgb: Rgb, opacity: nu
   return dst;
 }
 
-/** `src` with the pixels where `mask` says (null: all) made transparent, in part as the mask is. A new raster. */
-export function clearRaster(src: Raster, mask: Mask | null): Raster {
-  const dst = cloneRaster(src);
-  const n = dst.width * dst.height;
-  for (let p = 0; p < n; p++) {
-    const m = mask ? mask.data[p] / 255 : 1;
-    if (m > 0) dst.data[p * 4 + 3] = Math.round(dst.data[p * 4 + 3] * (1 - m));
-  }
-  return dst;
-}
-
-/** A picture's opaque pixels as a mask (its alpha): Select › Layer's pixels. */
-export function alphaMask(r: Raster): Mask {
-  const m = newMask(r.width, r.height);
-  const n = r.width * r.height;
-  for (let p = 0; p < n; p++) m.data[p] = r.data[p * 4 + 3];
-  return m;
-}
+// clearRaster (the alpha cut by a mask) and alphaMask (a picture's alpha as a mask) are in the raster package, routed
+// to module 38; countSelected too. The picture tools use them from here.
+export { alphaMask, clearRaster, countSelected } from "@rodeo.build/raster/scripted";
 
 /** A mask changed as the picture tool's select options say: grown, shrunk, then softened, in pixels. */
 export function refineMask(m: Mask, how: { readonly expand?: number; readonly contract?: number; readonly feather?: number }): Mask {
@@ -227,13 +212,6 @@ export function refineMask(m: Mask, how: { readonly expand?: number; readonly co
   if (how.contract && how.contract > 0) out = contract(out, how.contract);
   if (how.feather && how.feather > 0) out = feather(out, how.feather);
   return out;
-}
-
-/** The number of pixels a mask selects (above 0). */
-export function countSelected(m: Mask): number {
-  let n = 0;
-  for (let p = 0; p < m.data.length; p++) if (m.data[p] > 0) n++;
-  return n;
 }
 
 // ---- names, blends, grids ------------------------------------------------------------
