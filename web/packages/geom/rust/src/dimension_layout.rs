@@ -704,8 +704,47 @@ fn drawing_out(d: Option<Drawing>) -> Value {
     }
 }
 
+/// 2512 associatedFrame (assocDimensions.ts): the arithmetic of the associated dimensions, on the numbers
+/// [mode, axis, a x, a y, b x, b y, u0 x, u0 y, near]; the axis is AXIS_CODE's (horizontal 1, vertical 2, aligned 3).
+/// Mode 0 is frameFor: the unit direction a dimension object of the axis runs in from a to b (u0 for a level or upright
+/// one, turned about when b lies behind a; the aligned one runs from a to b), as [ux, uy], or empty when they don't
+/// span it. Mode 1 is the pieces' direction: [ux, uy, length, along], where a level or upright one runs along x or y
+/// whichever way its points lie and an aligned one from a to b.
+fn associated_frame(v: &[f64]) -> Result<Value, String> {
+    if v.len() < 9 {
+        return Err("the associated frame's numbers".into());
+    }
+    let (mode, axis) = (v[0], v[1]);
+    let (ax, ay, bx, by) = (v[2], v[3], v[4], v[5]);
+    let (u0x, u0y, near) = (v[6], v[7], v[8]);
+    let (dx, dy) = (bx - ax, by - ay);
+    let len = js::hypot2(dx, dy);
+    if mode == 0.0 {
+        if axis == 3.0 {
+            return Ok(Value::F64s(if len > near { vec![dx / len, dy / len] } else { Vec::new() }));
+        }
+        let along = dx * u0x + dy * u0y;
+        if along.abs() <= near {
+            return Ok(Value::F64s(Vec::new()));
+        }
+        return Ok(Value::F64s(if along > 0.0 { vec![u0x, u0y] } else { vec![-u0x, -u0y] }));
+    }
+    let (ux, uy) = if axis == 3.0 {
+        (dx / len, dy / len)
+    } else if axis == 2.0 {
+        (0.0, 1.0)
+    } else {
+        (1.0, 0.0)
+    };
+    let along = dx * ux + dy * uy;
+    Ok(Value::F64s(vec![ux, uy, len, along]))
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     let v = input.nums().ok_or("the dimension's numbers")?;
+    if own == 12 {
+        return associated_frame(&v);
+    }
     Ok(match own {
         1 => linear_out(dimension_layout(pt(&v, 0), pt(&v, 2), pt(&v, 4), at(&v, 6) != 0.0, at(&v, 7))),
         2 => linear_out(frame_layout(pt(&v, 0), pt(&v, 2), pt(&v, 4), frame_from(&v, 6), at(&v, 9))),

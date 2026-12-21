@@ -281,6 +281,47 @@ function readable(u: Pt): { angle: number; up: Pt } {
 }
 
 /** The pieces of a linear dimension, in the order they are made: extension lines, dimension line, ticks. */
+/**
+ * The frame an associated dimension object runs in from `a` to `b` (assocDimensions' frameFor): u0 for a level or upright
+ * one, turned about when b lies behind a; the aligned one's own direction. Null when the points don't span it (within
+ * `near`). Runs in geom.wasm (op 2512, mode 0) once the module is handed over.
+ */
+export function associatedFrame(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
+  const out = wasm.call(2512, [0, AXIS_CODE[axis], a.x, a.y, b.x, b.y, u0.x, u0.y, near]);
+  if (out === NO_WASM) return associatedFrameTs(axis, a, b, u0, near);
+  const r = out as ArrayLike<number>;
+  return r.length ? { axis, u: { x: r[0], y: r[1] } } : null;
+}
+
+export function associatedFrameTs(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
+  if (axis === "aligned") {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    return len > near ? { axis, u: { x: (b.x - a.x) / len, y: (b.y - a.y) / len } } : null;
+  }
+  const along = (b.x - a.x) * u0.x + (b.y - a.y) * u0.y;
+  if (Math.abs(along) <= near) return null;
+  return { axis, u: along > 0 ? u0 : { x: -u0.x, y: -u0.y } };
+}
+
+/**
+ * The direction a dimension drawn as pieces runs in from `a` to `b` (assocDimensions' follow): a level or upright one
+ * along x or y whichever way its points lie, an aligned one from a to b. Gives the unit direction, the length a to b and
+ * the run along the direction. Runs in geom.wasm (op 2512, mode 1) once the module is handed over.
+ */
+export function pieceDirection(axis: DimensionAxis, a: Pt, b: Pt): { readonly u: Pt; readonly len: number; readonly along: number } {
+  const out = wasm.call(2512, [1, AXIS_CODE[axis], a.x, a.y, b.x, b.y, 0, 0, 0]);
+  if (out === NO_WASM) return pieceDirectionTs(axis, a, b);
+  const r = out as ArrayLike<number>;
+  return { u: { x: r[0], y: r[1] }, len: r[2], along: r[3] };
+}
+
+export function pieceDirectionTs(axis: DimensionAxis, a: Pt, b: Pt): { readonly u: Pt; readonly len: number; readonly along: number } {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const u = axis === "aligned" ? { x: (b.x - a.x) / len, y: (b.y - a.y) / len } : axis === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
+  const along = (b.x - a.x) * u.x + (b.y - a.y) * u.y;
+  return { u, len, along };
+}
+
 export function linearDrawing(layout: DimensionLayout, value: string): DimensionDrawing {
   const lines: LineSeg[] = [...layout.extensions];
   if (layout.line) lines.push(layout.line);
