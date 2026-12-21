@@ -33,6 +33,8 @@ import {
   graticuleLinesTs,
   greatCirclePath,
   greatCirclePathTs,
+  georefThrough,
+  georefThroughTs,
   type Georef,
   type Graticule,
   type LatLon,
@@ -295,6 +297,14 @@ for (let i = 0; i < 1300; i++) {
 }
 runInvalid("eastNorthMany", () => eastNorthMany(georef(), [{ x: Number.NaN, y: 0 }]), () => [{ x: Number.NaN, y: 0 }].map((p) => eastNorth(georef(), p)));
 
+// georefThrough (op 2013): the six passes in one call, against georefThroughTs; the georef keeps its keys and order
+for (let i = 0; i < 1300; i++) {
+  const g = georef();
+  const at = pt(20000);
+  const p = place();
+  run("georefThrough", () => georefThrough(g, at, p), () => georefThroughTs(g, at, p));
+}
+
 // ---- report ----
 
 for (const [name, s] of stats) {
@@ -337,6 +347,9 @@ time("drawingToGeoMany (65 points, a gesture)", () => gesturePts.map((p) => draw
 const gesturePlaces: LatLon[] = gesturePts.map((p) => drawingToGeo(site, p));
 time("geoToDrawingMany (65 places, a gesture)", () => gesturePlaces.map((p) => geoToDrawing(site, p)), () => geoToDrawingMany(site, gesturePlaces));
 time("eastNorthMany (65 points, a gesture)", () => gesturePts.map((p) => eastNorth(site, p)), () => eastNorthMany(site, gesturePts));
+// the single-point projection stays TypeScript: one point through the module costs a call, as this shows
+time("eastNorth, one point (TypeScript) against a one-point module call", () => eastNorth(site, gesturePts[3]!), () => eastNorthMany(site, [gesturePts[3]!]), 20000);
+time("georefThrough (one place)", () => georefThroughTs(site, { x: 300, y: 200 }, a0), () => georefThrough(site, { x: 300, y: 200 }, a0));
 console.log(`handed back by the module: ${handed} (the invalid cases only)`);
 if (failures === 0) console.log("all passed");
 else {

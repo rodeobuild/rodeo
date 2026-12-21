@@ -197,9 +197,17 @@ fn true_path(verts: &[Vertex], closed: bool, pts: &[P]) -> Vec<P> {
 }
 
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
-    if own != 1 {
-        return Err(format!("no station operation {own}"));
+    match own {
+        1 => true_path_call(input),
+        2 => path_length_call(input),
+        3 => station_spots_call(input),
+        4 => stations_call(input),
+        5 => curves_call(input),
+        _ => Err(format!("no station operation {own}")),
     }
+}
+
+fn true_path_call(input: &Value) -> Result<Value, String> {
     let n = input.at(0).nums().ok_or_else(|| to_typescript("the line is a list of numbers"))?;
     if !n.iter().all(|x| x.is_finite()) {
         return hand_off("a station number is not finite");
@@ -227,4 +235,207 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     let pts: Vec<P> = n[verts_end..].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
     let path = true_path(&verts, closed, &pts);
     Ok(Value::F64s(path.iter().flat_map(|p| [p.x, p.y]).collect()))
+}
+
+/** SAME_MM in stationShapes.ts: closer than this along the line, two stations are one. */
+const SAME_MM: f64 = 0.01;
+/** STATION_MM in stationShapes.ts: a full station, 100 feet. */
+const STATION_MM: f64 = 30480.0;
+/** MAX_PI_ANGLE in stationShapes.ts: past this included angle the tangents meet too far off to draw. */
+const MAX_PI_ANGLE: f64 = (170.0 * PI) / 180.0;
+/** More stations than this (a partial station step too small for the line) goes to the TypeScript. */
+const MAX_SPOTS: f64 = 1e6;
+
+/** stationShapes.ts's run: the points, closed with their first point when closed and more than two. */
+fn run_pts(points: &[P], closed: bool) -> Vec<P> {
+    let mut out = points.to_vec();
+    if closed && points.len() > 2 {
+        out.push(points[0]);
+    }
+    out
+}
+
+/** pathLength: the length of the line through the points, closed or not. */
+fn path_length(points: &[P], closed: bool) -> f64 {
+    let pts = run_pts(points, closed);
+    let mut total = 0.0;
+    for i in 1..pts.len() {
+        total += js::hypot(&[pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y]);
+    }
+    total
+}
+
+/** stationSpots: every full station and every partial one (0 for none) along a line `total` long, and its end. */
+fn station_spots(total: f64, partial: f64) -> Result<Vec<f64>, String> {
+    let full = (total + SAME_MM) / STATION_MM;
+    let part = if partial > 0.0 { (total + SAME_MM) / partial } else { 0.0 };
+    if !full.is_finite() || full > MAX_SPOTS || part > MAX_SPOTS {
+        return hand_off("the stations are too many to count here");
+    }
+    let mut spots: Vec<f64> = Vec::new();
+    let mut k = 0.0;
+    while k * STATION_MM <= total + SAME_MM {
+        spots.push(k * STATION_MM);
+        k += 1.0;
+    }
+    if partial > 0.0 {
+        let mut k = 1.0;
+        while k * partial <= total + SAME_MM {
+            spots.push(k * partial);
+            k += 1.0;
+        }
+    }
+    spots.push(total);
+    js::sort_by(&mut spots, |a, b| a - b);
+    let sorted = spots.clone();
+    Ok(sorted
+        .iter()
+        .enumerate()
+        .filter(|(i, d)| *i == 0 || **d - sorted[i - 1] > SAME_MM)
+        .map(|(_, d)| *d)
+        .collect())
+}
+
+fn path_length_call(input: &Value) -> Result<Value, String> {
+    let pts = pts_flat(input.at(0))?;
+    let closed = input.at(1).as_f64().unwrap_or(0.0) != 0.0;
+    let total = path_length(&pts, closed);
+    if !total.is_finite() {
+        return hand_off("a station number is not finite");
+    }
+    Ok(Value::Num(total))
+}
+
+/** A finite number, or the TypeScript's turn (a non-finite number is handed back). */
+fn num_of(v: &Value) -> Result<f64, String> {
+    match v.as_f64() {
+        Some(x) if x.is_finite() => Ok(x),
+        _ => hand_off("a station number is not finite"),
+    }
+}
+
+/** A list of points as flat x, y pairs (a Float64Array or a list of numbers). */
+fn pts_flat(v: &Value) -> Result<Vec<P>, String> {
+    let n = v.nums().ok_or_else(|| to_typescript("the points are a list of numbers"))?;
+    if !n.iter().all(|x| x.is_finite()) {
+        return hand_off("a station number is not finite");
+    }
+    if n.len() % 2 != 0 {
+        return hand_off("the points come in pairs");
+    }
+    Ok(n.chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect())
+}
+
+fn station_spots_call(input: &Value) -> Result<Value, String> {
+    let total = num_of(input.at(0))?;
+    let partial = num_of(input.at(1))?;
+    Ok(Value::F64s(station_spots(total, partial)?))
+}
+
+/** the length of segment i of a run of points */
+fn segment(pts: &[P], i: usize) -> f64 {
+    js::hypot(&[pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y])
+}
+
+/** stationsAlong: each station's along, its point and whether it is on a whole 100 feet, four numbers a station. */
+fn stations_call(input: &Value) -> Result<Value, String> {
+    let points = pts_flat(input.at(0))?;
+    let closed = num_of(input.at(1))? != 0.0;
+    let partial = num_of(input.at(2))?;
+    if points.is_empty() {
+        return hand_off("a line needs a point");
+    }
+    let total = path_length(&points, closed);
+    let spots = station_spots(total, partial)?;
+    let pts = run_pts(&points, closed);
+    let mut out: Vec<f64> = Vec::with_capacity(spots.len() * 4);
+    let mut i = 1usize;
+    let mut before = 0.0;
+    for &along in &spots {
+        let mut len = if i < pts.len() { segment(&pts, i) } else { 0.0 };
+        while i + 1 < pts.len() && before + len < along {
+            before += len;
+            i += 1;
+            len = segment(&pts, i);
+        }
+        let t = if len > 0.0 { js::min(1.0, js::max(0.0, (along - before) / len)) } else { 0.0 };
+        let a = pts[i - 1];
+        let b = pts[js::min(i as f64, (pts.len() - 1) as f64) as usize];
+        let off = js::rem(along, STATION_MM);
+        let full = off < SAME_MM || STATION_MM - off < SAME_MM;
+        out.push(along);
+        out.push(a.x + (b.x - a.x) * t);
+        out.push(a.y + (b.y - a.y) * t);
+        out.push(if full { 1.0 } else { 0.0 });
+    }
+    Ok(Value::F64s(out))
+}
+
+/** locate in stationShapes.ts: how far along the line the nearest point of it to `p` lies. */
+fn locate(points: &[P], closed: bool, p: P) -> f64 {
+    let pts = run_pts(points, closed);
+    let mut best = f64::INFINITY;
+    let mut along = 0.0;
+    let mut before = 0.0;
+    for i in 1..pts.len() {
+        let a = pts[i - 1];
+        let dx = pts[i].x - a.x;
+        let dy = pts[i].y - a.y;
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { js::min(1.0, js::max(0.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) } else { 0.0 };
+        let d = js::hypot(&[a.x + dx * t - p.x, a.y + dy * t - p.y]);
+        if d < best - 1e-9 {
+            best = d;
+            along = before + t * len2.sqrt();
+        }
+        before += len2.sqrt();
+    }
+    along
+}
+
+/** curvesOf: each circular curve of the shape, as seventeen numbers: from, to, centre (x and y each), r, sweep, fromAlong,
+ *  toAlong, whether it has a PI (then its x and y, else 0 and 0), angle, tangent, length, chord. */
+fn curves_call(input: &Value) -> Result<Value, String> {
+    let n = input.at(0).nums().ok_or_else(|| to_typescript("the line is a list of numbers"))?;
+    if !n.iter().all(|x| x.is_finite()) {
+        return hand_off("a station number is not finite");
+    }
+    if n.len() < 2 {
+        return hand_off("the line starts with its closed flag and its vertex count");
+    }
+    let closed = n[0] != 0.0;
+    let count = n[1];
+    if count < 0.0 || count.fract() != 0.0 {
+        return hand_off("the vertex count is a whole number");
+    }
+    let verts_end = 2 + 4 * (count as usize);
+    if n.len() < verts_end {
+        return hand_off("the vertices come in fours");
+    }
+    if n[2..verts_end].chunks_exact(4).any(|c| !(c[2] >= 0.0 && c[2] <= THROUGH as f64 && c[2].fract() == 0.0)) {
+        return hand_off("a vertex kind is not one of the five");
+    }
+    let verts: Vec<Vertex> = n[2..verts_end].chunks_exact(4).map(|c| Vertex { p: P { x: c[0], y: c[1] }, kind: c[2] as u8, radius: c[3] }).collect();
+    let path = pts_flat(input.at(1))?;
+    let mut out: Vec<f64> = Vec::new();
+    for arc in circular_arcs(&verts, closed) {
+        let angle = arc.sweep.abs();
+        let start = js::atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);
+        let middle = start + arc.sweep / 2.0;
+        let reach = arc.r / js::cos(angle / 2.0);
+        let from_along = locate(&path, closed, arc.from);
+        let to_along = locate(&path, closed, arc.to);
+        let to_along = if to_along < from_along { path_length(&path, closed) } else { to_along };
+        let pi = if angle < MAX_PI_ANGLE { Some(P { x: arc.centre.x + reach * js::cos(middle), y: arc.centre.y + reach * js::sin(middle) }) } else { None };
+        let tangent = arc.r * js::tan(angle / 2.0);
+        let length = arc.r * angle;
+        let chord = 2.0 * arc.r * js::sin(angle / 2.0);
+        out.extend_from_slice(&[arc.from.x, arc.from.y, arc.to.x, arc.to.y, arc.centre.x, arc.centre.y, arc.r, arc.sweep, from_along, to_along]);
+        match pi {
+            Some(p) => out.extend_from_slice(&[1.0, p.x, p.y]),
+            None => out.extend_from_slice(&[0.0, 0.0, 0.0]),
+        }
+        out.extend_from_slice(&[angle, tangent, length, chord]);
+    }
+    Ok(Value::F64s(out))
 }
