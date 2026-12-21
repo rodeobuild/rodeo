@@ -12,21 +12,55 @@ export interface PointsBox {
   readonly hi: number[];
 }
 
+// the buffers kept between calls (grown when a bigger selection comes), not made and zeroed a call
+let packed32 = new Float32Array(0);
+let packed64 = new Float64Array(0);
+
 /** The box of the points in `arrays` (one call, op 1470); pointsBoxTs when the module is not in use. */
 export function pointsBox(arrays: readonly ArrayLike<number>[]): PointsBox {
   let n = 0;
-  for (const a of arrays) n += a.length - (a.length % 3);
-  if (n === 0) return pointsBoxTs(arrays);
-  const xyz = new Float64Array(n);
-  let at = 0;
+  let wide = false;
   for (const a of arrays) {
-    const m = a.length - (a.length % 3);
-    for (let i = 0; i < m; i++) xyz[at++] = a[i];
+    n += a.length - (a.length % 3);
+    if (!(a instanceof Float32Array)) wide = true;
   }
+  if (n === 0) return pointsBoxTs(arrays);
+  // Float32Array values cross as they are (the module reads them as f64, exactly: every f32 is an f64), so a selection of
+  // Float32Arrays is not widened in JavaScript, and is half the bytes; any other array crosses as f64, as it was
+  const xyz = wide ? widened(arrays, n) : narrowed(arrays as readonly Float32Array[], n);
   const out = wasm.call(1470, [xyz]);
   if (out === NO_WASM) return pointsBoxTs(arrays);
   const v = out as Float64Array;
   return { lo: [v[0], v[1], v[2]], hi: [v[3], v[4], v[5]] };
+}
+
+/** The whole triples of `arrays` packed end to end, as f32 (all Float32Array). */
+function narrowed(arrays: readonly Float32Array[], n: number): Float32Array {
+  if (packed32.length < n) packed32 = new Float32Array(n);
+  const xyz = packed32.subarray(0, n);
+  let at = 0;
+  for (const a of arrays) {
+    const m = a.length - (a.length % 3);
+    if (m === a.length) xyz.set(a, at);
+    else xyz.set(a.subarray(0, m), at);
+    at += m;
+  }
+  return xyz;
+}
+
+/** The whole triples of `arrays` packed end to end, as f64. */
+function widened(arrays: readonly ArrayLike<number>[], n: number): Float64Array {
+  if (packed64.length < n) packed64 = new Float64Array(n);
+  const xyz = packed64.subarray(0, n);
+  let at = 0;
+  for (const a of arrays) {
+    const m = a.length - (a.length % 3);
+    // a whole array goes in with one set (the engine converts it), a part short of a triple is left out by a loop
+    if (m === a.length) xyz.set(a, at);
+    else for (let i = 0; i < m; i++) xyz[at + i] = a[i];
+    at += m;
+  }
+  return xyz;
 }
 
 /** pointsBox's TypeScript body (the fallback when the module is not in use). */
