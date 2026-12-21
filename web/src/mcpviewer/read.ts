@@ -3,8 +3,9 @@
 // The converter page does this in a worker (web/src/convert/page/worker.ts). The viewer cannot start
 // that worker: a chat host runs the viewer in a frame with an opaque origin, and a worker's script
 // must come from the page's own origin. So the read runs on the viewer's page, with the same
-// readers and the same writers. The triangle and plan helpers below are copies of the worker's,
-// because the worker sets its own message handler when it is loaded, so it cannot be imported here.
+// readers and the same writers. The triangles come from previewMesh.ts, as the worker's do; the plan helper below
+// is a copy of the worker's, because the worker sets its own message handler when it is loaded, so it cannot be
+// imported here.
 
 import {
   describe,
@@ -16,6 +17,7 @@ import {
   type HeadlessDrawing,
 } from "../convert/index.ts";
 import type { PreviewMesh } from "../convert/page/preview3d.ts";
+import { previewMesh } from "../convert/page/previewMesh.ts";
 import { ifcReader } from "../app/ifcLoader.ts";
 import { convertInWorker } from "../app/nativeImport.ts";
 import { cancelXt, stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
@@ -43,8 +45,6 @@ useLibraries({
   revitAgain: browserRevitAgain,
 });
 
-/** The most triangles the 3D picture draws; a bigger model is cut short. */
-const PREVIEW_TRIANGLES = 1_500_000;
 /** The largest plan kept as text; a bigger one shows no plan (worker.ts has the same limit). */
 const PLAN_BYTES = 64 * 1024 * 1024;
 
@@ -92,46 +92,6 @@ async function planSvg(drawing: HeadlessDrawing, summary: DrawingSummary): Promi
     // a plan that won't draw is no reason to fail the read: the viewer shows no plan
     return null;
   }
-}
-
-/**
- * The model's triangles on the visible design layers, in millimetres with a colour per vertex; null
- * when there is nothing to draw. A hidden layer's model is not drawn; capped at PREVIEW_TRIANGLES.
- */
-function previewMesh(drawing: HeadlessDrawing): PreviewMesh | null {
-  const doc = drawing.session.doc;
-  const shown = new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
-  // a class that is hidden hides its pieces, as in the plan
-  const hiddenClasses = new Set(doc.classes().filter((c) => c.visibility === "hidden").map((c) => c.index));
-  const meshes = doc.model3d().filter((m) => shown.has(m.layerId) && !hiddenClasses.has(m.classIndex) && m.triangles.length >= 9);
-  const total = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
-  if (total === 0) return null;
-
-  const count = Math.min(total, PREVIEW_TRIANGLES);
-  const positions = new Float32Array(count * 9);
-  const colors = new Float32Array(count * 9);
-  let done = 0;
-  for (const m of meshes) {
-    if (done >= count) break;
-    const n = Math.min(Math.floor(m.triangles.length / 9), count - done);
-    positions.set(m.triangles.subarray(0, n * 9), done * 9);
-    const [r, g, b] = rgbOf(m.color);
-    for (let i = done * 9; i < (done + n) * 9; i += 3) {
-      colors[i] = r;
-      colors[i + 1] = g;
-      colors[i + 2] = b;
-    }
-    done += n;
-  }
-  return { positions, colors, triangles: count, capped: total > count };
-}
-
-/** The red, green and blue of a CSS hex colour, 0 to 1; a light grey for one it can't read. */
-function rgbOf(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return [0.8, 0.8, 0.8];
-  const v = parseInt(m[1], 16);
-  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 }
 
 /** Loads once and hands back the same thing after; a failed load is tried again next time. */

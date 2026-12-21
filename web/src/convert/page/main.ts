@@ -1115,7 +1115,7 @@ function renderPreview(): void {
     if (view.svg) tabs.push(tabButton(row, "plan", "Plan", !use3d));
     if (use3d && view.mesh) {
       body = [stage];
-      if (view.mesh.capped) body.push(h("p", { cls: "cv-note", text: "Preview shows part of the model." }));
+      if (view.mesh.simplified) body.push(h("p", { cls: "cv-note", text: "Preview shows less detail." }));
       void show3d(stage, view.mesh, gen);
     } else if (view.svg) {
       imageUrl = URL.createObjectURL(new Blob([view.svg], { type: "image/svg+xml" }));
