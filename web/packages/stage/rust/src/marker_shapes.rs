@@ -93,10 +93,28 @@ fn bubble(d: &mut Drawing, c: P, r: f64, top: bool, bottom: bool) {
     }
 }
 
+thread_local! {
+    /// the last argument and answer of js::acos: a marker's arrows ask for the same value again and again (r over its reach),
+    /// and the engine's answer for one input is always the same, so the answer is kept rather than asked for twice
+    static ACOS_LAST: std::cell::Cell<Option<(u64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// js::acos, remembering the last answer (the same input gives the same answer to the bit).
+fn acos_last(x: f64) -> f64 {
+    ACOS_LAST.with(|c| match c.get() {
+        Some((bits, y)) if bits == x.to_bits() => y,
+        _ => {
+            let y = js::acos(x);
+            c.set(Some((x.to_bits(), y)));
+            y
+        }
+    })
+}
+
 /// bubbleArrow: the outline from the arrow's point along the lines touching the circle and round its near side.
 fn bubble_arrow(c: P, r: f64, angle: f64) -> Vec<P> {
     let reach = ARROW_REACH * r;
-    let spread = js::acos(r / reach);
+    let spread = acos_last(r / reach);
     let mut pts = vec![add(c, dir(angle), reach)];
     for i in 0..=ARROW_STEPS {
         pts.push(add(c, dir(angle - spread + (2.0 * spread * i as f64) / ARROW_STEPS as f64), r));
@@ -862,4 +880,39 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         }
         _ => return Err(format!("no operation {own} in markerShapes")),
     })
+}
+
+/// The fast lane for the two drawings with a few numbers in and a flat answer (the same encoding and the same functions as
+/// the general call): sectionMarker (2, 8 numbers) and slopeDimension (18, 8 numbers). false for any other op or shape.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if input.len() != 8 {
+        return false;
+    }
+    let mut r = Reader { f: input, at: 0 };
+    let d = match own {
+        2 => {
+            let a = r.p();
+            let b = r.p();
+            let left = r.flag();
+            let radius = r.next();
+            let top = r.next() > 0.0;
+            let bottom = r.next() > 0.0;
+            section_marker(a, b, left, radius, top, bottom)
+        }
+        18 => {
+            let a = r.p();
+            let b = r.p();
+            let style = r.next() as u8;
+            let base = r.next();
+            let run = r.next();
+            let text = r.next();
+            slope_dimension(a, b, style, base, run, text)
+        }
+        _ => return false,
+    };
+    match d {
+        Some(d) => out.extend(encode(&d)),
+        None => out.push(0.0),
+    }
+    true
 }

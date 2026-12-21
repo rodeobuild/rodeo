@@ -35,6 +35,14 @@ const realCall = wasm.call.bind(wasm);
   if (out === NO_WASM) handed++;
   return out;
 };
+// the two drawings the module answers on the fast lane (sectionMarker, slopeDimension) are counted through fastInto
+const realFastInto = wasm.fastInto.bind(wasm);
+(wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => {
+  moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
+  const k = realFastInto(op, input, out, strict);
+  if (k < 0) handed++;
+  return k;
+};
 
 /** Equal to the bit: numbers by Object.is, and the same keys and words throughout. */
 function same(a: unknown, b: unknown): boolean {
