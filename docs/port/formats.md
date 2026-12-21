@@ -39,6 +39,15 @@ doesn't apply.
   RUST-COVERAGE.md); the hot spots above are most of the TypeScript.
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
   70 to 112 ms on a 50 MB drawing).
+- Export PDF cold (2026-12-21, `pdfHeldExport.check.ts` timing and a made-up run of 100, 10,000 and 100,000 text and line
+  objects, best of 3, copy opened per run): exportPdf in TypeScript with its index built against the module cold (copy and
+  index made on the call) and warm. 100 objects: 0.56 to 0.87 ms TypeScript, 0.64 to 0.67 cold, 0.22 to 0.25 warm (a tie).
+  10,000: 25 to 36 ms TypeScript, 14 to 26 cold, 6 to 7 warm. 100,000: 170 to 219 ms TypeScript, 114 to 303 cold, 58 to 62
+  warm (the check's own run: 219 TypeScript, 114 cold, 62 warm; the other runs had the cold side slower). Real samples are
+  the other way: the largest public sample exports in 0.7 ms TypeScript and 4.4 ms cold (copy and index on the call).
+  Layer pages (`layersPage`) the same shape: 100 objects 0.71 TypeScript, 0.66 cold; 10,000 25.5, 12.9; 100,000 205, 304.
+  Lever: the copy open and the index build are vwx's (op 1092, model_index.rs; the gate `warmOnly` in vwx model.ts), so a
+  pdf-side change cannot make cold win on real sheets; cold routing stays off until the copy opens cheaper.
 - Record type lookups (`get type`, line 1, not yet done): the getter returns a field, so the cost is the object walk.
   Node micro-benchmark over 147,423 Rec objects, 50 passes: `rec.type` 45 to 49 ms, a flat Uint8Array of the types
   5.7 to 7.0 ms (about 8 times per read). The lever is real, but the flat array must be kept per record list
