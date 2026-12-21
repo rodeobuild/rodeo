@@ -4,6 +4,7 @@
 // the preview matches the print. Every value is escaped here. The CSS is focusCards.css, added by the caller.
 
 import { moduleRects, qrModules } from "@rodeo.build/qr/qrCode";
+import { focusPools } from "@rodeo.build/qr/focusPools";
 import { startQrWasm } from "../../../app/qrWasm.ts";
 import type { FocusCard } from "./focusCards.ts";
 
@@ -36,22 +37,7 @@ export function planSvg(c: FocusCard): string {
   const pts = [{ across: c.hang.across, up: c.hang.up, r: 0 }];
   let pools: { ex: number; ey: number; major: number; minor: number }[] = [];
   if (f && c.beam) {
-    const dx = f.across - c.hang.across;
-    const du = f.up - c.hang.up;
-    const len = Math.hypot(dx, du) || 1;
-    const ux = dx / len;
-    const uy = du / len;
-    const sinE = Math.sin(Math.max(c.beam.elevationDeg, 0) * DEG);
-    pools = sinE > 0.02
-      ? [c.beam.fieldMm, c.beam.beamMm].map((diameter) => {
-          const minor = diameter / 2;
-          const major = minor / sinE;
-          // the half extents of a tilted ellipse, axis-aligned
-          const ex = Math.hypot(major * ux, minor * uy);
-          const ey = Math.hypot(major * uy, minor * ux);
-          return { ex, ey, major, minor };
-        })
-      : [];
+    pools = focusPools(c.hang, f, c.beam.elevationDeg, c.beam.fieldMm, c.beam.beamMm);
     pts.push({ across: f.across, up: f.up, r: PERSON_MM / 2 });
     for (const p of pools) pts.push({ across: f.across + p.ex, up: f.up + p.ey, r: 0 }, { across: f.across - p.ex, up: f.up - p.ey, r: 0 });
   } else {

@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Pt, VertexKind } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
-import { hopArc, hopArcTs, straightPieces, straightPiecesTs, type HopVertex } from "./hopOver.ts";
+import { distanceToPiece, distanceToPieceTs, hopArc, hopArcTs, hopPoints, hopPointsTs, straightPieces, straightPiecesTs, type HopVertex } from "./hopOver.ts";
 
 let failures = 0;
 let cases = 0;
@@ -144,6 +144,36 @@ handed.n += handedBy(1601, [0, 0, 0, 1, 2, NaN]) ? 1 : 0;
 cases++;
 check(handed.n === 4, `the module hands zero steps, fractional steps, a NaN point and a bad vertex to the TypeScript (${handed.n} of 4)`);
 
+// ---- distanceToPiece (module op 1603) and hopPoints (op 1604): seeded pieces and points, every angle, the upright and level
+// pieces, points past the ends and on the piece, a zero-length piece and a NaN point (the module gives the TypeScript's
+// numbers for those too, through its own maths)
+{
+  const q = prng(1603);
+  const range = (lo: number, hi: number) => lo + q() * (hi - lo);
+  for (let i = 0; i < 1000; i++) {
+    const a = { x: range(-300, 300), y: range(-300, 300) };
+    const b = i % 50 === 0 ? { ...a } : i % 7 === 0 ? { x: a.x, y: a.y + range(-200, 200) } : { x: range(-300, 300), y: range(-300, 300) };
+    const at = i % 11 === 0 ? { x: NaN, y: 0 } : { x: range(-400, 400), y: range(-400, 400) };
+    const want = distanceToPieceTs(at, a, b);
+    const got = distanceToPiece(at, a, b);
+    check(Object.is(got, want), `distanceToPiece ${i}: module ${got} against TypeScript ${want}`);
+    cases++;
+    nonEmpty += want === want ? 1 : 0;
+  }
+  for (let i = 0; i < 1000; i++) {
+    const p0 = { x: range(-300, 300), y: range(-300, 300) };
+    const pc = { i: 0, a: p0, b: i % 5 === 0 ? { x: p0.x, y: p0.y + 0.5 } : { x: range(-300, 300), y: range(-300, 300) } };
+    const at = { x: range(-300, 300), y: range(-300, 300) };
+    const radius = range(1, 40);
+    const down = i % 2 === 0;
+    const want = hopPointsTs(pc, at, radius, down);
+    const got = hopPoints(pc, at, radius, down);
+    check(got.every((p, k) => Object.is(p.x, want[k].x) && Object.is(p.y, want[k].y)), `hopPoints ${i}: module and TypeScript differ`);
+    cases++;
+    nonEmpty++;
+  }
+}
+
 // ---- timing: a typical object (a line of 2 corners; a hop of 16 steps)
 function time(fn: () => unknown, n: number): number {
   for (let i = 0; i < 300; i++) fn();
@@ -164,12 +194,16 @@ const pieceTs = time(() => straightPiecesTs(line), 5000);
 const pieceWasm = time(() => straightPieces(line), 5000);
 const arcTs = time(() => hopArcTs(typicalHop, 16), 5000);
 const arcWasm = time(() => hopArc(typicalHop, 16), 5000);
+const distTs = time(() => distanceToPieceTs({ x: 310, y: 120 }, line[0].p, line[1].p), 20000);
+const distWasm = time(() => distanceToPiece({ x: 310, y: 120 }, line[0].p, line[1].p), 20000);
+const hopTs = time(() => hopPointsTs({ i: 0, a: line[0].p, b: line[1].p }, { x: 300, y: 110 }, 20, false), 20000);
+const hopWasm = time(() => hopPoints({ i: 0, a: line[0].p, b: line[1].p }, { x: 300, y: 110 }, 20, false), 20000);
 
 console.log(
   `hopOver: cases ${cases}, pieces ${pieces}, hop arcs ${arcs.n} (${arcs.points} points), non-empty ${nonEmpty}, handed as expected ${handed.n} of 4, failures ${failures}`,
 );
 console.log(
-  `timing (ms per call): straightPieces 2 corners TypeScript ${pieceTs.toFixed(5)}, module ${pieceWasm.toFixed(5)}; hopArc 16 steps TypeScript ${arcTs.toFixed(5)}, module ${arcWasm.toFixed(5)}`,
+  `timing (ms per call): straightPieces 2 corners TypeScript ${pieceTs.toFixed(5)}, module ${pieceWasm.toFixed(5)}; hopArc 16 steps TypeScript ${arcTs.toFixed(5)}, module ${arcWasm.toFixed(5)}; distanceToPiece TypeScript ${distTs.toFixed(5)}, module ${distWasm.toFixed(5)}; hopPoints TypeScript ${hopTs.toFixed(5)}, module ${hopWasm.toFixed(5)}`,
 );
 if (failures > 0) process.exit(1);
 console.log("hopOver: all checks passed");

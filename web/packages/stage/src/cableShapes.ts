@@ -88,6 +88,13 @@ export function roundCorners(points: readonly Pt[], closed: boolean, round: read
 }
 
 export function pathLength(pts: readonly Pt[]): number {
+  const out = wasm.call(2603, [pts.length, ...pts.flatMap((q) => [q.x, q.y])]);
+  if (out === NO_WASM) return pathLengthTs(pts);
+  return (out as Float64Array)[0];
+}
+
+/** pathLength's TypeScript body (the one that runs without stage.wasm). */
+export function pathLengthTs(pts: readonly Pt[]): number {
   let total = 0;
   for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
   return total;
@@ -114,6 +121,14 @@ const walked = (pts: readonly Pt[], closed: boolean): readonly Pt[] => (closed &
 
 /** The point on `pts` nearest `p`, and how far along `pts` it is. */
 export function nearestAlong(pts: readonly Pt[], closed: boolean, p: Pt): { d: number; at: Pt } {
+  const out = wasm.call(2604, [Float64Array.of(pts.length, ...pts.flatMap((q) => [q.x, q.y]), closed ? 1 : 0, p.x, p.y)]);
+  if (out === NO_WASM) return nearestAlongTs(pts, closed, p);
+  const f = out as Float64Array;
+  return { d: f[0], at: at(f[1], f[2]) };
+}
+
+/** nearestAlong's TypeScript body (the one that runs without stage.wasm). */
+export function nearestAlongTs(pts: readonly Pt[], closed: boolean, p: Pt): { d: number; at: Pt } {
   const w = walked(pts, closed);
   let best = { d: 0, at: w[0], gap: Infinity };
   let run = 0;
@@ -167,6 +182,14 @@ export function betweenTs(pts: readonly Pt[], closed: boolean, from: number, to:
  * those the least spare; a message when there are no parts or too many would be needed.
  */
 export function cableParts(length: number, stock: readonly number[]): number[] | string {
+  const out = wasm.call(2605, [Float64Array.of(length, ...stock)]);
+  if (out === NO_WASM) return cablePartsTs(length, stock);
+  const f = out as Float64Array;
+  return Array.from(f.subarray(2, 2 + f[1]));
+}
+
+/** cableParts' TypeScript body (the one that runs without stage.wasm; it also words the messages). */
+export function cablePartsTs(length: number, stock: readonly number[]): number[] | string {
   const sizes = [...new Set(stock.filter((s) => s > 0 && Number.isFinite(s)))].sort((a, b) => b - a);
   if (!sizes.length) return "Give the cable parts' lengths.";
   if (!(length > 0)) return "Click points apart for the cable.";

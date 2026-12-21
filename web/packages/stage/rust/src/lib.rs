@@ -115,6 +115,7 @@ pub mod beam_shape;
 pub mod check_shapes;
 pub mod list_compare;
 pub mod mvr_hash;
+pub mod marker_shapes;
 pub mod magic_sheet;
 
 use rodeo_format::Value;
@@ -203,6 +204,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         63 => beam_shape::call(own, &input),
         // mvr.ts's uuid hashes (6401, in mvr_hash.rs)
         64 => mvr_hash::call(own, &input),
+        65 => marker_shapes::call(own, &input),
         // magicSheet.ts's layout numbers: dotsOf, clearSpot, boxOf's core and magicLayout's rows (5501 to 5504, in magic_sheet.rs)
         55 => magic_sheet::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs

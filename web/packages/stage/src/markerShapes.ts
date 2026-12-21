@@ -4,10 +4,16 @@
 // bubble (a circle split level across its middle, the drawing's number above and its sheet's
 // below); and a north arrow, a scale bar, a data tag, a legend's layout, a symmetry label and a
 // centre mark. Kept apart from the tools so it runs without the page.
+//
+// Each marker runs in Rust (stage.wasm, module 65, ops 6501 to 6518, in marker_shapes.rs) when the module is in use: the
+// geometry comes back as numbers and the words are put back here, from the strings the caller passed. Each function's
+// TypeScript body (the xxxTs one) runs without the module, and gives the same numbers.
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Text as a marker places it: centred on `at`, or starting or ending there. */
 export interface MarkerText {
@@ -37,8 +43,61 @@ export const CHAR_WIDTH = 0.6;
 const add = (a: Pt, b: Pt, k = 1): Pt => ({ x: a.x + b.x * k, y: a.y + b.y * k });
 const dir = (angle: number): Pt => ({ x: Math.cos(angle), y: Math.sin(angle) });
 
+const JUSTIFY = ["left", "centre", "right"] as const;
+
 function empty(): { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; filled: Pt[][]; texts: MarkerText[] } {
   return { outlines: [], lines: [], circles: [], filled: [], texts: [] };
+}
+
+/** Reads a drawing the module wrote (see marker_shapes.rs): 0 alone when there is none, else its shapes and texts. */
+function drawingFrom(out: Float64Array, strings: readonly string[]): MarkerDrawing | null {
+  let i = 0;
+  const num = (): number => out[i++];
+  const poly = (): Pt[] => {
+    const n = num();
+    const pts: Pt[] = [];
+    for (let k = 0; k < n; k++) pts.push({ x: num(), y: num() });
+    return pts;
+  };
+  if (num() !== 1) return null;
+  const d = empty();
+  const outlines = num();
+  for (let k = 0; k < outlines; k++) d.outlines.push(poly());
+  const lines = num();
+  for (let k = 0; k < lines; k++) d.lines.push(poly());
+  const circles = num();
+  for (let k = 0; k < circles; k++) {
+    const center = { x: num(), y: num() };
+    d.circles.push({ center, radius: num() });
+  }
+  const filled = num();
+  for (let k = 0; k < filled; k++) d.filled.push(poly());
+  const texts = num();
+  for (let k = 0; k < texts; k++) {
+    const at = { x: num(), y: num() };
+    const height = num();
+    const justify = JUSTIFY[num()];
+    const hasAngle = num() === 1;
+    const angle = num();
+    const slot = num();
+    d.texts.push(hasAngle ? { at, text: strings[slot], height, justify, angle } : { at, text: strings[slot], height, justify });
+  }
+  return d;
+}
+
+/** Reads a polyline list the module wrote: a count, then each polyline (a count and its points). */
+function polysFrom(out: Float64Array, at: { i: number }): Pt[][] {
+  const polys: Pt[][] = [];
+  const n = out[at.i++];
+  for (let k = 0; k < n; k++) {
+    const m = out[at.i++];
+    const pts: Pt[] = [];
+    for (let j = 0; j < m; j++) {
+      pts.push({ x: out[at.i++], y: out[at.i++] });
+    }
+    polys.push(pts);
+  }
+  return polys;
 }
 
 /** A bubble at `c` of radius `r`: the circle, its level divider, `top` above it and `bottom` below. */
@@ -56,6 +115,16 @@ function bubble(into: ReturnType<typeof empty>, c: Pt, r: number, top: string, b
  * what lies outside the bubble.
  */
 export function bubbleArrow(c: Pt, r: number, angle: number): Pt[] {
+  const out = wasm.call(6501, [Float64Array.of(c.x, c.y, r, angle)]);
+  if (out === NO_WASM) return bubbleArrowTs(c, r, angle);
+  const f = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let k = 0; k < f[0]; k++) pts.push({ x: f[1 + 2 * k], y: f[2 + 2 * k] });
+  return pts;
+}
+
+/** bubbleArrow's TypeScript body (the one that runs without stage.wasm). */
+export function bubbleArrowTs(c: Pt, r: number, angle: number): Pt[] {
   const reach = ARROW_REACH * r;
   const spread = Math.acos(r / reach);
   const pts: Pt[] = [add(c, dir(angle), reach)];
@@ -65,11 +134,20 @@ export function bubbleArrow(c: Pt, r: number, angle: number): Pt[] {
 
 export type Look = "left" | "right";
 
+const lookCode = (look: Look): number => (look === "left" ? 1 : 0);
+
 /**
  * A section line from `a` to `b` with a bubble past each end, both arrows looking to the line's
  * left or right. Null when the line is shorter than a bubble.
  */
 export function sectionMarker(a: Pt, b: Pt, look: Look, r: number, number: string, sheet: string): MarkerDrawing | null {
+  const out = wasm.call(6502, [Float64Array.of(a.x, a.y, b.x, b.y, lookCode(look), r, number ? 1 : 0, sheet ? 1 : 0)]);
+  if (out === NO_WASM) return sectionMarkerTs(a, b, look, r, number, sheet);
+  return drawingFrom(out as Float64Array, [number, sheet]);
+}
+
+/** sectionMarker's TypeScript body (the one that runs without stage.wasm). */
+export function sectionMarkerTs(a: Pt, b: Pt, look: Look, r: number, number: string, sheet: string): MarkerDrawing | null {
   const len = dist(a, b);
   if (!(r > 0) || len < 2 * r) return null;
   const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
@@ -79,7 +157,7 @@ export function sectionMarker(a: Pt, b: Pt, look: Look, r: number, number: strin
   d.lines.push([a, b]);
   for (const c of [add(a, u, -r), add(b, u, r)]) {
     bubble(d, c, r, number, sheet);
-    d.filled.push(bubbleArrow(c, r, angle));
+    d.filled.push(bubbleArrowTs(c, r, angle));
   }
   return d;
 }
@@ -127,6 +205,17 @@ function subPath(pts: readonly Pt[], at: readonly number[], s0: number, s1: numb
  * segment, to the left or right of the way the line was drawn. Null when a bubble won't fit.
  */
 export function sectionLine(pts: readonly Pt[], line: SectionLine, r: number, number: string, sheet: string): MarkerDrawing | null {
+  const configCode = line.config === "section" ? 0 : line.config === "partial" ? 1 : 2;
+  const input = [configCode, lookCode(line.look), line.gap === null ? 0 : 1, line.gap ?? 0, r, pts.length];
+  for (const p of pts) input.push(p.x, p.y);
+  input.push(number ? 1 : 0, sheet ? 1 : 0);
+  const out = wasm.call(6503, [Float64Array.from(input)]);
+  if (out === NO_WASM) return sectionLineTs(pts, line, r, number, sheet);
+  return drawingFrom(out as Float64Array, [number, sheet]);
+}
+
+/** sectionLine's TypeScript body (the one that runs without stage.wasm). */
+export function sectionLineTs(pts: readonly Pt[], line: SectionLine, r: number, number: string, sheet: string): MarkerDrawing | null {
   const path = pts.filter((p, i) => i === 0 || dist(p, pts[i - 1]) > 0);
   if (!(r > 0) || path.length < 2) return null;
   const at = along(path);
@@ -139,7 +228,7 @@ export function sectionLine(pts: readonly Pt[], line: SectionLine, r: number, nu
     const { p, u } = pointAlong(path, at, total / 2);
     d.lines.push(subPath(path, at, 0, total / 2 - r), subPath(path, at, total / 2 + r, total));
     bubble(d, p, r, number, sheet);
-    d.filled.push(bubbleArrow(p, r, look(u)));
+    d.filled.push(bubbleArrowTs(p, r, look(u)));
     return d;
   }
   if (line.gap !== null && line.gap > 0 && 2 * line.gap < total) d.lines.push(subPath(path, at, 0, line.gap), subPath(path, at, total - line.gap, total));
@@ -150,17 +239,24 @@ export function sectionLine(pts: readonly Pt[], line: SectionLine, r: number, nu
   if (line.config === "section") ends.push({ c: add(path[path.length - 1], last, r), u: last });
   for (const e of ends) {
     bubble(d, e.c, r, number, sheet);
-    d.filled.push(bubbleArrow(e.c, r, look(e.u)));
+    d.filled.push(bubbleArrowTs(e.c, r, look(e.u)));
   }
   return d;
 }
 
 /** An elevation's bubble at `c`, its arrow toward `to`. Null when `to` is on the bubble's centre. */
 export function elevationMarker(c: Pt, to: Pt, r: number, number: string, sheet: string): MarkerDrawing | null {
+  const out = wasm.call(6504, [Float64Array.of(c.x, c.y, to.x, to.y, r, number ? 1 : 0, sheet ? 1 : 0)]);
+  if (out === NO_WASM) return elevationMarkerTs(c, to, r, number, sheet);
+  return drawingFrom(out as Float64Array, [number, sheet]);
+}
+
+/** elevationMarker's TypeScript body (the one that runs without stage.wasm). */
+export function elevationMarkerTs(c: Pt, to: Pt, r: number, number: string, sheet: string): MarkerDrawing | null {
   if (!(r > 0) || dist(c, to) === 0) return null;
   const d = empty();
   bubble(d, c, r, number, sheet);
-  d.filled.push(bubbleArrow(c, r, Math.atan2(to.y - c.y, to.x - c.x)));
+  d.filled.push(bubbleArrowTs(c, r, Math.atan2(to.y - c.y, to.x - c.x)));
   return d;
 }
 
@@ -169,12 +265,20 @@ export function elevationMarker(c: Pt, to: Pt, r: number, number: string, sheet:
  * drawing number of each look inside the circle by its arrow, the sheet's at the centre.
  */
 export function interiorElevation(c: Pt, angle: number, r: number, numbers: readonly string[], sheet: string): MarkerDrawing | null {
+  const flags = [0, 1, 2, 3].map((k) => (numbers[k] ? 1 : 0));
+  const out = wasm.call(6505, [Float64Array.of(c.x, c.y, angle, r, ...flags, sheet ? 1 : 0)]);
+  if (out === NO_WASM) return interiorElevationTs(c, angle, r, numbers, sheet);
+  return drawingFrom(out as Float64Array, [numbers[0] ?? "", numbers[1] ?? "", numbers[2] ?? "", numbers[3] ?? "", sheet]);
+}
+
+/** interiorElevation's TypeScript body (the one that runs without stage.wasm). */
+export function interiorElevationTs(c: Pt, angle: number, r: number, numbers: readonly string[], sheet: string): MarkerDrawing | null {
   if (!(r > 0)) return null;
   const d = empty();
   d.circles.push({ center: c, radius: r });
   for (let k = 0; k < 4; k++) {
     const a = angle + (k * Math.PI) / 2;
-    d.filled.push(bubbleArrow(c, r, a));
+    d.filled.push(bubbleArrowTs(c, r, a));
     if (numbers[k]) d.texts.push({ at: add(c, dir(a), 0.62 * r), text: numbers[k], height: 0.35 * r, justify: "centre" });
   }
   if (sheet) d.texts.push({ at: c, text: sheet, height: 0.25 * r, justify: "centre" });
@@ -186,9 +290,16 @@ export function interiorElevation(c: Pt, angle: number, r: number, numbers: read
  * the boundary in the same direction to a bubble. Null for a boundary smaller than the bubble.
  */
 export function detailCallout(centre: Pt, edge: Pt, r: number, number: string, sheet: string): MarkerDrawing | null {
+  const out = wasm.call(6506, [Float64Array.of(centre.x, centre.y, edge.x, edge.y, r, number ? 1 : 0, sheet ? 1 : 0)]);
+  if (out === NO_WASM) return detailCalloutTs(centre, edge, r, number, sheet);
+  return drawingFrom(out as Float64Array, [number, sheet]);
+}
+
+/** detailCallout's TypeScript body (the one that runs without stage.wasm). */
+export function detailCalloutTs(centre: Pt, edge: Pt, r: number, number: string, sheet: string): MarkerDrawing | null {
   const R = dist(centre, edge);
   if (!(r > 0) || R < r) return null;
-  const d = detailLeader(edge, { x: (edge.x - centre.x) / R, y: (edge.y - centre.y) / R }, r, number, sheet);
+  const d = detailLeaderTs(edge, { x: (edge.x - centre.x) / R, y: (edge.y - centre.y) / R }, r, number, sheet);
   d.circles.unshift({ center: centre, radius: R });
   return d;
 }
@@ -197,7 +308,14 @@ export function detailCallout(centre: Pt, edge: Pt, r: number, number: string, s
  * A detail callout's leader alone, for a boundary already drawn: from `edge` on along the unit
  * direction `u` to a bubble of radius `r` (View > Create Detail Viewport's, round its crop).
  */
-export function detailLeader(edge: Pt, u: Pt, r: number, number: string, sheet: string): ReturnType<typeof empty> {
+export function detailLeader(edge: Pt, u: Pt, r: number, number: string, sheet: string): MarkerDrawing {
+  const out = wasm.call(6507, [Float64Array.of(edge.x, edge.y, u.x, u.y, r, number ? 1 : 0, sheet ? 1 : 0)]);
+  if (out === NO_WASM) return detailLeaderTs(edge, u, r, number, sheet);
+  return drawingFrom(out as Float64Array, [number, sheet]) as MarkerDrawing;
+}
+
+/** detailLeader's TypeScript body (the one that runs without stage.wasm). */
+export function detailLeaderTs(edge: Pt, u: Pt, r: number, number: string, sheet: string): ReturnType<typeof empty> {
   const d = empty();
   d.lines.push([edge, add(edge, u, 2 * r)]);
   bubble(d, add(edge, u, 3 * r), r, number, sheet);
@@ -209,6 +327,13 @@ export function detailLeader(edge: Pt, u: Pt, r: number, number: string, sheet: 
  * `minLine` long, longer for a long title) and the scale under the line.
  */
 export function drawingLabel(at: Pt, r: number, number: string, sheet: string, title: string, scale: string, minLine: number): MarkerDrawing | null {
+  const out = wasm.call(6508, [Float64Array.of(at.x, at.y, r, number ? 1 : 0, sheet ? 1 : 0, title.length, scale.length, minLine)]);
+  if (out === NO_WASM) return drawingLabelTs(at, r, number, sheet, title, scale, minLine);
+  return drawingFrom(out as Float64Array, [number, sheet, title, scale]);
+}
+
+/** drawingLabel's TypeScript body (the one that runs without stage.wasm). */
+export function drawingLabelTs(at: Pt, r: number, number: string, sheet: string, title: string, scale: string, minLine: number): MarkerDrawing | null {
   if (!(r > 0)) return null;
   const d = empty();
   bubble(d, at, r, number, sheet);
@@ -294,10 +419,38 @@ function bezierLeader(t: Pt, j: Pt, u: Pt): Pt[] {
  * that runs on to the bubble's edge. Null when the target lies inside the bubble and shoulder.
  */
 export function referenceMarker(c: Pt, r: number, number: string, sheet: string, note: string, arrow: number | null, leader: ReferenceLeader | null): MarkerDrawing | null {
+  const l = leader;
+  const input = [
+    c.x,
+    c.y,
+    r,
+    number ? 1 : 0,
+    sheet ? 1 : 0,
+    note ? 1 : 0,
+    arrow === null ? 0 : 1,
+    arrow ?? 0,
+    l === null ? 0 : 1,
+    l?.target.x ?? 0,
+    l?.target.y ?? 0,
+    l === null ? 0 : l.kind === "arc" ? 1 : l.kind === "bezier" ? 2 : 0,
+    l?.radius ?? 0,
+    l?.shoulder ?? 0,
+    l?.angle ?? 0,
+    l?.side ?? 0,
+    l?.arrowLength ?? 0,
+    l?.arrowWidth ?? 0,
+  ];
+  const out = wasm.call(6509, [Float64Array.from(input)]);
+  if (out === NO_WASM) return referenceMarkerTs(c, r, number, sheet, note, arrow, leader);
+  return drawingFrom(out as Float64Array, [number, sheet, note]);
+}
+
+/** referenceMarker's TypeScript body (the one that runs without stage.wasm). */
+export function referenceMarkerTs(c: Pt, r: number, number: string, sheet: string, note: string, arrow: number | null, leader: ReferenceLeader | null): MarkerDrawing | null {
   if (!(r > 0)) return null;
   const d = empty();
   bubble(d, c, r, number, sheet);
-  if (arrow !== null) d.filled.push(bubbleArrow(c, r, arrow));
+  if (arrow !== null) d.filled.push(bubbleArrowTs(c, r, arrow));
   if (note) {
     const h = 0.8 * r * TEXT_SHARE;
     d.texts.push({ at: { x: c.x, y: c.y - r - (arrow === null ? 0.4 * r : (ARROW_REACH - 1) * r) - h / 2 }, text: note, height: h, justify: "centre" });
@@ -329,6 +482,13 @@ const QUARTER_STEPS = 8;
  * running right to a shoulder, the elevation over it and the label under it.
  */
 export function elevationBenchmark(at: Pt, r: number, value: string, label: string): MarkerDrawing | null {
+  const out = wasm.call(6510, [Float64Array.of(at.x, at.y, r, value ? 1 : 0, label ? 1 : 0)]);
+  if (out === NO_WASM) return elevationBenchmarkTs(at, r, value, label);
+  return drawingFrom(out as Float64Array, [value, label]);
+}
+
+/** elevationBenchmark's TypeScript body (the one that runs without stage.wasm). */
+export function elevationBenchmarkTs(at: Pt, r: number, value: string, label: string): MarkerDrawing | null {
   if (!(r > 0)) return null;
   const d = empty();
   d.circles.push({ center: at, radius: r });
@@ -349,6 +509,13 @@ export function elevationBenchmark(at: Pt, r: number, value: string, label: stri
  * (radians): the needle a diamond with its right half filled, and an upright N past its point.
  */
 export function northArrow(c: Pt, north: number, r: number): MarkerDrawing | null {
+  const out = wasm.call(6511, [Float64Array.of(c.x, c.y, north, r)]);
+  if (out === NO_WASM) return northArrowTs(c, north, r);
+  return drawingFrom(out as Float64Array, ["N"]);
+}
+
+/** northArrow's TypeScript body (the one that runs without stage.wasm). */
+export function northArrowTs(c: Pt, north: number, r: number): MarkerDrawing | null {
   if (!(r > 0)) return null;
   const d = empty();
   const u = dir(north);
@@ -370,6 +537,13 @@ const IMPERIAL_STEPS = [25.4, 50.8, 76.2, 152.4, 304.8, 609.6, 1524, 3048, 6096,
 
 /** The shortest round segment length (mm) at least `least` long; the longest when none is. */
 export function scaleBarStep(least: number, imperial: boolean): number {
+  const out = wasm.call(6512, [Float64Array.of(least, imperial ? 1 : 0)]);
+  if (out === NO_WASM) return scaleBarStepTs(least, imperial);
+  return (out as Float64Array)[0];
+}
+
+/** scaleBarStep's TypeScript body (the one that runs without stage.wasm). */
+export function scaleBarStepTs(least: number, imperial: boolean): number {
   const steps = imperial ? IMPERIAL_STEPS : METRIC_STEPS;
   return steps.find((s) => s >= least) ?? steps[steps.length - 1];
 }
@@ -379,6 +553,13 @@ export function scaleBarStep(least: number, imperial: boolean): number {
  * every other one filled, a label over each division.
  */
 export function scaleBar(at: Pt, step: number, height: number, labels: readonly string[]): MarkerDrawing | null {
+  const out = wasm.call(6513, [Float64Array.of(at.x, at.y, step, height, labels.length)]);
+  if (out === NO_WASM) return scaleBarTs(at, step, height, labels);
+  return drawingFrom(out as Float64Array, [...labels]);
+}
+
+/** scaleBar's TypeScript body (the one that runs without stage.wasm). */
+export function scaleBarTs(at: Pt, step: number, height: number, labels: readonly string[]): MarkerDrawing | null {
   const count = labels.length - 1;
   if (!(step > 0) || !(height > 0) || count < 1) return null;
   const d = empty();
@@ -397,6 +578,13 @@ export function scaleBar(at: Pt, step: number, height: number, labels: readonly 
  * text `height` high. Null when the box would cover the point.
  */
 export function dataTag(from: Pt, at: Pt, text: string, height: number): MarkerDrawing | null {
+  const out = wasm.call(6514, [Float64Array.of(from.x, from.y, at.x, at.y, height, text.length)]);
+  if (out === NO_WASM) return dataTagTs(from, at, text, height);
+  return drawingFrom(out as Float64Array, [text]);
+}
+
+/** dataTag's TypeScript body (the one that runs without stage.wasm). */
+export function dataTagTs(from: Pt, at: Pt, text: string, height: number): MarkerDrawing | null {
   if (!(height > 0) || !text) return null;
   const pad = 0.4 * height;
   const w = CHAR_WIDTH * height * text.length + 2 * pad;
@@ -420,6 +608,27 @@ export function dataTag(from: Pt, at: Pt, text: string, height: number): MarkerD
 
 /** A legend's rows from `at` down: the title, then per entry a swatch `size` high (1.6 × as wide) and its name beside it. */
 export function legendLayout(at: Pt, title: string, names: readonly string[], size: number): { swatches: Pt[][]; texts: MarkerText[] } {
+  const out = wasm.call(6515, [Float64Array.of(at.x, at.y, size, title ? 1 : 0, names.length)]);
+  if (out === NO_WASM) return legendLayoutTs(at, title, names, size);
+  const f = out as Float64Array;
+  const cursor = { i: 0 };
+  const swatches = polysFrom(f, cursor);
+  const strings = [title, ...names];
+  const texts: MarkerText[] = [];
+  const n = f[cursor.i++];
+  for (let k = 0; k < n; k++) {
+    const at2 = { x: f[cursor.i++], y: f[cursor.i++] };
+    const height = f[cursor.i++];
+    const justify = JUSTIFY[f[cursor.i++]];
+    cursor.i += 2; // no angle
+    const slot = f[cursor.i++];
+    texts.push({ at: at2, text: strings[slot], height, justify });
+  }
+  return { swatches, texts };
+}
+
+/** legendLayout's TypeScript body (the one that runs without stage.wasm). */
+export function legendLayoutTs(at: Pt, title: string, names: readonly string[], size: number): { swatches: Pt[][]; texts: MarkerText[] } {
   const pitch = 1.6 * size;
   const texts: MarkerText[] = [];
   if (title) texts.push({ at: { x: at.x, y: at.y - size / 2 }, text: title, height: 0.9 * size, justify: "left" });
@@ -439,6 +648,15 @@ export function legendLayout(at: Pt, title: string, names: readonly string[], si
  * axis is too short to keep its bars apart.
  */
 export function symmetryLabel(a: Pt, b: Pt, bar: number): Pt[][] | null {
+  const out = wasm.call(6516, [Float64Array.of(a.x, a.y, b.x, b.y, bar)]);
+  if (out === NO_WASM) return symmetryLabelTs(a, b, bar);
+  const f = out as Float64Array;
+  if (f[0] !== 1) return null;
+  return polysFrom(f, { i: 1 });
+}
+
+/** symmetryLabel's TypeScript body (the one that runs without stage.wasm). */
+export function symmetryLabelTs(a: Pt, b: Pt, bar: number): Pt[][] | null {
   const len = dist(a, b);
   const gap = bar / 4;
   const inset = bar / 2;
@@ -459,6 +677,13 @@ export function symmetryLabel(a: Pt, b: Pt, bar: number): Pt[][] | null {
  * it, each reaching its half-size either side and `beyond` further.
  */
 export function centreMark(centre: Pt, u: Pt, halfU: number, halfV: number, beyond: number): Pt[][] {
+  const out = wasm.call(6517, [Float64Array.of(centre.x, centre.y, u.x, u.y, halfU, halfV, beyond)]);
+  if (out === NO_WASM) return centreMarkTs(centre, u, halfU, halfV, beyond);
+  return polysFrom(out as Float64Array, { i: 0 });
+}
+
+/** centreMark's TypeScript body (the one that runs without stage.wasm). */
+export function centreMarkTs(centre: Pt, u: Pt, halfU: number, halfV: number, beyond: number): Pt[][] {
   const along = (d: Pt, half: number): Pt[] => [
     { x: centre.x - d.x * (half + beyond), y: centre.y - d.y * (half + beyond) },
     { x: centre.x + d.x * (half + beyond), y: centre.y + d.y * (half + beyond) },
@@ -496,6 +721,26 @@ function slopeNumber(n: number): string {
 export function slopeDimension(a: Pt, b: Pt, s: SlopeSizes): MarkerDrawing | null {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
+  const slope = Math.abs(dy / dx);
+  const styleCode = s.style === "riserun" ? 0 : s.style === "ratio" ? 1 : s.style === "percent" ? 2 : 3;
+  // the labels' words: the module places them, these are the numbers they show
+  const strings = s.style === "riserun" ? [slopeNumber(s.base), slopeNumber(s.base * slope)] : [slopeValue(s, slope)];
+  const out = wasm.call(6518, [Float64Array.of(a.x, a.y, b.x, b.y, styleCode, s.base, s.run, s.text)]);
+  if (out === NO_WASM) return slopeDimensionTs(a, b, s);
+  return drawingFrom(out as Float64Array, strings);
+}
+
+/** The value a non-triangle slope shows, as the TypeScript body writes it. */
+function slopeValue(s: SlopeSizes, slope: number): string {
+  if (s.style === "ratio") return `${slopeNumber(s.base)}:${slopeNumber(s.base / slope)}`;
+  if (s.style === "percent") return `${(slope * 100).toFixed(1)}%`;
+  return `${((Math.atan(slope) * 180) / Math.PI).toFixed(1)}°`;
+}
+
+/** slopeDimension's TypeScript body (the one that runs without stage.wasm). */
+export function slopeDimensionTs(a: Pt, b: Pt, s: SlopeSizes): MarkerDrawing | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
   if (!(len > 0) || !(s.text > 0) || Math.abs(dx) <= len * 1e-9) return null;
   const slope = Math.abs(dy / dx);
@@ -523,15 +768,8 @@ export function slopeDimension(a: Pt, b: Pt, s: SlopeSizes): MarkerDrawing | nul
       ],
     };
   }
-  let value: string;
-  if (s.style === "ratio") {
-    if (!(slope > 0) || !(s.base > 0)) return null;
-    value = `${slopeNumber(s.base)}:${slopeNumber(s.base / slope)}`;
-  } else if (s.style === "percent") {
-    value = `${(slope * 100).toFixed(1)}%`;
-  } else {
-    value = `${((Math.atan(slope) * 180) / Math.PI).toFixed(1)}°`;
-  }
+  if (s.style === "ratio" && !(slope > 0 && s.base > 0)) return null;
+  const value = slopeValue(s, slope);
   // read left to right, set just over the line
   const angle = (Math.atan(dy / dx) * 180) / Math.PI;
   const rad = (angle * Math.PI) / 180;

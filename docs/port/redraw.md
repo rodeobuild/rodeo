@@ -14,7 +14,7 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Items
 
-- [ ] ⬜ **Annotation markers** — `web/packages/stage/src/markerShapes.ts` — — — — sectionMarker, sectionLine, interiorElevation, drawingLabel, legendLayout, scaleBar, slopeDimension: ~540 lines of pure geometry with no Rust; every redraw of a section or elevation viewport
+- [x] ✅ **Annotation markers** — `web/packages/stage/src/markerShapes.ts` — stage markerShapes 6501–6518 (module 65) — `web/packages/stage/src/markerShapesWasm.check.ts` — every kind (section, section line, elevation, interior elevation, detail, label, reference, benchmark, north arrow, scale bar, data tag, legend, symmetry, centre mark, slope, bubble arrow) routed; the words stay with the caller
 - [ ] 🟡 **Document pass: culls, hatch and tile frames** — `web/src/app/renderer.ts` — geom boundsIndex touchMask, hatchLines (visibleHatchLines, tileCellOrigins), bboxOfPoints — `web/packages/geom/src/hatchLinesWasm.check.ts` — TS left: packHatchFamilies, hatchFrame, tileFrame, sourceBox, boxTouches per-object cull, drawShadow box maths, markerPaths, gradient stops, visibleDash; every redraw, per object
 - [ ] 🟠 **Pen and pattern bit tests** — `web/src/app/renderer.ts` — vwx attrs 1240, 1241 — `web/packages/vwx/src/attrsWasm.check.ts` — drawsPenTs and fillPatternBitsTs kept in TypeScript on measurement (a crossing per object costs more than the lookup); folds into a whole-redraw call
 - [ ] 🟡 **Snap candidates and edge snap** — `web/src/app/snap.ts` — geom 14 (1400), 60 (6000, 6001), snapHeld — `web/packages/geom/src/snapCoreWasm.check.ts` — TS left: flatShape, addFlat, addArc, hitAt, prefer, packEdges, snapHitOf, align and datum logic; every pointer move
