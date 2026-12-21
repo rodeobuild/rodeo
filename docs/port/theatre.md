@@ -63,7 +63,14 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 
 ## Weak points
 
-Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was loaded, so the module figures vary by
+Held-data pass of 2026-12-21 (weakHeld): none of the list bullets below could take a held copy yet. The editor builds each
+of their input arrays afresh on every call from the drawing or the show record (equipmentAt's `planned` from itemsIn and
+placementOf; devicesOn; the sorted patch rows in audit.ts; sceneData(), which JSON-parses the show record on every call so
+posesAt's scenes are new objects each scrub step; the outline and page lists in coverageMap.ts and labels.ts; hangLevels'
+labels in linesetsUi.ts), so no array survives to key a held copy on, and a key would never hit. The way in is a cache in
+the editor keyed by the drawing's revision (`doc.revision()`, vwx types.ts): the derived list is kept while the revision
+holds, and the module holds that cached array under a key. That changes what the editor caches, so it is the lead's call
+before any of these moves. Until then each bullet stays open with these numbers. Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was loaded, so the module figures vary by
 about 2x between runs). Module figures are from the same check run as the TypeScript.
 
 - Patch wizard: nothing changed this pass. planPatch 37.0 ms module against 37.5 TypeScript and numberUnits 42.8 against
