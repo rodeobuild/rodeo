@@ -164,14 +164,18 @@ pub fn hypot3(a: f64, b: f64, c: f64) -> f64 {
 }
 
 /// Math.min(a, b): NaN when either is (f64::min gives the other), and -0 below 0.
+///
+/// The two comparisons first: only equal values (and NaN, which compares false both ways) reach the rest, so unequal
+/// values take two comparisons, not four, and every answer is the same as testing NaN first (2026-12-21: stage's
+/// poolExtentOf over 768 points 2.58 to 2.08 µs). Selects in place of the branches were slower (3.8 and 4.7 µs).
 #[inline]
 pub fn min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a < b {
+    if a < b {
         a
     } else if b < a {
         b
+    } else if a.is_nan() || b.is_nan() {
+        f64::NAN
     } else if a == 0.0 && (a.is_sign_negative() || b.is_sign_negative()) {
         -0.0
     } else {
@@ -179,15 +183,15 @@ pub fn min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// Math.max(a, b): NaN when either is, and 0 above -0.
+/// Math.max(a, b): NaN when either is, and 0 above -0 (as min: the comparisons first).
 #[inline]
 pub fn max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a > b {
+    if a > b {
         a
     } else if b > a {
         b
+    } else if a.is_nan() || b.is_nan() {
+        f64::NAN
     } else if a == 0.0 && (a.is_sign_positive() || b.is_sign_positive()) {
         0.0
     } else {

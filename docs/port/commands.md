@@ -78,6 +78,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - Align by increment, incrementMoves over 200 objects (2026-12-21, fastInto into kept arrays, `alignIncrementWasm.check.ts`, 4,000
   cases, all pass): TypeScript 1.47 ms, module 2.93 ms (was 1.35 against 11.2). js::round is pure arithmetic, so the gap of about
   1.5 ms (7 µs a row) is not the maths; not profiled. Open.
+  Measured 2026-12-21 (bare harness, 200 rows, the same run): routed 5.2 µs against TypeScript 2.2 to 2.5 µs; the Rust arithmetic is about a nanosecond a row, so the gap is the rows' writes into the kept input and the answer copy (the bridge). Open.
 
 - Spaces, labelPoint (building module 41, op 4102) on a 200-corner ring, bare harness 2026-12-21: routed 533 ns against TypeScript 366 (gap 167). The 4-corner ring is inside the floor (routed 61 ns against 15, gap 46; see Resolved). The gap is the JavaScript fill of the ring's 400 numbers (172 ns measured alone), which the TypeScript does not pay. A ring held in the module would need drawSpace to keep its ring, which it does not. Open.
 

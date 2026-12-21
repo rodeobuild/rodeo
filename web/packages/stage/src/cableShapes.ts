@@ -100,16 +100,17 @@ export function pathLength(pts: readonly Pt[]): number {
 }
 
 /** The fast lane's input buffers, one per length, made once each and reused (no view or array made per call). */
-const CABLE_IN_BY_LENGTH = new Map<number, Float64Array>();
+const CABLE_IN_BY_LENGTH: Float64Array[] = [];
 /** cableParts' answer, kept from call to call (made larger when an answer needs more numbers). */
 let CABLE_PARTS_OUT = new Float64Array(64);
 /** nearestAlong's three answers, kept from call to call. */
 const NEAREST_OUT = new Float64Array(3);
 function cableIn(n: number): Float64Array {
-  let buf = CABLE_IN_BY_LENGTH.get(n);
+  // an array indexed by the length (a Map's get cost about 15 ns a call, a sixth of the routed call, 2026-12-21)
+  let buf = CABLE_IN_BY_LENGTH[n];
   if (!buf) {
     buf = new Float64Array(n);
-    CABLE_IN_BY_LENGTH.set(n, buf);
+    CABLE_IN_BY_LENGTH[n] = buf;
   }
   return buf;
 }
