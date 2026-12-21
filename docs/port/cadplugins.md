@@ -26,7 +26,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
 
 ## Weak points
 
-- Guest bulges (bulgedVertices, op 6401, now on the fast lane: geom guest_bulge.rs `fast`, 2026-12-21): one 2,000-vertex polyline,
+- Guest bulges (bulgedVertices, op 6401, now on the fast lane: geom guest_bulge.rs `fast`, 2026-12-21): one 2,000-vertex polyline (2,667 out), Chromium 156 (`scripts/wasm-browser-bench`, 2026-12-21, best of nine of 100 calls): TypeScript 25 to 32 µs against 36 to 46 routed (gap 8 to 13 µs, ratio about 1.4; the machine was loaded for the later runs). Node (`guestBulgeWasm.check.ts` timing): 0.259 ms TypeScript against 0.405 module. Earlier measured parts: the module's loop about 5 ns a vertex, the TypeScript's hypot for the 667 bulged edges about 12 µs (both bodies pay it, the module gets the lengths), the 2,667 point objects both bodies build. Tried 2026-12-21: sizing the answer exactly from a counting pass (instead of a zero fill of six numbers a vertex): no gain (45 to 46 against 31 to 32 in the same run), reverted. Open: the input (4n+1 numbers) and the answer (3 per record) cross the lane in copies, about 64 KB each way; a smaller input (dist only for bulged edges) and an answer of x y pairs with kinds derived in TypeScript are the levers, not done. Checks: guestBulgeWasm.check.ts 4,007 checks, 0 failures.
   interleaved best of 9 runs of 100 calls, the machine under load: routed 1.05 to 1.23 TypeScript (was 92 against 51 to 60 µs, 1.9 times).
   What changed: the points and bulges go into a kept array, the TypeScript passes each bulged edge's length (its Math.hypot, the same
   value, so the module asks the engine for none), the module writes the answer by index into a kept answer as x y kind triples, and
