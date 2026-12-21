@@ -7,7 +7,7 @@
 //! and channel data); 3 packs the merged picture [width, height, rgba] (PsdWriter.finish's picture); 4 reads a file's bytes
 //! (readPsd, the document as plain values); 5 to 10 are shapes.ts's drawing helpers (draw.rs: outlinesBox, strokeOutlines,
 //! gradientMapPx, paintRgba, coverageOf, regionOf); 11 is applyEffects (image_effects.rs, imageEffects.ts); 12 is quantise (quantise.rs, quantise.ts); 13 is hasClearPixels (clear.rs, clearScan.ts). Anything the module
-//! 16 is hashWords (hash.rs, src/hash.ts): the plug-in host's mesh digest, two hashes of a list of words.
+//! 16 is hashWords (hash.rs, src/hash.ts): the plug-in host's mesh digest, two hashes of a list of words. 17 is inkMask (ink.rs, src/ink.ts): the ink bytes of a traced text's canvas.
 //! does not mirror exactly is handed to the TypeScript (to_typescript), which then does the work and throws its own
 //! messages, so the module never words an error itself.
 
@@ -29,6 +29,7 @@ pub mod read;
 pub mod reader;
 pub mod resources;
 pub mod hash;
+pub mod ink;
 pub mod shapes;
 pub mod vector;
 pub mod write;
@@ -52,6 +53,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         13 => clear::has_clear(&input),
         14 => png_rows::filter_rows_op(&input),
         15 => auto_level::auto_level_op(&input),
+        17 => ink::ink_mask_op(&input),
         4 => match input.as_bytes() {
             Some(bytes) => read::read_psd(bytes),
             None => Err(rodeo_format::wasm::to_typescript("the file is not bytes")),
