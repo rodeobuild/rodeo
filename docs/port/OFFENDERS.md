@@ -137,8 +137,13 @@ TypeScript or faster.
 - **Door and window params** (tools2d.md): about 90 and 110 ns a call over the TypeScript (0.44 and 0.51 µs). At the
   bridge's floor: the whole TypeScript body is a few dozen nanoseconds of arithmetic.
 
-A team (branch `worktree-agent-a12f85750f43519e6`, not merged) was building the two format levers when the pass
-stopped: check that branch before starting them again. Those changes touch format's Rust, so every module is rebuilt.
+Branch `worktree-agent-a12f85750f43519e6` (commit 3f28ae161, not merged) built the batched hypot (`js::hypot2_into`
+in format, one crossing per dab) with every module rebuilt. In Chromium it measured level with the per-pixel import:
+per move brush 132 → 129 µs, eraser 109 → 97, clone 156 → 150, blur 121 → 129, sponge 100 → 97 (TypeScript 74 to 147);
+one call of 100 dabs brush 13.2 → 10.0 ms (TypeScript 3.6). So the hypot crossings are not the moves' gap; the window
+copies are. It was left unmerged: no gain on the moves, and it changes every module with only some checks run. The
+next lever for paint is the room (WasmSlot.room / take_room, which changes each mode's Rust input). The colour set's
+answer copy was not started.
 
 The last two are a decision more than a task: a call whose whole TypeScript is under about 100 ns of arithmetic can't be
 made level through any crossing (the fast lane's fixed cost is about 33 ns, plus the numbers it fills). Either such
