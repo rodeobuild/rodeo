@@ -112,6 +112,11 @@ export interface WasmSlot {
   fast(op: number, input: ArrayLike<number>, strict?: boolean): Float64Array | typeof NO_WASM;
   /** As fast, for an answer of one number: that number (no array made). */
   fastNumber(op: number, input: ArrayLike<number>, strict?: boolean): number | typeof NO_WASM;
+  /**
+   * As fast, the answer written into `out` (the caller's, kept from call to call): its length, or -1 where fast gives
+   * NO_WASM. Numbers past `out`'s length are not written (the length says how many there were), so nothing is made per call.
+   */
+  fastInto(op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean): number;
   // ---- warming (see "First calls" below) ----
   /**
    * The package's warm-up calls: tiny inputs that run the code its real calls run (set once, where the package builds
@@ -516,6 +521,16 @@ export function wasmSlot(): WasmSlot {
       if (k < 0) return NO_WASM;
       const at = running!.fastAt >>> 3;
       return running!.f64!.slice(at, at + k);
+    },
+    fastInto(op, input, out, strict = false) {
+      const k = fastRun(op, input, strict);
+      if (k < 0) return -1;
+      const f64 = running!.f64!;
+      const at = running!.fastAt >>> 3;
+      const n = Math.min(k, out.length);
+      if (n <= 16) for (let i = 0; i < n; i++) out[i] = f64[at + i]!;
+      else out.set(f64.subarray(at, at + n));
+      return k;
     },
     fastNumber(op, input, strict = false) {
       const k = fastRun(op, input, strict);

@@ -59,6 +59,19 @@ for (const more of [1, 15, 16, 1000, 100_000, 3_000_000]) {
   const small = wasm.fastNumber(ECHO, [-2], true);
   if (!same(small as number, -2)) fail(`a small call after an answer of ${more} more gave ${String(small)}`);
 }
+// fastInto: the answer written into the caller's array, its length given (numbers past the array's end not written)
+{
+  const into = new Float64Array(8).fill(7);
+  const k = wasm.fastInto(ECHO, [3, -0, NaN], into, true);
+  compared += 6;
+  if (k !== 6) fail(`fastInto gave length ${k}, not 6`);
+  if (!same(into[0]!, 3) || !same(into[1]!, -0) || !Number.isNaN(into[2]!) || into[3] !== 0 || into[5] !== 0 || into[6] !== 7) fail(`fastInto wrote ${[...into].join(",")}`);
+  const short = new Float64Array(2);
+  if (wasm.fastInto(ECHO, [40], short, true) !== 41 || short[0] !== 40 || short[1] !== 0) fail("fastInto into a short array");
+  const big = new Float64Array(5000);
+  if (wasm.fastInto(ECHO, [4000], big, true) !== 4001 || big[0] !== 4000 || big[4000] !== 0) fail("fastInto of 4,001 numbers");
+  if (wasm.fastInto(123_456, [1], big) !== -1) fail("fastInto of an op with no fast form");
+}
 // an op the crate has not: NO_WASM, and strict throws
 if (wasm.fast(123_456, [1]) !== NO_WASM) fail("an op with no fast form answered");
 let threw = false;
