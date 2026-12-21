@@ -44,6 +44,7 @@ pub mod hidden_dashes;
 pub mod lisp_curves;
 pub mod loft;
 pub mod mesh_pick;
+pub mod view_index;
 pub mod mesh_place;
 pub mod mesh_solid;
 pub mod model_build;
