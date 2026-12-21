@@ -269,11 +269,6 @@ pub fn clip_shape(shape: &Shape, ring: &[Pt], convex: bool) -> Result<ClipResult
                         ClipResult { parts: vec![Shape::Polygon { points: cut, closed: true }], outcome: Outcome::Cut }
                     }
                 } else {
-                    // a closed shape of fewer than three points is a degenerate ring: polygon-clipping's recursion
-                    // runs out of stack on some of them (a trap), so the TypeScript does those
-                    if pts.len() < 3 {
-                        return Err(handed());
-                    }
                     match cut_to_ring(pts, ring)? {
                         None => ClipResult { parts: vec![shape.clone()], outcome: Outcome::KeptWhole },
                         Some(cut) if cut.is_empty() => dropped(),

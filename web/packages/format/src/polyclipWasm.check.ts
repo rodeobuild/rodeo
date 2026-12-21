@@ -188,6 +188,8 @@ function randomMulti(): Multi2 {
   return polys;
 }
 
+/** two degenerate polygons: a closed two-point ring, and a ring of two points: their rings enclose each other */
+const OVERFLOWS: Multi2 = [[[[0, 2], [-1, -3]]], [[[-1, 0], [2, 1], [-1, 0]]]];
 const SPECIAL: Multi2[][] = [
   [sq(0, 0, 1), sq(0, 0, 1)],
   [sq(0, 0, 1), sq(1, 0, 1)],
@@ -209,6 +211,12 @@ const SPECIAL: Multi2[][] = [
   [sq(0, 0, 1), sq(Infinity, 0, 1)],
   [sq(0, 0, 1), sq(0.5, 0.5, Infinity)],
   [[[[[-Infinity, 0], [1, 0], [1, 1], [-Infinity, 1], [-Infinity, 0]]]], sq(0, 0, 1)],
+  // two degenerate rings (a closed two-point ring, and a three-point ring of two points): JavaScript's enclosingRing
+  // and isExteriorRing call each other around a cycle, so it throws RangeError; Rust must throw the same, not overflow
+  [OVERFLOWS, sq(0, 0, 1)],
+  [sq(0, 0, 1), OVERFLOWS],
+  [OVERFLOWS],
+  [OVERFLOWS, [[[[1, 0], [-2, 3]]]]],
 ];
 const FIXED = SPECIAL.filter((g) => g.length >= 1);
 const RANDOM = Number(process.env.WASM_CHECK_POLY ?? 1200);
@@ -227,12 +235,29 @@ const BOW_TIES: Multi2[][] = [
 ];
 const CROSSING = Number(process.env.WASM_CHECK_CROSSING ?? 600);
 const crossingCases: Multi2[][] = Array.from({ length: CROSSING }, () => Array.from({ length: 1 + int(3) }, () => (rand() < 0.6 ? crossingMulti() : randomMulti())));
-const cases: Multi2[][] = [...FIXED, ...BOW_TIES, ...randomCases, ...crossingCases];
+/** rings of one to three points, closed by repetition now and then, so the rings are degenerate or nearly so; some
+ * polygons run one ring inside another, as the cycle needs */
+function degenerateMulti(): Multi2 {
+  const polys: Multi2 = [];
+  for (let p = 0; p < 1 + int(2); p++) {
+    const rings: Poly2 = [];
+    for (let r = 0; r < 1 + int(2); r++) {
+      const ring: Ring2 = Array.from({ length: 1 + int(3) }, () => [int(7) - 3, int(7) - 3] as P2);
+      if (rand() < 0.5) ring.push([ring[0]![0], ring[0]![1]]);
+      rings.push(ring);
+    }
+    polys.push(rings);
+  }
+  return polys;
+}
+const DEGENERATE = Number(process.env.WASM_CHECK_DEGENERATE ?? 1500);
+const degenerateCases: Multi2[][] = Array.from({ length: DEGENERATE }, () => Array.from({ length: 1 + int(3) }, () => (rand() < 0.7 ? degenerateMulti() : randomMulti())));
+const cases: Multi2[][] = [...FIXED, ...BOW_TIES, ...randomCases, ...crossingCases, ...degenerateCases];
 
 for (const op of OPS) {
   const want = cases.map((g) => jsRun(op, g));
   const got = cases.map((g) => rustRun(op, g));
-  same(`polyclip ${op}, ${cases.length} cases (${FIXED.length + BOW_TIES.length} fixed, ${RANDOM} random, ${CROSSING} with self-crossing rings) of 1 to 4 geometries`, got, want, cases);
+  same(`polyclip ${op}, ${cases.length} cases (${FIXED.length + BOW_TIES.length} fixed, ${RANDOM} random, ${CROSSING} with self-crossing rings, ${DEGENERATE} with degenerate rings) of 1 to 4 geometries`, got, want, cases);
 }
 
 // a Polygon (not wrapped in a MultiPolygon) given to polygon-clipping: the same as its MultiPolygon, in JavaScript
