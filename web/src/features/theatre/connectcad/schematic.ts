@@ -88,6 +88,7 @@ import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, n
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
 import { startStageWasm } from "../../../app/stageWasm.ts";
+import { deviceHit, nearestSocket, type SocketCandidate } from "@rodeo.build/stage/schematicHits";
 
 export const DEVICE = "Rodeo Device";
 export const CIRCUIT = "Rodeo Circuit";
@@ -334,14 +335,10 @@ export function endOf(d: Device, socket: Socket): End {
 /** The device under a point on a layer, topmost first, and its socket there if any. */
 export function deviceAt(s: EditSession, layerId: string, p: Pt): { device: Device; socket: Socket | null } | null {
   const devices = devicesOn(s, layerId);
-  for (let i = devices.length - 1; i >= 0; i--) {
-    const d = devices[i];
-    const q = toLocal(d, p);
-    const socket = socketAt(d.sockets, d.box, q, d.pitch);
-    if (socket) return { device: d, socket };
-    if (q.x >= 0 && q.x <= d.box.width && q.y <= 0 && q.y >= -d.box.height) return { device: d, socket: null };
-  }
-  return null;
+  const hit = deviceHit(devices, p);
+  if (!hit) return null;
+  const device = devices[hit.device];
+  return { device, socket: hit.socket < 0 ? null : device.sockets[hit.socket] };
 }
 
 const hexToRgb = (hex: string): { r: number; g: number; b: number } => ({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255 });
@@ -1052,18 +1049,18 @@ const socketsOn = (a: Device, host: Socket): Socket[] => a.sockets.map((k) => ({
 
 /** The socket an adapter dropped where it is goes on: a free left or right socket of another device on its layer, under the edge that goes on it. */
 function socketUnder(a: Device, devices: readonly Device[], taken: ReadonlyMap<string, string>): Host | null {
-  let best: (Host & { gap: number }) | null = null;
+  // every socket the adapter may go on, in the drawing's order: where its near corner would sit, and the socket's tip
+  const found: { device: Device; socket: Socket; candidate: SocketCandidate }[] = [];
   for (const d of devices) {
     if (d.kind === "adapter" || d.rec.layerId !== a.rec.layerId) continue;
     for (const k of d.sockets) {
       if (adapterRefusal(k) || (taken.get(sockKey(d.rec.id, k.id)) ?? a.rec.id) !== a.rec.id) continue;
       const near = toWorld(a, adapterNear(k.side, a.box, a.pitch));
-      const tip = endOf(d, k).tip;
-      const gap = Math.hypot(near.x - tip.x, near.y - tip.y);
-      if (gap <= a.pitch / 2 && (!best || gap < best.gap)) best = { device: d, socket: k, gap };
+      found.push({ device: d, socket: k, candidate: { near, tip: endOf(d, k).tip, ok: true } });
     }
   }
-  return best && { device: best.device, socket: best.socket };
+  const i = nearestSocket(a.pitch, found.map((f) => f.candidate));
+  return i < 0 ? null : { device: found[i].device, socket: found[i].socket };
 }
 
 interface AdapterMove {
