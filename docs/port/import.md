@@ -25,9 +25,12 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 - [ ] ➖ **Resource import** — `web/src/app/resourceImport.ts` — — — — a dependency walk on a small graph; dialogs
 - [ ] ➖ **Converter self-check** — `web/src/convert/check.ts` — — — — a test script, not app code
 - [ ] ➖ **Revit file view** — `web/src/app/revitFile.ts` — — — — display glue; reading is in rvt
+- [ ] ➖ **Underlay frame** — `web/src/import/underlayFrame.ts` — — — — the clip corners, point scale, fade and picture fit are a few sums per frame; the page maths is pdf pageWorld (TypeScript, 11 lines), applied per point inside pageShapes in `web/src/import/pdfPage.ts` (the PDF page helpers line)
+- [ ] ➖ **Shape look** — `web/src/import/shapeAttrs.ts` — — — — pen, plot weight and fill from the file's look: a few sums per imported 2D object
+- [ ] ➖ **Model reader exports** — `web/src/import/mesh.ts` — — — — re-exports only; the readers are in their packages (parse3ds routed). The tree helpers it re-exports (unfoldTree, treeFaces, treeLines in `web/packages/format/src/tree.ts`) are TypeScript and run per import; they have no line on any page yet
 
 ## Weak points
 
 ## Notes
 
-Not read yet: web/src/import's underlayFrame.ts, shapeAttrs.ts, mesh.ts.
+The three files of `web/src/import` the Notes once listed have lines above; `pdfPage.ts` is still not read (its item above).

@@ -63,6 +63,11 @@ marker tools.
 - [x] ✅ **Video camera** — `web/src/app/tools/videoCamera.ts` — stage videoCameraShapes — `web/packages/stage/src/videoCameraWasm.check.ts` — lens lookups
 - [x] ✅ **Space rooms from walls** — `web/src/app/tools/space.ts` — building spaceRooms — `web/packages/building/src/spaceRoomsWasm.check.ts` — wrapper glue
 - [ ] ➖ **Closed-form and UI tools** — `web/src/app/tools/attrmap.ts`, `web/src/app/tools/arc.ts`, `web/src/app/tools/draw.ts`, `web/src/app/tools/wall.ts` — — — — arc, attrmap (fill mapping sums), callout, chamfer, clip, corner, dividing, eyedropper, fixedPoint, leader, locus, measure, mirror, oval, placeAt, protractor, regpoly, rotate, section, similar, slab, spiral, symbol, text, triangle, visibility, zoom and the rest: per-move arithmetic or UI
+- [ ] ➖ **Plug-in insert** — `web/src/app/tools/pluginInsert.ts` — geom geom (snapAngle, dist; TypeScript) — — — — on each pointer move the preview turns the plug-in's outline (a few points) and runs snapAngle (`web/packages/geom/src/geom.ts` 159); a few sums, too small to cross
+- [ ] ➖ **Roof face axis** — `web/src/app/tools/roofFaceAxis.ts` — building roofFaceShapes (pitchThrough 105, sideOf 106, routed through roofFace.ts slopeOf) — — — — the overlay's arrow is screen drawing (a few sums per redraw); the slope itself is routed
+- [ ] ➖ **Site contour tool** — `web/src/app/tools/siteContour.ts` — — — — pick and draw modes and the mode menu are glue; the contour pick (siteContourAt in `web/src/app/siteModel.ts`, a click) is the site section's line
+- [ ] ➖ **Vertical type** — `web/src/app/tools/verticalType.ts` — — — — the column split and x positions in `web/src/app/tools/verticalTypeMath.ts` are a few sums and string work per commit; the typing is a DOM editor
+- [ ] ➖ **Wall join tool** — `web/src/app/tools/walljoin.ts` — — — — pick, hover and overlay glue; the join is a session call (vwx joinWallPair, edit.ts 3528), which has no line on any page; its wall-cut plan is routed (wallCutPlan 1450)
 
 ## Weak points
 
@@ -88,4 +93,4 @@ marker tools.
 
 ## Notes
 
-Not traced: pluginInsert.ts, walljoin.ts, roofFaceAxis.ts, siteContour.ts, verticalType.ts (raster type masks).
+The five files the Notes once listed (pluginInsert, walljoin, roofFaceAxis, siteContour, verticalType) have lines above.

@@ -22,9 +22,10 @@ host's mesh digests. Port USDZ first.
 - [ ] ➖ **Plug-in host and sandbox** — `web/src/features/plugins/host.ts` — — — — dispatch, bootstrap, worker, editor, manager
 - [ ] ➖ **Workspace plug-ins** — `web/src/features/vwplugins/index.ts` — — — — event loop, runner, tiny pose transforms
 - [ ] ➖ **USDZ export dialog** — `web/src/features/usdz/export.ts` — — — — dialog and text
+- [ ] 🟡 **Branch units** — `web/src/features/branches/units.ts` — vwx branch_merge (keepOnly) — `web/src/features/branches/mergeWasm.check.ts` — keepOnly is routed (the check compares it with keepOnlyTs); hashSpan (the record fingerprint, a byte loop over each unit's records) and the writer's renumber loops (renumberU16 to renumberNames, writeDocument) stay TypeScript; per read and per merge
 
 ## Weak points
 
 ## Notes
 
-branches/units.ts (19 maths lines) was not read in full.
+branches/units.ts has a line above (the Branch units item).

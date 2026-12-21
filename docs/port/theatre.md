@@ -56,6 +56,10 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 - [ ] ➖ **Theatre UI, tools and dialogs** — `web/src/features/theatre/ui.ts` — — — — show, levels, registry, stageTool, devices, inventory, controls, panels, event screens, rackElevation.ts and the rest
 - [ ] ➖ **ConnectCAD tools, dialogs and glue over routed calls** — `web/src/features/theatre/connectcad/tools.ts`, `web/src/features/theatre/connectcad/dialogs.ts`, `web/src/features/theatre/connectcad/panelLayout.ts`, `web/src/features/theatre/connectcad/cableRoute.ts`, `web/src/features/theatre/connectcad/cableAnalysis.ts` — stage (routed) — — — UI and orchestration; the heavy sums go through stage; cableAnalysis is a ~10-line tally, panelLayout a short circle loop
 - [ ] ➖ **Theatre documents and patch dialogs** — `web/src/features/theatre/docs/equipmentKey.ts`, `web/src/features/theatre/docs/inventoryDialog.ts`, `web/src/features/theatre/patch/dmxPatchDialog.ts` — stage equipmentKeyShapes (routed) — — — dialogs and data shaping
+- [ ] 🟡 **Event stage** — `web/src/features/theatre/event/eventStage.ts` — stage stageLayout (stageLayout, minimizeLegs, stageDeck, stagePlug, stageSteps routed) — `web/packages/stage/src/stageLayoutWasm.check.ts` — pieceSolid and stepsSolid (`web/packages/stage/src/stageLayout.ts` 176–199) are TypeScript around the routed prism, and placed (vwx scene3d.ts:152) rotates the points in TypeScript; once per Create Stage piece or Create Stair
+- [ ] ➖ **Inventory sums** — `web/src/features/theatre/docs/inventory.ts` — — — — equipmentRows and the stock totals are sums over a few items, and the XML read and write is text work; per dialog change
+- [ ] ➖ **Layout room** — `web/src/features/theatre/connectcad/layoutRoom.ts` — stage layoutShapes (roomPath and roomWireframe routed) — — — — ringArea (stage layoutShapes.ts:21, a shoelace sum per room), the corner placement and the clean-up of corners are a few sums; per room drawn or hit-tested
+- [ ] ➖ **Equipment rack 3D** — `web/src/features/theatre/connectcad/equipmentRack.ts` — stage rackShapes (rackDrawing routed) — — — — heldBy's power and weight sums over a rack's devices, placeOf, footOf and the rackUnder hit test are a few sums; rackDrawing is routed; per command or click
 
 ## Weak points
 
@@ -91,6 +95,6 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 
 ## Notes
 
-Not yet read in full: event/eventStage.ts, docs/inventory.ts, connectcad/layoutRoom.ts, equipmentRack.ts. A piece id
+The four files the Notes once listed have lines above. A piece id
 that is an inherited object key ("constructor") reads the inherited value in TypeScript and NaN in the transitions
 table; no real id is one.
