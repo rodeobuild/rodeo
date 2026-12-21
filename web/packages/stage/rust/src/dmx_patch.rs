@@ -72,7 +72,15 @@ pub(crate) fn patch_issues(rows: &[f64]) -> Vec<f64> {
 }
 
 /** universeCells: each address's state code, from the rows on it (rows as 4 numbers each, the last address given) */
-fn universe_cells(rows: &[f64], end: f64) -> Vec<f64> {
+pub(crate) fn universe_cells(rows: &[f64], end: f64) -> Vec<f64> {
+    let mut out = Vec::new();
+    universe_cells_into(rows, end, &mut out);
+    out
+}
+
+/// universe_cells written onto `out` (the fast lane's). The rows on each address are kept as one flat index (a count per
+/// address, then the rows in row order), so nothing is allocated per address; the lists, and so the codes, are the same.
+pub(crate) fn universe_cells_into(rows: &[f64], end: f64, out: &mut Vec<f64>) {
     let n = rows.len() / 4;
     let addr = |i: usize| rows[4 * i];
     let span = |i: usize| rows[4 * i + 1];
@@ -88,17 +96,33 @@ fn universe_cells(rows: &[f64], end: f64) -> Vec<f64> {
     }
     let row_of = |entry: usize| last_of_id[id(entry)];
     let end = end as usize;
-    let mut on: Vec<Vec<usize>> = vec![Vec::new(); end + 1];
-    for r in 0..n {
+    // the addresses each row covers: from its address while within its span and the end
+    let covers = |r: usize, each: &mut dyn FnMut(usize)| {
         let last = addr(r) + span(r) - 1.0;
         let mut a = addr(r) as usize;
         while (a as f64) <= last && a <= end {
-            on[a].push(r);
+            each(a);
             a += 1;
         }
+    };
+    let mut start: Vec<u32> = vec![0; end + 2];
+    for r in 0..n {
+        covers(r, &mut |a| start[a + 1] += 1);
     }
-    let mut out = Vec::with_capacity(end + 1);
-    for (a, list) in on.iter().enumerate() {
+    for a in 0..=end {
+        start[a + 1] += start[a];
+    }
+    let mut fill: Vec<u32> = start[..=end].to_vec();
+    let mut on: Vec<u32> = vec![0; start[end + 1] as usize];
+    for r in 0..n {
+        covers(r, &mut |a| {
+            on[fill[a] as usize] = r as u32;
+            fill[a] += 1;
+        });
+    }
+    out.reserve(end + 1);
+    for a in 0..=end {
+        let list = &on[start[a] as usize..start[a + 1] as usize];
         let code = if a == 0 || list.is_empty() {
             0.0
         } else if a as f64 > UNIVERSE_SIZE {
@@ -109,7 +133,7 @@ fn universe_cells(rows: &[f64], end: f64) -> Vec<f64> {
             let mut kinds = [false; 4];
             for i in 0..list.len() {
                 for j in (i + 1)..list.len() {
-                    let (x, y) = (row_of(list[i]), row_of(list[j]));
+                    let (x, y) = (row_of(list[i] as usize), row_of(list[j] as usize));
                     let k = pair_issue(addr(x), addr(y), ch(x) == ch(y));
                     kinds[k as usize] = true;
                 }
@@ -124,7 +148,6 @@ fn universe_cells(rows: &[f64], end: f64) -> Vec<f64> {
         };
         out.push(code);
     }
-    out
 }
 
 /** patchRun: the new rows' numbers, then the indexes of the other rows they land on */

@@ -35,12 +35,19 @@ await wasm.use(bytes);
 // freeStart's fast lane (5404): every call must be answered by the module, none handed back to the TypeScript
 let freeStartCalls = 0;
 let freeStartHandOvers = 0;
+// universeCells' fast lane (5402) likewise
+let cellsCalls = 0;
+let cellsHandOvers = 0;
 const realFastInto = wasm.fastInto.bind(wasm);
 (wasm as unknown as { fastInto: unknown }).fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => {
   const n = realFastInto(op, input, out, strict);
   if (op === 5404) {
     freeStartCalls++;
     if (n < 0) freeStartHandOvers++;
+  }
+  if (op === 5402) {
+    cellsCalls++;
+    if (n < 0 || n > out.length) cellsHandOvers++;
   }
   return n;
 };
@@ -152,6 +159,7 @@ for (let iter = 0; iter < 500; iter++) {
   }
 }
 same("freeStart went to the module and was not handed over", freeStartCalls > 0 && freeStartHandOvers === 0, true);
+same("universeCells went to the module and was not handed over", cellsCalls > 0 && cellsHandOvers === 0, true);
 
 console.log(`${compared} comparisons, ${answers} routed answers, ${issuesFound} problems and ${landed} landing devices among them, ${failures} differences`);
 

@@ -174,20 +174,41 @@ export function patchIssuesTs(rows: readonly PatchRow[]): Map<string, Set<PatchI
 export function universeCells(rows: readonly PatchRow[], universe: number): UniverseCells {
   const here = rows.filter((r) => isPatched(r) && r.universe === universe);
   const end = Math.max(UNIVERSE_SIZE, ...here.map(lastOf));
-  const ids: string[][] = Array.from({ length: end + 1 }, () => []);
-  for (const r of here) for (let a = r.address; a <= lastOf(r); a++) ids[a].push(r.id);
+  // the devices on each address; the free ones share one frozen empty list (the type is read-only, and the dialog reads
+  // these on every pointer move, so 513 new arrays a call were most of its cost)
+  const ids: (readonly string[])[] = new Array<readonly string[]>(end + 1).fill(NO_IDS);
+  for (const r of here) {
+    for (let a = r.address; a <= lastOf(r); a++) {
+      const on = ids[a]!;
+      if (on === NO_IDS) ids[a] = [r.id];
+      else (on as string[]).push(r.id);
+    }
+  }
   const channels = new Map<string, number>();
   const idCodes = new Map<string, number>();
-  const table = new Float64Array(4 * here.length);
-  here.forEach((r, i) => {
-    table.set([r.address, spanOf(r), codeOf(channels, r.channel.trim()), codeOf(idCodes, r.id)], 4 * i);
-  });
-  const got = wasm.call(5402, [table, Float64Array.of(end)]);
-  if (got === NO_WASM) return universeCellsTs(rows, universe);
-  const f = got as Float64Array;
-  const state = Array.from(f, (c) => CELL_BY_CODE[c]);
+  // the fast lane (op 5402): the end, then 4 numbers a row, into kept arrays; a code per address back
+  const n = 1 + 4 * here.length;
+  if (CELLS_IN.length !== n) CELLS_IN = new Float64Array(n);
+  CELLS_IN[0] = end;
+  for (let i = 0; i < here.length; i++) {
+    const r = here[i]!;
+    const o = 1 + 4 * i;
+    CELLS_IN[o] = r.address;
+    CELLS_IN[o + 1] = spanOf(r);
+    CELLS_IN[o + 2] = codeOf(channels, r.channel.trim());
+    CELLS_IN[o + 3] = codeOf(idCodes, r.id);
+  }
+  if (CELLS_OUT.length < end + 1) CELLS_OUT = new Float64Array(end + 1);
+  const k = wasm.fastInto(5402, CELLS_IN, CELLS_OUT);
+  if (k < 0 || k > CELLS_OUT.length) return universeCellsTs(rows, universe);
+  const state: CellState[] = new Array(k);
+  for (let a = 0; a < k; a++) state[a] = CELL_BY_CODE[CELLS_OUT[a]!]!;
   return { universe, state, ids };
 }
+
+let CELLS_IN = new Float64Array(1);
+const NO_IDS: readonly string[] = Object.freeze([]);
+let CELLS_OUT = new Float64Array(UNIVERSE_SIZE + 1);
 
 export function universeCellsTs(rows: readonly PatchRow[], universe: number): UniverseCells {
   const here = rows.filter((r) => isPatched(r) && r.universe === universe);

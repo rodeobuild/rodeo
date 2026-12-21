@@ -270,6 +270,14 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             out.extend(dmx_patch::patch_issues(input));
             true
         }
+        // universeCells (5402): the end, then the universe's rows (address, span, channel code, id code); a code per address
+        54 if own == 2 => match input.split_first() {
+            Some((&end, rows)) if rows.len() % 4 == 0 => {
+                dmx_patch::universe_cells_into(rows, end, out);
+                true
+            }
+            _ => false,
+        },
         // freeStart (5404): the span, then the rows (universe, address, span, patched, skip); the universe and address out
         54 if own == 4 => match input.split_first() {
             Some((&span, rows)) if rows.len() % 5 == 0 => {

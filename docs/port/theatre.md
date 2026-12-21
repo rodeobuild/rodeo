@@ -66,9 +66,17 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 Held data (weakTheatre2, 2026-12-21): the equipment and device lists are memoised per drawing revision (VwxDocument.revision) and held in stage module 66 (held_lists.rs, heldList.ts) under a key per list object, which is replaced when the revision moves. Renumber's points are kept per list object the dialog or check hands in (not mutated by its callers). Still open below: the lists whose inputs are new numbers per redraw (no list to hold), and the ones the bullets say still cross.
 Open after the weakTheatre2 pass of 2026-12-21. Chromium decides (scripts/wasm-browser-bench, the bare harness in the pass); the Node figures in the item lines were taken while the machine's load average was 25 to 30, so they are noisy.
 
-- DMX patch: universeCells level (open). freeStart resolved (see Resolved weak points).
 
 ## Resolved weak points
+
+- DMX patch, universeCells (op 5402), resolved 2026-12-21 (lead). It was level only on 2,000 rows: on 60 rows, Chromium 156
+  routed 27 µs against TypeScript 13.6 (2.0×). Split: the `ids` lists (513 new arrays, in both paths) were 10.4 of the
+  TypeScript's 12 µs, the module's work 1.8 µs against about 1.6, the rest the general call and an array literal per row.
+  Now the fast lane into kept arrays (input filled by index, a code per address back, written by `universe_cells_into`
+  with one flat index of the rows on each address instead of a Vec per address), and the routed path's free addresses
+  share one frozen empty list (UniverseCells.ids is read-only; the DMX dialog reads it on every pointer move). Chromium:
+  60 rows 4.1 µs against 11.8 to 12.3 (0.34×), 2,000 rows 46 to 48 against 78 (0.6×). `dmxPatchWasm.check.ts` 0
+  differences, and counts the lane's answers (none handed back).
 
 - 3D beam (beamShape, 36 segments, stage 63 op 6301), bare harness 2026-12-21: routed 1.52 µs against TypeScript 1.39 to 1.68 (level; was 1.27 to 1.45 against 0.91 to 0.96). The module asked the engine for a cosine and a sine per segment (72 calls, about 15 ns each from wasm); the TypeScript now passes them (cached per segment count, the same Math calls) with the half angle's, so the module asks nothing. beamShapeWasm.check.ts: 1,500 cases, 0 differences.
 - Compare Cable List (300 circuits), bare harness 2026-12-21 (the codes written in place, a loop not an array of three per row): routed 209 to 236 µs against TypeScript 193 to 220, about 8% (within 10%; was 215 against 166 in the check). Level, so resolved.
