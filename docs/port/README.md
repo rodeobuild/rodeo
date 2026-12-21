@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 151 ✅, 50 🟡, 6 🟠, 33 ⬜, 57 ➖. **63% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 297 lines: 152 ✅, 50 🟡, 6 🟠, 32 ⬜, 57 ➖. **63% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -67,7 +67,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Python scripts](python.md) | 7 | 0 | 0 | 0 | 2 | 5 | 0% |  |  |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
 | [Drawing, picking and the 3D view](redraw.md) | 15 | 2 | 8 | 1 | 1 | 3 | 17% |  |  |
-| [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
+| [Render, movies and pictures](render.md) | 12 | 6 | 4 | 0 | 0 | 2 | 60% |  |  |
 | [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  | worktree-agent-a5bd622c578e5d342 (team site) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 14 | 5 | 0 | 1 | 2 | 70% |  | worktree-agent-a5bd622c578e5d342 (team site) |
 | [Theatre and events](theatre.md) | 42 | 29 | 0 | 0 | 0 | 13 | 100% |  | worktree-agent-a4e5f15428e71f3a3 |

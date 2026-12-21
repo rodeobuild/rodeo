@@ -12,7 +12,7 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 ## Items
 
-- [ ] ⬜ **HDR encoder** — `web/src/features/render/hdr.ts` — — — — encodeHdr, HdrWriter.row, encodeChannel: per-pixel RGBE and run-length on HDR still export; ~120 lines
+- [x] ✅ **HDR encoder** — `web/src/features/render/hdr.ts` — geom 42 (4201) — `web/packages/geom/src/hdrScanlineWasm.check.ts` (and the feature's `web/src/features/render/hdr.check.ts`) — rgbe and encodeChannel now one scanline call (HdrWriter.row); the header and Blob stay in TypeScript
 - [ ] 🟡 **Scene build triangle owners** — `web/src/features/render/sceneBuilder.ts` — geom renderBuild (compactCopy, libraryAttributesOf, runsOfTriangles, slopingOf) — `web/packages/geom/src/renderBuildWasm.check.ts` — TS left: trianglesOwners per-triangle loop and libraryAttributes per-vertex UV and tangent maths; per scene build
 - [ ] 🟡 **Pack job face gather** — `web/src/features/render/pack.ts` — geom packFaces remapFaces — `web/packages/geom/src/packFacesWasm.check.ts` — packFace per-vertex position and UV gather (~25 lines) per pack
 - [ ] 🟡 **Camera paths: spin and fit** — `web/src/features/render/animationPath.ts` — geom 23 (2301–2313) — `web/packages/geom/src/animationPathWasm.check.ts` — spinPath and fitDistance still TS, with the keyframe edits; on edit
@@ -29,6 +29,8 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 - Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript.
 - cameraAt one call at a time over 10,000: 172 ms against 74 (cameraAtMany in one call is level, 77).
+- HDR scanline, 4,096 pixels: 108 ms module against 94 TypeScript for 300 rows (the row's floats cross as a Float32Array
+  per row; about level, recorded).
 
 ## Notes
 
