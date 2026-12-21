@@ -38,6 +38,15 @@ const nearest = (v: number, step: number): number => Math.round(v / step) * step
 let INC_IN = new Float64Array(5);
 let INC_OUT = new Float64Array(96);
 export function incrementMoves(rows: readonly IncrementRow[], axes: IncrementAxes): IncrementMove[] {
+  const flat = incrementMovesFlat(rows, axes);
+  return rows.map((_, i) => ({ dx: flat[3 * i]!, dy: flat[3 * i + 1]!, dz: flat[3 * i + 2]! }));
+}
+
+/**
+ * The same moves as one kept array: dx, dy, dz for each row in order, no object made per row. The array is the module's
+ * answer (or the TypeScript's) and the next call writes over it: read it before calling again.
+ */
+export function incrementMovesFlat(rows: readonly IncrementRow[], axes: IncrementAxes): Float64Array {
   const n = 5 + 4 * rows.length;
   if (INC_IN.length !== n) INC_IN = new Float64Array(n);
   INC_IN[0] = axes.x ? 1 : 0;
@@ -54,9 +63,18 @@ export function incrementMoves(rows: readonly IncrementRow[], axes: IncrementAxe
     INC_IN[j + 3] = r.z ?? NaN;
   }
   if (INC_OUT.length < 3 * rows.length) INC_OUT = new Float64Array(3 * rows.length);
-  const k = wasm.fastInto(3303, INC_IN, INC_OUT);
-  if (k < 0) return incrementMovesTs(rows, axes);
-  return rows.map((_, i) => ({ dx: INC_OUT[3 * i]!, dy: INC_OUT[3 * i + 1]!, dz: INC_OUT[3 * i + 2]! }));
+  if (wasm.fastInto(3303, INC_IN, INC_OUT) < 0) incrementMovesIntoTs(rows, axes, INC_OUT);
+  return INC_OUT;
+}
+
+/** incrementMovesFlat's TypeScript body: the moves written into `out` (dx, dy, dz a row). */
+export function incrementMovesIntoTs(rows: readonly IncrementRow[], axes: IncrementAxes, out: Float64Array): void {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    out[3 * i] = axes.x ? nearest(r.atX, axes.plan) - r.atX : 0;
+    out[3 * i + 1] = axes.y ? nearest(r.atY, axes.plan) - r.atY : 0;
+    out[3 * i + 2] = axes.z && r.z !== null ? nearest(r.z, axes.step) - r.z : 0;
+  }
 }
 
 /** incrementMoves' TypeScript body (the one that runs without geom.wasm). */
