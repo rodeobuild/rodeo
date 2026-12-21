@@ -2,7 +2,8 @@
 //! the js:: maths, so the same values to the bit). Module 20: op 2001 graticuleLines (the whole graticule: every line inside
 //! the outline, in pieces; labels are left to the TypeScript, which formats them), 2002 clippedLine (what of a line lies
 //! inside an outline), 2003 greatCirclePath, 2004 geodesic (Vincenty's inverse), 2005 destination (Vincenty's direct),
-//! 2006 constrainedEnd. A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
+//! 2006 constrainedEnd, 2007 eastNorth, 2008 drawingToGeo, 2009 geoToDrawing (each over a flat list of points: one
+//! call per gesture). A georef crosses as eight numbers: lat, lon, north, system (0 pseudo-mercator, 1 utm, 2 local),
 //! zone, zone given (0 or 1), south, south given (0 or 1). The projections the graticule needs (tmForward, projected,
 //! drawingToGeo, ...) are copied here from geoShapes.ts; the TypeScript's own copies stay there for its callers.
 //! georefThrough stays in TypeScript (its result keeps the caller's keys). Non-finite numbers are handed back to the
@@ -524,6 +525,42 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 Some(p) => Value::F64s(vec![p.x, p.y]),
                 None => Value::F64s(vec![]),
             })
+        }
+        7 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let e = east_north(&kc, &g, P { x: q[0], y: q[1] });
+                out.push(e.x);
+                out.push(e.y);
+            }
+            Ok(Value::F64s(out))
+        }
+        8 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let l = drawing_to_geo(&kc, &g, P { x: q[0], y: q[1] });
+                out.push(l.lat);
+                out.push(l.lon);
+            }
+            Ok(Value::F64s(out))
+        }
+        9 => {
+            let g = geo_in(input.at(0))?;
+            let pts = nums_of(input.at(1))?;
+            let kc = consts();
+            let mut out = Vec::with_capacity(pts.len());
+            for q in pts.chunks_exact(2) {
+                let d = geo_to_drawing(&kc, &g, Ll { lat: q[0], lon: q[1] });
+                out.push(d.x);
+                out.push(d.y);
+            }
+            Ok(Value::F64s(out))
         }
         _ => Err(format!("no geo operation {own}")),
     }

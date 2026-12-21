@@ -172,6 +172,39 @@ export function geoToDrawing(g: Georef, p: LatLon): Pt {
   return drawingAtEastNorth(g, projected(g, p));
 }
 
+// The batched forms: one call into site.wasm for a whole gesture (module 20, ops 2007 to 2009), the same values to the bit;
+// without the module each point goes through the single-point function above.
+
+/** eastNorth for many drawing points at once. */
+export function eastNorthMany(g: Georef, pts: readonly Pt[]): Pt[] {
+  const out = wasm.call(2007, [flatGeo(g), flatPts2(pts)]);
+  if (out === NO_WASM) return pts.map((p) => eastNorth(g, p));
+  return ptsOf(out as Float64Array);
+}
+
+/** drawingToGeo for many drawing points at once. */
+export function drawingToGeoMany(g: Georef, pts: readonly Pt[]): LatLon[] {
+  const out = wasm.call(2008, [flatGeo(g), flatPts2(pts)]);
+  if (out === NO_WASM) return pts.map((p) => drawingToGeo(g, p));
+  const f = out as Float64Array;
+  const res: LatLon[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ lat: f[i], lon: f[i + 1] });
+  return res;
+}
+
+/** geoToDrawing for many places at once. */
+export function geoToDrawingMany(g: Georef, places: readonly LatLon[]): Pt[] {
+  const out = wasm.call(2009, [flatGeo(g), Float64Array.from(places.flatMap((p) => [p.lat, p.lon]))]);
+  if (out === NO_WASM) return places.map((p) => geoToDrawing(g, p));
+  return ptsOf(out as Float64Array);
+}
+
+function ptsOf(f: Float64Array): Pt[] {
+  const res: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ x: f[i], y: f[i + 1] });
+  return res;
+}
+
 /**
  * The georeferencing that puts a drawing point at a place, keeping the system and the angle: a local
  * system's meridian goes with the origin, so it is found by going round a few times.
