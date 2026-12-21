@@ -32,7 +32,6 @@ distort, other), then the selection and retouch tools.
 
 Measured 2026-12-21 on a machine shared with other sessions (the TypeScript numbers moved by up to 2x between runs, so each
 gap is read within one run). A gap under 10% is read as level.
-
 - Paint modes, one call over a whole drag window (2048 × 2048, the drag from (200, 200) to (1800, 1800), a window of about
   1,650 × 1,650; TypeScript ms against module ms, the check's one-call numbers, 2026-12-21): brush 9.9 against 12.6; Eraser 6.8
   against 10.9; Clone 8.7 against 12.6; History brush 6.6 against 9.4; tone Blur 6.5 against 9.0; Sponge 4.0 against 5.0 (the
@@ -41,6 +40,15 @@ gap is read within one run). A gap under 10% is read as level.
   cut a picture's bytes, so a single call of a drag keeps its window copy: holding copies the whole picture, which a single
   call cannot earn back. What is left for a single call is the raster window in and out, the cover in and out (the cover
   cannot be held: the TypeScript fallbacks and putBatch write it in place), and the answer's copy. Not closed.
+  Pass 2026-12-21 (analysis, no code change): bound by the copies across the bridge, not the loop.
+  One drag window of about 1,650 by 1,650 (about 10.9 MB of RGBA): a call sends the window's bytes, the cover (a Float32
+  per pixel, 2.7 MB), the start picture's bytes until it is held, and the mask window; it gets the window back and putOf copies
+  its rows into the picture, and the cover's rows likewise. The answer cannot go into the picture with `{ into }`: the picture's
+  window is strided (rows of the full picture), while the answer is one contiguous window. A single drag call also never earns
+  the held start (it holds only after a picture's worth of windows is cut). Not profiled in this pass; open.
+
+## Resolved weak points
+
 - Colour modes, bitmap diffusion (`mode.rs` op 3601 with kind 2, Floyd–Steinberg on a Float32 luminosity plane), measured
   2026-12-21: `modeWasm.check.ts` at 2,048² TypeScript 42.8 ms, module 52.4 ms (the check's own run before: 38.7 against 45.3);
   the bench at 4,096² TypeScript 158.7 ms, module 173.9 ms (about 10% over). A threshold call (op 3601 kind 0, a trivial loop)
@@ -58,20 +66,14 @@ gap is read within one run). A gap under 10% is read as level.
   to f64 conversions, as V8's is) and was reverted. What is left is the picture crossing in (source and destination, 32 MB at
   2,048²): threshold, a trivial loop, costs 11.7 ms in the module. Open, just over the bar; the way down is a picture held in
   the module between passes. Halftone (op 3602) gained the same: 32.9 ms against 33.7 (was 37.5 against 33.0).
-
-- Weak points pass 2026-12-21 (no code change; the analysis, not a new fix): the paint modes and the diffusion are both
-  bound by the copies across the bridge, not by their loops.
-  Paint, one drag window of about 1,650 by 1,650 (about 10.9 MB of RGBA): a call sends the window's bytes, the cover (a Float32
-  per pixel, 2.7 MB), the start picture's bytes until it is held, and the mask window; it gets the window back and putOf copies
-  its rows into the picture, and the cover's rows likewise. The answer cannot go into the picture with `{ into }`: the picture's
-  window is strided (rows of the full picture), while the answer is one contiguous window. A single drag call also never earns
-  the held start (it holds only after a picture's worth of windows is cut). Not profiled in this pass; open.
-  Diffusion, 2,048 by 2,048: the luminosity plane is already built in Rust from the source (mode.rs `diffusion`), so the plane
+  Pass 2026-12-21 (analysis, no code change):
+  At 2,048 by 2,048: the luminosity plane is already built in Rust from the source (mode.rs `diffusion`), so the plane
   does not cross. What crosses is the source (16.8 MB), dst's bytes (16.8 MB: they are an input only for their alpha, which
   the answer keeps), and the answer (into dst, once). Sending alpha alone needs a 4 M-pixel scan in TypeScript, which costs
   about what the copy saves. A held picture gains nothing on a single pass. Open, 1.11 times.
-
-## Resolved weak points
+  Resolved 2026-12-21 (lead), measured in Chromium 156 (`web/scripts/wasm-browser-bench`, best of four, 2,048 by 2,048, the
+  routed call against the TypeScript, 0 bytes different): diffusion 69.4 against 75.7 ms (0.92 times); in the same run
+  threshold 49.6 against 50.4, halftone 50.4 against 52.1, indexed web diffusion 132.0 against 222.7 ms.
 
 - Paint modes, Pencil (`paint_basic.rs` op 3902), the 3-dab move over a 52 × 52 window (the bench of `pencilDabs` against
   `pencilDabsTs`, 2,000 moves, best of seven, 2026-12-21, the same machine state): TypeScript 31.6 and 31.7 µs, module 26.2 and
