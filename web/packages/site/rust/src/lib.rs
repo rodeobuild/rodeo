@@ -12,7 +12,8 @@
 //! moon's sky at instants (moonTrack.ts, ops 2601 to 2603), module 28 the whole terrain chain (siteModelShapes'
 //! terrainChain, op 2801: the source, its crop, the edits and the outlines, one call), module 50 the redraw
 //! assembly of a site model (site_model_parts.rs: ops 5001 to 5006, the
-//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines).
+//! contour plan, the plan's bands, the 3D parts, the stripes, the figures and the contour lines), module 44 the surface's
+//! reads for the tools (surface_pick.rs: flowArrows op 4401, labelsAlong op 4402, surfaceElement op 4403).
 
 pub mod clip;
 pub mod daylight;
@@ -68,6 +69,9 @@ pub mod sun_section;
 pub mod tide_label;
 pub mod tide_shore;
 pub mod tide_extremes;
+pub mod section_line;
+pub mod surface_pick;
+pub mod ground_cache;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -77,6 +81,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => site_model::call(own, &input),
+        1 if own >= 7 => section_line::call(own, &input),
         1 => grading::call(own, &input),
         2 => terrain::call(own, &input),
         3 => clip::call(own, &input),
@@ -126,6 +131,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         41 => tide_label::call(own, &input),
         42 => tide_shore::call(own, &input),
         43 => tide_extremes::call(own, &input),
+        44 => surface_pick::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

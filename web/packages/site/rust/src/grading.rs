@@ -50,7 +50,7 @@ fn turn(a: P, b: P, c: P) -> f64 {
 }
 
 /// Whether any two sides of a ring that don't share a corner cross.
-fn ring_crosses(ring: &[P]) -> bool {
+pub(crate) fn ring_crosses(ring: &[P]) -> bool {
     let n = ring.len();
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + 1) % n]);

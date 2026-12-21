@@ -29,6 +29,7 @@ doesn't apply.
 
 ## Weak points
 
+- vwx op 737 (partUvs) differs from the TypeScript on a flipped-record mutation of a version sample (vwxModel3dTexturesWasm.check.ts, 14 failures, e.g. part 3's first u 1.5628… against 2.4467…); found 2026-12-21, fails the same on 823712f93, not yet looked into.
 - Vectorworks open of a 50 MB file: 560 ms wall, 267 of it TypeScript, 109 in the module (2026-12-15 profile in
   RUST-COVERAGE.md); the hot spots above are most of the TypeScript.
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
