@@ -8,6 +8,7 @@
 // hand-off (HandedToTypeScript) is counted, not compared. Ends with the timing of texturedPieces and fitUvs over every
 // textured object of the largest public sample: the TypeScript loop against one module call over the list (warm).
 
+import { savedBefore2013 } from "./container.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -259,7 +260,8 @@ function walkDir(dir: string): string[] {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) out.push(...walkDir(p));
-    else if (/\.(vwx|sta)$/i.test(name)) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (/\.(vwx|sta)$/i.test(name) && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

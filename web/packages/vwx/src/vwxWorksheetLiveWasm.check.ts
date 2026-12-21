@@ -11,6 +11,7 @@
 // is passed to the module as data, the same way. A hand-off to the TypeScript is counted, not failed; a trap or any
 // difference fails. Ends with the timings: recalcSheet on the largest public sheet and on the 2,000-row sheet.
 
+import { savedBefore2013 } from "./container.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -498,7 +499,7 @@ async function main(): Promise<void> {
     for (const n of readdirSync(dir).sort()) {
       const p = join(dir, n);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.(vwx|sta)$/i.test(n)) files.push(p);
+      else if (/\.(vwx|sta)$/i.test(n) && !savedBefore2013(readFileSync(p))) files.push(p);
     }
   };
   walk(samplesDir);

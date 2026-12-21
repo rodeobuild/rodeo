@@ -15,6 +15,7 @@
 // (evaluate, evaluateSheet, unsupported), and the database (ops 368 to 371: matchCriteria, databaseRow, compareValues,
 // fieldValue) over made-up indexes, criteria and columns, compared to the bit. The sample worksheets come with the timings.
 
+import { savedBefore2013 } from "./container.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -191,7 +192,8 @@ function sampleFiles(dir: string, out: string[] = []): string[] {
   for (const name of entries) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) sampleFiles(p, out);
-    else if (name.toLowerCase().endsWith(".vwx")) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (name.toLowerCase().endsWith(".vwx") && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

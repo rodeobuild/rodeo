@@ -12,6 +12,7 @@
 // SKP_SEEDS sets how many made-up drawings (default 3). Timings of the largest sample and of a big made-up drawing
 // print at the end, the TypeScript's and the module's, for the first write and the warm ones.
 
+import { savedBefore2013 } from "@rodeo.build/vwx/container";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -371,7 +372,8 @@ function vwxFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) vwxFiles(p, out);
-    else if (name.endsWith(".vwx")) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (name.endsWith(".vwx") && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

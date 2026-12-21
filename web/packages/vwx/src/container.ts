@@ -124,6 +124,19 @@ function mb(bytes: number): string {
   return (Math.round((bytes / 1048576) * 10) / 10).toFixed(1);
 }
 
+/**
+ * Whether `data` is a file saved before Vectorworks 2013, which Rodeo refuses (unreadableMessage). Checks that walk a
+ * folder of samples leave such files out. False for anything that isn't a readable header.
+ */
+export function savedBefore2013(data: Uint8Array): boolean {
+  try {
+    const year = savedYear(readHead(data, data.length).savedWith);
+    return year !== null && year < 2013;
+  } catch {
+    return false;
+  }
+}
+
 /** Reads the header of a file `size` bytes long from `data`, its first bytes (all of them up to the body, when it says where that is). */
 export function readHead(data: Uint8Array, size: number): Head {
   if (Math.min(size, data.length) < FIXED_HEAD) throw new Error("file too small to be a .vwx document");

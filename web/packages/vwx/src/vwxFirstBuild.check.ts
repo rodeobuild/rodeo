@@ -7,6 +7,7 @@
 // Run from web/: node --expose-gc --import tsx packages/vwx/src/vwxFirstBuild.check.ts </dev/null
 // (VWX_SAMPLES as vwxViewportsWasm.check.ts; VWX_EDITS, the edits after each drawing's first reads, default 6.)
 
+import { savedBefore2013 } from "./container.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +29,8 @@ function walk(dir: string): string[] {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) out.push(...walk(p));
-    else if (/\.(vwx|sta)$/i.test(name)) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (/\.(vwx|sta)$/i.test(name) && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }

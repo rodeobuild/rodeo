@@ -12,6 +12,7 @@
 // sample and made-up drawings of 300 to 100,000 objects, the TypeScript against the module first after warmExportPdf
 // and the module warm.
 
+import { savedBefore2013 } from "@rodeo.build/vwx/container";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ } from "@rodeo.build/format";
@@ -318,7 +319,8 @@ function vwxFiles(dir: string, out: string[]): string[] {
   for (const name of names) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) vwxFiles(p, out);
-    else if (name.endsWith(".vwx")) out.push(p);
+    // a file saved before 2013 is one Rodeo refuses: left out
+    else if (name.endsWith(".vwx") && !savedBefore2013(readFileSync(p))) out.push(p);
   }
   return out;
 }
