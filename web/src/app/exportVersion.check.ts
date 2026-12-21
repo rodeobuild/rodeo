@@ -80,11 +80,11 @@ check("a one-version format's version is its one option whatever was kept", () =
 });
 
 check("the Vectorworks years offered for a drawing's own year, newest first", () => {
-  assert.deepEqual(vwxYearsFor(2026), [2026, 2025, 2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010]);
-  assert.deepEqual(vwxYearsFor(2027), [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010]);
-  assert.deepEqual(vwxYearsFor(2024), [2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010]);
-  assert.deepEqual(vwxYearsFor(2020), [2020, 2019, 2018, 2017, 2016, 2013, 2010], "2020 isn't written, but its own year is offered as it is");
-  assert.deepEqual(vwxYearsFor(2013), [2013, 2010]);
+  assert.deepEqual(vwxYearsFor(2026), [2026, 2025, 2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010, 2008]);
+  assert.deepEqual(vwxYearsFor(2027), [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010, 2008]);
+  assert.deepEqual(vwxYearsFor(2024), [2024, 2023, 2022, 2021, 2019, 2018, 2017, 2016, 2013, 2010, 2008]);
+  assert.deepEqual(vwxYearsFor(2020), [2020, 2019, 2018, 2017, 2016, 2013, 2010, 2008], "2020 isn't written, but its own year is offered as it is");
+  assert.deepEqual(vwxYearsFor(2013), [2013, 2010, 2008]);
 });
 
 // askVwxYear with no known year opens no dialog, so it can be awaited here

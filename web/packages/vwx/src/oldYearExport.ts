@@ -5,6 +5,7 @@
 // stages are kept, the first stage's said of the year asked for.
 
 import { VWX_EXPORT_YEARS } from "./info.ts";
+import { writeFor2008 } from "./write2008.ts";
 import { writeFor2010 } from "./write2010.ts";
 import { writeFor2013, writeFor2016 } from "./write2016.ts";
 import { writeFor2017 } from "./write2017.ts";
@@ -26,7 +27,7 @@ export function exportForAnyYear(bytes: Uint8Array, year: number): { bytes: Uint
   const middle = from !== null && from > MIDDLE ? exportForYear(bytes, MIDDLE) : { bytes, notes: [] as string[] };
   if (year === MIDDLE) return middle;
   const said = middle.notes.map((n) => n.replace(`Vectorworks ${MIDDLE} may not read`, `Vectorworks ${year} may not read`));
-  const out = year === 2019 || year === 2018 ? writeFor2018or2019(middle.bytes, year) : year === 2017 ? writeFor2017(middle.bytes) : year === 2016 ? writeFor2016(middle.bytes) : year === 2013 ? writeFor2013(middle.bytes) : writeFor2010(middle.bytes);
+  const out = year === 2019 || year === 2018 ? writeFor2018or2019(middle.bytes, year) : year === 2017 ? writeFor2017(middle.bytes) : year === 2016 ? writeFor2016(middle.bytes) : year === 2013 ? writeFor2013(middle.bytes) : year === 2010 ? writeFor2010(middle.bytes) : writeFor2008(middle.bytes);
   return { bytes: out.bytes, notes: [...said, ...out.notes] };
 }
 
