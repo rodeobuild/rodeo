@@ -109,6 +109,32 @@ function roofFromWire(w: WireRoof): Roof {
  * The roof, its levels from its pitch, Bearing Height and Eave Overhang; null where the outline is too tangled for its overhang or to work out.
  * Routed: building.wasm's roof shape op 10 gives the whole roof in one call; buildRoofTs is the TypeScript, which runs without the module.
  */
+/** The area of a planar face (flat x, y, z points), mm2: roof.ts's faceArea. */
+export function faceAreaTs(f: readonly number[]): number {
+  const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+  let n = [0, 0, 0];
+  const count = f.length / 3;
+  for (let i = 0; i < count; i++) {
+    const a = p(i);
+    const b = p((i + 1) % count);
+    n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
+  }
+  return Math.hypot(n[0], n[1], n[2]) / 2;
+}
+
+/** The dormers' roof faces' areas summed in order, as roof.ts's RoofArea takes them (roof_shape.rs op 11). */
+export function roofTopArea(faces: readonly (readonly number[])[]): number {
+  const out = wasm.call(11, [faces.map((f) => Float64Array.from(f))]);
+  return out === NO_WASM ? roofTopAreaTs(faces) : (out as number);
+}
+
+/** roofTopArea's TypeScript body (the one that runs without building.wasm). */
+export function roofTopAreaTs(faces: readonly (readonly number[])[]): number {
+  let total = 0;
+  for (const f of faces) total += faceAreaTs(f);
+  return total;
+}
+
 export function buildRoof(s: RoofSpec): Roof | null {
   if (wasm.inUse() && !roofProblemTs(s)) {
     const slopes: number[] = [];
