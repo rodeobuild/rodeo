@@ -187,7 +187,9 @@ function vectorImage(): Bytes {
     for (let f = 0; f < nF; f++) {
       v.guid(FILL);
       let at = v.length;
-      v.u8(fill23 ? 2 : 3, 1).padTo(at, 10).u16(int(256)).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, fill23 ? 51 : 55);
+      // from its pen on, a version 2 fill has every field 4 bytes earlier
+      const o = at - (fill23 ? 4 : 0);
+      v.u8(fill23 ? 2 : 3, 1).padTo(o, 10).u16(int(256)).padTo(o, 14).u16(int(300)).padTo(o, 31).u16([0, 0xffff, 1008, int(256)][int(4)]!).padTo(o, 37).u16(int(65536)).u16(0x8080).u16(0xffff).padTo(o, 55);
       const nc = 3 + int(12);
       // points: sometimes a repeated point (zero-length edges), sometimes a grid
       const pts: [number, number][] = [];
@@ -226,8 +228,8 @@ function virtsy(): Uint8Array {
   const image = vectorImage();
   b.u32(image.length).bytes(image);
   const element = rand() < 0.1 ? "" : g(pick(["a", "b", "e"]));
-  if (layout === 23 || layout === 25) b.u16(5).guid(element || g("a")).guid(g("9")).zeros(16).u16(0).u16(1);
-  else b.guid(g("8")).guid(element || g("a")).guid(g("9")).zeros(16).u8(0).u16(1);
+  if (layout === 23 || layout === 25) b.u16(5).guid(element || g("a")).guid(g("9")).u8(rand() < 0.3 ? 1 : 0).zeros(17).u16(1);
+  else b.guid(g("8")).guid(element || g("a")).guid(g("9")).u8(rand() < 0.3 ? 1 : 0).zeros(16).u16(1);
   const origin = [coord(), coord()];
   b.f64(...origin);
   if (layout === 23 || layout === 25 || layout === 26) b.u8(0);

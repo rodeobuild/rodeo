@@ -30,17 +30,20 @@
 //        index, counted from 1, u32, and the angle, f64), 2 bytes;
 //    after the end record 9 zero bytes (a font list instead when there are texts), 01 00 and the
 //    fill count (u32), then each fill: its GUID,
-//    03 01, a u16, 6 bytes, pen (u16 at +10 from the GUID's end), line type, 21 bytes, a colour
-//    (three u16 at +37, the high byte of each is the 0..255 value), 12 bytes, then its outline as
-//    Archicad keeps polygons: a u32 count and that many points (x, y; the first unused), 01 00, a
+//    03 01, a u16, 4 bytes, a u16 at +8 (1 a surface, 2 a cut part, others not known), pen (u16 at +10 from the
+//    GUID's end), line type, the fill's attribute index (u16 at +14), a u16 at +18 (the cut part's building material or
+//    profile, 0 for a surface), the background pen (u16 at +31: 0 transparent, 65535 the window's background, 1008 the
+//    colour stored here, else a pen), a colour (three u16 at +37, the high byte of each is the 0..255 value), 12 bytes,
+//    then its outline as Archicad keeps polygons: a u32 count and that many points (x, y; the first unused), 01 00, a
 //    u32 count of arcs (begin and end point index u32, angle f64; counter-clockwise positive),
 //    01 00, a u32 count of contour ends (the first 0, then each contour's last point index; each
 //    contour repeats its first point at its end), 100 bytes (pattern origin and frame), the GUID
-//    again and 7 bytes. Archicad 23 writes its fills as version 2 instead of 3: the colour and
-//    coordinate count sit 4 bytes earlier (count at +51 from the version byte's start, points at +55),
+//    again and 7 bytes. Archicad 23 writes its fills as version 2 instead of 3: every field from the pen on
+//    sits 4 bytes earlier (the pen at +6, the count at +51 from the version byte's start, points at +55),
 //    and there are no 7 bytes after the repeated GUID (the next fill follows it at once);
 //  - after the vector image: the element's class GUID (Archicad 27 and 29; a u16 element kind
-//    and a zero GUID in 23, 25 and 26), GUIDs of the element and its owner, a u16 kind, the drawing's origin
+//    and a zero GUID in 23, 25 and 26), GUIDs of the element and its owner, a u8 (1 for a drawing its view
+//    doesn't show), 16 bytes (17 in 23 and 25; zero but for a few), a u16 kind, the drawing's origin
 //    in the view (x, y, f64: 54 bytes after the image in 23 and 25, 67 in 26 and 27), a u16 of flags (preceded
 //    by one more byte in Archicad 23, 25 and 26, so the frame sits 19 bytes after the origin there, 18 in 27), the
 //    element's own frame as a 3x4 matrix (rows: axis x, y, z with translation; local to world;
@@ -92,9 +95,18 @@ export interface Fills {
   readonly contourStarts: Uint32Array;
   readonly fillContours: Uint32Array;
   readonly pens: Uint16Array;
-  /** r, g, b (0..255) per fill, as stored; often 0, 0, 0 (the colour then comes from the pen) */
+  /** the attribute index of each fill's fill definition (solid, empty, a hatch…) */
+  readonly fills: Uint16Array;
+  /** each fill's background pen, or BACK_NONE, BACK_WINDOW or BACK_OWN */
+  readonly backgrounds: Uint16Array;
+  /** r, g, b (0..255) per fill, as stored: its background's colour where that is BACK_OWN */
   readonly rgb: Uint8Array;
 }
+
+/** A fill's background when it is no pen: transparent, the window's own background, and the colour the fill stores (its surface's). */
+export const BACK_NONE = 0;
+export const BACK_WINDOW = 0xffff;
+export const BACK_OWN = 1008;
 
 /** A drawing's polylines, packed: polyline k has the points starts[k] .. starts[k + 1] - 1 of `points` (x, y pairs). */
 export interface Polylines {
@@ -133,6 +145,11 @@ export interface ViewDrawing {
   readonly hotspots: Float64Array;
   /** the element's own frame, local to world: 3 rows of (axis x, axis y, axis z, translation), unit axes (not always square to each other); null when not stored */
   readonly frame: Float64Array | null;
+  /**
+   * the view doesn't show it (its layer is hidden there, say): the shown drawings of a view have their hidden parts taken out
+   * against each other, and this one is as it was when it was last shown
+   */
+  readonly hidden: boolean;
   /** text records present but not decoded */
   readonly texts: number;
 }
@@ -227,11 +244,11 @@ export function placementLayout(d: Uint8Array): PlacementLayout {
 
 /**
  * What follows the vector image: in Archicad 27 and 29 three GUIDs (the element's class, then the
- * element and its owner, either order), 16 bytes, a u8 and a u16 kind; in 25 a u16 kind, three
- * GUIDs, 2 bytes and a u16. Then the drawing's origin in the view (x, y), a u16 of flags (one more
+ * element and its owner, either order), a u8 (1: the view doesn't show the drawing), 16 bytes and a
+ * u16 kind; in 25 a u16 kind, two GUIDs, that u8, 17 bytes and a u16. Then the drawing's origin in the view (x, y), a u16 of flags (one more
  * byte first in 25) and the element's frame (12 doubles; all zero for some).
  */
-export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, layout: PlacementLayout): { origin: { x: number; y: number }; frame: Float64Array | null } {
+export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, layout: PlacementLayout): { origin: { x: number; y: number }; frame: Float64Array | null; hidden: boolean } {
   // the origin 54 bytes after the image in 23 and 25, 67 in 26 and 27; the frame 19 bytes after the origin in 23, 25 and 26, 18 in 27
   const at = imageEnd + (layout === 25 ? 54 : 67);
   const frameAt = at + 16 + (layout === 27 ? 2 : 3);
@@ -246,7 +263,7 @@ export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, 
   const row = (r: number): number => m[4 * r] * m[4 * r] + m[4 * r + 1] * m[4 * r + 1] + m[4 * r + 2] * m[4 * r + 2];
   const axes = Math.abs(row(0) - 1) < 1e-6 && Math.abs(row(1) - 1) < 1e-6 && Math.abs(row(2) - 1) < 1e-6;
   if (!axes && m.some((v) => v !== 0)) fail("element frame axes aren't unit vectors");
-  return { origin: { x, y }, frame: axes ? m : null };
+  return { origin: { x, y }, frame: axes ? m : null, hidden: d[imageEnd + (layout === 25 ? 34 : 48)] === 1 };
 }
 
 /** Points along an arc edge from (x1, y1) to (x2, y2) turning by `angle` (counter-clockwise positive), the end point excluded. */
@@ -279,6 +296,8 @@ interface FillsBuilder {
   readonly contourStarts: number[];
   readonly fillContours: number[];
   readonly pens: number[];
+  readonly fills: number[];
+  readonly backgrounds: number[];
   readonly rgb: number[];
 }
 
@@ -311,8 +330,12 @@ function readFill(d: Uint8Array, at: number, ox: number, oy: number, out: FillsB
   p += 16 + (d[q] === 2 ? 0 : 7);
   for (let c = 1; c < ends.length; c++) if (ends[c - 1] + 1 < 1 || ends[c] >= nCoords || ends[c] < ends[c - 1] + 1) fail("fill: contour out of range");
   out.fillContours.push(out.contourStarts.length);
-  out.pens.push(u16(d, q + 10));
-  out.rgb.push(d[q + 38], d[q + 40], d[q + 42]);
+  // Archicad 23's version has these fields 4 bytes earlier
+  const o = d[q] === 2 ? q - 4 : q;
+  out.pens.push(u16(d, o + 10));
+  out.fills.push(u16(d, o + 14));
+  out.backgrounds.push(u16(d, o + 31));
+  out.rgb.push(d[o + 38], d[o + 40], d[o + 42]);
   const pts = out.points;
   for (let c = 1; c < ends.length; c++) {
     const from = pts.length;
@@ -336,6 +359,8 @@ function packFills(b: FillsBuilder): Fills {
     contourStarts: Uint32Array.from([...b.contourStarts, b.points.length / 2]),
     fillContours: Uint32Array.from([...b.fillContours, b.contourStarts.length]),
     pens: Uint16Array.from(b.pens),
+    fills: Uint16Array.from(b.fills),
+    backgrounds: Uint16Array.from(b.backgrounds),
     rgb: Uint8Array.from(b.rgb),
   };
 }
@@ -471,7 +496,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
 
   // the fills after the records (after the fonts when there are texts): 01 00, their count, each
   polyStarts[nPolys] = polyPoints.length / 2;
-  const fills: FillsBuilder = { points: [], contourStarts: [], fillContours: [], pens: [], rgb: [] };
+  const fills: FillsBuilder = { points: [], contourStarts: [], fillContours: [], pens: [], fills: [], backgrounds: [], rgb: [] };
   const nFills = fillGuids.length;
   if (nFills) {
     const first = indexOf(d, fillGuids[0], p, imageEnd);
@@ -504,6 +529,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
     fills: packFills(fills),
     hotspots,
     frame: placement.frame,
+    hidden: placement.hidden,
     texts,
   };
 }

@@ -176,8 +176,9 @@ pub fn placement_layout(d: &[u8]) -> u8 {
     }
 }
 
-/// The drawing's origin in the view and the element's frame (readPlacement). `layout` is 25, 26 or 27.
-pub fn read_placement(d: &[u8], image_end: i64, roles_at: i64, layout: u8) -> R<((f64, f64), Option<[f64; 12]>)> {
+/// The drawing's origin in the view, the element's frame, and whether the view leaves the drawing out (readPlacement). `layout` is
+/// 25, 26 or 27.
+pub fn read_placement(d: &[u8], image_end: i64, roles_at: i64, layout: u8) -> R<((f64, f64), Option<[f64; 12]>, bool)> {
     let at = image_end + if layout == 25 { 54 } else { 67 };
     let frame_at = at + 16 + if layout == 27 { 2 } else { 3 };
     if frame_at + 96 > roles_at {
@@ -200,7 +201,7 @@ pub fn read_placement(d: &[u8], image_end: i64, roles_at: i64, layout: u8) -> R<
     if !axes && m.iter().any(|&v| v != 0.0) {
         return Err("element frame axes aren't unit vectors".to_string());
     }
-    Ok(((x, y), if axes { Some(m) } else { None }))
+    Ok(((x, y), if axes { Some(m) } else { None }, byte(d, image_end + if layout == 25 { 34 } else { 48 }) == 1))
 }
 
 /// Points along an arc edge from (x1, y1) to (x2, y2) turning by `angle` (arcEdge), the end point excluded.
@@ -238,6 +239,8 @@ pub struct FillsB {
     contour_starts: Vec<u32>,
     fill_contours: Vec<u32>,
     pens: Vec<u16>,
+    fills: Vec<u16>,
+    backgrounds: Vec<u16>,
     rgb: Vec<u8>,
 }
 
@@ -291,10 +294,14 @@ fn read_fill(d: &[u8], at: i64, ox: f64, oy: f64, out: &mut FillsB) -> R<(Guid, 
         }
     }
     out.fill_contours.push(out.contour_starts.len() as u32);
-    out.pens.push(u16(d, q + 10) as u16);
-    out.rgb.push(byte(d, q + 38) as u8);
-    out.rgb.push(byte(d, q + 40) as u8);
-    out.rgb.push(byte(d, q + 42) as u8);
+    // Archicad 23's version has these fields 4 bytes earlier
+    let o = if byte(d, q) == 2 { q - 4 } else { q };
+    out.pens.push(u16(d, o + 10) as u16);
+    out.fills.push(u16(d, o + 14) as u16);
+    out.backgrounds.push(u16(d, o + 31) as u16);
+    out.rgb.push(byte(d, o + 38) as u8);
+    out.rgb.push(byte(d, o + 40) as u8);
+    out.rgb.push(byte(d, o + 42) as u8);
     for c in 1..ends.len() {
         let from = out.points.len();
         // the contour repeats its first point at its end; walk its edges, expanding arcs
@@ -328,8 +335,18 @@ pub struct Fills {
     pub contour_starts: Vec<u32>,
     pub fill_contours: Vec<u32>,
     pub pens: Vec<u16>,
+    /// the attribute index of each fill's fill definition
+    pub fills: Vec<u16>,
+    /// each fill's background pen, or BACK_NONE, BACK_WINDOW or BACK_OWN
+    pub backgrounds: Vec<u16>,
+    /// each fill's stored colour: its background's, where that is BACK_OWN
     pub rgb: Vec<u8>,
 }
+
+/// A fill's background when it is no pen (geometry.ts): the window's own background, and the colour the fill stores. 0, no pen
+/// either, is a transparent one.
+pub const BACK_WINDOW: u16 = 0xffff;
+pub const BACK_OWN: u16 = 1008;
 
 fn pack_fills(b: FillsB) -> Fills {
     // packFills: each array takes its trailing entry from the builder's lengths as they were before
@@ -338,7 +355,7 @@ fn pack_fills(b: FillsB) -> Fills {
     contour_starts.push((b.points.len() / 2) as u32);
     let mut fill_contours = b.fill_contours;
     fill_contours.push(n_contours);
-    Fills { points: b.points, contour_starts, fill_contours, pens: b.pens, rgb: b.rgb }
+    Fills { points: b.points, contour_starts, fill_contours, pens: b.pens, fills: b.fills, backgrounds: b.backgrounds, rgb: b.rgb }
 }
 
 /// Fill k's contours as x, y pairs in the fills' points, the outline first (fillContours); none when the fill isn't there.
@@ -371,6 +388,8 @@ pub struct Drawing {
     pub fills: Fills,
     pub hotspots: Vec<f64>,
     pub frame: Option<[f64; 12]>,
+    /// the view doesn't show it
+    pub hidden: bool,
     pub texts: u32,
 }
 
@@ -388,6 +407,8 @@ impl Drawing {
             .set("contourStarts", Value::U32s(self.fills.contour_starts.clone()))
             .set("fillContours", Value::U32s(self.fills.fill_contours.clone()))
             .set("pens", Value::U16s(self.fills.pens.clone()))
+            .set("fills", Value::U16s(self.fills.fills.clone()))
+            .set("backgrounds", Value::U16s(self.fills.backgrounds.clone()))
             .set("rgb", Value::Bytes(self.fills.rgb.clone()));
         let frame: Value = match self.frame {
             Some(m) => Value::F64s(m.to_vec()),
@@ -411,6 +432,7 @@ impl Drawing {
             .set("fills", fills)
             .set("hotspots", Value::F64s(self.hotspots.clone()))
             .set("frame", frame)
+            .set("hidden", self.hidden)
             .set("texts", self.texts as f64)
             .into()
     }
@@ -418,15 +440,15 @@ impl Drawing {
 
 /// One VirtSy object's drawing (readDrawing). `view_kinds` maps a view's GUID to its kind; None when no kinds are given.
 pub fn read_drawing(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, String>>) -> R<Drawing> {
-    match read_drawing_in(id, d, view_kinds, |_| true)? {
+    match read_drawing_in(id, d, view_kinds, |_, _| true)? {
         Some(drawing) => Ok(drawing),
         None => Err("no drawing".to_string()),
     }
 }
 
-/// read_drawing for a drawing whose view `wanted` takes (its GUID, None when the drawing names none); None for any other,
-/// found from its closing references before its records and fills are read.
-pub fn read_drawing_in(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, String>>, mut wanted: impl FnMut(Option<&Guid>) -> bool) -> R<Option<Drawing>> {
+/// read_drawing for a drawing `wanted` takes, by its view (its GUID, None when the drawing names none) and whether that view leaves
+/// it out (`hidden`); None for any other, found before its records and fills are read.
+pub fn read_drawing_in(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, String>>, mut wanted: impl FnMut(Option<&Guid>, bool) -> bool) -> R<Option<Drawing>> {
     let (m, image_len) = find_image(d)?;
     let image_end = m + image_len;
     need(d, m, 125)?;
@@ -434,10 +456,10 @@ pub fn read_drawing_in(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, S
     if roles_at < image_end {
         return Err("references inside the vector image".to_string());
     }
-    if !wanted(roles.get(&ROLE_VIEW)) {
+    let (origin, frame, hidden) = read_placement(d, image_end, roles_at, placement_layout(d))?;
+    if !wanted(roles.get(&ROLE_VIEW), hidden) {
         return Ok(None);
     }
-    let (origin, frame) = read_placement(d, image_end, roles_at, placement_layout(d))?;
     let (ox, oy) = origin;
 
     let mut counts = [0u32; 12];
@@ -627,6 +649,7 @@ pub fn read_drawing_in(id: String, d: &[u8], view_kinds: Option<&HashMap<Guid, S
         fills: pack_fills(fills),
         hotspots,
         frame,
+        hidden,
         texts,
     }))
 }
@@ -739,12 +762,12 @@ pub fn probe(op: u32, input: &Value) -> R<Value> {
         }
         133 => {
             let d = input.at(0).as_bytes().unwrap_or(&[]);
-            let (origin, frame) = read_placement(d, num(1) as i64, num(2) as i64, num(3) as u8)?;
+            let (origin, frame, hidden) = read_placement(d, num(1) as i64, num(2) as i64, num(3) as u8)?;
             let frame: Value = match frame {
                 Some(m) => Value::F64s(m.to_vec()),
                 None => Value::Null,
             };
-            Ok(Obj::new().set("origin", Obj::new().set("x", origin.0).set("y", origin.1)).set("frame", frame).into())
+            Ok(Obj::new().set("origin", Obj::new().set("x", origin.0).set("y", origin.1)).set("frame", frame).set("hidden", hidden).into())
         }
         _ => Err(format!("no probe {op}")),
     }

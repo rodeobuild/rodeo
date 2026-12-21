@@ -12,9 +12,9 @@ use crate::building_draft::draft_rings;
 use crate::building_geom::{arc_drawn, arc_shape, field, fnum, nums_of, pts_value, pt_value, spline_points, truthy, ArcDrawn, M};
 use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup};
-use crate::building_walls::walls_from_file_chain;
+use crate::building_walls::{nearest_rgb, walls_from_file_chain};
 use crate::drafting::read_drafting;
-use crate::geometry::{fill_contours, read_drawing_in, VIRTSY_CLASS};
+use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, VIRTSY_CLASS};
 use crate::image_colors::image_file_key;
 use crate::objects::{guid_text, parse_guid, Guid, Objects};
 use crate::placed_drawings::{read_placed_drawings, PlacedDrawing};
@@ -134,6 +134,14 @@ impl Drawn {
             self.numbers.extend_from_slice(&[p.x, p.y]);
         }
         self.counts.push(((self.numbers.len() - from) / 2) as u32);
+    }
+
+    /// Another's items after its own.
+    fn append(&mut self, mut other: Drawn) {
+        self.kinds.append(&mut other.kinds);
+        self.styles.append(&mut other.styles);
+        self.counts.append(&mut other.counts);
+        self.numbers.append(&mut other.numbers);
     }
 
     /// The items as the drawing items a view holds (item_value's, with no drawing order).
@@ -1131,14 +1139,14 @@ impl<'d> DrawnViews<'d> {
     }
 }
 
-/// The attributes of the packed items by number, one entry for each pen in each use: a line's (penOf), a polyline's (penOf with no
-/// fill) and a fill's (its pen's colour; None for a pen with no colour, whose fill is not drawn).
+/// The attributes of the packed items by number: one entry for each pen of a line (penOf) and of a polyline (penOf with no fill),
+/// and one for each colour and opacity of a fill.
 #[derive(Default)]
 struct DrawnStyles {
     styles: Vec<Value>,
     lines: HashMap<u16, u32>,
     polylines: HashMap<u16, u32>,
-    fills: HashMap<u16, Option<u32>>,
+    fills: HashMap<(u64, u8), u32>,
 }
 
 impl DrawnStyles {
@@ -1157,85 +1165,191 @@ impl DrawnStyles {
         *self.polylines.entry(pen).or_insert_with(|| Self::add(styles, with_fill_zero(&setup.pen_of(&Value::Num(pen as f64)))))
     }
 
-    fn fill(&mut self, setup: &Setup, pen: u16) -> Option<u32> {
+    fn fill(&mut self, (colour, opacity): (f64, u8)) -> u32 {
         let styles = &mut self.styles;
-        *self.fills.entry(pen).or_insert_with(|| match setup.color_of_pen(&Value::Num(pen as f64)) {
-            Value::Undefined => None,
-            colour => Some(Self::add(styles, Value::from(Obj::new().set("fillPattern", 1.0).set("fillFore", colour.clone()).set("fillBack", colour).set("lineStyle", 0.0)))),
+        *self.fills.entry((colour.to_bits(), opacity)).or_insert_with(|| {
+            let look = Obj::new().set("fillPattern", 1.0).set("fillFore", colour).set("fillBack", colour).set("lineStyle", 0.0);
+            Self::add(styles, Value::from(if opacity < 100 { look.set("fillOpacity", opacity as f64) } else { look }))
         })
     }
 }
 
+/// A fill definition's kind, as far as a view's fill needs it.
+#[derive(Clone, Copy)]
+enum FillInk {
+    /// solid, by its share (0..1)
+    Solid(f64),
+    /// a gradient: its pen's colour when it has no background
+    Gradient,
+    /// a hatch, a picture or an empty fill: its background
+    Back,
+}
+
+/// viewFillLook (building.ts): the palette colour and the opacity of a view drawing's fill, None for one that shows nothing.
+struct FillLook {
+    inks: HashMap<u16, FillInk>,
+    /// the drawing's palette (model.ts's paletteTable), None for the check palette (SETUP_PALETTE)
+    palette: Option<Vec<f64>>,
+    /// the palette's colour for each colour asked for (paletteOf's `seen`)
+    seen: HashMap<[u8; 3], f64>,
+}
+
+impl FillLook {
+    fn of(attributes: &Value, palette: &Value) -> FillLook {
+        let mut inks = HashMap::new();
+        for f in arr(attributes.get("fills")) {
+            let ink = match f.get("kind").as_str() {
+                Some("solid") => FillInk::Solid(fnum(f.get("percent"))),
+                Some("linear-gradient" | "radial-gradient") => FillInk::Gradient,
+                _ => FillInk::Back,
+            };
+            inks.insert(fnum(f.get("index")) as u16, ink);
+        }
+        FillLook { inks, palette: palette.nums(), seen: HashMap::new() }
+    }
+
+    fn colour(&mut self, c: [u8; 3]) -> f64 {
+        let palette = &self.palette;
+        *self.seen.entry(c).or_insert_with(|| {
+            let [r, g, b] = c.map(f64::from);
+            match palette {
+                Some(table) => nearest_rgb(table, [r, g, b]),
+                None => (r * 3.0 + g * 5.0 + b * 7.0) % 256.0,
+            }
+        })
+    }
+
+    fn look(&mut self, setup: &Setup, fills: &Fills, k: usize) -> Option<(f64, u8)> {
+        let back = fills.backgrounds[k];
+        let own = match back {
+            BACK_WINDOW => Some([255u8; 3]),
+            BACK_OWN => Some([fills.rgb[3 * k], fills.rgb[3 * k + 1], fills.rgb[3 * k + 2]]),
+            _ => None,
+        };
+        let back = Value::Num(back as f64);
+        let behind = own.map(|c| c.map(f64::from)).or_else(|| setup.rgb_of_pen(&back));
+        let pen = Value::Num(fills.pens[k] as f64);
+        let ink = setup.rgb_of_pen(&pen);
+        let share = match (ink, self.inks.get(&fills.fills[k]).copied().unwrap_or(FillInk::Solid(1.0))) {
+            (None, _) => 0.0,
+            (_, FillInk::Solid(share)) => share,
+            (_, FillInk::Gradient) if behind.is_none() => 1.0,
+            _ => 0.0,
+        };
+        let of_pen = |pen: &Value| match setup.color_of_pen(pen) {
+            Value::Num(c) => Some(c),
+            _ => None,
+        };
+        match (ink, behind) {
+            (Some(_), _) if share >= 1.0 => Some((of_pen(&pen)?, 100)),
+            (Some(_), None) if share > 0.0 => {
+                let opacity = js::round(100.0 * share) as u8;
+                if opacity == 0 { None } else { Some((of_pen(&pen)?, opacity)) }
+            }
+            (_, None) => None,
+            (Some(ink), Some(behind)) if share > 0.0 => {
+                let mix = |i: usize| js::round(ink[i] * share + behind[i] * (1.0 - share)) as u8;
+                Some((self.colour([mix(0), mix(1), mix(2)]), 100))
+            }
+            _ => Some((match own {
+                Some(c) => self.colour(c),
+                None => of_pen(&back)?,
+            }, 100)),
+        }
+    }
+}
+
 /// archicadViewDrawings (building.ts): Archicad's own drawing of each element in each section, elevation, interior elevation and
-/// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and colours, packed in the
-/// view's `drawn`. A drawing in no such view is left once its references say so, its records not read.
-fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databases: &Value) -> Result<(), String> {
+/// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and each fill's colour as
+/// FillLook has it, packed in the view's `drawn`: every drawing's fills first, then every drawing's lines. The drawings a view
+/// leaves out are not drawn, unless it has no other. `palette` is the drawing's colours. A drawing in no such view is left once
+/// its references say so, its records not read.
+fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databases: &Value, attributes: &Value, palette: &Value) -> Result<(), String> {
     let mut views = DrawnViews::of(databases);
     if views.kinds.is_empty() {
         return Ok(());
     }
     let mut styles = DrawnStyles::default();
+    let mut look = FillLook::of(attributes, palette);
+    // each view's lines, by its place in the sinks' views, kept apart until all its fills are in
+    let mut lines: HashMap<usize, Drawn> = HashMap::new();
     let mut category: Option<Value> = None;
     let mut drawn = false;
-    for o in objects.get(VIRTSY_CLASS) {
-        let mut view: Option<Guid> = None;
-        let read = read_drawing_in(String::new(), o.data, None, |v| {
-            view = v.copied().filter(|v| views.kinds.contains_key(v));
-            view.is_some()
-        });
-        let (Ok(Some(g)), Some(view)) = (read, view) else { continue };
-        let Some(index) = views.index(&view, setup, sinks) else { continue };
-        if category.is_none() {
-            category = Some(setup.category_of(&Value::Null)?);
-        }
-        let out = &mut sinks.views[index].drawn;
-        let before = out.kinds.len();
-        out.numbers.reserve(g.lines.len());
-        for (l, &pen) in g.lines.chunks_exact(4).zip(&g.line_pens) {
-            let (a, b) = (draft_point(l[0], l[1]), draft_point(l[2], l[3]));
-            out.item(DRAWN_LINE, styles.line(setup, pen));
-            out.numbers.extend_from_slice(&[a.x, a.y, b.x, b.y]);
-        }
-        for (a, &pen) in g.arcs.chunks_exact(7).zip(&g.arc_pens) {
-            let (begin, end) = (a[5], a[6]);
-            let whole = begin == end;
-            let style = styles.line(setup, pen);
-            match arc_drawn((a[0], a[1]), a[2], a[4], a[3], begin, end, false, whole) {
-                ArcDrawn::Arc { center, radius, radius_y: None, start, sweep } => {
-                    out.item(DRAWN_ARC, style);
-                    out.numbers.extend_from_slice(&[center.x, center.y, radius, start, sweep]);
+    // the drawings their views show, then those of the views that show none of theirs
+    let mut shown: HashSet<Guid> = HashSet::new();
+    let mut queue: Vec<_> = objects.get(VIRTSY_CLASS).iter().collect();
+    for take_hidden in [false, true] {
+        let mut hidden = Vec::new();
+        for o in queue {
+            let mut view: Option<Guid> = None;
+            let read = read_drawing_in(String::new(), o.data, None, |v, is_hidden| {
+                view = v.copied().filter(|v| views.kinds.contains_key(v));
+                if let (Some(view), true) = (view, is_hidden && !take_hidden) {
+                    hidden.push((o, view));
+                    return false;
                 }
-                ArcDrawn::Arc { center, radius, radius_y: Some(radius_y), start, sweep } => {
-                    out.item(DRAWN_ELLIPSE, style);
-                    out.numbers.extend_from_slice(&[center.x, center.y, radius, radius_y, start, sweep]);
+                view.is_some()
+            });
+            let (Ok(Some(g)), Some(view)) = (read, view) else { continue };
+            shown.insert(view);
+            let Some(index) = views.index(&view, setup, sinks) else { continue };
+            if category.is_none() {
+                category = Some(setup.category_of(&Value::Null)?);
+            }
+            let under = &mut sinks.views[index].drawn;
+            let out = lines.entry(index).or_default();
+            let before = under.kinds.len() + out.kinds.len();
+            out.numbers.reserve(g.lines.len());
+            for (l, &pen) in g.lines.chunks_exact(4).zip(&g.line_pens) {
+                let (a, b) = (draft_point(l[0], l[1]), draft_point(l[2], l[3]));
+                out.item(DRAWN_LINE, styles.line(setup, pen));
+                out.numbers.extend_from_slice(&[a.x, a.y, b.x, b.y]);
+            }
+            for (a, &pen) in g.arcs.chunks_exact(7).zip(&g.arc_pens) {
+                let (begin, end) = (a[5], a[6]);
+                let whole = begin == end;
+                let style = styles.line(setup, pen);
+                match arc_drawn((a[0], a[1]), a[2], a[4], a[3], begin, end, false, whole) {
+                    ArcDrawn::Arc { center, radius, radius_y: None, start, sweep } => {
+                        out.item(DRAWN_ARC, style);
+                        out.numbers.extend_from_slice(&[center.x, center.y, radius, start, sweep]);
+                    }
+                    ArcDrawn::Arc { center, radius, radius_y: Some(radius_y), start, sweep } => {
+                        out.item(DRAWN_ELLIPSE, style);
+                        out.numbers.extend_from_slice(&[center.x, center.y, radius, radius_y, start, sweep]);
+                    }
+                    ArcDrawn::Points(points) => out.polygon(points.into_iter(), whole, style),
                 }
-                ArcDrawn::Points(points) => out.polygon(points.into_iter(), whole, style),
             }
-        }
-        for (k, &pen) in g.poly_pens.iter().enumerate() {
-            let points = &g.poly_points[2 * g.poly_starts[k] as usize..2 * g.poly_starts[k + 1] as usize];
-            let n = points.len() / 2;
-            if n < 2 {
-                continue;
+            for (k, &pen) in g.poly_pens.iter().enumerate() {
+                let points = &g.poly_points[2 * g.poly_starts[k] as usize..2 * g.poly_starts[k + 1] as usize];
+                let n = points.len() / 2;
+                if n < 2 {
+                    continue;
+                }
+                let at = |i: usize| draft_point(points[2 * i], points[2 * i + 1]);
+                let (first, last) = (at(0), at(n - 1));
+                let closed = n > 2 && first.x == last.x && first.y == last.y;
+                out.polygon((0..if closed { n - 1 } else { n }).map(at), closed, styles.polyline(setup, pen));
             }
-            let at = |i: usize| draft_point(points[2 * i], points[2 * i + 1]);
-            let (first, last) = (at(0), at(n - 1));
-            let closed = n > 2 && first.x == last.x && first.y == last.y;
-            out.polygon((0..if closed { n - 1 } else { n }).map(at), closed, styles.polyline(setup, pen));
-        }
-        for (k, &pen) in g.fills.pens.iter().enumerate() {
-            let ring = |c: &[f64]| -> Vec<P> { c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect() };
-            let mut contours = fill_contours(&g.fills, k).filter(|c| c.len() >= 6);
-            let Some(outline) = contours.next() else { continue };
-            let Some(style) = styles.fill(setup, pen) else { continue };
-            let holes: Vec<Vec<P>> = contours.map(ring).collect();
-            if holes.is_empty() {
-                out.polygon(outline.chunks_exact(2).map(|p| draft_point(p[0], p[1])), true, style);
-            } else {
-                out.polygon(keyhole(&ring(outline), &holes).into_iter(), true, style);
+            for k in 0..g.fills.pens.len() {
+                let ring = |c: &[f64]| -> Vec<P> { c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect() };
+                let mut contours = fill_contours(&g.fills, k).filter(|c| c.len() >= 6);
+                let Some(outline) = contours.next() else { continue };
+                let Some(style) = look.look(setup, &g.fills, k).map(|l| styles.fill(l)) else { continue };
+                let holes: Vec<Vec<P>> = contours.map(ring).collect();
+                if holes.is_empty() {
+                    under.polygon(outline.chunks_exact(2).map(|p| draft_point(p[0], p[1])), true, style);
+                } else {
+                    under.polygon(keyhole(&ring(outline), &holes).into_iter(), true, style);
+                }
             }
+            drawn |= under.kinds.len() + out.kinds.len() > before;
         }
-        drawn |= out.kinds.len() > before;
+        queue = hidden.into_iter().filter(|(_, view)| !shown.contains(view)).map(|(o, _)| o).collect();
+    }
+    for (index, own) in lines {
+        sinks.views[index].drawn.append(own);
     }
     if drawn {
         setup.approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
@@ -1632,7 +1746,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
     // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's, with no drawing
     // order, so they stay first when the view is sorted
-    view_drawings(setup, &mut sinks, objects, d.get("databases"))?;
+    view_drawings(setup, &mut sinks, objects, d.get("databases"), attributes, input.get("palette"))?;
     draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;
     draft_in_views(setup, runs, &mut sinks, parts, &fill_kinds)?;
     let cameras = draft_cameras(setup, &d)?;

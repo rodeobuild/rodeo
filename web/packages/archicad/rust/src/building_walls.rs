@@ -1107,7 +1107,11 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
 /// paletteOf (model.ts): the index of the palette colour nearest `c` by the square of the distance, the first of equals (the
 /// palette as [index, r, g, b, …]; 0 when it is empty).
 pub(crate) fn nearest_colour(table: &[f64], c: &Value) -> f64 {
-    let (r, g, b) = (fnum(c.get("r")), fnum(c.get("g")), fnum(c.get("b")));
+    nearest_rgb(table, [fnum(c.get("r")), fnum(c.get("g")), fnum(c.get("b"))])
+}
+
+/// nearest_colour of a colour's channels.
+pub(crate) fn nearest_rgb(table: &[f64], [r, g, b]: [f64; 3]) -> f64 {
     let mut d = f64::INFINITY;
     let mut best = 0.0;
     for p in table.chunks_exact(4) {

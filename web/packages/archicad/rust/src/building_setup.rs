@@ -644,6 +644,12 @@ impl Setup {
         }
     }
 
+    /// A pen's own colour (0..255 channels), None for a pen the file does not list.
+    pub fn rgb_of_pen(&self, pen: &Value) -> Option<[f64; 3]> {
+        let c = self.pens[self.pen_index(pen)?].get("color");
+        Some([fnum(c.get("r")), fnum(c.get("g")), fnum(c.get("b"))])
+    }
+
     /// hexOfPen(pen): the pen's colour as a "#rrggbb" text (its channels rounded), undefined for a pen with no colour.
     pub fn hex_of_pen(&self, pen: &Value) -> Result<Value, String> {
         let Some(k) = self.pen_index(pen) else { return Ok(Value::Undefined) };

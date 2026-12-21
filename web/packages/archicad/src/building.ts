@@ -29,7 +29,7 @@
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingLight, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
-import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import type { ArchicadAttributes, ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import type { PropertyDefinition } from "./properties.ts";
@@ -46,7 +46,7 @@ import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shel
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
-import { fillContours, type Geometry } from "./geometry.ts";
+import { BACK_OWN, BACK_WINDOW, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
 import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
@@ -2168,16 +2168,60 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
 const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "iesCommon", "document3d"]);
 
 /**
+ * The look of a view drawing's fill, or null for one that shows nothing. A solid fill is its pen's colour (a gradient with no
+ * background too, as the drafting's are), any other its background's: a pen's colour, the window's (white), or the colour the
+ * fill itself stores, which is its surface's. Most surfaces are empty fills over that colour. A partly solid fill (25 %, a
+ * shadow's) is its pen's colour mixed with its background's by its share, or see-through by it over a transparent one.
+ */
+function viewFillLook(setup: ArchicadSetup, attributes: ArchicadAttributes, palette: PaletteOf): (fills: Fills, k: number) => Partial<Attributes> | null {
+  const { colorOfPen } = setup;
+  const defs = new Map(attributes.fills.map((f) => [f.index, f]));
+  const pens = new Map(attributes.pens.modelPens.map((p) => [p.index, p.color]));
+  // one object for each colour and opacity: a view has up to hundreds of thousands of fills
+  const looks = new Map<number, Partial<Attributes>>();
+  const lookOf = (color: number | undefined, opacity: number): Partial<Attributes> | null => {
+    if (color === undefined || opacity <= 0) return null;
+    const key = color * 128 + opacity;
+    let look = looks.get(key);
+    if (!look) looks.set(key, (look = { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0, ...(opacity < 100 ? { fillOpacity: opacity } : {}) }));
+    return look;
+  };
+  return (fills, k) => {
+    const back = fills.backgrounds[k]!;
+    const own = back === BACK_WINDOW ? WHITE : back === BACK_OWN ? { r: fills.rgb[3 * k]!, g: fills.rgb[3 * k + 1]!, b: fills.rgb[3 * k + 2]! } : undefined;
+    const behind = own ?? pens.get(back);
+    const def = defs.get(fills.fills[k]!);
+    const kind = def?.kind ?? "solid";
+    const pen = fills.pens[k]!;
+    const ink = pens.get(pen);
+    const share = !ink ? 0 : kind === "solid" ? (def ? def.percent : 1) : (kind === "linear-gradient" || kind === "radial-gradient") && !behind ? 1 : 0;
+    if (ink && share >= 1) return lookOf(colorOfPen(pen), 100);
+    if (!behind) return ink && share > 0 ? lookOf(colorOfPen(pen), Math.round(100 * share)) : null;
+    if (!ink || share <= 0) return lookOf(own ? palette(own) : colorOfPen(back), 100);
+    const mix = (a: number, b: number): number => Math.round(a * share + b * (1 - share));
+    return lookOf(palette({ r: mix(ink.r, behind.r), g: mix(ink.g, behind.g), b: mix(ink.b, behind.b) }), 100);
+  };
+}
+
+const WHITE = { r: 255, g: 255, b: 255 };
+
+/**
  * Archicad's own drawing of each element in each section, elevation, interior elevation and 3D document (geometry.ts): its
  * lines, arcs, polylines and fills, on its view's layer (draftingSinks makes it, named as the drafting names views), in the view's
  * coordinates: the drawing's points are the view's plane in metres, x along the cut line and y the height, as the file stores them.
- * Each drawing's pens and colours are the drafting's (a fill takes its pen's colour, as the drafting's solid fills do; the bytes' own colour is not used, see NOTES-virtsy.md). Its
+ * Pens are the drafting's; a fill's colour is viewFillLook's. As the file keeps each drawing, its fills are under its lines, and
+ * every drawing's fills are under every drawing's lines: Archicad has taken the hidden parts out, so only the edges meet. That is
+ * so for the drawings the view shows; the others are left out, unless the view has no other (not rebuilt yet, it seems). Its
  * category is the view's "Archicad Layer" (the element's layer isn't kept with the drawing). Its items come first in the view,
  * under the drafting's. Returns how many drawings were drawn.
  */
-export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<string, DatabaseKind>, sinkOf: DraftingSinks["sinkOf"], setup: ArchicadSetup): number {
-  const { approx, categoryOf, penOf, colorOfPen } = setup;
-  let drawn = 0;
+export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<string, DatabaseKind>, sinkOf: DraftingSinks["sinkOf"], setup: ArchicadSetup, attributes: ArchicadAttributes, palette: PaletteOf): number {
+  const { approx, categoryOf, penOf } = setup;
+  const fillLook = viewFillLook(setup, attributes, palette);
+  const made = new Set<ViewDrawing>();
+  const shown = geometry.drawings.filter((g) => !g.hidden);
+  const shownIn = new Set(shown.map((g) => g.view));
+  const drawings = [...shown, ...geometry.drawings.filter((g) => g.hidden && !shownIn.has(g.view))];
   // a polyline's and a fill's attributes, one object for each pen (as penOf keeps a line's): a view has up to hundreds of thousands
   const polylineAttrs = new Map<number, Partial<Attributes>>();
   const polylineOf = (pen: number): Partial<Attributes> => {
@@ -2185,24 +2229,36 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
     if (!attrs) polylineAttrs.set(pen, (attrs = { ...penOf(pen), fillPattern: 0 }));
     return attrs;
   };
-  const fillAttrs = new Map<number, Partial<Attributes>>();
-  const fillOf = (pen: number, color: number): Partial<Attributes> => {
-    let attrs = fillAttrs.get(pen);
-    if (!attrs) fillAttrs.set(pen, (attrs = { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0 }));
-    return attrs;
+  type Put = (shape: NewShape, attrs: Partial<Attributes>) => void;
+  const each = (draw: (g: ViewDrawing, put: Put) => void): void => {
+    for (const g of drawings) {
+      if (!g.view) continue;
+      const where = databases.get(g.view);
+      if (!where || !DRAWN_VIEW_KINDS.has(where)) continue;
+      const out = sinkOf({ guid: g.id, story: null, layer: null, order: null, sequence: null, owner: g.view, ownerKind: where, floor: null, group: null });
+      if (!out) continue;
+      const category = categoryOf(null);
+      let any = false;
+      draw(g, (shape, attrs) => {
+        out.put(category, shape, attrs);
+        any = true;
+      });
+      if (any) made.add(g);
+    }
   };
-  for (const g of geometry.drawings) {
-    if (!g.view) continue;
-    const where = databases.get(g.view);
-    if (!where || !DRAWN_VIEW_KINDS.has(where)) continue;
-    const out = sinkOf({ guid: g.id, story: null, layer: null, order: null, sequence: null, owner: g.view, ownerKind: where, floor: null, group: null });
-    if (!out) continue;
-    const category = categoryOf(null);
-    let items = 0;
-    const put = (shape: NewShape, attrs: Partial<Attributes>): void => {
-      out.put(category, shape, attrs);
-      items++;
-    };
+  each((g, put) => {
+    for (let k = 0; k < g.fills.pens.length; k++) {
+      const contours = fillContours(g.fills, k).map((c) => {
+        const ring: Pt[] = [];
+        for (let p = 0; p + 1 < c.length; p += 2) ring.push(draftPoint(c[p]!, c[p + 1]!));
+        return ring;
+      }).filter((ring) => ring.length >= 3);
+      if (!contours.length) continue;
+      const look = fillLook(g.fills, k);
+      if (look) put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, look);
+    }
+  });
+  each((g, put) => {
     for (let i = 0; i < g.linePens.length; i++) {
       const at = 4 * i;
       put({ kind: "line", a: draftPoint(g.lines[at]!, g.lines[at + 1]!), b: draftPoint(g.lines[at + 2]!, g.lines[at + 3]!) }, penOf(g.linePens[i]!));
@@ -2222,21 +2278,9 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
       const closed = to - from > 2 && points[0]!.x === points[points.length - 1]!.x && points[0]!.y === points[points.length - 1]!.y;
       put({ kind: "polygon", points: closed ? points.slice(0, -1) : points, closed }, polylineOf(pl.pens[k]!));
     }
-    for (let k = 0; k < g.fills.pens.length; k++) {
-      const contours = fillContours(g.fills, k).map((c) => {
-        const ring: Pt[] = [];
-        for (let p = 0; p + 1 < c.length; p += 2) ring.push(draftPoint(c[p]!, c[p + 1]!));
-        return ring;
-      }).filter((ring) => ring.length >= 3);
-      if (!contours.length) continue;
-      const fillColor = colorOfPen(g.fills.pens[k]!);
-      if (fillColor === undefined) continue;
-      put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, fillOf(g.fills.pens[k]!, fillColor));
-    }
-    if (items) drawn++;
-  }
-  if (drawn) approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
-  return drawn;
+  });
+  if (made.size) approx("views: Archicad's own drawings of the elements, on each view's layer, in one category");
+  return made.size;
 }
 
 /**
@@ -2347,7 +2391,7 @@ export function archicadDrafting(
   if (r.geometry && d.databases) {
     order.pending = null;
     const before = new Map([...views].map(([guid, v]) => [guid, v.items.length]));
-    archicadViewDrawings(r.geometry, d.databases, sinkOf, setup);
+    archicadViewDrawings(r.geometry, d.databases, sinkOf, setup, a, palette);
     for (const [guid, v] of views) {
       const n = before.get(guid) ?? 0;
       if (v.items.length <= n) continue;

@@ -16,7 +16,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fillContours, GEOMETRY_CLASSES, readGeometry, VIRTSY_CLASS, type ViewDrawing, type ViewKind } from "./geometry.ts";
+import { BACK_OWN, fillContours, GEOMETRY_CLASSES, readGeometry, VIRTSY_CLASS, type ViewDrawing, type ViewKind } from "./geometry.ts";
 import { objectsInFile, OBJECT_DATA, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -139,7 +139,9 @@ function vectorImage(c: Payload): Bytes {
   // the fill: a 2 x 2 square, its right side bulging out as a half circle, with a square hole
   v.guid(FILL);
   at = v.length;
-  v.u8(fill23 ? 2 : 3, 1).padTo(at, 10).u16(12).padTo(at, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(at, fill23 ? 51 : 55);
+  // from its pen on, a version 2 fill has every field 4 bytes earlier
+  const o = at - (fill23 ? 4 : 0);
+  v.u8(fill23 ? 2 : 3, 1).padTo(o, 10).u16(12).padTo(o, 14).u16(21).padTo(o, 31).u16(BACK_OWN).padTo(o, 37).u16(0x1010).u16(0x8080).u16(0xffff).padTo(o, 55);
   const coords = [
     [0, 0],
     [0, 0],
@@ -163,6 +165,8 @@ function vectorImage(c: Payload): Bytes {
 }
 
 interface Payload extends Content {
+  /** the view leaves the drawing out */
+  readonly hidden?: boolean;
   /** the placement layout: 23 and 25 (the framework's first byte 0x0c or 0x0d; fills of version 2 in 23), 26, or 27 (the default) */
   readonly layout?: 23 | 25 | 26 | 27;
   readonly element?: string;
@@ -183,8 +187,8 @@ function virtsy(p: Payload): Uint8Array {
   b.u32(image.length).bytes(image);
   const element = p.element ?? ELEMENT;
   // 23 and 25: a u16 kind, the origin 54 bytes after the image; 26 and 27: the origin 67 bytes after
-  if (layout === 23 || layout === 25) b.u16(5).guid(element).guid(g("9")).zeros(16).u16(0).u16(1);
-  else b.guid(g("8")).guid(element).guid(g("9")).zeros(16).u8(0).u16(1);
+  if (layout === 23 || layout === 25) b.u16(5).guid(element).guid(g("9")).u8(p.hidden ? 1 : 0).zeros(17).u16(1);
+  else b.guid(g("8")).guid(element).guid(g("9")).u8(p.hidden ? 1 : 0).zeros(16).u16(1);
   b.f64(...(p.origin ?? [0, 0]));
   // 23 and 25 have one byte more before the flags; 26 has one more than 27 (its frame 19 bytes after the origin)
   if (layout === 23 || layout === 25 || layout === 26) b.u8(0);
@@ -236,7 +240,7 @@ function drawingChecks(name: string, d: ViewDrawing | undefined, ox: number, oy:
   check(pl.pens[0] === 11 && n === 20 && near(pts[0], ox) && near(pts[1], oy) && near(pts[2 * n - 2], ox + 1) && near(pts[2 * n - 1], oy + 1) && corner, `${name}: polyline with its arc corner turned into points`);
   const f = d.fills;
   const contours = fillContours(f, 0);
-  check(f.pens.length === 1 && f.pens[0] === 12 && [...f.rgb].join() === "16,128,255", `${name}: fill pen and colour`);
+  check(f.pens.length === 1 && f.pens[0] === 12 && f.fills[0] === 21 && f.backgrounds[0] === BACK_OWN && [...f.rgb].join() === "16,128,255", `${name}: a fill's pen, definition, background and colour`);
   check(contours.length === 2 && contours[0].length / 2 === 39 && contours[1].length / 2 === 4, `${name}: fill outline (arc edge as points, first point not repeated) and hole`);
   if (contours.length === 2) {
     const o = contours[0];
@@ -278,6 +282,10 @@ function drawingChecks(name: string, d: ViewDrawing | undefined, ox: number, oy:
 
   const gt = readGeometry(objectsOf([["03".repeat(16), virtsy({ texts: true, origin: [1, 1] })]]));
   drawingChecks("with a text record", gt.drawings[0], 1, 1);
+  for (const [layout, name] of [[undefined, "29"], [26, "26"], [25, "25"], [23, "23"]] as const) {
+    const [out, shown] = [true, false].map((hidden) => readGeometry(objectsOf([["04".repeat(16), virtsy({ ...(layout ? { layout } : {}), hidden, origin: [1, 1] })]])).drawings[0]);
+    check(out?.hidden === true && shown?.hidden === false, `Archicad ${name} layout: whether the view shows the drawing`);
+  }
   check(gt.drawings[0]?.texts === 1, "with a text record: the text is counted");
 
   // slanted: unit axes not square to each other, kept as stored

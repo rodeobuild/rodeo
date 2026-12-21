@@ -22,6 +22,7 @@ import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
 import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
+import { BACK_NONE, BACK_OWN, BACK_WINDOW, type ViewDrawing } from "@rodeo.build/archicad/geometry";
 import type { PlacedDrawing } from "@rodeo.build/archicad/placedDrawings";
 import { railingPartsOnTheirLine, type ArchicadRead } from "@rodeo.build/archicad/read";
 import type { Beam, Column, Structure } from "@rodeo.build/archicad/structure";
@@ -651,6 +652,36 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(ys.length === 2 && near(ys[0], 1000) && near(ys[1], 2000), "lines with equal level and sequence keep the list's order");
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+{
+  // Archicad's own drawings in a view (geometry.ts): each fill's colour, the palette here being a colour's red. Fill 8 is empty, 9 is 25 % solid
+  const kinds = [...attributes.fills, { ...attributes.fills[0], index: 8, name: "Empty", kind: "empty" as const, percent: 0 }, { ...attributes.fills[0], index: 9, name: "25 %", percent: 0.25 }];
+  // [fill, pen, background, stored red]: pens 1, 5 and 9 have reds 0, 255 and 128
+  const drawnIn = (id: string, fills: readonly (readonly [number, number, number, number])[], hidden = false): ViewDrawing => ({
+    id, element: null, view: "sec", viewKind: "section", holder: null, group: null, origin: { x: 0, y: 0 }, box: null, scale: 50,
+    lines: Float64Array.of(0, 0, 1, 0), linePens: Uint16Array.of(1), arcs: new Float64Array(0), arcPens: new Uint16Array(0),
+    polylines: { points: new Float64Array(0), starts: Uint32Array.of(0), pens: new Uint16Array(0) },
+    fills: {
+      points: Float64Array.from(fills.flatMap(() => [0, 0, 1, 0, 1, 1])), contourStarts: Uint32Array.from([...fills, 0].map((_, i) => 3 * i)), fillContours: Uint32Array.from([...fills, 0].map((_, i) => i)),
+      pens: Uint16Array.from(fills.map((f) => f[1])), fills: Uint16Array.from(fills.map((f) => f[0])), backgrounds: Uint16Array.from(fills.map((f) => f[2])), rgb: Uint8Array.from(fills.flatMap((f) => [f[3], 0, 0])),
+    },
+    hotspots: new Float64Array(0), frame: null, hidden, texts: 0,
+  });
+  const drawings = [
+    drawnIn("a", [[8, 1, BACK_OWN, 200], [8, 1, BACK_NONE, 200], [8, 1, 9, 200], [8, 1, BACK_WINDOW, 200]]),
+    drawnIn("b", [[2, 9, BACK_OWN, 200], [3, 1, 5, 0], [9, 1, BACK_NONE, 0], [9, 1, BACK_OWN, 200], [2, 77, BACK_NONE, 0]]),
+  ];
+  const drawnOf = (list: readonly ViewDrawing[]) => archicadBuilding({ ...read, attributes: { ...attributes, fills: kinds }, geometry: { drawings: list, byElement: new Map(), problems: {} } } as ArchicadRead, "Views.pla", palette).views.find((v) => v.name === "Section 1")!.items;
+  const items = drawnOf(drawings).slice(0, 9);
+  const looks = items.slice(0, 7).map((i) => `${i.attrs?.fillBack}${i.attrs?.fillOpacity === undefined ? "" : ` at ${i.attrs.fillOpacity} %`}`);
+  check(looks.slice(0, 3).join() === "200,128,255", `an empty fill in a view is its background: the colour it stores, a pen's, or the window's white, and nothing over a transparent one (${looks.join()})`);
+  check(looks[3] === "128" && looks[4] === "255", "a solid fill in a view is its pen's colour, a hatch its background pen's");
+  check(looks[5] === "0 at 25 %" && looks[6] === "150", "a 25 % fill in a view is see-through over a transparent background, and mixed with one that shows");
+  check(items.slice(0, 7).every((i) => i.shape.kind === "polygon") && items.slice(7).every((i) => i.shape.kind === "line"), "every drawing's fills are under every drawing's lines");
+  const other = drawnIn("c", [[8, 1, BACK_OWN, 77]], true);
+  const has77 = (list: readonly ViewDrawing[]) => drawnOf(list).some((i) => i.attrs?.fillBack === 77);
+  check(!has77([other, ...drawings]) && drawnOf([other, ...drawings]).length === drawnOf(drawings).length, "a drawing its view doesn't show is left out");
+  check(has77([other]), "a view that shows none of its drawings keeps them");
+}
 {
   // the drawings placed on layouts: a story's plan at 1:50 with a layer combination, and the section turned a quarter, on a layout and its master
   const clip = { points: Float64Array.of(0.1, 0.1, 0.3, 0.1, 0.3, 0.2, 0.1, 0.2), ends: Uint32Array.of(4), arcs: new Float64Array(0) };
