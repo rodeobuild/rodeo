@@ -2634,6 +2634,77 @@ export class Model implements VwxDocument {
     return [{ kind: "polygon", points: hull, closed: true, bbox }];
   }
 
+  /**
+   * The records the one-shot exports send (pdf's onceRecords): the drawing's records with the object subtrees of the layers the
+   * export does not draw left out, so the module packs and builds its Doc over the drawn objects only. `layerIds` are the layers
+   * the export draws by id (undefined: the layers the file doesn't hide, as pickLayers takes them); `viewLayers` are the layers
+   * its saved views show. A layer that a drawn layer's viewport shows is drawn too (followed to the end of those links). Kept
+   * whole: every layer record with its aux data and terminator, the classes, and every record outside the layers (symbol
+   * definitions, worksheets and the other resources the drawn objects refer to lie there). Null when nothing is cut, or when a
+   * viewport's list can't be read (then every record goes, as before).
+   */
+  recordsForDrawn(layerIds: readonly string[] | undefined, viewLayers: readonly string[]): Uint8Array[] | null {
+    const recs = this.layerRecs;
+    const byId = new Map<string, Rec>();
+    const byName = new Map<number, Rec>();
+    for (const r of recs) {
+      byId.set(guidOf(r), r);
+      byName.set(r.nameIndex, r);
+    }
+    const wanted = layerIds === undefined ? null : new Set(layerIds);
+    const keep = new Set<Rec>();
+    const pending: Rec[] = [];
+    const add = (r: Rec | undefined): void => {
+      if (r && !keep.has(r)) {
+        keep.add(r);
+        pending.push(r);
+      }
+    };
+    for (const r of recs) {
+      const shown = wanted ? wanted.has(guidOf(r)) : visibility(fits(r.data, LAYER_VIS, 2) ? i16(r.data, LAYER_VIS) : 0) !== "hidden";
+      if (shown) add(r);
+    }
+    for (const id of viewLayers) add(byId.get(id));
+    // every layer drawn: nothing to cut
+    if (keep.size === recs.length) return null;
+    // a viewport shows the layers its list names (sheetViews' rule; a design-layer viewport, dlvpShows' rule): those are drawn
+    // too, and their viewports in turn. Every record of a drawn layer is looked at, aux data included (dlvpsOn finds them there).
+    while (pending.length > 0) {
+      const stack: Rec[] = [pending.pop()!];
+      while (stack.length > 0) {
+        const o = stack.pop()!;
+        if (o.type === VIEWPORT) {
+          const lists = viewportLists(o.data);
+          if (!lists) return null;
+          for (const e of lists.layers) add(byName.get(e.name));
+        } else if (o.type === PLUGIN && isDesignLayerViewport(o)) {
+          for (const n of dlvpLayerNames(o)) add(byName.get(n));
+        }
+        for (const c of o.children) stack.push(c);
+      }
+    }
+    // the layer records' object children, which are not kept: each one's subtree is cut out in one run
+    const cut: [number, number][] = [];
+    for (const r of recs) {
+      if (keep.has(r)) continue;
+      const aux = auxCount(r);
+      r.children.forEach((c, i) => {
+        if (i >= aux && c.type !== 0) cut.push([c.index, subtreeEnd(c)]);
+      });
+    }
+    if (cut.length === 0) return null;
+    cut.sort((a, b) => a[0] - b[0]);
+    const all = this.dataList;
+    const out: Uint8Array[] = [];
+    let at = 0;
+    for (const [from, to] of cut) {
+      for (let i = at; i < from; i++) out.push(all.get(i)!);
+      at = to + 1;
+    }
+    for (let i = at; i < all.length; i++) out.push(all.get(i)!);
+    return out;
+  }
+
   viewports(layerId: string): ViewportView[] {
     const cached = this.planViews.get(layerId);
     if (cached) return cached;

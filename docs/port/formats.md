@@ -40,18 +40,33 @@ doesn't apply.
   the warm-up when the drawing is shown (warmDrawingReads does the reads' copy today), which the editor owns.
 - Export PDF cold, and the layers page cold (one weak point, three measures; the same cause: the cold call packs every record
   and builds a Doc over all of them; the lever is a Doc over the drawn layers only):
-  - Export PDF cold, measured 2026-12-21 on the public Ladybug sample (15,946 objects, 11 layers, all hidden in the export, so the
-    TypeScript writes almost nothing): TypeScript export with its index built 0.11 ms against 21.4 ms cold (exportPdfHeld, best of 5,
-    one-shot route 1096). Where it goes: the module packs every record of the drawing into the room (callOnce sends the whole
-    dataList with the plan) and builds the full Doc over all of them (held_doc.rs with_room_doc, DocCache::build), whether or not a
-    layer is drawn. Lever (not begun): build the Doc over the drawn layers' records only (the hidden layers' object subtrees left
-    out before the Doc is built, with the layers, classes, and the resources they reference kept), checked bit-identically on the
-    public samples with hidden layers. Open. Weak-points pass (2026-12-21): not yet changed. The route for it: the filter goes in
-    pdf's onceRecords (write.ts), before callOnce packs the records. The rest of the export reads kept records only (font_list
-    reads the font list record, Views and the classes read their own records, layers_page counts the drawn items only), so a
-    Doc over the drawn layers' objects should give the same bytes. What has to be decided first: a hidden layer's objects are
-    whole subtrees of the flat record stream (model.ts objectWalk, subtreeEnd, auxCount), so they can be cut out in one run, and
-    the layers, classes and resources they reference stay. Then the public samples with hidden layers must be checked bit for bit.
+  - Export PDF cold, on the public Ladybug sample (15,946 objects, 11 layers, 10 hidden in the file, so the default export writes
+    almost nothing). Profile split, 2026-12-21 (best of 25 cold calls, each on a fresh copy, the phases timed by wrapping
+    wasm.room and wasm.call): before the cut, 147,423 records: JS before the room about 5 ms (the gate reads on a fresh copy,
+    recordFormats's scan of every record, and the packing of all the records; not split further), the copy about 1 ms, the
+    module about 17 ms with nothing drawn (its Doc built over every record, held_doc.rs with_room_doc, DocCache::build, plus
+    the walk), and about 5 ms more of the module when every layer is drawn (the drawing itself). The
+    TypeScript export on a fresh copy with the module in use: 10 to 11 ms; with its index built and a copy already open (the
+    check's timing), 0.16 ms (not 0.11 as first noted; the 0.11 is not reproduced).
+    Done 2026-12-21: Model.recordsForDrawn (vwx model.ts) and pdf's onceRecords (write.ts) leave the object subtrees of the layers
+    the export does not draw out of the records before callOnce packs them: a layer's object children (not its aux data or its
+    terminator) go with their subtrees; the layers, classes and every record outside the layers (symbol definitions, worksheets,
+    the other resources) stay. A layer is drawn when the export draws it by id (layerIds, or the file's visible layers by
+    default), when a saved view shows it, or when a drawn layer's sheet viewport (VIEWPORT list) or design-layer viewport
+    (dlvpLayerNames) names it, followed to the end of those links. Every layer drawn: nothing cut (no walk either). Checked
+    byte for byte: pdfColdExport.check.ts (added: each public sample with hidden layers drawn all, one hidden alone, none, a
+    view of a hidden layer, each layer alone, each sheet alone, and a made-up drawing with its one layer hidden; 1,258 cold
+    answers, 0 differences); the mutation check: dropping the sheet-viewport link fails bedlam-v2 and two annotation samples;
+    dropping the design-layer link is NOT caught by any public sample (no sample found where a hidden layer is shown only by a
+    design-layer viewport), so that branch is kept on the reading of dlvpsOn/dlvpShows, not on a measurement.
+    Cold, best of 9, before to after (ms): Ladybug 19.6 to 6.7 (fewer packed records: 147,423 to 1,264; output 1,062 bytes both);
+    Ladybug with all layers drawn 23.2 to 22.6 (nothing cut); 曲線折り紙1 4.4 to 2.1; 曲線折り紙2 3.3 to 2.6; marionette_node_survey
+    4.5 to 2.7; 基礎サンプル 2.5 to 2.6 and bedlam-v2 12.1 to 12.6 (noise: little or nothing cut). Not resolved: the cold call is
+    still about 6 ms on the Ladybug sample against 0.16 ms for the TypeScript with a copy open. What is left, from a profile of
+    the call on a fresh copy: the module's own gate reads (hasViewportGraphics calls recordFormats, a scan of every record for the
+    record formats, about 3 to 5 ms the first time on a copy, cached after; the editor's copy has it cached), the packing of the
+    1,264 kept records (about 0.1 ms), and the module call (0.7 ms). The lever for the rest is the copy's record-format scan
+    (a Model fact, not this route), not the packing.
   - Export PDF cold (2026-12-21, `pdfHeldExport.check.ts` timing and a made-up run of 100, 10,000 and 100,000 text and line
     objects, best of 3, copy opened per run): exportPdf in TypeScript with its index built against the module cold (copy and
     index made on the call) and warm. 100 objects: 0.56 to 0.87 ms TypeScript, 0.64 to 0.67 cold, 0.22 to 0.25 warm (a tie).
@@ -61,7 +76,7 @@ doesn't apply.
     Layer pages (`layersPage`) the same shape: 100 objects 0.71 TypeScript, 0.66 cold; 10,000 25.5, 12.9; 100,000 205, 304.
     Lever: the copy open and the index build are vwx's (op 1092, model_index.rs; the gate `warmOnly` in vwx model.ts), so a
     pdf-side change cannot make cold win on real sheets; this was the state before the one-shot ops 1096 and 1097 (below), which now route cold.
-  - Export PDF and layers page cold, the packing (2026-12-21, one-shot ops 1096 and 1097, pdfColdExport.check.ts, measured warm-up-free, each cold call on a drawing with no copy open): the cold call packs the records into the module's room, builds the typed PDF index for that call and frees both before it answers. Peak module memory is not measured here: the check reads wasm.held() (kept bytes: 0 before and after every call), but there is no accessor for the module's linear memory size from a check. Module kept bytes 0 throughout. Cold on public samples is slower than TypeScript on small sheets and on drawings whose layers are hidden: Ladybug-sample_v2018 (15,946 objects) 0.16 ms TypeScript against 15.3 cold, 曲線折り紙1 (4,091) 0.13 against 4.0, marionette_node_survey (1,167) 2.3 against 4.0, コンセントスイッチプラグイン (154) 0.72 against 3.1. Lever: the module packs every record even when no layer is drawn; a list of the drawn layers' records only (or the object index already built) would skip that. Parity first, so routed anyway.
+  - Export PDF and layers page cold, the packing (2026-12-21, one-shot ops 1096 and 1097, pdfColdExport.check.ts, measured warm-up-free, each cold call on a drawing with no copy open): the cold call packs the records into the module's room, builds the typed PDF index for that call and frees both before it answers. Peak module memory is not measured here: the check reads wasm.held() (kept bytes: 0 before and after every call), but there is no accessor for the module's linear memory size from a check. Module kept bytes 0 throughout. Cold on public samples is slower than TypeScript on small sheets and on drawings whose layers are hidden: Ladybug-sample_v2018 (15,946 objects) 0.16 ms TypeScript against 15.3 cold, 曲線折り紙1 (4,091) 0.13 against 4.0, marionette_node_survey (1,167) 2.3 against 4.0, コンセントスイッチプラグイン (154) 0.72 against 3.1. Lever: the module packs every record even when no layer is drawn; a list of the drawn layers' records only (or the object index already built) would skip that. Parity first, so routed anyway. Done 2026-12-21 for the hidden layers (the record cut in the bullet above: Ladybug cold 19.6 to 6.7 ms); the rest of the cold cost is the copy's record-format scan.
 
 ## Notes
 
