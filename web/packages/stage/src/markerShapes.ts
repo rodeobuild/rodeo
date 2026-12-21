@@ -51,38 +51,45 @@ function empty(): { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radi
 
 /** Reads a drawing the module wrote (see marker_shapes.rs): 0 alone when there is none, else its shapes and texts. */
 function drawingFrom(out: Float64Array, strings: readonly string[]): MarkerDrawing | null {
-  let i = 0;
-  const num = (): number => out[i++];
-  const poly = (): Pt[] => {
-    const n = num();
-    const pts: Pt[] = [];
-    for (let k = 0; k < n; k++) pts.push({ x: num(), y: num() });
-    return pts;
-  };
-  if (num() !== 1) return null;
+  // plain index reads, no closure over the cursor: a closure per read cost about 400 ns a drawing (2026-12-21)
+  if (out[0] !== 1) return null;
   const d = empty();
-  const outlines = num();
-  for (let k = 0; k < outlines; k++) d.outlines.push(poly());
-  const lines = num();
-  for (let k = 0; k < lines; k++) d.lines.push(poly());
-  const circles = num();
+  let i = polysInto(out, 1, d.outlines);
+  i = polysInto(out, i, d.lines);
+  const circles = out[i++];
   for (let k = 0; k < circles; k++) {
-    const center = { x: num(), y: num() };
-    d.circles.push({ center, radius: num() });
+    const center = { x: out[i], y: out[i + 1] };
+    d.circles.push({ center, radius: out[i + 2] });
+    i += 3;
   }
-  const filled = num();
-  for (let k = 0; k < filled; k++) d.filled.push(poly());
-  const texts = num();
+  i = polysInto(out, i, d.filled);
+  const texts = out[i++];
   for (let k = 0; k < texts; k++) {
-    const at = { x: num(), y: num() };
-    const height = num();
-    const justify = JUSTIFY[num()];
-    const hasAngle = num() === 1;
-    const angle = num();
-    const slot = num();
+    const at = { x: out[i], y: out[i + 1] };
+    const height = out[i + 2];
+    const justify = JUSTIFY[out[i + 3]];
+    const hasAngle = out[i + 4] === 1;
+    const angle = out[i + 5];
+    const slot = out[i + 6];
+    i += 7;
     d.texts.push(hasAngle ? { at, text: strings[slot], height, justify, angle } : { at, text: strings[slot], height, justify });
   }
   return d;
+}
+
+/** Reads a count of polylines at `i` (a count, then each polyline as a count and its points) into `into`; returns the index after them. */
+function polysInto(out: Float64Array, i: number, into: Pt[][]): number {
+  const n = out[i++];
+  for (let k = 0; k < n; k++) {
+    const m = out[i++];
+    const pts: Pt[] = [];
+    for (let j = 0; j < m; j++) {
+      pts.push({ x: out[i], y: out[i + 1] });
+      i += 2;
+    }
+    into.push(pts);
+  }
+  return i;
 }
 
 /** Reads a polyline list the module wrote: a count, then each polyline (a count and its points). */
@@ -141,32 +148,46 @@ const lookCode = (look: Look): number => (look === "left" ? 1 : 0);
  * left or right. Null when the line is shorter than a bubble.
  */
 export function sectionMarker(a: Pt, b: Pt, look: Look, r: number, number: string, sheet: string): MarkerDrawing | null {
-  // the fast lane (6502): the numbers in a kept array, the flat drawing into a kept array (no array made per call)
-  MARK_IN[0] = a.x;
-  MARK_IN[1] = a.y;
-  MARK_IN[2] = b.x;
-  MARK_IN[3] = b.y;
-  MARK_IN[4] = lookCode(look);
-  MARK_IN[5] = r;
-  MARK_IN[6] = number ? 1 : 0;
-  MARK_IN[7] = sheet ? 1 : 0;
-  const out = markerFast(6502);
+  // the arrows' directions are the engine's cos and sin (here, the same Math calls the TypeScript body makes), so the
+  // module asks the engine for nothing: 2026-12-21, the engine call from wasm costs about 15 ns each, 28 per arrow pair
+  // (no early return here: the module says None for a line too short for its bubbles, as the TypeScript body does)
+  const len = dist(a, b);
+  const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  const angle = Math.atan2(u.y, u.x) + (look === "left" ? Math.PI / 2 : -Math.PI / 2);
+  SECTION_IN[0] = a.x;
+  SECTION_IN[1] = a.y;
+  SECTION_IN[2] = b.x;
+  SECTION_IN[3] = b.y;
+  SECTION_IN[4] = r;
+  SECTION_IN[5] = number ? 1 : 0;
+  SECTION_IN[6] = sheet ? 1 : 0;
+  SECTION_IN[7] = Math.cos(angle);
+  SECTION_IN[8] = Math.sin(angle);
+  const spread = Math.acos(r / (ARROW_REACH * r));
+  for (let i = 0; i <= ARROW_STEPS; i++) {
+    const t = angle - spread + (2 * spread * i) / ARROW_STEPS;
+    SECTION_IN[9 + 2 * i] = Math.cos(t);
+    SECTION_IN[10 + 2 * i] = Math.sin(t);
+  }
+  const out = markerFast(6502, SECTION_IN);
   if (out === null) return sectionMarkerTs(a, b, look, r, number, sheet);
   return drawingFrom(out, [number, sheet]);
 }
 
+/** sectionMarker's fast-lane input: the line, the radius, the two bubble flags, the tip's cos and sin, the fan's (kept). */
+const SECTION_IN = new Float64Array(7 + 2 + 2 * (ARROW_STEPS + 1));
 /** The fast lane's input for a marker (8 numbers), kept from call to call. */
 const MARK_IN = new Float64Array(8);
 /** The fast lane's answer, kept from call to call (made larger once when a drawing has more numbers). */
 let MARK_OUT = new Float64Array(256);
 
-/** Runs marker op `op` on MARK_IN through the fast lane; null where the TypeScript body is to run. */
-function markerFast(op: number): Float64Array | null {
-  let k = wasm.fastInto(op, MARK_IN, MARK_OUT);
+/** Runs marker op `op` on `input` through the fast lane; null where the TypeScript body is to run. */
+function markerFast(op: number, input: Float64Array = MARK_IN): Float64Array | null {
+  let k = wasm.fastInto(op, input, MARK_OUT);
   if (k < 0) return null;
   if (k > MARK_OUT.length) {
     MARK_OUT = new Float64Array(k);
-    k = wasm.fastInto(op, MARK_IN, MARK_OUT);
+    k = wasm.fastInto(op, input, MARK_OUT);
   }
   return MARK_OUT;
 }

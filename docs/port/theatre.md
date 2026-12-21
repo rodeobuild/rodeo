@@ -75,7 +75,6 @@ Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was 
   Pass 2026-12-21: the caller cannot take flat numbers: each page and cell goes into a NewShape whose `points` are {x, y} objects
   (labels.ts), so the objects are built whatever the module answers. What is left is the answer's copy (about 5 µs) and the module's
   loop over 40 pages; no change made.
-- 3D beam (36 segments), bare harness 2026-12-21: beamShape routed 1.27 to 1.45 µs against TypeScript 0.91 to 0.96 (gap 0.34 to 0.54; was 1.58 against 1.26 in the check). The answer is read into a kept array now (fastInto, the rim read in a loop; the module's answer was a new array per call). The 116 numbers come back and the TypeScript builds 36 points, which costs more than the TypeScript loop; open. beamShapeWasm.check.ts: 1,500 cases, 0 differences.
 - Audit (60 seeded show checks): overlapsOf of 40 ranges (no overlaps in the typical case), bare harness 2026-12-21: routed 263 ns against TypeScript 58 to 59 (gap 205; was 450 routed). Pass 2026-12-21: the fast arm writes the pairs straight into the answer (audit_numbers.rs overlaps_into; it was a Vec, a Value and a copy of the input per call): routed 198 ns against 58 (gap 140; the lane with the 121 numbers in is 143 of it, the 40 writes in TypeScript 52). auditNumbersWasm.check.ts counts it through fastInto: 1,500 cases, 0 differences. Still open. The input and the answer are kept arrays now, so the cost left is the fixed call and the copy of 121 numbers in. auditNumbersWasm.check.ts: 1,500 cases, 0 differences; open.
 - Beam coverage map (extent of 768 outline points): poolExtentOf about 6 µs module against 1.5 to 3 TypeScript (was 7.9
   against 0.6). The outline crosses per call (open; needs it held per redraw).
@@ -83,6 +82,7 @@ Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was 
   of the 2.6 in the module's loop itself (about 3 ns a point, four bounds a point, branchy js::min/max), not the crossing; select-
   based bounds came out the same (3.05 µs), and wasm's own min and max need LLVM intrinsics that stable Rust won't link to.
   The open fix is SIMD (f64x2 min with the NaN rule) or a held outline per redraw, neither done.
+  Measured 2026-12-21 (weak points pass, bare harness, 768 points): routed 2.59 µs against TypeScript 0.69 to 0.76. The input's 1,536 numbers written by a loop are about 0.8 µs of it and the module's reduction about 1.2 µs (about 1.6 ns a point); even a free reduction would leave the write, so this stays open until the outline is held per redraw.
 - DMX patch: patchIssues of 2,000 rows, bare harness 2026-12-21: routed 0.92 to 0.96 ms against TypeScript 0.74 (the spans'
   table is now written in place, no array of four per span; was 0.79 against 0.56 in the check). A profile puts most of both in
   the Sets the events are replayed into (the same `add` in both paths), so the gap is the channel codes (a trimmed name and a Map
@@ -97,6 +97,7 @@ doorOversOf and the transitions quad overlap. Their bullets are gone.
 
 ## Resolved weak points
 
+- 3D beam (beamShape, 36 segments, stage 63 op 6301), bare harness 2026-12-21: routed 1.52 µs against TypeScript 1.39 to 1.68 (level; was 1.27 to 1.45 against 0.91 to 0.96). The module asked the engine for a cosine and a sine per segment (72 calls, about 15 ns each from wasm); the TypeScript now passes them (cached per segment count, the same Math calls) with the half angle's, so the module asks nothing. beamShapeWasm.check.ts: 1,500 cases, 0 differences.
 - Compare Cable List (300 circuits), bare harness 2026-12-21 (the codes written in place, a loop not an array of three per row): routed 209 to 236 µs against TypeScript 193 to 220, about 8% (within 10%; was 215 against 166 in the check). Level, so resolved.
 - hitEquipment over 2,000 items (equipment pointer): resolved 2026-12-21 by the held items: 2.8 µs held against 45 TypeScript (was 85 against 49, routed 100). Numbers on the equipment line above.
 - deviceHit over 200 devices (schematic): resolved 2026-12-21 by the held devices: 3.4 µs against 7.8 TypeScript (was 67.5 against 9.9 routed; 68.8 in the same run). Numbers on the schematic line above.
