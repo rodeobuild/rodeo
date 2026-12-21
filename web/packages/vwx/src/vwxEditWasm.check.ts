@@ -8,6 +8,7 @@
 // fails; an error must have the same message on both sides. Ends with the timings of growBox3 on a large point list.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { mitreCutsTs } from "./mitreCuts.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
@@ -31,7 +32,6 @@ import {
   hasGuid,
   headersOverlap,
   holdsText,
-  mitreCuts,
   pointGap,
   placeBox3,
   readableAngle,
@@ -220,7 +220,7 @@ for (let i = 0; i < 6000 * ROUNDS; i++) {
   const b = { lo: num(), hi: num() };
   const ea = pick(ENDS);
   const eb = pick(ENDS);
-  check("mitreCuts", 846, [a, la, ea, b, lb, eb], () => mitreCuts(a, la, ea, b, lb, eb));
+  check("mitreCuts", 846, [a, la, ea, b, lb, eb], () => mitreCutsTs(a, la, ea, b, lb, eb));
 }
 for (let i = 0; i < 4000 * ROUNDS; i++) {
   const c = pt();
@@ -233,7 +233,7 @@ for (let i = 0; i < 4000 * ROUNDS; i++) {
   const b = { lo: -w * (0.5 + rnd()), hi: w * (0.5 + rnd()) };
   const ea = pick(ENDS);
   const eb = pick(ENDS);
-  check("mitreCuts", 846, [a, la, ea, b, lb, eb], () => mitreCuts(a, la, ea, b, lb, eb));
+  check("mitreCuts", 846, [a, la, ea, b, lb, eb], () => mitreCutsTs(a, la, ea, b, lb, eb));
 }
 
 // ---- boxes ----------------------------------------------------------------------------------------------------------

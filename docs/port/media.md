@@ -22,9 +22,11 @@ host's mesh digests. Port USDZ first.
 - [ ] ➖ **Plug-in host and sandbox** — `web/src/features/plugins/host.ts` — — — — dispatch, bootstrap, worker, editor, manager
 - [ ] ➖ **Workspace plug-ins** — `web/src/features/vwplugins/index.ts` — — — — event loop, runner, tiny pose transforms
 - [ ] ➖ **USDZ export dialog** — `web/src/features/usdz/export.ts` — — — — dialog and text
-- [ ] 🟡 **Branch units** — `web/src/features/branches/units.ts` — vwx branch_merge (keepOnly) — `web/src/features/branches/mergeWasm.check.ts` — keepOnly is routed (the check compares it with keepOnlyTs); hashSpan (the record fingerprint, a byte loop over each unit's records) and the writer's renumber loops (renumberU16 to renumberNames, writeDocument) stay TypeScript; per read and per merge
+- [ ] 🟡 **Branch units** — `web/src/features/branches/units.ts` — vwx branch_merge (keepOnly) — `web/src/features/branches/mergeWasm.check.ts` — keepOnly is routed (the check compares it with keepOnlyTs); hashSpan is routed too: units.ts's readUnits hashes every unit after its walk in one call (op 1469 hashSpans, vwx branch_merge.rs, which holds the fingerprint now that compare_units.rs uses it), checked by web/src/features/branches/hashSpansWasm.check.ts: 20,022 units of 25 public samples and 4,875 made-up spans compared, 0 differences; the writer's renumber loops (renumberU16 to renumberNames, writeDocument) stay TypeScript; per read and per merge. Found by the 2026-12-21 survey
 
 ## Weak points
+
+- Branch units, hashSpan (op 1469): readUnits 241 ms TypeScript against 278 ms with the module on the largest public sample (147,423 records, best of three, warm). The module pays one copy of every record's bytes across per read; the copy is the likely cost, not measured on its own. Kept routed for parity; a lever is to hash in Rust straight from the container bytes, without the copy.
 
 ## Notes
 

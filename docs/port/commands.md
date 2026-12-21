@@ -66,6 +66,8 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 ## Weak points
 
 - Georeferencing single points (site ops 2014 to 2016, and eastNorth, drawingToGeo, geoToDrawing as one-point calls to 2007 to 2009) are slower routed: 100,000 drawingToGeo calls, one module call each, TypeScript 54.8 ms against module 350 ms warm, best of three (about six times); one-point eastNorth 0.0032 ms against 0.0003 ms. Kept for parity. The fix is in the callers: kmlExport.ts, treeSurveyImport.ts and shapefileExport.ts should hand their points over as one batch (2007 to 2009) instead of looping over the single point.
+- Rotate 3D, selectionBox (op 1470 pointsBox): the box of 20,000 triangles and 20,000 edges takes 0.50 ms TypeScript and 1.22 ms routed (warm, best of three). The module call costs more than the loop it replaces; kept routed for parity. A lever: take the selection's shapes from one call, not a copy per object.
+
 - Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
   blur 3,475 against 2,671, every effect 4,180 against 3,327; 512 × 512: 11.3 against 10.4, 25.2 against 17.7, 36.6 against 27.8.
   The colour set is level because the glue copies the 64 MB picture three times (in, out, and back into the picture), about what

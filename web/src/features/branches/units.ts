@@ -129,6 +129,8 @@ export function readUnits(bytes: Uint8Array): Units {
   const units = new Map<string, Unit>();
   const shells = new Map<string, Shell>();
   const lists = new Map<string, readonly string[]>();
+  // each unit's span, hashed in one call after the walk (hashSpans); the hash is set then
+  const spans: { key: string; from: number; to: number }[] = [];
 
   // units are set before their items are walked, so a duplicate GUID inside a container falls back to a # key
   const walk = (listKey: string, items: readonly Rec[]): void => {
@@ -147,21 +149,47 @@ export function readUnits(bytes: Uint8Array): Units {
         const aux = ch.slice(0, k);
         const inner = ch.slice(k, term ? ch.length - 1 : ch.length);
         const auxEnd = aux.length ? subtreeEnd(aux[aux.length - 1]) : r.index;
-        units.set(key, { key, parent: listKey, start: r.index, end: subtreeEnd(r), type: r.type, hash: hashSpan(recs, r.index, auxEnd), split: true });
+        units.set(key, { key, parent: listKey, start: r.index, end: subtreeEnd(r), type: r.type, hash: "", split: true });
+        spans.push({ key, from: r.index, to: auxEnd });
         shells.set(key, { auxEnd, term: term ? term.index : null, owner: ch[0].owner });
         keys.push(key);
         walk(key, inner);
       } else {
         const e = subtreeEnd(r);
-        units.set(key, { key, parent: listKey, start: r.index, end: e, type: r.type, hash: hashSpan(recs, r.index, e), split: false });
+        units.set(key, { key, parent: listKey, start: r.index, end: e, type: r.type, hash: "", split: false });
+        spans.push({ key, from: r.index, to: e });
         keys.push(key);
       }
     }
     lists.set(listKey, keys);
   };
   walk("", roots);
+  const hashes = hashSpans(recs, spans.map((s) => [s.from, s.to]));
+  spans.forEach((s, i) => units.set(s.key, { ...units.get(s.key)!, hash: hashes[i] }));
 
   return { header: c.header, source: bytes, recs, roots, names, units, lists, shells, used, nameTypes, topName };
+}
+
+/** The op in vwx.wasm that gives hashSpan for many spans at once (packages/vwx/rust/src/branch_merge.rs). */
+const HASH_SPANS_OP = 1469;
+
+/** hashSpan of each [from, to] span (inclusive), in one call: the records' bytes go across end to end. */
+export function hashSpans(recs: readonly Rec[], spans: readonly (readonly [number, number])[]): string[] {
+  if (spans.length === 0) return [];
+  let total = 0;
+  for (const r of recs) total += r.data.length;
+  const bytes = new Uint8Array(total);
+  const lens: number[] = new Array(recs.length);
+  let at = 0;
+  for (let i = 0; i < recs.length; i++) {
+    bytes.set(recs[i].data, at);
+    lens[i] = recs[i].data.length;
+    at += lens[i];
+  }
+  const flat: number[] = [];
+  for (const [from, to] of spans) flat.push(from, to);
+  const out = wasm.call(HASH_SPANS_OP, [bytes, lens, flat]);
+  return out === NO_WASM ? spans.map(([from, to]) => hashSpan(recs, from, to)) : (out as string[]);
 }
 
 /** The fingerprint of records from..to (inclusive): 16 hex digits. */

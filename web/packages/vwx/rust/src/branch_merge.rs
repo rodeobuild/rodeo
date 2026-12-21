@@ -989,6 +989,53 @@ fn read_keep(v: &Value) -> R<HashSet<String>> {
     Ok(out)
 }
 
+/** The fingerprint of records from..=to: two 32-bit FNV-style mixes of the bytes that say what a record is, 16 hex digits. */
+pub(crate) fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
+    const M1: i32 = 0x9e37_79b1u32 as i32;
+    const M2: i32 = 0x85eb_ca77u32 as i32;
+    let mut h1: i32 = 0x811c_9dc5u32 as i32;
+    let mut h2: i32 = 0x41c6_ce57u32 as i32;
+    for d in data.iter().take(to.saturating_add(1)).skip(from) {
+        // size, next marker and saved pointer (+0x00..+0x17) and the owner (+0x26..+0x2d) change with where a record sits
+        for k in 0x18..0x26usize.min(d.len()) {
+            h1 = (h1 ^ d[k] as i32).wrapping_mul(M1);
+            h2 = (h2 ^ d[k] as i32).wrapping_mul(M2);
+        }
+        for &byte in d.iter().skip(0x2e) {
+            h1 = (h1 ^ byte as i32).wrapping_mul(M1);
+            h2 = (h2 ^ byte as i32).wrapping_mul(M2);
+        }
+        h1 = (h1 ^ (d.len() & 0xffff) as i32).wrapping_mul(M1);
+        h2 = (h2 ^ (d.len() >> 16) as i32).wrapping_mul(M2);
+    }
+    format!("{:08x}{:08x}", h1 as u32, h2 as u32)
+}
+
+/// hashSpans (op 1469): the fingerprints of many spans at once. `recs` is every record's bytes end to end, `lens` each
+/// record's length and `spans` the pairs (from, to) inclusive, record indices; one string out per pair.
+pub(crate) fn hash_spans(recs: &[u8], lens: &[f64], spans: &[f64]) -> R<Vec<String>> {
+    let mut data: Vec<&[u8]> = Vec::with_capacity(lens.len());
+    let mut at = 0usize;
+    for &l in lens {
+        let n = l as usize;
+        let end = at.checked_add(n).filter(|&e| e <= recs.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        data.push(&recs[at..end]);
+        at = end;
+    }
+    if spans.len() % 2 != 0 {
+        return Err(to_typescript("spans that are not pairs"));
+    }
+    let mut out = Vec::with_capacity(spans.len() / 2);
+    for p in spans.chunks_exact(2) {
+        let (from, to) = (p[0] as usize, p[1] as usize);
+        if from <= to && to >= data.len() {
+            return Err(to_typescript("a span outside the records given"));
+        }
+        out.push(hash_span(&data, from, to));
+    }
+    Ok(out)
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let bytes = |i: usize| input.at(i).as_bytes().ok_or_else(|| to_typescript("an argument that is not bytes is the TypeScript's to read"));
     match op {
@@ -1002,6 +1049,12 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let t = read_units(theirs)?;
             let m = merge_units(&b, &o, &t, &choices)?;
             Ok(merge_value(&m))
+        }
+        1469 => {
+            let recs = bytes(0)?;
+            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let spans = input.at(2).nums().ok_or_else(|| to_typescript("spans that are not numbers"))?;
+            Ok(Value::Arr(hash_spans(recs, &lens, &spans)?.into_iter().map(Value::Str).collect()))
         }
         1463 => {
             let u = bytes(0)?;
