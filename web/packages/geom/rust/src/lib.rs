@@ -4,7 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, its sections, rib triangles and lifted faces at ops 904 to 906, and the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 90 trimPlan (the Trim tool's hover plan, op 9001), module 15 surfaceBooleans (the union, intersection and difference of outlines, ops 1500 to 1502).
 //! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404), module 60 snapGrid, module 80 hatchLines (the redraw's visible hatch lines, op 8000, and the Hatch tool's clipped cut, op 8001), module 81 hatchLines' tile cells (op 8100), module 20 lispCurves (the CAD plug-in LISP curve maths, ops 2000 to 2010), module 21 unseenParts (Make 2D, op 2101), module 22 the panorama's unroll (op 2201, panorama.rs), module 23 the camera paths (ops 2301 to 2313, anim_path.rs), module 24 the calculators' maths (ops 2401 to 2407, calculator_maths.rs), module 25 the dimension layout and measurements (ops 2501 to 2511, dimension_layout.rs), module 26 the 2D tools' pointer hit tests (ops 2601 and 2602, tool_hits.rs).
 //! module 27 the engineering calculators (op 2701 the simple beam solve, ops 2702 and 2703 the polygon and ellipse sections, engineering.rs).
 //! module 29 the conductor sizing calculator (ops 2901 to 2903: kAt, solveConductor, approxAwgNumber, conductor.rs).
@@ -109,7 +109,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => extract::call(own, input),
         },
         9 => match own {
-            1..=3 => chain::call(own, input),
+            1..=6 => chain::call(own, input),
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),

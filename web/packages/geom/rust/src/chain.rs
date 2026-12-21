@@ -228,6 +228,58 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let flip = matches!(input.at(2), Value::Bool(true));
             Ok(path_value(&pts, closed, flip))
         }
+        4 => {
+            // chainSections(profile, datum): [continuous (x, y), repeating (x, y, all in one run), counts, locus (x, y, or
+            // none), top]. Output { continuous (x, y), repeating (x, y, all in one run), counts }.
+            let cont = read_f64s(input.at(0))?;
+            let rep = read_f64s(input.at(1))?;
+            let counts = read_f64s(input.at(2))?;
+            let locus = read_f64s(input.at(3))?;
+            let top = matches!(input.at(4), Value::Bool(true));
+            let xs: Vec<f64> = cont.chunks_exact(2).map(|c| c[0]).collect();
+            let ys: Vec<f64> = cont.chunks_exact(2).map(|c| c[1]).collect();
+            let (rx, ry) = if locus.len() == 2 {
+                (locus[0], locus[1])
+            } else {
+                (js::max_of(&xs), if top { js::max_of(&ys) } else { js::min_of(&ys) })
+            };
+            let section = |src: &[f64]| -> Vec<f64> { src.chunks_exact(2).flat_map(|c| [rx - c[0], c[1] - ry]).collect() };
+            let continuous = section(&cont);
+            let mut repeating: Vec<f64> = Vec::with_capacity(rep.len());
+            let mut at = 0usize;
+            for n in &counts {
+                let n = *n as usize;
+                repeating.extend(section(&rep[2 * at..2 * (at + n)]));
+                at += n;
+            }
+            Ok(Value::Obj(vec![
+                (Key::from("continuous"), Value::Nums(continuous)),
+                (Key::from("repeating"), Value::Nums(repeating)),
+            ]))
+        }
+        5 => {
+            // ribTriangles(rib, section, options): [rib (at x, y, out x, y, across x, y), section (x, y), thickness, elevation].
+            let r = read_f64s(input.at(0))?;
+            let sec: Vec<P2> = read_f64s(input.at(1))?.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+            let o = Options { center_ribs: false, corner_ribs: false, thickness: read_num(input.at(2))?, spacing: 0.0, elevation: read_num(input.at(3))? };
+            let rib = Rib { at: [r[0], r[1]], out: [r[2], r[3]], across: [r[4], r[5]] };
+            Ok(Value::Nums(rib_triangles(&rib, &sec, &o)?))
+        }
+        6 => {
+            // liftedFaces(triangles, base): each whole triangle's z less base, as nine numbers each.
+            let tris = read_f64s(input.at(0))?;
+            let base = read_num(input.at(1))?;
+            let mut out: Vec<f64> = Vec::with_capacity(tris.len());
+            let mut i = 0usize;
+            while i + 8 < tris.len() {
+                for k in 0..9 {
+                    let v = tris[i + k];
+                    out.push(if k % 3 == 2 { v - base } else { v });
+                }
+                i += 9;
+            }
+            Ok(Value::Nums(out))
+        }
         _ => Err(format!("no operation {own} in chain")),
     }
 }

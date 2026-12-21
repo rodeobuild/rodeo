@@ -58,8 +58,33 @@ export interface ChainRib {
 
 const TOL = 1e-6;
 
-/** The sections, x out from the path and y up from the reference: a locus, or the top or bottom right of the continuous shape's box. */
+/** The sections, x out from the path and y up from the reference: a locus, or the top or bottom right of the continuous shape's box (op 904 in the module; chainSectionsTs otherwise). */
 export function chainSections(profile: ChainProfile, datum: ChainDatum): { continuous: Pt[]; repeating: Pt[][] } {
+  const out = wasm.call(904, [
+    Float64Array.from(profile.continuous.flatMap((p) => [p.x, p.y])),
+    Float64Array.from(profile.repeating.flatMap((s) => s.flatMap((p) => [p.x, p.y]))),
+    Float64Array.from(profile.repeating.map((s) => s.length)),
+    profile.locus ? Float64Array.from([profile.locus.x, profile.locus.y]) : new Float64Array(0),
+    datum === "top",
+  ]);
+  if (out === NO_WASM) return chainSectionsTs(profile, datum);
+  const r = out as { continuous: ArrayLike<number>; repeating: ArrayLike<number> };
+  const pairs = (a: ArrayLike<number>, from: number, to: number): Pt[] => {
+    const q: Pt[] = [];
+    for (let i = from; i + 1 < to; i += 2) q.push({ x: a[i] as number, y: a[i + 1] as number });
+    return q;
+  };
+  const repeating: Pt[][] = [];
+  let at = 0;
+  for (const s of profile.repeating) {
+    repeating.push(pairs(r.repeating, at, at + 2 * s.length));
+    at += 2 * s.length;
+  }
+  return { continuous: pairs(r.continuous, 0, r.continuous.length), repeating };
+}
+
+/** chainSections in TypeScript alone: the fallback where the module is not in use. */
+export function chainSectionsTs(profile: ChainProfile, datum: ChainDatum): { continuous: Pt[]; repeating: Pt[][] } {
   const xs = profile.continuous.map((p) => p.x);
   const ys = profile.continuous.map((p) => p.y);
   const ref = profile.locus ?? { x: Math.max(...xs), y: datum === "top" ? Math.max(...ys) : Math.min(...ys) };
@@ -172,13 +197,37 @@ export function chainRibs(path: ChainPath, reach: number, o: ChainOptions): Chai
 
 /** One rib's solid: the section given its thickness. */
 export function ribTriangles(rib: ChainRib, section: readonly Pt[], o: ChainOptions): number[] {
-  const ring = (side: number): Point3[] =>
+  const out = wasm.call(905, [Float64Array.from([rib.at.x, rib.at.y, rib.out.x, rib.out.y, rib.across.x, rib.across.y]), Float64Array.from(section.flatMap((p) => [p.x, p.y])), o.thickness, o.elevation]);
+  if (out === NO_WASM) return ribTrianglesTs(rib, section, o);
+  return out as number[];
+}
+
+/** ribTriangles in TypeScript alone: the fallback where the module is not in use. */
+export function ribTrianglesTs(rib: ChainRib, section: readonly Pt[], o: ChainOptions): number[] {
+  const ring =(side: number): Point3[] =>
     section.map((p): Point3 => [
       rib.at.x + rib.out.x * p.x + (rib.across.x * side * o.thickness) / 2,
       rib.at.y + rib.out.y * p.x + (rib.across.y * side * o.thickness) / 2,
       o.elevation + p.y,
     ]);
   return skinned([ring(-1), ring(1)], false);
+}
+
+/** The triangles lifted down by `base` (each z less base), as faces of nine numbers, whole triangles only (op 906 in the module; liftedFacesTs otherwise). */
+export function liftedFaces(tris: readonly number[], base: number): number[][] {
+  const out = wasm.call(906, [Float64Array.from(tris), base]);
+  if (out === NO_WASM) return liftedFacesTs(tris, base);
+  const flat = out as number[];
+  const faces: number[][] = [];
+  for (let i = 0; i < flat.length; i += 9) faces.push(flat.slice(i, i + 9));
+  return faces;
+}
+
+/** liftedFaces in TypeScript alone. */
+export function liftedFacesTs(tris: readonly number[], base: number): number[][] {
+  const faces: number[][] = [];
+  for (let i = 0; i + 8 < tris.length; i += 9) faces.push(tris.slice(i, i + 9).map((v, k) => (k % 3 === 2 ? v - base : v)));
+  return faces;
 }
 
 export interface ChainPlan {
@@ -262,6 +311,6 @@ export function chainSolidsTs(path: ChainPath, sections: { continuous: readonly 
   if (sections.repeating.length && o.centerRibs && !(o.spacing > 0)) return "The spacing must be more than 0.";
   const continuous = chainContinuous(path, sections.continuous, o.elevation);
   const standing = sections.repeating.length ? chainRibs(path, chainReach(sections.repeating), o) : [];
-  const ribs = sections.repeating.flatMap((section) => standing.flatMap((rib) => ribTriangles(rib, section, o)));
+  const ribs = sections.repeating.flatMap((section) => standing.flatMap((rib) => ribTrianglesTs(rib, section, o)));
   return { continuous, ribs };
 }
