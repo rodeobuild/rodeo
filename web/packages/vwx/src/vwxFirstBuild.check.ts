@@ -44,12 +44,23 @@ const fail = (what: string, detail: string): void => {
 /** How many of the module's answers were taken, per op, for the drawing read now (a hand-back is not counted), and in all. */
 const taken: Record<number, number> = {};
 const total: Record<number, number> = {};
+/**
+ * The answers the module gave while the copy's tree was not yet built when the call was made, per op, for the drawing read
+ * now. Any answered read builds the tree (HeldMirror.read), and since 2026-12-21 the object index's whole build reads the
+ * layers' walks from the open copy (op 1471, model.ts moduleLayers), which builds it on a drawing's first reads. So a first
+ * build may be answered after that walk, never before it: only the walk itself may answer an unbuilt tree.
+ */
+const takenUnbuilt: Record<number, number> = {};
+/** model_index.rs's layer walk (op 1471): the one read that may answer, and so build, a tree not yet built */
+const LAYER_WALK = 1471;
 
 /** Counts the answers of the held copy's reads that the module gave (not NO_WASM). */
 function counting(held: HeldMirror): void {
   const read = held.read.bind(held);
   held.read = (op: number, input: unknown[], options?: { oneBuffer?: boolean }): unknown => {
+    const wasBuilt = held.built;
     const out = read(op, input, options);
+    if (out !== NO_WASM && !wasBuilt) takenUnbuilt[op] = (takenUnbuilt[op] ?? 0) + 1;
     if (out !== NO_WASM) {
       taken[op] = (taken[op] ?? 0) + 1;
       total[op] = (total[op] ?? 0) + 1;
@@ -87,13 +98,15 @@ function reading(label: string, bytes: Uint8Array, name: string, built: boolean)
   if (!held) return fail(label, "no held copy");
   if (built) held.build();
   for (const k of Object.keys(taken)) delete taken[Number(k)];
+  for (const k of Object.keys(takenUnbuilt)) delete takenUnbuilt[Number(k)];
   counting(held);
   const got = reads(mod);
   const want = reads(ts);
   if ((want as { holdsParts: boolean }).holdsParts) holdsTrue++;
   const d = differ(got, want);
   if (d) fail(`${label} ${built ? "tree built" : "tree not built"}`, d);
-  if (!built && Object.keys(taken).length) fail(`${label} tree not built`, `module answered: ${JSON.stringify(taken)}`);
+  const early = Object.keys(takenUnbuilt).filter((op) => Number(op) !== LAYER_WALK);
+  if (!built && early.length) fail(`${label} tree not built`, `module answered before its tree was built: ${JSON.stringify(takenUnbuilt)}`);
   if (built && taken[1100] !== undefined) coverage++;
 }
 
