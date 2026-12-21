@@ -485,18 +485,24 @@ What that leaves open:
   comes before it. Both are left in the layout they have, and the notes say
   how many: a wall or material in an exported file is not what the year
   expects, and what Vectorworks does with it is not known.
-- **2022** is not written, because of its three style records. Against its
-  own 2023 save (the four cases, 2026-12-13): the layers, view settings and
-  viewports agree after the session bytes; the components lose 10 bytes from
-  +0x82 in each block (the rule in the table, 12 of 12 blocks); and the style
-  records (102, 107, 127) are 233 bytes shorter (237 for 127). That is not a
-  cut of zeros. The 2023 wall-style body's middle is 242 bytes with 11 non-zero
-  bytes (`01`, `02`, `ff ff`), and the 2022 one keeps 9 of them, two non-zero;
-  the one window of the 2023 middle that matches those 9 removes non-zero
-  bytes too, and the roof style's 93 bytes match no window at all. Four
-  default samples can't place them, and every drawing has the three records, so
-  2022 stays unwritten. **2021 and before**: no 2027 drawing has been measured
-  against them; the list is in docs/formats/vwx.md under Next.
+- **2022** is written for the default styles only. Against its own 2023 save
+  (the four cases): the layers, view settings and viewports agree after the
+  session bytes; the components lose 10 bytes from +0x82 in each block (the
+  rule in the table, 12 of 12 blocks); and the style records (102, 107, 127)
+  are 233 bytes shorter (237 for the roof). That is not a cut: the 2023 default
+  wall body is 683 bytes, sharing its first 410 and last 31 with the 2022 body
+  of 450; between them the 2023 middle (242 bytes, 11 non-zero) becomes 2022's
+  9 bytes (two non-zero, at +0x19e and +0x1a2), and the roof's 351 bytes become
+  114. The rule matches the default body exactly (every one of the 139 rosetta
+  2023 saves holds it), and a style that differs is left. Five more native 2022
+  saves (onokennote) hold walls at 450 bytes in three bodies, so a 450-byte
+  style is not the default by its size. **2021**: the default wall style is 74
+  bytes in both 2021 saves, starting with five `cc` bytes at +0x0c (the
+  exporter's fill): the 2022 default steps to it. The slab and roof differ
+  between the two 2021 saves, and so do the 2022 roofs (450, 534, 702, 786).
+  **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
+  not found. Its records of several types are 4 bytes shorter than 2021's (the
+  list is in docs/formats/vwx.md under Next).
 - **The 2022 saves' other differences are data**: the name table (55) gains
   `NNA_IfcSlab` (+30 bytes) and one record format (47) with two records (48),
   as the 2023 saves gain their own; the pointer table (33), the tagged

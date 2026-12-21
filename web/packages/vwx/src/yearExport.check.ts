@@ -10,7 +10,7 @@ import { blankDrawing } from "./blank.ts";
 import { concat, encodeUtf16, setU16, setU32, u32be } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import { openVwx } from "./index.ts";
-import { exportForYear, fileYear, headerForYear, madeHeader, recordsForYear, VWX_EXPORT_YEARS, type YearReport } from "./yearExport.ts";
+import { exportForYear, exportForYearUnchecked, fileYear, headerForYear, madeHeader, recordsForYear, VWX_EXPORT_YEARS, type YearReport } from "./yearExport.ts";
 
 const HEAD = 0x50;
 
@@ -249,13 +249,28 @@ console.log("ok  components: 296-byte blocks become 294-byte ones for 2025");
   assert.equal(report.unfit.get(69), 1);
 }
 {
-  // the 2022 saves' style records (102, 107, 127) have no rule: they pass through and are counted
-  const style = record(102, filler(683, 12));
+  // the default wall, slab and roof styles (102, 107, 127) go to their 2022 bodies; any other style is left and counted as unfit
+  const wall23 = new Uint8Array(683);
+  for (const [p, v] of [[0x10, 0xc0], [0x11, 0x62], [0x12, 0x40], [0x13, 0x01], [0x17, 0x02], [0x1b, 0x02], [0x1d, 0x01], [0x1e, 0x01], [0x20, 0x01], [0x21, 0x01], [0x22, 0x01], [0x24, 0x01], [0x30, 0x01], [0x8b, 0x01], [0xe5, 0x01], [0x199, 0x01], [0x19a, 0x02], [0x1c8, 0x01], [0x1e2, 0x01], [0x1f4, 0x01], [0x20e, 0x01], [0x24c, 0x01], [0x24e, 0x01], [0x24f, 0xff], [0x250, 0xff], [0x25f, 0x01], [0x263, 0x01]]) wall23[p] = v;
+  const wall22 = new Uint8Array(450);
+  for (const [p, v] of [[0x10, 0xc0], [0x11, 0x62], [0x12, 0x40], [0x13, 0x01], [0x17, 0x02], [0x1b, 0x02], [0x1d, 0x01], [0x1e, 0x01], [0x20, 0x01], [0x21, 0x01], [0x22, 0x01], [0x24, 0x01], [0x30, 0x01], [0x8b, 0x01], [0xe5, 0x01], [0x199, 0x01], [0x19e, 0x01], [0x1a2, 0x01]]) wall22[p] = v;
+  const style = record(102, wall23);
+  assert.deepEqual(down(102, wall23, 2023, 2022), wall22, "the default 2023 wall style is the 2022 one (450 bytes)");
+  assert.deepEqual(down(107, wall23, 2023, 2022), wall22, "and so is the default slab");
+  const wall21 = new Uint8Array(74);
+  for (const [p, v] of [[0x0c, 0xcc], [0x0d, 0xcc], [0x0e, 0xcc], [0x0f, 0xcc], [0x10, 0xcc], [0x11, 0x0c], [0x12, 0x63], [0x13, 0x40], [0x14, 0x01], [0x18, 0x02], [0x1c, 0x02], [0x1e, 0x01], [0x1f, 0x01], [0x21, 0x01], [0x22, 0x01], [0x23, 0x01], [0x25, 0x01]]) wall21[p] = v;
+  assert.deepEqual(down(102, wall22, 2022, 2021), wall21, "the default 2022 wall is the 2021 one (74 bytes, as base-sheet-2021 and RoadCaseTool hold it)");
+  const custom23 = wall23.slice();
+  custom23[0x30] = 0x02;
+  const custom = record(102, custom23);
+  const customReport = newReport();
+  assert.equal(recordsForYear([custom], 2023, 2022, customReport)[0], custom, "a style that is not the default is left as it is");
+  assert.equal(customReport.unfit.get(102), 1, "and counted as not laid out as the year above");
   const wall = record(68, filler(900, 3));
   const report = newReport();
   const out = recordsForYear([style, wall], 2023, 2022, report);
-  assert.equal(out[0], style, "a style is passed through");
-  assert.deepEqual([...report.undetermined], [[102, 1], [68, 1]], "and counted, with the wall");
+  assert.deepEqual(out[0].subarray(0x50), wall22, "the default style is the 2022 body");
+  assert.deepEqual([...report.undetermined], [[68, 1]], "a wall is counted as undetermined");
   const from27 = newReport();
   recordsForYear([wall], 2027, 2022, from27);
   assert.deepEqual([...from27.undetermined], [[68, 1]], "a wall is counted once on the way to 2022");
@@ -267,7 +282,7 @@ console.log("ok  components: 296-byte blocks become 294-byte ones for 2025");
   assert.deepEqual(recordsForYear([layer, view, vp], 2023, 2022, kept), [layer, view, vp]);
   assert.equal(kept.unfit.size, 0);
 }
-console.log("ok  2022: components lose 10 bytes from +0x82 (the nine after must be zero); styles, walls and the other unmeasured types are passed through and counted");
+console.log("ok  2022: components lose 10 bytes from +0x82 (the nine after must be zero); the default styles go to their 2022 bodies, other styles and walls are left and counted");
 
 // ---- viewports (122) -----------------------------------------------------------------------------------------
 
@@ -422,6 +437,49 @@ console.log("ok  symbol definitions and plug-in objects: their last fields move 
 }
 console.log("ok  other records pass through; walls are left and said so, materials take the 2027 u16 out");
 
+// ---- 2021 and 2020: the format numbers, the 2021 header, and the 2022 to 2021 wall style ---------------------
+
+{
+  // format 203 is 2020, 210 is 2021, 214 is 2022
+  const h = blank.slice(0, 0x100);
+  for (const [format, year] of [[203, 2020], [210, 2021], [214, 2022]] as const) {
+    const f = h.slice();
+    f[0x36] = format >> 8;
+    f[0x37] = format & 0xff;
+    assert.equal(fileYear(f), year, `format ${format} is ${year}`);
+  }
+  const header21 = headerForYear(readContainer(blank).header, 2021);
+  assert.equal(new TextDecoder().decode(header21.subarray(0x0e, 0x0e + 15)), "VectorWorks 210", "a 2021 file says format 210");
+  assert.equal((header21[0x36] << 8) | header21[0x37], 210);
+  assert.equal(header21.length, readContainer(blank).header.length, "the 2021 settings block is the 2022 one's length (base-sheet-2021: 0x9e0)");
+  assert.equal(header21[0xa58], 0);
+  assert.equal(fileYear(header21), 2021);
+}
+{
+  // a default 2022 wall style goes to the 2021 one (74 bytes); a slab or roof is left as 2022 has it, and counted
+  const wall22 = new Uint8Array(450);
+  for (const [p, v] of [[0x10, 0xc0], [0x11, 0x62], [0x12, 0x40], [0x13, 0x01], [0x17, 0x02], [0x1b, 0x02], [0x1d, 0x01], [0x1e, 0x01], [0x20, 0x01], [0x21, 0x01], [0x22, 0x01], [0x24, 0x01], [0x30, 0x01], [0x8b, 0x01], [0xe5, 0x01], [0x199, 0x01], [0x19e, 0x01], [0x1a2, 0x01]]) wall22[p] = v;
+  const report = newReport();
+  const slab22 = record(107, wall22);
+  const out = recordsForYear([record(102, wall22), slab22], 2022, 2021, report);
+  assert.equal(out[0].length, HEAD + 74, "the default wall is 74 bytes in 2021");
+  assert.equal(out[1], slab22, "the slab is left as it is");
+  assert.deepEqual([...report.undetermined], [[107, 1]], "and counted: no default 2021 slab is known");
+  assert.equal(recordsForYear([record(102, new Uint8Array(450).fill(3))], 2022, 2021, newReport())[0].length, HEAD + 450, "a style that is not the default is left as it is");
+}
+{
+  // 2020 is not written: no 2020 header or body rule, and the year is refused
+  assert.throws(() => exportForYearUnchecked(blank, 2020), /2020 files are not written/);
+  assert.throws(() => exportForYearUnchecked(blank, 2019), /the rules don't reach/, "the rules reach 2020 and later only");
+  // unchecked, the 2021 export of a blank drawing is a 2021 file whose notes say what it kept
+  const { bytes, notes } = exportForYearUnchecked(blank, 2021);
+  assert.equal(fileYear(bytes), 2021);
+  assert.ok(notes.some((n) => /view settings/.test(n)), `the notes name the view settings: ${notes.join("; ")}`);
+  const kept = cutRecords(readContainer(bytes).raw);
+  assert.equal(kept.length, cutRecords(readContainer(blank).raw).length, "the same records, as many as the blank drawing has");
+}
+console.log("ok  2021: format 210 and its header; the default 2022 wall is the 74-byte 2021 one; 2020 is refused and 2021 export says what it keeps");
+
 // With the public rosetta corpus (ROSETTA_DIR names its folder), the 2027 source of
 // resource.material.simple exported to 2023 has its material body byte for byte as the 2023 save has
 // it. Only that record is compared: walls (68) have no rule yet, so their bodies don't match.
@@ -451,8 +509,8 @@ if (rosettaDir) {
 // The four rosetta cases saved by Vectorworks for 2022 (and for 2023): components (69) from the 2027
 // source, through the 2023 and 2022 steps, match Vectorworks' 2022 save byte for byte outside each
 // block's 128-byte name (every export holds that name as zeros, the source has it: see FORMAT.md §1.5);
-// viewports (122) from the 2023 save match the 2022 save exactly; the three style records are
-// passed through and counted, and nothing else differs in layout.
+// viewports (122) from the 2023 save match the 2022 save exactly; the default wall, slab and roof
+// styles (102, 107, 127) from the 2023 save match the 2022 save exactly, and nothing else differs in layout.
 if (rosettaDir) {
   const cases = ["planar.rect.asym", "spatial.extrude.asym", "resource.hatch.two_layer", "annotation.viewport.sheet"];
   const recordsOf = (file: string): Uint8Array[] => cutRecords(readContainer(new Uint8Array(readFileSync(file))).raw);
@@ -480,10 +538,13 @@ if (rosettaDir) {
     const vp22 = bodies(save22, 122), vpFrom23 = bodies(recordsForYear(save23, 2023, 2022), 122);
     assert.equal(vpFrom23.length, vp22.length);
     vpFrom23.forEach((b, i) => assert.deepEqual(b, vp22[i], `${c}: viewport ${i} is the 2022 save's`));
-    // styles: no rule yet, so each is passed through (its 2022 save is shorter)
-    const styleCounts = newReport();
-    recordsForYear(src, 2027, 2022, styleCounts);
-    for (const t of [102, 107, 127]) assert.ok(styleCounts.undetermined.has(t), `${c}: style ${t} is counted, not converted`);
+    // styles: the default wall, slab and roof of the 2023 save are the 2022 save's (450, 450 and 534 bytes)
+    for (const t of [102, 107, 127]) {
+      const got = bodies(recordsForYear(save23, 2023, 2022), t);
+      const have = bodies(save22, t);
+      assert.equal(got.length, have.length, `${c}: as many style ${t} records`);
+      got.forEach((b, i) => assert.deepEqual(b, have[i], `${c}: style ${t} from the 2023 save is the 2022 save's`));
+    }
   }
-  console.log("ok  rosetta 2022: components from the 2027 source and the 2023 save match the 2022 saves outside their names; viewports match; styles are counted");
+  console.log("ok  rosetta 2022: components from the 2027 source and the 2023 save match the 2022 saves outside their names; viewports match; the default styles match");
 }

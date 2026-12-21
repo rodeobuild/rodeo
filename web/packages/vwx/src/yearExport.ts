@@ -30,13 +30,14 @@ const SETTING_2026 = 0xa58;
 const HEAD = 0x50;
 const TYPE_AT = 0x19;
 
-/** The format number each year's files carry. 2020's has not been seen. */
+/** The format number each year's files carry (2020's is the onoken sample's, a native 2020 save). */
 const FORMAT_OF: Readonly<Record<number, number>> = {
   2013: 175,
   2016: 186,
   2017: 191,
   2018: 195,
   2019: 199,
+  2020: 203,
   2021: 210,
   2022: 214,
   2023: 217,
@@ -324,6 +325,42 @@ const componentsFor2022: YearRule = (body) => {
   return out;
 };
 
+// ---- default wall, slab and roof styles, for 2022 and 2021 (102, 107, 127) -----------------------------
+//
+// Every one of the 139 rosetta saves for 2023 holds the default wall (102) and slab (107) style at 683
+// bytes, and the default roof (127) at 771, each byte the same in every drawing (138 of 139 slabs). The
+// four rosetta drawings saved for 2022 hold the same wall and slab at 450 bytes and the roof at 534,
+// each the same in all four; the two Ladybug 2022 saves hold the wall and slab at 450 too, but a roof
+// of 450 that is not the rosetta one. The 2023 bodies share their first 410 bytes with the 2022 ones
+// and their last 31 (wall) or 10 (roof): the 242 (wall) or 351 (roof) bytes between are what 2022
+// lays out in 9 (wall) or 114 (roof) bytes of its own, and no cut of the 2023 bytes gives them.
+// So a style is taken to 2022 only when it is the default in both years, as the bytes below give it;
+// a style that differs is left as it is and counted. The 2021 wall (base-sheet-2021, which 2022
+// exported, and RoadCaseTool, saved by 2021) is 74 bytes, the same in both; the 2021 slab and roof
+// are not the same in the two files, and no default 2021 roof is known.
+
+/** A body of `length` bytes that is zero except at the listed `[offset, value]` pairs (flat). */
+function sparse(length: number, pairs: readonly number[]): Uint8Array {
+  const out = new Uint8Array(length);
+  for (let k = 0; k < pairs.length; k += 2) out[pairs[k]] = pairs[k + 1];
+  return out;
+}
+
+/** Whether two bodies hold the same bytes. */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, p) => v === b[p]);
+}
+
+/** The default wall and slab style in 2023 (683 bytes) and in 2022 (450), and the roof in both (771 and 534). */
+const WALL_2023 = sparse(683, [0x10, 0xc0, 0x11, 0x62, 0x12, 0x40, 0x13, 0x01, 0x17, 0x02, 0x1b, 0x02, 0x1d, 0x01, 0x1e, 0x01, 0x20, 0x01, 0x21, 0x01, 0x22, 0x01, 0x24, 0x01, 0x30, 0x01, 0x8b, 0x01, 0xe5, 0x01, 0x199, 0x01, 0x19a, 0x02, 0x1c8, 0x01, 0x1e2, 0x01, 0x1f4, 0x01, 0x20e, 0x01, 0x24c, 0x01, 0x24e, 0x01, 0x24f, 0xff, 0x250, 0xff, 0x25f, 0x01, 0x263, 0x01]);
+const WALL_2022 = sparse(450, [0x10, 0xc0, 0x11, 0x62, 0x12, 0x40, 0x13, 0x01, 0x17, 0x02, 0x1b, 0x02, 0x1d, 0x01, 0x1e, 0x01, 0x20, 0x01, 0x21, 0x01, 0x22, 0x01, 0x24, 0x01, 0x30, 0x01, 0x8b, 0x01, 0xe5, 0x01, 0x199, 0x01, 0x19e, 0x01, 0x1a2, 0x01]);
+const ROOF_2023 = sparse(771, [0x10, 0xc0, 0x11, 0x62, 0x12, 0x40, 0x13, 0x01, 0x17, 0x02, 0x1b, 0x02, 0x1d, 0x01, 0x1e, 0x01, 0x20, 0x01, 0x21, 0x01, 0x22, 0x01, 0x24, 0x01, 0x30, 0x01, 0x8b, 0x01, 0xe5, 0x01, 0x199, 0x01, 0x19a, 0x02, 0x1c8, 0x01, 0x1e2, 0x01, 0x1f4, 0x01, 0x20e, 0x01, 0x24c, 0x01, 0x24e, 0x01, 0x251, 0x03, 0x25d, 0x01, 0x260, 0xfd, 0x261, 0xff, 0x275, 0x01, 0x277, 0x01, 0x27a, 0xfd, 0x27b, 0xff, 0x28f, 0x01, 0x291, 0x01, 0x294, 0xfd, 0x295, 0xff, 0x2ab, 0x01, 0x2ae, 0xfd, 0x2af, 0xff, 0x2c3, 0x03, 0x2ce, 0x40, 0x2cf, 0x8f, 0x2d0, 0x40]);
+const ROOF_2022 = sparse(534, [0x10, 0xc0, 0x11, 0x62, 0x12, 0x40, 0x13, 0x01, 0x17, 0x02, 0x1b, 0x02, 0x1d, 0x01, 0x1e, 0x01, 0x20, 0x01, 0x21, 0x01, 0x22, 0x01, 0x24, 0x01, 0x30, 0x01, 0x8b, 0x01, 0xe5, 0x01, 0x199, 0x01, 0x19c, 0x01, 0x19f, 0xfd, 0x1a0, 0xff, 0x1b3, 0x01, 0x1b5, 0x01, 0x1b8, 0xfd, 0x1b9, 0xff, 0x1cc, 0x01, 0x1ce, 0x01, 0x1d1, 0xfd, 0x1d2, 0xff, 0x1e7, 0x01, 0x1ea, 0xfd, 0x1eb, 0xff, 0x1fe, 0x03, 0x209, 0x40, 0x20a, 0x8f, 0x20b, 0x40]);
+const WALL_2021 = sparse(74, [0x0c, 0xcc, 0x0d, 0xcc, 0x0e, 0xcc, 0x0f, 0xcc, 0x10, 0xcc, 0x11, 0x0c, 0x12, 0x63, 0x13, 0x40, 0x14, 0x01, 0x18, 0x02, 0x1c, 0x02, 0x1e, 0x01, 0x1f, 0x01, 0x21, 0x01, 0x22, 0x01, 0x23, 0x01, 0x25, 0x01]);
+
+/** A rule that gives the body `to` when it is the body `from`, and null for any other. */
+const defaultStyle = (from: Uint8Array, to: Uint8Array): YearRule => (body) => (sameBytes(body, from) ? to.slice() : null);
+
 const symbolFor2026: YearRule = (body) => (body.length === 292 ? fieldsFor2026(body, SYMBOL_FIELDS) : null);
 const symbolFor2025: YearRule = (body) => (body.length === 292 ? fieldsFor2025(body, SYMBOL_FIELDS) : null);
 const symbolFor2023: YearRule = (body) => (body.length === 294 ? fieldsFor2023(body, SYMBOL_FIELDS) : null);
@@ -373,30 +410,45 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
     [122, viewportFor2024],
   ]),
   2023: new Map<number, YearRule>([[16, symbolFor2023], [86, pluginFor2023], [122, viewportFor2023], ...forTypes(STYLES, styleFor2023)]),
-  // 2022 has its own components (69). Its style types (102, 107, 127) have no rule (see UNDETERMINED),
-  // so a drawing for 2022 would carry them in the 2023 layout: that is why 2022 isn't in VWX_EXPORT_YEARS.
+  // 2022 has its own components (69), and the default wall, slab and roof styles (102, 107, 127: see above).
   // Layers, view settings and viewports are the same in 2022 as in 2023 on the four rosetta cases.
-  2022: new Map<number, YearRule>([[69, componentsFor2022]]),
+  2022: new Map<number, YearRule>([
+    [69, componentsFor2022],
+    [102, defaultStyle(WALL_2023, WALL_2022)],
+    [107, defaultStyle(WALL_2023, WALL_2022)],
+    [127, defaultStyle(ROOF_2023, ROOF_2022)],
+  ]),
+  // 2021: the wall style is 74 bytes (the default one only; see above). Components (69) are 286 bytes in
+  // both 2021 and 2022, and layers (31) 618 in the native 2021 save and the rosetta 2022 one.
+  2021: new Map<number, YearRule>([[102, defaultStyle(WALL_2022, WALL_2021)]]),
 };
 
 /**
- * Types whose layout changes on the way down but whose rule isn't worked out, with the steps (by
- * the year they lead to) in which they change. Walls (68) hold a style's settings, which change in
- * 2026, 2025 and 2023, and blocks of their own. The style types (102, 107, 127) change in 2022 by 233
- * or 237 bytes of a block that holds non-zero bytes, and the four 2022 saves show no cut of the 2023
- * bytes that gives the 2022 ones (the 2022 wall style's 9 bytes match one window of the 2023 block,
- * the roof style's 93 match none). A symbol definition, a plug-in object and a material have no 2022
- * save in the corpus at all. Materials (19) and the 2023 rules are in STEPS.
+ * The types whose step to the year below has no rule, by the year the step leads to, with the name
+ * the notes use. A record of such a type stays in the layout of the year above and is counted.
+ * Walls (68) hold a style's settings and blocks of their own: they change in 2026, 2025 and 2023, and
+ * nothing is measured for them below 2023. Symbol definitions (16), plug-in objects (86) and materials
+ * (19) have no 2022 save that pairs with a 2023 one: the 2022 saves hold symbol definitions of 356
+ * bytes (2023's are 290), plug-in objects of 378 (2023's are 351), walls of 1648 and materials of 235
+ * (2023's are 223). The 2022 walls and slabs at 450 bytes are not all one body (the default one is
+ * in some saves; others differ in 2 to 4 bytes), and the 2022 roofs are 450, 534, 702 or 786 bytes
+ * by drawing, so the default rules match only the default body. The 2021 slab and roof styles differ
+ * between the two 2021 saves, and no default 2021 body is known for them.
+ * The view settings are 283 bytes in the RoadCaseTool 2021 save and in a Ladybug 2022 save, 253 in the
+ * rosetta 2022 and 2023 saves: not a layout. The 2020 onoken sample (format 203) is 4 bytes shorter
+ * than the 2021 saves for types 3, 16, 54, 57, 65, 69, 78, 84 and 86 (104, 262, 72, 72, 72, 282, 72,
+ * 302, 276 against 108, 266, 76, 76, 76, 286, 76, 306, 280); the 4 bytes are not found, and its layers,
+ * view settings, viewports and plug-in objects differ by more than that. Its settings block is 4 bytes
+ * shorter too (0x9dc, not 0x9e0), so 2020 is not written.
  */
-const UNDETERMINED: ReadonlyMap<number, { steps: readonly number[]; name: string }> = new Map([
-  [68, { steps: [2026, 2025, 2023, 2022], name: "wall" }],
-  [102, { steps: [2022], name: "wall style" }],
-  [107, { steps: [2022], name: "slab style" }],
-  [127, { steps: [2022], name: "roof style" }],
-  [16, { steps: [2022], name: "symbol definition" }],
-  [86, { steps: [2022], name: "plug-in object" }],
-  [19, { steps: [2022], name: "material" }],
-]);
+const UNDETERMINED: Readonly<Record<number, ReadonlyMap<number, string>>> = {
+  2026: new Map([[68, "wall"]]),
+  2025: new Map([[68, "wall"]]),
+  2023: new Map([[68, "wall"]]),
+  2022: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"]]),
+  2021: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"], [107, "slab style"], [127, "roof style"], [43, "view settings"]]),
+  2020: new Map([[3, "type 3 record"], [16, "symbol definition"], [31, "layer"], [43, "view settings"], [54, "symbol library"], [57, "class list"], [65, "type 65 record"], [69, "component list"], [78, "type 78 record"], [84, "solid"], [86, "plug-in object"], [122, "viewport"]]),
+};
 
 /** What a conversion left as it found it, to say in the notes. */
 export interface YearReport {
@@ -415,8 +467,13 @@ export function recordsForYear(records: readonly Uint8Array[], from: number, to:
   let out = records.slice();
   if (report) {
     for (const rec of records) {
-      const open = UNDETERMINED.get(rec[TYPE_AT]);
-      if (open?.steps.some((year) => year < from && year >= to)) bump(report.undetermined, rec[TYPE_AT]);
+      // counted once per record, however many of its steps have no rule
+      for (let year = from - 1; year >= to; year--) {
+        if (UNDETERMINED[year]?.has(rec[TYPE_AT])) {
+          bump(report.undetermined, rec[TYPE_AT]);
+          break;
+        }
+      }
     }
   }
   for (let year = from - 1; year >= to; year--) {
@@ -492,6 +549,17 @@ export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Ar
 /** exportForYear in TypeScript: the same bytes and notes as vwx.wasm's (operation 1140, year_export.rs). */
 export function exportForYearTs(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
   if (!VWX_EXPORT_YEARS.includes(year)) throw new Error(`Rodeo doesn't write Vectorworks ${year} files (it writes ${VWX_EXPORT_YEARS.join(", ")})`);
+  return exportForYearUnchecked(bytes, year);
+}
+
+/**
+ * exportForYearTs for any year in FORMAT_OF, without the check against VWX_EXPORT_YEARS (the years
+ * the rules reach before the lead lists them). Tests use it for 2022 and 2021. 2020 is refused: its
+ * settings block is 4 bytes shorter, and the bytes that go are not measured.
+ */
+export function exportForYearUnchecked(bytes: Uint8Array, year: number): { bytes: Uint8Array; notes: string[] } {
+  if (!(year in FORMAT_OF) || year < 2020 || year > NEWEST) throw new Error(`the rules don't reach Vectorworks ${year}`);
+  if (year === 2020) throw new Error("Vectorworks 2020 files are not written: their settings block is 4 bytes shorter and where the 4 bytes are is not measured");
   const from = fileYear(bytes);
   if (from === null) throw new Error("this drawing doesn't say which Vectorworks saved it, so it can't be saved for an older one");
   if (from > NEWEST) throw new Error(`this drawing is from Vectorworks ${from}, which is newer than Rodeo can save back from (${NEWEST})`);
@@ -514,11 +582,11 @@ export function exportForYearTs(bytes: Uint8Array, year: number): { bytes: Uint8
   }
   const notes: string[] = [];
   for (const [type, n] of report.undetermined) {
-    const open = UNDETERMINED.get(type);
     // the records stay in the layout of the year their first unknown step leads from: the drawing's own, or the year after
-    const first = Math.max(...(open?.steps ?? []).filter((s) => s < from && s >= year));
-    const left = Number.isFinite(first) ? first + 1 : from;
-    const name = open?.name ?? `type ${type} record`;
+    let first = -1;
+    for (let s = from - 1; s >= year; s--) if (UNDETERMINED[s]?.has(type)) { first = s; break; }
+    const left = first >= 0 ? first + 1 : from;
+    const name = UNDETERMINED[first]?.get(type) ?? `type ${type} record`;
     notes.push(`${counted(n, name)} ${n === 1 ? "keeps its" : "keep their"} Vectorworks ${left} layout, which Vectorworks ${year} may not read`);
   }
   const unfit = [...report.unfit.values()].reduce((a, b) => a + b, 0);
