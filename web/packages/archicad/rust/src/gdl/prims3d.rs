@@ -7,7 +7,7 @@
 use super::ast::Expr;
 use super::polygon::{triangulate, PolyPoint};
 use super::prisms::{contours_of, emit_body, rows_of, warn, Patch};
-use super::runtime::{arc_segments, fit_count, Command, Rt, Vec3};
+use super::runtime::{apply, arc_segments, fit_count, Command, Rt, Vec3};
 use rodeo_format::js;
 
 const TAU: f64 = 2.0 * std::f64::consts::PI;
@@ -524,6 +524,13 @@ fn arme(rt: &mut dyn Rt, _args: &[Expr]) {
 }
 fn no_body(_rt: &mut dyn Rt, _args: &[Expr]) {}
 
+/// LIGHT: a light source at the origin of the coordinate stack, which draws no body; its place is kept (Model3.lights).
+fn light(rt: &mut dyn Rt, _args: &[Expr]) {
+    let r = rt.rt();
+    let at = apply(&r.space.current(), &[0.0, 0.0, 0.0]);
+    r.model.lights.push(at);
+}
+
 /// The 3D primitive commands of an upper-case name, or None when this module doesn't have it.
 pub fn command_of(name: &str) -> Option<Command> {
     Some(match name {
@@ -542,7 +549,8 @@ pub fn command_of(name: &str) -> Option<Command> {
         "POLY_" => poly_s,
         "PLANE" => plane,
         "PLANE_" => plane_s,
-        "CIRCLE" | "ARC" | "LIN_" | "TEXT" | "PICTURE" | "LIGHT" => no_body,
+        "CIRCLE" | "ARC" | "LIN_" | "TEXT" | "PICTURE" => no_body,
+        "LIGHT" => light,
         _ => return None,
     })
 }

@@ -799,7 +799,7 @@ pub(crate) fn finish_pictures(mut input: Value) -> Result<Value, String> {
 }
 
 /// The whole model's keys (walls_from_gathered's answer when `whole`), in its order.
-static WHOLE_KEYS: [&str; 11] = ["walls", "objects", "slabs", "drawing", "state", "drafting", "storeys", "openings", "problems", "drawingOrders", "viewOrders"];
+static WHOLE_KEYS: [&str; 12] = ["walls", "objects", "slabs", "drawing", "state", "drafting", "storeys", "openings", "problems", "drawingOrders", "viewOrders", "lights"];
 
 /// The chain after the classes are gathered (`stop` 1 answers their count).
 fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, drafting: bool, whole: bool, pending: Option<Pending>) -> Result<Value, String> {
@@ -1026,6 +1026,8 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         streamed.as_mut().map(|(s, _)| s),
     )?;
     let mut problems = out.problems;
+    // the lamps made into lights (building.ts's lampLight), kept on the model's own key
+    let lights_out: Vec<Value> = out.placed.as_ref().map(|p| p.lights.clone()).unwrap_or_default();
     let drafted = out.drafted;
     // archicadBuilding's notes take the solid operations' problems as a sixth read (buildingRoute.ts's problemsByRead)
     if let Some(r) = &solid_read {
@@ -1065,6 +1067,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
                     .set("problems", problems)
                     .set("drawingOrders", drawing_orders)
                     .set("viewOrders", Value::Arr(view_orders))
+                    .set("lights", Value::Arr(lights_out))
                     .0,
             ));
         };
@@ -1091,6 +1094,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         one(&mut w, problems);
         one(&mut w, drawing_orders);
         list(&mut w, view_orders);
+        list(&mut w, lights_out);
         return Ok(rodeo_format::wasm::encoded(w.finish()));
     }
     let answer = walls_answer(&setup, stage, objects_out, Some(after));

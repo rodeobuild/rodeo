@@ -214,6 +214,7 @@ function normRun(run: PartRun): unknown {
     has3d: run.has3d,
     materials,
     ...(run.random !== undefined ? { random: run.random } : {}),
+    light: run.light ? [...run.light] : null,
   };
 }
 

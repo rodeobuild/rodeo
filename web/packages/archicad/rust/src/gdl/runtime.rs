@@ -444,11 +444,13 @@ pub struct Model3 {
     pub cutting: super::cuts::Cutting,
     /// the corners, edges and polygons GDL's own B-rep statements give since the last BASE (primitives.rs)
     pub brep: super::primitives::Brep,
+    /// where each LIGHT command stood: the origin under the coordinate stack, in the part's frame (metres); a light draws no body
+    pub lights: Vec<Vec3>,
 }
 
 impl Default for Model3 {
     fn default() -> Self {
-        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cutting: Default::default(), brep: Default::default() }
+        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cutting: Default::default(), brep: Default::default(), lights: Vec::new() }
     }
 }
 

@@ -27,7 +27,7 @@ export type SurfaceLook = (material: number) => { color?: Rgb; opacity?: number;
 const mirrors = (f: PartFrame): boolean => f.x[0] * f.y[1] - f.x[1] * f.y[0] < 0;
 
 /** A point of the part's frame (metres) in the project (mm). */
-function at3(f: PartFrame, x: number, y: number, z: number): [number, number, number] {
+export function at3(f: PartFrame, x: number, y: number, z: number): [number, number, number] {
   return [f.o[0] + (x * f.x[0] + y * f.y[0]) * M, f.o[1] + (x * f.x[1] + y * f.y[1]) * M, f.o[2] + z * M];
 }
 

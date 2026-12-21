@@ -27,6 +27,8 @@ export interface BuildingModel {
   openings: Opening[];
   /** everything else with a body: columns, beams, roofs, stairs, furniture, fixtures, ducts... */
   objects: BuildingObject[];
+  /** lights the building places (an Archicad lamp, say): each a light object on its storey, with or without a body */
+  lights?: BuildingLight[];
   /** 2D drawing on a storey's plan, each shape with its own pen, fill and line type over its class's when given */
   drawing: { storey: number; category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient }[];
   /** rooms (a Revit room, an IFC space): each one a Space object on its storey, with its properties */
@@ -182,6 +184,21 @@ export interface BuildingObject extends Element, Typed {
   bodies: Body[];
   /** 3D polygons (x, y, z triples, mm, absolute z), for an element drawn only by its edges (a morph with no faces) */
   lines?: { points: number[]; closed: boolean }[];
+}
+
+/**
+ * A light of the building: a point light at `at` (mm, absolute z), on its storey, in its category's class, named `name`.
+ * `color` is 0 to 1 a channel, `brightness` 1 being 100 %.
+ */
+export interface BuildingLight {
+  storey: number;
+  category: number;
+  name: string;
+  on: boolean;
+  color: { r: number; g: number; b: number };
+  brightness: number;
+  at: { x: number; y: number; z: number };
+  kind: "point";
 }
 
 /** A room: its outline in plan at its storey's floor, its name and number (either may be ""), and its clear height, mm (0 when the file gives none). */

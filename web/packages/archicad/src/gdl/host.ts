@@ -68,6 +68,8 @@ export interface PartRun {
   /** whether its scripts drew random numbers (RND), seeded by the placed part: a tree's branches and leaves,
    *  so two placings with the same parameters still draw apart, as each does in Archicad */
   readonly random?: boolean;
+  /** where the 3D script's first LIGHT command stood, in the part's frame (metres); null when it ran none (absent for a built-in part) */
+  readonly light?: Vec3 | null;
 }
 
 /** The parsed scripts of one library part; a script that doesn't parse is null and its error is kept. */
@@ -513,7 +515,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
     const faces = builtinComponent(lib.read, part as PlacedObject);
     if (!faces) return null;
     const bodies: Body3[] = faces.map((f) => ({ closed: true, faces: f.faces.map((pts) => ({ material: f.material ?? 0, pts: pts.map(([x, y, z]): Vec3 => [x, y, z]) })) }));
-    return { bodies, plan: [], warnings: new Map(), ms: performance.now() - t0, place: objectMat(part as PlacedObject, false, angle), placeFlat: objectMat(part as PlacedObject, true, angle), file: "built-in", via: "builtin", has3d: true, materials: new PartMaterials() };
+    return { bodies, plan: [], warnings: new Map(), ms: performance.now() - t0, place: objectMat(part as PlacedObject, false, angle), placeFlat: objectMat(part as PlacedObject, true, angle), file: "built-in", via: "builtin", has3d: true, materials: new PartMaterials(), light: null };
   }
   const { file, via } = found;
   const warnings = new Map<string, number>();
@@ -527,10 +529,11 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
 
   // One drawing: the part's script for the drawing with its master in front (see scriptsOf), run as that
   // drawing, so the macros it calls run their script of the same kind.
-  const drawing = (context: 2 | 3, kind: "3d" | "2d", stateVars: Map<string, Value>): { bodies: Body3[]; plan: PlanItem[]; materials: PartMaterials } => {
+  const drawing = (context: 2 | 3, kind: "3d" | "2d", stateVars: Map<string, Value>): { bodies: Body3[]; plan: PlanItem[]; materials: PartMaterials; lights: Vec3[] } => {
     const bodies: Body3[] = [];
     const materials = new PartMaterials();
     const plan: PlanItem[] = [];
+    const lights: Vec3[] = [];
     const budget = { left: PART_BUDGET };
     seedRandom(`${part.guid} ${kind}`);
     // PROJECT2 in a plan draws the part's 3D; it runs the 3D again from the variables the part started with.
@@ -563,8 +566,9 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
       run(prog, opts as RunOptions);
       bodies.push(...(kind === "3d" && isOpening ? model.out.map(toPlanFrame) : model.out));
       plan.push(...planOut.out);
+      lights.push(...model.lights);
     }
-    return { bodies, plan, materials };
+    return { bodies, plan, materials, lights };
   };
 
   // Each drawing starts from the parameters, not from what the other one left in the variables.
@@ -593,6 +597,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
     has3d: scripts.script3d !== null,
     materials: three.materials,
     random,
+    light: three.lights[0] ?? null,
   };
 }
 

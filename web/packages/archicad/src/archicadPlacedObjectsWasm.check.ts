@@ -15,6 +15,7 @@ import {
   archicadCurtainWalls,
   archicadDoorsWindows,
   archicadMeshesMorphs,
+  splitMeshSurfaces,
   archicadOpenings,
   archicadPlacedObjects,
   archicadRoofs,
@@ -113,20 +114,24 @@ function tsPlaced(arch: ArchicadRead, made?: { objects?: any[]; lamps?: any[] })
   const roofCutters = archicadOpenings(r, setup, stage.walls, stage.hosts, slabs, slabAt, objects);
   const drawing: any[] = [];
   archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
-  archicadMeshesMorphs(r, setup, objects);
+  const meshSurfaces = archicadMeshesMorphs(r, setup, objects);
   archicadShells(r, setup, objects);
   const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
   archicadBeamsColumns(r, setup, objects, draw);
   archicadStairsRailings(r, setup, draw);
   const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, new Map(), () => null);
+  // the meshes' surfaces split where the module's stages split them with no solid operations (the probe passes none): after
+  // the curtain walls, before the doors (building_doors.rs objects_stages)
+  splitMeshSurfaces(objects, meshSurfaces);
   const runOf = runOfMaker(r, null);
   const c = closuresOf(r, setup);
   const outlineAttrs = { fillPattern: 0 };
   const openings: any[] = [];
   const boxedDoors = archicadDoorsWindows(r, setup, objects, draw, outlineAttrs, stage.hosts, stage.moduleCopyWalls, runOf, c.look, c.planLook, c.gdlSet, openings);
   skylightOpenings(setup, r.libparts.skylights, c.gdlSet, openings);
-  const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, c.look, c.planLook, c.gdlSet, c.objectFrame, c.gridMarker, panelPartsDrawn);
-  return { objects, drawing, openings, boxed: boxedDoors, placed, setup };
+  const lights: any[] = [];
+  const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, c.look, c.planLook, c.gdlSet, c.objectFrame, c.gridMarker, panelPartsDrawn, lights);
+  return { objects, drawing, openings, boxed: boxedDoors, placed, setup, lights };
 }
 
 /** Maps as their entries, so a Map from either side compares as its pairs. */
@@ -145,6 +150,7 @@ function firstDifference(mod: any, ts: ReturnType<typeof tsPlaced>): string {
     ["inViews", mod.placed.inViews, ts.placed.inViews],
     ["stamps", entriesOf(mod.placed.stamps), entriesOf(ts.placed.stamps)],
     ["stairPartsDrawn", mod.placed.stairPartsDrawn, ts.placed.stairPartsDrawn],
+    ["lights", mod.placed.lights, ts.lights],
     ["skipped", mod.state.skipped, ts.setup.skipped],
     ["approximated", [...mod.state.approximated], [...ts.setup.approximated]],
   ];

@@ -18,7 +18,7 @@
 //   PLANE_ n, x1, y1, z1, s1, …                as PLANE, with a status per node
 // ARMC and ARME (tube branches) are not drawn yet, and say so.
 
-import { arcSegments, fitCount, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { apply, arcSegments, fitCount, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 import { contours, triangulate, type PolyPoint } from "./polygon.ts";
 
 const TAU = 2 * Math.PI;
@@ -158,6 +158,11 @@ const noBody: Command = () => {};
 const notDrawn = (name: string): Command => (rt) => rt.warn(`${name} is not drawn yet`);
 
 // ---- the commands ----------------------------------------------------------------------------------
+
+/** LIGHT: a light source at the origin of the coordinate stack, which draws no body; its place is kept (Model3.lights). */
+const light: Command = (rt) => {
+  rt.model.lights.push(apply(rt.space.current, [0, 0, 0]));
+};
 
 /** BLOCK and BRICK: a box from the origin along +x, +y, +z. Two zero sides leave a line or nothing; one leaves a rectangle. */
 function box(name: string): Command {
@@ -461,5 +466,5 @@ registerCommands({
   LIN_: noBody,
   TEXT: noBody,
   PICTURE: noBody,
-  LIGHT: noBody,
+  LIGHT: light,
 });

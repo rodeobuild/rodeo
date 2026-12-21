@@ -21,7 +21,7 @@ use crate::gdl::interp::{run_host_project, Hand, MacroSrc, OrdMap};
 use crate::gdl::parser::{parse, Fail};
 use crate::gdl::runtime::{
     mul, rotation_z, scaling, text, translation, AttrKind, Body, Face, GdlArray, Mat, PartMaterials, PlanItem,
-    Runtime, ScriptKind, Units, Value, IDENTITY,
+    Runtime, ScriptKind, Units, Value, Vec3, IDENTITY,
 };
 use crate::gdl::runtime_probes::from_tree;
 use crate::gdl::interp::VarMap;
@@ -297,6 +297,8 @@ pub struct PartRun {
     pub materials: PartMaterials,
     /// whether the scripts drew random numbers; None for a built-in part (its run has none)
     pub random: Option<bool>,
+    /// where the 3D script's first LIGHT stood, in the part's frame (metres); None when it ran none, and for a built-in part
+    pub light: Option<Vec3>,
 }
 
 /// The state of one part's file the run looks things up in.
@@ -796,6 +798,7 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
             has3d: true,
             materials: PartMaterials::new(),
             random: None,
+            light: None,
         }));
     }
     let found = found.expect("found above");
@@ -851,6 +854,7 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
         has3d: scripts.script3d.is_some(),
         materials: three.materials,
         random: Some(random),
+        light: three.lights.first().copied(),
     }))
 }
 
@@ -863,6 +867,7 @@ struct Drawn {
     bodies: Vec<Body>,
     plan: Vec<PlanItem>,
     materials: PartMaterials,
+    lights: Vec<Vec3>,
 }
 
 /// host.ts's drawing: the part's 3D (context 3) or 2D (context 2) script with its master in front, run from the variables the
@@ -885,7 +890,7 @@ fn drawing(
     let kind_3d = context == 3;
     let kind_name = if kind_3d { "3d" } else { "2d" };
     let prog: Option<&Program> = if kind_3d { scripts.script3d.as_ref() } else { scripts.script2d.as_ref() }.or(scripts.master.as_ref());
-    let mut out = Drawn { bodies: Vec::new(), plan: Vec::new(), materials: PartMaterials::new() };
+    let mut out = Drawn { bodies: Vec::new(), plan: Vec::new(), materials: PartMaterials::new(), lights: Vec::new() };
     seed_random(&units_of(&Tree::Str(format!("{} {}", part.guid, kind_name))));
     let Some(prog) = prog else { return Ok(out) };
     let script = if kind_3d { ScriptKind::ThreeD } else { ScriptKind::TwoD };
@@ -906,6 +911,7 @@ fn drawing(
     out.bodies = bodies;
     out.plan = std::mem::take(&mut rt.plan.out);
     out.materials = std::mem::replace(&mut rt.materials, PartMaterials::new());
+    out.lights = std::mem::take(&mut rt.model.lights);
     let _ = file;
     Ok(out)
 }
@@ -1000,6 +1006,10 @@ pub fn part_run_tree(run: &PartRun) -> Tree {
     if let Some(r) = run.random {
         o = o.set("random", r);
     }
+    o = o.set("light", match run.light {
+        Some(p) => Tree::Nums(p.to_vec()),
+        None => Tree::Null,
+    });
     o.into()
 }
 

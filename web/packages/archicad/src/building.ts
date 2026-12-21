@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
+import { faceMaterial, type Body, type BuildingLight, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -50,8 +50,8 @@ import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rod
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
-import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { SUBTYPE, type GdlParam, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
+import { at3, partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
+import { SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { AutotextSource } from "./pln.ts";
 import type { SolidOperation } from "./solidOperations.ts";
@@ -1542,6 +1542,19 @@ export interface PlacedStage {
 /** archicadObjects' objectFrame: a placed part's frame from its origin, angle and mirroring (or its run's own placement). */
 type ObjectFrameOf = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null) => PartFrame;
 
+/**
+ * A lamp as a point light of its story (its class is its category's): its name is its element ID, its switch and colour are its
+ * parameters as read (white when the colour is not given), its brightness is its intensity as a factor (100 is 1; 1 when none).
+ * It stands where its 3D script's first LIGHT stands in the part's frame (`run.light`, metres), or else at its origin raised by
+ * its height (`height`, mm): corner is the origin (mm, absolute z).
+ */
+export function lampLight(o: Lamp, storey: number, category: number, run: PartRun | null, frame: PartFrame, corner: Vec, height: number): BuildingLight {
+  const p = run?.light ? at3(frame, run.light[0], run.light[1], run.light[2]) : [corner[0], corner[1], corner[2] + height];
+  const c = o.color ? { r: o.color.r / 255, g: o.color.g / 255, b: o.color.b / 255 } : { r: 1, g: 1, b: 1 };
+  const brightness = o.intensity !== null && Number.isFinite(o.intensity) && o.intensity >= 0 ? o.intensity / 100 : 1;
+  return { storey, category, name: o.id, on: o.on, color: c, brightness, at: { x: p[0], y: p[1], z: p[2] }, kind: "point" };
+}
+
 export function archicadPlacedObjects(
   r: ArchicadRead,
   setup: ArchicadSetup,
@@ -1554,12 +1567,15 @@ export function archicadPlacedObjects(
   gdlSet: GdlSetOf,
   objectFrame: ObjectFrameOf,
   gridMarker: (o: PlacedObject, scale: number) => ReturnType<typeof gridMarkerShapes>,
-  panelPartsDrawn: ReadonlySet<string>
+  panelPartsDrawn: ReadonlySet<string>,
+  lights: BuildingLight[] = []
 ): PlacedStage {
   const { skip, approx, classified, storeys, storeyOf, elevation, categoryOf } = setup;
   const st = r.structure;
   const lp = r.libparts;
   let boxed = 0;
+  // the lamps made into lights: at their scripts' LIGHT, and at their own place where the scripts make none
+  const lampPlaces = { script: 0, origin: 0 };
   const owned = new Map<string, number>();
   /** the built-in markers each section or elevation places on the plan, by the section's GUID */
   const markers = new Map<string, (typeof lp.objects)[number][]>();
@@ -1705,14 +1721,21 @@ export function archicadPlacedObjects(
       continue;
     }
     const frame = objectFrame(o, corner, run);
+    // a lamp is a light, with or without a body (lampLight)
+    if ("on" in o) {
+      lights.push(lampLight(o as Lamp, storey, category, run, frame, corner, h));
+      if (run?.light) lampPlaces.script++;
+      else lampPlaces.origin++;
+    }
     const bodies = run ? partBodiesOf(run, frame, look) : [];
     // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
     // symbol, with nothing in 3D (a part of no size, a lamp say, that draws in plan only, too)
     const subtype = o.libPart?.subtype?.toUpperCase();
     const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
     if (!sized && !bodies.length && !run?.plan.length) {
-      // a part of no size that draws nothing: a section's story marker, an opening's plan marker…
-      skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : subtype?.startsWith(OPENING_SYMBOL) ? "openings' plan symbols (the openings are cut)" : "objects of no size");
+      // a part of no size that draws nothing: a section's story marker, an opening's plan marker… (a lamp of no size is a
+      // light all the same, made above, so it is not counted as left out)
+      if (!("on" in o)) skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : subtype?.startsWith(OPENING_SYMBOL) ? "openings' plan symbols (the openings are cut)" : "objects of no size");
       continue;
     }
     if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
@@ -1734,6 +1757,8 @@ export function archicadPlacedObjects(
     if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
     else if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
   }
+  if (lampPlaces.script + lampPlaces.origin)
+    approx(lampPlaces.script ? (lampPlaces.origin ? "Lamps are point lights at their scripts' light, or at their own place where their scripts make none" : "Lamps are point lights at their scripts' light") : "Lamps are point lights at their lamp's place");
   return { owned, markers, inViews, stamps, stairPartsDrawn, boxed };
 }
 
@@ -1745,7 +1770,8 @@ export function archicadObjects(
   outlineAttrs: Partial<Attributes>,
   hosts: ReturnType<typeof archicadWalls>["hosts"],
   moduleCopyWalls: ReturnType<typeof archicadWalls>["moduleCopyWalls"],
-  stairsDrawn: number
+  stairsDrawn: number,
+  lights: BuildingLight[] = []
 ) {
   const { skip, approx, classified, storeys, categoryOf, materials, materialOfSurface, penOf, colorOfPen } = setup;
   const a = r.attributes;
@@ -1804,7 +1830,7 @@ export function archicadObjects(
 
   skylightOpenings(setup, lp.skylights, gdlSet, openings);
 
-  const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, look, planLook, gdlSet, objectFrame, gridMarker, panelPartsDrawn);
+  const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, look, planLook, gdlSet, objectFrame, gridMarker, panelPartsDrawn, lights);
   const { owned, markers, inViews, stamps, stairPartsDrawn } = placed;
   boxed += placed.boxed;
 
@@ -2380,6 +2406,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const { skipped, approximated, storeys, categories, materials, lineCounts } = setup;
   const a = r.attributes;
   const objects: BuildingObject[] = [];
+  const lights: BuildingLight[] = [];
   const drawing: ArchicadDrawingItem[] = [];
   // each drafting item gets its element's drawing order (level and sequence) while its loop runs
   const order: { pending: DrawOrder | null } = { pending: null };
@@ -2408,7 +2435,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
 
   // ---- doors, windows, skylights, objects, lamps: archicadObjects (its GDL runs, placed bodies and the holes cut in walls)
   const lp = r.libparts;
-  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, stairsDrawn);
+  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, stairsDrawn, lights);
 
   // ---- solid element operations: archicadSolidOperations (one element cut by another, once every element is made)
   archicadSolidOperations(r, setup, { walls, slabs, objects, openings }, hosts, slabAt);
@@ -2422,7 +2449,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
 
   sortByDrawOrder(drawing);
 
-  return archicadModelOf(fileName, { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts });
+  return archicadModelOf(fileName, { storeys, categories, materials, textures, walls, slabs, openings, objects, lights, drawing, skipped, notes, views, cameras, lineCounts });
 }
 
 /**
@@ -2475,7 +2502,7 @@ export function archicadNotesTs(
 
 /** archicadBuilding's answer from its parts (buildingRoute.ts makes it from the module's answer too). */
 export function archicadModelOf(fileName: string, m: Omit<ArchicadModel, "name" | "units" | "textures"> & { textures: TextureImage[] }): ArchicadModel {
-  const { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts } = m;
+  const { storeys, categories, materials, textures, walls, slabs, openings, objects, lights, drawing, skipped, notes, views, cameras, lineCounts } = m;
   return {
     name: fileName.replace(/\.[^.]+$/, ""),
     units: "mm",
@@ -2487,6 +2514,7 @@ export function archicadModelOf(fileName: string, m: Omit<ArchicadModel, "name" 
     slabs,
     openings,
     objects,
+    ...(lights?.length ? { lights } : {}),
     drawing,
     skipped,
     notes,

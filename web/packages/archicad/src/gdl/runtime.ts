@@ -273,6 +273,8 @@ export class Model3 {
   readonly defining: { name: string; bodies: Body[] }[] = [];
   /** set by cuts.ts: what the cuts in effect leave of a body (the body itself when there are none) */
   cut: (body: Body) => Body[] = (b) => [b];
+  /** where each LIGHT command stood: the origin under the coordinate stack, in the part's frame (metres). A light draws no body. */
+  readonly lights: Vec3[] = [];
 
   constructor(readonly space: Space) {}
 

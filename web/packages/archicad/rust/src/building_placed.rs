@@ -139,6 +139,42 @@ pub struct PlacedOut {
     pub stamps: Vec<(String, Value)>,
     pub stair_parts_drawn: f64,
     pub boxed: f64,
+    /// the lamps made into lights (building.ts's lampLight), in order
+    pub lights: Vec<Value>,
+    /// how many of those stand at their scripts' LIGHT, and how many at their own place (no LIGHT, or no run)
+    pub lamps_script: f64,
+    pub lamps_origin: f64,
+}
+
+/// building.ts's lampLight: a lamp as a point light of its story, named by its element ID, its switch, colour and intensity as
+/// read (white when the colour is not given, a brightness of 1 when there is no intensity). It stands where its 3D script's
+/// first LIGHT stands in the part's frame (metres, through the frame as at3 gives it), else at `corner` (mm, absolute z) raised
+/// by `height` (mm).
+fn lamp_light(o: &Value, storey: &Value, category: &Value, run: Option<&PartRun>, frame: &Frame, corner: V3, height: f64) -> Value {
+    let p: V3 = match run.and_then(|r| r.light) {
+        Some(l) => [frame.o[0] + (l[0] * frame.x[0] + l[1] * frame.y[0]) * M, frame.o[1] + (l[0] * frame.x[1] + l[1] * frame.y[1]) * M, frame.o[2] + l[2] * M],
+        None => [corner[0], corner[1], corner[2] + height],
+    };
+    let (r, g, b) = match o.get("color") {
+        Value::Obj(_) => (fnum(o.get("color").get("r")) / 255.0, fnum(o.get("color").get("g")) / 255.0, fnum(o.get("color").get("b")) / 255.0),
+        _ => (1.0, 1.0, 1.0),
+    };
+    let brightness = match o.get("intensity").as_f64() {
+        Some(i) if i.is_finite() && i >= 0.0 => i / 100.0,
+        _ => 1.0,
+    };
+    Value::Obj(
+        Obj::new()
+            .set("storey", storey.clone())
+            .set("category", category.clone())
+            .set("name", o.get("id").clone())
+            .set("on", truthy(o.get("on")))
+            .set("color", Value::Obj(Obj::new().set("r", r).set("g", g).set("b", b).0))
+            .set("brightness", brightness)
+            .set("at", Value::Obj(Obj::new().set("x", p[0]).set("y", p[1]).set("z", p[2]).0))
+            .set("kind", "point")
+            .0,
+    )
 }
 
 /// JavaScript's `!x` for a coordinate: zero or NaN.
@@ -356,6 +392,8 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
     let mut in_views: Vec<(Value, String)> = Vec::new();
     let mut stamps: Vec<(String, Value)> = Vec::new();
     let mut stair_parts_drawn = 0.0;
+    let mut lights: Vec<Value> = Vec::new();
+    let (mut lamps_script, mut lamps_origin) = (0.0, 0.0);
     let no_macro: Vec<u16> = "no macro ".encode_utf16().collect();
     let parts: Vec<&Value> = arr(lp.get("objects")).iter().chain(arr(lp.get("lamps")).iter()).collect();
     // the panels the curtain walls drew, by GUID text (a set; the panels with no text GUID are compared one by one)
@@ -606,6 +644,15 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             }
         }
         let frame = object_frame(o, corner, run.as_deref());
+        // a lamp is a light, with or without a body (lamp_light)
+        if has_key(o, "on") {
+            lights.push(lamp_light(o, &storey, &category, run.as_deref(), &frame, corner, h));
+            if run.as_deref().is_some_and(|r| r.light.is_some()) {
+                lamps_script += 1.0;
+            } else {
+                lamps_origin += 1.0;
+            }
+        }
         let bodies: Vec<Value> = match run.as_deref() {
             Some(r) => bodies_of_run(setup, r, &frame),
             None => Vec::new(),
@@ -619,12 +666,15 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
         let plan_len = run.as_ref().map_or(0, |r| r.plan.len());
         if !sized && bodies.is_empty() && plan_len == 0 {
             // a part of no size that draws nothing: a section's story marker, an opening's plan marker, else an object of no size
-            let reason = match &subtype {
-                Some(s) if s.starts_with(STORY_MARKER) => "story markers",
-                Some(s) if s.starts_with(OPENING_SYMBOL) => "openings' plan symbols (the openings are cut)",
-                _ => "objects of no size",
-            };
-            setup.skip(reason, 1.0);
+            // (a lamp of no size is a light all the same, made above, so it is not counted as left out)
+            if !has_key(o, "on") {
+                let reason = match &subtype {
+                    Some(s) if s.starts_with(STORY_MARKER) => "story markers",
+                    Some(s) if s.starts_with(OPENING_SYMBOL) => "openings' plan symbols (the openings are cut)",
+                    _ => "objects of no size",
+                };
+                setup.skip(reason, 1.0);
+            }
             continue;
         }
         if let Some(r) = run.as_deref() {
@@ -696,7 +746,17 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             drawing.push(draw_row(&storey, &category, shape, outline.clone()));
         }
     }
-    Ok(PlacedOut { owned, markers, in_views, stamps, stair_parts_drawn, boxed })
+    // the lamps' approximation, noted as archicadPlacedObjects notes it (building.ts), after its loop
+    if lamps_script + lamps_origin != 0.0 {
+        setup.approx(if lamps_script == 0.0 {
+            "Lamps are point lights at their lamp's place"
+        } else if lamps_origin == 0.0 {
+            "Lamps are point lights at their scripts' light"
+        } else {
+            "Lamps are point lights at their scripts' light, or at their own place where their scripts make none"
+        });
+    }
+    Ok(PlacedOut { owned, markers, in_views, stamps, stair_parts_drawn, boxed, lights, lamps_script, lamps_origin })
 }
 
 /// A railing part's body with each z lifted to its railing's line at the x and y before it (`v + line(x, y) * M`).
@@ -781,6 +841,7 @@ pub fn out_value(out: &PlacedOut, table: &PartTable) -> Value {
             .set("stamps", Value::Map(out.stamps.iter().map(|(g, o)| (Value::Str(g.clone()), materialized_record(o.clone(), table))).collect()))
             .set("stairPartsDrawn", out.stair_parts_drawn)
             .set("placedBoxed", out.boxed)
+            .set("lights", Value::Arr(out.lights.clone()))
             .0,
     )
 }

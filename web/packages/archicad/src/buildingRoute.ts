@@ -107,5 +107,5 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
   views.forEach((v, i) => ordered(v.items, m.viewOrders[i]));
   const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured);
   sortByDrawOrder(drawing);
-  return archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });
+  return archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, lights: m.lights ?? [], drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });
 }

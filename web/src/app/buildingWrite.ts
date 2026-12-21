@@ -30,6 +30,8 @@ export interface BuildingWritten {
   drawing: number;
   /** rooms, each a Space object */
   rooms: number;
+  /** lights, each a light object (a lamp) */
+  lights: number;
   /** what couldn't be made, by kind (plural), with how many */
   failed: Record<string, number>;
 }
@@ -445,9 +447,30 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       }
     }
 
+    // a light is a light object on its storey's layer, at its height above the layer (as meshLights.ts places one), its
+    // switch, colour and brightness set after it is made; named after its element
+    progress?.("Making the lights");
+    let lights = 0;
+    for (const l of model.lights ?? []) {
+      try {
+        const id = s.addObject(layerOf(l.storey), { kind: "light", at: { x: l.at.x, y: l.at.y }, z: l.at.z - elevation(l.storey), light: l.kind }, classOf(l.category));
+        const hex = `#${[l.color.r, l.color.g, l.color.b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+        s.setLight(id, { on: l.on, brightness: l.brightness, color: hex });
+        // Archicad's element IDs repeat ("LI - 001" on several lamps), so a name taken gets a number, as the drawing's other names do
+        try {
+          named(l.name, (n) => s.setObjectName(id, n));
+        } catch {
+          // a name that can't be given (an empty one) leaves the light unnamed
+        }
+        lights++;
+      } catch {
+        fail("lights");
+      }
+    }
+
     progress?.("Attaching the parameters");
     attach();
-    return { layers, walls, slabs, openings, objects, symbols, drawing, rooms, failed };
+    return { layers, walls, slabs, openings, objects, symbols, drawing, rooms, lights, failed };
   });
 }
 
