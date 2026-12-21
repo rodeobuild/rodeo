@@ -1,6 +1,6 @@
 # 2D drawing tools
 
-Claimed by: —
+Claimed by: worktree-agent-a0eeb7d4cdc34a9ab (team geom)
 Paths: `web/src/app/tools`
 Crates: geom (appShapes, cutting, 26 tool hits, trim plan, custom shape), building, site, stage, machine, qr (each tool's shapes).
 
@@ -15,7 +15,7 @@ marker tools.
 ## Items
 
 - [ ] ⬜ **Polyline outline with fillets** — `web/src/app/tools/poly.ts` — — — — polylineOutline calls flattenPolyline in `web/packages/vwx/src/geometry.ts` (TS); every pointer move of polygon and polyline; freehand, select, cables and reshape previews use it
-- [ ] ⬜ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — — — — cloudOutline and bulge (per-edge arc sampling) per pointer move; notes.ts' cloud style calls it
+- [x] ✅ **Revision cloud outline** — `web/src/app/tools/cloud.ts` — geom 35 (3501) — `web/packages/geom/src/cloudOutlineWasm.check.ts` — cloudOutline in `web/packages/geom/src/cloudOutline.ts` and `rust/src/cloud.rs`; the tool's preview and commit stay in the editor, and notes, site and paths call the same function
 - [ ] ⬜ **Marker tools** — `web/src/app/tools/markers.ts`, `web/src/app/tools/sectionLine.ts` — stage markerShapes (no Rust; the redraw section's first line) — — — section, elevation, detail, benchmark, north arrow, scale bar, legend, slope, data tag; per pointer move and commit
 - [ ] ⬜ **Freehand simplification** — `web/src/app/tools/freehand.ts` — — — — simplifyPath (~35 lines) and strokeShape on pointer up
 - [ ] ⬜ **Site surface pick and contour labels** — `web/src/app/tools/siteSculpt.ts`, `web/src/app/tools/siteLabels.ts` — — — — surfaceElement scans every triangle per pointer move; labelsAlong per click (both in `web/packages/site/src/siteModelShapes.ts`)
@@ -64,6 +64,8 @@ marker tools.
 - [ ] ➖ **Closed-form and UI tools** — `web/src/app/tools/attrmap.ts`, `web/src/app/tools/arc.ts`, `web/src/app/tools/draw.ts`, `web/src/app/tools/wall.ts` — — — — arc, attrmap (fill mapping sums), callout, chamfer, clip, corner, dividing, eyedropper, fixedPoint, leader, locus, measure, mirror, oval, placeAt, protractor, regpoly, rotate, section, similar, slab, spiral, symbol, text, triangle, visibility, zoom and the rest: per-move arithmetic or UI
 
 ## Weak points
+
+- Revision cloud outline, 20 corners at arc 6: TypeScript 42 µs, module 56 µs. Kept for parity; the call packs the outline and unpacks the points, and nothing is profiled yet.
 
 ## Notes
 
