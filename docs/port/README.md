@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 297 lines: 113 ✅, 67 🟡, 6 🟠, 58 ⬜, 53 ➖. **46% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 297 lines: 115 ✅, 64 🟡, 6 🟠, 57 ⬜, 55 ➖. **48% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -70,7 +70,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Render, movies and pictures](render.md) | 12 | 5 | 4 | 0 | 1 | 2 | 50% |  |  |
 | [Site, terrain and site context](site.md) | 8 | 1 | 5 | 0 | 0 | 2 | 17% |  |  |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 10 | 5 | 0 | 5 | 2 | 50% |  |  |
-| [Theatre and events](theatre.md) | 42 | 26 | 4 | 0 | 2 | 10 | 81% |  | worktree-agent-a4e5f15428e71f3a3 |
+| [Theatre and events](theatre.md) | 42 | 28 | 1 | 0 | 1 | 12 | 93% |  | worktree-agent-a4e5f15428e71f3a3 |
 | [2D drawing tools](tools2d.md) | 48 | 30 | 12 | 0 | 5 | 1 | 64% |  |  |
 | [3D modelling tools](tools3d.md) | 17 | 11 | 4 | 0 | 1 | 1 | 69% |  |  |
 | [Interface (stays TypeScript)](ui.md) | 12 | 0 | 0 | 0 | 0 | 12 | — |  |  |
