@@ -7,7 +7,9 @@
 // (type 18) are blank except "None" and "NonPlot". Dimensions are rounded to 1e-6 mm, which is all the float noise in the file.
 // Kinds this table doesn't name are kept as they are (types 10, 11, 18, 20, 21 in the 2023 layout).
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { DoorConfig, DoorParams, LeafKind, WindowConfig, WindowParams } from "./doorWindowShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface FieldDefault {
   name: string;
@@ -872,8 +874,21 @@ const WINDOW_CONFIG_NAMES: readonly string[] = [
   "Fixed Glass", "Casement", "Awning", "Hopper", "Double Hung", "Single Hung", "Sliding (H)", "Pivot", "Louver", "Opening",
 ];
 
-/** the door's parameters from its record's fields (DoorWidth, Config, LeafType, OpenAngle, ...); wallThickness comes from the wall it is in */
+/** The fields the door's parameters read, in the order they are read. */
+export const DOOR_READS: readonly string[] = ["Config", "LeafType", "Transom", "TopPanelHeight", "DoorWidth", "DoorHeight", "DoorThickness", "JambWidth", "JambDepth", "OpenAngle", "Threshold", "SideLights", "LeftLiteWidth", "RightLiteWidth", "IntTrim", "IntTrimWidth", "ExtTrim", "ExtTrimWidth"];
+/** The fields the window's parameters read. */
+export const WINDOW_READS: readonly string[] = ["Height", "Elevation", "ElevationSetAt", "SashOperation", "CustSashOpPopup", "Width", "JambWidth", "JambDepth", "SashWidth", "SashDepth", "Cols", "Rows", "IncludeSill", "SillDepth", "IntTrim", "IntTrimWidth", "ExtTrim", "ExtTrimWidth"];
+
+/** the door's parameters from its record's fields (DoorWidth, Config, LeafType, OpenAngle, ...); wallThickness comes from the wall it is in. One call to door_window.rs (op 1204) with the fields it reads. */
 export function doorParams(get: Get, wallThickness: number): DoorParams {
+  const fields: Record<string, unknown> = {};
+  for (const f of DOOR_READS) fields[f] = get(f);
+  const out = wasm.call(1204, [fields, wallThickness]);
+  return out === NO_WASM ? doorParamsTs(get, wallThickness) : (out as DoorParams);
+}
+
+/** doorParams' TypeScript body (the one that runs without building.wasm). */
+export function doorParamsTs(get: Get, wallThickness: number): DoorParams {
   const configName = text(get, "Config", "Swing Simple");
   const leafName = text(get, "LeafType", "Solid");
   const leaf: LeafKind = leafName === "Panel" || leafName === "Glass" ? leafName : "Solid";
@@ -902,8 +917,16 @@ export function doorParams(get: Get, wallThickness: number): DoorParams {
   };
 }
 
-/** the window's parameters from its record's fields; the sill is the Elevation, measured to the head or the sill as ElevationSetAt says */
+/** the window's parameters from its record's fields; the sill is the Elevation, measured to the head or the sill as ElevationSetAt says. One call to door_window.rs (op 1205) with the fields it reads. */
 export function windowParams(get: Get, wallThickness: number): WindowParams {
+  const fields: Record<string, unknown> = {};
+  for (const f of WINDOW_READS) fields[f] = get(f);
+  const out = wasm.call(1205, [fields, wallThickness]);
+  return out === NO_WASM ? windowParamsTs(get, wallThickness) : (out as WindowParams);
+}
+
+/** windowParams' TypeScript body (the one that runs without building.wasm). */
+export function windowParamsTs(get: Get, wallThickness: number): WindowParams {
   const height = num(get, "Height", 1200);
   const elevation = num(get, "Elevation", 2100);
   const atHead = text(get, "ElevationSetAt", "Sill of Window").includes("Head");

@@ -27,7 +27,7 @@ marker tools.
 - [ ] 🟡 **Geographic tools** — `web/src/app/tools/gis.ts` — site geoShapes 2001–2006 — `web/packages/site/src/geoShapesWasm.check.ts` — geoToDrawing per sampled point, drawingToGeo, eastNorth, degree text
 - [ ] 🟡 **Notes and redlines** — `web/src/app/tools/notes.ts` — site noteShapes — `web/packages/site/src/noteShapesWasm.check.ts` — cloud style through the TS cloudOutline
 - [x] ✅ **References and grid bubbles** — `web/src/app/tools/references.ts` — building gridLineShapes 801, and 802 to 806 (nextGridLabel 802, offsetPath 803, radialPath 804, sideOf 805, turnedPath 806; `rust/src/grid_line.rs`) — `web/packages/building/src/gridPathsWasm.check.ts` — 13,000 made-up inputs agree to the bit (module strict); gridLineWasm.check.ts still passes
-- [ ] 🟡 **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowShapes — `web/packages/building/src/doorWindowWasm.check.ts` — doorParams, windowParams and the overlay's arc loop
+- [x] ✅ **Doors and windows in walls** — `web/src/app/tools/wallInsert.ts` — building doorWindowFields 1204 (doorParams), 1205 (windowParams), doorWindowShapes 1203 (arcPoints, the overlay's arc loop); `rust/src/door_window.rs` — `web/packages/building/src/doorParamsWasm.check.ts` — 7,500 made-up records and arcs agree to the bit (module strict)
 - [ ] 🟡 **Custom shape** — `web/src/app/tools/customShape.ts` — geom customShapeMath — `web/packages/geom/src/customShapeMathWasm.check.ts` — fitPoints per overlay, parsePath, placedBox, dragBox, boundsOf
 - [ ] 🟡 **Cables and linear material** — `web/src/app/tools/cables.ts`, `web/src/app/tools/linearMaterial.ts` — stage cableShapes, linearMaterialShapes — `web/packages/stage/src/cableShapesWasm.check.ts` — cableParts, nearestAlong, pathLength, bentPolyline (through the TS polylineOutline) per pointer move
 - [ ] 🟡 **Lighting devices and focus** — `web/src/app/tools/lightingDevice.ts`, `web/src/app/tools/focusAlongPath.ts` — stage lightingDeviceShapes 401, photometry 301, focusPathShapes — `web/packages/stage/src/lightingDeviceWasm.check.ts` — aimTo and fixtureType in `web/packages/stage/src/fixture.ts` (437 lines, no Rust)
@@ -69,6 +69,9 @@ marker tools.
   module; nextGridLabel 0.21 µs against 0.60 µs; sideOf 0.20 µs against 1.08 µs. The module is slower for each (the
   points cross as a flat array and the answer comes back as objects); kept for parity. Called once per pointer move in the
   Duplicate and radial modes and once per grid line placed.
+
+- Door and window params (module 12, ops 1203 to 1205), per call on a typical record: doorParams TypeScript 0.22 µs against 4.32 µs module;
+  windowParams 0.23 µs against 3.92 µs; the module pays for reading the record's fields as an object. Kept for parity; the editor calls these once per pointer move over a wall.
 
 ## Notes
 
