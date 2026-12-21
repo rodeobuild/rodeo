@@ -15,6 +15,7 @@ import "./imageEffects.css";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
+import { withWasm } from "./formatWasm.ts";
 import { errorMessage, toast } from "./toast.ts";
 
 const LABEL = "Edit Image Effects";
@@ -88,6 +89,8 @@ export async function editImageEffectsDialog(under?: string): Promise<void> {
     toast("Select an image to change its effects.", "info");
     return;
   }
+  // the picture effects run in psd.wasm once it is started (the TypeScript does them until then)
+  void withWasm(import("@rodeo.build/psd/wasm"), "psd");
   // the first image, small, as the preview's starting point
   let base: ImageData;
   const preview = h("canvas", { cls: "fx-preview", attrs: { "aria-label": "Preview" } });

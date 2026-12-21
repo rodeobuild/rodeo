@@ -14,9 +14,11 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Items
 
-- [ ] ⬜ **Image effects** — `web/src/app/imageAdjust.ts` — — — — applyEffects, tone, boxPass, blurred, sharpen, soften: per-pixel loops on each slider change; ~150 lines
-- [ ] ⬜ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — — — — quantise: per-pixel palette reduction on PNG export and compress; ~110 lines
-- [ ] ⬜ **Compress images transparency scans** — `web/src/app/compressImages.ts` — — — — hasClear, mayBeClear scan pixels; each compress run
+- [x] ✅ **Image effects** — `web/src/app/imageAdjust.ts` — psd op 11 (applyEffects) — `web/packages/psd/src/imageEffectsWasm.check.ts` — applyEffects, tone, boxPass, blurred, sharpen and soften in `web/packages/psd/src/imageEffects.ts` (TS body `applyEffectsTs`) and `psd/rust/src/image_effects.rs`; one call per slider change, the result copied back into the picture; isPlain and needsAlpha go with them; 360 made-up pictures and 32 single-effect cases, 0 differences, nothing handed over. Auto-Level stays in `imageAdjust.ts` (see the new line below)
+- [x] ✅ **PNG colour quantise** — `web/src/app/pngQuantise.ts` — psd op 12 (quantise) — `web/packages/psd/src/quantiseWasm.check.ts` — quantise (median cut, its key table in place of the Map) in `web/packages/psd/src/quantise.ts` (TS body `quantiseTs`) and `psd/rust/src/quantise.rs`; one call per picture, palette and indices back as bytes; 420 made-up pictures (sizes 0×0 to 33×9, four colour kinds, four alpha kinds, palette sizes 1 to 300), palette and indices equal byte for byte, 0 differences, nothing handed over; the PNG writing (indexedPng, deflate) stays in `pngQuantise.ts`, see the PNG row filter line
+- [x] ✅ **Compress images transparency scans** — `web/src/app/compressImages.ts` — psd op 13 (hasClearPixels) — `web/packages/psd/src/clearScanWasm.check.ts` — hasClear's band scan in `web/packages/psd/src/clearScan.ts` and `psd/rust/src/clear.rs`, one call per band; 1,830 made-up pictures and lengths, 0 differences, nothing handed over; 4096 × 4096 opaque 18.8 ms TypeScript against 7.1 ms module, 512 × 512 0.28 against 0.10. mayBeClear stays in `compressImages.ts`: it walks a few PNG chunk headers and reads no pixels, so crossing the file's bytes would cost more than the walk
+- [ ] ⬜ **Auto-Level** — `web/src/app/imageAdjust.ts` — — — — autoLevel: one histogram pass over the picture each time Auto-Level is clicked; a few dozen lines, kept TypeScript (one call per click)
+- [ ] ⬜ **PNG row filter** — `web/src/app/pngQuantise.ts` indexedPng — — — — per-pixel choice of the Up or no filter for each row of indices on every indexed PNG write; the deflate is the browser's CompressionStream and stays there
 - [x] ✅ **Roof creation** — `web/src/app/createRoof.ts` — building roofShapes (1–10), wallPolys 453 — `web/packages/building/src/roofBuildWasm.check.ts` — buildRoof's solid-face builder is now roof shape op 10 (`web/packages/building/rust/src/roof_shape.rs`), one call per follow of the roof spec; setup parsing stays with the [building ledger](building.md) Roofs line
 - [ ] 🟡 **Spaces** — `web/src/app/spaces.ts` — building spaceWalls, wallPolys, spaceRooms; vwx space — `web/packages/building/src/spaceFiguresWasm.check.ts` — the perimeter loop (figuresOf, now `roomFigures`) and labelPoint (`web/packages/building/src/spaceFigures.ts`) run in building module 41 (ops 4101, 4102, `rust/src/space_figures.rs`), 5,600 inputs 0 differences. Left: drawSpace and reshapeSpace in `web/packages/building/src/spaceDraw.ts` are session calls (addObject, setSpaceValues, setRing) and stay TypeScript by nature; their maths already runs in Rust (vwx figuresOf 1236, prismFaces 1380, volumeSpan 1381, labelParts 601); figureValues is field text and units, words
 - [x] ✅ **Massing model** — `web/src/app/massingModel.ts` — building massingShapes (floorLevels 2201, massing 2202, limitsRing 2203) — `web/packages/building/src/massingBuildWasm.check.ts` — massing (walls, floors, roof in one call, the roof by buildRoof's composition) and limitsRing in Rust, `massingShapesWasm.check.ts` passes; shadowRings (a few sums) and floorUsages (a string split) stay TypeScript, too small to cross for; when the spec changes
@@ -39,6 +41,12 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Weak points
 
+- Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
+  blur 3,475 against 2,671, every effect 4,180 against 3,327; 512 × 512: 11.3 against 10.4, 25.2 against 17.7, 36.6 against 27.8.
+  The colour set is level because the glue copies the 64 MB picture three times (in, out, and back into the picture), about what
+  the arithmetic saves. A fresh instance's first colour call is slower (309 against 266 ms on 4096 square, Node). The blur's
+  per-store clamp was a branchy ToUint8Clamp at first (the 512 blur at 28 ms against 23 in TypeScript, warm); WebAssembly's
+  round-to-even instruction (`round_ties_even`) made it 18 against 22 ms, so keep that form.
 - Calculators, per call: beltCenter 245 ns against 282 in TypeScript, chainCenter 8 ns against 311, solveTriangle (sss)
   94 ns against 978 (the crossing on a one-off dialog sum).
 - Simple beam, solveBeam (fixed-point, 20,000 steps): TypeScript 370 ms, module 149 ms. Faster; the Rust loop is not yet
