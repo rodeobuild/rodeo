@@ -33,8 +33,7 @@ and the guest document's bulge vertices. Start with selection (every pick) and t
   TypeScript reads it. A try with the module computing the lengths (through its engine import) was 36 µs of module time against 12 for
   the loop alone. Measured parts: the module's loop about 5 ns a vertex (11 µs for 2,000 with no bulges), the TypeScript's hypot for the
   667 bulged edges about 12 µs (both bodies pay it), the 2,667 point objects both bodies build. Checks: guestBulgeWasm.check.ts (4,000
-  polylines, 0 differences), guestDoc.check.ts (40 checks). Open: the ratio is about 1.1 to 1.2 under load, not yet within 10%; what is
-  left is the loop and the answer copies, not profiled further.
+  polylines, 0 differences), guestDoc.check.ts (40 checks). Chromium 156 (scripts/wasm-browser-bench, the judge for maths-heavy weak points): routed 57.5 µs against TypeScript 37.5 to 45 (ratio 1.3 to 1.5; 0 differences of 2,667). Open: the module's loop and the answer copies (the hypot is TypeScript's now), not profiled further.
 
 ## Resolved weak points
 
