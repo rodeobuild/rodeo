@@ -336,6 +336,9 @@ pub struct Setup {
     stored: Value,
     /// the hash indexes over the classes' and the properties' Maps (classified's lookups by guid)
     class_index: ClassIndex,
+    /// the objects each element is made as (indices into the model's objects, by its GUID), for the solid element operations
+    /// (archicadSetup's `made`, set by `made_as` after each objects push)
+    pub made: HashMap<String, Vec<usize>>,
 }
 
 /// The indexes classified looks up: the classes' elements and items, the properties' values and definitions.
@@ -447,7 +450,16 @@ impl Setup {
             class_index: ClassIndex::of(input.get("classifications"), input.get("properties")),
             classes: input.get("classifications").clone(),
             stored: input.get("properties").clone(),
+            made: HashMap::new(),
         })
+    }
+
+    /// `madeAs(guid, index)`: the element `guid` is made as the object at `index` (a guid that isn't text is no key, as the
+    /// TypeScript's Map has none that a lookup by an operation's guid finds).
+    pub fn made_as(&mut self, guid: &Value, index: usize) {
+        if let Some(g) = guid.as_str() {
+            self.made.entry(g.to_string()).or_default().push(index);
+        }
     }
 
     /// skip(kind, n = 1): counts what the import left out (a count of 0 or less, or NaN, adds nothing).

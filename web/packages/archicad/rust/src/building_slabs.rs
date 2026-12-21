@@ -214,6 +214,7 @@ pub fn roofs_stage(setup: &mut Setup, roofs: &[Value], cutters: &[(Value, Vec<Ve
                 .set("bodies", Value::Arr(bodies))
                 .0,
         ));
+        setup.made_as(roof_guid, objects.len() - 1);
         drawing.push(roof_drawing(&storey, &category, &outline[0]));
     }
     Ok(())
@@ -283,6 +284,7 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
                 .set("bodies", Value::Arr(vec![body_value(faces, paint)]))
                 .0,
         ));
+        setup.made_as(m.get("guid"), objects.len() - 1);
     }
     for m in items(c.get("morphs")) {
         let storey = setup.story_of(m.get("floor"), m.get("story"));
@@ -367,6 +369,7 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
                 .set("bodies", Value::Arr(bodies))
                 .0,
         ));
+        setup.made_as(m.get("guid"), objects.len() - 1);
     }
     Ok(())
 }
@@ -423,6 +426,7 @@ pub fn shells_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value>) -> R
                 .set("bodies", Value::Arr(vec![body_value(faces, paint)]))
                 .0,
         ));
+        setup.made_as(sh.get("guid"), objects.len() - 1);
     }
     Ok(())
 }

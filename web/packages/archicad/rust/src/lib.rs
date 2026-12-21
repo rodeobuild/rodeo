@@ -48,6 +48,8 @@ pub mod building_placed;
 pub mod building_drafting;
 pub mod building_slabs;
 pub mod building_openings;
+pub mod building_solid;
+pub mod solid_operations;
 pub mod building_hatch;
 pub mod building_frame;
 pub mod component_globals;
@@ -251,6 +253,8 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         503 => image_colors::texture_keys(&input),
         504 => model_palette::palette_table(&input),
         505 => building_notes::notes(&input),
+        // the Solid Element Operations read (solid_operations.rs; archicadSolidOperationsWasm.check.ts)
+        506 => solid_operations::read_value(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

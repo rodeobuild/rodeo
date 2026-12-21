@@ -13,6 +13,8 @@ use crate::building_frame::{curtain_walls_stage, frame_stages};
 use crate::building_placed::own_panel_object;
 use crate::building_geom::{fnum, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
+use crate::building_solid::{solid_stage, Parts};
+use crate::solid_operations::SolidOperation;
 use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
 use crate::classifications::read_classifications_value;
@@ -437,12 +439,15 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         &mut setup,
         &objects_read,
         ObjectsInput { attributes, construction, structure, lib_parts, table, library, made: Some(input) },
-        &stage,
+        &mut stage,
+        &mut after.slabs,
+        &after.slab_at,
         ObjectsFlags { skylights: with_skylights, placed: with_placed, tail: false, drafting: pre_drafting },
         stairs_drawn,
         &mut objects,
         &mut after.drawing,
         0,
+        None,
         None,
         None,
     )?;
@@ -517,13 +522,12 @@ impl ObjectsOut {
 }
 
 /// The drafting that runs inside the objects stages after the placed stage's tail (archicadDrafting, building.ts): the caller's
-/// input (its drafting, when it sends one, and its image pictures) and the walls and slabs of the walls stages. The drafting reads
-/// the stages' state itself (the runs, the openings, the objects, the placed stage's views and stamps), so it runs here, where the
-/// library the runs read is held (a RunOf borrows it, so the stages cannot hand the runs out).
+/// input (its drafting, when it sends one, and its image pictures). The walls and slabs are the stages' (the solid operations
+/// may have changed them, so they are passed to the stages, not here). The drafting reads the stages' state itself (the runs, the
+/// openings, the objects, the placed stage's views and stamps), so it runs here, where the library the runs read is held (a RunOf
+/// borrows it, so the stages cannot hand the runs out).
 pub(crate) struct DraftingIn<'d> {
     pub input: &'d Value,
-    pub walls: &'d [Value],
-    pub slabs: &'d [Value],
 }
 
 /// archicadObjects (building.ts) after its frame stages, on the file's read (`file`, the objects): the doors and windows in
@@ -533,13 +537,16 @@ pub(crate) fn objects_stages(
     setup: &mut Setup,
     file: &Objects<'_>,
     input: ObjectsInput<'_>,
-    stage: &Stage,
+    stage: &mut Stage,
+    slabs: &mut Vec<Value>,
+    slab_at: &[(Value, Value)],
     flags: ObjectsFlags,
     stairs_drawn: f64,
     objects: &mut Vec<Value>,
     drawing: &mut Vec<Value>,
     cut: u32,
     drafting: Option<DraftingIn<'_>>,
+    solid: Option<&[SolidOperation]>,
     mut stream: Option<&mut Streamed>,
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
@@ -632,9 +639,14 @@ pub(crate) fn objects_stages(
         placed_out = Some(placed);
         drafting_read = Some(drafting);
     }
+    // archicadBuilding's solid element operations, after archicadObjects and before the drafting (building_solid.rs)
+    if let Some(ops) = solid {
+        let Stage { walls, hosts, .. } = &mut *stage;
+        solid_stage(setup, ops, Parts { walls, slabs: &mut *slabs, objects: &mut *objects, openings: &mut openings, hosts: hosts.as_slice(), slab_at })?;
+    }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
-        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), object_materials: stream.as_deref().map(|s| s.materials.as_slice()), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
+        let parts = DraftParts { walls: &stage.walls, slabs: slabs.as_slice(), openings: &openings, objects: objects.as_slice(), object_materials: stream.as_deref().map(|s| s.materials.as_slice()), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
         drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
         // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
         let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);

@@ -1,0 +1,102 @@
+//! solidOperations.ts's reader, step for step: the Solid Element Operations of the file's objects (class 238ba247…, 144 bytes in 23
+//! to 29), each one's target, operator, kind (subtract or intersect) and sweep (1 up, -1 down, 0 none). A record of another length,
+//! link or kind is counted in `problems`. The stage that makes the cuts is building_solid.rs. Operation 506 answers the reader on a
+//! file's bytes (archicadSolidOperationsWasm.check.ts compares it with the TypeScript's readSolidOperations).
+
+use crate::objects::{f64, guid_text, hex, u32, Object, Objects};
+use rodeo_format::{Obj, Value};
+
+/// The class GUID (hex as stored, the payload's first 16 bytes) of a Solid Element Operation.
+pub const SOLID_OPERATION_CLASS: &str = "238ba24755f6fa49b2191511ca52c49a";
+/// The link type that names an operation's target and operator.
+const SOLID_OPERATION_LINK: &str = "2068236876e18c4ebe39d5d56a7a71c0";
+
+/// One operation: the target, the operator, and what is done with them.
+#[derive(Clone, Debug)]
+pub struct SolidOperation {
+    pub guid: String,
+    /// the element cut
+    pub target: String,
+    /// the element it is cut by
+    pub operator: String,
+    /// true: the operator taken away from the target; false: only what the target shares with it kept (intersect)
+    pub subtract: bool,
+    /// the operator swept up to the model's top (1) or down to its foot (-1) first, or used as it is (0)
+    pub sweep: i32,
+}
+
+/// The file's operations, in stored order, and how many records couldn't be read.
+pub struct SolidOperations {
+    pub operations: Vec<SolidOperation>,
+    pub problems: usize,
+}
+
+/// The Solid Element Operations of the file's objects (none when the class is absent).
+pub fn read_solid_operations(objects: &Objects) -> Result<SolidOperations, String> {
+    let mut operations = Vec::new();
+    let mut problems = 0usize;
+    for o in objects.get(SOLID_OPERATION_CLASS) {
+        match operation_of(objects, o)? {
+            Some(op) => operations.push(op),
+            None => problems += 1,
+        }
+    }
+    Ok(SolidOperations { operations, problems })
+}
+
+fn operation_of(objects: &Objects, o: &Object) -> Result<Option<SolidOperation>, String> {
+    let payload = objects.payload(SOLID_OPERATION_CLASS, o)?;
+    let d: &[u8] = &payload;
+    if d.len() < 39 || u32(d, 35) != 45 {
+        return Ok(None);
+    }
+    let sec: i64 = 84;
+    if sec + 59 > d.len() as i64 || u32(d, sec) < 55 || d[(sec + 4) as usize] != 1 || d[(sec + 5) as usize] != 0 || d[(sec + 6) as usize] != 0x04 {
+        return Ok(None);
+    }
+    if hex(d, sec + 7, 16) != SOLID_OPERATION_LINK || u32(d, sec + 23) != 2 {
+        return Ok(None);
+    }
+    let swept = u32(d, 52);
+    let kind = u32(d, 56);
+    if (swept != 1 && swept != 3) || (kind != 1 && kind != 2) {
+        return Ok(None);
+    }
+    let dir = f64(d, 76)?;
+    if swept == 3 && dir != 1.0 && dir != -1.0 {
+        return Ok(None);
+    }
+    Ok(Some(SolidOperation {
+        guid: guid_text(&o.guid),
+        target: hex(d, sec + 27, 16),
+        operator: hex(d, sec + 43, 16),
+        subtract: kind == 1,
+        sweep: if swept == 3 { dir as i32 } else { 0 },
+    }))
+}
+
+/// Operation 506: the reader on a file's bytes and the classes to gather (`wanted`, as readArchicad's list): the operations as
+/// { guid, target, operator, kind ("subtract" | "intersect"), sweep } in stored order, and `problems`.
+pub fn read_value(input: &Value) -> Result<Value, String> {
+    let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
+    let wanted = crate::objects::wanted_of(input.get("wanted"));
+    let gathered = crate::objects::objects_in_file(file, wanted.as_ref())?;
+    let objects = Objects::from_gathered(&gathered);
+    let read = read_solid_operations(&objects)?;
+    let ops: Vec<Value> = read
+        .operations
+        .iter()
+        .map(|op| {
+            Value::Obj(
+                Obj::new()
+                    .set("guid", Value::Str(op.guid.clone()))
+                    .set("target", Value::Str(op.target.clone()))
+                    .set("operator", Value::Str(op.operator.clone()))
+                    .set("kind", Value::Str(if op.subtract { "subtract" } else { "intersect" }.to_string()))
+                    .set("sweep", op.sweep as f64)
+                    .0,
+            )
+        })
+        .collect();
+    Ok(Value::Obj(Obj::new().set("operations", Value::Arr(ops)).set("problems", read.problems as f64).0))
+}

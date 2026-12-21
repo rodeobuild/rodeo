@@ -516,6 +516,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
                         }
                         let category = setup.category_of(o.get("layer"))?;
                         let props = properties_of(setup, o, src.table)?;
+                        let at = objects.list.len();
                         objects.push(Value::Obj(
                             Obj::new()
                                 .set("storey", storey.clone())
@@ -526,6 +527,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
                                 .set("bodies", Value::Arr(bodies))
                                 .0,
                         ));
+                        setup.made_as(o.get("guid"), at);
                         continue;
                     }
                 }
@@ -674,7 +676,9 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             let placement = Obj::new().set("at", Value::Obj(Obj::new().set("x", frame.o[0]).set("y", frame.o[1]).set("z", frame.o[2]).0)).set("turn", js::atan2(frame.x[1], frame.x[0]));
             placed_part = placed_part.set("typeKey", Value::Str16(part_key(&file, &params))).set("placement", Value::Obj(placement.0));
         }
+        let at = objects.list.len();
         objects.push(Value::Obj(placed_part.0));
+        setup.made_as(o.get("guid"), at);
         // its plan symbol, or else its footprint where it has a size
         let symbol = match run.as_deref() {
             Some(r) => plan_items(setup, &fill_kinds, r, &frame),

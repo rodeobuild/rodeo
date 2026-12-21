@@ -31,7 +31,7 @@ pub fn opening_of(v: &Value) -> Opening {
 /// A body's faces as building.ts's facesOf reads them: its `faces` (one list a face, as the checks send them), or else its flat
 /// `xyz` and `starts` (as the walls and the other stages make the bodies, flatFaces' form: face i is xyz from starts[i] to
 /// starts[i + 1], each end clamped to xyz's length as a typed array's subarray clamps it).
-fn body_faces(b: &Value) -> Vec<Vec<f64>> {
+pub(crate) fn body_faces(b: &Value) -> Vec<Vec<f64>> {
     match b.get("faces") {
         Value::Undefined => {
             let xyz = b.get("xyz").nums().unwrap_or_default();
@@ -51,7 +51,7 @@ fn body_faces(b: &Value) -> Vec<Vec<f64>> {
 
 /// `{ ...b, ...flatTriangles(tris) }`: a flat body with its triangles as its xyz and starts (one face a triangle), its other keys
 /// kept in their places.
-fn with_flat_triangles(b: &Value, tris: &[f64]) -> Value {
+pub(crate) fn with_flat_triangles(b: &Value, tris: &[f64]) -> Value {
     let count = tris.len() / 9;
     let xyz: Vec<f64> = tris[..count * 9].to_vec();
     let starts: Vec<u32> = (0..=count).map(|i| (9 * i) as u32).collect();

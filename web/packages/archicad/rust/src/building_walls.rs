@@ -16,6 +16,7 @@ use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
+use crate::solid_operations::{read_solid_operations, SolidOperations};
 use crate::building_placed::Streamed;
 use crate::libparts_read::read_lib_parts_with;
 use crate::structure_read::read_structure;
@@ -563,6 +564,7 @@ fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)],
         let swept = if strict_eq(structure, &Value::Str("profile".to_string())) && !truthy(polygon) { profile_wall_bodies(&*setup, w, surf0, bottom)? } else { None };
         if let Some(bodies) = swept {
             objects.push(with_keys(&element, vec![("bodies".to_string(), Value::Arr(bodies))]));
+            setup.made_as(&guid, objects.len() - 1);
             let body = body_of(w, bottom, !slanted, objects.len() - 1);
             map_set(&mut hosts, guid.clone(), host(("body".to_string(), body)));
             continue;
@@ -634,6 +636,7 @@ fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)],
         };
         let paint = setup.paint_of(&side_surface)?;
         objects.push(with_keys(&element, vec![("bodies".to_string(), Value::Arr(vec![body_value(faces_out, paint)]))]));
+        setup.made_as(&guid, objects.len() - 1);
         let body = body_of(w, bottom, !slanted, objects.len() - 1);
         map_set(&mut hosts, guid.clone(), host(("body".to_string(), body)));
     }
@@ -885,6 +888,8 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         gathered.free_class(&crate::objects::parse_guid(cls));
     }
     let objects = Objects::from_gathered(&gathered);
+    // archicadBuilding's Solid Element Operations (solidOperations.ts, read as decodeArchicad reads them): the whole model only
+    let solid_read: Option<SolidOperations> = if whole { Some(read_solid_operations(&objects)?) } else { None };
     if stop == 3 {
         return Ok(Value::Num(nodes(&classifications) + nodes(&properties)));
     }
@@ -982,13 +987,15 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree; the
     // drafting (probe 350) reads them from the objects' read, with the walls and slabs (DraftingIn)
     let attributes = take_field(&mut setup_input, "attributes");
-    let drafting_in = if drafting { Some(DraftingIn { input, walls: &stage.walls, slabs: &after.slabs }) } else { None };
+    let drafting_in = if drafting { Some(DraftingIn { input }) } else { None };
     // the whole model's answer written as it is made (value.rs's Writer, the same bytes as to_bytes of the Value it was): its
     // walls now, then its objects as the stages make them, each dropped once written (the placed objects are most of the
     // answer, which as Values took about five times its bytes), then the rest in WHOLE_KEYS's order
     // `valueAnswer` (checks only: archicadWholeBytesWasm.check.ts) builds the same model as one Value instead, encoded by lib.rs's
     // call through to_bytes, so the Writer's bytes can be compared with to_bytes's on a real model (the input is held for 465 too)
-    let mut streamed = if whole && !truthy(input.get("valueAnswer")) {
+    // with solid operations the objects are kept (the operation changes them by index), so the whole model is answered as Values
+    let no_solids = solid_read.as_ref().map_or(true, |r| r.operations.is_empty());
+    let mut streamed = if whole && !truthy(input.get("valueAnswer")) && no_solids {
         let mut w = rodeo_format::value::Writer::with_capacity(1 << 20);
         w.obj_static(&WHOLE_KEYS);
         w.arr(stage.walls.len());
@@ -1001,20 +1008,31 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     } else {
         None
     };
+    let solid_ops: Option<&[crate::solid_operations::SolidOperation]> = if whole { solid_read.as_ref().map(|r| r.operations.as_slice()) } else { None };
     let out = objects_stages(
         &mut setup,
         &objects,
         ObjectsInput { attributes, construction, structure, lib_parts, table, library, made: None },
-        &stage,
+        &mut stage,
+        &mut after.slabs,
+        &after.slab_at,
         ObjectsFlags { skylights: true, placed: true, tail: true, drafting: pre_drafting },
         stairs_drawn,
         &mut objects_out,
         &mut after.drawing,
         stop,
         drafting_in,
+        solid_ops,
         streamed.as_mut().map(|(s, _)| s),
     )?;
+    let mut problems = out.problems;
     let drafted = out.drafted;
+    // archicadBuilding's notes take the solid operations' problems as a sixth read (buildingRoute.ts's problemsByRead)
+    if let Some(r) = &solid_read {
+        if let Value::Arr(items) = &mut problems {
+            items.push(Value::Obj(if r.problems > 0 { Obj::new().set("solid element operations", r.problems as f64).0 } else { Vec::new() }));
+        }
+    }
     if whole {
         // the model's parts only: the openings' hosts, the module copies' walls and the slabs by guid stay here; the drafting's
         // items come without their drawing order, which comes apart as numbers (orders_apart)
@@ -1044,7 +1062,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
                     .set("drafting", d)
                     .set("storeys", Value::Arr(setup.storeys.clone()))
                     .set("openings", Value::Arr(out.openings))
-                    .set("problems", out.problems)
+                    .set("problems", problems)
                     .set("drawingOrders", drawing_orders)
                     .set("viewOrders", Value::Arr(view_orders))
                     .0,
@@ -1070,7 +1088,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         one(&mut w, d);
         list(&mut w, setup.storeys.clone());
         list(&mut w, out.openings);
-        one(&mut w, out.problems);
+        one(&mut w, problems);
         one(&mut w, drawing_orders);
         list(&mut w, view_orders);
         return Ok(rodeo_format::wasm::encoded(w.finish()));

@@ -251,6 +251,7 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
                 .set("bodies", Value::Arr(bodies))
                 .0,
         ));
+        setup.made_as(b.get("guid"), objects.len() - 1);
     }
 
     for col in strict_list(st.get("columns"))? {
@@ -314,6 +315,7 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
                 .set("bodies", Value::Arr(bodies))
                 .0,
         ));
+        setup.made_as(col.get("guid"), objects.len() - 1);
         // its section in plan
         if let Some(plan) = section_outline(section, seg.get("bounds"), o, rotation) {
             drawing.push(draw_item(&storey, &category, Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(plan)).set("closed", true).0), outline_attrs()));
