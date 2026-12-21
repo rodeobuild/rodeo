@@ -8,8 +8,8 @@
 // origin in the units chosen, or, for a drawing georeferenced in UTM or Pseudo-Mercator, as that
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
-import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { arcSamples, distinctPoints, flatOf, MODULE_MIN_FEATURES, mergeRings, pointsOf, projectionFile, scaleXy, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
+import type { FieldKind, ObjectInfo, RecordValue, Shape } from "@rodeo.build/vwx";
+import { arcSamples, convertAll, distinctPoints, flatOf, MODULE_MIN_FEATURES, mergeRings, pointsOf, projectionFile, scaledPts, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
@@ -17,7 +17,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
-import { eastNorth, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
+import { eastNorthMany, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -69,34 +69,6 @@ export function featureOf(s: Shape): ShapeGeometry | null {
     default:
       return null;
   }
-}
-
-/** The geometry scaled from millimetres to the unit: every point's coordinates in one call to shapefile.wasm (scaleXy). */
-function scaled(g: ShapeGeometry, mm: number): ShapeGeometry {
-  const pts: Pt[] = [];
-  mapped(g, (p) => {
-    pts.push(p);
-    return p;
-  });
-  const xy = new Float64Array(2 * pts.length);
-  pts.forEach((p, i) => {
-    xy[2 * i] = p.x;
-    xy[2 * i + 1] = p.y;
-  });
-  const out = scaleXy(xy, mm);
-  let i = 0;
-  return mapped(g, () => {
-    const p = { x: out[2 * i], y: out[2 * i + 1] };
-    i++;
-    return p;
-  });
-}
-
-/** A geometry with every point put through `f`. */
-function mapped(g: ShapeGeometry, f: (p: Pt) => Pt): ShapeGeometry {
-  if (g.kind === "point") return { kind: "point", points: g.points.map(f) };
-  if (g.kind === "line") return { kind: "line", parts: g.parts.map((p) => p.map(f)) };
-  return { kind: "polygon", polygons: g.polygons.map((p) => ({ outer: p.outer.map(f), holes: p.holes.map((r) => r.map(f)) })) };
 }
 
 /** The EPSG code of the drawing's georeference when a .prj can name it (UTM on WGS 84, or Pseudo-Mercator); null for a local system. */
@@ -282,8 +254,14 @@ export async function exportShapefileDialog(): Promise<void> {
     ...fields.map((f) => ({ name: f.name, kind: columnKind(f.kind) })),
   ];
   const groups = new Map<ShapeGeometry["kind"], { geometry: ShapeGeometry[]; rows: DbfValue[][] }>();
-  for (const { geometry, o, chain } of v.picked.features) {
-    const g = v.unit === "geo" && georef ? mapped(geometry, (p) => eastNorth(georef, p)) : scaled(geometry, UNITS[v.unit === "geo" ? 0 : v.unit].mm);
+  // every feature's points converted in one call (the unit's scale, or eastings and northings): the points cross together
+  const mm = UNITS[v.unit === "geo" ? 0 : v.unit].mm;
+  const converted = convertAll(
+    v.picked.features.map((f) => f.geometry),
+    v.unit === "geo" && georef ? (pts) => eastNorthMany(georef, pts) : (pts) => scaledPts(pts, mm),
+  );
+  for (const [k, { o, chain }] of v.picked.features.entries()) {
+    const g = converted[k]!;
     const set = groups.get(g.kind) ?? { geometry: [], rows: [] };
     let values: Map<string, RecordValue> | null = null;
     if (v.format !== null) {
