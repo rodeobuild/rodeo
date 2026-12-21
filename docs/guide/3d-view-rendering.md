@@ -54,7 +54,7 @@ While a drawing tool is chosen, and always in the SketchUp look, the 2D objects 
 - In a perspective, a point above the horizon never meets the plane, so the tool waits for the pointer to come back below it.
 - 2D objects shown as lines can't be clicked in the 3D view; a shape you have just drawn is selected, and others can be selected in the plan.
 - Text, dimensions, walls and the tools that move or change objects still work in the plan only.
-- Up to 5,000 2D objects show as lines, the active layer's first.
+- Up to 20,000 2D objects show as lines, the active layer's first.
 
 ## Moving around
 

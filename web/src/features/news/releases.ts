@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T16:34:00Z",
+    "big-models-whole",
+    "Big models, drawn whole",
+    `The converter's preview of a big 3D model shows every object. Past 4 million triangles it draws them with less detail, where before it left the last ones out.
+- A part placed many times keeps its full detail up to 4 million triangles across its copies, twice as many as before.
+- Selecting all of a model of up to 4 million triangles highlights it in 3D.
+- While a drawing tool is chosen, up to 20,000 2D objects show in 3D, up from 5,000.`,
+    "furniture",
+  ),
+  release(
     "2026-12-21T16:33:00Z",
     "work-like-vectorworks-keys",
     "Vectorworks' own keys",

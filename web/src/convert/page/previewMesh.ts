@@ -14,8 +14,22 @@ import type { Mesh3D } from "@rodeo.build/vwx/types";
 import type { HeadlessDrawing } from "../index.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 
-/** The most triangles a preview draws; a bigger model is drawn simplified to this many or fewer. */
-export const PREVIEW_TRIANGLES = 1_500_000;
+/**
+ * The most triangles a preview draws on a computer; a bigger model is drawn simplified to this many or fewer. A
+ * triangle costs the page about 108 bytes (corners, colours and the normals three.js adds) and the graphics card as
+ * much again, so 4 million is about 430 MB each.
+ */
+export const PREVIEW_TRIANGLES = 4_000_000;
+/** The most on a phone or tablet, or a machine that says it has less than 8 GB of memory. */
+export const PREVIEW_TRIANGLES_SMALL = 1_500_000;
+
+/** The preview limit for the device this runs on: PREVIEW_TRIANGLES, or PREVIEW_TRIANGLES_SMALL on a small one. */
+export function previewLimit(): number {
+  const nav = (globalThis as { navigator?: { deviceMemory?: number; userAgent?: string } }).navigator;
+  if (typeof nav?.deviceMemory === "number" && nav.deviceMemory < 8) return PREVIEW_TRIANGLES_SMALL;
+  if (/Android|iPhone|iPad|Mobile/.test(nav?.userAgent ?? "")) return PREVIEW_TRIANGLES_SMALL;
+  return PREVIEW_TRIANGLES;
+}
 /** the first grid's cell, as a share of the model's longest side: far finer than a picture shows */
 const FIRST_CELL = 1 / 4096;
 /** the most times the grid is made twice as coarse before it fits (2^40 cells is past any model's size) */
@@ -28,7 +42,7 @@ const HALVINGS = 4;
  * is not drawn, so a drawing with every design layer hidden shows its plan and no 3D; a class that is hidden hides
  * its pieces, as in the plan (a frozen DXF layer is such a class once read back).
  */
-export function previewMesh(drawing: HeadlessDrawing, limit = PREVIEW_TRIANGLES): PreviewMesh | null {
+export function previewMesh(drawing: HeadlessDrawing, limit = previewLimit()): PreviewMesh | null {
   const doc = drawing.session.doc;
   const shown = new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
   const hiddenClasses = new Set(doc.classes().filter((c) => c.visibility === "hidden").map((c) => c.index));
@@ -36,7 +50,7 @@ export function previewMesh(drawing: HeadlessDrawing, limit = PREVIEW_TRIANGLES)
 }
 
 /** The preview of these meshes: all their triangles when they fit in `limit`, otherwise simplified to fit. */
-export function previewOfMeshes(list: readonly Pick<Mesh3D, "triangles" | "color">[], limit = PREVIEW_TRIANGLES): PreviewMesh | null {
+export function previewOfMeshes(list: readonly Pick<Mesh3D, "triangles" | "color">[], limit = previewLimit()): PreviewMesh | null {
   const meshes = list.filter((m) => m.triangles.length >= 9);
   const total = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
   if (total === 0) return null;

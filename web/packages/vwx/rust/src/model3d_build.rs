@@ -33,7 +33,7 @@ use crate::model3d_faces::{cross, dot, minus, Vec3};
 type R<T> = Result<T, String>;
 
 /// REPEAT_BUDGET: the most triangles one part takes over all its placements before it is drawn simpler
-pub const REPEAT_BUDGET: f64 = 2_000_000.0;
+pub const REPEAT_BUDGET: f64 = 4_000_000.0;
 /// REPEAT_FLOOR: the fewest triangles a simpler part keeps
 pub const REPEAT_FLOOR: f64 = 48.0;
 /// MAX_SYMBOL_DEPTH: how deep symbol definitions nest when they are counted
