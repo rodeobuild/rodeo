@@ -5,7 +5,7 @@
 import { head, versionRow as row, type FormatSpec, type Support, type VersionRow } from "@rodeo.build/format";
 
 /** The years exportForYear (yearExport.ts) can write, oldest first. */
-export const VWX_EXPORT_YEARS: readonly number[] = [2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026];
+export const VWX_EXPORT_YEARS: readonly number[] = [2010, 2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026];
 
 /** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
 const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself";
@@ -19,6 +19,7 @@ const OLD_WRITTEN: Readonly<Record<number, string>> = {
   2017: "2018+ bodies without the material slot, 8-bit names (write2017.ts): 40,628 of 41,855 records match Vectorworks' own 2017 export of the same drawing byte for byte; 176 of 187 rosetta drawings open again with every object (roof faces, images and worksheets don't); not yet opened in Vectorworks",
   2016: "2D, extrudes and sweeps in 2016's layout (write2016.ts); walls, dimensions, roofs and plug-in objects written as groups of their lines and shapes; line types, viewports, 3D bodies, images and worksheets left out; not yet opened in Vectorworks",
   2013: "as 2016 in 2013's narrow layout; not yet opened in Vectorworks",
+  2010: "2013's narrow layout with 2010's shorter attribute block, layers and classes (write2010.ts), the inverse of the 2010 reader; checked on made-up 2010 records and the rosetta drawings, as no public 2010 file has been found; not yet opened in Vectorworks",
 };
 
 /** The write column and note of a year Rodeo writes, or null when it doesn't. */
@@ -49,7 +50,7 @@ const VWX: readonly VersionRow[] = [
   row("12", "VectorWorks 12 and 12.5 (.mcd)", 2005, undefined, "no", "no"),
   row("2008", "Vectorworks 2008", 2007, "VW13", "part", "no", "2D only, from the 2010 layout with a 628-byte layer; symbol definitions and plug-in objects are left out; 11 public files read"),
   row("2009", "Vectorworks 2009", 2008, "VW14", "no", "no"),
-  row("2010", "Vectorworks 2010", 2009, "VW15", "part", "no", "2D only; one file measured"),
+  old(2010, 2009, "VW15, format 153", "part", "2D only; one file measured"),
   row("2011", "Vectorworks 2011", 2010, "VW16", "no", "no"),
   row("2012", "Vectorworks 2012", 2011, "VW17", "no", "no"),
   old(2013, 2012, "VW18, format 175", "part", "2D only; one file measured"),

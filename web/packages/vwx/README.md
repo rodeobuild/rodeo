@@ -47,7 +47,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | VectorWorks 12 and 12.5 (.mcd) |  | — | — |  |
 | Vectorworks 2008 | `VW13` | partly | — | 2D only, from the 2010 layout with a 628-byte layer; symbol definitions and plug-in objects are left out; 11 public files read |
 | Vectorworks 2009 | `VW14` | — | — |  |
-| Vectorworks 2010 | `VW15` | partly | — | 2D only; one file measured |
+| Vectorworks 2010 | `VW15, format 153` | partly | partly | reads: 2D only; one file measured; writes: 2013's narrow layout with 2010's shorter attribute block, layers and classes (write2010.ts), the inverse of the 2010 reader; checked on made-up 2010 records and the rosetta drawings, as no public 2010 file has been found; not yet opened in Vectorworks |
 | Vectorworks 2011 | `VW16` | — | — |  |
 | Vectorworks 2012 | `VW17` | — | — |  |
 | Vectorworks 2013 | `VW18, format 175` | partly | partly | reads: 2D only; one file measured; writes: as 2016 in 2013's narrow layout; not yet opened in Vectorworks |
