@@ -16,14 +16,24 @@ export interface CheckReply {
   readonly error?: string;
 }
 
-/** Each top-level object's faces as one solid (a copy: they are handed to the worker). */
+/** The faces of the objects in `only`: top-level ones, or ones in a group, which then stand on their own. */
+export function facesOf(meshes: readonly Mesh3D[], only: ReadonlySet<string>): Mesh3D[] {
+  return meshes.flatMap((m) => (only.has(m.objectId) ? [m] : m.partId !== undefined && only.has(m.partId) ? [{ ...m, objectId: m.partId, partId: undefined }] : []));
+}
+
+/**
+ * Each object's faces as one solid (a copy: they are handed to the worker). A top-level object is one,
+ * groups too; a group on its own, as a file of parts comes in, is each object in it.
+ */
 export function printSolids(meshes: readonly Mesh3D[]): PrintSolid[] {
+  const group = meshes.length && meshes.every((m) => m.objectId === meshes[0].objectId) ? meshes[0].objectId : undefined;
   const byId = new Map<string, Float32Array[]>();
   for (const m of meshes) {
     if (!m.triangles.length) continue;
-    const list = byId.get(m.objectId);
+    const id = (group && m.partId) ?? m.objectId;
+    const list = byId.get(id);
     if (list) list.push(m.triangles);
-    else byId.set(m.objectId, [m.triangles]);
+    else byId.set(id, [m.triangles]);
   }
   return [...byId].map(([id, lists]) => {
     const triangles = new Float32Array(lists.reduce((n, t) => n + t.length, 0));
@@ -32,7 +42,7 @@ export function printSolids(meshes: readonly Mesh3D[]): PrintSolid[] {
       triangles.set(t, at);
       at += t.length;
     }
-    return { id, triangles };
+    return { id, triangles, ...(group !== undefined && id !== group ? { group } : {}) };
   });
 }
 

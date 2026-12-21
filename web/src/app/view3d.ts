@@ -2762,7 +2762,7 @@ export class View3D {
     return out;
   }
 
-  /** The box round the faces of objects `ids` (empty when none is drawn). */
+  /** The box round the faces of objects `ids`, top-level ones or ones in a group (empty when none is drawn). */
   private objectsBox(ids: ReadonlySet<string>): THREE.Box3 {
     const box = new THREE.Box3();
     const p = new THREE.Vector3();
@@ -2770,7 +2770,7 @@ export class View3D {
     for (const g of this.faces) {
       const pos = g.mesh.geometry.getAttribute("position");
       // a triangle's first vertex is 3 x its number (see build)
-      for (const run of g.runs) if (ids.has(this.objectIds[run.obj])) for (let i = run.start * 3; i < run.end * 3; i++) box.expandByPoint(p.fromBufferAttribute(pos, i));
+      for (const run of g.runs) if (ids.has(this.objectIds[run.obj]) || (run.part >= 0 && ids.has(this.partIds[run.part]))) for (let i = run.start * 3; i < run.end * 3; i++) box.expandByPoint(p.fromBufferAttribute(pos, i));
     }
     box.union(this.clouds.box(undefined, ids));
     return box;

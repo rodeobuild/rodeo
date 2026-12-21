@@ -17,7 +17,7 @@ import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { explodeTo } from "../explode/travel.ts";
 import { clearMarks, showMarks } from "./marks.ts";
-import { printSolids, runPrintCheck } from "./run.ts";
+import { facesOf, printSolids, runPrintCheck } from "./run.ts";
 import "./printcheck.css";
 
 const PALETTE_ID = "printcheck";
@@ -41,7 +41,7 @@ const REST_MS = 500;
 
 let limits: Required<PrintLimits> = readLimits();
 /** what was checked (null: everything shown), what it found, and the faces it read */
-let done: { readonly only: ReadonlySet<string> | null; readonly found: PrintCheck; readonly faces: readonly Float32Array[]; readonly solids: number; readonly ms: number } | null = null;
+let done: { readonly only: ReadonlySet<string> | null; readonly found: PrintCheck; readonly faces: readonly Float32Array[]; readonly ms: number } | null = null;
 let serial = 0;
 let busy = false;
 let timer = 0;
@@ -73,7 +73,8 @@ function setLimits(change: Partial<PrintLimits>): void {
 function meshesOf(only: ReadonlySet<string> | null): readonly Mesh3D[] {
   const model = appContext()?.shownModel();
   if (!model) return [];
-  return model.meshes.filter((m) => m.triangles.length > 0 && model.layers.has(m.layerId) && (!only || only.has(m.objectId)));
+  const shown = model.meshes.filter((m) => m.triangles.length > 0 && model.layers.has(m.layerId));
+  return only ? facesOf(shown, only) : shown;
 }
 
 async function check(only: ReadonlySet<string> | null): Promise<void> {
@@ -87,7 +88,7 @@ async function check(only: ReadonlySet<string> | null): Promise<void> {
   try {
     const found = await runPrintCheck(solids, limits);
     if (run !== serial) return;
-    done = { only, found, faces: meshes.map((m) => m.triangles), solids: solids.length, ms: performance.now() - t0 };
+    done = { only, found, faces: meshes.map((m) => m.triangles), ms: performance.now() - t0 };
   } catch (err) {
     if (run !== serial) return;
     done = null;
@@ -171,7 +172,7 @@ function nameOf(id: string): { readonly text: string; readonly own: boolean } {
   const o = doc?.object(id);
   if (o?.name) return { text: o.name, own: true };
   const layer = doc?.layers().find((l) => l.id === o?.layerId);
-  if (layer && doc!.objects(layer.id).filter((x) => x.parentId === null).length === 1) return { text: layer.name, own: true };
+  if (layer && o?.parentId === null && doc!.objects(layer.id).filter((x) => x.parentId === null).length === 1) return { text: layer.name, own: true };
   return { text: o?.typeName ?? "", own: false };
 }
 
@@ -235,7 +236,7 @@ function render(): void {
   const more = [clashes, thin, overhangs, open].reduce((n, l) => n + Math.max(0, l.length - ROWS), 0);
   if (more) rows.push(h("p", { cls: "note", text: `And ${more} more` }));
   if (pairsLeft) rows.push(h("p", { cls: "note", text: "Too many parts to check every overlap" }));
-  if (!rows.length) rows.push(h("p", { cls: "empty", text: done.solids ? "Nothing to fix" : "Nothing in 3D to check" }));
+  if (!rows.length) rows.push(h("p", { cls: "empty", text: done.found.solids ? "Nothing to fix" : "Nothing in 3D to check" }));
   list.replaceChildren(...rows);
 }
 

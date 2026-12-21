@@ -41,6 +41,10 @@ const PARTS = [
 
 const scenarios = [
   {
+    match: /will (it|this) print/i,
+    steps: [{ titles: ["Checking it prints"], calls: [{ name: "check_3d", args: { print: true } }] }, { say: "The lid is **1 mm** thick, and the pin runs into the other two." }],
+  },
+  {
     match: /print|parts/i,
     steps: [
       { titles: ["Working out the box and lid", "Choosing wall thicknesses"], say: "Three parts: a box, its lid and a pin.", calls: [{ name: "build", args: { layer: "Design Layer-1", elements: PARTS } }] },

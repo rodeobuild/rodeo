@@ -301,7 +301,9 @@ Each of these commands can place its list as text where the drawing is clicked n
 
 Each is marked in the 3D view in its colour in the list. Click one to select its object and go to it. The list follows your edits.
 
-**Limits:** each object counts as one part. Very big models are checked at points spread over their faces, so a small thin spot can be missed.
+An object counts as one part. A group on its own, as a file of parts comes in, is checked part by part; with other objects beside it, select the group to check what's in it.
+
+**Limits:** very big models are checked at points spread over their faces, so a small thin spot can be missed.
 
 ### 3D Properties
 

@@ -26,7 +26,7 @@ import { objectNote, type ObjectNote } from "./context.ts";
 import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { PRINT_OVERHANG, PRINT_WALL, printVerdict, type Up } from "@rodeo.build/agent/print3d";
-import { printSolids, runPrintCheck } from "../printcheck/run.ts";
+import { facesOf, printSolids, runPrintCheck } from "../printcheck/run.ts";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
 import { findAxes, readDrawnAll, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
@@ -292,15 +292,14 @@ const PRINT_SHOWN = 12;
 /** check_3d's print: what would trouble a 3D print of the solids in `meshes`. */
 async function printReport(s: EditSession, meshes: readonly Mesh3D[], a: Record<string, unknown>): Promise<Record<string, unknown>> {
   const limits = { wall: num(a.wall, PRINT_WALL), overhang: num(a.overhang, PRINT_OVERHANG), up: UPS.includes(a.up as Up) ? (a.up as Up) : "z" };
-  const solids = printSolids(meshes);
-  const c = await runPrintCheck(solids, limits);
+  const c = await runPrintCheck(printSolids(meshes), limits);
   const r = (n: number): number => Math.round(n * 100) / 100;
   const at = (p: readonly number[]): number[] => p.map(r);
   const named = (id: string): Record<string, unknown> => ({ id, ...(s.doc.object(id)?.name ? { name: s.doc.object(id)!.name } : {}) });
   const worst = <T>(key: string, list: readonly T[], row: (x: T) => Record<string, unknown>): Record<string, unknown> =>
     list.length ? { [key]: list.slice(0, PRINT_SHOWN).map(row), ...(list.length > PRINT_SHOWN ? { [`more_${key}`]: list.length - PRINT_SHOWN } : {}) } : {};
   return {
-    verdict: printVerdict(c, solids.length),
+    verdict: printVerdict(c),
     limits,
     ...worst("thinWalls", c.thin, (t) => ({ ...named(t.id), mm: r(t.thickness), from: at(t.at), to: at(t.to) })),
     ...worst("overhangs", c.overhangs, (o) => ({ ...named(o.id), at: at(o.at), sizeMm: at(o.size), areaMm2: r(o.area), degrees: r(o.angle) })),
@@ -1093,10 +1092,10 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "check_3d",
-      "Checks that solids are closed, as a modeller checks a model is watertight before calling it done: each object's faces in 3D are joined at their corners, and every edge must border two faces; an edge with a face on one side only is the rim of a hole. Reports a verdict and, worst first, each object's holes (the middle of each rim, world mm, and its size) and edges where three or more faces meet (parts of one object touching along a line, which is fine, or faces overlapping inside one solid, which isn't). Single faces (a pane, a 3D polygon) are open by nature; anything else with holes isn't finished: rebuild or mend it and check again. look_3d with holes: true shows where they are. With print, it also checks the solids for 3D printing: walls thinner than wall, faces that hang out over nothing further than overhang allows, and solids that run into each other (each top-level object is one solid), with where each is and its size.",
+      "Checks that solids are closed, as a modeller checks a model is watertight before calling it done: each object's faces in 3D are joined at their corners, and every edge must border two faces; an edge with a face on one side only is the rim of a hole. Reports a verdict and, worst first, each object's holes (the middle of each rim, world mm, and its size) and edges where three or more faces meet (parts of one object touching along a line, which is fine, or faces overlapping inside one solid, which isn't). Single faces (a pane, a 3D polygon) are open by nature; anything else with holes isn't finished: rebuild or mend it and check again. look_3d with holes: true shows where they are. With print, it also checks the solids for 3D printing: walls thinner than wall, faces that hang out over nothing further than overhang allows, and solids that run into each other (each top-level object is one solid; when there is only one, a group, each object in it), with where each is and its size.",
       {
         layerId: { type: "string", description: "a design layer's id or name: every object on it; with neither this nor ids, every visible design layer" },
-        ids: { type: "array", items: { type: "string" }, description: "only these top-level objects" },
+        ids: { type: "array", items: { type: "string" }, description: "only these objects: top-level ones, or ones in a group" },
         print: { type: "boolean", description: "check for 3D printing too" },
         wall: { type: "number", description: `with print: the thinnest wall allowed, mm (default ${PRINT_WALL}; about 1.2 for a small filament part, 0.8 for resin)` },
         overhang: { type: "number", description: `with print: how far from upright a face may hang without support, degrees (default ${PRINT_OVERHANG}; 90 is a level ceiling)` },
@@ -1112,7 +1111,8 @@ const TOOLS: Tool[] = [
       const only = new Set(ids(a.ids));
       // neither: the whole model as the user sees it
       const shown3d = !layer && !only.size ? new Set(s.doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id)) : null;
-      const meshes = s.doc.model3d().filter((m) => (!layer || m.layerId === layer.id) && (!only.size || only.has(m.objectId)) && (!shown3d || shown3d.has(m.layerId)));
+      const on = s.doc.model3d().filter((m) => (!layer || m.layerId === layer.id) && (!shown3d || shown3d.has(m.layerId)));
+      const meshes = only.size ? facesOf(on, only) : on;
       const { solids, linesOnly } = checkSolids(meshes);
       const shown = solids.slice(0, 30);
       const layerName = new Map(s.doc.layers().map((l) => [l.id, l.name]));

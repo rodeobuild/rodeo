@@ -84,7 +84,7 @@ const near = (a: number, b: number, by = 0.01): boolean => Math.abs(a - b) <= by
 {
   const c = printCheck([solid("block", box(0, 0, 0, 40, 30, 20))]);
   check(!c.thin.length && !c.overhangs.length && !c.clashes.length && !c.open.length, "a plain block has nothing wrong");
-  check(printVerdict(c, 1) === "1 solid: nothing found.", `and says so: ${printVerdict(c, 1)}`);
+  check(printVerdict(c) === "1 solid: nothing found.", `and says so: ${printVerdict(c)}`);
 }
 for (const [what, turn] of [["", (t: number[]) => t], [", its faces wound both ways", muddled]] as const) {
   const c = printCheck([solid("tray", turn(tray(60, 40, 30, 3, 1)))]);
@@ -174,6 +174,28 @@ for (const [angle, hangs] of [[40, false], [45, false], [60, true]] as const) {
   check(c.thin.length > 0 && near(c.thin[0].thickness, 1), "a 1 mm sheet of 160,000 triangles is thin");
   check(c.clashes.length === 199, `200 blocks each 1 mm into the next clash 199 times (${c.clashes.length})`);
   check(ms < 8000, `in ${ms.toFixed(0)} ms`);
+}
+
+{
+  // a group's parts, each on its own
+  const part = (id: string, t: number[]): PrintSolid => ({ ...solid(id, t), group: "g" });
+  const c = printCheck([part("base", box(0, 0, 0, 60, 40, 20)), part("lid", box(0, 0, 20, 60, 40, 21)), part("pin", box(20, 10, 15, 30, 20, 40))]);
+  check(c.solids === 3 && c.thin.length === 1 && c.thin[0].id === "lid", `a 1 mm lid lying on its base is thin (${c.thin.map((t) => t.id)})`);
+  check(c.clashes.length === 2 && c.clashes.every((k) => k.a === "pin" || k.b === "pin"), `and a pin through both runs into both (${c.clashes.length})`);
+}
+{
+  // one block brought in as a piece for each of its colours: open on their own, closed together
+  const block = box(0, 0, 0, 60, 40, 20);
+  const far = moved(tray(60, 40, 30, 3, 1), 200, 0, 0);
+  const cut = (id: string, t: number[], a: number, b: number): PrintSolid => ({ id, triangles: new Float32Array(t.slice(a, b)), group: "g" });
+  const one = printCheck([cut("red", block, 0, 36), cut("blue", block, 36, block.length)]);
+  check(one.solids === 1 && !one.open.length && !one.thin.length, `a block in two colours is one solid (${one.solids}, ${one.open.length} open)`);
+  const two = printCheck([cut("red", block, 0, 36), cut("blue", block, 36, block.length), cut("a", far, 0, 90), cut("b", far, 90, far.length)]);
+  check(two.solids === 2 && !two.open.length && two.thin.length === 1 && near(two.thin[0].thickness, 1), `two such solids are two, and the thin one is found (${two.solids}, ${two.thin.length} thin)`);
+  const holed = printCheck([cut("red", block, 0, 36), cut("blue", block, 36, block.length), cut("bad", far, 0, 90)]);
+  check(holed.solids === 2 && holed.open.join() === "bad", `one with a hole is still said to have one, and only it (${holed.open.join()})`);
+  const loose = printCheck([{ ...cut("red", block, 0, 36), group: undefined }, { ...cut("blue", block, 36, block.length), group: undefined }]);
+  check(loose.open.length === 2, "objects that aren't in one group aren't joined");
 }
 
 console.log(failures ? `${failures} failed` : "all ok");

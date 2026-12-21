@@ -29,6 +29,8 @@ export interface PrintSolid {
   readonly id: string;
   /** 9 numbers a triangle, world mm */
   readonly triangles: Float32Array;
+  /** the group it is a part of, when that group's parts are checked each on its own */
+  readonly group?: string;
 }
 
 export interface ThinWall {
@@ -64,6 +66,8 @@ export interface Clash {
 }
 
 export interface PrintCheck {
+  /** how many solids there were, those with holes too */
+  readonly solids: number;
   /** thinnest first */
   readonly thin: readonly ThinWall[];
   /** largest first */
@@ -612,31 +616,74 @@ function clashes(solids: readonly Solid[]): { found: Clash[]; left: number } {
   return { found: found.sort((p, q) => q.volume - p.volume), left };
 }
 
+function joined(solids: readonly PrintSolid[]): Float32Array {
+  const out = new Float32Array(solids.reduce((n, s) => n + s.triangles.length, 0));
+  let at = 0;
+  for (const s of solids) {
+    out.set(s.triangles, at);
+    at += s.triangles.length;
+  }
+  return out;
+}
+
+/**
+ * The open pieces that meet each other, together: some files bring one solid in as a piece for each
+ * of its colours or faces, grouped, and only together do they close.
+ */
+function touching(pieces: readonly PrintSolid[]): PrintSolid[][] {
+  if (pieces.length < 2) return pieces.map((s) => [s]);
+  const all = joined(pieces);
+  let size = 0;
+  for (const v of all) size = Math.max(size, Math.abs(v));
+  const { of, count } = weld(all, Math.max(1e-4, size * 5e-7));
+  const parent = Int32Array.from({ length: count + pieces.length }, (_, i) => i);
+  let corner = 0;
+  pieces.forEach((s, i) => {
+    for (let k = 0; k < s.triangles.length / 3; k++) join(parent, count + i, of[corner++]);
+  });
+  const sets = new Map<number, PrintSolid[]>();
+  pieces.forEach((s, i) => {
+    const r = root(parent, count + i);
+    const set = sets.get(r);
+    if (set) set.push(s);
+    else sets.set(r, [s]);
+  });
+  return [...sets.values()];
+}
+
 /** Checks `solids` for 3D printing: thin walls, overhangs and solids that run into each other. */
 export function printCheck(solids: readonly PrintSolid[], limits: PrintLimits = {}): PrintCheck {
   const wall = limits.wall !== undefined && limits.wall > 0 ? limits.wall : PRINT_WALL;
   const overhang = limits.overhang !== undefined && limits.overhang >= 0 && limits.overhang < 90 ? limits.overhang : PRINT_OVERHANG;
   const open: string[] = [];
   const closed: Solid[] = [];
-  for (const s of solids) {
-    if (s.triangles.length < 9) continue;
-    if (closureOf(s.triangles).open) open.push(s.id);
-    else closed.push(new Solid(s.id, s.triangles));
+  const pieces: PrintSolid[] = [];
+  const all = solids.filter((s) => s.triangles.length >= 9);
+  for (const s of all) {
+    if (!closureOf(s.triangles).open) closed.push(new Solid(s.id, s.triangles));
+    else if (s.group === undefined) open.push(s.id);
+    else pieces.push(s);
+  }
+  for (const together of touching(pieces)) {
+    const whole = together.length > 1 ? joined(together) : null;
+    if (!whole || closureOf(whole).open) open.push(...together.map((s) => s.id));
+    // all there is in its group: the group itself; else the largest of the pieces stands for them
+    else closed.push(new Solid(together.length === all.length ? together[0].group! : together.reduce((p, q) => (q.triangles.length > p.triangles.length ? q : p)).id, whole));
   }
   const { found, left } = clashes(closed);
-  return { thin: thinWalls(closed, wall), overhangs: overhangs(closed, overhang, limits.up ?? "z"), clashes: found, open, pairsLeft: left };
+  return { solids: closed.length + open.length, thin: thinWalls(closed, wall), overhangs: overhangs(closed, overhang, limits.up ?? "z"), clashes: found, open, pairsLeft: left };
 }
 
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 
 /** In a sentence: what a print check found. */
-export function printVerdict(c: PrintCheck, solids: number): string {
-  if (!solids) return "There are no solids to check.";
+export function printVerdict(c: PrintCheck): string {
+  if (!c.solids) return "There are no solids to check.";
   const found = [
     c.thin.length ? many(c.thin.length, "thin wall") : "",
     c.overhangs.length ? many(c.overhangs.length, "overhang") : "",
     c.clashes.length ? `${many(c.clashes.length, "pair")} of parts overlapping` : "",
     c.open.length ? `${many(c.open.length, "solid")} with holes, not checked` : "",
   ].filter(Boolean);
-  return `${many(solids, "solid")}: ${found.length ? found.join(", ") : "nothing found"}.`;
+  return `${many(c.solids, "solid")}: ${found.length ? found.join(", ") : "nothing found"}.`;
 }
