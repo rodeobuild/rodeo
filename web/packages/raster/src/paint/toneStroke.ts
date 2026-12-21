@@ -135,7 +135,7 @@ export function smudgeDabs(s: PaintStroke, pts: ArrayLike<number>, o: SmudgeOpts
     const P = dabsOf(pts);
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
-    const out = runBatch(4303, s, win, P, null, Float64Array.from(carry), [o.size, o.hardness, o.strength]);
+    const out = runBatch(4303, s, win, P, null, Float64Array.from(carry), [o.size, o.hardness, o.strength], undefined, false);
     if (out) {
       putBatch(s, win, out, null);
       carry[0] = out.state[0];
@@ -201,7 +201,7 @@ export function toneDabs(s: PaintStroke, pts: ArrayLike<number>, o: ToneOpts): v
     const P = dabsOf(pts);
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
-    const out = runBatch(4304, s, win, P, null, new Float64Array(0), [o.size, o.hardness, rangeIndex(o.range), o.exposure, o.protect ? 1 : 0, o.burn ? 1 : 0]);
+    const out = runBatch(4304, s, win, P, null, new Float64Array(0), [o.size, o.hardness, rangeIndex(o.range), o.exposure, o.protect ? 1 : 0, o.burn ? 1 : 0], undefined, false);
     if (out) {
       putBatch(s, win, out, null);
       return;
@@ -251,7 +251,7 @@ export function spongeDabs(s: PaintStroke, pts: ArrayLike<number>, o: SpongeOpts
     const P = dabsOf(pts);
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
-    const out = runBatch(4305, s, win, P, null, new Float64Array(0), [o.size, o.hardness, o.saturate ? 1 : 0, o.flow, o.vibrance ? 1 : 0]);
+    const out = runBatch(4305, s, win, P, null, new Float64Array(0), [o.size, o.hardness, o.saturate ? 1 : 0, o.flow, o.vibrance ? 1 : 0], undefined, false);
     if (out) {
       putBatch(s, win, out, null);
       return;

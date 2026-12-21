@@ -173,7 +173,80 @@ pub fn radial_blur(s: &[u8], w: usize, h: usize, amount: f64, spin: bool, n: f64
 
 /// edgeAwareBlur (blur.ts): each pixel averages the neighbours within `radius` whose colour is within `threshold` of its
 /// own (every `stride`th one far out). R = max(1, ceil(radius)), stride = max(1, ceil(R / 8)) × quality.
+/// The whole-number case (every radius and quality the editor gives) runs on the offsets and clamped columns worked out
+/// once: the same sums in the same order, with no NaN test (the colour differences are whole numbers, never NaN).
 pub fn edge_aware(s: &[u8], w: usize, h: usize, radius: f64, quality: f64, threshold: f64) -> Vec<u8> {
+    let rr = js::max(1.0, radius.ceil());
+    let stride = js::max(1.0, (rr / 8.0).ceil()) * quality;
+    if !(rr.is_finite() && stride.is_finite() && stride >= 1.0 && stride.fract() == 0.0 && rr.fract() == 0.0) || w == 0 || h == 0 {
+        return edge_aware_general(s, w, h, radius, quality, threshold);
+    }
+    let (r, st) = (rr as i64, stride as i64);
+    let mut offs: Vec<i64> = Vec::new();
+    let mut o = -r;
+    while o <= r {
+        offs.push(o);
+        o += st;
+    }
+    let k = offs.len();
+    let (wm, hm) = (w as f64 - 1.0, h as f64 - 1.0);
+    // the clamped column of each x and each column offset, worked out once
+    let mut xi = vec![0usize; w * k];
+    for x in 0..w {
+        for (kk, &i) in offs.iter().enumerate() {
+            xi[x * k + kk] = clamp_int(x as f64 + i as f64, 0.0, wm) as usize;
+        }
+    }
+    let mut d = vec![0u8; s.len()];
+    let mut rows = vec![0usize; k];
+    for y in 0..h {
+        for (jj, &j) in offs.iter().enumerate() {
+            rows[jj] = clamp_int(y as f64 + j as f64, 0.0, hm) as usize * w;
+        }
+        for x in 0..w {
+            let p = (y * w + x) * 4;
+            let (s0, s1, s2, s3) = (s[p] as f64, s[p + 1] as f64, s[p + 2] as f64, s[p + 3] as f64);
+            let al = s3 / 255.0;
+            let mut r0 = s0 * al;
+            let mut g = s1 * al;
+            let mut b = s2 * al;
+            let mut a = s3;
+            let mut n = 1f64;
+            for (jj, &j) in offs.iter().enumerate() {
+                let row = rows[jj];
+                for (kk, &i) in offs.iter().enumerate() {
+                    if i == 0 && j == 0 {
+                        continue;
+                    }
+                    let q = (row + xi[x * k + kk]) * 4;
+                    let (q0, q1, q2, q3) = (s[q] as f64, s[q + 1] as f64, s[q + 2] as f64, s[q + 3] as f64);
+                    let diff = f64::max(f64::max((q0 - s0).abs(), (q1 - s1).abs()), f64::max((q2 - s2).abs(), (q3 - s3).abs()));
+                    if !(diff > threshold) {
+                        let qa = q3 / 255.0;
+                        r0 += q0 * qa;
+                        g += q1 * qa;
+                        b += q2 * qa;
+                        a += q3;
+                        n += 1.0;
+                    }
+                }
+            }
+            let ma = a / n;
+            if ma <= 0.0 {
+                continue;
+            }
+            let kk = 255.0 / a;
+            d[p] = clamp8(r0 * kk);
+            d[p + 1] = clamp8(g * kk);
+            d[p + 2] = clamp8(b * kk);
+            d[p + 3] = clamp8(ma);
+        }
+    }
+    d
+}
+
+/// edge_aware for any radius and quality (a fraction or a NaN, which the editor never gives): the TypeScript's own loop.
+fn edge_aware_general(s: &[u8], w: usize, h: usize, radius: f64, quality: f64, threshold: f64) -> Vec<u8> {
     let rr = js::max(1.0, radius.ceil());
     let stride = js::max(1.0, (rr / 8.0).ceil()) * quality;
     let wm = w as f64 - 1.0;

@@ -133,6 +133,15 @@ export function windowOfBox(pic: Raster, x0: number, y0: number, x1: number, y1:
 export function cutOf<T extends Uint8Array | Float32Array>(a: ArrayLike<number>, bpp: number, picW: number, win: Win, make: (n: number) => T): T {
   const out = make(win.w * win.h * bpp);
   const row = win.w * bpp;
+  if (ArrayBuffer.isView(a)) {
+    // a typed array is copied row by row: set is a memory copy, where an element loop costs as much as a whole dab pass
+    const src = a as unknown as Uint8Array | Float32Array;
+    for (let y = 0; y < win.h; y++) {
+      const s = ((win.y + y) * picW + win.x) * bpp;
+      out.set(src.subarray(s, s + row), y * row);
+    }
+    return out;
+  }
   for (let y = 0; y < win.h; y++) {
     const s = ((win.y + y) * picW + win.x) * bpp;
     for (let k = 0; k < row; k++) out[y * row + k] = a[s + k];
@@ -143,6 +152,15 @@ export function cutOf<T extends Uint8Array | Float32Array>(a: ArrayLike<number>,
 /** Writes a window's bytes (cutOf's layout) back into the picture-sized array. */
 export function putOf(a: { [n: number]: number }, bpp: number, picW: number, win: Win, part: ArrayLike<number>): void {
   const row = win.w * bpp;
+  if (ArrayBuffer.isView(a) && ArrayBuffer.isView(part)) {
+    const dst = a as unknown as Uint8ClampedArray | Uint8Array | Float32Array;
+    const src = part as unknown as Uint8Array | Float32Array;
+    for (let y = 0; y < win.h; y++) {
+      const s = ((win.y + y) * picW + win.x) * bpp;
+      dst.set(src.subarray(y * row, y * row + row), s);
+    }
+    return;
+  }
   for (let y = 0; y < win.h; y++) {
     const s = ((win.y + y) * picW + win.x) * bpp;
     for (let k = 0; k < row; k++) a[s + k] = part[y * row + k];
@@ -153,12 +171,13 @@ export function putOf(a: { [n: number]: number }, bpp: number, picW: number, win
  * Runs a batch op: the stroke's window arrays and numbers go to the module, and its answer comes back (null when the module
  * is not in use or gives the input to TypeScript). The caller writes the answer back with putBatch.
  */
-export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[], tail?: Uint8Array): BatchOut | null {
+export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[], tail?: Uint8Array, readsBefore = true): BatchOut | null {
   if (!wasm.inUse()) return null;
   const W = s.raster.width;
   const out = wasm.call(op, [
     cutOf(s.raster.data, 4, W, win, (n) => new Uint8Array(n)),
-    cutOf(s.before.data, 4, W, win, (n) => new Uint8Array(n)),
+    // the start picture goes only to an op that reads it (smudge, dodge, sponge do not)
+    readsBefore ? cutOf(s.before.data, 4, W, win, (n) => new Uint8Array(n)) : new Uint8Array(0),
     s.mask ? cutOf(s.mask.data, 1, W, win, (n) => new Uint8Array(n)) : new Uint8Array(0),
     cover ? cutOf(cover, 1, W, win, (n) => new Float32Array(n)) : new Float32Array(0),
     pts,

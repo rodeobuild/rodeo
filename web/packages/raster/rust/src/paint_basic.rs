@@ -218,6 +218,12 @@ pub(crate) fn f64s_at(input: &Value, i: usize) -> Result<&[f64], String> {
 
 /// The common inputs (0 to 5) and window numbers (6 to 12), checked against each other.
 pub(crate) fn batch<'a>(input: &'a Value) -> Result<(Batch<'a>, Vec<f64>), String> {
+    batch_with(input, true)
+}
+
+/// batch, where `need_before` says whether the op reads the before window: an op that does not may be given it empty
+/// (the TypeScript then sends no copy of the stroke's start picture).
+pub(crate) fn batch_with<'a>(input: &'a Value, need_before: bool) -> Result<(Batch<'a>, Vec<f64>), String> {
     let n = |i: usize| input.at(i).as_f64().unwrap_or(f64::NAN);
     let raster = bytes_at(input, 0)?.to_vec();
     let before = bytes_at(input, 1)?;
@@ -229,7 +235,8 @@ pub(crate) fn batch<'a>(input: &'a Value) -> Result<(Batch<'a>, Vec<f64>), Strin
     let pic = Pic { w: n(10) as usize, h: n(11) as usize };
     let has_mask = n(12) != 0.0;
     let nw = win.ww * win.wh;
-    if raster.len() != nw * 4 || before.len() != nw * 4 || (has_mask && mask_bytes.len() != nw) || (!cover.is_empty() && cover.len() != nw) || dabs.len() % 2 != 0 {
+    let before_ok = before.len() == nw * 4 || (!need_before && before.is_empty());
+    if raster.len() != nw * 4 || !before_ok || (has_mask && mask_bytes.len() != nw) || (!cover.is_empty() && cover.len() != nw) || dabs.len() % 2 != 0 {
         return Err("paint: a window's size differs from its width and height".into());
     }
     let mask = if has_mask { Some(mask_bytes) } else { None };
