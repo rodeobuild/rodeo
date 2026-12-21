@@ -37,7 +37,7 @@ import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
 import { patternStrokes, type PatternLine } from "@rodeo.build/dxf/read";
 import { imageFileKey } from "./imageColors.ts";
-import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
+import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, faceUp, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
@@ -814,11 +814,13 @@ export function archicadRoofs(
 
 /**
  * The meshes and morphs of archicadBuilding, after archicadRoofs: a mesh is its terrain's faces, and a morph a body per
- * surface (or its edges as lines), each added to `objects`.
+ * surface (or its edges as lines), each added to `objects`. Returns the meshes whose two surfaces differ and whose side
+ * surface paints (splitMeshSurfaces' list).
  */
-export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
+export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): MeshSurfaces[] {
   const { skip, approx, storeyOf, elevation, categoryOf, classified, paintOf } = setup;
   const c = r.construction;
+  const meshSurfaces: MeshSurfaces[] = [];
   for (const m of c.meshes) {
     const storey = storeyOf(m.floor, m.story);
     if (storey === null) continue;
@@ -844,6 +846,8 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       bodies: [{ ...flatFaces(faces), ...paintOf(m.surfaces[0]) }],
     });
     setup.madeAs(m.guid, objects.length - 1);
+    const side = paintOf(m.surfaces[1]);
+    if (m.surfaces[0] !== m.surfaces[1] && Object.keys(side).length) meshSurfaces.push({ object: objects.length - 1, top: paintOf(m.surfaces[0]), side });
   }
 
   for (const m of c.morphs) {
@@ -882,6 +886,36 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : undefined) })),
     });
     setup.madeAs(m.guid, objects.length - 1);
+  }
+  return meshSurfaces;
+}
+
+/** A mesh made by archicadMeshesMorphs whose two surfaces differ: its object's index, and each surface's paint. */
+export interface MeshSurfaces {
+  object: number;
+  top: Pick<Body, "color" | "material">;
+  side: Pick<Body, "color" | "material">;
+}
+
+/**
+ * The meshes' surfaces, after the solid element operations (which cut a mesh's closed bodies, so the split can't come
+ * before them): each body's faces that look up are a body painted with the top surface, the others a body painted with
+ * the side surface, the top first. A body with faces on one side only stays one body (painted top when it looks up,
+ * side when it doesn't).
+ */
+export function splitMeshSurfaces(objects: BuildingObject[], meshes: readonly MeshSurfaces[]): void {
+  for (const { object, top, side } of meshes) {
+    const o = objects[object]!;
+    const bodies: Body[] = [];
+    for (const b of o.bodies) {
+      const faces = facesOf(b);
+      const up = faces.filter((f) => faceUp(f));
+      const down = faces.filter((f) => !faceUp(f));
+      if (!down.length) bodies.push(b);
+      else if (!up.length) bodies.push({ ...flatFaces(down), ...side });
+      else bodies.push({ ...flatFaces(up), ...top }, { ...flatFaces(down), ...side });
+    }
+    objects[object] = { ...o, bodies };
   }
 }
 
@@ -2278,7 +2312,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const { slabs, slabAt } = archicadSlabs(r, setup);
   const roofCutters = archicadOpenings(r, setup, walls, hosts, slabs, slabAt, objects);
   archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => draw(storey, category, shape, outlineAttrs));
-  archicadMeshesMorphs(r, setup, objects);
+  const meshSurfaces = archicadMeshesMorphs(r, setup, objects);
   archicadShells(r, setup, objects);
 
   // ---- beams and columns, stairs and railings (their plan), after the shells ---------------------
@@ -2292,6 +2326,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
 
   // ---- solid element operations: archicadSolidOperations (one element cut by another, once every element is made)
   archicadSolidOperations(r, setup, { walls, slabs, objects, openings }, hosts, slabAt);
+  splitMeshSurfaces(objects, meshSurfaces);
 
   const d = r.drafting;
   const { views, cameras, textures, textured } = archicadDrafting(r, setup, { walls, slabs, objects }, { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker }, draw, order, outlineAttrs, palette, imageColors, textureImages);

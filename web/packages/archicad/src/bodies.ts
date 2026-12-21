@@ -305,6 +305,25 @@ export function sheetFaces(corners: readonly Vec[]): number[][] {
   return [f, reverseFace(f)];
 }
 
+/**
+ * Whether a face looks up: its Newell normal, made unit length, has a z above 1e-9. A degenerate face looks nowhere (false).
+ * Its corners are x, y, z triples, one face's flat list (as flatFaces gives).
+ */
+export function faceUp(face: readonly number[]): boolean {
+  const n = Math.floor(face.length / 3);
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    nx += (face[3 * i + 1]! - face[3 * j + 1]!) * (face[3 * i + 2]! + face[3 * j + 2]!);
+    ny += (face[3 * i + 2]! - face[3 * j + 2]!) * (face[3 * i]! + face[3 * j]!);
+    nz += (face[3 * i]! - face[3 * j]!) * (face[3 * i + 1]! + face[3 * j + 1]!);
+  }
+  const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  return len > 0 && nz / len > 1e-9;
+}
+
 /** Rotates a plan point about the origin. */
 export function turn(p: Pt, angle: number): Pt {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];

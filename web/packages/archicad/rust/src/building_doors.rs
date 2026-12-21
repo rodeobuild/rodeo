@@ -13,7 +13,7 @@ use crate::building_frame::{curtain_walls_stage, frame_stages};
 use crate::building_placed::own_panel_object;
 use crate::building_geom::{fnum, pt_value, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
-use crate::building_solid::{solid_stage, Parts};
+use crate::building_solid::{solid_stage, split_mesh_surfaces, Parts};
 use crate::solid_operations::SolidOperation;
 use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
@@ -683,6 +683,12 @@ pub(crate) fn objects_stages(
     if cut == 10 || cut == 11 || cut == 12 {
         return Ok(ObjectsOut::cut());
     }
+    // archicadBuilding's meshes' surfaces split (building_solid.rs split_mesh_surfaces): after the solid operations when there are
+    // some; with none, before the objects so far are streamed out below (a streamed model has no solid operations)
+    let solids_run = solid.is_some_and(|ops| !ops.is_empty());
+    if !solids_run {
+        split_mesh_surfaces(setup, objects);
+    }
     let walls_now = arr(construction.get("walls"));
     let lp: &Value = &arch.libparts;
     let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing, &arch.table)?;
@@ -745,6 +751,9 @@ pub(crate) fn objects_stages(
     if let Some(ops) = solid {
         let Stage { walls, hosts, .. } = &mut *stage;
         solid_stage(setup, ops, Parts { walls, slabs: &mut *slabs, objects: &mut *objects, openings: &mut openings, hosts: hosts.as_slice(), slab_at })?;
+    }
+    if solids_run {
+        split_mesh_surfaces(setup, objects);
     }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };

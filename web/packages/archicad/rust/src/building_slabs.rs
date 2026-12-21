@@ -268,12 +268,16 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
             Obj::new().set("Archicad Mesh", Value::Arr(vec![text_row("Element ID", id.clone()), length_row("Level", field(m, "level")), length_row("Skirt", field(m, "skirt"))])),
             &setup.classified(m.get("guid"))?,
         );
-        // a mesh's surfaces are plain numbers (a packed number list from the read, or an array): the first, or none
-        let first_surface = match m.get("surfaces").nums() {
-            Some(list) => list.first().map_or(Value::Undefined, |s| Value::Num(*s)),
-            None => m.get("surfaces").at(0).clone(),
+        // a mesh's surfaces are plain numbers (a packed number list from the read, or an array): the top (the first) and the
+        // side (the second), or none
+        let surface_at = |k: usize| -> Value {
+            match m.get("surfaces").nums() {
+                Some(list) => list.get(k).map_or(Value::Undefined, |s| Value::Num(*s)),
+                None => m.get("surfaces").at(k).clone(),
+            }
         };
-        let paint = setup.paint_of(&first_surface)?;
+        let (top_surface, side_surface) = (surface_at(0), surface_at(1));
+        let paint = setup.paint_of(&top_surface)?;
         objects.push(Value::Obj(
             Obj::new()
                 .set("storey", storey.clone())
@@ -285,6 +289,12 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
                 .0,
         ));
         setup.made_as(m.get("guid"), objects.len() - 1);
+        // the meshes whose surfaces differ and whose side paints: split after the solid operations (split_mesh_surfaces)
+        let side = setup.paint_of(&side_surface)?;
+        if !strict_eq(&top_surface, &side_surface) && matches!(&side, Value::Obj(kv) if !kv.is_empty()) {
+            let top_paint = setup.paint_of(&top_surface)?;
+            setup.mesh_surfaces.push((objects.len() - 1, top_paint, side));
+        }
     }
     for m in items(c.get("morphs")) {
         let storey = setup.story_of(m.get("floor"), m.get("story"));

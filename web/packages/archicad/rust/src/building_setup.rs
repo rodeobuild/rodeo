@@ -339,6 +339,9 @@ pub struct Setup {
     /// the objects each element is made as (indices into the model's objects, by its GUID), for the solid element operations
     /// (archicadSetup's `made`, set by `made_as` after each objects push)
     pub made: HashMap<String, Vec<usize>>,
+    /// the meshes whose two surfaces differ and whose side surface paints (archicadMeshesMorphs' list): the object's index, and
+    /// the paint of the top and of the side surface (building.ts's MeshSurfaces); split_mesh_surfaces reads it after the solids
+    pub mesh_surfaces: Vec<(usize, Value, Value)>,
 }
 
 /// The indexes classified looks up: the classes' elements and items, the properties' values and definitions.
@@ -451,6 +454,7 @@ impl Setup {
             classes: input.get("classifications").clone(),
             stored: input.get("properties").clone(),
             made: HashMap::new(),
+            mesh_surfaces: Vec::new(),
         })
     }
 

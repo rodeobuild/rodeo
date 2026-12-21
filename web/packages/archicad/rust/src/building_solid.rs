@@ -9,6 +9,7 @@ use crate::building_cut::{body_faces, with_flat_triangles};
 use crate::building_draft::faces_from;
 use crate::building_geom::{faces_to_triangles, field, points_of, truthy};
 use crate::building_setup::{arr, entries_get, Setup};
+use crate::building_walls::body_value;
 use crate::solid_operations::SolidOperation;
 use rodeo_format::{js, Obj, Value};
 use rodeo_vwx::wall_cut3d::{Frame, Opening};
@@ -296,6 +297,46 @@ fn solid_of(setup: &Setup, guid: &str, walls: &[Value], slabs: &[Value], objects
         return Ok(Some(Solid { tris: slab_solid(&slabs[k]), category: slabs[k].get("category").clone(), boxed: false }));
     }
     Ok(None)
+}
+
+/// Whether a face looks up (building.ts's faceUp): its Newell normal, made unit length, has a z above 1e-9; a degenerate face
+/// looks nowhere. A face is its corners' x, y, z triples in one flat list.
+pub(crate) fn face_up(face: &[f64]) -> bool {
+    let n = face.len() / 3;
+    let (mut nx, mut ny, mut nz) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (ax, ay, az) = (face[3 * i], face[3 * i + 1], face[3 * i + 2]);
+        let (bx, by, bz) = (face[3 * j], face[3 * j + 1], face[3 * j + 2]);
+        nx += (ay - by) * (az + bz);
+        ny += (az - bz) * (ax + bx);
+        nz += (ax - bx) * (ay + by);
+    }
+    let len = (nx * nx + ny * ny + nz * nz).sqrt();
+    len > 0.0 && nz / len > 1e-9
+}
+
+/// building.ts's splitMeshSurfaces, after the solid stage (solid_stage, or before the objects are streamed when there are no
+/// solid operations): each mesh's body's faces that look up are a body painted with the top surface, the others a body painted
+/// with the side surface, the top first. A body with faces on one side only stays one body (kept when it looks up, painted with
+/// the side surface when it doesn't). The list is taken from setup.mesh_surfaces, which archicadMeshesMorphs' stage fills.
+pub(crate) fn split_mesh_surfaces(setup: &mut Setup, objects: &mut [Value]) {
+    for (i, top, side) in std::mem::take(&mut setup.mesh_surfaces) {
+        let bodies_in: Vec<Value> = arr(objects[i].get("bodies")).to_vec();
+        let mut bodies: Vec<Value> = Vec::new();
+        for b in &bodies_in {
+            let (up, down): (Vec<Vec<f64>>, Vec<Vec<f64>>) = body_faces(b).into_iter().partition(|f| face_up(f));
+            if down.is_empty() {
+                bodies.push(b.clone());
+            } else if up.is_empty() {
+                bodies.push(body_value(down, side.clone()));
+            } else {
+                bodies.push(body_value(up, top.clone()));
+                bodies.push(body_value(down, side.clone()));
+            }
+        }
+        set_field(&mut objects[i], "bodies", Value::Arr(bodies));
+    }
 }
 
 /// The steps of a target's operations: each operator's solid (swept past the target's own extent when the operation says so), with
