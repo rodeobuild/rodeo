@@ -363,19 +363,40 @@ export function twistFaceLowTs(face: SolidFace, around: ReadonlySet<number>, cen
 }
 
 /** The size of what's being deformed, the corner to corner of its box. */
-let SIZE_IN = new Float64Array(0);
+// The points are held in the module under a key (ops 1317 to 1319, held as sizeOfPoints' points), kept while the caller
+// hands in the same array: the module then answers from its own copy with a call of a few numbers. The key goes with the
+// array (a FinalizationRegistry drops it). A key the module does not hold answers -1: the points are held again.
+const SIZE_HOLD_OP = 1317;
+const SIZE_HELD_OP = 1318;
+const SIZE_DROP_OP = 1319;
+let nextSizeKey = 1;
+const sizeKeyOf = new WeakMap<readonly Vec3[], number>();
+const sizeRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(SIZE_DROP_OP, [key]);
+});
+
 export function sizeOfPoints(points: readonly Vec3[]): number {
-  const n = points.length * 3;
-  if (SIZE_IN.length !== n) SIZE_IN = new Float64Array(n);
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i]!;
-    SIZE_IN[3 * i] = p[0];
-    SIZE_IN[3 * i + 1] = p[1];
-    SIZE_IN[3 * i + 2] = p[2];
+  if (!wasm.inUse()) return sizeOfPointsTs(points);
+  let key = sizeKeyOf.get(points);
+  if (key === undefined) {
+    key = nextSizeKey++;
+    sizeKeyOf.set(points, key);
+    sizeRegistry.register(points, key);
   }
-  const out = wasm.fastNumber(1312, SIZE_IN);
-  if (out === NO_WASM) return sizeOfPointsTs(points);
-  return out;
+  let out = wasm.call(SIZE_HELD_OP, [key]);
+  if (out === -1) {
+    // not held (yet): hold the points, and ask once more
+    const flat = new Float64Array(points.length * 3);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      flat[3 * i] = p[0];
+      flat[3 * i + 1] = p[1];
+      flat[3 * i + 2] = p[2];
+    }
+    if (wasm.call(SIZE_HOLD_OP, [key, flat]) === NO_WASM) return sizeOfPointsTs(points);
+    out = wasm.call(SIZE_HELD_OP, [key]);
+  }
+  return typeof out === "number" ? out : sizeOfPointsTs(points);
 }
 
 export function sizeOfPointsTs(points: readonly Vec3[]): number {

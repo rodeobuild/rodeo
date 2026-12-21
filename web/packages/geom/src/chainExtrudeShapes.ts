@@ -96,21 +96,21 @@ export function chainSectionsTs(profile: ChainProfile, datum: ChainDatum): { con
 /** The path's corners with their mitres and sides, or the reason it won't do (op 903, in the module; chainPathTs otherwise). */
 export function chainPath(points: readonly Pt[], closed: boolean, flip: boolean): ChainPath | string {
   const flat = new Float64Array(2 * points.length);
-  points.forEach((p, i) => {
-    flat[2 * i] = p.x;
-    flat[2 * i + 1] = p.y;
-  });
+  for (let i = 0; i < points.length; i++) {
+    flat[2 * i] = points[i]!.x;
+    flat[2 * i + 1] = points[i]!.y;
+  }
   const out = wasm.call(903, [flat, closed, flip]);
   if (out === NO_WASM) return chainPathTs(points, closed, flip);
   if (typeof out === "string") return out;
-  const r = out as { frames: ArrayLike<number>; sides: ArrayLike<number>; closed: boolean };
+  // the answer's numbers read in place (no closure per side: the objects are the only allocation)
+  const r = out as { frames: Float64Array; sides: Float64Array; closed: boolean };
+  const fr = r.frames;
   const frames: ChainFrame[] = [];
-  for (let i = 0; i < r.frames.length; i += 4) frames.push({ at: { x: r.frames[i] as number, y: r.frames[i + 1] as number }, miter: { x: r.frames[i + 2] as number, y: r.frames[i + 3] as number } });
+  for (let i = 0; i < fr.length; i += 4) frames.push({ at: { x: fr[i]!, y: fr[i + 1]! }, miter: { x: fr[i + 2]!, y: fr[i + 3]! } });
+  const sd = r.sides;
   const sides: ChainSide[] = [];
-  for (let i = 0; i < r.sides.length; i += 7) {
-    const s = (k: number): number => r.sides[i + k] as number;
-    sides.push({ from: { x: s(0), y: s(1) }, along: { x: s(2), y: s(3) }, length: s(6), out: { x: s(4), y: s(5) } });
-  }
+  for (let i = 0; i < sd.length; i += 7) sides.push({ from: { x: sd[i]!, y: sd[i + 1]! }, along: { x: sd[i + 2]!, y: sd[i + 3]! }, length: sd[i + 6]!, out: { x: sd[i + 4]!, y: sd[i + 5]! } });
   return { frames, sides, closed: r.closed };
 }
 

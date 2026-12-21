@@ -31,14 +31,13 @@ and the camera set-up for spins and movies. Start with the HDR encoder and the s
 
 - Physical sky, 512 columns: 46 ms in the module against 32 in TypeScript. Not worked on 2026-12-21 (astro, module 5): the sky's
   trig goes through the bit-exact js:: helpers, which is the likely cost; not profiled. Left alone on purpose (the lead's brief).
-- gatherCorners (geom 3102) on 200,000 corners with UVs: 2026-12-21, best of nine warm, TypeScript 1.11 ms, module 1.98 ms
-  (was 2.14 ms: the lists are now read in place, and the loop runs on the typed slices, not an enum match per element). A call
-  that gathers no corners costs 0.10 ms, so copying the attribute arrays in is small; the rest, about 0.9 ms, is the 2 MB answer
-  crossing back and the loop, not profiled further. Once per pack; the bridge has no way for the module to write an answer into
-  the caller's array (the answer's bytes always cross), so this stays open.
 
 ## Resolved weak points
 
+- gatherCorners (geom 3102) on 200,000 corners with UVs, measured 2026-12-21 (bare harness, best of seven): TypeScript 0.97 to
+  1.31 ms, module 0.85 ms (was 1.84 routed). A profile showed the module's own loop was the cost, not the bridge: the gather
+  pushed each number onto a Vec (a capacity check per push, about 7 ns a corner). It now writes by index into arrays made full
+  size. `gatherCornersWasm.check.ts`: 3,000 cases, 0 differences; check's own timing 2.39 ms module against 3.42 TypeScript.
 - cameraAt, one call at a time over 10,000 times (300 points, 40 keys): before 2026-12-21 172 ms, then 96 ms routed against 73 TypeScript.
   Measured 2026-12-21 (`animationPathWasm.check.ts`, 7,506 cases, 0 failures): TypeScript 81.7 to 83.5 ms, module 3.1 to 3.3 ms
   (2.3 ms for cameraAtMany). The path is held in the module from its second ask (ops 2320 to 2322, anim_path.rs HELD_PATHS,

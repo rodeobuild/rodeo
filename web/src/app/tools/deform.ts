@@ -79,8 +79,12 @@ function status(): string {
 
 const hint = (): string => `${status()} · Drag to orbit`;
 
+// The chosen solids' points, the same array while what's chosen stays (chosen is only ever replaced, never changed in
+// place), so sizeOfPoints can hold it in the module instead of sending it on every call.
+let pointsOfChosen: { of: readonly Chosen[]; pts: Vec3[] } | null = null;
 function allPoints(): Vec3[] {
-  return chosen.flatMap((c) => pointsOf(c.tris));
+  if (pointsOfChosen?.of !== chosen) pointsOfChosen = { of: chosen, pts: chosen.flatMap((c) => pointsOf(c.tris)) };
+  return pointsOfChosen.pts;
 }
 
 /** The frame the deformation's set out on, with what's been clicked or where the pointer is. */

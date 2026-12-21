@@ -1,4 +1,4 @@
-// Checks geom.wasm (rust/src/deform.rs, module 13, ops 1311 to 1313: farHeight, sizeOfPoints, twistFaceLow) against the
+// Checks geom.wasm (rust/src/deform.rs, module 13, ops 1311 to 1319: farHeight, twistFaceLow, and sizeOfPoints held under a key, ops 1317 to 1319) against the
 // TypeScript bodies in deformShapes.ts (farHeightTs, sizeOfPointsTs, twistFaceLowTs). Seeded made-up point sets: empty,
 // one point, all on the plane, points at the same spot, NaN and infinite coordinates, -0, and frames with a zero or
 // NaN axis; triangle meshes with flags on and off, and a face's mesh with an empty set of changing triangles. Each case
@@ -29,7 +29,7 @@ const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unkn
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
 callWasm.call = (op: number, input: unknown): unknown => {
-  if (op >= 1311 && op <= 1313 && wasm.inUse()) {
+  if (op >= 1311 && op <= 1319 && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return wasm.strict(op, input);
   }
@@ -117,7 +117,7 @@ for (let i = 0; i < 6000; i++) {
   cases += 3;
 }
 
-for (const op of [1311, 1312, 1313]) {
+for (const op of [1311, 1317, 1318, 1313]) {
   const n = moduleCalls.get(op) ?? 0;
   check(n > 0, `op ${op} reached the module`);
   console.log(`op ${op}: ${n.toLocaleString("en")} module calls`);
