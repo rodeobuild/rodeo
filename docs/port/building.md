@@ -42,7 +42,12 @@ roofs' buildRoof composition after.
 - Building kit: the swept bar with a bend (kit.ts `swept`, op 3503): TypeScript 0.003 ms against 0.004 module (kitWasm.check.ts, 2026-12-21, on a loaded machine; the runs vary by a few µs). Still routed for parity. Not profiled: the path and section are packed as typed arrays per call, and the answer's faces are read by faceAt.
 - Columns: rectangular with base and capital TypeScript 0.006 ms against 0.012 module; classical 0.047 against 0.060 (columnWasm.check.ts, 2026-12-21, after the wire copies were removed). Still routed. Not profiled: the parts, plan and dashed runs come back as JavaScript arrays and objects per call.
 - Beams: the timber beam is about 0.003 ms TypeScript against about 0.004 module, within the noise of this machine (beamWasm.check.ts gave 0.004 and 0.010 ms on two runs). Still routed; the same per-call answer cost as columns.
-- Resolved 2026-12-21 (removed from this list): sanitary fixtures (a WC 0.171 ms TypeScript against 0.105 module, from 0.295), chimneys (0.066 against 0.056), slabs (0.042 against 0.022), slopedPrism (0.042 against 0.024), roof area (roofTopArea 15.3 µs against 16.0 µs, level; within 10%).
 
 
 ## Notes
+
+## Resolved weak points
+
+Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
+
+- Resolved 2026-12-21 (removed from this list): sanitary fixtures (a WC 0.171 ms TypeScript against 0.105 module, from 0.295), chimneys (0.066 against 0.056), slabs (0.042 against 0.022), slopedPrism (0.042 against 0.024), roof area (roofTopArea 15.3 µs against 16.0 µs, level; within 10%).

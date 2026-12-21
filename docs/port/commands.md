@@ -67,8 +67,6 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 ## Weak points
 
 - joinHoles on a small outline (4 corners, one hole of 4, the Clip Surface size) is slower routed: TypeScript 0.72 µs against the module 1.67 µs, warm, best of 3 (the copy in and out costs more than the bridging). Kept routed for parity. The 200-corner outline with 20 holes of 30 is 2.5 times faster on the module.
-- drawingToGeoFlat (site op 2008, a flat batch of 100,000 points): resolved 2026-12-21, TypeScript loop 50.4 to 52.5 ms against one module batch 29.5 to 31.4 ms (warm, best of 3); the georef's frame is kept between calls (site geo_shapes.rs).
-- Resolved 2026-12-21 (fast lane for ops 2007 to 2009 and 2014 to 2016, the georef frame kept between calls): 100,000 drawingToGeo calls, TypeScript 55.0 ms against module 39.2 ms; eastNorth 26.9 ms against 7.9 ms (geoSingleWasm.check.ts). Previously, for the record: 100,000 drawingToGeo calls, one module call each, TypeScript 54.8 ms against module 350 ms warm, best of three (about six times); one-point eastNorth 0.0032 ms against 0.0003 ms. Kept for parity. The fix is in the callers: kmlExport.ts, treeSurveyImport.ts and shapefileExport.ts should hand their points over as one batch (2007 to 2009) instead of looping over the single point.
 - Rotate 3D, selectionBox (op 1470 pointsBox): the box of 20,000 triangles and 20,000 edges takes 0.50 ms TypeScript and 1.22 ms routed (warm, best of three). The module call costs more than the loop it replaces; kept routed for parity. A lever: take the selection's shapes from one call, not a copy per object.
 
 - Image effects (psd op 11), 4096 × 4096, warm, median of three, TypeScript against the module: colour set 691 against 680 ms,
@@ -107,3 +105,10 @@ The survey of `web/src/app` (every file the Notes once listed has a line above) 
 pieces have no line on any page yet: the mesh record rewrite in `web/packages/vwx/src/meshSimplify.ts` (named by the
 Simplify Mesh line) and the sweep and turn maths in `web/packages/vwx/src/edit.ts` (named by the Extrude, Helix, Rotate 3D
 and Radius lines).
+
+## Resolved weak points
+
+Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
+
+- drawingToGeoFlat (site op 2008, a flat batch of 100,000 points): resolved 2026-12-21, TypeScript loop 50.4 to 52.5 ms against one module batch 29.5 to 31.4 ms (warm, best of 3); the georef's frame is kept between calls (site geo_shapes.rs).
+- Resolved 2026-12-21 (fast lane for ops 2007 to 2009 and 2014 to 2016, the georef frame kept between calls): 100,000 drawingToGeo calls, TypeScript 55.0 ms against module 39.2 ms; eastNorth 26.9 ms against 7.9 ms (geoSingleWasm.check.ts). Previously, for the record: 100,000 drawingToGeo calls, one module call each, TypeScript 54.8 ms against module 350 ms warm, best of three (about six times); one-point eastNorth 0.0032 ms against 0.0003 ms. Kept for parity. The fix is in the callers: kmlExport.ts, treeSurveyImport.ts and shapefileExport.ts should hand their points over as one batch (2007 to 2009) instead of looping over the single point.

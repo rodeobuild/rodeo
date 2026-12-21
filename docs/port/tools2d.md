@@ -70,7 +70,6 @@ marker tools.
 
 ## Weak points
 
-- Resolved 2026-12-21: geographic gesture batches (site.wasm 2007 to 2009) on 65 points: drawingToGeoMany 0.0219 ms module against 0.0351 TypeScript; geoToDrawingMany 0.0260 against 0.0364; eastNorthMany 0.0026 against 0.0179 (the georef frame is kept between calls, so a gesture computes it once).
 - Double lines, ringOrder on two outlines of 10,000 points: TypeScript 89 us, module 101 us. The module is level, and the pack costs as much as the areas; kept for parity.
 - Custom shape boundsOf, 2,000 points: measured 2026-12-21 (`customShapeGeometryWasm.check.ts`): 5.8 µs routed against 3.8 µs TypeScript (was 64 µs). The 64 µs was the bug: the points were packed with flatMap and Float64Array.from, a new array per point. Now the points are written into a kept array and the answer read from a kept four-number array, on the fast lane (lib.rs arm 17, custom_shape_math.rs `fast`, op 1703). The 2 µs left is the copy of 4,000 numbers in and the loop, about the arithmetic; kept routed.
 - Cables (per pointer move), measured 2026-12-21 on the fast lane: pathLength 0.19 µs module against 0.10 µs TypeScript (was 0.93 against 0.09); nearestAlong 0.42 against 0.24 (was 1.34 against 0.22); cableParts 1.68 against 0.21 for a 2,500 mm run that needs the parts search (was 1.09 against 0.19). The rest is one Math.hypot per segment, which the module makes as a call back into JavaScript (js::hypot2 must ask the engine for Safari's rounding), and the answer copy. Still over the bridge floor; kept routed.
@@ -83,3 +82,9 @@ marker tools.
 ## Notes
 
 The five files the Notes once listed (pluginInsert, walljoin, roofFaceAxis, siteContour, verticalType) have lines above.
+
+## Resolved weak points
+
+Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
+
+- Resolved 2026-12-21: geographic gesture batches (site.wasm 2007 to 2009) on 65 points: drawingToGeoMany 0.0219 ms module against 0.0351 TypeScript; geoToDrawingMany 0.0260 against 0.0364; eastNorthMany 0.0026 against 0.0179 (the georef frame is kept between calls, so a gesture computes it once).
