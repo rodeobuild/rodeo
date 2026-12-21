@@ -6,7 +6,7 @@
 // From web/:
 //   node_modules/.bin/esbuild <entry.ts> --bundle --format=esm --platform=browser --outfile=/tmp/<dir>/b.js
 //   NODE_PATH=$(npm root -g) node scripts/wasm-browser-bench/run.cjs /tmp/<dir>/b.js packages/<name>/<name>.wasm
-// ENGINE=firefox or ENGINE=webkit picks another engine, if Playwright has it installed. Playwright is the global install
+// CHROME_ARGS passes the browser flags (e.g. "--js-flags=--no-liftoff"). ENGINE=firefox or ENGINE=webkit picks another engine, if Playwright has it installed. Playwright is the global install
 // (npm root -g). The entry exports `run(bytes: ArrayBuffer): Promise<string[]>`, given the module's bytes: it times the
 // TypeScript first, then hands its package's slot the bytes (`await wasm.use(bytes)`), compares the answers to the bit,
 // times the routed or strict call, times the TypeScript again, and gives back its lines. See example.ts.
@@ -17,7 +17,9 @@ const fs = require("fs");
   const [bundle, wasmPath] = process.argv.slice(2);
   if (!bundle || !wasmPath) throw new Error("usage: run.cjs <bundle.js> <module.wasm>");
   const engine = process.env.ENGINE || "chromium";
-  const b = await pw[engine].launch({ headless: true });
+  // CHROME_ARGS="--js-flags=--no-liftoff" and the like: engine flags, to see what a tier or a feature costs
+  const args = (process.env.CHROME_ARGS || "").split(" ").filter(Boolean);
+  const b = await pw[engine].launch({ headless: true, args });
   const p = await b.newPage();
   await p.route("http://bench.test/**", (r) => {
     const path = new URL(r.request().url()).pathname;

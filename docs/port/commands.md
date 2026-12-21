@@ -84,6 +84,14 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   where the JIT's TypeScript takes about 60. A table for p / 255, the smoothstep's `/ 0.5` as `× 2` (exact), the NaN test as
   `!(x > 0)`, and float min/max made no difference in Chromium (710 to 768 ms), so they stay simple. Left: wasm SIMD (f64x2,
   two pixels a step) is the next lever; it is not built.
+  Lead, 2026-12-21, measured again in Chromium 156 (`scripts/wasm-browser-bench`, five runs each on a fresh copy of a seeded
+  picture, 0 differences): the colour set is not 4 times slower. 2048²: TypeScript 39 to 41 ms against the module 43 to 44
+  (1.10); 4096²: 155 to 161 against 174 to 176 (1.09 to 1.13). With `CHROME_ARGS="--js-flags=--no-liftoff"` the module is the
+  same (43 to 44), with `--liftoff-only` 58, so the warm runs are on the optimised tier and the tier is not the gap. What is
+  left (about 18 ms on 4096²) is about the three 64 MB copies: the picture into the module, the answer encoded into the
+  module's out buffer (`Ok(Value::Bytes(px))` in image_effects.rs, a copy of the whole picture inside the module), and out
+  into the picture (`into`). Lever: let a lone byte-array answer leave without the encode's copy (format's answer path),
+  which would serve every picture-sized answer (raster, psd, codecs), not this op alone. Open by a hair (1.10 to 1.13).
 - Align by increment, incrementMoves over 200 objects (`alignIncrementWasm.check.ts`, 4,000 cases, 0 differences, and the kept-input path checked against the objects too). The caller now writes each object's point and height straight into the kept input as it reads the object's box (`incrementInput`, `setIncrementRow`, `incrementMovesFromInput`): no row object is made, and the TypeScript body reads the same numbers (`incrementMovesNumbersTs`). Measured 2026-12-21 in Chromium 156, the whole caller for 200 boxes (the loop, the fill and the call): before, TypeScript 1.28 µs and routed 2.34 µs; now TypeScript 0.92 µs and routed 1.58 µs (gap 0.66 µs, was 1.06). Open: the 805 numbers copied in and the 600 copied out through the lane, once per command, not per move; the TypeScript's own arithmetic is 0.5 µs for 200 rows. Above the 50 ns floor, so not resolved; not profiled further.
 
 ## Notes
