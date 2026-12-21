@@ -9,11 +9,31 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use rodeo_format::{wasm, Value};
 
+/// The keys are whole numbers the TypeScript counts up from 1, so SipHash (HashMap's default) is wasted on a query's
+/// lookup: a multiply by the golden ratio spreads them over the table's bits (2026-12-21, the held query's cost).
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(8)) ^ (b as u64);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
 thread_local! {
-    static HELD: RefCell<HashMap<u64, Vec<f64>>> = RefCell::new(HashMap::new());
+    static HELD: RefCell<HashMap<u64, Vec<f64>, BuildHasherDefault<KeyHasher>>> = RefCell::new(HashMap::default());
 }
 
 /** The answer a fast-lane query gives when its key is not held. */
