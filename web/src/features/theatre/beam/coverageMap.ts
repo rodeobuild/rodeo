@@ -17,7 +17,7 @@ import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels } from "../levels.ts";
 import { fromStage, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
-import { coverage, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
+import { coverage, poolExtentOf, poolOutline, type LuxGrid, type Photometric } from "@rodeo.build/stage/photometry";
 import { COVERAGE_ALPHA as ALPHA, COVERAGE_FADE as FADE, COVERAGE_RAMP as RAMP, coverageRgba } from "@rodeo.build/stage/coverageImage";
 import { openPanel, type OpenPanel } from "../ui.ts";
 
@@ -162,19 +162,8 @@ function inStage(f: Fixture, frame: StageFrame): Photometric {
 
 /** The extent, stage terms, of every instrument's beam (its half-peak pool) on the plane: the field's faint tail would stretch the map well past the stage. */
 function poolExtent(photo: readonly Photometric[], plane: number): { a0: number; a1: number; u0: number; u1: number } | null {
-  let a0 = Infinity;
-  let a1 = -Infinity;
-  let u0 = Infinity;
-  let u1 = -Infinity;
-  for (const p of photo) {
-    for (const q of poolOutline(p, plane, p.beamDeg)) {
-      a0 = Math.min(a0, q.x);
-      a1 = Math.max(a1, q.x);
-      u0 = Math.min(u0, q.y);
-      u1 = Math.max(u1, q.y);
-    }
-  }
-  return Number.isFinite(a0) ? { a0, a1, u0, u1 } : null;
+  const points = photo.flatMap((p) => poolOutline(p, plane, p.beamDeg));
+  return poolExtentOf(points);
 }
 
 function compute(o: Options): Heat | string {

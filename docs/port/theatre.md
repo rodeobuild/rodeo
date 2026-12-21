@@ -29,7 +29,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 - [x] ✅ **DMX patch sums** — `web/src/features/theatre/patch/dmxPatch.ts` — stage 54 (5401–5405) — `web/packages/stage/src/dmxPatchWasm.check.ts` — re-export; patchOrder sorts stay TS (localeCompare)
 - [x] ✅ **Magic sheet** — `web/src/features/theatre/docs/magicSheet.ts` — stage 55 (5501–5504) — `web/packages/stage/src/magicSheetWasm.check.ts` — 500 fixtures 0.83 ms against 3.7; legend and names stay TS
 - [x] ✅ **ConnectCAD cable routing** — `web/src/features/theatre/connectcad/cableRouting.ts` — stage 17 (1711–1714) — `web/packages/stage/src/cableWaysWasm.check.ts` — wrapper only
-- [ ] 🟡 **Beam coverage map** — `web/src/features/theatre/beam/coverageMap.ts` — stage 49 and op 306 — `web/packages/stage/src/photometryWasm.check.ts` — TS left: poolExtent and inStage (~35 lines per redraw)
+- [x] ✅ **Beam coverage map** — `web/src/features/theatre/beam/coverageMap.ts` — stage 49 and op 306 (the picture), op 307 (poolExtentOf, the extent of the pools' outline points, in `coverage_image.rs`) — `web/packages/stage/src/photometryWasm.check.ts` — the extent runs in Rust. inStage is ➖: it shapes each instrument's fields into the stage frame, a field read and a frame call per fixture, which is object work in the editor
 - [x] ✅ **Sightline coverage map** — `web/src/features/theatre/sightlines/coverageMap.ts` — stage sightlineCoverage — `web/packages/stage/src/sightlineCoverageWasm.check.ts` — heat and paint are canvas glue
 - [x] ✅ **Masking and rake windows** — `web/src/features/theatre/sightlines/maskingWindow.ts` — stage sightlineMasking, sightlineRake — `web/packages/stage/src/sightlineMaskingWasm.check.ts` — sketches and dialog only; rakeWindow.ts the same
 - [x] ✅ **Audience seats** — `web/src/features/theatre/sightlines/audienceWindow.ts` — stage sightlineSeats — `web/packages/stage/src/sightlineSeatsWasm.check.ts` — block editing and table glue
@@ -78,6 +78,7 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
   order comes back as indexes); ringAround of 20 points 2.4 µs against 1.2 (a call per issue, so it is small either way).
 - Compare Cable List (300 circuits): compareList 215 µs module against 166 TypeScript. The matching is cheap; the
   module's time is the codes' Maps in TypeScript (the strings intern once per call) plus the crossing back.
+- Beam coverage map (extent of 768 outline points): poolExtentOf 7.9 µs module against 0.6 TypeScript; the copy of the points across costs more than the four min and max sums. Kept routed for parity.
 - DMX patch: patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events are replayed into Sets in
   TS); freeStart 0.084 against 0.059 (rows cross); universeCells level.
 - Scene transitions: posesAt of 40 pieces 6.7 µs against 3.9; a single overlap of two quads 0.73 µs against 0.30 (the

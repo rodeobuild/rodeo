@@ -1,7 +1,7 @@
 //! coverageMap.ts's paint, as stage module 3's op 306 (photometry::call hands it over): the light coverage map's RGBA,
 //! one cell a pixel, row 0 first. Each TypeScript step is kept: the ramp's colour at t (rampAt, a NaN t falls to the last
 //! colour), the alpha (rounded with Math.round, zero where t is not above 0), and the stores into a Uint8ClampedArray
-//! (NaN and below to 0, above 255 to 255, halves to the even whole number).
+//! (NaN and below to 0, above 255 to 255, halves to the even whole number). Op 307 is poolExtent's reduction (pool_extent).
 
 use rodeo_format::{js, Value};
 
@@ -68,4 +68,30 @@ pub fn call(input: &Value) -> Result<Value, String> {
     };
     let top = input.at(1).as_f64().unwrap_or(f64::NAN);
     Ok(Value::Bytes(paint(lux, top)))
+}
+
+/// poolExtent's reduction (coverageMap.ts, op 307): the extent of every outline point, as the TypeScript takes it: the
+/// least and greatest x (a0, a1) and y (u0, u1) by Math.min and Math.max (a NaN spreads), or none when the least x
+/// is not finite. Input: the points' x and y in pairs, flat. Output: a0, a1, u0, u1, or none.
+pub fn pool_extent(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the outline points are numbers".to_string())?;
+    let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut u0, mut u1) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut i = 0;
+    while i + 1 < f.len() {
+        let (x, y) = (f[i], f[i + 1]);
+        a0 = js::min(a0, x);
+        a1 = js::max(a1, x);
+        u0 = js::min(u0, y);
+        u1 = js::max(u1, y);
+        i += 2;
+    }
+    if a0.is_finite() {
+        Ok(Value::F64s(vec![a0, a1, u0, u1]))
+    } else {
+        Ok(Value::F64s(Vec::new()))
+    }
 }

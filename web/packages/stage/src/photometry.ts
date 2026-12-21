@@ -232,6 +232,34 @@ export function poolOutline(f: Photometric, zPlane: number, coneDeg: number, ste
   return poolRing(s.lens, s.axis, e1, e2, radians(coneDeg) / 2, Math.cos((STEEP_DEG * Math.PI) / 180), zPlane, steps);
 }
 
+/** The extent of some points on the plane, stage terms: the least and greatest across (a0, a1) and up (u0, u1); null for none. From stage.wasm when in use. */
+export function poolExtentOf(points: readonly Pt[]): { a0: number; a1: number; u0: number; u1: number } | null {
+  const flat = new Float64Array(2 * points.length);
+  points.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  const out = wasm.call(307, [flat]);
+  if (out === NO_WASM) return poolExtentOfTs(points);
+  const f = out as Float64Array;
+  return f.length ? { a0: f[0]!, a1: f[1]!, u0: f[2]!, u1: f[3]! } : null;
+}
+
+/** poolExtentOf's TypeScript body (the one that runs without stage.wasm). */
+export function poolExtentOfTs(points: readonly Pt[]): { a0: number; a1: number; u0: number; u1: number } | null {
+  let a0 = Infinity;
+  let a1 = -Infinity;
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  for (const q of points) {
+    a0 = Math.min(a0, q.x);
+    a1 = Math.max(a1, q.x);
+    u0 = Math.min(u0, q.y);
+    u1 = Math.max(u1, q.y);
+  }
+  return Number.isFinite(a0) ? { a0, a1, u0, u1 } : null;
+}
+
 /** poolOutline's TypeScript body (the one that runs without stage.wasm): the set-up, then the rays. */
 export function poolOutlineTs(f: Photometric, zPlane: number, coneDeg: number, steps = 64): Pt[] {
   const s = sourceOf(f);
