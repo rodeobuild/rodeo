@@ -19,6 +19,11 @@ export interface KmlOptions {
   objectName(id: string): string;
   /** where a drawing point (mm) is */
   place(p: Pt): KmlPlace;
+  /**
+   * The same places for many points at once: x, y pairs in, lat, lon pairs out (the same values as place). The module
+   * path (kmlDocumentWasm) asks for every corner in one call when given; without it each corner goes through place.
+   */
+  placeFlat?(xy: Float64Array): Float64Array;
   /** added to each height, mm */
   zOffset: number;
 }
@@ -141,7 +146,9 @@ function gatherKml(meshes: readonly Mesh3D[], o: KmlOptions) {
   const objStyle: number[] = [];
   const objTris: number[] = [];
   // nine numbers a triangle, each mesh's whole triangles: every mesh is on one layer and one object, so this is all of them
-  const corners = new Float64Array(triangleCount(meshes) * 9);
+  const count = triangleCount(meshes) * 3;
+  const xy = new Float64Array(count * 2);
+  const corners = new Float64Array(count * 3);
   let at = 0;
   for (const [layerId, list] of layers) {
     const layer = layerNames.length;
@@ -162,17 +169,34 @@ function gatherKml(meshes: readonly Mesh3D[], o: KmlOptions) {
         for (let i = 0; i + 8 < t.length; i += 9) {
           triangles++;
           for (let k = 0; k < 9; k += 3) {
-            const p = o.place({ x: t[i + k], y: t[i + k + 1] });
-            corners[at++] = p.lon;
-            corners[at++] = p.lat;
-            corners[at++] = (t[i + k + 2] + o.zOffset) / 1000;
+            xy[2 * at] = t[i + k];
+            xy[2 * at + 1] = t[i + k + 1];
+            corners[3 * at + 2] = (t[i + k + 2] + o.zOffset) / 1000;
+            at++;
           }
         }
       }
       objTris.push(triangles);
     }
   }
+  // every corner's place: one call when the options give placeFlat, else place per corner (the same order either way)
+  const geo = o.placeFlat ? o.placeFlat(xy) : placeEach(o, xy);
+  for (let j = 0; j < at; j++) {
+    corners[3 * j] = geo[2 * j + 1];
+    corners[3 * j + 1] = geo[2 * j];
+  }
   return { styles: [...styles.keys()], layerNames, objectNames, objLayer, objStyle, objTris, corners };
+}
+
+/** Each corner's place from x, y pairs, through place (lat, lon pairs out). */
+function placeEach(o: KmlOptions, xy: Float64Array): Float64Array {
+  const out = new Float64Array(xy.length);
+  for (let j = 0; j < xy.length; j += 2) {
+    const p = o.place({ x: xy[j]!, y: xy[j + 1]! });
+    out[j] = p.lat;
+    out[j + 1] = p.lon;
+  }
+  return out;
 }
 
 function kmlDocumentTs(meshes: readonly Mesh3D[], o: KmlOptions): string {
