@@ -38,6 +38,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// joinHoles answers on the fast lane now (wasm.fastInto, 2026-12-21): counted and run strictly the same way
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op === 7200 && wasm.inUse()) {
+    moduleCalls++;
+    return realFastInto.call(wasm, op, input, out, true);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

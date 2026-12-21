@@ -19,10 +19,16 @@ const FLAT_THICK_MM: f64 = 100.0;
 
 /// overlapsOf: the overlapping pairs of DMX ranges, in the order the TypeScript's loops find them.
 fn overlaps(f: &[f64]) -> Value {
+    let mut out: Vec<f64> = Vec::new();
+    overlaps_into(f, &mut out);
+    Value::F64s(out)
+}
+
+/// overlapsOf's pairs written onto `out` (the fast lane writes them straight into its answer, no Vec or Value).
+pub fn overlaps_into(f: &[f64], out: &mut Vec<f64>) {
     let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
     let n = g(0) as usize;
     let range = |k: usize| (g(1 + 3 * k), g(2 + 3 * k), g(3 + 3 * k));
-    let mut out: Vec<f64> = Vec::new();
     for i in 0..n {
         let (ua, _aa, ea) = range(i);
         for j in (i + 1)..n {
@@ -35,7 +41,6 @@ fn overlaps(f: &[f64]) -> Value {
             out.extend_from_slice(&[i as f64, j as f64, lo, hi]);
         }
     }
-    Value::F64s(out)
 }
 
 /// doorOversOf: each piece's sides over the door, the least and the middle one (0 when not over).

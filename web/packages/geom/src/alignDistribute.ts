@@ -45,19 +45,14 @@ function valueTs(it: Item, axis: number, by: Measure): number {
 let ALIGN_IN = new Float64Array(0);
 let DIST_IN = new Float64Array(0);
 let AXIS_OUT = new Float64Array(64);
-/** The six numbers an item along an axis, written from `at` into `buf`: low, high, insertion point, whether it has one, locus point, whether it is a locus. */
-function writeAxisItems(buf: Float64Array, at: number, list: readonly Item[], axis: number): void {
+/** The three numbers an item along an axis, written from `at` into `buf`: its low, its high, and the number it lines up by (valueTs). */
+function writeAxisItems(buf: Float64Array, at: number, list: readonly Item[], axis: number, by: Measure): void {
   for (let i = 0; i < list.length; i++) {
     const it = list[i]!;
-    const ins = it.insertion?.[axis];
-    const loc = it.locus?.[axis];
-    const j = at + 6 * i;
+    const j = at + 3 * i;
     buf[j] = it.lo[axis] ?? NaN;
     buf[j + 1] = it.hi[axis] ?? NaN;
-    buf[j + 2] = ins ?? NaN;
-    buf[j + 3] = ins !== undefined && ins !== null ? 1 : 0;
-    buf[j + 4] = loc ?? NaN;
-    buf[j + 5] = it.locus ? 1 : 0;
+    buf[j + 2] = valueTs(it, axis, by);
   }
 }
 /** Runs a fast-lane op on `input` into AXIS_OUT (made large enough for `need` numbers first, so one call): its count, or -1. */
@@ -80,17 +75,20 @@ export function alignAxis(list: readonly Item[], axis: number, by: Measure, refe
   }
   const anchor = named ?? (lociCount === 1 ? lone : null);
   const anchorIndex = anchor ? list.indexOf(anchor) : -1;
-  const n = 2 + 6 * list.length;
+  const n = 2 + 3 * list.length;
   if (ALIGN_IN.length !== n) ALIGN_IN = new Float64Array(n);
   ALIGN_IN[0] = BY[by];
   ALIGN_IN[1] = anchorIndex;
-  writeAxisItems(ALIGN_IN, 2, list, axis);
-  const k = axisFast(3301, ALIGN_IN, 2 * list.length);
+  writeAxisItems(ALIGN_IN, 2, list, axis, by);
+  // the module answers the moves of the other items in order (no flags: a short answer, which the fast lane copies by a
+  // loop up to 16 numbers, not a view made per call)
+  const k = axisFast(3301, ALIGN_IN, list.length);
   if (k < 0) return alignAxisTs(list, axis, by, anchor);
   const moves = new Map<string, number>();
-  list.forEach((it, i) => {
-    if (AXIS_OUT[2 * i] === 1) moves.set(it.id, AXIS_OUT[2 * i + 1]!);
-  });
+  for (let i = 0, j = 0; i < list.length; i++) {
+    if (i === anchorIndex) continue;
+    moves.set(list[i]!.id, AXIS_OUT[j++]!);
+  }
   return moves;
 }
 
@@ -108,10 +106,10 @@ export function alignAxisTs(list: readonly Item[], axis: number, by: Measure, an
 
 /** How far each object moves along `axis` (0 x, 1 y, 2 z) to be spread evenly, the outermost two staying. */
 export function distributeAxis(list: readonly Item[], axis: number, by: Measure): Map<string, number> {
-  const n = 1 + 6 * list.length;
+  const n = 1 + 3 * list.length;
   if (DIST_IN.length !== n) DIST_IN = new Float64Array(n);
   DIST_IN[0] = BY[by];
-  writeAxisItems(DIST_IN, 1, list, axis);
+  writeAxisItems(DIST_IN, 1, list, axis, by);
   const count = axisFast(3302, DIST_IN, 2 * list.length);
   if (count < 0) return distributeAxisTs(list, axis, by);
   // [index, move] pairs in the order the TypeScript sets them, so the Map has the same insertion order

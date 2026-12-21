@@ -126,7 +126,15 @@ function fastAnswer(op: number, input: Float64Array): number {
 }
 
 export function dimensionLayout(a: Pt, b: Pt, cursor: Pt, aligned: boolean, scale: number): DimensionLayout | null {
-  IN8.set([a.x, a.y, b.x, b.y, cursor.x, cursor.y, aligned ? 1 : 0, scale]);
+  // written one by one: an array literal passed to set() is a new array a call
+  IN8[0] = a.x;
+  IN8[1] = a.y;
+  IN8[2] = b.x;
+  IN8[3] = b.y;
+  IN8[4] = cursor.x;
+  IN8[5] = cursor.y;
+  IN8[6] = aligned ? 1 : 0;
+  IN8[7] = scale;
   const k = fastAnswer(2501, IN8);
   return k >= 0 ? linearOrNull(ANS, k) : dimensionLayoutTs(a, b, cursor, aligned, scale);
 }
@@ -215,7 +223,17 @@ function drawingOrNull(r: ArrayLike<number>, valueOf: (arcs: readonly DimensionA
 
 /** The number of characters a value text has (what the module needs of it: [...value].length). */
 function charsOf(value: string): number {
-  return [...value].length;
+  // the code points of value, as [...value].length counts them (a surrogate pair is one), with no array made
+  let n = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < value.length) {
+      const d = value.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) i++;
+    }
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -304,7 +322,15 @@ function readable(u: Pt): { angle: number; up: Pt } {
  * `near`). Runs in geom.wasm (op 2512, mode 0) once the module is handed over.
  */
 export function associatedFrame(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt, near: number): DimensionFrame | null {
-  IN9.set([0, AXIS_CODE[axis], a.x, a.y, b.x, b.y, u0.x, u0.y, near]);
+  IN9[0] = 0;
+  IN9[1] = AXIS_CODE[axis];
+  IN9[2] = a.x;
+  IN9[3] = a.y;
+  IN9[4] = b.x;
+  IN9[5] = b.y;
+  IN9[6] = u0.x;
+  IN9[7] = u0.y;
+  IN9[8] = near;
   const k = fastAnswer(2512, IN9);
   if (k < 0) return associatedFrameTs(axis, a, b, u0, near);
   return k ? { axis, u: { x: ANS[0]!, y: ANS[1]! } } : null;
@@ -436,7 +462,15 @@ export function ordinateLength(origin: Pt, p: Pt, frame: DimensionFrame): number
  * value (`value`) reading along it just past its end.
  */
 export function ordinateDrawing(p: Pt, cursor: Pt, frame: DimensionFrame, scale: number, value: string): DimensionDrawing {
-  IN9.set([p.x, p.y, cursor.x, cursor.y, AXIS_CODE[frame.axis], frame.u.x, frame.u.y, scale, charsOf(value)]);
+  IN9[0] = p.x;
+  IN9[1] = p.y;
+  IN9[2] = cursor.x;
+  IN9[3] = cursor.y;
+  IN9[4] = AXIS_CODE[frame.axis];
+  IN9[5] = frame.u.x;
+  IN9[6] = frame.u.y;
+  IN9[7] = scale;
+  IN9[8] = charsOf(value);
   const k = fastAnswer(2504, IN9);
   return k >= 0 ? drawingOf(ANS, () => value) : ordinateDrawingTs(p, cursor, frame, scale, value);
 }

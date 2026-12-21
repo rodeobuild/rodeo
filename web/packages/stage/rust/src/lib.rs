@@ -287,7 +287,12 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             true
         }
         // the two number loops of the audit: the flat ranges, the flat pieces
-        62 if own == 1 || own == 2 => via(audit_numbers::call, own, vec![Value::F64s(input.to_vec())], out),
+        // overlapsOf ranges (6201): written straight into the answer (audit_numbers::overlaps_into), no copy of the input
+        62 if own == 1 => {
+            audit_numbers::overlaps_into(input, out);
+            true
+        }
+        62 if own == 2 => via(audit_numbers::call, own, vec![Value::F64s(input.to_vec())], out),
         // beamShape (6301) and the MVR UUID hashes (6401): the numbers, flat
         58 => schematic_hits::fast(own, input, out),
         63 if own == 1 => push_value(beam_shape::beam_shape(input), out),

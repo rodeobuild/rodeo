@@ -1,15 +1,41 @@
 //! The align and distribute maths (src/app/alignDistribute.ts, alignDistribute3d.ts through it), as geom module 33: op 3301
-//! alignAxis and op 3302 distributeAxis, one axis at a time; op 3303 incrementMoves (alignIncrement.ts, increment_moves). An item is six numbers: its low and high corners along the axis,
-//! its insertion point along it and whether it has one, its locus point along it and whether it is a locus (alignDistribute.ts
-//! packAxis). Each TypeScript step is kept, in the same order. The sorts are stable, as the TypeScript's: a comparator that
-//! answers NaN is read as equal, as the TypeScript reads it.
+//! alignAxis and op 3302 distributeAxis, one axis at a time; op 3303 incrementMoves (alignIncrement.ts, increment_moves).
+//! An item along the axis is three numbers: its low and its high corner, and the number it lines up by (its value,
+//! alignDistribute.ts valueTs: its locus point, else its low, high, insertion point or centre by the measure). The
+//! TypeScript works the value out (valueTs), so the module reads three numbers an item, not six. Each TypeScript step is
+//! kept, in the same order. The sorts are stable, as the TypeScript's: a comparator that answers NaN is read as equal, as
+//! the TypeScript reads it.
+//!
+//! The items are read by index from the numbers, and the answers are written onto a caller's buffer, so the fast lane
+//! makes no Vec per call (2026-12-21); the general call uses the same code over its own list.
 
 use rodeo_format::js;
 use rodeo_format::Value;
 
-/// One item along the axis (see the module's note on the six numbers).
+/// One item along the axis: its low and high corners, and the number it lines up by.
 #[derive(Clone, Copy)]
 struct It {
+    lo: f64,
+    hi: f64,
+    val: f64,
+}
+
+/// Item `i` of the three-number items in `v`.
+#[inline]
+fn it_at(v: &[f64], i: usize) -> It {
+    It { lo: v[3 * i], hi: v[3 * i + 1], val: v[3 * i + 2] }
+}
+
+/// How many items `v` holds (chunks of three).
+#[inline]
+fn count_of(v: &[f64]) -> usize {
+    v.len() / 3
+}
+
+/// The measure codes: 0 min (low edge), 1 centre, 2 max (high edge), 3 insertion point, 4 spacing. The six numbers an
+/// item has in the general call: low, high, insertion point, whether it has one, locus point, whether it is a locus.
+#[derive(Clone, Copy)]
+struct Six {
     lo: f64,
     hi: f64,
     ins: f64,
@@ -18,22 +44,9 @@ struct It {
     has_loc: bool,
 }
 
-fn items(v: &[f64]) -> Vec<It> {
-    v.chunks_exact(6)
-        .map(|c| It {
-            lo: c[0],
-            hi: c[1],
-            ins: c[2],
-            has_ins: c[3] == 1.0,
-            loc: c[4],
-            has_loc: c[5] == 1.0,
-        })
-        .collect()
-}
-
-/// The measure codes: 0 min (low edge), 1 centre, 2 max (high edge), 3 insertion point, 4 spacing.
 /// value (alignDistribute.ts): the number an item lines up by.
-fn value(it: &It, by: u32) -> f64 {
+#[inline]
+fn value(it: &Six, by: u32) -> f64 {
     if it.has_loc {
         return it.loc;
     }
@@ -46,69 +59,85 @@ fn value(it: &It, by: u32) -> f64 {
     }
 }
 
-/// The indexes of `keys` in the order the TypeScript's `[...list].sort((p, q) => key(p) - key(q))` leaves them: V8's own sort
-/// (js::sort_by), so a NaN difference counts as equal exactly as there.
-fn order_by(keys: &[f64]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..keys.len()).collect();
-    js::sort_by(&mut order, |&p, &q| keys[p] - keys[q]);
+/// The indexes 0..n in the order the TypeScript's `[...list].sort((p, q) => key(p) - key(q))` leaves them: V8's own sort
+/// (js::sort_by), so a NaN difference counts as equal exactly as there. `key(i)` is read in the comparator, as the TypeScript does.
+fn order_by(n: usize, key: impl Fn(usize) -> f64) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n).collect();
+    js::sort_by(&mut order, |&p, &q| key(p) - key(q));
     order
 }
 
 /// alignAxis: how far each item moves to line up by `by` with the target: the anchor's value, or else the extent of all
-/// items. `anchor` is the item that stays put (None for none); it gets no move. Each entry is None for the anchor.
-pub fn align_axis(list: &[It], by: u32, anchor: Option<usize>) -> Vec<Option<f64>> {
-    let lo: Vec<f64> = list.iter().map(|it| it.lo).collect();
-    let hi: Vec<f64> = list.iter().map(|it| it.hi).collect();
+/// items. `anchor` is the item that stays put (None for none); it gets no move. The answer is written onto `out` as a
+/// [flag, move] pair per item: flag 1 with its move, or 0 for the anchor.
+fn align_axis(n: usize, item: impl Fn(usize) -> It, by: u32, anchor: Option<usize>, out: &mut Vec<f64>, flags: bool) {
     let target = match anchor {
-        Some(i) => value(&list[i], by),
-        None => match by {
-            0 => js::min_of(&lo),
-            2 => js::max_of(&hi),
-            _ => (js::min_of(&lo) + js::max_of(&hi)) / 2.0,
-        },
+        Some(i) => item(i).val,
+        None => {
+            // Math.min over the lows, Math.max over the highs, in the item order (js::min_of's fold)
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            if by != 2 {
+                for i in 0..n {
+                    lo = js::min(lo, item(i).lo);
+                }
+            }
+            if by != 0 {
+                for i in 0..n {
+                    hi = js::max(hi, item(i).hi);
+                }
+            }
+            match by {
+                0 => lo,
+                2 => hi,
+                _ => (lo + hi) / 2.0,
+            }
+        }
     };
-    list.iter()
-        .enumerate()
-        .map(|(i, it)| if Some(i) == anchor { None } else { Some(target - value(it, by)) })
-        .collect()
+    for i in 0..n {
+        if Some(i) == anchor {
+            if flags {
+                out.extend([0.0, 0.0]);
+            }
+        } else if flags {
+            out.extend([1.0, target - item(i).val]);
+        } else {
+            out.push(target - item(i).val);
+        }
+    }
 }
 
 /// distributeAxis: how far each item moves to be spread evenly (by `by`, or with equal gaps for spacing, 4), the outermost
-/// two staying. Returns (item index, move) for each item in the order the TypeScript sets them in its Map (the sorted order),
-/// so the caller can build the Map in that insertion order.
-pub fn distribute_axis(list: &[It], by: u32) -> Vec<(usize, f64)> {
-    let n = list.len();
+/// two staying. Written onto `out` as [index, move] pairs in the order the TypeScript sets them in its Map (the sorted
+/// order), so the caller can build the Map in that insertion order.
+fn distribute_axis(n: usize, item: impl Fn(usize) -> It, by: u32, out: &mut Vec<f64>) {
     if n == 0 {
-        return Vec::new();
+        return;
     }
     if by == 4 {
-        let lo: Vec<f64> = list.iter().map(|it| it.lo).collect();
-        let order = order_by(&lo);
-        let start = list[order[0]].lo;
+        let order = order_by(n, |i| item(i).lo);
+        let start = item(order[0]).lo;
         let mut end = f64::NEG_INFINITY;
         let mut sizes = 0.0f64;
         for &i in &order {
-            end = js::max(end, list[i].hi);
-            sizes += list[i].hi - list[i].lo;
+            let it = item(i);
+            end = js::max(end, it.hi);
+            sizes += it.hi - it.lo;
         }
         let gap = (end - start - sizes) / (n as f64 - 1.0);
         let mut cursor = start;
-        let mut out = Vec::with_capacity(n);
         for &i in &order {
-            out.push((i, cursor - list[i].lo));
-            cursor += (list[i].hi - list[i].lo) + gap;
+            let it = item(i);
+            out.extend([i as f64, cursor - it.lo]);
+            cursor += (it.hi - it.lo) + gap;
         }
-        return out;
+        return;
     }
-    let keys: Vec<f64> = list.iter().map(|it| value(it, by)).collect();
-    let order = order_by(&keys);
-    let first = keys[order[0]];
-    let step = (keys[order[n - 1]] - first) / (n as f64 - 1.0);
-    order
-        .iter()
-        .enumerate()
-        .map(|(k, &i)| (i, first + k as f64 * step - keys[i]))
-        .collect()
+    let order = order_by(n, |i| item(i).val);
+    let first = item(order[0]).val;
+    let step = (item(order[n - 1]).val - first) / (n as f64 - 1.0);
+    for (k, &i) in order.iter().enumerate() {
+        out.extend([i as f64, first + k as f64 * step - item(i).val]);
+    }
 }
 
 /// incrementMoves (alignIncrement.ts): each row's move in x, y and z to put its point on the increment: x and y to the nearest
@@ -129,30 +158,24 @@ pub fn increment_moves(flags: &[f64], plan: f64, step: f64, rows: &[f64]) -> Vec
 
 /// The fast lane (lib.rs `fast`, 2026-12-21): alignAxis (op 3301), distributeAxis (3302) and incrementMoves (3303) on the
 /// numbers as the TypeScript writes them into one kept array, the same functions as `call`, so the same answers to the bit.
-/// alignAxis: [by, anchor (-1 for none), six numbers an item]; [flag, move] per item, flag 0 for the anchor.
-/// distributeAxis: [by, six numbers an item]; [index, move] pairs. incrementMoves: [x, y, z on, plan, step, rows].
+/// alignAxis: [by, anchor (-1 for none), three numbers an item]; the move of each item but the anchor, in item order.
+/// distributeAxis: [by, three numbers an item]; [index, move] pairs. incrementMoves: [x, y, z on, plan, step, rows].
 /// False for a shape with no fast form (the general call then answers it, or throws).
 pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     match own {
-        1 if input.len() >= 2 && (input.len() - 2) % 6 == 0 => {
+        1 if input.len() >= 2 && (input.len() - 2) % 3 == 0 => {
             let by = input[0] as u32;
             let anchor = input[1];
             let anchor = if anchor >= 0.0 { Some(anchor as usize) } else { None };
-            let list = items(&input[2..]);
-            for m in align_axis(&list, by, anchor) {
-                match m {
-                    Some(d) => out.extend([1.0, d]),
-                    None => out.extend([0.0, 0.0]),
-                }
-            }
+            let items = &input[2..];
+            // only the moves, in item order, the anchor left out (the TypeScript knows which it is): a short answer
+            align_axis(count_of(items), |i| it_at(items, i), by, anchor, out, false);
             true
         }
-        2 if !input.is_empty() && (input.len() - 1) % 6 == 0 => {
+        2 if !input.is_empty() && (input.len() - 1) % 3 == 0 => {
             let by = input[0] as u32;
-            let list = items(&input[1..]);
-            for (i, d) in distribute_axis(&list, by) {
-                out.extend([i as f64, d]);
-            }
+            let items = &input[1..];
+            distribute_axis(count_of(items), |i| it_at(items, i), by, out);
             true
         }
         3 if input.len() >= 5 => {
@@ -163,6 +186,18 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
     }
 }
 
+/// The general call's list of items: six numbers an item, read from a Value, each as its three (low, high, value).
+fn list_of(v: &Value, by: u32) -> Vec<It> {
+    let nums = v.nums().unwrap_or_default();
+    (0..nums.len() / 6)
+        .map(|i| {
+            let c = &nums[6 * i..6 * i + 6];
+            let six = Six { lo: c[0], hi: c[1], ins: c[2], has_ins: c[3] == 1.0, loc: c[4], has_loc: c[5] == 1.0 };
+            It { lo: six.lo, hi: six.hi, val: value(&six, by) }
+        })
+        .collect()
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // alignAxis: [by, anchor (-1 for none), [six numbers an item]]: [flag, move] per item, flag 0 for the anchor
@@ -170,24 +205,17 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let by = input.at(0).as_f64().unwrap_or(f64::NAN) as u32;
             let anchor = input.at(1).as_f64().unwrap_or(-1.0);
             let anchor = if anchor >= 0.0 { Some(anchor as usize) } else { None };
-            let list = items(&input.at(2).nums().unwrap_or_default());
+            let list = list_of(&input.at(2), by);
             let mut out = Vec::with_capacity(list.len() * 2);
-            for m in align_axis(&list, by, anchor) {
-                match m {
-                    Some(d) => out.extend([1.0, d]),
-                    None => out.extend([0.0, 0.0]),
-                }
-            }
+            align_axis(list.len(), |i| list[i], by, anchor, &mut out, true);
             Ok(Value::Nums(out))
         }
         // distributeAxis: [by, [six numbers an item]]: [index, move] pairs in the order the Map is set
         2 => {
             let by = input.at(0).as_f64().unwrap_or(f64::NAN) as u32;
-            let list = items(&input.at(1).nums().unwrap_or_default());
+            let list = list_of(&input.at(1), by);
             let mut out = Vec::with_capacity(list.len() * 2);
-            for (i, d) in distribute_axis(&list, by) {
-                out.extend([i as f64, d]);
-            }
+            distribute_axis(list.len(), |i| list[i], by, &mut out);
             Ok(Value::Nums(out))
         }
         // incrementMoves: [[x, y, z on], plan, step, [atX, atY, hasZ, z] per row]: [dx, dy, dz] per row

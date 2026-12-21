@@ -222,7 +222,7 @@ export function boxOf(xy: readonly number[]): Box | null {
   // the numbers go into a kept typed array of exactly the list's length (the module reads its whole input, and a view made
   // per call costs more than the copy), and the answer into a kept array of five: no array made per call
   if (boxXy.length !== xy.length) boxXy = new Float64Array(xy.length);
-  for (let i = 0; i < xy.length; i++) boxXy[i] = xy[i]!;
+  boxXy.set(xy);
   const k = wasm.fastInto(3003, boxXy, boxAns);
   if (k < 0) return boxOfTs(xy);
   return boxAns[0] ? { x0: boxAns[1]!, y0: boxAns[2]!, x1: boxAns[3]!, y1: boxAns[4]! } : null;
