@@ -32,7 +32,7 @@ const config = {
   sponsor: null,
   announcements: [],
   plans: { free: limits, supporter: { ...limits, monthly: "£8", yearly: "£80" } },
-  ai: { planner: "anthropic/claude-opus-5.5", worker: "anthropic/claude-haiku-5.5", models: [], credit: process.env.CREDIT ? { currency: "gbp", hold: 0.25, packs: [5, 10, 20], markup: 1.3, plusMarkup: 1.15 } : null },
+  ai: { planner: "anthropic/claude-opus-5.6", worker: "anthropic/claude-haiku-5.5", models: [], credit: process.env.CREDIT ? { currency: "gbp", hold: 0.25, packs: [5, 10, 20], markup: 1.3, plusMarkup: 1.15 } : null },
   credit: null,
   render: null,
   voice: null,
@@ -108,6 +108,12 @@ async function chat(req, res) {
   }
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   await sleep(plan.wait ?? 500);
+  // the model's short titles for what it is thinking about: each whole, ending in a newline
+  for (const title of plan.titles ?? []) {
+    if (gone) return;
+    send({ reasoning: `${title}\n` });
+    await sleep(900);
+  }
   if (plan.think) {
     for (const piece of plan.think.match(/\S+\s*/g) ?? []) {
       if (gone) return;

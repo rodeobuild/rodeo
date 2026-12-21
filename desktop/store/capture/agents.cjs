@@ -81,7 +81,7 @@ function standIn(turns) {
     version: "stand-in", auth: { email: true, oauth: [] }, billing: false, collab: false,
     drives: { google: null, microsoft: null }, funding: null, sponsor: null, sponsorContact: null, carbon: null, announcements: [],
     plans: { free: { files: 0, bytes: 0, versions: 0, shareLinks: false }, supporter: { files: 0, bytes: 0, versions: 0, shareLinks: true, monthly: "", yearly: "" } },
-    ai: { planner: "anthropic/claude-opus-5.5", worker: "anthropic/claude-haiku-5.5", models: ["anthropic/claude-opus-5.5", "anthropic/claude-haiku-5.5"], credit: null },
+    ai: { planner: "anthropic/claude-opus-5.6", worker: "anthropic/claude-haiku-5.5", models: ["anthropic/claude-opus-5.6", "anthropic/claude-haiku-5.5"], credit: null },
     credit: null, render: null, voice: null, image: null,
   };
   window.__standIn = { turn: 0, done: false, requests: [] };

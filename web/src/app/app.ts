@@ -149,6 +149,7 @@ import { basicPalette, mountTopBar, setToolHelp, toolDisplayRows, toolSetsPalett
 import { toolSetsDialog } from "./toolSetsDialog.ts";
 import { PanTool, ToolController, type ToolEnv, type ToolOverlay } from "./tools.ts";
 import { SelectTool, forceSelect, forceSelectTarget, selectForMenu } from "./tools/select.ts";
+import { exploded, explodedMeshes, onExplode } from "./explode.ts";
 import { hiddenObjects, onHiddenChange, withoutHidden } from "./hiddenObjects.ts";
 import { isLockedObject } from "./lockedObjects.ts";
 import { mountUnhideButton } from "./objectVisibility.ts";
@@ -1275,6 +1276,11 @@ export class App {
       this.stale3d = true;
       if (this.seen3d) this.update3d();
     });
+    // View > Exploded View moves the parts in the 3D view alone
+    onExplode(() => {
+      this.stale3d = true;
+      if (this.seen3d) this.update3d();
+    });
     mountUnhideButton(byId("canvas-wrap"));
     // a new 3D conversion resolution builds the 3D again
     onPrefs(() => {
@@ -1431,7 +1437,13 @@ export class App {
     store.on(["session", "file", "selection", "layer", "class", "tool", "snap", "view", "display", "attrs"], () =>
       this.requestDraw(),
     );
-    store.on(["layer", "display"], () => this.view3d?.setVisibleLayers(this.layers3d()));
+    store.on(["layer", "display"], () => {
+      this.view3d?.setVisibleLayers(this.layers3d());
+      // the parts part by what is on show
+      if (!exploded()) return;
+      this.stale3d = true;
+      if (this.seen3d) this.update3d();
+    });
     // a rotated plan shows on design layers; a sheet layer or a symbol being edited shows unrotated
     store.on("layer", () => {
       if (!syncPlanRotation(this.view)) return;
@@ -3323,7 +3335,7 @@ export class App {
   private update3d(): void {
     const session = store.session;
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
-    const meshes = this.shownMeshes(session);
+    const meshes = explodedMeshes(this.shownMeshes(session), this.layers3d());
     try {
       this.view3d.setModel(meshes, session.doc.resources(), this.shownClouds(session));
     } catch (err) {

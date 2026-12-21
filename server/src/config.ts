@@ -161,7 +161,7 @@ export interface AiCredit {
 /**
  * The Agents panel's models, reached through one OpenAI-compatible endpoint (OpenRouter by default),
  * or straight at Anthropic (anthropic.ts) when ANTHROPIC_API_KEY is set. Models are named as
- * OpenRouter names them either way ("anthropic/claude-opus-5.5").
+ * OpenRouter names them either way ("anthropic/claude-opus-5.6").
  */
 export interface AiConfig {
   readonly provider: "openai" | "anthropic";
@@ -264,7 +264,7 @@ function aiFromEnv(): AiConfig | null {
   const apiKey = aiKey;
   if (!apiKey) return null;
   const provider = apiKey === anthropicKey ? "anthropic" : "openai";
-  const planner = env("AI_PLANNER_MODEL") ?? "anthropic/claude-opus-5.5";
+  const planner = env("AI_PLANNER_MODEL") ?? "anthropic/claude-opus-5.6";
   const worker = env("AI_WORKER_MODEL") ?? "anthropic/claude-haiku-5.5";
   const access = env("AI_ACCESS");
   const extra = envList("AI_MODELS");
@@ -275,7 +275,7 @@ function aiFromEnv(): AiConfig | null {
     planner,
     worker,
     // a cheaper planner to choose, unless the list is set
-    models: [...new Set([planner, worker, ...(extra.length ? extra : ["anthropic/claude-sonnet-5.5"])])],
+    models: [...new Set([planner, worker, ...(extra.length ? extra : ["anthropic/claude-sonnet-5.6"])])],
     access: access === "supporters" || access === "admins" ? access : "all",
     perHour: envInt("AI_REQUESTS_PER_HOUR", 300),
     perDay: envInt("AI_REQUESTS_PER_DAY", 2000),

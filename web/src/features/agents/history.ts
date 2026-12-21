@@ -6,6 +6,11 @@
 // A UUID is about 24 tokens and a handle like @12 is two; a plan of a few hundred walls is mostly
 // ids. The conversation keeps the real ids: they are shortened on the way out and the model's
 // handles put back on the way in, so a handle means the same object for the whole conversation.
+//
+// A conversation that goes on after a break is read afresh, all of it, at the full price: the
+// provider's cache of it has gone. So that is when its older part is sent shortened from then on
+// (trimPoint, sentMessages): long results cut to their beginning, and the tools' pictures left out.
+// What the user and the model said is always sent whole, and the chat still shows everything.
 
 import type { ChatMessage, ContentPart, ToolCall } from "./llm.ts";
 
@@ -19,6 +24,80 @@ export const PLANNER_PICTURES: PictureRule = { keep: 6, batch: 12 };
 export const WORKER_PICTURES: PictureRule = { keep: 4, batch: 8 };
 
 const DROPPED = "(an earlier picture, no longer shown)";
+/** whether a part stands where a picture was dropped */
+export const isDropped = (p: ContentPart): boolean => p.type === "text" && p.text === DROPPED;
+/** how a message with the tools' pictures begins; the user's own pictures have none of it */
+export const TOOL_PICTURES = "Pictures from the tools above:";
+
+/** what ends the result of a call that took `n` pictures, sent after it in a message of their own */
+export const picturesFollow = (n: number): string => (n === 1 ? "(The picture follows.)" : `(The ${n} pictures follow.)`);
+
+/** how many pictures follow a result, as picturesFollow said it */
+export function picturesAfter(result: string): number {
+  const m = /\(The (?:picture follows|(\d+) pictures follow)\.\)$/.exec(result);
+  return m ? Number(m[1] ?? 1) : 0;
+}
+
+/** the provider keeps a conversation this long after its last request (Anthropic's 5-minute cache) */
+export const CACHE_MS = 5 * 60_000;
+/** the newest part of a conversation, always sent whole, in tokens or so */
+const WHOLE = 25_000;
+/** shortening is worth it from this many tokens saved */
+const WORTH = 5_000;
+/** an older result longer than LONG characters is sent as its first SHORT */
+const LONG = 1_500;
+const SHORT = 1_000;
+const PICTURE_TOKENS = 1_400;
+
+const isToolPictures = (m: ChatMessage): boolean => m.role === "user" && Array.isArray(m.content) && m.content[0]?.type === "text" && m.content[0].text.startsWith(TOOL_PICTURES);
+
+/** about how many tokens a message is */
+function sizeOf(m: ChatMessage): number {
+  if (m.role === "user" && Array.isArray(m.content)) return (m.content as readonly ContentPart[]).reduce((n, p) => n + (p.type === "text" ? p.text.length / 4 : PICTURE_TOKENS), 0);
+  const calls = m.role === "assistant" ? (m.tool_calls ?? []).reduce((n, c) => n + c.function.arguments.length, 0) : 0;
+  return (((m.content as string | null) ?? "").length + calls) / 4;
+}
+
+/** An older message as it is sent: a long result cut short, the tools' pictures left out, the rest as it is. */
+function shortened(m: ChatMessage): ChatMessage {
+  if (m.role === "tool" && m.content.length > LONG) {
+    // not part way through an id
+    return { ...m, content: `${m.content.slice(0, SHORT).replace(/[0-9a-f-]+$/i, "")}\n(an older result, cut short: call the tool again for the rest)` };
+  }
+  if (isToolPictures(m)) return { role: "user", content: (m.content as readonly ContentPart[]).map((p): ContentPart => (p.type === "image_url" ? { type: "text", text: DROPPED } : p)) };
+  // its thinking was about the conversation as it was
+  if (m.role === "assistant" && m.reasoning_details) return { role: "assistant", content: m.content, ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}) };
+  return m;
+}
+
+/**
+ * Where the older part of a conversation ends, for one going on after a break: the messages before
+ * it are sent shortened. `was` when shortening more would save too little to matter.
+ */
+export function trimPoint(messages: readonly ChatMessage[], was = 0): number {
+  let whole = 0;
+  let at = messages.length;
+  while (at > was && whole < WHOLE) whole += sizeOf(messages[--at]);
+  let saved = 0;
+  for (let i = was; i < at; i++) saved += sizeOf(messages[i]) - sizeOf(shortened(messages[i]));
+  return saved >= WORTH ? at : was;
+}
+
+/** The conversation as it is sent: shortened before `trimmed`, and after it with the oldest pictures dropped as prunePictures does. */
+export function sentMessages(messages: readonly ChatMessage[], trimmed: number, rule: PictureRule): ChatMessage[] {
+  if (!trimmed) return prunePictures(messages, rule);
+  return [...messages.slice(0, trimmed).map(shortened), ...prunePictures(messages.slice(trimmed), rule)];
+}
+
+/** The conversation as it is saved, to be sent the same again: whole, but for the oldest pictures, which would fill the browser's storage. */
+export function savedMessages(messages: readonly ChatMessage[], trimmed: number, rule: PictureRule): ChatMessage[] {
+  if (!trimmed) return prunePictures(messages, rule);
+  const older = messages.slice(0, trimmed);
+  // the user's own pictures are still sent from the older part, so they are kept
+  const tools = prunePictures(older.filter(isToolPictures), rule);
+  let k = 0;
+  return [...older.map((m) => (isToolPictures(m) ? tools[k++] : m)), ...prunePictures(messages.slice(trimmed), rule)];
+}
 
 /**
  * The messages with the oldest pictures replaced by a note, a whole batch at a time: from

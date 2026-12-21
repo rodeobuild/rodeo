@@ -1,5 +1,5 @@
 // What the fake model answers: pick({ asked, step, since, isWorker }) gives one step's
-// { think?, say?, calls? }. A step with calls runs them in the editor and asks again.
+// { think?, titles?, say?, calls? }. A step with calls runs them in the editor and asks again.
 
 const handles = (text) => [...new Set(text.match(/@\d+/g) ?? [])];
 
@@ -32,7 +32,33 @@ const ROOF = [
   { kind: "hedge", name: "Hedge", path: [{ x: -4600, y: 10600 }, { x: 13600, y: 10600 }], height: 1400 },
 ];
 
+// an open box with one 1 mm side, a lid on it, and a pin run through the lid into the box's floor
+const PARTS = [
+  { kind: "part", name: "Box", add: [{ box: [0, 0, 0, 80, 50, 30] }], cut: [{ box: [1, 3, 3, 77, 47, 40] }] },
+  { kind: "part", name: "Lid", add: [{ box: [0, 0, 30, 80, 50, 33] }] },
+  { kind: "part", name: "Pin", add: [{ box: [36, 21, 1, 44, 29, 40] }] },
+];
+
 const scenarios = [
+  {
+    match: /will (it|this) print/i,
+    steps: [{ titles: ["Checking it prints"], calls: [{ name: "check_3d", args: { print: true } }] }, { say: "The lid is **1 mm** thick, and the pin runs into the other two." }],
+  },
+  {
+    match: /print|parts/i,
+    steps: [
+      { titles: ["Working out the box and lid", "Choosing wall thicknesses"], say: "Three parts: a box, its lid and a pin.", calls: [{ name: "build", args: { layer: "Design Layer-1", elements: PARTS } }] },
+      {
+        titles: ["Checking it prints and looking round it"],
+        calls: [
+          { name: "check_3d", args: { layerId: "Design Layer-1", print: true } },
+          { name: "look_3d", args: { views: [{ preset: "iso" }, { preset: "leftRearIso" }, { preset: "lowerRightIso" }], exploded: 100 } },
+        ],
+      },
+      { calls: [{ name: "camera", args: { preset: "iso", exploded: 0 } }] },
+      { say: "One side of the box is **1 mm**, and the pin runs into its floor." },
+    ],
+  },
   {
     match: /house|build|model/i,
     steps: [

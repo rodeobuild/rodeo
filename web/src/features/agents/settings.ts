@@ -8,7 +8,7 @@ export interface AgentSettings {
   readonly worker: string;
 }
 
-export const DEFAULT_PLANNER = "anthropic/claude-opus-5.5";
+export const DEFAULT_PLANNER = "anthropic/claude-opus-5.6";
 export const DEFAULT_WORKER = "anthropic/claude-haiku-5.5";
 
 // what earlier versions kept in this browser (picked models, a step limit, once an API key of the
@@ -24,7 +24,7 @@ export function agentSettings(offered?: { planner: string; worker: string } | nu
   return { planner: offered?.planner || DEFAULT_PLANNER, worker: offered?.worker || DEFAULT_WORKER };
 }
 
-/** "claude-opus-5.5" for "anthropic/claude-opus-5.5": the model's own name, for labels. */
+/** "claude-opus-5.6" for "anthropic/claude-opus-5.6": the model's own name, for labels. */
 export function shortModel(id: string): string {
   return id.slice(id.lastIndexOf("/") + 1);
 }

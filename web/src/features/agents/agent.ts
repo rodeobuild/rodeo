@@ -11,7 +11,7 @@ import { behindRefusal, onDrawingClosed, type AppContext, type DrawingRef } from
 import { store } from "../../app/state.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { freeWindow, useWindow } from "./busy.ts";
-import { Handles, PLANNER_PICTURES, prunePictures, WORKER_PICTURES, type PictureRule } from "./history.ts";
+import { Handles, picturesFollow, PLANNER_PICTURES, sentMessages, TOOL_PICTURES, WORKER_PICTURES, type PictureRule } from "./history.ts";
 import { complete, ModelError, type ChatMessage, type ContentPart, type ToolCall, type Usage } from "./llm.ts";
 import type { Picture } from "./look.ts";
 import { plannerPrompt, workerPrompt } from "./prompt.ts";
@@ -61,6 +61,8 @@ export interface RunOptions {
   readonly settings: AgentSettings;
   /** the conversation so far, ending with the user's new message */
   readonly history: readonly ChatMessage[];
+  /** the messages of it before this one are sent shortened (history.ts) */
+  readonly trimmed?: number;
   readonly attachments: ReadonlyMap<string, File>;
   readonly signal: AbortSignal;
   onEvent(e: AgentEvent): void;
@@ -120,6 +122,8 @@ interface Loop {
   readonly pictures: PictureRule;
   readonly sub?: string;
   readonly delegate?: (callId: string, tasks: readonly SubTask[]) => Promise<string>;
+  /** the messages before this one are sent shortened */
+  readonly trimmed?: number;
   /** where the conversation the run adds to begins (the planner's onStep copies from here) */
   readonly addedFrom?: number;
 }
@@ -153,6 +157,7 @@ export async function runAgent(opts: RunOptions): Promise<RunEnd> {
       pictures: PLANNER_PICTURES,
       delegate,
       addedFrom: start,
+      trimmed: opts.trimmed,
     });
   } catch (err) {
     if (!opts.signal.aborted) {
@@ -203,7 +208,7 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
   };
   for (let step = 0; step < maxSteps; step++) {
     const handles = new Handles();
-    const sent = handles.messages([{ role: "system", content: l.system }, ...prunePictures(l.messages, l.pictures)]);
+    const sent = handles.messages([{ role: "system", content: l.system }, ...sentMessages(l.messages, l.trimmed ?? 0, l.pictures)]);
     onEvent({ kind: "turn", sub: l.sub, long: (text) => handles.long(text) });
     const answer = await complete(
       { model: l.model, messages: sent, tools: specs, maxTokens: MAX_TOKENS },
@@ -236,11 +241,12 @@ async function loop(opts: RunOptions, l: Loop): Promise<string> {
     for (const call of calls) {
       if (signal.aborted) break;
       const out = await runTool(opts, l, byName, call);
-      l.messages.push({ role: "tool", tool_call_id: call.id, content: out.images?.length ? `${out.text}\n(The picture follows.)` : out.text });
+      const seen = out.images?.length ?? 0;
+      l.messages.push({ role: "tool", tool_call_id: call.id, content: seen ? `${out.text}\n${picturesFollow(seen)}` : out.text });
       pictures.push(...(out.images ?? []));
     }
     if (pictures.length) {
-      const parts: ContentPart[] = [{ type: "text", text: "Pictures from the tools above:" }];
+      const parts: ContentPart[] = [{ type: "text", text: TOOL_PICTURES }];
       for (const p of pictures) parts.push({ type: "text", text: p.caption }, { type: "image_url", image_url: { url: p.url } });
       l.messages.push({ role: "user", content: parts });
     }

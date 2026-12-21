@@ -22,6 +22,36 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-21T17:57:00Z",
+    "clearer-3d-view",
+    "A clearer 3D view",
+    `Shaded and Textured show the shape of things better.
+- Walls that meet are different tones, so you can see the corner between them.
+- Rooms, furniture and buildings darken softly where they touch.
+- Imported models with no edges get a fine line along their corners.`,
+    "building",
+  ),
+  release(
+    "2026-12-21T17:56:00Z",
+    "print-check-exploded",
+    "Will it print, and how does it go together?",
+    `Two new ways to look over a model in 3D.
+- Model › 3D Print Check finds walls too thin to print, faces that hang out over nothing and parts that run into each other. Click one to go to it.
+- View › Exploded View moves the parts apart, with a slider for how far. The drawing stays as it is.
+- Agents do both: ask "will this print?" or "show me how it goes together".`,
+    "solids",
+  ),
+  release(
+    "2026-12-21T17:55:00Z",
+    "agents-opus-5-6",
+    "Agents on Opus 5.6",
+    `The Agents panel now runs on Claude Opus 5.6, with Sonnet 5.6 to choose too.
+- While an agent thinks, the line over the message box says what it's thinking about.
+- It looks at a model from several sides at once, and takes fewer steps.
+- Going back to a long chat after a break uses less credit.`,
+    "agent",
+  ),
+  release(
     "2026-12-21T17:26:00Z",
     "archicad-projects-whole",
     "More of your Archicad projects",

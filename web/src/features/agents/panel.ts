@@ -32,6 +32,7 @@ import { requireSignIn } from "../account/signin.ts";
 import { plusOfferButton } from "../account/supporter.ts";
 import { welcomeLine } from "../account/welcome.ts";
 import type { AgentEvent, RunTarget } from "./agent.ts";
+import { CACHE_MS, isDropped, picturesAfter, TOOL_PICTURES, trimPoint } from "./history.ts";
 import { selectionKinds, selectionLabel, objectLabel } from "./context.ts";
 import type { ChatMessage, ContentPart, Usage } from "./llm.ts";
 import type { Picture } from "./look.ts";
@@ -406,7 +407,7 @@ function answeredAtEnd(t: Thread): boolean {
 /** The last line of streamed thinking, for a closed Thinking block's summary. */
 function lastLine(src: string): string {
   const lines = src.trimEnd().split("\n");
-  return (lines[lines.length - 1] ?? "").replace(/\*\*/g, "").trim().slice(-140);
+  return (lines[lines.length - 1] ?? "").replace(/\*\*/g, "").trim().replace(/\.$/, "").slice(-140);
 }
 
 /** A reply's first sentence as plain words, for the pill over the drawing; "" when it starts with nothing sayable. */
@@ -455,6 +456,7 @@ function chatView(start: DrawingRef | null): Chat {
   let queued: string | null = null;
   /** what the run is doing now, for the line over the message box and the pill over the drawing; when that began */
   let doing = "";
+  let doingOwn = false;
   let runStarted = 0;
   let clock = 0;
   /** how the run just ended, said over the drawing for a few seconds */
@@ -835,6 +837,8 @@ function chatView(start: DrawingRef | null): Chat {
   }
 
   function addReasoning(s: Sink, delta: string, live = true): void {
+    // a model may send its thinking only once it is done: it began when the dots appeared
+    const since = Number(s.waiting?.dataset.since) || Date.now();
     settle(s);
     if (!s.reasoning) {
       const body = h("div", { cls: "ag-reason-body", attrs: { translate: "no" } });
@@ -843,7 +847,7 @@ function chatView(start: DrawingRef | null): Chat {
       const line = h("span", { cls: "ag-reason-line", attrs: { translate: "no" } });
       const el = h("details", { cls: `ag-reason${live ? " live" : ""}` }, h("summary", {}, label, line), body);
       s.list.append(el);
-      s.reasoning = { el, body, label, line, src: "", started: Date.now(), timer: 0 };
+      s.reasoning = { el, body, label, line, src: "", started: since, timer: 0 };
       if (s.turn) {
         s.turn.thought = true;
         summarise(s.turn, null);
@@ -854,7 +858,15 @@ function chatView(start: DrawingRef | null): Chat {
     r.src += delta;
     reasons.set(r.body, r.src);
     // closed, it shows the line it is on; open, its text, a few times a second
-    if (live) r.line.textContent = lastLine(r.src);
+    if (live) {
+      const line = lastLine(r.src);
+      r.line.textContent = line;
+      // a line that has ended is a title of what it is working on: it stands for "Thinking" wherever the run is said
+      if (delta.endsWith("\n") && line) {
+        if (s.turn) setDoing(line, true);
+        else if (s.now) s.now.textContent = line;
+      }
+    }
     if ((r.el as HTMLDetailsElement).open && !r.timer) {
       r.timer = window.setTimeout(() => {
         r.timer = 0;
@@ -938,6 +950,7 @@ function chatView(start: DrawingRef | null): Chat {
     if (s.turn) setDoing("Thinking");
     if (s.waiting) return;
     s.waiting = h("div", { cls: "ag-waiting" }, h("i"), h("i"), h("i"));
+    s.waiting.dataset.since = String(Date.now());
     // the planner's stand under everything it has shown so far; a subagent's at the end of its log
     (s.turn ? s.turn.answer : s.list).append(s.waiting);
     follow();
@@ -1096,10 +1109,14 @@ function chatView(start: DrawingRef | null): Chat {
 
   let currentTurn: Turn | null = null;
 
-  /** What the run is doing now, for the line over the message box and the pill over the drawing ("" while it writes its answer). */
-  function setDoing(text: string): void {
+  /**
+   * What the run is doing now, for the line over the message box and the pill over the drawing ("" while it
+   * writes its answer); `own` when the words are the model's, which aren't translated.
+   */
+  function setDoing(text: string, own = false): void {
     if (text === doing) return;
     doing = text;
+    doingOwn = own;
     drawNow();
     if (bound?.isShown()) refreshPill();
   }
@@ -1114,7 +1131,7 @@ function chatView(start: DrawingRef | null): Chat {
     if (nowText.textContent !== text) {
       nowText.textContent = text;
       // what the agent asks is the model's own words; the rest are Rodeo's
-      nowText.setAttribute("translate", ask ? "no" : "yes");
+      nowText.setAttribute("translate", ask || (!wait && doingOwn) ? "no" : "yes");
       nowText.classList.remove("swap");
       void nowText.offsetWidth;
       nowText.classList.add("swap");
@@ -1224,6 +1241,8 @@ function chatView(start: DrawingRef | null): Chat {
     const app = appContext();
     if (!app) return;
     const settings = agentSettings(shared.serverAi);
+    // after a break all of it is read afresh: from here on its older part goes shortened
+    if (Date.now() - thread.updated > CACHE_MS) thread.trimmed = trimPoint(thread.messages, thread.trimmed);
     const { RunTarget, runAgent } = await import("./agent.ts");
     target ??= new RunTarget(bound, app, movedTo);
 
@@ -1345,6 +1364,7 @@ function chatView(start: DrawingRef | null): Chat {
         target,
         settings,
         history: thread.messages,
+        trimmed: thread.trimmed,
         attachments: files,
         signal: running.signal,
         onEvent,
@@ -1611,10 +1631,12 @@ function chatView(start: DrawingRef | null): Chat {
       if (m.role === "user") {
         const parts = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content;
         const first = parts[0];
-        if (first?.type === "text" && first.text.startsWith("Pictures from the tools above:")) {
-          const pics = parts.filter((p): p is Extract<ContentPart, { type: "image_url" }> => p.type === "image_url");
-          for (const p of pics) {
+        if (first?.type === "text" && first.text.startsWith(TOOL_PICTURES)) {
+          // older ones are saved as a note in the picture's place: each still belongs to its call
+          for (const p of parts) {
+            if (p.type !== "image_url" && !isDropped(p)) continue;
             const id = withPicture.shift();
+            if (p.type !== "image_url") continue;
             const c = id ? rows.get(id) : undefined;
             if (c) c.pics.append(thumb(p.image_url.url, null, ""));
           }
@@ -1665,7 +1687,7 @@ function chatView(start: DrawingRef | null): Chat {
         if (!c) continue;
         const ok = !/^(Error:|Stopped by the user)/.test(m.content);
         finishRow(c, ok, m.content, [], []);
-        if (m.content.endsWith("(The picture follows.)")) withPicture.push(m.tool_call_id);
+        for (let n = picturesAfter(m.content); n > 0; n--) withPicture.push(m.tool_call_id);
       }
     }
     close();
@@ -1870,7 +1892,7 @@ function chatView(start: DrawingRef | null): Chat {
     if (running) {
       const ask = [...asks.values()][0];
       if (ask) return { kind: "asking", text: ask.ask, count: ask.count(), done: ask.done, skip: ask.skip };
-      return { kind: "working", text: doing || "Writing", stop: () => running?.abort() };
+      return { kind: "working", text: doing || "Writing", own: doingOwn && !!doing, stop: () => running?.abort() };
     }
     if (ended && Date.now() < ended.until) return ended.pill;
     ended = null;

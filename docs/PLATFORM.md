@@ -82,8 +82,8 @@ is tried again on the next start. It is never called from development or tests.
 | `CARBON_SERVE`, `CARBON_PLACEMENT` | the start hub's ad from Carbon Ads (carbonads.net): the two codes Carbon gives the site once it is accepted. A sponsor an admin sets takes the slot first; Rodeo Plus members see no ad |
 | `AI_API_KEY` (or `OPENROUTER_API_KEY`) | the server's key for the Agents panel's models; without it the panel says the agents aren't set up. It never leaves the server. Set a credit limit on the key at the provider |
 | `AI_BASE_URL` | an OpenAI-compatible endpoint, default `https://openrouter.ai/api/v1`. AI credit needs OpenRouter: it reports what each request cost |
-| `AI_PLANNER_MODEL`, `AI_WORKER_MODEL` | the model that plans and talks, and the one its subagents run on (defaults `anthropic/claude-opus-5.5`, `anthropic/claude-haiku-5.5`) |
-| `AI_MODELS` | further models a user may pick, comma-separated (default `anthropic/claude-sonnet-5.5`, a cheaper planner) |
+| `AI_PLANNER_MODEL`, `AI_WORKER_MODEL` | the model that plans and talks, and the one its subagents run on (defaults `anthropic/claude-opus-5.6`, `anthropic/claude-haiku-5.5`) |
+| `AI_MODELS` | further models a user may pick, comma-separated (default `anthropic/claude-sonnet-5.6`, a cheaper planner) |
 | `AI_EFFORT` | how hard Anthropic's models think on each step when the server calls Anthropic itself: `low`, `medium` (default), `high`, `xhigh` or `max`. Thinking is most of what a run costs |
 | `AI_KEEP_THINKING` | `on`: each step's thinking goes back to the model on the next, so it goes on from its own reasoning; `off` (default). On a measured run it doubled the cost (kept thinking is read again as input on every step) without shortening the steps |
 | `AI_ACCESS` | who may use the agents: `all` signed-in users (default), `supporters` (Rodeo Plus) or `admins` |

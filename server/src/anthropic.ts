@@ -34,8 +34,10 @@ interface Price {
   read: number;
 }
 const PRICES: Readonly<Record<string, Price>> = {
+  "claude-opus-5-6": { in: 4, out: 20, read: 0.2 },
+  "claude-sonnet-5-6": { in: 2, out: 10, read: 0.1 },
   "claude-opus-5-5": { in: 4, out: 20, read: 0.2 },
-  "claude-sonnet-5-5": { in: 2, out: 10, read: 0.2 },
+  "claude-sonnet-5-5": { in: 2, out: 10, read: 0.1 },
   "claude-haiku-5-5": { in: 0.1, out: 0.5, read: 0.01 },
 };
 /** Claude Haiku 5.5 costs five times as much for a prompt over this many tokens */
@@ -47,7 +49,7 @@ const MAX_TOKENS = 64_000;
  * a response silent for 100 seconds) waits while a long tool call is written */
 const KEEPALIVE = 15_000;
 /** models that can hand a refused request to another model of Anthropic's choosing */
-const FALLBACK = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
+const FALLBACK = new Set(["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"]);
 /** what an earlier answer's thinking is called in `reasoning_details` */
 const FORMAT = "anthropic-claude-v1";
 
@@ -61,7 +63,7 @@ interface Detail {
   index: number;
 }
 
-/** "anthropic/claude-opus-5.5", as OpenRouter names it, to "claude-opus-5-5" */
+/** "anthropic/claude-opus-5.6", as OpenRouter names it, to "claude-opus-5-6" */
 export function anthropicModel(model: string): string {
   return model.replace(/^anthropic\//, "").replace(/(\d)\.(\d)/g, "$1-$2");
 }
@@ -221,13 +223,14 @@ export async function anthropicChat(
     model: name,
     max_tokens: MAX_TOKENS,
     ...toMessages(body, envBool("AI_KEEP_THINKING", false)),
-    // an earlier block whose conversation has changed since is left out, not refused
-    thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } },
+    // titles: short lines saying what it is working on, sent while it thinks (a summary comes only once
+    // the thinking is over); an earlier block whose conversation has changed since is left out, not refused
+    thinking: { type: "adaptive", display: "titles", block_binding: { prefix_mismatch_behavior: "drop_block" } } as unknown as Beta["thinking"],
     output_config: { effort: effort === "low" || effort === "high" || effort === "xhigh" || effort === "max" ? effort : "medium" },
     // the conversation so far read from the cache on the next step
     cache_control: { type: "ephemeral" },
     stream: true,
-    betas: ["thinking-binding-controls-2026-08-01", ...(FALLBACK.has(name) ? ["server-side-fallback-2026-07-01"] : [])],
+    betas: ["thinking-binding-controls-2026-08-01", "thinking-display-titles-2026-12-01", ...(FALLBACK.has(name) ? ["server-side-fallback-2026-07-01"] : [])],
     ...(FALLBACK.has(name) ? { fallbacks: "default" as const } : {}),
   };
   let events: AsyncIterable<Anthropic.Beta.Messages.BetaRawMessageStreamEvent> & { controller: AbortController };

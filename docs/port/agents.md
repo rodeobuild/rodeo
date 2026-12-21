@@ -17,6 +17,9 @@ placeParts in the agent package (no Rust yet), called on every agent build. Port
 - [ ] ➖ **Agent panel, LLM and history** — `web/src/features/agents/panel.ts` — — — — agent, llm, markdown, prompt, history, threads, settings
 - [ ] ➖ **Agent look and lighting** — `web/src/features/agents/look.ts` — — — — image set-up and light settings; tiny sums
 - [ ] ➖ **Agent picture tool** — `web/src/features/agents/pictureTool.ts` — raster (routed) — — — argument dispatch to routed raster calls
+- [ ] ⬜ **3D print check** — `web/packages/agent/src/print3d.ts` — — — `web/packages/agent/src/print3d.check.ts` — new 2026-12-21, TypeScript only: thin walls (rays through a tree of boxes), overhangs, clashes (surface points of one solid inside another). It runs in a worker; 160,000 triangles and 200 blocks take about 3 s in Node
+- [ ] ➖ **Exploded view** — `web/src/app/explode.ts` — — — `web/src/app/explode.check.ts` — boxes of up to 60 parts and one move of each mesh; the drawing isn't touched
+- [ ] ➖ **3D Print Check palette** — `web/src/features/printcheck/index.ts` — — — — fields, list and marks
 
 ## Weak points
 

@@ -23,7 +23,7 @@ It shows RenderWorks textures. Image textures are laid at their real size the wa
 
 Large models (3–4 million triangles) build in a few seconds. After a change, only the objects it touched are built again, so moving one object in a model of a million triangles does not build the million again.
 
-While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: at fewer pixels first, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
+While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: first without the soft shade where faces meet, then at fewer pixels, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
 
 ### Solids drawn from their Parasolid data
 
@@ -140,6 +140,8 @@ While the plan is rotated:
 
 A selected object is drawn highlighted over the model in every mode, in the selection colour that **Preferences › Appearance** sets: its edges, faint where other faces hide them, and its visible faces tinted, except in Wireframe. In Realistic, Path Traced and AI Render only its edges show, all of them.
 
+Shaded and Textured light the model from above and from the front right, so walls that meet show as different tones. Faces darken softly where they meet or stand on one another, and a corner without an edge of its own gets a fine line (with **edges** on in Shaded Options).
+
 ### Shaded Options
 
 **View › Rendering › Shaded Options…** (also at the foot of the top bar's Render mode pop-up) sets:
@@ -167,6 +169,12 @@ The Visualization palette (**Window › Palettes**), in Lights and Cameras tabs,
 - a clip cube (also **View › Clip Cube**) that cuts the model to X, Y and Z ranges
 
 These belong to the window, not the file.
+
+### Exploded view
+
+**View › Exploded View** moves the model's parts apart in the 3D view, so you see how they go together: the largest stays and the others leave it the way they'd come off. The bar over the view sets how far, and its cross puts them back.
+
+Only the view changes: the drawing, the plan and exports keep the parts where they are. Renders show what the 3D view shows, so render while the parts are apart for a picture of the assembly. Taking up a tool that draws or edits puts them back too. Each object on a layer is one part, so group what belongs together.
 
 ### Cameras
 

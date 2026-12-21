@@ -22,6 +22,12 @@ const MAX_TOKENS = 32_000;
 /** waits before asking OpenRouter what a stopped answer cost: its record takes a moment to appear */
 const LOOKUP_WAITS = [1000, 2000, 4000, 8000, 16000];
 
+/** models offered before, and what answers for them now: a tab open since before an update still asks for the old one */
+const REPLACED: Readonly<Record<string, string>> = {
+  "anthropic/claude-opus-5.5": "anthropic/claude-opus-5.6",
+  "anthropic/claude-sonnet-5.5": "anthropic/claude-sonnet-5.6",
+};
+
 /** What a streamed answer says of itself: the provider's id for it, its cost (dollars) and tokens. */
 interface Seen {
   id: string | null;
@@ -54,7 +60,8 @@ export function registerAi(app: Hono): void {
     if (ai.access === "admins" && !isAdmin(user)) fail(403, "The agents are open to admins only on this server", "forbidden");
     if (ai.access === "supporters" && !isAdmin(user) && planOf(user) !== "supporter") fail(403, "The agents come with Rodeo Plus", "plan");
     const body = await readJson(c, MAX_REQUEST);
-    const model = typeof body.model === "string" ? body.model : "";
+    const asked = typeof body.model === "string" ? body.model : "";
+    const model = ai.models.includes(asked) ? asked : (REPLACED[asked] ?? asked);
     if (!ai.models.includes(model)) fail(400, `This server doesn't offer the model ${model || "(none)"}: it offers ${ai.models.join(", ")}`);
     if (!Array.isArray(body.messages) || body.messages.length === 0) fail(400, "messages must be a non-empty list");
     if (body.tools !== undefined && !Array.isArray(body.tools)) fail(400, "tools must be a list");

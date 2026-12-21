@@ -7,6 +7,7 @@
 // to its wall's line; a dragged end or corner snaps to other walls' ends.
 
 import { attempt, setSelection } from "../../app/commands.ts";
+import { exploded, onExplode } from "../../app/explode.ts";
 import { appContext, on3d } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
@@ -143,7 +144,8 @@ class Grips {
   };
 
   private wanted(): boolean {
-    return store.tool === "select" && store.view3d && !!store.session && store.selection.size === 1 && store.editGroupId === null && !document.body.classList.contains("read-only");
+    // the handles stand where the drawing has the object, not where an exploded view shows it
+    return exploded() === 0 && store.tool === "select" && store.view3d && !!store.session && store.selection.size === 1 && store.editGroupId === null && !document.body.classList.contains("read-only");
   }
 
   sync(): void {
@@ -352,3 +354,4 @@ store.on(["tool", "session", "layer", "view3d", "selection"], () => {
   queueMicrotask(sync);
 });
 on3d(() => sync());
+onExplode(sync);
