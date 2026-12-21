@@ -66,13 +66,12 @@ no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): po
 Held data (weakTheatre2, 2026-12-21): the equipment and device lists are memoised per drawing revision (VwxDocument.revision) and held in stage module 66 (held_lists.rs, heldList.ts) under a key per list object, which is replaced when the revision moves. Renumber's points are kept per list object the dialog or check hands in (not mutated by its callers). Still open below: the lists whose inputs are new numbers per redraw (no list to hold), and the ones the bullets say still cross.
 Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was loaded, so the module figures vary by about 2x between runs). Module figures are from the same check run as the TypeScript.
 
-- Patch wizard: nothing changed this pass. planPatch 37.0 ms module against 37.5 TypeScript and numberUnits 42.8 against
-  42.1: the time is the inOrder sort (localeCompare through naturalCompare), still TypeScript. conflicts 295 µs against
-  352 (module faster). universeMap's used counts, 521 µs in the module, were never timed against TypeScript. numberUnits
-  and numberChannels are counters: the crossing costs more than the loop.
+- Patch wizard, still open: universeMap's used counts (521 µs in the module, never timed against TypeScript) and numberChannels
+  (the TypeScript already makes the slots; the module only adds the start to each, so the crossing costs more than the loop; not changed).
 - ConnectCAD equipment: freeAt over 40 runs, held form (5708), bare harness 2026-12-21: routed 133 ns against TypeScript 49 to 55 (gap 78, over the 50 ns floor; was 0.2 against 0.1 µs). Pass 2026-12-21: the module's held-list map hashed its keys with SipHash, now a multiply (held_lists.rs KeyHasher): routed 111 ns against TypeScript 43 (gap 68, still over; connectcadEquipmentWasm.check.ts all equal). What is left is the bridge's fixed cost (HeldList.ask, fastNumber) and the 40-run loop. The general form (5701) is 354 to 366 ns against 55 to 57 and is not on the per-move path. The held call goes through HeldList.ask and fastNumber, and that bridge's fixed cost is the gap (not profiled further; open). outlinesOf of 2,000 items, measured 2026-12-21 (bare harness, stage ringsOf 5703): routed 108 µs against TypeScript 63 to 71 (was 243 routed; the Rust took two engine cos and sin calls per corner, now one pair per item, and the call alone is 61 µs, not profiled further, probably mostly the engine's trig crossing twice per item); the fix is for the caller to pass cos and sin (computed by Math in TypeScript, the same values) so the module asks nothing. Open; equipmentSpots, the caller, is kept per revision so this runs once per drawing change.
-- Schematic hits: nearestSocket over 500 candidates 16.5 against 9.7 µs (the candidates depend on the adapter and the taken map, which change per move, so no list can be held; the copy is the cost; open).
-- Label sheets: pageOutlines of 40 pages 53.5 µs module against 23.8 TypeScript (not changed this pass; open).
+- Label sheets: pageOutlines of 40 pages, fast lane with kept arrays and literal corners (2026-12-21, labelSheetWasm.check.ts: 403 module
+  answers, 0 differences): bare harness routed 23.6 to 24.2 µs against TypeScript 12.6 to 15.0 (was 39.4 against 12.9); the check's timer
+  reads 49.2 against 27.9. Open: the 6,720-number answer copies back, then the TypeScript builds the 840 corner objects (not profiled further).
 - Compare Cable List (300 circuits): compareList 215 µs module against 166 TypeScript; not changed this pass (the Maps
   and the crossing; open).
 - 3D beam (36 segments), bare harness 2026-12-21: beamShape routed 1.27 to 1.45 µs against TypeScript 0.91 to 0.96 (gap 0.34 to 0.54; was 1.58 against 1.26 in the check). The answer is read into a kept array now (fastInto, the rim read in a loop; the module's answer was a new array per call). The 116 numbers come back and the TypeScript builds 36 points, which costs more than the TypeScript loop; open. beamShapeWasm.check.ts: 1,500 cases, 0 differences.
@@ -82,8 +81,9 @@ Open after the weak-points pass of 2026-12-21 (warm, best of N; the machine was 
   Bare harness 2026-12-21: poolExtentOf routed 2.55 to 2.60 µs against TypeScript 0.56 to 0.57 µs. The 768 points cross per call, so this is array-sized and stays open.
 - DMX patch: not changed this pass. patchIssues of 2,000 rows 0.79 ms against 0.56 in TypeScript (the module's events
   are replayed into Sets in TypeScript); freeStart 0.084 against 0.059 (rows cross); universeCells level (open).
-- Scene transitions: posesAt of 40 pieces 7.3 µs module against 4.1 (was 6.7 against 3.9): the scene table crosses per
-  scrub step (open).
+- Scene transitions: posesAt of 40 pieces, fast lane with the table and the answer kept (transitionsWasm.check.ts: 0 differences): bare
+  harness 5.2 µs against TypeScript 3.6 to 3.8 (the general call before: 5.1 to 5.2, no gain). Open: readShow parses the show's JSON on
+  each draw, so the scenes have no object to memo by, and the TypeScript builds the table and the objects at each step.
 
 Resolved in the pass of 2026-12-21 and moved to their lines above: labelPlaces, ringAround, the MVR hash, focusPools,
 doorOversOf and the transitions quad overlap. Their bullets are gone.
@@ -94,6 +94,10 @@ doorOversOf and the transitions quad overlap. Their bullets are gone.
 - deviceHit over 200 devices (schematic): resolved 2026-12-21 by the held devices: 3.4 µs against 7.8 TypeScript (was 67.5 against 9.9 routed; 68.8 in the same run). Numbers on the schematic line above.
 - renumberIndexes of 2,000 points: resolved 2026-12-21 by the held points: 93.6 µs against 99.1 TypeScript (was 162 against 105). Numbers on the Check Drawing line above.
 - hangLevels (stage op 4903, 12 labels), kept input and answer arrays (venueLinesets.ts, 2026-12-21): routed 192 to 198 ns against TypeScript 174 to 180 (gap 19 to 20, inside the floor; was 815 ns routed in the bare harness, 1.22 µs in the check). venueLinesetsWasm.check.ts: all pass.
+- nearestSocket over 500 candidates (stage 58, 5802): the fast lane with the candidates in a kept array (2026-12-21, schematicHitsWasm.check.ts:
+  600 module answers, 0 differences): routed 3.2 to 3.4 µs against TypeScript 8.0 to 9.7 (was 14.4 routed on the general call against 8.5).
+- Patch wizard: planPatch 37.0 ms against 37.5 TypeScript, numberUnits 42.8 against 42.1 (within 10%), conflicts 295 µs against 352
+  (module faster), measured on the pass of 2026-12-21: level or faster, so resolved here. The open parts are on the Weak points.
 
 ## Notes
 

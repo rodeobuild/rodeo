@@ -29,6 +29,13 @@ wasm.call = (op, input, options) => {
   if (got !== NO_WASM) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
   return got;
 };
+// pageOutlines takes the fast lane (fastInto into kept arrays): count its answers too
+const routedInto = wasm.fastInto;
+wasm.fastInto = (op, input, out, options) => {
+  const k = routedInto(op, input, out, options);
+  if (k >= 0) moduleAnswers.set(op, (moduleAnswers.get(op) ?? 0) + 1);
+  return k;
+};
 
 let failures = 0;
 let compared = 0;
