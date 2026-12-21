@@ -82,6 +82,7 @@ pub mod surface_pick;
 pub mod ground_cache;
 pub mod site_context;
 pub mod aligned_border;
+pub mod grade_limits;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -91,6 +92,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => site_model::call(own, &input),
+        1 if own == 12 => grade_limits::call(&input),
         1 if own >= 7 => section_line::call(own, &input),
         1 => grading::call(own, &input),
         2 => terrain::call(own, &input),

@@ -102,9 +102,32 @@ function batterReach(from: Pt, out: Pt, z: number, slope: number, offset: number
 
 /**
  * The outline of grade limits around a pad, at a fixed distance or where a slope from the pad meets the ground;
- * null when it would cross itself. Corners go out on their mitre, so that the sides stay that far off.
+ * null when it would cross itself. Corners go out on their mitre, so that the sides stay that far off. In site.wasm when
+ * the ground is the surface's own lookup (module 1, op 112, ../rust/src/grade_limits.rs), else in limitsAroundTs.
  */
 export function limitsAround(pad: SiteModifier, heightAt: HeightAt, o: LimitOptions): Pt[] | null {
+  const surface = surfaceBehind(heightAt);
+  if (surface) {
+    const out = wasm.call(112, [
+      flatPts2(pad.ring),
+      Float64Array.of(pad.elevation, pad.slope, pad.slopeAngle),
+      flatPts3(surface.points),
+      surface.triangles,
+      Float64Array.of(o.offset, o.slope === null ? 0 : 1, o.slope ?? 0, o.increment === null ? 0 : 1, o.increment ?? 0),
+    ]);
+    if (out !== NO_WASM) {
+      if (out === null) return null;
+      const f = out as Float64Array;
+      const pts: Pt[] = [];
+      for (let i = 0; i < f.length; i += 2) pts.push({ x: f[i], y: f[i + 1] });
+      return pts;
+    }
+  }
+  return limitsAroundTs(pad, heightAt, o);
+}
+
+/** limitsAround in TypeScript: the body site.wasm answers to the bit (module 1, op 112). */
+export function limitsAroundTs(pad: SiteModifier, heightAt: HeightAt, o: LimitOptions): Pt[] | null {
   const ring = corners(pad.ring);
   if (ring.length < 3) return null;
   const sign = ringArea(ring) >= 0 ? 1 : -1;
