@@ -25,6 +25,8 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         1 => Ok(Value::Bool(plan_lines_hit(&v))),
         2 => Ok(Value::F64s(boxes_in_polygon(&v, false))),
         3 => Ok(Value::F64s(boxes_in_polygon(&v, true))),
+        4 => hold_plan(&v),
+        6 => Ok(drop_plan(&v)),
         _ => Err(format!("no operation {}", 4300 + own)),
     }
 }
@@ -35,7 +37,67 @@ fn plan_lines_hit(v: &[f64]) -> bool {
     let (px, py, tol) = (n(v, 0), n(v, 1), n(v, 2));
     let placed = n(v, 3) == 1.0;
     let m = [n(v, 4), n(v, 5), n(v, 6), n(v, 7), n(v, 8), n(v, 9)];
-    let lines = &v[10.min(v.len())..];
+    plan_hit(px, py, tol, placed, m, &v[10.min(v.len())..])
+}
+
+thread_local! {
+    /// One object's plan lines, held between clicks (ops 4304 to 4306), by the key the TypeScript gave the lines' array.
+    static HELD_PLANS: std::cell::RefCell<std::collections::HashMap<u64, Vec<f64>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// The lines' key: a whole number from the TypeScript, never reused there.
+fn plan_key(x: f64) -> Option<u64> {
+    if x >= 0.0 && x.fract() == 0.0 {
+        Some(x as u64)
+    } else {
+        None
+    }
+}
+
+/// 4304 holdPlan(key, lines...): keeps the plan lines under key, replacing what is kept there. Answer 1.
+fn hold_plan(v: &[f64]) -> Result<Value, String> {
+    let key = plan_key(n(v, 0)).ok_or_else(|| rodeo_format::wasm::to_typescript("a key that is not a whole number"))?;
+    let lines = v[1.min(v.len())..].to_vec();
+    let fresh = HELD_PLANS.with(|h| h.borrow_mut().insert(key, lines).is_none());
+    if fresh {
+        rodeo_format::wasm::hold(1);
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// 4306 dropPlan(key): lets the lines under key go. Answer 1 when they were kept, else 0.
+fn drop_plan(v: &[f64]) -> Value {
+    let gone = match plan_key(n(v, 0)) {
+        Some(key) => HELD_PLANS.with(|h| h.borrow_mut().remove(&key).is_some()),
+        None => false,
+    };
+    if gone {
+        rodeo_format::wasm::release(1);
+    }
+    Value::Num(if gone { 1.0 } else { 0.0 })
+}
+
+/// The fast lane (lib.rs `fast`): 4305 planHeld(key, x, y, tol, placed, m x6): 1 or 0, the held lines' answer to planLinesHit,
+/// or -1 when key is not held (the TypeScript holds the lines again and asks once more). The same answers as op 4301.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        5 if input.len() == 11 => {
+            let Some(key) = plan_key(input[0]) else { return false };
+            let m = [input[5], input[6], input[7], input[8], input[9], input[10]];
+            let answer = HELD_PLANS.with(|h| h.borrow().get(&key).map(|lines| plan_hit(input[1], input[2], input[3], input[4] == 1.0, m, lines)));
+            out.push(match answer {
+                None => -1.0,
+                Some(true) => 1.0,
+                Some(false) => 0.0,
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// planLinesHit's test on its parts: the point (px, py) within tol of the lines' pieces, placed by m when `placed`.
+fn plan_hit(px: f64, py: f64, tol: f64, placed: bool, m: [f64; 6], lines: &[f64]) -> bool {
     // the point whose x and y are the pair at k, as the TypeScript's x(k) and y(k + 1) give it
     let at = |k: usize| -> (f64, f64) {
         let (lx, ly) = (lines[k], lines[k + 1]);

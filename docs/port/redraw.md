@@ -32,24 +32,27 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
-- Hit testing, planLinesHit (geom 4301): one object per call, so each click pays the copy of the object's lines. Checked
-  on a miss over 5,000 pieces, TypeScript 0.219 ms, module 0.044 ms; but a hit found early in the list is cheaper in
-  TypeScript, which stops at the first piece, while the module copies the whole list first. Packing the plan lines once
-  per object (held in the module) is the next step if clicks over dense plans are slow.
-  Bare harness 2026-12-21, a small object (8 pieces, 32 numbers): routed 549 ns against TypeScript 615 to 629 (faster). The dense 5,000-piece case above is array-sized and stays open.
-- 3D view index, fillIndex (geom 4013): the module answers a copy of the visible vertex numbers, which the view then
-  copies into the index buffer. Timed warm on 3.3 million triangles in 60,000 runs (about half the objects hidden),
-  TypeScript 4.7 ms, module 10.7 ms, so it stays routed for parity and is the first to speed up (write the numbers into
-  a buffer the module keeps).
 - 3D view index, flatRuns: the run list is copied to an Int32Array on each call (applyVisibility, the lighter frame's
-  first build). Keeping the flat list on the face group would remove that copy.
-
+  first build). Keeping the flat list on the face group would remove that copy. Open.
 - Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts): its numbers are already in
   geom per object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the
   Path2D calls and the handle objects are canvas and object glue. A whole-list batch over the polygons would save one
-  call per polygon at each object-list change, not per gesture, and changes scene.ts's lazy cache; not done.
+  call per polygon at each object-list change, not per gesture, and changes scene.ts's lazy cache; not done. Left as the lead's brief has it.
 
 ## Resolved weak points
+
+- Hit testing, planLinesHit (geom 4301), 2026-12-21: a held form (ops 4304 to 4306, hit_tests.rs HELD_PLANS, hitTests.ts
+  heldPlanHit: the object's lines kept in the module from its second ask, the ask by key on the fast lane 4305). Measured
+  with a bare harness: a miss over 5,000 pieces, TypeScript 155 us, module (held) 20.6 us (was 0.219 against 0.044 before
+  holding, the copy per click); a hit found early in an 8-piece object, TypeScript 322 ns, module (held) 75 ns (was 549 ns
+  routed against 615 to 629). `hitTestsWasm.check.ts`: 2,000 lines times 4 asks, 8,000 answered from the module copy, 0 differences.
+- 3D view index, fillIndex (geom 4013), 2026-12-21: fill_index sizes its Vec once to the total visible length and extends
+  it by range, so the module no longer grows the Vec piece by piece. Warm, 3.3 million triangles, 60,000 runs: TypeScript
+  5.59 ms, module 2.51 ms (was 4.7 against 10.7).
+- 3D view index, flatRuns (app/view3d.ts), 2026-12-21: the result is cached per runs array in a WeakMap (keyed by the array,
+  with a length guard), so applyVisibility and the lighter frame's first build no longer copy the run list on each call.
+  No module involved; not timed separately.
+- Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 
 - Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 

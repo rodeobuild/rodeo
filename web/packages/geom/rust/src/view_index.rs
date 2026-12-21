@@ -35,15 +35,19 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
             let runs = runs_of(input.at(0))?;
             let width = num(input.at(1), "the width is a number")? as i64;
             let visible = input.at(2).as_bytes().ok_or_else(|| to_typescript("the visible flags are bytes"))?;
-            let mut out: Vec<u32> = Vec::new();
+            // the answer's size first, so the numbers are written once into an array of that size
+            let total: usize = runs
+                .chunks_exact(4)
+                .filter(|r| !hidden(visible, r[0]))
+                .map(|r| (r[3] as i64 * width - r[2] as i64 * width).max(0) as usize)
+                .sum();
+            let mut out: Vec<u32> = Vec::with_capacity(total);
             for r in runs.chunks_exact(4) {
                 if hidden(visible, r[0]) {
                     continue;
                 }
                 let end = r[3] as i64 * width;
-                for v in (r[2] as i64 * width)..end {
-                    out.push(v as u32);
-                }
+                out.extend((r[2] as i64 * width..end).map(|v| v as u32));
             }
             Ok(Value::U32s(out))
         }

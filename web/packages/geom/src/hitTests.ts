@@ -16,7 +16,57 @@ const CROSSING_OP = 4303;
  * Whether p is within `tol` of the lines (pairs of points: x0, y0, x1, y1 per piece) drawn under the placing matrix `m`
  * (the symbol's, or none). The lines are the mesh's Top/Plan lines in their own frame.
  */
+// An object's plan lines are held in the module (ops 4304 to 4306, hit_tests.rs) once asked twice: a click then sends the point
+// and the placing only, not the object's lines. The lines' arrays are built once per object and never written in place, so
+// the array is the key; a key is never reused, and a module that does not hold it answers -1 (held again, asked once more).
+const PLAN_HOLD_OP = 4304;
+const PLAN_HELD_OP = 4305;
+const PLAN_DROP_OP = 4306;
+let nextPlanKey = 1;
+const planKeyOf = new WeakMap<Float64Array, number>();
+const planAskedOnce = new WeakSet<Float64Array>();
+const planRegistry = new FinalizationRegistry<number>((key) => {
+  wasm.call(PLAN_DROP_OP, Float64Array.of(key));
+});
+const PLAN_IN = new Float64Array(11);
+
+/** planLinesHit on the lines the module holds under `key`: the answer, or null where the module cannot answer. */
+function heldPlanHit(p: Pt, lines: Float64Array, key: number, m: Affine | undefined, tol: number): boolean | null {
+  PLAN_IN[0] = key;
+  PLAN_IN[1] = p.x;
+  PLAN_IN[2] = p.y;
+  PLAN_IN[3] = tol;
+  PLAN_IN[4] = m ? 1 : 0;
+  PLAN_IN[5] = m ? m.a : 0;
+  PLAN_IN[6] = m ? m.b : 0;
+  PLAN_IN[7] = m ? m.c : 0;
+  PLAN_IN[8] = m ? m.d : 0;
+  PLAN_IN[9] = m ? m.e : 0;
+  PLAN_IN[10] = m ? m.f : 0;
+  let r = wasm.fastNumber(PLAN_HELD_OP, PLAN_IN);
+  if (r === -1) {
+    // not held (yet): hold the lines from their own numbers, and ask once more
+    const packed = new Float64Array(lines.length + 1);
+    packed[0] = key;
+    packed.set(lines, 1);
+    if (wasm.call(PLAN_HOLD_OP, packed) === NO_WASM) return null;
+    r = wasm.fastNumber(PLAN_HELD_OP, PLAN_IN);
+  }
+  return r === NO_WASM || r < 0 ? null : r === 1;
+}
+
 export function planLinesHit(p: Pt, lines: Float64Array, m: Affine | undefined, tol: number): boolean {
+  let key = planKeyOf.get(lines);
+  if (key === undefined && planAskedOnce.has(lines)) {
+    // the second ask of these lines: from now on the module keeps them
+    key = nextPlanKey++;
+    planKeyOf.set(lines, key);
+    planRegistry.register(lines, key);
+  }
+  if (key !== undefined) {
+    const hit = heldPlanHit(p, lines, key, m, tol);
+    if (hit !== null) return hit;
+  } else planAskedOnce.add(lines);
   const input = new Float64Array(10 + lines.length);
   input.set([p.x, p.y, tol, m ? 1 : 0, m ? m.a : 0, m ? m.b : 0, m ? m.c : 0, m ? m.d : 0, m ? m.e : 0, m ? m.f : 0]);
   input.set(lines, 10);

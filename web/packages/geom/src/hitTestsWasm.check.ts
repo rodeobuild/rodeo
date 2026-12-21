@@ -101,6 +101,33 @@ for (let c = 0; c < 12000; c++) {
   if (want) lineHits++;
 }
 console.log(`planLinesHit: ${lineCases} cases, ${lineHits} hits`);
+// held lines (ops 4304 to 4306): the lines asked again are kept in the module, and their later answers come from its copy,
+// run strictly and counted (op 4305 is the fast lane's planHeld, fastNumber)
+const fastNumberWasm = wasm as unknown as { fastNumber: (op: number, input: unknown, strict?: boolean) => unknown };
+const realFastNumber = fastNumberWasm.fastNumber;
+let heldAnswers = 0;
+fastNumberWasm.fastNumber = (op: number, input: unknown, strict?: boolean): unknown => {
+  if (op === 4305 && wasm.inUse()) {
+    heldAnswers++;
+    return realFastNumber.call(wasm, op, input, true);
+  }
+  return realFastNumber.call(wasm, op, input, strict);
+};
+let heldCases = 0;
+for (let c = 0; c < 2000; c++) {
+  const lines = randomLines();
+  const m = randomMatrix();
+  for (let r = 0; r < 4; r++) {
+    const p = randomPointFor(lines);
+    const tol = pick([0, 1, 4, 12, 1e6, NaN, range(0, 20)]);
+    const got = planLinesHit(p, lines, m, tol);
+    const want = planLinesHitTs(p, lines, m, tol);
+    check(got === want, `held planLinesHit case ${c} ask ${r}: module ${got}, TypeScript ${want}`);
+    heldCases++;
+  }
+}
+check(heldAnswers > 0, "the module answered held plan lines");
+console.log(`held planLinesHit: ${heldCases} asks of lines asked again, ${heldAnswers} answered from the module's copy`);
 
 function randomPoly(): Pt[] {
   const n = pick([0, 1, 2, 3, 3, 4, 5, 6, 9]);

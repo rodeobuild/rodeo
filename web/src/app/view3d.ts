@@ -333,6 +333,10 @@ interface Run {
 
 /** A run list as the pure picking loops take it (meshPick.ts): 4 numbers a run (object, part, start, end). */
 function flatRuns(runs: readonly Run[]): Int32Array {
+  // kept per run list (a group's runs are built once and read after; a list that grew is flattened again, and the runs
+  // themselves are read-only), so each visibility change and light step doesn't flatten them again
+  const kept = flatRunsOf.get(runs);
+  if (kept && kept.length === runs.length * 4) return kept;
   const out = new Int32Array(runs.length * 4);
   runs.forEach((r, i) => {
     out[4 * i] = r.obj;
@@ -340,8 +344,10 @@ function flatRuns(runs: readonly Run[]): Int32Array {
     out[4 * i + 2] = r.start;
     out[4 * i + 3] = r.end;
   });
+  flatRunsOf.set(runs, out);
   return out;
 }
+const flatRunsOf = new WeakMap<readonly Run[], Int32Array>();
 
 /** A mesh's or lines' merged positions (its position attribute). */
 function positionsOf(o: { readonly geometry: THREE.BufferGeometry }): Float32Array {
