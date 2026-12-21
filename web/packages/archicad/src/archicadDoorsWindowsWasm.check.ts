@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadBeamsColumns, archicadCurtainWalls, archicadDoorsStage, archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSkylightsStage, archicadSlabs, archicadStairsRailings, archicadWalls, type DrawFn } from "./building.ts";
+import { archicadBeamsColumns, archicadCurtainWalls, archicadDoorsStage, archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSkylightsStage, archicadSlabs, archicadStairsRailings, archicadWalls, splitMeshSurfaces, type DrawFn } from "./building.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { wasm } from "./wasm.ts";
@@ -59,12 +59,14 @@ function tsDoors(arch: ArchicadRead, made?: { doors?: any[]; windows?: any[]; sk
   const roofCutters = archicadOpenings(r, setup, stage.walls, stage.hosts, slabs, slabAt, objects);
   const drawing: unknown[] = [];
   archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
-  archicadMeshesMorphs(r, setup, objects);
+  const meshSurfaces = archicadMeshesMorphs(r, setup, objects);
   archicadShells(r, setup, objects);
   const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
   archicadBeamsColumns(r, setup, objects, draw);
   archicadStairsRailings(r, setup, draw);
   archicadCurtainWalls(r, setup, objects, new Map(), () => null);
+  // the module splits the meshes' surfaces before the doors where no solid operations run (building_doors.rs objects_stages)
+  splitMeshSurfaces(objects, meshSurfaces);
   const doors = archicadDoorsStage(r, setup, objects, draw, stage.hosts, stage.moduleCopyWalls);
   const openings = skylights ? [...doors.openings, ...archicadSkylightsStage(r, setup)] : doors.openings;
   return { objects, drawing, openings, boxed: doors.boxed, setup, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls };

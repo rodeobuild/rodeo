@@ -354,6 +354,8 @@ const flat = (...contours: { x: number; y: number }[][]) => ({
 });
 const drafting = {
   databases: new Map([["sec", "section"]]),
+  databaseNames: new Map(),
+  sheets: new Map(),
   lines: [
     { ...where, guid: "line", pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
     { ...where, guid: "cut", owner: "sec", ownerKind: "section", floor: null, pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
