@@ -120,7 +120,19 @@ const kindOf = (d: Uint8Array): string => String.fromCharCode(...d.subarray(TDMD
  * corners and the UV map's values, or the status that says why it can't be read whole.
  */
 export function readMeshFlat(d: Uint8Array, faces: readonly Uint8Array[], tdmd: Uint8Array | null): MeshFlat {
-  const out = wasm.call(1301, [d, faces.slice(), tdmd]);
+  // the faces' records end to end, one Bytes, and where each one begins (n + 1 offsets): one message part, not one per face
+  let total = 0;
+  for (const f of faces) total += f.length;
+  const all = new Uint8Array(total);
+  const offsets = new Float64Array(faces.length + 1);
+  let at = 0;
+  for (let i = 0; i < faces.length; i++) {
+    offsets[i] = at;
+    all.set(faces[i], at);
+    at += faces[i].length;
+  }
+  offsets[faces.length] = at;
+  const out = wasm.call(1301, [d, all, offsets, tdmd]);
   return out === NO_WASM ? readMeshFlatTs(d, faces, tdmd) : (out as MeshFlat);
 }
 

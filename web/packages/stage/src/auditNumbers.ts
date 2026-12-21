@@ -27,19 +27,29 @@ export const FLAT_THICK_MM = 100;
  * The overlapping pairs of ranges, in the order the loops find them. The list must be sorted by universe, then address: a
  * range that starts past the end of the one before, or on another universe, ends that one's run.
  */
+// The fast lane's input (made again only when the list's length changes) and answer (grown when a list has more pairs):
+// kept between calls, so no array is made per call.
+let OVERLAP_IN = new Float64Array(0);
+let OVERLAP_OUT = new Float64Array(1024); // room for 256 pairs: a list with more grows it once (a second call)
+
 export function overlapsOf(ranges: readonly DmxRange[]): Overlap[] {
-  const flat = new Float64Array(1 + 3 * ranges.length);
-  flat[0] = ranges.length;
-  ranges.forEach((r, k) => {
-    flat[1 + 3 * k] = r.universe;
-    flat[2 + 3 * k] = r.address;
-    flat[3 + 3 * k] = r.end;
-  });
-  const out = wasm.fast(6201, flat);
-  if (out === NO_WASM) return overlapsOfTs(ranges);
-  const f = out as Float64Array;
+  const n = 1 + 3 * ranges.length;
+  if (OVERLAP_IN.length !== n) OVERLAP_IN = new Float64Array(n);
+  OVERLAP_IN[0] = ranges.length;
+  for (let k = 0; k < ranges.length; k++) {
+    const r = ranges[k]!;
+    OVERLAP_IN[1 + 3 * k] = r.universe;
+    OVERLAP_IN[2 + 3 * k] = r.address;
+    OVERLAP_IN[3 + 3 * k] = r.end;
+  }
+  let got = wasm.fastInto(6201, OVERLAP_IN, OVERLAP_OUT);
+  if (got > OVERLAP_OUT.length) {
+    OVERLAP_OUT = new Float64Array(got);
+    got = wasm.fastInto(6201, OVERLAP_IN, OVERLAP_OUT);
+  }
+  if (got < 0) return overlapsOfTs(ranges);
   const pairs: Overlap[] = [];
-  for (let k = 0; k < f.length; k += 4) pairs.push({ i: f[k]!, j: f[k + 1]!, lo: f[k + 2]!, hi: f[k + 3]! });
+  for (let k = 0; k < got; k += 4) pairs.push({ i: OVERLAP_OUT[k]!, j: OVERLAP_OUT[k + 1]!, lo: OVERLAP_OUT[k + 2]!, hi: OVERLAP_OUT[k + 3]! });
   return pairs;
 }
 

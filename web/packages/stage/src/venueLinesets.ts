@@ -85,18 +85,27 @@ export interface HangLabel {
  * Each label's level in the hang plot, in the order given: the least level at which no earlier label runs into it (each
  * level is `level` above the one before, on screen). From stage.wasm when it is in use.
  */
+// The fast lane's input and answer, kept between calls (made again only when a list's length changes): no array per call.
+let HANG_IN = new Float64Array(0);
+let HANG_OUT = new Float64Array(0);
+
 export function hangLevels(labels: readonly HangLabel[], level: number): number[] {
-  const flat = new Float64Array(2 + 3 * labels.length);
-  flat[0] = level;
-  flat[1] = labels.length;
-  labels.forEach((l, k) => {
-    flat[2 + 3 * k] = l.x;
-    flat[3 + 3 * k] = l.base;
-    flat[4 + 3 * k] = l.len;
-  });
-  const out = wasm.fast(4903, flat);
-  if (out === NO_WASM) return hangLevelsTs(labels, level);
-  return Array.from(out as Float64Array);
+  const n = 2 + 3 * labels.length;
+  if (HANG_IN.length !== n) HANG_IN = new Float64Array(n);
+  HANG_IN[0] = level;
+  HANG_IN[1] = labels.length;
+  for (let k = 0; k < labels.length; k++) {
+    const l = labels[k]!;
+    HANG_IN[2 + 3 * k] = l.x;
+    HANG_IN[3 + 3 * k] = l.base;
+    HANG_IN[4 + 3 * k] = l.len;
+  }
+  if (HANG_OUT.length < labels.length) HANG_OUT = new Float64Array(labels.length);
+  const k = wasm.fastInto(4903, HANG_IN, HANG_OUT);
+  if (k < 0 || k > HANG_OUT.length) return hangLevelsTs(labels, level);
+  const out: number[] = new Array(k);
+  for (let i = 0; i < k; i++) out[i] = HANG_OUT[i]!;
+  return out;
 }
 
 /** hangLevels' TypeScript body (the one that runs without stage.wasm). */

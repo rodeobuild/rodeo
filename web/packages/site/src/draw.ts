@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { fastKept } from "./wasm.ts";
+import { fastKept, wasm } from "./wasm.ts";
 
 /** A stroke: a CSS hex colour, a width in mm on paper, dashes (mm on, mm off, ...) and an opacity 0 to 1. */
 export interface Pen {
@@ -219,11 +219,18 @@ let boxIn = new Float64Array(256);
 
 /** The box round the finite points of a flat list of x, y pairs (a non-finite point is left out); null for none. One call (module 30, op 3003). */
 export function boxOf(xy: readonly number[]): Box | null {
-  // the numbers go into the kept typed array first: the module copies a typed array in with one move, a plain list number by number
-  if (xy.length > boxIn.length) boxIn = new Float64Array(2 * xy.length);
-  for (let i = 0; i < xy.length; i++) boxIn[i] = xy[i]!;
-  return boxOfKept(xy.length);
+  // the numbers go into a kept typed array of exactly the list's length (the module reads its whole input, and a view made
+  // per call costs more than the copy), and the answer into a kept array of five: no array made per call
+  if (boxXy.length !== xy.length) boxXy = new Float64Array(xy.length);
+  for (let i = 0; i < xy.length; i++) boxXy[i] = xy[i]!;
+  const k = wasm.fastInto(3003, boxXy, boxAns);
+  if (k < 0) return boxOfTs(xy);
+  return boxAns[0] ? { x0: boxAns[1]!, y0: boxAns[2]!, x1: boxAns[3]!, y1: boxAns[4]! } : null;
 }
+
+/** boxOf's own kept input (exactly its list's length) and answer (found, then the box's four numbers). */
+let boxXy = new Float64Array(0);
+const boxAns = new Float64Array(8);
 
 /** boxOf of the first `n` numbers of the kept array (bounds writes its points there). */
 function boxOfKept(n: number): Box | null {

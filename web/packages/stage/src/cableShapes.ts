@@ -99,13 +99,19 @@ export function pathLength(pts: readonly Pt[]): number {
   return out !== NO_WASM ? out : pathLengthTs(pts);
 }
 
-/** The fast lane's numbers for the cable maths, kept from call to call: `n` of them, as a view of the buffer. */
-let CABLE_IN = new Float64Array(64);
+/** The fast lane's input buffers, one per length, made once each and reused (no view or array made per call). */
+const CABLE_IN_BY_LENGTH = new Map<number, Float64Array>();
+/** cableParts' answer, kept from call to call (made larger when an answer needs more numbers). */
+let CABLE_PARTS_OUT = new Float64Array(64);
 /** nearestAlong's three answers, kept from call to call. */
 const NEAREST_OUT = new Float64Array(3);
 function cableIn(n: number): Float64Array {
-  if (CABLE_IN.length < n) CABLE_IN = new Float64Array(Math.max(n, 2 * CABLE_IN.length));
-  return CABLE_IN.subarray(0, n);
+  let buf = CABLE_IN_BY_LENGTH.get(n);
+  if (!buf) {
+    buf = new Float64Array(n);
+    CABLE_IN_BY_LENGTH.set(n, buf);
+  }
+  return buf;
 }
 
 /** pathLength's TypeScript body (the one that runs without stage.wasm). */
@@ -209,9 +215,17 @@ export function cableParts(length: number, stock: readonly number[]): number[] |
   const buf = cableIn(1 + stock.length);
   buf[0] = length;
   for (let i = 0; i < stock.length; i++) buf[1 + i] = stock[i]!;
-  const f = wasm.fast(2605, buf);
-  if (f === NO_WASM) return cablePartsTs(length, stock);
-  return Array.from(f.subarray(2, 2 + f[1]!));
+  let k = wasm.fastInto(2605, buf, CABLE_PARTS_OUT);
+  if (k < 0) return cablePartsTs(length, stock);
+  if (k > CABLE_PARTS_OUT.length) {
+    CABLE_PARTS_OUT = new Float64Array(k);
+    k = wasm.fastInto(2605, buf, CABLE_PARTS_OUT);
+  }
+  if (k < 2) return [];
+  const count = Math.min(CABLE_PARTS_OUT[1]!, k - 2);
+  const parts: number[] = [];
+  for (let i = 0; i < count; i++) parts.push(CABLE_PARTS_OUT[2 + i]!);
+  return parts;
 }
 
 /** cableParts' TypeScript body (the one that runs without stage.wasm; it also words the messages). */

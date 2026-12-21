@@ -39,8 +39,12 @@ sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and 
 ## Weak points
 
 - Shadow plan, per frame (site 45, astro grid trace): 33 ms a frame (measured 2026-12-21 before this pass, not repeated). Not resolved. Almost all of it is astro's grid trace (shadowStudy over the frame's instants: the Only time, one instant a frame in an animation) and its engine trig per cast, so an instant memo misses as the animation moves; the lever is a memo of the cast mask per (instant, place, grid, solids) for redraws at the same time, or astro's sun maths with the latitude's sin and cos hoisted (astro, not this pass).
-- Draw kit bounds (op 3003): measured 2026-12-21 (weak points pass): boxOf of 120 numbers routed 0.32 µs against TypeScript 0.088 µs; bounds of 60 lines routed 1.10 µs against main's TypeScript 0.61 µs. Not resolved: the box is four comparisons, so the gap is the module call itself (about 0.1 µs fixed, plus the numbers in and out). Kept on the fast lane (the copy into a kept typed array and the to_vec removal made no measurable difference); above the 50 ns floor for a call per move.
+- Draw kit boxOf (op 3003): bare harness 2026-12-21: boxOf of 120 numbers routed 313 ns against TypeScript 90 to 110 (gap 223; was 291 before boxOf took its own kept input and answer arrays in site draw.ts). The 120 numbers cross into the module as a copy, which is the cost left; not profiled. Above the 50 ns floor for a call per move; open. bounds of 60 lines is level and resolved (see Resolved weak points).
 - Sun sweep (site op 2402, `sunSweepWasm.check.ts`): module 22 ms against TypeScript 15 ms (found 2026-12-21 by the studies pass, not yet looked into).
+
+## Resolved weak points
+
+- bounds of 60 lines (draw kit, op 3003 through draw.ts bounds): bare harness 2026-12-21, routed 1,075 ns against TypeScript 1,048 to 1,065 (level; was 1.10 against 0.61 in the check). drawKitWasm.check.ts: 17,510 comparisons, 0 failures.
 
 ## Notes
 

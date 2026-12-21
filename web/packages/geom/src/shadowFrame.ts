@@ -3,7 +3,6 @@
 // canvas numbers (SHADOW_HEAD numbers, then four per member's bounds, see the header of the Rust) and reads the
 // answer: status 1 when the shadow canvas is drawn, then the clipped box and its w and h.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 const SHADOW_OP = 7100;
@@ -12,10 +11,13 @@ export const SHADOW_HEAD = 15;
 /** Numbers out: status, x0, y0, x1, y1, w, h. */
 export const SHADOW_OUT = 7;
 
-/** The shadow box for a group's member bounds (see the header), in the module when it has it. */
+/** The fast lane's answer, kept from call to call (2026-12-21): the renderer reads it at once, before the next call. */
+const SHADOW_KEPT = new Float64Array(SHADOW_OUT);
+
+/** The shadow box for a group's member bounds (see the header), in the module when it has it (the fast lane). */
 export function shadowFrame(input: Float64Array): Float64Array {
-  const out = wasm.call(SHADOW_OP, input);
-  return out !== NO_WASM ? (out as Float64Array) : shadowFrameTs(input);
+  const k = wasm.fastInto(SHADOW_OP, input, SHADOW_KEPT);
+  return k < 0 ? shadowFrameTs(input) : SHADOW_KEPT;
 }
 
 export function shadowFrameTs(input: Float64Array): Float64Array {

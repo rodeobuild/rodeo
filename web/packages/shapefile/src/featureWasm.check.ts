@@ -106,12 +106,22 @@ for (let seed = 1; seed <= 300; seed++) {
   const flat = Float64Array.from(xy);
   const ref = editorDistinct(xy);
   const ts = distinctPointsTs(flat);
-  const raw = wasm.call(15, [flat]);
-  if (raw === NO_WASM) {
+  // operation 1015 directly: the points in a room, the kept ones read back from its start
+  const room = wasm.room(flat.length * 8 + 8);
+  if (!room) {
+    check(false, `polyline ${seed}: no room`);
+    continue;
+  }
+  const base = (8 - (room.at % 8)) % 8;
+  new Float64Array(room.view.buffer, room.view.byteOffset + base, flat.length).set(flat);
+  const kept = wasm.call(1015, [room.at + base, flat.length]);
+  const raw = new Float64Array(room.view.buffer, room.view.byteOffset + base, Number(kept)).slice();
+  room.free();
+  if (kept === NO_WASM) {
     check(false, `polyline ${seed}: module handed back`);
     continue;
   }
-  const d = diffs(raw as Float64Array, ref) + diffs(ts, ref);
+  const d = diffs(raw, ref) + diffs(ts, ref);
   distinctCases++;
   distinctPts += n;
   distinctDiffs += d;

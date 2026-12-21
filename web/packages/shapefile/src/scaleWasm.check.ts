@@ -17,6 +17,18 @@ function check(ok: boolean, what: string): void {
 await wasm.use(readFileSync(new URL("../shapefile.wasm", import.meta.url)));
 check(wasm.inUse(), "shapefile.wasm starts");
 
+/** operation 1013 called directly, the coordinates in a room (scale.ts's protocol), answered as a new array or NO_WASM. */
+function scaleInRoom(xy: Float64Array, mm: number): Float64Array | typeof NO_WASM {
+  const room = wasm.room(xy.length * 8 + 8);
+  if (!room) return NO_WASM;
+  const base = (8 - (room.at % 8)) % 8;
+  new Float64Array(room.view.buffer, room.view.byteOffset + base, xy.length).set(xy);
+  const got = wasm.call(1013, [room.at + base, xy.length, mm]);
+  const out = new Float64Array(room.view.buffer, room.view.byteOffset + base, xy.length).slice();
+  room.free();
+  return got === NO_WASM ? NO_WASM : out;
+}
+
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -38,7 +50,7 @@ for (let seed = 1; seed <= 400; seed++) {
   for (let i = 0; i < n; i++) xy[i] = r() < 0.1 ? EDGE[Math.floor(r() * EDGE.length)] : (r() - 0.5) * 2e6;
   const mm = MM[seed % MM.length];
   const a = scaleXyTs(xy, mm);
-  const b = wasm.call(13, [xy, mm]);
+  const b = scaleInRoom(xy, mm);
   if (b === NO_WASM) {
     check(false, `list ${seed}: the module handed back a plain list of numbers`);
     continue;

@@ -1007,6 +1007,12 @@ fn read_keep(v: &Value) -> R<HashSet<String>> {
 
 /** The fingerprint of records from..=to: two 32-bit FNV-style mixes of the bytes that say what a record is, 16 hex digits. */
 pub(crate) fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
+    let (h1, h2) = hash_pair(data, from, to);
+    format!("{:08x}{:08x}", h1, h2)
+}
+
+/// The two mixes of hash_span, as numbers (its 16 hex digits are these two, eight each).
+fn hash_pair(data: &[&[u8]], from: usize, to: usize) -> (u32, u32) {
     const M1: i32 = 0x9e37_79b1u32 as i32;
     const M2: i32 = 0x85eb_ca77u32 as i32;
     let mut h1: i32 = 0x811c_9dc5u32 as i32;
@@ -1024,14 +1030,24 @@ pub(crate) fn hash_span(data: &[&[u8]], from: usize, to: usize) -> String {
         h1 = (h1 ^ (d.len() & 0xffff) as i32).wrapping_mul(M1);
         h2 = (h2 ^ (d.len() >> 16) as i32).wrapping_mul(M2);
     }
-    format!("{:08x}{:08x}", h1 as u32, h2 as u32)
+    (h1 as u32, h2 as u32)
+}
+
+/// Appends `v` to `out` as eight lowercase hex digits (no format! per span: hashSpans answers one string).
+fn push_hex8(out: &mut String, v: u32) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    for shift in (0..8).rev() {
+        out.push(DIGITS[((v >> (shift * 4)) & 0xf) as usize] as char);
+    }
 }
 
 /// renumberNamesAll (op 1472): renumberNames over many copied records at once, as units.ts's writeDocument makes them.
-/// `recs` is every record's bytes end to end, `lens` each record's length and `pairs` the map's (from, to) pairs. The
-/// renumbered bytes come back end to end. A map or a length that is not a whole number, or any record the TypeScript
-/// would stop on, is handed to the TypeScript.
-pub(crate) fn renumber_all(recs: &[u8], lens: &[f64], pairs: &[f64]) -> R<Vec<u8>> {
+/// The records are in a room the TypeScript wrote into the module (wasm.room): `at` its address, `total` its bytes, every
+/// record's bytes end to end, `lens` each record's length and `pairs` the map's (from, to) pairs. They are renumbered in
+/// place: the TypeScript reads them back from the room after the call (no copy here or on the way out). A map or a length
+/// that is not a whole number, or any record the TypeScript would stop on, is handed to the TypeScript, which renumbers
+/// its own copies (nothing it reads back is written on that path).
+pub(crate) fn renumber_all_room(at: usize, total: usize, lens: &[f64], pairs: &[f64]) -> R<()> {
     if pairs.len() % 2 != 0 {
         return Err(to_typescript("a renumber map that is not pairs"));
     }
@@ -1043,40 +1059,54 @@ pub(crate) fn renumber_all(recs: &[u8], lens: &[f64], pairs: &[f64]) -> R<Vec<u8
         }
         map.insert(kv[0] as u64, kv[1] as u64);
     }
-    let mut out = recs.to_vec();
-    let mut at = 0usize;
+    if at == 0 || total == 0 {
+        return Err(to_typescript("a renumber room that is empty"));
+    }
+    // SAFETY: the TypeScript wrote `total` bytes at `at` (a room from rodeo_alloc, live until it frees it after this call)
+    // and does not touch them during the call; they are changed in place here and read back by the TypeScript after it
+    let out = unsafe { std::slice::from_raw_parts_mut(at as *mut u8, total) };
+    let mut start = 0usize;
     for &l in lens {
         if !whole(l) {
             return Err(to_typescript("a record length that is not a whole number"));
         }
-        let end = at.checked_add(l as usize).filter(|&e| e <= out.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
-        renumber_names(&mut out[at..end], &map).map_err(|_| to_typescript("a record the renumber stops on"))?;
-        at = end;
+        let end = start.checked_add(l as usize).filter(|&e| e <= out.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        renumber_names(&mut out[start..end], &map).map_err(|_| to_typescript("a record the renumber stops on"))?;
+        start = end;
     }
-    Ok(out)
+    Ok(())
 }
 
-/// hashSpans (op 1469): the fingerprints of many spans at once. `recs` is every record's bytes end to end, `lens` each
-/// record's length and `spans` the pairs (from, to) inclusive, record indices; one string out per pair.
-pub(crate) fn hash_spans(recs: &[u8], lens: &[f64], spans: &[f64]) -> R<Vec<String>> {
-    let mut data: Vec<&[u8]> = Vec::with_capacity(lens.len());
-    let mut at = 0usize;
-    for &l in lens {
-        let n = l as usize;
-        let end = at.checked_add(n).filter(|&e| e <= recs.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
-        data.push(&recs[at..end]);
-        at = end;
-    }
+/// hashSpans (op 1469): the fingerprints of many spans at once. The records are in a room the TypeScript wrote into the
+/// module (wasm.room), `at` its address and `total` its bytes, read in place: `lens` each record's length and `spans` the
+/// pairs (from, to) inclusive, record indices. One string out: each span's 16 hex digits, the spans end to end.
+pub(crate) fn hash_spans_room(at: usize, total: usize, lens: &[f64], spans: &[f64]) -> R<String> {
     if spans.len() % 2 != 0 {
         return Err(to_typescript("spans that are not pairs"));
     }
-    let mut out = Vec::with_capacity(spans.len() / 2);
+    if at == 0 || total == 0 {
+        return Err(to_typescript("a hash room that is empty"));
+    }
+    // SAFETY: the TypeScript wrote `total` bytes at `at` (a room from rodeo_alloc, live until it frees it after this call)
+    // and does not write during the call; they are only read
+    let recs = unsafe { std::slice::from_raw_parts(at as *const u8, total) };
+    let mut data: Vec<&[u8]> = Vec::with_capacity(lens.len());
+    let mut start = 0usize;
+    for &l in lens {
+        let n = l as usize;
+        let end = start.checked_add(n).filter(|&e| e <= recs.len()).ok_or_else(|| to_typescript("record lengths past the bytes given"))?;
+        data.push(&recs[start..end]);
+        start = end;
+    }
+    let mut out = String::with_capacity(16 * (spans.len() / 2));
     for p in spans.chunks_exact(2) {
         let (from, to) = (p[0] as usize, p[1] as usize);
         if from <= to && to >= data.len() {
             return Err(to_typescript("a span outside the records given"));
         }
-        out.push(hash_span(&data, from, to));
+        let (h1, h2) = hash_pair(&data, from, to);
+        push_hex8(&mut out, h1);
+        push_hex8(&mut out, h2);
     }
     Ok(out)
 }
@@ -1143,17 +1173,22 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let m = merge_units(&b, &o, &t, &choices)?;
             Ok(merge_value(&m))
         }
+        // hashSpans([at, total, lens, spans]): the records in a room (hash_spans_room); one string, 16 hex digits a span
         1469 => {
-            let recs = bytes(0)?;
-            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
-            let spans = input.at(2).nums().ok_or_else(|| to_typescript("spans that are not numbers"))?;
-            Ok(Value::Arr(hash_spans(recs, &lens, &spans)?.into_iter().map(Value::Str).collect()))
+            let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is not a number"))? as usize;
+            let total = input.at(1).as_f64().ok_or_else(|| to_typescript("the room's size is not a number"))? as usize;
+            let lens = input.at(2).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let spans = input.at(3).nums().ok_or_else(|| to_typescript("spans that are not numbers"))?;
+            Ok(Value::Str(hash_spans_room(at, total, &lens, &spans)?))
         }
+        // renumberNamesAll([at, total, lens, pairs]): renumbers the records in their room in place; answers null
         1472 => {
-            let recs = bytes(0)?;
-            let lens = input.at(1).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
-            let pairs = input.at(2).nums().ok_or_else(|| to_typescript("a renumber map that is not numbers"))?;
-            Ok(Value::Bytes(renumber_all(recs, &lens, &pairs)?))
+            let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is not a number"))? as usize;
+            let total = input.at(1).as_f64().ok_or_else(|| to_typescript("the room's size is not a number"))? as usize;
+            let lens = input.at(2).nums().ok_or_else(|| to_typescript("record lengths that are not numbers"))?;
+            let pairs = input.at(3).nums().ok_or_else(|| to_typescript("a renumber map that is not numbers"))?;
+            renumber_all_room(at, total, &lens, &pairs)?;
+            Ok(Value::Null)
         }
         1475 => Ok(Value::Bytes(write_document_op(input)?)),
         1463 => {

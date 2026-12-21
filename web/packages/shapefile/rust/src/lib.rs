@@ -18,6 +18,7 @@ pub mod text;
 pub mod write;
 
 use geo::{crs_value, field_value, Patch};
+use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 /// The module's operations, for @rodeo.build/format's wasm.ts (the numbers are listed in this file's head).
@@ -84,6 +85,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         // distinctPoints(xy): a polyline's points without each repeat of the one before (feature.rs)
         15 => Ok(rodeo_format::Value::Nums(feature::distinct_points(&input.at(0).nums().unwrap_or_default()))),
+        // scaleXyRoom([at, n, mm]): the n f64s at `at` (a room the TypeScript wrote, 8-byte aligned) each divided by mm, in place
+        1013 => scale_room(&input),
+        // distinctPointsRoom([at, n]): the n/2 points at `at` in place, the kept ones packed to its start; answers the kept count
+        1015 => distinct_room(&input),
         _ => Err(format!("no operation {op}")),
     }
 }
@@ -121,6 +126,60 @@ fn shp_value(r: &read::ShpRead) -> Value {
         .set("shortParts", r.short_parts)
         .set("zShapes", r.z_shapes)
         .into()
+}
+
+/// The room of `n` f64s at byte `at`, which the TypeScript wrote into the module (wasm.room) and reads back after the call.
+/// Its address must be 8-byte aligned (the TypeScript puts the room at an aligned address).
+///
+/// # Safety
+/// The caller must not touch the room during the call; the slice is the only view of it while the call runs.
+unsafe fn room_f64<'a>(at: usize, n: usize) -> Result<&'a mut [f64], String> {
+    if n == 0 {
+        return Ok(&mut []);
+    }
+    if at == 0 || at % 8 != 0 {
+        return Err(to_typescript("the room is empty or not aligned to 8 bytes"));
+    }
+    Ok(std::slice::from_raw_parts_mut(at as *mut f64, n))
+}
+
+/// scaleXyRoom([at, n, mm]) (op 1013): each of the n f64s at `at` divided by mm, in place (scale.ts scaleXy routes here).
+/// A division is the same to the bit as the TypeScript's loop; the answer is the room itself, read back by the TypeScript.
+fn scale_room(input: &Value) -> Result<Value, String> {
+    let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is not a number"))? as usize;
+    let n = input.at(1).as_f64().ok_or_else(|| to_typescript("the count is not a number"))? as usize;
+    let mm = input.at(2).as_f64().ok_or_else(|| to_typescript("the unit is not a number"))?;
+    // SAFETY: the TypeScript wrote n f64s at `at` and reads them only after this call returns
+    let xy = unsafe { room_f64(at, n)? };
+    for v in xy.iter_mut() {
+        *v /= mm;
+    }
+    Ok(Value::Null)
+}
+
+/// distinctPointsRoom([at, n]) (op 1015): the points (x, y pairs, n f64s) at `at` with each point equal to the one before it
+/// left out, packed to the room's start in place (the same test as feature.rs's distinct_points, on the original neighbour).
+/// Answers the number of f64s kept (twice the points).
+fn distinct_room(input: &Value) -> Result<Value, String> {
+    let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is not a number"))? as usize;
+    let n = input.at(1).as_f64().ok_or_else(|| to_typescript("the count is not a number"))? as usize;
+    // SAFETY: as scale_room
+    let xy = unsafe { room_f64(at, n)? };
+    let pts = n / 2;
+    let mut kept = 0usize;
+    let (mut px, mut py) = (f64::NAN, f64::NAN);
+    for i in 0..pts {
+        let (x, y) = (xy[2 * i], xy[2 * i + 1]);
+        // the neighbour is the original point i - 1, read before anything is written over it
+        if i == 0 || x != px || y != py {
+            xy[kept] = x;
+            xy[kept + 1] = y;
+            kept += 2;
+        }
+        px = x;
+        py = y;
+    }
+    Ok(Value::Num(kept as f64))
 }
 
 rodeo_format::exports!(call);

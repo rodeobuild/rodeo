@@ -33,6 +33,16 @@ callWasm.call = (op: number, input: unknown): unknown => {
   }
   return realCall(op, input);
 };
+// shadowFrame answers on the fast lane (2026-12-21): counted and run strictly there too
+const fastWasm = wasm as unknown as { fastInto: (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean) => number };
+const realFastInto = fastWasm.fastInto.bind(wasm);
+fastWasm.fastInto = (op: number, input: ArrayLike<number>, out: Float64Array, strict?: boolean): number => {
+  if (op === 7100 && wasm.inUse()) {
+    moduleCalls++;
+    return realFastInto(op, input, out, true);
+  }
+  return realFastInto(op, input, out, strict);
+};
 
 function prng(seed: number): () => number {
   let a = seed >>> 0;

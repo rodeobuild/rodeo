@@ -36,6 +36,7 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
   on a miss over 5,000 pieces, TypeScript 0.219 ms, module 0.044 ms; but a hit found early in the list is cheaper in
   TypeScript, which stops at the first piece, while the module copies the whole list first. Packing the plan lines once
   per object (held in the module) is the next step if clicks over dense plans are slow.
+  Bare harness 2026-12-21, a small object (8 pieces, 32 numbers): routed 549 ns against TypeScript 615 to 629 (faster). The dense 5,000-piece case above is array-sized and stays open.
 - 3D view index, fillIndex (geom 4013): the module answers a copy of the visible vertex numbers, which the view then
   copies into the index buffer. Timed warm on 3.3 million triangles in 60,000 runs (about half the objects hidden),
   TypeScript 4.7 ms, module 10.7 ms, so it stays routed for parity and is the first to speed up (write the numbers into
@@ -47,8 +48,9 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
   geom per object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the
   Path2D calls and the handle objects are canvas and object glue. A whole-list batch over the polygons would save one
   call per polygon at each object-list change, not per gesture, and changes scene.ts's lazy cache; not done.
-- Shadow box (geom 7100): one call per shadowed group, 6 members each, warm best of 5 over 20,000 groups: TypeScript
-  15.7 ms, module 18.3 ms. The module copies the member bounds in, which the box maths does not repay. Routed for parity;
-  the next step is one call for a whole layer pass, like frameAnswers.
+
+## Resolved weak points
+
+- Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 
 ## Notes
