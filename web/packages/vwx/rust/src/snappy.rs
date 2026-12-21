@@ -114,12 +114,10 @@ pub fn decode_into(buf: &[u8], pos: usize, size: usize, out: &mut Vec<u8>) -> Re
         if offset >= len {
             out.extend_from_within(src..src + len);
         } else {
-            let mut done = 0;
-            while done < len {
-                let c = offset.min(len - done);
-                let s = src + done;
-                out.extend_from_within(s..s + c);
-                done += c;
+            // each byte is one already written (src + k < out.len() at every k), so the copy goes a byte at a time
+            for k in 0..len {
+                let b = out[src + k];
+                out.push(b);
             }
         }
     }
@@ -152,7 +150,9 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
 }
 
 fn read_u32(data: &[u8], p: usize) -> u32 {
-    u32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]])
+    // one bounds check for the four bytes (the callers keep p + 4 <= data.len())
+    let b: [u8; 4] = data[p..p + 4].try_into().unwrap();
+    u32::from_le_bytes(b)
 }
 
 fn read_u64(data: &[u8], p: usize) -> u64 {
@@ -181,11 +181,13 @@ pub fn compress_into(data: &[u8], out: &mut Vec<u8>) {
     let mut i = 0usize;
     while i + 4 <= n {
         let word = read_u32(data, i);
-        let h = (word.wrapping_mul(0x1e35a7bd) >> 16) as usize;
-        let cand = table[h] as i64 - 1;
+        // the top 16 bits of the product: below 1 << 16, so the table needs no bounds check
+        let h = ((word.wrapping_mul(0x1e35a7bd) >> 16) & 0xffff) as usize;
+        let slot = table[h];
         table[h] = (i as i32).wrapping_add(1);
-        if cand >= 0 && (i as i64 - cand) <= 0xffff && read_u32(data, cand as usize) == word {
-            let cand = cand as usize;
+        // slot is position + 1 of an earlier i (so cand < i); 0 and negative slots are empty
+        if slot > 0 && i - (slot as usize - 1) <= 0xffff && read_u32(data, slot as usize - 1) == word {
+            let cand = slot as usize - 1;
             let mut j = 4usize;
             let mut mismatch = false;
             while i + j + 8 <= n {

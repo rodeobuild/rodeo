@@ -12,6 +12,7 @@
 //! (to_typescript), which then runs its own body and throws its own error.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
@@ -23,6 +24,27 @@ use crate::dview;
 use crate::geometry::text_style_at;
 use crate::names::write_name_table;
 use crate::types::BBox;
+
+/// The renumber map: name indices (whole numbers, small) to their new indices. Only looked up, never iterated, so the
+/// hasher changes no result. A multiply hasher in place of SipHash: the key goes in as one word and the top bits index it.
+#[derive(Default)]
+pub struct MulHasher(u64);
+
+impl Hasher for MulHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0 ^ i).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+pub type RenumMap = HashMap<u64, u64, BuildHasherDefault<MulHasher>>;
 
 type R<T> = Result<T, String>;
 
@@ -81,7 +103,7 @@ pub struct Plan<'a> {
     pub home: &'a Units,
     pub lists: HashMap<String, Vec<Placed<'a>>>,
     pub names: Option<Vec<(u64, String)>>,
-    pub renumber: HashMap<u64, u64>,
+    pub renumber: RenumMap,
 }
 
 /** The record's u64 at `at` after a bounds check the writers already did. */
@@ -90,7 +112,7 @@ fn put_u64(d: &mut [u8], at: usize, v: u64) -> R<()> {
 }
 
 /** renumberU16: a u16 name index at `at`; 0 is unnamed and is left alone. */
-fn renumber_u16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
+fn renumber_u16(d: &mut [u8], at: usize, map: &RenumMap) {
     if at + 2 > d.len() {
         return;
     }
@@ -104,7 +126,7 @@ fn renumber_u16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 }
 
 /** renumberU32: a u32 name index at `at`; 0 is unnamed and is left alone. */
-fn renumber_u32(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
+fn renumber_u32(d: &mut [u8], at: usize, map: &RenumMap) {
     if at + 4 > d.len() {
         return;
     }
@@ -118,7 +140,7 @@ fn renumber_u32(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 }
 
 /** renumberPositive: a positive i32 name index at `at` (a class's texture, a text's style); 0 and below mean none. */
-fn renumber_positive(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
+fn renumber_positive(d: &mut [u8], at: usize, map: &RenumMap) {
     if at + 4 > d.len() {
         return;
     }
@@ -132,7 +154,7 @@ fn renumber_positive(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 }
 
 /** renumberNegative32: an i32 holding −n for a line type named n, at `at`. */
-fn renumber_negative32(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
+fn renumber_negative32(d: &mut [u8], at: usize, map: &RenumMap) {
     if at + 4 > d.len() {
         return;
     }
@@ -146,7 +168,7 @@ fn renumber_negative32(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 }
 
 /** renumberNegative16: an i16 holding −n for a hatch, tile or gradient named n, at `at`. */
-fn renumber_negative16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
+fn renumber_negative16(d: &mut [u8], at: usize, map: &RenumMap) {
     if at + 2 > d.len() {
         return;
     }
@@ -160,7 +182,7 @@ fn renumber_negative16(d: &mut [u8], at: usize, map: &HashMap<u64, u64>) {
 }
 
 /** units.ts renumberNames: the name indices in one record (a copy) rewritten by `map`, where Rodeo knows a record names something. */
-fn renumber_names(d: &mut [u8], map: &HashMap<u64, u64>) -> R<()> {
+fn renumber_names(d: &mut [u8], map: &RenumMap) -> R<()> {
     // a record too short for its type byte names nothing (the TypeScript reads undefined there)
     let t = if d.len() > 0x19 { d[0x19] as u32 } else { u32::MAX };
     if d.len() >= 0x24 {
@@ -242,14 +264,14 @@ impl<'p, 'a> Writer<'p, 'a> {
             } else if u.split {
                 self.emit_container(p.from, &p.key, u, list_owner)?;
             } else {
-                self.emit_span(p.from, u.start, u.end, Some(list_owner), &mut HashMap::new())?;
+                self.emit_span(p.from, u.start, u.end, Some(list_owner), &mut RenumMap::default())?;
             }
         }
         Ok(())
     }
 
     /** A span of records. With a root owner, the record at `start` is a root in a list owned by it; otherwise every record is a child and its owners are mapped. */
-    fn emit_span(&mut self, from: &Units, start: usize, end: usize, root_owner: Option<u64>, map: &mut HashMap<u64, u64>) -> R<()> {
+    fn emit_span(&mut self, from: &Units, start: usize, end: usize, root_owner: Option<u64>, map: &mut RenumMap) -> R<()> {
         let home = self.is_home(from);
         for i in start..=end {
             let src = from.rec(i);
@@ -304,7 +326,7 @@ impl<'p, 'a> Writer<'p, 'a> {
         };
         let child_owner = if self.is_home(from) { sh.owner } else { self.fresh() };
         // the shell's aux records and terminator follow childOwner
-        let mut map: HashMap<u64, u64> = HashMap::new();
+        let mut map: RenumMap = RenumMap::default();
         map.insert(sh.owner, child_owner);
         self.emit_span(from, u.start, sh.aux_end, Some(list_owner), &mut map)?;
         self.emit_list(key, child_owner)?;
@@ -317,7 +339,7 @@ impl<'p, 'a> Writer<'p, 'a> {
     fn emit_names(&mut self, from: &Units, u: &Unit, list_owner: u64) -> R<()> {
         let plan = self.plan;
         let Some(names) = &plan.names else {
-            self.emit_span(from, u.start, u.end, Some(list_owner), &mut HashMap::new())?;
+            self.emit_span(from, u.start, u.end, Some(list_owner), &mut RenumMap::default())?;
             return Ok(());
         };
         let entries: Vec<(f64, Value)> = names.iter().map(|(i, n)| (*i as f64, Value::Str(n.clone()))).collect();
@@ -332,7 +354,7 @@ impl<'p, 'a> Writer<'p, 'a> {
         self.put(&data);
         // the table's children are its own list, not a list of roots, so none is treated as a root
         if u.end > u.start {
-            self.emit_span(from, u.start + 1, u.end, None, &mut HashMap::new())?;
+            self.emit_span(from, u.start + 1, u.end, None, &mut RenumMap::default())?;
         }
         Ok(())
     }
@@ -385,7 +407,7 @@ fn keep_only(bytes: &[u8], keep: &HashSet<String>) -> R<Vec<u8>> {
         let items: Vec<Placed> = keys.iter().filter(|k| !in_layer || keep.contains(k.as_str())).map(|k| Placed { key: k.clone(), from: &u }).collect();
         lists.insert(list_key.to_string(), items);
     }
-    write_document(&Plan { home: &u, lists, names: None, renumber: HashMap::new() })
+    write_document(&Plan { home: &u, lists, names: None, renumber: RenumMap::default() })
 }
 
 /** A conflict (merge.ts's Conflict), its fields in the TypeScript's order. */
@@ -522,9 +544,9 @@ fn rename(names: &mut NameMap, by_name: &mut HashMap<String, u64>, i: u64, t: &s
 }
 
 /** The name table merged entry by entry (mergeNames): the names, the renumbering the branch's records need, the name conflicts. */
-fn merge_names(b: &Units, o: &Units, t: &Units, choices: &HashMap<String, String>) -> R<(NameMap, HashMap<u64, u64>, Vec<Conflict>)> {
+fn merge_names(b: &Units, o: &Units, t: &Units, choices: &HashMap<String, String>) -> R<(NameMap, RenumMap, Vec<Conflict>)> {
     let mut names = NameMap::from_units(o);
-    let mut renumber: HashMap<u64, u64> = HashMap::new();
+    let mut renumber: RenumMap = RenumMap::default();
     let mut name_conflicts: Vec<Conflict> = Vec::new();
     let mut by_name: HashMap<String, u64> = HashMap::new();
     for (i, n) in names.entries.iter() {
@@ -1052,7 +1074,7 @@ pub(crate) fn renumber_all_room(at: usize, total: usize, lens: &[f64], pairs: &[
         return Err(to_typescript("a renumber map that is not pairs"));
     }
     let whole = |x: f64| x >= 0.0 && x < 9007199254740992.0 && x.fract() == 0.0;
-    let mut map: HashMap<u64, u64> = HashMap::with_capacity(pairs.len() / 2);
+    let mut map: RenumMap = RenumMap::with_capacity_and_hasher(pairs.len() / 2, Default::default());
     for kv in pairs.chunks_exact(2) {
         if !whole(kv[0]) || !whole(kv[1]) {
             return Err(to_typescript("a name index that is not a whole number"));
@@ -1155,7 +1177,7 @@ fn write_document_op(input: &Value) -> R<Vec<u8>> {
         _ => None,
     };
     let pairs = input.at(3).nums().unwrap_or_default();
-    let renumber: HashMap<u64, u64> = pairs.chunks_exact(2).map(|p| (p[0] as u64, p[1] as u64)).collect();
+    let renumber: RenumMap = pairs.chunks_exact(2).map(|p| (p[0] as u64, p[1] as u64)).collect();
     write_document(&Plan { home: &units[0], lists, names, renumber })
 }
 

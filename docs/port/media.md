@@ -26,23 +26,9 @@ host's mesh digests. Port USDZ first.
 
 ## Weak points
 
-- Branch units, renumberNamesAll (op 1472): 20,000 records of 320 bytes, TypeScript loop 5.3 ms, module batch 8.7 ms (measured 2026-12-21, renumberAllWasm.check.ts, copies on both sides, best of three). The records now go into one room of the module, renumbered in place there and read back (was a packed copy out and back, 8.1 ms). Measured parts: writing the records in 0.5 ms, the call with the renumber 0.9 ms (the map's lookups are SipHash HashMap calls in renumber_names, not yet cheaper), reading back 0.7 ms; the rest is the renumber itself. Kept routed; the next lever is a faster map (a keyed table in place of the default hasher).
+- Branch units, renumberNamesAll (op 1472): 20,000 records of 320 bytes, TypeScript loop 5.3 ms, module batch 8.7 ms (measured 2026-12-21, renumberAllWasm.check.ts, copies on both sides, best of three). The records now go into one room of the module, renumbered in place there and read back. 2026-12-21: the map is a multiply hasher (branch_merge.rs RenumMap, only looked up, never iterated, so order cannot change a result): renumberAllWasm.check.ts 2,000 batches, 0 differences; module batch 8.2 to 8.5 ms before, 6.6 to 7.3 after, TypeScript 5.3 to 6.5 on a loaded machine (load average 30). Still about 1 ms more in a batch: the room write and read back, not the map. Kept routed; a level result is not yet shown.
 - Branch units, writeDocument (op 1475): identity write of the largest sampled drawing (9.9 MB, 5,298 records), best of three
-  warm: TypeScript 91.2 ms, vwx.wasm 157.0 ms (2026-12-21, writeDocumentWasm.check.ts, 0 differences). Measured: the module's
-  snappy compression of 9.9 MB is 92 ms on its own (op 45 on a 9.9 MB buffer), and reading the container 50 ms (op 49), so
-  the compression is most of the cost; the TypeScript pays the same compression. The copies were cut (the writer appends each
-  record straight into one buffer, without a copy per record or a join; no measured change in time). A CPU profile of the
-  identity write of a 54 MB drawing (2026-12-21) puts 51% of the self time in one wasm function, 13%, 12% and 7% in three
-  more (the module has no name section, so they are found by index only; the compressor's match loop is the likely one). Kept
-  routed for parity; the lever left is the snappy compressor itself (rust/src/snappy.rs, about 107 MB/s), which must stay
-  bit-identical.
-
-- Branch units, writeDocument (op 1475): identity write of the largest sampled drawing (9.9 MB, 5,298 records), best of three
-  warm: TypeScript 87.6 ms, vwx.wasm 153.3 ms (2026-12-21, writeDocumentWasm.check.ts, 0 differences). Measured: the module's
-  snappy compression of 9.9 MB is 92 ms on its own (op 45 on a 9.9 MB buffer), and reading the container 50 ms (op 49), so
-  the compression is most of the cost; the TypeScript pays the same compression. The copies were cut (the writer appends each
-  record straight into one buffer, without a copy per record or a join; no measured change in time). Kept routed for parity;
-  the lever left is the snappy compressor itself (rust/src/snappy.rs, about 107 MB/s), which must stay bit-identical.
+  warm, on a loaded machine: TypeScript 72 to 108 ms, vwx.wasm 147 to 203 ms (2026-12-21, writeDocumentWasm.check.ts, 0 differences). Profiled with a named-symbol copy of the module (kept out of the repo): the time is in the snappy compressor's match loop (rust/src/snappy.rs). Byte-identical changes (same output, sha256 checked): the candidate test reads the table slot once (slot > 0, no i64), the 4-byte word read has one bounds check, the table index is masked. deflate_chunks (op 45) on 26.9 MB of raw records: 102 ms before, 70 to 76 after. Container read (op 49, inflate): 46 before, 43 after. Still open: every call re-reads and re-parses the source drawings (read_units: inflate and the record tree), which the TypeScript keeps cached, so the module pays about 45 ms a call on top of the compression. Lever: hold the parsed units in the module (the held-ground pattern) and send only the plan.
 
 ## Notes
 
