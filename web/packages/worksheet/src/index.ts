@@ -20,8 +20,8 @@ import {
   readSylk as readSylkTs,
   parseDelimited as parseDelimitedTs,
   cellOf,
-  csvSeparator,
-  decodeText,
+  csvSeparatorTs,
+  decodeTextTs,
   type ImportedCell,
   type ImportedSheet,
 } from "./read.ts";
@@ -120,6 +120,26 @@ const SYLK_WRITE_MIN_ROWS = 8_000;
 export const DIF_WRITE_WARM_MIN_ROWS = 60;
 /** See DIF_WRITE_WARM_MIN_ROWS. */
 export const SYLK_WRITE_WARM_MIN_ROWS = 150;
+
+/**
+ * The file's text (read.ts's decodeTextTs), in worksheet.wasm's op 4 once the module is in use. The module copies the
+ * bytes in and the text out: 0.58 to 0.91 ms warm against the TypeScript's 0.31 for 2.3 MB (2026-12-15), so this is
+ * slower; routed for parity, checked in worksheetTextWasm.check.ts.
+ */
+export function decodeText(bytes: Uint8Array): string {
+  const out = wasm.call(4, [bytes]);
+  return out === NO_WASM ? decodeTextTs(bytes) : (out as string);
+}
+
+/**
+ * The separator a CSV's first line uses (read.ts's csvSeparatorTs), in worksheet.wasm's op 3. The module takes the whole
+ * text in, so it loses to the TypeScript on big files (0.23 ms warm against 0.001 for 50,000 rows, 2026-12-15); routed
+ * for parity, checked in worksheetTextWasm.check.ts.
+ */
+export function csvSeparator(text: string): "," | ";" {
+  const out = wasm.call(3, [text]);
+  return out === NO_WASM ? csvSeparatorTs(text) : (out as "," | ";");
+}
 
 /**
  * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
