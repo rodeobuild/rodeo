@@ -89,6 +89,7 @@ pub mod hit_tests;
 pub mod hatch_preview;
 pub mod python_solids;
 pub mod script_offset;
+pub mod vla_mesh;
 
 use rodeo_format::Value;
 
@@ -152,6 +153,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         44 => hatch_preview::call(own, input),
         45 => python_solids::call(own, input),
         46 => script_offset::call(own, input),
+        65 => vla_mesh::call(own, input),
         85 => model_build::call(own, input),
         86 => render_build::call(own, input),
         95 => bvh_build::call(own, input),
