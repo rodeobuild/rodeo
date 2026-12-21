@@ -78,6 +78,11 @@ pub fn pool_extent(input: &Value) -> Result<Value, String> {
         .at(0)
         .nums()
         .ok_or_else(|| "the outline points are numbers".to_string())?;
+    Ok(Value::F64s(pool_extent_of(&f)))
+}
+
+/// poolExtentOf's numbers: the outline points' min and max, [a0, a1, u0, u1], or none when there are no points.
+pub fn pool_extent_of(f: &[f64]) -> Vec<f64> {
     let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut u0, mut u1) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut i = 0;
@@ -90,8 +95,8 @@ pub fn pool_extent(input: &Value) -> Result<Value, String> {
         i += 2;
     }
     if a0.is_finite() {
-        Ok(Value::F64s(vec![a0, a1, u0, u1]))
+        vec![a0, a1, u0, u1]
     } else {
-        Ok(Value::F64s(Vec::new()))
+        Vec::new()
     }
 }

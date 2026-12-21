@@ -18,7 +18,7 @@ fn hash32(codes: &[u32], seed: u32) -> u32 {
 }
 
 /// The four hashes of a text, seeds 0 to 3.
-fn uuid_hashes(f: &[f64]) -> Value {
+pub fn uuid_hashes(f: &[f64]) -> Value {
     let codes: Vec<u32> = f.iter().map(|&c| c as u32).collect();
     Value::F64s((0..4).map(|seed| hash32(&codes, seed) as f64).collect())
 }

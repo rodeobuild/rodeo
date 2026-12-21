@@ -233,13 +233,88 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 }
 
 /// The fast lane (rodeo_format::wasm::fast_call): the number-only operations, the same op numbers as `call`, the same
-/// answers to the bit. false for an op with no fast form, which the TypeScript then reads through its general call or its body.
+/// answers to the bit (each arm calls the same function as the general call). false for an op with no fast form, which the
+/// TypeScript then reads through its general call or its body.
 pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    let own = op % 100;
     match op / 100 {
-        16 => hop_over::fast(op % 100, input, out),
-        20 => photometer_shapes::fast(op % 100, input, out),
-        26 => cable_shapes::fast(op % 100, input, out),
+        16 => hop_over::fast(own, input, out),
+        20 => photometer_shapes::fast(own, input, out),
+        26 => cable_shapes::fast(own, input, out),
+        // poolExtentOf (307): the outline points, flat
+        3 if own == 7 => {
+            out.extend(coverage_image::pool_extent_of(input));
+            true
+        }
+        // hangLevels (4903): the labels, flat
+        49 if own == 3 => push_value(venue_linesets::hang_levels(input), out),
+        // overlap (5303): [count of the first polygon's numbers, its numbers, the second's]
+        53 if own == 3 => match input.split_first() {
+            Some((&na, rest)) if na >= 0.0 && (na as usize) <= rest.len() => {
+                let (a, b) = rest.split_at(na as usize);
+                let poly = |v: &[f64]| -> Vec<[f64; 2]> { v.chunks_exact(2).map(|c| [c[0], c[1]]).collect() };
+                out.push(if transitions::overlap(&poly(a), &poly(b)) { 1.0 } else { 0.0 });
+                true
+            }
+            _ => false,
+        },
+        // freeAt (5701): the taken units then the query; hitEquipment (5702): the items then the point; belowRack (5704)
+        57 => match own {
+            1 if input.len() >= 3 => {
+                let (taken, query) = input.split_at(input.len() - 3);
+                out.push(connectcad_equipment::free_of(taken, query));
+                true
+            }
+            2 if input.len() >= 2 => {
+                let (items, p) = input.split_at(input.len() - 2);
+                out.push(connectcad_equipment::hit_equipment(items, (p[0], p[1])));
+                true
+            }
+            4 => {
+                out.push(connectcad_equipment::below_rack(input));
+                true
+            }
+            _ => false,
+        },
+        // ringAround (6001): the centre x and y, the radius, the count
+        60 if own == 1 && input.len() == 4 => {
+            out.extend(check_shapes::ring_around(input[0], input[1], input[2], input[3]));
+            true
+        }
+        // the two number loops of the audit: the flat ranges, the flat pieces
+        62 if own == 1 || own == 2 => via(audit_numbers::call, own, vec![Value::F64s(input.to_vec())], out),
+        // beamShape (6301) and the MVR UUID hashes (6401): the numbers, flat
+        63 if own == 1 => push_value(beam_shape::beam_shape(input), out),
+        64 if own == 1 => push_value(mvr_hash::uuid_hashes(input), out),
         _ => false,
+    }
+}
+
+/// The numbers of an answer, written to `out`: a list of numbers, one number, or a flag. false for any other answer.
+fn push_value(v: Value, out: &mut Vec<f64>) -> bool {
+    match v {
+        Value::F64s(x) => {
+            out.extend_from_slice(&x);
+            true
+        }
+        Value::Num(n) => {
+            out.push(n);
+            true
+        }
+        Value::Bool(b) => {
+            out.push(if b { 1.0 } else { 0.0 });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The fast lane's generic form for the ops that take one numbers argument: the op's own call on `args` (the layout the
+/// general call's arguments have), its numeric answer written to `out`. false where the answer is not numbers or the call errs.
+fn via(f: fn(u32, &Value) -> Result<Value, String>, own: u32, args: Vec<Value>, out: &mut Vec<f64>) -> bool {
+    match f(own, &Value::Arr(args)) {
+        Ok(v) => push_value(v, out),
+        Err(_) => false,
     }
 }
 

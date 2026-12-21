@@ -10,7 +10,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 use std::f64::consts::PI;
 
-fn beam_shape(f: &[f64]) -> Value {
+pub fn beam_shape(f: &[f64]) -> Value {
     let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
     let lens = [g(0), g(1), g(2)];
     let focus = [g(3), g(4), g(5)];

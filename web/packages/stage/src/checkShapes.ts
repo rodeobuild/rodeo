@@ -17,9 +17,16 @@ export type RenumberDirection = "Drawing Order" | "Left to Right, then Down" | "
 
 const DIRECTION_CODE: Record<RenumberDirection, number> = { "Drawing Order": 0, "Left to Right, then Down": 1, "Top to Bottom, then Right": 2 };
 
+// the fast lane's input for ringAround, kept from call to call
+const RING_IN = new Float64Array(4);
+
 /** A ring of `n` points round a point. */
 export function ringAround(at: Point2, r: number, n = 20): Point2[] {
-  const got = wasm.call(6001, [Float64Array.of(at.x, at.y), Float64Array.of(r), Float64Array.of(n)]);
+  RING_IN[0] = at.x;
+  RING_IN[1] = at.y;
+  RING_IN[2] = r;
+  RING_IN[3] = n;
+  const got = wasm.fast(6001, RING_IN);
   if (got === NO_WASM) return ringAroundTs(at, r, n);
   const f = got as Float64Array;
   return Array.from({ length: f.length / 2 }, (_, k) => ({ x: f[2 * k], y: f[2 * k + 1] }));

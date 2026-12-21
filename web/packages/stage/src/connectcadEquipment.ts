@@ -40,9 +40,18 @@ export function toWorldPlan(at: Point2, angle: number, qx: number, qy: number): 
 
 /** Whether units `u` up (`units` tall, half-width or not) are free among the units taken on a side of a rack. */
 export function freeAt(taken: readonly TakenUnits[], u: number, units: number, half: boolean): boolean {
-  const table = new Float64Array(3 * taken.length);
-  taken.forEach((t, k) => table.set([t.u, t.units, t.half ? 1 : 0], 3 * k));
-  const got = wasm.call(5701, [table, Float64Array.of(u, units, half ? 1 : 0)]);
+  // the fast lane's input: the taken units, three numbers each, then the query
+  const flat = new Float64Array(3 * taken.length + 3);
+  taken.forEach((t, k) => {
+    flat[3 * k] = t.u;
+    flat[3 * k + 1] = t.units;
+    flat[3 * k + 2] = t.half ? 1 : 0;
+  });
+  const base = 3 * taken.length;
+  flat[base] = u;
+  flat[base + 1] = units;
+  flat[base + 2] = half ? 1 : 0;
+  const got = wasm.fastNumber(5701, flat);
   if (got === NO_WASM) return freeAtTs(taken, u, units, half);
   return got === 1;
 }
@@ -57,11 +66,21 @@ export function freeAtTs(taken: readonly TakenUnits[], u: number, units: number,
  * do. Returns its index in `items`, or -1 for none.
  */
 export function hitEquipment(items: readonly PlannedItem[], p: Point2): number {
-  const table = new Float64Array(6 * items.length);
-  items.forEach((i, k) => table.set([i.at.x, i.at.y, i.angle, i.width, i.depth, i.frame ? 1 : 0], 6 * k));
-  const got = wasm.call(5702, [table, Float64Array.of(p.x, p.y)]);
+  // the fast lane's input: the items, six numbers each, then the point
+  const flat = new Float64Array(6 * items.length + 2);
+  items.forEach((i, k) => {
+    flat[6 * k] = i.at.x;
+    flat[6 * k + 1] = i.at.y;
+    flat[6 * k + 2] = i.angle;
+    flat[6 * k + 3] = i.width;
+    flat[6 * k + 4] = i.depth;
+    flat[6 * k + 5] = i.frame ? 1 : 0;
+  });
+  flat[6 * items.length] = p.x;
+  flat[6 * items.length + 1] = p.y;
+  const got = wasm.fastNumber(5702, flat);
   if (got === NO_WASM) return hitEquipmentTs(items, p);
-  return got as number;
+  return got;
 }
 
 export function hitEquipmentTs(items: readonly PlannedItem[], p: Point2): number {
@@ -111,9 +130,9 @@ export function outlinesOfTs(items: readonly PlannedItem[]): Point2[][] {
 
 /** The unit the next equipment stacked below a rack takes: the least of 0 and each item's lowest unit there. */
 export function belowRackOf(lowest: readonly number[]): number {
-  const got = wasm.call(5704, [Float64Array.from(lowest)]);
+  const got = wasm.fastNumber(5704, lowest);
   if (got === NO_WASM) return belowRackOfTs(lowest);
-  return got as number;
+  return got;
 }
 
 export function belowRackOfTs(lowest: readonly number[]): number {

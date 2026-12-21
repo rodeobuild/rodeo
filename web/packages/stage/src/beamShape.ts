@@ -28,8 +28,19 @@ type Vec = readonly [number, number, number];
  * The beam of a lens at `lens`, aimed at `focus`, with its field angle `fieldDeg` (the full angle, so the
  * cone's half-angle is half of it). Without a distance to the focus the beam points straight down.
  */
+// the fast lane's input, kept from call to call (no array made per beam)
+const IN = new Float64Array(8);
+
 export function beamShape(lens: FocusPoint, focus: FocusPoint, fieldDeg: number, segments = BEAM_SEGMENTS): BeamShape {
-  const out = wasm.call(6301, [Float64Array.from([lens.x, lens.y, lens.z, focus.x, focus.y, focus.z, fieldDeg, segments])]);
+  IN[0] = lens.x;
+  IN[1] = lens.y;
+  IN[2] = lens.z;
+  IN[3] = focus.x;
+  IN[4] = focus.y;
+  IN[5] = focus.z;
+  IN[6] = fieldDeg;
+  IN[7] = segments;
+  const out = wasm.fast(6301, IN);
   if (out === NO_WASM) return beamShapeTs(lens, focus, fieldDeg, segments);
   const f = out as Float64Array;
   const pools = f[3] === 1;
