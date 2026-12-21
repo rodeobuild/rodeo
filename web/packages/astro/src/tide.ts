@@ -94,6 +94,64 @@ export function tideTurns(from: number, to: number, latitude: number, longitude:
   return out !== NO_WASM ? (out as TideTurn[]) : tideTurnsTs(from, to, latitude, longitude, m);
 }
 
+// The frame memo (a redraw of a tide chart asks the same instants at the same place every frame): each height and each span of
+// turns is a pure function of its place (latitude, longitude, the model) and instants, so the answer made once is kept per place
+// and answered again to the bit. The raw calls above stay as they are (the checks time them); the kinds call these.
+const MEMO_PLACES = 16;
+const MEMO_ENTRIES = 200_000;
+const heightsByPlace = new Map<string, Map<number, number>>();
+const turnsByPlace = new Map<string, Map<string, TideTurn[]>>();
+
+function placeKey(latitude: number, longitude: number, m: TideModel): string {
+  return `${latitude},${longitude},${m.springRange},${m.neapRange},${m.lag},${m.age},${m.diurnal},${m.meanLevel}`;
+}
+
+/** tideHeightMany, answering the instants already made at this place from the memo and making only the others (one call). */
+export function tideHeightsKept(times: readonly number[], latitude: number, longitude: number, m: TideModel): number[] {
+  const key = placeKey(latitude, longitude, m);
+  let made = heightsByPlace.get(key);
+  if (!made) {
+    if (heightsByPlace.size >= MEMO_PLACES) heightsByPlace.clear();
+    made = new Map();
+    heightsByPlace.set(key, made);
+  }
+  const out: number[] = new Array(times.length);
+  const missing: number[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const h = made.get(times[i]!);
+    if (h === undefined) missing.push(i);
+    else out[i] = h;
+  }
+  if (missing.length > 0) {
+    const ask = missing.map((i) => times[i]!);
+    const got = tideHeightMany(ask, latitude, longitude, m);
+    if (made.size + ask.length > MEMO_ENTRIES) made.clear();
+    for (let k = 0; k < missing.length; k++) {
+      out[missing[k]!] = got[k]!;
+      made.set(ask[k]!, got[k]!);
+    }
+  }
+  return out;
+}
+
+/** tideTurns, from the memo when this span was made at this place (a copy of its turns), else made and kept. */
+export function tideTurnsKept(from: number, to: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
+  const key = placeKey(latitude, longitude, m);
+  let made = turnsByPlace.get(key);
+  if (!made) {
+    if (turnsByPlace.size >= MEMO_PLACES) turnsByPlace.clear();
+    made = new Map();
+    turnsByPlace.set(key, made);
+  }
+  const span = `${from},${to}`;
+  const have = made.get(span);
+  if (have) return have.slice();
+  const turns = tideTurns(from, to, latitude, longitude, m);
+  if (made.size >= 64) made.clear();
+  made.set(span, turns.slice());
+  return turns;
+}
+
 export function tideTurnsTs(from: number, to: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
   const out: TideTurn[] = [];
   const step = 600_000;

@@ -6,7 +6,7 @@
 // setting makes a day's two high waters unequal, and the standard levels follow from the ranges.
 
 import { apsides, phaseEvents, utc } from "./astro.ts";
-import { defaultMeanLevel, tidalPull, tideHeight, tideLevels, tideTurns, type TideModel } from "./tide.ts";
+import { defaultMeanLevel, tidalPull, tideHeight, tideHeightManyTs, tideHeightsKept, tideLevels, tideTurns, tideTurnsKept, type TideModel } from "./tide.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -104,6 +104,23 @@ check(lv.mhws - lv.mlws === model.springRange && Math.abs(lv.mhwn - lv.mlwn - mo
 const pull = tidalPull(utc(2026, 3, 1));
 check(pull.moon > 0.42 && pull.moon < 0.68 && pull.sun > 0.23 && pull.sun < 0.27 && pull.moon / pull.sun > 1.7 && pull.moon / pull.sun < 2.8, `the moon's pull raises ${pull.moon.toFixed(2)} m, the sun's ${pull.sun.toFixed(2)} m`);
 check(Number.isFinite(tideHeight(utc(2026, 6, 1), -33.9, 151.2, { ...model, diurnal: 0.5 })), "the southern hemisphere has tides too");
+
+// the frame memo (tideHeightsKept, tideTurnsKept): a first call makes the answers, a second answers them from the memo; both
+// agree with the plain calls to the bit (Object.is), and a span of turns keeps its own copy
+{
+  const times = Array.from({ length: 300 }, (_, i) => utc(2026, 4, 1) + i * 45 * 60_000);
+  const plainH = tideHeightManyTs(times, 51.5, -0.1, model);
+  const first = tideHeightsKept(times, 51.5, -0.1, model);
+  const second = tideHeightsKept(times, 51.5, -0.1, model);
+  check(plainH.every((h, i) => Object.is(h, first[i]) && Object.is(h, second[i])), "the kept heights agree with the plain ones to the bit, first call and memo");
+  const from = utc(2026, 4, 1);
+  const plainT = tideTurns(from, from + 20 * 86_400_000, 51.5, -0.1, model);
+  const keptT1 = tideTurnsKept(from, from + 20 * 86_400_000, 51.5, -0.1, model);
+  const keptT2 = tideTurnsKept(from, from + 20 * 86_400_000, 51.5, -0.1, model);
+  const same = (a: readonly { ms: number; height: number; kind: string }[], b: readonly { ms: number; height: number; kind: string }[]): boolean =>
+    a.length === b.length && a.every((t, i) => Object.is(t.ms, b[i]!.ms) && Object.is(t.height, b[i]!.height) && t.kind === b[i]!.kind);
+  check(same(plainT, keptT1) && same(plainT, keptT2) && keptT2 !== keptT1, `the kept turns agree with the plain ones (${plainT.length} turns) and each call gets its own array`);
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
