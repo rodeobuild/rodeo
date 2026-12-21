@@ -31,12 +31,13 @@ A crate takes it with a `fast` function in its lib.rs, using the same op numbers
 
 ### Other offenders, one by one
 
-- **vwx op 737 (partUvs)** differs from the TypeScript on a flipped-record mutation (formats.md). This is a correctness bug, not a speed one, and comes first.
+- **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
 - **Branch writeDocument** (media.md): 153 against 87 ms on 9.9 MB. Snappy compression takes 92 ms in the module; the lever is a faster, bit-identical compressor.
 - **Physical sky** (render.md): 46 against 32 ms. The likely lever is trig-heavy inner loops that call `js::` maths through the engine.
 - **Colour modes diffusion and HSB** (raster.md): `js::max`/`js::min` calls and a Float32 round on every store.
 - **Patch wizard, Compare Cable List, DMX patch** (theatre.md): the time is in TypeScript-side sorting (`localeCompare`), Maps and Sets around a cheap module call.
 - **Vectorworks open, the first export's warm-up, the worksheet cold decode, cold PDF on small sheets** (formats.md): first-call and whole-flow costs, where the TypeScript share or the packing of every record is the lever.
+- **Studies' per-frame cost** (tide chart, shadow plan; studies.md): the module and the TypeScript cost the same, because both spend the time in the engine's sin, cos and pow (about 70 calls per tide height). Rust copies of those functions were weighed and left out: they would save only the call into the engine, a few ns, and the engine's own trig differs between builds (Chrome's sin and cos are not fdlibm's), so the same bits everywhere can't be promised. The lever is fewer evaluations: the sun and moon places for a frame's instants worked out once and kept.
 - **Record graph bullets** (formats.md: record type lookups, splicing, object info, attached records): their values are already in Rust; what's left is the editor's JS objects, which Rust can't hold.
 
 ## Teams

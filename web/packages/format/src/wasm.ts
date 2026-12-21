@@ -487,11 +487,9 @@ export function wasmSlot(): WasmSlot {
       let f64 = r.f64;
       if (f64 === null || f64.length === 0) f64 = r.f64 = new Float64Array(e.memory.buffer);
       const at = r.fastAt >>> 3;
-      if (n === 1) f64[at] = input[0]!;
-      else if (n === 2) {
-        f64[at] = input[0]!;
-        f64[at + 1] = input[1]!;
-      } else f64.set(input, at);
+      // a short input by a plain loop (set's own setup costs more than the copy below about 16 numbers)
+      if (n <= 16) for (let i = 0; i < n; i++) f64[at + i] = input[i]!;
+      else f64.set(input, at);
       k = run(op, n);
       if (op !== lastFast || ran !== r.module) {
         if (ran !== r.module || !ranOps.has(op)) noteRan(r.module, op);

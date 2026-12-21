@@ -427,7 +427,8 @@ function probeObject(r: Rec, doc: Ctx["mod"]["doc"], textures: TexEntry[], rng: 
     const overall = parts.find((p) => p.part === 3);
     for (const p of parts) {
       const tex = p.texture > 0 ? p.texture : texture;
-      same(737, [C.mod, p, tex, tris, lo2, hi2, rng.chance(0.2)], () => partUvs(C.ts, p as never, tex, tris, lo2, hi2, false), `${label} partUvs part ${p.part}`);
+      const outline = rng.chance(0.2);
+      same(737, [C.mod, p, tex, tris, lo2, hi2, outline], () => partUvs(C.ts, p as never, tex, tris, lo2, hi2, outline), `${label} partUvs part ${p.part}`);
       same(738, [C.mod, s, p, overall?.texture ?? -1], () => resolvePart(C.ts, r, p as never, overall?.texture ?? -1), `${label} resolvePart ${p.part}`);
     }
   }
