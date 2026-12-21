@@ -52,7 +52,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 343 lines: 238 ✅, 6 🟡, 3 🟠, 14 ⬜, 82 ➖. **91% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
+18 sections, 343 lines: 239 ✅, 5 🟡, 3 🟠, 14 ⬜, 82 ➖. **92% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet.
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -66,7 +66,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 8 | 1 | 0 | 0 | 3 | 89% |  | worktree-agent-a82e9dba11bc94642 |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  | worktree-agent-a37af509eb13561dc (geomC) |
 | [Pixel editing (raster)](raster.md) | 12 | 1 | 0 | 0 | 11 | 0 | 8% |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines) |
-| [Drawing, picking and the 3D view](redraw.md) | 15 | 10 | 1 | 0 | 0 | 4 | 91% |  | worktree-agent-abd24893f32908a21 (team geomH) |
+| [Drawing, picking and the 3D view](redraw.md) | 15 | 11 | 0 | 0 | 0 | 4 | 100% |  | worktree-agent-abd24893f32908a21 (team geomH) |
 | [Render, movies and pictures](render.md) | 14 | 11 | 0 | 0 | 0 | 3 | 100% |  | worktree-agent-a3b8992b0b7ff1534 (team geomG) |
 | [Site, terrain and site context](site.md) | 8 | 6 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-a89b7428a9a50a836 (team site4) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 20 | 0 | 0 | 0 | 2 | 100% |  | worktree-agent-aa0c417378699cd80 (team site3) |

@@ -17,7 +17,7 @@ import { arcPoint, shapeBounds, shownBounds, unionBounds } from "./bounds.ts";
 import { applyAffine, composeAffine } from "./encode.ts";
 import { drawsPen, fillPatternBits, mixByBits } from "./attrs.ts";
 import { hatchFamilies, hatchStrokes } from "./hatchLines.ts";
-import { markerPaths } from "./markers.ts";
+import { markerPathsTs } from "./markers.ts";
 import { textBaselines } from "./geometry.ts";
 import { textFillCorners, textIsFilled } from "./vwxTextFill.ts";
 import { shadowOffset } from "./shadow.ts";
@@ -314,7 +314,7 @@ const N = Math.max(1, Math.round(1500 * ROUNDS));
   for (let i = 0; i < N; i++) {
     const s = shape(r);
     const mk = markers(r), k = r.pick([1, 2.5, 25.4 * 0.5, 0, NaN, 1e6, r.range(0.1, 5)]);
-    same(11, [s, mk, k], () => markerPaths(s, mk, k), `markerPaths ${i}`);
+    same(11, [s, mk, k], () => markerPathsTs(s, mk, k), `markerPaths ${i}`);
     same(12, [s], () => textBaselines(s), `textBaselines ${i}`);
     same(13, [s], () => textFillCorners(s), `textFillCorners ${i}`);
     const pattern = r.pick([0, 1, 35, NaN, r.int(0, 5)]), nested = r.chance(0.3);
@@ -413,7 +413,7 @@ for (const file of files) {
         same(12, [s], () => textBaselines(s), label(`textBaselines ${o.id}`));
         same(13, [s], () => textFillCorners(s), label(`textFillCorners ${o.id}`));
         if (o.attrs) same(14, [o.attrs.fillPattern, false], () => textIsFilled(o.attrs!.fillPattern, false), label(`textIsFilled ${o.id}`));
-        if (o.markers) same(11, [s, o.markers, 2.5], () => markerPaths(s, o.markers!, 2.5), label(`markerPaths ${o.id}`));
+        if (o.markers) same(11, [s, o.markers, 2.5], () => markerPathsTs(s, o.markers!, 2.5), label(`markerPaths ${o.id}`));
         if (s.points.length >= 3 && s.kind !== "arc" && hatches.length) {
           const hat = hatches[0]!.hatch!;
           same(10, [hat, o.fillMap ?? null, [s.points], 1, null], () => hatchStrokes(hat, o.fillMap, [s.points], 1), label(`hatchStrokes ${o.id}`));
