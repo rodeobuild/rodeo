@@ -95,7 +95,9 @@ pub fn hsb(s: &[u8], hsl: bool) -> Vec<u8> {
         let mut hue = 0.0f64;
         if delta > 0.0 {
             if max == r {
-                hue = ((g - b) / delta) % 6.0;
+                // (g - b) / delta lies within -1 to 1, where % 6 gives the value itself: the fmod call is kept for the rest
+                let q = (g - b) / delta;
+                hue = if q.abs() < 6.0 { q } else { q % 6.0 };
             } else if max == g {
                 hue = (b - r) / delta + 2.0;
             } else {

@@ -76,14 +76,19 @@ pub fn bitmap(s: &[u8], dst: &[u8], w: usize, h: usize, kind: u32) -> Vec<u8> {
 /// Diffusion Dither: the error of each pixel goes to the ones after it. The luminosity plane is a Float32Array in the
 /// TypeScript, so every stored value is rounded to f32 as the TypeScript stores it.
 fn diffusion(s: &[u8], out: &mut [u8], w: usize, h: usize) {
-    let mut lum: Vec<f32> = (0..w * h).map(|p| luma(s[p * 4] as f64, s[p * 4 + 1] as f64, s[p * 4 + 2] as f64) as f32).collect();
+    let mut lum: Vec<f32> = s.chunks_exact(4).map(|px| luma(px[0] as f64, px[1] as f64, px[2] as f64) as f32).collect();
     for y in 0..h {
         for x in 0..w {
             let p = y * w + x;
             let old = lum[p] as f64;
-            let nv = if old >= 128.0 { 255.0 } else { 0.0 };
+            // a grey of 0 or 255 is stored as it is (set_grey's clamp8 changes neither, and round_ties_even is a call in wasm)
+            let grey: u8 = if old >= 128.0 { 255 } else { 0 };
+            let nv = grey as f64;
             let err = old - nv;
-            set_grey(out, p, nv);
+            let i = p * 4;
+            out[i] = grey;
+            out[i + 1] = grey;
+            out[i + 2] = grey;
             if x + 1 < w {
                 add_f32(&mut lum, p + 1, err * 7.0 / 16.0);
             }

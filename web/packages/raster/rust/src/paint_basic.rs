@@ -117,6 +117,31 @@ pub(crate) fn tip_weight(d: f64, radius: f64, hardness: f64) -> f64 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
+/// tip_weight at a pixel whose centre is (dx, dy) from the tip's middle, as forDab's loop takes it: None where the weight is 0
+/// (the TypeScript's `continue`). A pixel well inside the core (weight 1) or well past the radius (0) needs no distance: the
+/// weight is the same whatever its exact distance, so the engine's hypot (a call into JavaScript) is made only for a pixel in
+/// the band between them. The classification uses the square root of dx² + dy², within a margin far above its rounding.
+#[inline]
+pub(crate) fn tip_weight_xy(dx: f64, dy: f64, radius: f64, hardness: f64) -> Option<f64> {
+    if radius > 0.5 {
+        let core = radius * js::min(1.0, js::max(0.0, hardness / 100.0));
+        let s = (dx * dx + dy * dy).sqrt();
+        let margin = 1e-9 * (1.0 + radius);
+        if s < core - margin {
+            return Some(1.0);
+        }
+        if s > radius + margin {
+            return None;
+        }
+    }
+    let w = tip_weight(js::hypot2(dx, dy), radius, hardness);
+    if w <= 0.0 {
+        None
+    } else {
+        Some(w)
+    }
+}
+
 /// The box a round tip covers (forDab's), inclusive; None when it covers nothing inside the picture.
 pub(crate) fn dab_box(pic: Pic, cx: f64, cy: f64, size: f64) -> Option<(i64, i64, i64, i64)> {
     let radius = js::max(0.5, size / 2.0);
@@ -139,11 +164,11 @@ pub(crate) fn for_dab(pic: Pic, win: &Win, cx: f64, cy: f64, size: f64, hardness
     };
     let radius = js::max(0.5, size / 2.0);
     for y in b.1..=b.3 {
+        let dy = y as f64 + 0.5 - cy;
         for x in b.0..=b.2 {
-            let mut w = tip_weight(js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy), radius, hardness);
-            if w <= 0.0 {
+            let Some(mut w) = tip_weight_xy(x as f64 + 0.5 - cx, dy, radius, hardness) else {
                 continue;
-            }
+            };
             let wi = win.idx(x, y);
             if let Some(m) = mask {
                 w *= m[wi] as f64 / 255.0;
