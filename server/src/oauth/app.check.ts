@@ -545,6 +545,37 @@ try {
   const evilStream = await http("GET", "/api/check/stream", { headers: { origin: "https://evil.example" } });
   expect("a streamed answer from https://evil.example carries no CORS header", evilStream.headers.get("access-control-allow-origin") === null);
 
+  // 15b. a report from the app, signed out (its Send file button): the report, then its file with the report's token
+  const reportPre = await http("OPTIONS", "/api/feedback/x/file", {
+    headers: { origin: "tauri://localhost", "access-control-request-method": "PUT", "access-control-request-headers": "content-type,x-feedback-token,x-requested-with" },
+  });
+  expect(
+    "CORS preflight for a report's file from tauri://localhost allows X-Feedback-Token",
+    reportPre.status === 204 && (reportPre.headers.get("access-control-allow-headers") ?? "").toLowerCase().includes("x-feedback-token"),
+    reportPre.headers.get("access-control-allow-headers") ?? "",
+  );
+  const reportFromApp = await http("POST", "/api/feedback", {
+    headers: { origin: "tauri://localhost", "x-requested-with": "openvwx" },
+    json: { kind: "bug", message: "Didn't open: a.pln", email: null, attach: { screenshot: false, file: { name: "a.pln", size: 5 } }, failure: { file: "a.pln", error: "it isn't an Archicad 17 or later file" }, website: "" },
+  });
+  const reportSent = reportFromApp.status === 201 ? (parse(reportFromApp) as { id?: string; token?: string }) : {};
+  expect(
+    "a signed-out report from tauri://localhost is taken (201), readable by the app, with a token for its file",
+    reportFromApp.status === 201 && reportFromApp.headers.get("access-control-allow-origin") === "tauri://localhost" && typeof reportSent.token === "string",
+    reportFromApp.text.slice(0, 160),
+  );
+  const fileFromApp = await fetch(at(`/api/feedback/${reportSent.id}/file?offset=0`), {
+    method: "PUT",
+    headers: { origin: "tauri://localhost", "x-requested-with": "openvwx", "x-feedback-token": reportSent.token ?? "", "content-type": "application/octet-stream" },
+    body: new Uint8Array([1, 2, 3, 4, 5]),
+  });
+  const fileGot = (await fileFromApp.json()) as { size?: number };
+  expect(
+    "the report's file from tauri://localhost arrives whole, and the app may read the answer",
+    fileFromApp.status === 200 && fileGot.size === 5 && fileFromApp.headers.get("access-control-allow-origin") === "tauri://localhost",
+    JSON.stringify(fileGot),
+  );
+
   // 16. the app's connection shows in the owner's list of connected apps, under its name
   const list = tokens.listGrants("u1").find((g) => g.clientId === APP);
   expect("the app's connection is listed under its name, Rodeo app", list?.clientName === "Rodeo app", String(list?.clientName));

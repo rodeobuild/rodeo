@@ -6,7 +6,9 @@
 // This file makes those calls work as they are written everywhere else: installShellNet() wraps
 // fetch so that a call to this page's own "/api/…" goes to the server the shell names
 // (shellServer), without cookies and with the app's access token. Only once the app is signed in:
-// signed out, the app asks the server nothing, as the desktop app never has.
+// signed out, the app asks the server nothing, as the desktop app never has, but for a report the
+// person sends (Help › Report a Bug…, Send file on a file that didn't open): that goes because they
+// asked it to, signed out as from a browser.
 //
 // The token. The shell signs in (auth_sign_in) and keeps the long-lived token to itself. What it
 // hands the page (auth_token) is an access token good for an hour at most, held here in a variable
@@ -116,6 +118,11 @@ function ownApi(url: URL): boolean {
   return url.protocol === location.protocol && url.host === location.host && (url.pathname === "/api" || url.pathname.startsWith("/api/"));
 }
 
+/** Whether an address is a report's (platform/api.ts feedback): sent by the person, so it goes signed out too. */
+function reportCall(url: URL): boolean {
+  return url.pathname === "/api/feedback" || url.pathname.startsWith("/api/feedback/");
+}
+
 /** Whether a request's body can be sent a second time (a stream can't). */
 function replayable(body: BodyInit | null | undefined): boolean {
   return !(typeof ReadableStream === "function" && body instanceof ReadableStream);
@@ -147,8 +154,9 @@ async function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
   };
   const first = await accessToken();
   // Signed out, the app asks the server nothing: the call stays with the app, which has no /api, and
-  // fails as it did before the app could sign in. The app never calls home on its own.
-  if (first === null) return nativeFetch(input, init);
+  // fails as it did before the app could sign in. The app never calls home on its own: a report is
+  // the person's own doing, and goes without a token.
+  if (first === null) return reportCall(url) ? send(null) : nativeFetch(input, init);
   const res = await send(first);
   if (res.status !== 401 || input instanceof Request || !replayable(init?.body)) return res;
   const second = await accessToken(true);

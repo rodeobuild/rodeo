@@ -12,7 +12,10 @@ import { pageLanguages } from "./pageLanguages.ts";
 import { isLandingPath } from "./landingPages.ts";
 import { fail, HttpError } from "./util.ts";
 
-const ALLOW_HEADERS = "Content-Type, X-Requested-With, X-File-Name, X-Base-Version, X-Version-Label, X-Collab-Seq, X-Upload-Id, X-Upload-Size, X-Autosave";
+/** every header the editor sends to /api: one left out here fails the app's request at its preflight */
+const ALLOW_HEADERS =
+  "Content-Type, X-Requested-With, X-File-Name, X-Base-Version, X-Version-Label, X-Collab-Seq, X-Upload-Id, X-Upload-Size, X-Autosave, " +
+  "X-Feedback-Token, X-From-Version, X-Into-Version, X-Render-Job, X-Send-Password";
 /** the app origins also send their bearer token */
 const APP_ALLOW_HEADERS = `${ALLOW_HEADERS}, Authorization`;
 const EXPOSE_HEADERS = "X-Version-Id, X-Collab-Seq";
