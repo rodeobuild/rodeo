@@ -183,22 +183,6 @@ function setupOf(v: Values): Setup | string {
   return { raw, ring, ringEdge, spec };
 }
 
-/** The highest corner of `faces` at a corner of the roof's edge: the top of the eave. */
-function eaveTop(faces: readonly Face[], eaves: readonly Pt[]): number {
-  let top = -Infinity;
-  for (const f of faces)
-    for (let i = 0; i + 2 < f.length; i += 3) {
-      if (eaves.some((e) => Math.hypot(e.x - f[i], e.y - f[i + 1]) < 1e-3)) top = Math.max(top, f[i + 2]);
-    }
-  return top;
-}
-
-function highest(faces: readonly Face[]): number {
-  let top = -Infinity;
-  for (const f of faces) for (let i = 2; i < f.length; i += 3) top = Math.max(top, f[i]);
-  return top;
-}
-
 function sameList(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -222,7 +206,7 @@ function dormersFor(v: Values, s: Setup, bare: Roof): DormerBuild | string {
     tanOf: (e) => Math.tan(s.spec.slopes?.get(e) ?? s.spec.pitch),
     solid: bare.solid,
     plumb: s.spec.thickness / Math.cos(s.spec.pitch),
-    ridge: highest(bare.solid),
+    ridge: bare.highest,
   };
   return buildDormers(rows, sites, under);
 }
@@ -336,7 +320,7 @@ export const roof: BuildingKind = {
     for (const f of dormers.roofTop) dormerRoofArea += faceArea(f);
 
     // the fascia and gutter hang outside the eave edges, which are the edges that aren't gables
-    const top = eaveTop(bare.solid, eaves);
+    const top = bare.eaveTop;
     const eaveEdges = Array.from({ length: n }, (_, k) => k).filter((k) => !s.spec.gables.has(k));
     if (v.bool("Fascia") || v.bool("Gutter")) {
       const outer = (d: number): Pt[] => offsetRing(eaves, d);
@@ -383,7 +367,7 @@ export const roof: BuildingKind = {
       data: {
         RoofArea: ctx.area(bare.area + dormerRoofArea - (typeof dormers === "string" ? 0 : dormers.removedArea)),
         PlanArea: ctx.area(planArea),
-        RidgeHeight: ctx.len(highest(bare.solid)),
+        RidgeHeight: ctx.len(bare.highest),
         EaveHeight: ctx.len(eaveHeightFor(s.spec, pitch, s.spec.bearingHeight, s.spec.overhang)),
       },
     };
