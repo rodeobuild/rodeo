@@ -1,6 +1,6 @@
 # Building objects
 
-Claimed by: —
+Claimed by: worktree-agent-ab68e1a582d4ea4bf
 Paths: `web/src/features/building` `web/src/app/doorWindowDraw.ts` `web/src/app/doorWindow.ts`
 Crates: building (each kind's geometry module; 31 curved joins and doors, 32 dormers, 34 picture SVG).
 

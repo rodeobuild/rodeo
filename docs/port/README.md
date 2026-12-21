@@ -57,7 +57,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 6 | 1 | 2 | 0 | 0 | 3 | 33% |  |  |
-| [Building objects](building.md) | 22 | 12 | 2 | 0 | 7 | 1 | 57% |  |  |
+| [Building objects](building.md) | 22 | 12 | 2 | 0 | 7 | 1 | 57% |  | worktree-agent-ab68e1a582d4ea4bf |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 1 | 6 | 0 | 3 | 1 | 10% |  |  |
 | [Editing commands and calculators](commands.md) | 22 | 4 | 6 | 0 | 11 | 1 | 19% |  |  |
 | [Dimensions and measuring](dims.md) | 7 | 2 | 3 | 0 | 0 | 2 | 40% |  |  |
