@@ -130,6 +130,8 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         37 => column::fast(op % 100, input, out),
         39 => beam::fast(op % 100, input, out),
         42 => write_shapes::fast(op % 100, input, out),
+        // doorParams (1204) and windowParams (1205): the record's fields as numbers, the parameters flat
+        12 => door_window::fast(op % 100, input, out),
         _ => false,
     }
 }

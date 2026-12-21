@@ -7,7 +7,6 @@
 // (type 18) are blank except "None" and "NonPlot". Dimensions are rounded to 1e-6 mm, which is all the float noise in the file.
 // Kinds this table doesn't name are kept as they are (types 10, 11, 18, 20, 21 in the 2023 layout).
 
-import { NO_WASM } from "@rodeo.build/format";
 import type { DoorConfig, DoorParams, LeafKind, WindowConfig, WindowParams } from "./doorWindowShapes.ts";
 import { wasm } from "./wasm.ts";
 
@@ -881,11 +880,63 @@ export const WINDOW_READS: readonly string[] = ["Height", "Elevation", "Elevatio
 
 /** the door's parameters from its record's fields (DoorWidth, Config, LeafType, OpenAngle, ...); wallThickness comes from the wall it is in. One call to door_window.rs (op 1204) with the fields it reads. */
 export function doorParams(get: Get, wallThickness: number): DoorParams {
-  const fields: Record<string, unknown> = {};
-  for (const f of DOOR_READS) fields[f] = get(f);
-  const out = wasm.call(1204, [fields, wallThickness]);
-  return out === NO_WASM ? doorParamsTs(get, wallThickness) : (out as DoorParams);
+  // the fast lane (1204): the fields as numbers in a kept array (enums as codes, flags 1 or 0, a number that is not finite
+  // as NaN, so the module's fallback applies), the parameters back flat (no fields object made per call)
+  const f = DOOR_IN;
+  const config = text(get, "Config", "Swing Simple");
+  const leaf = text(get, "LeafType", "Solid");
+  f[0] = Math.max(0, DOOR_CONFIG_NAMES.indexOf(config));
+  f[1] = leaf === "Panel" ? 1 : leaf === "Glass" ? 2 : 0;
+  f[2] = flagCode(get, "Transom");
+  f[3] = numOrNaN(get, "TopPanelHeight");
+  f[4] = numOrNaN(get, "DoorWidth");
+  f[5] = numOrNaN(get, "DoorHeight");
+  f[6] = numOrNaN(get, "DoorThickness");
+  f[7] = numOrNaN(get, "JambWidth");
+  f[8] = numOrNaN(get, "JambDepth");
+  f[9] = numOrNaN(get, "OpenAngle");
+  f[10] = flagCode(get, "Threshold");
+  f[11] = flagCode(get, "SideLights");
+  f[12] = numOrNaN(get, "LeftLiteWidth");
+  f[13] = numOrNaN(get, "RightLiteWidth");
+  f[14] = flagCode(get, "IntTrim");
+  f[15] = numOrNaN(get, "IntTrimWidth");
+  f[16] = flagCode(get, "ExtTrim");
+  f[17] = numOrNaN(get, "ExtTrimWidth");
+  f[18] = wallThickness;
+  if (wasm.fastInto(1204, f, DOOR_OUT) < 0) return doorParamsTs(get, wallThickness);
+  const o = DOOR_OUT;
+  return {
+    width: o[0]!,
+    height: o[1]!,
+    config: DOOR_CONFIG_NAMES[o[2]!] as DoorConfig,
+    thickness: o[3]!,
+    jambWidth: o[4]!,
+    jambDepth: o[5]!,
+    wallThickness,
+    openAngle: o[7]!,
+    leaf: LEAF_NAMES[o[8]!] as LeafKind,
+    threshold: o[9] === 1,
+    transom: o[10]!,
+    sideLights: { left: o[11]!, right: o[12]! },
+    trim: { interior: o[13]!, exterior: o[14]! },
+  };
 }
+
+/** The fast lane's input and answer for doorParams and windowParams, kept from call to call. */
+const DOOR_IN = new Float64Array(19);
+const DOOR_OUT = new Float64Array(15);
+const WINDOW_IN = new Float64Array(18);
+const WINDOW_OUT = new Float64Array(14);
+const LEAF_NAMES: readonly string[] = ["Solid", "Panel", "Glass"];
+
+/** A field's flag as the module reads it: 1 when it is true, else 0. */
+const flagCode = (get: Get, field: string): number => (get(field) === true ? 1 : 0);
+/** A field's number as the module reads it: the number, or NaN where the module's fallback applies. */
+const numOrNaN = (get: Get, field: string): number => {
+  const v = get(field);
+  return typeof v === "number" && Number.isFinite(v) ? v : NaN;
+};
 
 /** doorParams' TypeScript body (the one that runs without building.wasm). */
 export function doorParamsTs(get: Get, wallThickness: number): DoorParams {
@@ -919,10 +970,46 @@ export function doorParamsTs(get: Get, wallThickness: number): DoorParams {
 
 /** the window's parameters from its record's fields; the sill is the Elevation, measured to the head or the sill as ElevationSetAt says. One call to door_window.rs (op 1205) with the fields it reads. */
 export function windowParams(get: Get, wallThickness: number): WindowParams {
-  const fields: Record<string, unknown> = {};
-  for (const f of WINDOW_READS) fields[f] = get(f);
-  const out = wasm.call(1205, [fields, wallThickness]);
-  return out === NO_WASM ? windowParamsTs(get, wallThickness) : (out as WindowParams);
+  // the fast lane (1205): the fields as numbers in a kept array (the sash operation resolved to its config's code, the
+  // flags 1 or 0, the numbers NaN where the module's fallback applies), the parameters back flat
+  const f = WINDOW_IN;
+  const operation = text(get, "SashOperation", "Fixed Glass");
+  const configName = operation === "Custom" ? text(get, "CustSashOpPopup", "Fixed Glass") : operation;
+  f[0] = text(get, "ElevationSetAt", "Sill of Window").includes("Head") ? 1 : 0;
+  f[1] = numOrNaN(get, "Height");
+  f[2] = numOrNaN(get, "Elevation");
+  f[3] = Math.max(0, WINDOW_CONFIG_NAMES.indexOf(configName));
+  f[4] = numOrNaN(get, "Width");
+  f[5] = numOrNaN(get, "JambWidth");
+  f[6] = numOrNaN(get, "JambDepth");
+  f[7] = numOrNaN(get, "SashWidth");
+  f[8] = numOrNaN(get, "SashDepth");
+  f[9] = numOrNaN(get, "Cols");
+  f[10] = numOrNaN(get, "Rows");
+  f[11] = flagCode(get, "IncludeSill");
+  f[12] = numOrNaN(get, "SillDepth");
+  f[13] = flagCode(get, "IntTrim");
+  f[14] = numOrNaN(get, "IntTrimWidth");
+  f[15] = flagCode(get, "ExtTrim");
+  f[16] = numOrNaN(get, "ExtTrimWidth");
+  f[17] = wallThickness;
+  if (wasm.fastInto(1205, f, WINDOW_OUT) < 0) return windowParamsTs(get, wallThickness);
+  const o = WINDOW_OUT;
+  return {
+    width: o[0]!,
+    height: o[1]!,
+    sill: o[2]!,
+    config: WINDOW_CONFIG_NAMES[o[3]!] as WindowConfig,
+    jambWidth: o[4]!,
+    jambDepth: o[5]!,
+    sashWidth: o[6]!,
+    sashDepth: o[7]!,
+    wallThickness,
+    columns: o[9]!,
+    rows: o[10]!,
+    sillDepth: o[11]!,
+    trim: { interior: o[12]!, exterior: o[13]! },
+  };
 }
 
 /** windowParams' TypeScript body (the one that runs without building.wasm). */

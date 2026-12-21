@@ -693,3 +693,70 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no operation {own}")),
     }
 }
+
+/// The fast lane for doorParams (1204) and windowParams (1205): the record already read as numbers (see doorWindowFields.ts:
+/// the enums as codes, the flags as 1 or 0, an absent or mistyped number as NaN so its fallback applies here). The answer is
+/// the same parameters as the general call, flat: the door 15 numbers, the window 14 (the TypeScript builds the objects).
+fn fast_num(v: f64, fallback: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        fallback
+    }
+}
+
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        4 if input.len() == 19 => {
+            let f = input;
+            let transom = if f[2] == 1.0 { fast_num(f[3], 0.0) } else { 0.0 };
+            let side = f[11] == 1.0;
+            let (left, right) = if side { (fast_num(f[12], 0.0), fast_num(f[13], 0.0)) } else { (0.0, 0.0) };
+            let interior = if f[14] == 1.0 { fast_num(f[15], 0.0) } else { 0.0 };
+            let exterior = if f[16] == 1.0 { fast_num(f[17], 0.0) } else { 0.0 };
+            out.extend_from_slice(&[
+                fast_num(f[4], 900.0),
+                fast_num(f[5], 2100.0),
+                f[0].clamp(0.0, 14.0),
+                fast_num(f[6], 40.0),
+                fast_num(f[7], 50.0),
+                fast_num(f[8], 100.0),
+                f[18],
+                fast_num(f[9], 90.0),
+                f[1].clamp(0.0, 2.0),
+                if f[10] == 1.0 { 1.0 } else { 0.0 },
+                transom,
+                left,
+                right,
+                interior,
+                exterior,
+            ]);
+            true
+        }
+        5 if input.len() == 18 => {
+            let f = input;
+            let sill = if f[0] == 1.0 { fast_num(f[2], 2100.0) - fast_num(f[1], 1200.0) } else { fast_num(f[2], 2100.0) };
+            let sill_depth = if f[11] == 1.0 { fast_num(f[12], 0.0) } else { 0.0 };
+            let interior = if f[13] == 1.0 { fast_num(f[14], 0.0) } else { 0.0 };
+            let exterior = if f[15] == 1.0 { fast_num(f[16], 0.0) } else { 0.0 };
+            out.extend_from_slice(&[
+                fast_num(f[4], 1200.0),
+                fast_num(f[1], 1200.0),
+                sill,
+                f[3].clamp(0.0, 9.0),
+                fast_num(f[5], 50.0),
+                fast_num(f[6], 100.0),
+                fast_num(f[7], 19.05),
+                fast_num(f[8], 38.1),
+                f[17],
+                js::max(1.0, js::round(fast_num(f[9], 1.0))),
+                js::max(1.0, js::round(fast_num(f[10], 1.0))),
+                sill_depth,
+                interior,
+                exterior,
+            ]);
+            true
+        }
+        _ => false,
+    }
+}
