@@ -21,11 +21,10 @@ import {
   type TileFill,
   type StyleOverride,
   type ViewportView,
-  // TypeScript on purpose: the canvas repaints call these once per object per frame, and a crossing
-  // into vwx.wasm (1 to 3 µs) cost more than the bit test and lookup they do. The module's ops 1240
-  // and 1241 stay for attrsWasm.check.ts, which keeps the two equal.
-  drawsPenTs,
-  fillPatternBitsTs,
+  // Routed to vwx.wasm (ops 1240 and 1241), with their TypeScript bodies as the fallback. Parity first: a
+  // crossing per object per redraw costs more than the bit test (see docs/port/redraw.md, Weak points).
+  drawsPen,
+  fillPatternBits,
   markerPaths,
   shadowOffset,
   withContainers,
@@ -959,7 +958,7 @@ export class Renderer {
   private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
-    if (!drawsPenTs(attrs)) return;
+    if (!drawsPen(attrs)) return;
     const alpha = ctx.globalAlpha;
     if (attrs) ctx.globalAlpha = alpha * Math.min(1, attrs.penOpacity / 100);
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
@@ -1034,7 +1033,7 @@ export class Renderer {
         const hatch = this.scene.hatch(attrs.fillPattern);
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
-        const bits = attrs.fillPattern > 1 ? fillPatternBitsTs(attrs.fillPattern) : null;
+        const bits = attrs.fillPattern > 1 ? fillPatternBits(attrs.fillPattern) : null;
         // a picture fill paints its picture's average colour, as the SVG path does
         const picture = this.scene.pictureColour(attrs.fillPattern);
         // a picture fill tiles its picture at its mapping; the average colour is drawn until it is decoded
@@ -1075,7 +1074,7 @@ export class Renderer {
       ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
       const dash = attrs ? this.visibleDash(attrs.lineStyle, layerScale) : null;
       if (dash) ctx.setLineDash(dash);
-      const outlined = drawsPenTs(attrs);
+      const outlined = drawsPen(attrs);
       if (geom.stroke && outlined) ctx.stroke(geom.stroke);
       if (dash) ctx.setLineDash([]);
       if (obj.markers && outlined) this.drawMarkers(shape, obj.markers, pen, layerScale);
