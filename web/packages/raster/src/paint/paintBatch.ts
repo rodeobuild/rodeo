@@ -5,6 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
+import { heldStartAgain, heldStartKey } from "./heldStart.ts";
 import type { Mask, PixelRect, Raster } from "../types.ts";
 
 /** What a stroke changes: the picture (in place), the picture as the stroke began, the selection (null: all), the dirty box, and the mode's state. */
@@ -174,27 +175,45 @@ export function putOf(a: { [n: number]: number }, bpp: number, picW: number, win
 export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[], tail?: Uint8Array, readsBefore = true): BatchOut | null {
   if (!wasm.inUse()) return null;
   const W = s.raster.width;
-  const out = wasm.call(op, [
-    cutOf(s.raster.data, 4, W, win, (n) => new Uint8Array(n)),
-    // the start picture goes only to an op that reads it (smudge, dodge, sponge do not)
-    readsBefore ? cutOf(s.before.data, 4, W, win, (n) => new Uint8Array(n)) : new Uint8Array(0),
-    s.mask ? cutOf(s.mask.data, 1, W, win, (n) => new Uint8Array(n)) : new Uint8Array(0),
-    cover ? cutOf(cover, 1, W, win, (n) => new Float32Array(n)) : new Float32Array(0),
-    pts,
-    state,
-    win.w,
-    win.h,
-    win.x,
-    win.y,
-    W,
-    s.raster.height,
-    s.mask ? 1 : 0,
-    ...numbers,
-    // the last input, after the numbers (the Eraser's History window; empty when a mode has none)
-    tail ?? new Uint8Array(0),
-  ]);
+  const send = (before: Uint8Array | Float64Array) =>
+    wasm.call(op, [
+      cutOf(s.raster.data, 4, W, win, (n) => new Uint8Array(n)),
+      before,
+      s.mask ? cutOf(s.mask.data, 1, W, win, (n) => new Uint8Array(n)) : new Uint8Array(0),
+      cover ? cutOf(cover, 1, W, win, (n) => new Float32Array(n)) : new Float32Array(0),
+      pts,
+      state,
+      win.w,
+      win.h,
+      win.x,
+      win.y,
+      W,
+      s.raster.height,
+      s.mask ? 1 : 0,
+      ...numbers,
+      // the last input, after the numbers (the Eraser's History window; empty when a mode has none)
+      tail ?? new Uint8Array(0),
+    ]);
+  let out = send(beforeInput(s, win, readsBefore));
+  if (typeof out === "number") {
+    // the module no longer holds the start picture (it was started afresh): hold it again and ask once more
+    if (!heldStartAgain(s.before)) return null;
+    out = send(beforeInput(s, win, readsBefore));
+    if (typeof out === "number") return null;
+  }
   if (out === NO_WASM) return null;
   return out as BatchOut;
+}
+
+/**
+ * Input 1 of a batch: the key of the stroke's start picture held in the module (heldStart.ts), else the window's bytes of it,
+ * else nothing for an op that does not read the start picture (smudge, dodge, sponge, mixer do not).
+ */
+function beforeInput(s: PaintStroke, win: Win, readsBefore: boolean): Uint8Array | Float64Array {
+  if (!readsBefore) return new Uint8Array(0);
+  const key = heldStartKey(s.before, win.w * win.h * 4);
+  if (typeof key === "number") return Float64Array.of(key);
+  return cutOf(s.before.data, 4, s.raster.width, win, (n) => new Uint8Array(n));
 }
 
 /** Writes a batch's answer back into the stroke, its cover and its dirty box. */

@@ -186,7 +186,7 @@ export function mixerDabs(s: PaintStroke, pts: ArrayLike<number>, o: MixerOpts, 
     const P = dabsOf(pts);
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
-    const out = runBatch(3904, s, win, P, null, Float64Array.from([m.carry[0], m.carry[1], m.carry[2], m.paint]), [o.size, o.hardness, o.wet, o.mix]);
+    const out = runBatch(3904, s, win, P, null, Float64Array.from([m.carry[0], m.carry[1], m.carry[2], m.paint]), [o.size, o.hardness, o.wet, o.mix], undefined, false);
     if (out) {
       putBatch(s, win, out, null);
       m.carry = [out.state[0], out.state[1], out.state[2]];

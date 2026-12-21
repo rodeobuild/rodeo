@@ -13,24 +13,12 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 use crate::blend::{blend_pixel, Mode};
-use crate::paint_basic::{answer, batch, build_up, bytes_at, for_dab, mode_at, Dirty, Pic, Win};
+use crate::paint_basic::{answer, batch, build_up, for_dab, mode_at, Dirty, Pic, Win};
 
 /// hash01 (retouchStroke.ts): a small hash of two numbers, 0–1, the same for the same pair.
 fn hash01(x: f64, y: f64) -> f64 {
     let s = js::sin(x * 127.1 + y * 311.7) * 43758.5453;
     s - s.floor()
-}
-
-/// The source's bytes: the last input (the tail).
-fn tail_bytes(input: &Value) -> Result<&[u8], String> {
-    let len = match input {
-        Value::Arr(a) => a.len(),
-        _ => 0,
-    };
-    if len == 0 {
-        return Err("paint: the source's bytes are missing".into());
-    }
-    bytes_at(input, len - 1)
 }
 
 /// The Art History Brush's PRNG: s = (s × 1103515245 + 12345) & 0x7fffffff, read as a JavaScript number (ToInt32 of the
@@ -96,16 +84,16 @@ fn art_dab(pic: Pic, win: &Win, src: &[u8], raster: &mut [u8], dirty: &mut Dirty
 }
 
 /// Art History Brush (op 4201). Numbers from 13: size, area, opacity (a fraction), length, turn. State: [seed].
-fn art_history(input: &Value) -> Result<Value, String> {
+fn art_history(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
-    let tail = tail_bytes(input)?;
+    let tail: &[u8] = &b.tail;
     if tail.len() != b.win.ww * b.win.wh * 4 {
         return Err("paint: the source's window differs from the picture's".into());
     }
     let o = Art { size: nums[13], area: nums[14], opacity: nums[15], length: nums[16], turn: nums[17] };
     let mut seed = b.state.first().copied().unwrap_or(7.0);
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
     let mut raster = std::mem::take(&mut b.raster);
@@ -120,9 +108,9 @@ fn art_history(input: &Value) -> Result<Value, String> {
 /// Stamp (op 4202). Numbers from 13: size, hardness, opacity, flow (percentages), mode (BLEND_MODES' index), dx, dy (the
 /// offset, fractions allowed for a non-aligned pattern), wrap (1 for a pattern that repeats), jitter (0 for none), the
 /// source window's sox, soy, sw, sh, and the source picture's width and height. The tail is the source window's bytes.
-fn stamp(input: &Value) -> Result<Value, String> {
+fn stamp(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
-    let tail = tail_bytes(input)?;
+    let tail: &[u8] = &b.tail;
     let (size, hardness, opacity, flow) = (nums[13], nums[14], nums[15], nums[16]);
     let mode: Mode = mode_at(nums[17])?;
     let (dx, dy) = (nums[18], nums[19]);
@@ -136,10 +124,10 @@ fn stamp(input: &Value) -> Result<Value, String> {
     let a = opacity / 100.0;
     let flow = flow / 100.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     let mut cover = std::mem::take(&mut b.cover);
     for k in (0..b.dabs.len()).step_by(2) {
@@ -173,10 +161,10 @@ fn stamp(input: &Value) -> Result<Value, String> {
     Ok(answer(b, dirty))
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
     match own {
-        1 => art_history(&input),
-        2 => stamp(&input),
+        1 => art_history(&mut input),
+        2 => stamp(&mut input),
         _ => Err(format!("no operation {own} in paint_retouch")),
     }
 }

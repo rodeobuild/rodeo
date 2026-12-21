@@ -11,7 +11,7 @@ use crate::paint_basic::{answer, batch, lay_set, mode_at, Dirty};
 
 /// Paint Bucket (op 1). Numbers from 13: tolerance, anti-alias (0 or 1), contiguous (0 or 1), opacity, blend mode
 /// (BLEND_MODES' index), the foreground r, g, b.
-fn bucket(input: &Value) -> Result<Value, String> {
+fn bucket(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (tolerance, anti, contiguous, opacity) = (nums[13], nums[14] != 0.0, nums[15] != 0.0, nums[16]);
     let mode = mode_at(nums[17])?;
@@ -23,9 +23,9 @@ fn bucket(input: &Value) -> Result<Value, String> {
     }
     let (x, y) = (b.dabs[0].floor() as i64, b.dabs[1].floor() as i64);
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let m = flood_mask(before, pic.w, pic.h, x, y, tolerance, contiguous, anti);
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let mut raster = std::mem::take(&mut b.raster);
     let (mut x0, mut y0, mut x1, mut y1) = (pic.w as i64, pic.h as i64, -1i64, -1i64);
     for p in 0..m.len() {
@@ -109,7 +109,7 @@ fn stop(colors: u32, t: f64, fg: [f64; 3], bg: [f64; 3]) -> ([f64; 3], f64) {
 
 /// Gradient Tool (op 2). Numbers from 13: shape (0 to 4, see shape_t), colours (0 to 3, see stop), reverse (0 or 1),
 /// dither (0 or 1), opacity, blend mode, the foreground r, g, b and the background r, g, b.
-fn gradient(input: &Value) -> Result<Value, String> {
+fn gradient(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let shape = nums[13] as u32;
     let colors = nums[14] as u32;
@@ -130,8 +130,8 @@ fn gradient(input: &Value) -> Result<Value, String> {
         return Ok(answer(b, dirty));
     }
     let pic = b.pic;
-    let before = b.before;
-    let mask = b.mask;
+    let before: &[u8] = &b.before;
+    let mask = b.mask.as_deref();
     let mut raster = std::mem::take(&mut b.raster);
     for y in 0..pic.h {
         for x in 0..pic.w {
@@ -159,10 +159,10 @@ fn gradient(input: &Value) -> Result<Value, String> {
     Ok(answer(b, dirty))
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
     match own {
-        1 => bucket(&input),
-        2 => gradient(&input),
+        1 => bucket(&mut input),
+        2 => gradient(&mut input),
         _ => Err(format!("no operation {own} in paint_fill")),
     }
 }

@@ -17,6 +17,7 @@
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::held_start;
 use crate::blend::{self, blend_color, blend_pixel, Mode};
 
 /// A Uint8ClampedArray store: NaN as 0, clamped to 0–255, rounded half to even.
@@ -208,73 +209,91 @@ pub(crate) fn mode_at(index: f64) -> Result<Mode, String> {
     blend::mode_of(index as usize).ok_or_else(|| "a blend mode the module does not run".to_string())
 }
 
-/// The window's inputs, as the common first inputs describe them.
-pub(crate) struct Batch<'a> {
+/// The window's inputs, as the common first inputs describe them. The inputs are taken over (not copied): the raster window,
+/// the before window (or none), the mask, the cover, the dabs, the state and the tail (the last input) are owned here.
+pub(crate) struct Batch {
     pub raster: Vec<u8>,
-    pub before: &'a [u8],
-    pub mask: Option<&'a [u8]>,
+    pub before: Vec<u8>,
+    pub mask: Option<Vec<u8>>,
     pub cover: Vec<f32>,
-    pub dabs: &'a [f64],
+    pub dabs: Vec<f64>,
     pub state: Vec<f64>,
+    pub tail: Vec<u8>,
     pub win: Win,
     pub pic: Pic,
 }
 
-pub(crate) fn bytes_at(input: &Value, i: usize) -> Result<&[u8], String> {
-    match input.at(i) {
+/// Takes input `i` out of the call's input (its slot is left empty), so a window's bytes are moved, not copied.
+pub(crate) fn take_at(input: &mut Value, i: usize) -> Value {
+    match input {
+        Value::Arr(a) => a.get_mut(i).map(|v| std::mem::replace(v, Value::Null)).unwrap_or(Value::Undefined),
+        _ => Value::Undefined,
+    }
+}
+
+pub(crate) fn take_bytes(input: &mut Value, i: usize) -> Result<Vec<u8>, String> {
+    match take_at(input, i) {
         Value::Bytes(b) => Ok(b),
         _ => Err("a Uint8Array was expected".into()),
     }
 }
 
-pub(crate) fn f32s_at(input: &Value, i: usize) -> Result<Vec<f32>, String> {
-    match input.at(i) {
-        Value::F32s(v) => Ok(v.clone()),
-        _ => Err("a Float32Array was expected".into()),
-    }
-}
-
-pub(crate) fn f64s_at(input: &Value, i: usize) -> Result<&[f64], String> {
-    match input.at(i) {
-        Value::F64s(v) => Ok(v),
-        _ => Err("a Float64Array was expected".into()),
-    }
-}
-
 /// The common inputs (0 to 5) and window numbers (6 to 12), checked against each other.
-pub(crate) fn batch<'a>(input: &'a Value) -> Result<(Batch<'a>, Vec<f64>), String> {
+pub(crate) fn batch(input: &mut Value) -> Result<(Batch, Vec<f64>), String> {
     batch_with(input, true)
 }
 
 /// batch, where `need_before` says whether the op reads the before window: an op that does not may be given it empty
-/// (the TypeScript then sends no copy of the stroke's start picture).
-pub(crate) fn batch_with<'a>(input: &'a Value, need_before: bool) -> Result<(Batch<'a>, Vec<f64>), String> {
-    let n = |i: usize| input.at(i).as_f64().unwrap_or(f64::NAN);
-    let raster = bytes_at(input, 0)?.to_vec();
-    let before = bytes_at(input, 1)?;
-    let mask_bytes = bytes_at(input, 2)?;
-    let cover = f32s_at(input, 3)?;
-    let dabs = f64s_at(input, 4)?;
-    let state = f64s_at(input, 5)?.to_vec();
-    let win = Win { ox: n(8) as i64, oy: n(9) as i64, ww: n(6) as usize, wh: n(7) as usize };
-    let pic = Pic { w: n(10) as usize, h: n(11) as usize };
-    let has_mask = n(12) != 0.0;
-    let nw = win.ww * win.wh;
-    let before_ok = before.len() == nw * 4 || (!need_before && before.is_empty());
-    if raster.len() != nw * 4 || !before_ok || (has_mask && mask_bytes.len() != nw) || (!cover.is_empty() && cover.len() != nw) || dabs.len() % 2 != 0 {
-        return Err("paint: a window's size differs from its width and height".into());
-    }
-    let mask = if has_mask { Some(mask_bytes) } else { None };
+/// (the TypeScript then sends no copy of the stroke's start picture). Input 1 is either the before window's bytes, or the
+/// key of a start picture the module holds (held_start.rs), whose window is cut here.
+pub(crate) fn batch_with(input: &mut Value, need_before: bool) -> Result<(Batch, Vec<f64>), String> {
     let len = match input {
         Value::Arr(a) => a.len(),
         _ => 0,
     };
-    let nums: Vec<f64> = (0..len).map(n).collect();
-    Ok((Batch { raster, before, mask, cover, dabs, state, win, pic }, nums))
+    let nums: Vec<f64> = (0..len).map(|i| input.at(i).as_f64().unwrap_or(f64::NAN)).collect();
+    let n = |i: usize| nums.get(i).copied().unwrap_or(f64::NAN);
+    let win = Win { ox: n(8) as i64, oy: n(9) as i64, ww: n(6) as usize, wh: n(7) as usize };
+    let pic = Pic { w: n(10) as usize, h: n(11) as usize };
+    let has_mask = n(12) != 0.0;
+    let nw = win.ww * win.wh;
+    let raster = take_bytes(input, 0)?;
+    let before = match take_at(input, 1) {
+        Value::Bytes(b) => b,
+        Value::F64s(key) => held_start::cut(&key, &win, need_before)?,
+        _ => return Err("a Uint8Array was expected".into()),
+    };
+    let before_ok = before.len() == nw * 4 || (!need_before && before.is_empty());
+    let mask_bytes = take_bytes(input, 2)?;
+    let cover = match take_at(input, 3) {
+        Value::F32s(v) => v,
+        _ => return Err("a Float32Array was expected".into()),
+    };
+    let dabs = match take_at(input, 4) {
+        Value::F64s(v) => v,
+        _ => return Err("a Float64Array was expected".into()),
+    };
+    let state = match take_at(input, 5) {
+        Value::F64s(v) => v,
+        _ => return Err("a Float64Array was expected".into()),
+    };
+    let tail = if len > 0 {
+        match take_at(input, len - 1) {
+            Value::Bytes(b) => b,
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    if raster.len() != nw * 4 || !before_ok || (has_mask && mask_bytes.len() != nw) || (!cover.is_empty() && cover.len() != nw) || dabs.len() % 2 != 0 {
+        return Err("paint: a window's size differs from its width and height".into());
+    }
+    let mask = if has_mask { Some(mask_bytes) } else { None };
+    Ok((Batch { raster, before, mask, cover, dabs, state, tail, win, pic }, nums))
 }
 
 /// The answer: the window's raster, cover and state, and the dirty box.
-pub(crate) fn answer(b: Batch<'_>, dirty: Dirty) -> Value {
+pub(crate) fn answer(b: Batch, dirty: Dirty) -> Value {
     Value::obj()
         .set("raster", Value::Bytes(b.raster))
         .set("cover", Value::F32s(b.cover))
@@ -284,7 +303,7 @@ pub(crate) fn answer(b: Batch<'_>, dirty: Dirty) -> Value {
 }
 
 /// Brush (op 3901). Numbers from 13: size, hardness, opacity, flow, mode (BLEND_MODES' index), fg r, g, b.
-fn brush(input: &Value) -> Result<Value, String> {
+fn brush(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness, opacity, flow) = (nums[13], nums[14], nums[15], nums[16]);
     let mode = mode_at(nums[17])?;
@@ -292,10 +311,10 @@ fn brush(input: &Value) -> Result<Value, String> {
     let a = opacity / 100.0;
     let flow = flow / 100.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     let mut cover = std::mem::take(&mut b.cover);
     for k in (0..b.dabs.len()).step_by(2) {
@@ -311,17 +330,17 @@ fn brush(input: &Value) -> Result<Value, String> {
 }
 
 /// Pencil (op 3902). Numbers from 13: size, opacity, mode, the colour r, g, b (the Auto Erase choice is made by the caller).
-fn pencil(input: &Value) -> Result<Value, String> {
+fn pencil(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, opacity) = (nums[13], nums[14]);
     let mode = mode_at(nums[15])?;
     let colour = [nums[16], nums[17], nums[18]];
     let a = opacity / 100.0;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     let mut cover = std::mem::take(&mut b.cover);
     for k in (0..b.dabs.len()).step_by(2) {
@@ -338,7 +357,7 @@ fn pencil(input: &Value) -> Result<Value, String> {
 
 /// Color Replacement (op 3903). Numbers from 13: size, hardness, tolerance, mode (a hue mode's index), fg r, g, b, and the
 /// sample's r, g, b, a (the pixel the stroke began on, which the caller found).
-fn colour_replace(input: &Value) -> Result<Value, String> {
+fn colour_replace(input: &mut Value) -> Result<Value, String> {
     let (mut b, nums) = batch(input)?;
     let (size, hardness, tolerance) = (nums[13], nums[14], nums[15]);
     let mode = mode_at(nums[16])?;
@@ -346,10 +365,10 @@ fn colour_replace(input: &Value) -> Result<Value, String> {
     let sample = [nums[20], nums[21], nums[22], nums[23]];
     let tol = tolerance * 2.55;
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
-    let before = b.before;
+    let before: &[u8] = &b.before;
     let mut raster = std::mem::take(&mut b.raster);
     for k in (0..b.dabs.len()).step_by(2) {
         let (x, y) = (b.dabs[k], b.dabs[k + 1]);
@@ -374,15 +393,15 @@ fn colour_replace(input: &Value) -> Result<Value, String> {
 
 /// Mixer Brush (op 3904). The state is the carried colour r, g, b and the paint left. Numbers from 13: size, hardness, wet,
 /// mix (both as Opacity-style percentages), which the module divides by 100 as the TypeScript does.
-fn mixer(input: &Value) -> Result<Value, String> {
-    let (mut b, nums) = batch(input)?;
+fn mixer(input: &mut Value) -> Result<Value, String> {
+    let (mut b, nums) = batch_with(input, false)?;
     let (size, hardness) = (nums[13], nums[14]);
     let wet = nums[15] / 100.0;
     let mix = nums[16] / 100.0;
     let mut carry = [b.state.first().copied().unwrap_or(0.0), b.state.get(1).copied().unwrap_or(0.0), b.state.get(2).copied().unwrap_or(0.0)];
     let mut paint = b.state.get(3).copied().unwrap_or(1.0);
     let mut dirty = Dirty::default();
-    let mask = b.mask;
+    let mask = b.mask.as_deref();
     let win = b.win;
     let pic = b.pic;
     let mut raster = std::mem::take(&mut b.raster);
@@ -410,12 +429,13 @@ fn mixer(input: &Value) -> Result<Value, String> {
     Ok(answer(b, dirty))
 }
 
-pub fn call(own: u32, input: Value) -> Result<Value, String> {
+pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
     match own {
-        1 => brush(&input),
-        2 => pencil(&input),
-        3 => colour_replace(&input),
-        4 => mixer(&input),
+        1 => brush(&mut input),
+        2 => pencil(&mut input),
+        3 => colour_replace(&mut input),
+        4 => mixer(&mut input),
+        5 | 6 => held_start::call(own, &mut input),
         _ => Err(format!("no operation {own} in paint_basic")),
     }
 }
