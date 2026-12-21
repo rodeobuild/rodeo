@@ -4,7 +4,6 @@
 // values to the bit. No DOM, no words.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { NO_WASM } from "@rodeo.build/format";
 import { dist, signedAreaTs } from "./geom.ts";
 import { wasm } from "./wasm.ts";
 
@@ -20,13 +19,26 @@ const ARC_STEPS = 6;
  * `arc` (MIN_ARCS at the least), and each chord bulges outwards by BULGE of its
  * length. Null when the outline has no area.
  */
+// The fast lane's input and answer (2026-12-21): the outline's x, y pairs and the arc in one kept array (made again only when
+// the corner count changes), the cloud's numbers into a kept array that grows only for a longer cloud.
+let CLOUD_IN = new Float64Array(0);
+let CLOUD_OUT = new Float64Array(256);
 export function cloudOutline(outline: readonly Pt[], arc: number): Pt[] | null {
-  const out = wasm.call(3501, [outline.flatMap((p) => [p.x, p.y]), arc]);
-  if (out === NO_WASM) return cloudOutlineTs(outline, arc);
-  if (out === null) return null;
-  const r = out as number[];
+  const n = outline.length * 2 + 1;
+  if (CLOUD_IN.length !== n) CLOUD_IN = new Float64Array(n);
+  for (let i = 0; i < outline.length; i++) {
+    CLOUD_IN[2 * i] = outline[i]!.x;
+    CLOUD_IN[2 * i + 1] = outline[i]!.y;
+  }
+  CLOUD_IN[n - 1] = arc;
+  let k = wasm.fastInto(3501, CLOUD_IN, CLOUD_OUT);
+  if (k > CLOUD_OUT.length) {
+    CLOUD_OUT = new Float64Array(k);
+    k = wasm.fastInto(3501, CLOUD_IN, CLOUD_OUT);
+  }
+  if (k < 0) return cloudOutlineTs(outline, arc);
   const pts: Pt[] = [];
-  for (let i = 0; i < r.length; i += 2) pts.push({ x: r[i], y: r[i + 1] });
+  for (let i = 0; i < k; i += 2) pts.push({ x: CLOUD_OUT[i]!, y: CLOUD_OUT[i + 1]! });
   return pts;
 }
 

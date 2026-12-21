@@ -8,7 +8,6 @@
 // The sort in distributeAxis is V8's own (js::sort_by in the Rust, Array.prototype.sort in the TypeScript), so NaN corners
 // order the same way in both. The module answers in the order the TypeScript sets its Map, and the Map is built in that order.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** What lines up: the low edge (left, bottom), the centre, the high edge (right, top), the insertion point, or the gaps between. */
@@ -29,16 +28,6 @@ export interface Item {
 /** The measure's code for the module: the order of Measure. */
 const BY: Record<Measure, number> = { min: 0, center: 1, max: 2, insertion: 3, spacing: 4 };
 
-/** The items along one axis, six numbers each: low, high, insertion point, whether it has one, locus point, whether it is a locus. */
-function packAxis(list: readonly Item[], axis: number): number[] {
-  const flat: number[] = [];
-  for (const it of list) {
-    const ins = it.insertion?.[axis];
-    const loc = it.locus?.[axis];
-    flat.push(it.lo[axis] ?? NaN, it.hi[axis] ?? NaN, ins ?? NaN, ins !== undefined && ins !== null ? 1 : 0, loc ?? NaN, it.locus ? 1 : 0);
-  }
-  return flat;
-}
 
 /** value (alignDistribute.ts): the number an object lines up by along an axis. */
 function valueTs(it: Item, axis: number, by: Measure): number {
@@ -51,16 +40,46 @@ function valueTs(it: Item, axis: number, by: Measure): number {
 }
 
 /** How far each object moves along `axis` (0 x, 1 y, 2 z) to line up, the one it lines up with left out. */
+// The fast lane's arrays (2026-12-21): the input (the header, then six numbers an item) and the answer, kept from call to
+// call; the input is made again only when its length changes, the answer grows only for a longer list.
+let ALIGN_IN = new Float64Array(0);
+let DIST_IN = new Float64Array(0);
+let AXIS_OUT = new Float64Array(64);
+/** The six numbers an item along an axis, written from `at` into `buf`: low, high, insertion point, whether it has one, locus point, whether it is a locus. */
+function writeAxisItems(buf: Float64Array, at: number, list: readonly Item[], axis: number): void {
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i]!;
+    const ins = it.insertion?.[axis];
+    const loc = it.locus?.[axis];
+    const j = at + 6 * i;
+    buf[j] = it.lo[axis] ?? NaN;
+    buf[j + 1] = it.hi[axis] ?? NaN;
+    buf[j + 2] = ins ?? NaN;
+    buf[j + 3] = ins !== undefined && ins !== null ? 1 : 0;
+    buf[j + 4] = loc ?? NaN;
+    buf[j + 5] = it.locus ? 1 : 0;
+  }
+}
+/** Runs a fast-lane op on `input` into AXIS_OUT (made large enough for `need` numbers first, so one call): its count, or -1. */
+function axisFast(op: number, input: Float64Array, need: number): number {
+  if (AXIS_OUT.length < need) AXIS_OUT = new Float64Array(need);
+  return wasm.fastInto(op, input, AXIS_OUT);
+}
+
 export function alignAxis(list: readonly Item[], axis: number, by: Measure, reference: string | null): Map<string, number> {
   const loci = list.filter((it) => it.locus);
   const anchor = list.find((it) => it.id === reference) ?? (loci.length === 1 ? loci[0] : null);
   const anchorIndex = anchor ? list.indexOf(anchor) : -1;
-  const out = wasm.call(3301, [BY[by], anchorIndex, packAxis(list, axis)]);
-  if (out === NO_WASM) return alignAxisTs(list, axis, by, anchor);
-  const r = out as number[];
+  const n = 2 + 6 * list.length;
+  if (ALIGN_IN.length !== n) ALIGN_IN = new Float64Array(n);
+  ALIGN_IN[0] = BY[by];
+  ALIGN_IN[1] = anchorIndex;
+  writeAxisItems(ALIGN_IN, 2, list, axis);
+  const k = axisFast(3301, ALIGN_IN, 2 * list.length);
+  if (k < 0) return alignAxisTs(list, axis, by, anchor);
   const moves = new Map<string, number>();
   list.forEach((it, i) => {
-    if (r[2 * i] === 1) moves.set(it.id, r[2 * i + 1]);
+    if (AXIS_OUT[2 * i] === 1) moves.set(it.id, AXIS_OUT[2 * i + 1]!);
   });
   return moves;
 }
@@ -79,12 +98,15 @@ export function alignAxisTs(list: readonly Item[], axis: number, by: Measure, an
 
 /** How far each object moves along `axis` (0 x, 1 y, 2 z) to be spread evenly, the outermost two staying. */
 export function distributeAxis(list: readonly Item[], axis: number, by: Measure): Map<string, number> {
-  const out = wasm.call(3302, [BY[by], packAxis(list, axis)]);
-  if (out === NO_WASM) return distributeAxisTs(list, axis, by);
+  const n = 1 + 6 * list.length;
+  if (DIST_IN.length !== n) DIST_IN = new Float64Array(n);
+  DIST_IN[0] = BY[by];
+  writeAxisItems(DIST_IN, 1, list, axis);
+  const count = axisFast(3302, DIST_IN, 2 * list.length);
+  if (count < 0) return distributeAxisTs(list, axis, by);
   // [index, move] pairs in the order the TypeScript sets them, so the Map has the same insertion order
-  const r = out as number[];
   const moves = new Map<string, number>();
-  for (let k = 0; k < r.length; k += 2) moves.set(list[r[k]].id, r[k + 1]);
+  for (let k = 0; k < count; k += 2) moves.set(list[AXIS_OUT[k]!]!.id, AXIS_OUT[k + 1]!);
   return moves;
 }
 

@@ -127,6 +127,42 @@ pub fn increment_moves(flags: &[f64], plan: f64, step: f64, rows: &[f64]) -> Vec
     out
 }
 
+/// The fast lane (lib.rs `fast`, 2026-12-21): alignAxis (op 3301), distributeAxis (3302) and incrementMoves (3303) on the
+/// numbers as the TypeScript writes them into one kept array, the same functions as `call`, so the same answers to the bit.
+/// alignAxis: [by, anchor (-1 for none), six numbers an item]; [flag, move] per item, flag 0 for the anchor.
+/// distributeAxis: [by, six numbers an item]; [index, move] pairs. incrementMoves: [x, y, z on, plan, step, rows].
+/// False for a shape with no fast form (the general call then answers it, or throws).
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    match own {
+        1 if input.len() >= 2 && (input.len() - 2) % 6 == 0 => {
+            let by = input[0] as u32;
+            let anchor = input[1];
+            let anchor = if anchor >= 0.0 { Some(anchor as usize) } else { None };
+            let list = items(&input[2..]);
+            for m in align_axis(&list, by, anchor) {
+                match m {
+                    Some(d) => out.extend([1.0, d]),
+                    None => out.extend([0.0, 0.0]),
+                }
+            }
+            true
+        }
+        2 if !input.is_empty() && (input.len() - 1) % 6 == 0 => {
+            let by = input[0] as u32;
+            let list = items(&input[1..]);
+            for (i, d) in distribute_axis(&list, by) {
+                out.extend([i as f64, d]);
+            }
+            true
+        }
+        3 if input.len() >= 5 => {
+            out.extend(increment_moves(&input[0..3], input[3], input[4], &input[5..]));
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // alignAxis: [by, anchor (-1 for none), [six numbers an item]]: [flag, move] per item, flag 0 for the anchor

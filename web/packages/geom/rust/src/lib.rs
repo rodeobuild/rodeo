@@ -198,6 +198,8 @@ pub fn fast(op: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
         23 => anim_path::fast(op % 100, input, out),
         17 => custom_shape_math::fast(op % 100, input, out),
         13 => deform::fast(op % 100, input, out),
+        35 => cloud::fast(op % 100, input, out),
+        33 => align_distribute::fast(op % 100, input, out),
         25 => dimension_layout::fast(op % 100, input, out),
         34 => scale_objects::fast(op % 100, input, out),
         24 => calculator_maths::fast(op % 100, input, out),

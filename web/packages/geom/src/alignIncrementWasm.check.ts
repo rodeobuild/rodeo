@@ -36,6 +36,17 @@ callWasm.call = (op: number, input: unknown): unknown => {
   return realCall(op, input);
 };
 
+// incrementMoves answers on the fast lane (wasm.fastInto, 2026-12-21): counted and run strictly
+const intoWasm = wasm as unknown as { fastInto: (op: number, input: unknown, out: Float64Array, strict?: boolean) => number };
+const realFastInto = intoWasm.fastInto;
+intoWasm.fastInto = (op: number, input: unknown, out: Float64Array, strict?: boolean): number => {
+  if (op === 3303 && wasm.inUse()) {
+    moduleCalls++;
+    return realFastInto.call(wasm, op, input, out, true);
+  }
+  return realFastInto.call(wasm, op, input, out, strict);
+};
+
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

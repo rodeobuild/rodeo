@@ -86,11 +86,13 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
   string per solve, which costs more than the arithmetic. Kept for parity; a flat numbers-only form would cut it.
 - Conduit fill, conduitFor: TypeScript 25 ns, module 498 ns; the same cause as the conductor (the trade areas cross as an
   array per call). suggestedFill is not timed on its own.
-- Align and distribute, 12 boxes: alignAxis TypeScript 333 ns, module 1684 ns; distributeAxis (spacing) 466 ns against
-  1542. Slower: each call packs the items into a flat array and reads the answer back. Kept for parity.
+- Align and distribute, 12 boxes (2026-12-21, fastInto into kept arrays, lib.rs arm 33, `alignDistributeWasm.check.ts`, 6,000 cases,
+  all pass): alignAxis TypeScript 379 ns, module 554 ns (was 333 against 1,684); distributeAxis (spacing) 480 against 643 ns (was
+  466 against 1,542). The gap is about 160 to 175 ns a call, over the 50 ns floor; not profiled. Open.
 - Scale objects: scaleAbout TypeScript 12.9 ns, module 57.1 ns (`scaleObjectsWasm.check.ts`, 2026-12-21, fastInto into a kept buffer); inside the 50 ns floor, so resolved (was 95.5 against 12.5). distanceFactor is resolved (see its line).
-- Align by increment, incrementMoves over 200 objects: TypeScript 1.35 ms, module 11.2 ms. Slower for the same reason
-  (the rows cross as a flat array and the answer comes back as one). Kept for parity.
+- Align by increment, incrementMoves over 200 objects (2026-12-21, fastInto into kept arrays, `alignIncrementWasm.check.ts`, 4,000
+  cases, all pass): TypeScript 1.47 ms, module 2.93 ms (was 1.35 against 11.2). js::round is pure arithmetic, so the gap of about
+  1.5 ms (7 µs a row) is not the maths; not profiled. Open.
 - Adjacency links, per plan: fifty links 0.047 ms in the module against 0.015 ms in TypeScript (the rings and ends handed over as flat arrays per call).
 - Massing, per massing: a pitched two-floor massing 0.046 ms against 0.070 ms in TypeScript (the faces handed back as flat arrays).
 - Roof, per roof: a 24-sided polygon 0.770 ms against 2.843 ms in TypeScript; a hipped rectangle 0.026 against 0.048 ms.

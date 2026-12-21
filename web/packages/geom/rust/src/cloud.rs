@@ -76,6 +76,23 @@ pub fn cloud_outline(outline: &[P], arc: f64) -> Option<Vec<f64>> {
     }
 }
 
+/// The fast lane (lib.rs `fast`, 2026-12-21): cloudOutline (op 3501) on the numbers as they are: the outline's x, y pairs,
+/// then the arc. A null outline (no area) is left to the TypeScript body, which gives the same null.
+pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
+    if own != 1 || input.is_empty() || (input.len() - 1) % 2 != 0 {
+        return false;
+    }
+    let arc = input[input.len() - 1];
+    let outline: Vec<P> = input[..input.len() - 1].chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect();
+    match cloud_outline(&outline, arc) {
+        Some(pts) => {
+            out.extend_from_slice(&pts);
+            true
+        }
+        None => false,
+    }
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // cloudOutline(flat outline x, y pairs, arc): the cloud's flat points, or null
