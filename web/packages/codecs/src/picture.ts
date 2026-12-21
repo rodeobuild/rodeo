@@ -7,7 +7,7 @@ import { tgaPng } from "./tga.ts";
 export type ImageMime = "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp";
 
 /** The image type of a file's first bytes, for the types a texture can show; null for any other (a TGA, a DDS, a TIFF). */
-export function imageMime(bytes: Uint8Array): ImageMime | null {
+export function imageMimeTs(bytes: Uint8Array): ImageMime | null {
   const at = (i: number): number => bytes[i] ?? -1;
   if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return "image/png";
   if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
@@ -22,7 +22,7 @@ export function imageMime(bytes: Uint8Array): ImageMime | null {
  * picture of game and modelling formats) decoded to a PNG. Null for any other picture, or a TGA that can't be read.
  */
 export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array; mime: ImageMime } | null {
-  const mime = imageMime(bytes);
+  const mime = imageMimeTs(bytes);
   if (mime) return { image: bytes, mime };
   if (!/\.tga$/i.test(name)) return null;
   try {

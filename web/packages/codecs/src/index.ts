@@ -9,11 +9,12 @@ import { gunzip as gunzipTs } from "./gzip.ts";
 import { stepString as stepStringTs } from "./step21.ts";
 import { zipFiles as zipFilesTs } from "./zip.ts";
 import { unzip as unzipWith } from "./unzip.ts";
-import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
+import { imageMimeTs, pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
 import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
 import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
-import { maskAlpha as maskAlphaTs } from "./dib.ts";
-import { joinParts as joinPartsTs } from "./parts.ts";
+import { dibBitsOffsetTs, maskAlpha as maskAlphaTs } from "./dib.ts";
+import { encodePartsTs, joinParts as joinPartsTs } from "./parts.ts";
+import { readCompoundFileTs } from "./cfb.ts";
 import { wasm } from "./wasm.ts";
 import { decodeEntities as decodeEntitiesTs, parseXml as parseXmlTs, xmlOfFlat, type XmlFlat, type XmlNode } from "./xml.ts";
 import { decodeJpeg as decodeJpegTs, decodeJpegSamples as decodeJpegSamplesTs, type JpegPixels, type JpegSamples } from "./jpeg.ts";
@@ -220,7 +221,14 @@ export function decodeEntities(s: string): string {
   return out === NO_WASM ? decodeEntitiesTs(s) : (out as string);
 }
 export type { GifFrameBlock, GifFrameOptions, GifHead, GifPalette, ImageMime, PngImage, TgaImage };
-export { imageMime } from "./picture.ts";
+/**
+ * The image type of a file's first bytes (picture.ts's imageMimeTs), in codecs.wasm's op 800. The module copies the whole
+ * input in to read a header: 0.43 us against the TypeScript's 0.15 us for a 16-byte PNG header (Node, 2026-12-15).
+ */
+export function imageMime(bytes: Uint8Array): ImageMime | null {
+  const out = wasm.call(800, [bytes]);
+  return out === NO_WASM ? imageMimeTs(bytes) : (out as ImageMime | null);
+}
 
 /**
  * The smallest TGA (in bytes) that readTga hands to codecs.wasm. Measured (TypeScript against the module, per call): a call
@@ -323,9 +331,36 @@ export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array;
   return out === NO_WASM ? pictureOfTs(bytes, name) : (out as { image: Uint8Array; mime: ImageMime } | null);
 }
 
-export { isCompoundFile, readCompoundFile } from "./cfb.ts";
+export { isCompoundFile } from "./cfb.ts";
 
-export { dibBitsOffset, MAX_DIB_PIXELS, maskAlpha, type Rgb, type SrcRect } from "./dib.ts";
+/**
+ * A compound file's streams, by path (cfb.ts's readCompoundFileTs), in codecs.wasm's op 501: every stream is read up front
+ * and the whole file copied in, so a caller that wants one stream pays for all of them (see the note above on unzip).
+ * A stream that fails to read throws its message when its thunk is called, as the TypeScript does.
+ */
+export function readCompoundFile(bytes: Uint8Array): Map<string, () => Uint8Array> {
+  const out = wasm.call(501, [bytes]);
+  if (out === NO_WASM) return readCompoundFileTs(bytes);
+  const streams = new Map<string, () => Uint8Array>();
+  for (const [name, data, message] of out as [string, Uint8Array | null, string | undefined][]) {
+    streams.set(name, () => {
+      if (data === null) throw new Error(message);
+      return data;
+    });
+  }
+  return streams;
+}
+
+export { MAX_DIB_PIXELS, maskAlpha, type Rgb, type SrcRect } from "./dib.ts";
+
+/**
+ * Where the bits of the DIB at `bmi` start (dib.ts's dibBitsOffsetTs), in codecs.wasm's op 1103. The module copies the whole
+ * buffer in to read a header: 0.45 us against the TypeScript's 0.039 us on a 1 KB buffer (Node, 2026-12-15).
+ */
+export function dibBitsOffset(bytes: Uint8Array, bmi: number): number {
+  const out = wasm.call(1103, [bytes, bmi]);
+  return out === NO_WASM ? dibBitsOffsetTs(bytes, bmi) : (out as number);
+}
 export type { ImageColor, JpegPixels, JpegSamples, Pixels };
 
 // The mask pass with the two predicates the module has (op 1102: a dark mask pixel, and a colour key). They go to the
@@ -434,7 +469,16 @@ export function inflateZlib(src: Uint8Array): Uint8Array {
   return out === NO_WASM ? inflateZlibTs(src) : (out as Uint8Array);
 }
 export { ADAM7, paeth } from "./pngInterlace.ts";
-export { encodeParts, partsBlob, PartsWriter } from "./parts.ts";
+export { partsBlob, PartsWriter } from "./parts.ts";
+
+/**
+ * The UTF-8 bytes of the pieces joined (parts.ts's encodePartsTs), in codecs.wasm's op 1301. The module copies every piece
+ * in and out: 1.9 ms against the TypeScript's 0.8 at 8 M characters (2026-12-15). Lone surrogates go to the TypeScript.
+ */
+export function encodeParts(parts: readonly string[]): Uint8Array {
+  const out = wasm.call(1301, [parts]);
+  return out === NO_WASM ? encodePartsTs(parts) : (out as Uint8Array);
+}
 export { wasm } from "./wasm.ts";
 
 // joinParts goes to codecs.wasm's op 1300 once it is warm and the list has JOIN_MODULE_FROM lines or more. Measured

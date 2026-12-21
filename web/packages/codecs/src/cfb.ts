@@ -28,7 +28,7 @@ export function isCompoundFile(bytes: Uint8Array): boolean {
  * for. Throws when the file isn't one or its tables are damaged; a stream whose chain is damaged
  * throws when read.
  */
-export function readCompoundFile(bytes: Uint8Array): Map<string, () => Uint8Array> {
+export function readCompoundFileTs(bytes: Uint8Array): Map<string, () => Uint8Array> {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a compound file");
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u32 = (at: number): number => v.getUint32(at, true);

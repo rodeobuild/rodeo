@@ -18,7 +18,7 @@ import { crc32 } from "./bytes.ts";
 import * as routed from "./index.ts";
 import { adam7Rows, unfilterRows } from "./pngInterlace.ts";
 import { decodePng, encodePng, inflateZlib } from "./png.ts";
-import { imageMime, pictureOf } from "./picture.ts";
+import { imageMimeTs, pictureOf } from "./picture.ts";
 import { pngOf, readTga, tgaPng } from "./tga.ts";
 import { wasm } from "./wasm.ts";
 
@@ -507,14 +507,14 @@ function passesLength(w: number, h: number, bits: number): number {
   for (const h of heads) {
     const tail = randBytes(int(60));
     const bytes = concat([h, tail]);
-    cmp(SEC, () => wasm.strict(800, [bytes]), () => imageMime(bytes), () => `imageMime of ${Array.from(bytes.subarray(0, 12)).join(" ")}`);
+    cmp(SEC, () => wasm.strict(800, [bytes]), () => imageMimeTs(bytes), () => `imageMime of ${Array.from(bytes.subarray(0, 12)).join(" ")}`);
     for (const name of names) {
       cmp(SEC, () => wasm.strict(801, [bytes, name]), () => pictureOf(bytes, name), () => `pictureOf "${name}" of ${Array.from(bytes.subarray(0, 12)).join(" ")}`);
     }
   }
   for (let i = 0; i < 400; i++) {
     const bytes = randBytes(int(40));
-    cmp(SEC, () => wasm.strict(800, [bytes]), () => imageMime(bytes), () => `imageMime of random bytes`);
+    cmp(SEC, () => wasm.strict(800, [bytes]), () => imageMimeTs(bytes), () => `imageMime of random bytes`);
     const name = pick(names);
     cmp(SEC, () => wasm.strict(801, [bytes, name]), () => pictureOf(bytes, name), () => `pictureOf "${name}" of random bytes`);
   }
@@ -660,7 +660,7 @@ function rleOf(bgra: Uint8Array): Uint8Array[] {
       same(routed.pngOf(5, 6, rgba), pngOf(5, 6, rgba)) &&
       same(routed.encodePng(5, 6, 4, rgba), encodePng(5, 6, 4, rgba)) &&
       same(routed.inflateZlib(new Uint8Array(deflateSync(rgba))), rgba) &&
-      same(routed.imageMime(png), imageMime(png)) &&
+      same(routed.imageMime(png), imageMimeTs(png)) &&
       same(routed.pictureOf(tga, "x.tga"), pictureOf(tga, "x.tga")),
     "index.ts with the module gives the TypeScript's values for TGA, PNG and picture",
   );
@@ -676,7 +676,7 @@ check(!wasm.inUse(), "with wasm.use(null), no module is in use");
   let ok = same(routed.readTga(tga), readTga(tga)) && same(routed.tgaPng(tga), tgaPng(tga));
   ok = ok && same(routed.decodePng(png), decodePng(png)) && same(routed.pngOf(30, 20, rgba), pngOf(30, 20, rgba));
   ok = ok && same(routed.encodePng(30, 20, 3, rgba.subarray(0, 30 * 20 * 3)), encodePng(30, 20, 3, rgba.subarray(0, 30 * 20 * 3)));
-  ok = ok && same(routed.imageMime(png), imageMime(png)) && same(routed.pictureOf(tga, "x.TGA"), pictureOf(tga, "x.TGA"));
+  ok = ok && same(routed.imageMime(png), imageMimeTs(png)) && same(routed.pictureOf(tga, "x.TGA"), pictureOf(tga, "x.TGA"));
   check(ok, "with wasm.use(null), index.ts's TGA, PNG and picture functions give the TypeScript's values");
   const broke = run(() => routed.decodePng(new Uint8Array([1, 2, 3])));
   const want = run(() => decodePng(new Uint8Array([1, 2, 3])));
