@@ -331,12 +331,11 @@ interface Run {
   readonly part: number;
 }
 
-/** A run list as the pure picking loops take it (meshPick.ts): 4 numbers a run (object, part, start, end). */
+/**
+ * A run list as the pure picking loops take it (meshPick.ts): 4 numbers a run (object, part, start, end). Made once when
+ * a group is built (its run list is only pushed to while it is built, then never changed), and kept on the group as `flat`.
+ */
 function flatRuns(runs: readonly Run[]): Int32Array {
-  // kept per run list (a group's runs are built once and read after; a list that grew is flattened again, and the runs
-  // themselves are read-only), so each visibility change and light step doesn't flatten them again
-  const kept = flatRunsOf.get(runs);
-  if (kept && kept.length === runs.length * 4) return kept;
   const out = new Int32Array(runs.length * 4);
   runs.forEach((r, i) => {
     out[4 * i] = r.obj;
@@ -344,10 +343,8 @@ function flatRuns(runs: readonly Run[]): Int32Array {
     out[4 * i + 2] = r.start;
     out[4 * i + 3] = r.end;
   });
-  flatRunsOf.set(runs, out);
   return out;
 }
-const flatRunsOf = new WeakMap<readonly Run[], Int32Array>();
 
 /** A mesh's or lines' merged positions (its position attribute). */
 function positionsOf(o: { readonly geometry: THREE.BufferGeometry }): Float32Array {
@@ -411,6 +408,8 @@ interface FaceGroup {
   readonly mesh: THREE.Mesh;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
+  /** the runs as flatRuns makes them, kept with the list (made once, when the group is built) */
+  readonly flat: Int32Array;
   readonly pick: PickBoxes;
   /** the group's runs and positions as the module keeps them under its key (meshPick.ts's keyed calls); dropped with the group */
   readonly held: KeyedRunSet;
@@ -439,6 +438,8 @@ interface EdgeGroup {
   readonly lines: THREE.LineSegments;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
+  /** the runs as flatRuns makes them, kept with the list (made once, when the group is built) */
+  readonly flat: Int32Array;
   /** the segments' runs and positions as the module keeps them under its key; dropped with the group */
   readonly held: KeyedRunSet;
   /** the same segments drawn dashed where faces hide them (Dashed Hidden Line), made when first needed */
@@ -1796,7 +1797,7 @@ export class View3D {
     const full = g.mesh.geometry;
     if (!g.light) {
       // room for the lightest step's triangles of every object, shown or not
-      const most = lightTriangleRuns(flatRuns(g.runs), LIGHT_DETAIL_MOST, null).length / 3;
+      const most = lightTriangleRuns(g.flat, LIGHT_DETAIL_MOST, null).length / 3;
       if (most * 3 >= g.index.count) {
         g.light = "none";
         return null;
@@ -1811,7 +1812,7 @@ export class View3D {
     for (const [name, attribute] of Object.entries(full.attributes)) if (light.geometry.attributes[name] !== attribute) light.geometry.setAttribute(name, attribute);
     light.geometry.boundingSphere = full.boundingSphere;
     if (light.detail !== detail || light.serial !== this.modelSerial) {
-      const tris = lightTriangleRuns(flatRuns(g.runs), Math.min(detail, LIGHT_DETAIL_MOST), this.objectVisible);
+      const tris = lightTriangleRuns(g.flat, Math.min(detail, LIGHT_DETAIL_MOST), this.objectVisible);
       (light.index.array as Uint32Array).set(tris.subarray(0, light.index.array.length));
       light.count = tris.length;
       light.index.needsUpdate = true;
@@ -3165,8 +3166,9 @@ export class View3D {
     mesh.receiveShadow = true;
     const cutout = textured !== null && this.resourceByIndex.get(fb.texture)?.mask !== undefined;
     const runs = fb.runs;
-    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(mesh) }) };
-    const group: FaceGroup = { mesh, index, runs, pick: this.pickBoxes(fb), held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
+    const flat = flatRuns(runs);
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flat, xyz: positionsOf(mesh) }) };
+    const group: FaceGroup = { mesh, index, runs, flat, pick: this.pickBoxes(fb), held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
     watchHeldSet(group, held.key);
     this.scene.add(mesh);
     this.faces.push(group);
@@ -3197,8 +3199,9 @@ export class View3D {
     const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
     this.scene.add(lines);
     const runs = eb.runs;
-    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(lines) }) };
-    const edge: EdgeGroup = { lines, index, runs, held, dashed: null, sketch: null };
+    const flat = flatRuns(runs);
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flat, xyz: positionsOf(lines) }) };
+    const edge: EdgeGroup = { lines, index, runs, flat, held, dashed: null, sketch: null };
     watchHeldSet(edge, held.key);
     this.edges.push(edge);
   }
@@ -3294,12 +3297,12 @@ export class View3D {
     }
     let items = 0;
     for (const g of this.faces) {
-      const n = fillIndex(g.runs, g.index, 3, this.objectVisible);
+      const n = fillIndex(g.flat, g.index, 3, this.objectVisible);
       g.mesh.geometry.setDrawRange(0, n);
       items += n / 3;
     }
     for (const e of this.edges) {
-      const n = fillIndex(e.runs, e.index, 2, this.objectVisible);
+      const n = fillIndex(e.flat, e.index, 2, this.objectVisible);
       e.lines.geometry.setDrawRange(0, n);
       items += n / 2;
     }
@@ -3920,8 +3923,8 @@ function pointsGeometry(xyz: Float32Array): THREE.BufferGeometry {
 }
 
 /** Writes the vertices of the runs whose object is visible into `index`; returns how many were written (viewIndex.ts). */
-function fillIndex(runs: readonly Run[], index: THREE.BufferAttribute, width: number, visible: Uint8Array): number {
-  const out = fillIndexRuns(flatRuns(runs), width, visible);
+function fillIndex(flat: Int32Array, index: THREE.BufferAttribute, width: number, visible: Uint8Array): number {
+  const out = fillIndexRuns(flat, width, visible);
   (index.array as Uint32Array).set(out.subarray(0, index.array.length));
   index.needsUpdate = true;
   return out.length;

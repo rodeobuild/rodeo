@@ -32,12 +32,19 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
-- 3D view index, flatRuns: the run list is copied to an Int32Array on each call (applyVisibility, the lighter frame's
-  first build). Keeping the flat list on the face group would remove that copy. Open.
-- Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts): its numbers are already in
-  geom per object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the
-  Path2D calls and the handle objects are canvas and object glue. A whole-list batch over the polygons would save one
-  call per polygon at each object-list change, not per gesture, and changes scene.ts's lazy cache; not done. Left as the lead's brief has it.
+- 3D view index, flatRuns (view3d.ts, measured 2026-12-21): the flat run list is now made once when its group is built and kept
+  on the group (`flat` on FaceGroup and EdgeGroup), rather than looked up in a WeakMap per call. The premise was half wrong: the
+  flatten was already cached, a WeakMap hit (18 ns) and no copy after the first call; the kept property reads in 23 ns in the
+  same bare loop, so the change moves no measurable time. Every writer of a run list was checked: the build pushes runs before
+  the group is made, and nothing edits a run list after it (no in-place edits). What is left per visibility change is geom's
+  fillIndex (op 4013, geom/src/viewIndex.ts): the run list crosses into the module on each call, and the index crosses back and
+  is copied into the group's index (`index.array.set`). Holding the run list in the module under a key (the meshPick pattern,
+  the same runs) and writing the index in place would remove both copies. That is geom's crate, not edited in this pass. Open.
+- Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts): its numbers are already in geom per
+  object (bridgeEdges op 1101, edgesOf op 1102, shapeBBox's bounds, handlesOf's trig for an arc's grip); the Path2D calls and
+  the handle objects are canvas and object glue. Not measured in this pass: Path2D only exists in a browser, so a bare harness
+  cannot time it. A whole-list batch over the polygons would save one call per polygon at each object-list change, not per
+  gesture, and changes scene.ts's lazy cache; not done. Open.
 
 ## Resolved weak points
 
