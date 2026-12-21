@@ -92,3 +92,52 @@ export function decodeTips(f: Float64Array): ShadowTips {
   const reach = on ? { x0: f[at]!, y0: f[at + 1]!, x1: f[at + 2]!, y1: f[at + 3]! } : null;
   return { through, up, reach };
 }
+
+/** A solid of the model: its triangles' nine numbers each (x, y, z per corner). */
+export interface MeasureSolid {
+  readonly triangles: ArrayLike<number>;
+}
+
+/** The model's measure: the plan box of the faces standing above the ground, their greatest height above it, and the highest point. */
+export interface Measure {
+  readonly box: Box | null;
+  readonly top: number;
+  readonly peak: [number, number, number] | null;
+}
+
+/** The model's measure: site.wasm's answer (module 45, op 4502, ../../rust/src/shadow_plan.rs), or measureTs without the module. */
+export function measureOf(solids: readonly MeasureSolid[], level: number, least: number): Measure {
+  const out = wasm.call(4502, [solids.map((s) => Float64Array.from(s.triangles)), level, least]);
+  if (out === NO_WASM) return measureTs(solids, level, least);
+  const f = out as Float64Array;
+  return { box: f[0] ? { x0: f[1]!, y0: f[2]!, x1: f[3]!, y1: f[4]! } : null, top: f[5]!, peak: f[6] ? [f[7]!, f[8]!, f[9]!] : null };
+}
+
+/** The TypeScript body of measureOf: the same values as the module's answer. */
+export function measureTs(solids: readonly MeasureSolid[], level: number, least: number): Measure {
+  let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  let top = 0;
+  let peak: [number, number, number] | null = null;
+  for (const s of solids) {
+    const t = s.triangles;
+    for (let i = 0; i + 8 < t.length; i += 9) {
+      if (Math.max(t[i + 2]!, t[i + 5]!, t[i + 8]!) <= level + least) continue;
+      for (let k = 0; k < 9; k += 3) {
+        const [x, y, z] = [t[i + k]!, t[i + k + 1]!, t[i + k + 2]!];
+        if (!Number.isFinite(x + y + z)) continue;
+        if (!box) box = { x0: x, y0: y, x1: x, y1: y };
+        else {
+          box.x0 = Math.min(box.x0, x);
+          box.y0 = Math.min(box.y0, y);
+          box.x1 = Math.max(box.x1, x);
+          box.y1 = Math.max(box.y1, y);
+        }
+        if (z - level > top) {
+          top = z - level;
+          peak = [x, y, z];
+        }
+      }
+    }
+  }
+  return { box, top, peak };
+}

@@ -8,7 +8,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { sunSkyMany } from "@rodeo.build/astro/astro";
 import { shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
-import { shadowTips } from "@rodeo.build/site/studies/shadowPlan";
+import { measureOf, shadowTips } from "@rodeo.build/site/studies/shadowPlan";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
@@ -42,35 +42,6 @@ function standIn(u: number): Solid[] {
   return [b(-14, -6, 2, 4, 9), b(6, -2, 13, 5, 24), b(-14, 4, -6, 14, 6), b(4, -14, 16, -8, 5)];
 }
 
-/** The faces that stand above the ground plane, their plan box and their greatest height above it. */
-function measure(solids: readonly Solid[], level: number, least: number): { box: { x0: number; y0: number; x1: number; y1: number } | null; top: number; peak: [number, number, number] | null } {
-  let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  let top = 0;
-  let peak: [number, number, number] | null = null;
-  for (const s of solids) {
-    const t = s.triangles;
-    for (let i = 0; i + 8 < t.length; i += 9) {
-      if (Math.max(t[i + 2], t[i + 5], t[i + 8]) <= level + least) continue;
-      for (let k = 0; k < 9; k += 3) {
-        const [x, y, z] = [t[i + k], t[i + k + 1], t[i + k + 2]];
-        if (!Number.isFinite(x + y + z)) continue;
-        if (!box) box = { x0: x, y0: y, x1: x, y1: y };
-        else {
-          box.x0 = Math.min(box.x0, x);
-          box.y0 = Math.min(box.y0, y);
-          box.x1 = Math.max(box.x1, x);
-          box.y1 = Math.max(box.y1, y);
-        }
-        if (z - level > top) {
-          top = z - level;
-          peak = [x, y, z];
-        }
-      }
-    }
-  }
-  return { box, top, peak };
-}
-
 function build(v: Values, ctx: BuildContext): Item[] {
   startSiteWasm();
   const st = ctx.style;
@@ -84,7 +55,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const level = v.num("GroundLevel") * metre;
   const least = 0.05 * metre;
   const items: Item[] = [];
-  const m = measure(solids, level, least);
+  const m = measureOf(solids, level, least);
 
   // the sun at each of these clock times, from one batch of sunSky (its way to the sun in the drawing, from its sky)
   const sunsAt = (hours: number[]) => {
