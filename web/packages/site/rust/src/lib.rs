@@ -55,6 +55,7 @@ pub mod tide_series;
 pub mod shadow_plan;
 pub mod sun_chart;
 pub mod sun_path;
+pub mod moon_cycle;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod terrain_chain;
@@ -138,6 +139,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         45 => shadow_plan::call(own, &input),
         46 => sun_chart::call(own, &input),
         47 => sun_path::call(own, &input),
+        48 => moon_cycle::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
