@@ -2,8 +2,8 @@
 // align and distribute maths (alignDistribute.ts: alignAxisTs, distributeAxisTs), and both against main's frozen copy
 // (alignDistributeMain.ref.ts). Seeded made-up items: one to fourteen objects in three dimensions, boxes with corners in any
 // order, insertion points present or not (or NaN), loci (none, one, several), a reference object or none, a reference that is no
-// item, every measure. Align cases include NaN and infinite corners; distribute cases use finite corners only (see the note in
-// alignDistribute.ts on the sort with NaN). Each case is answered the same way. The routed exports run strictly, so a trap or a
+// item, every measure. Align and distribute cases include NaN and infinite corners. Maps are compared entry by entry in their
+// insertion order. Each case is answered the same way. The routed exports run strictly, so a trap or a
 // hand-off throws; every case must reach the module. Then times the TypeScript against the module. Run from web/:
 //   npx tsx packages/geom/src/alignDistributeWasm.check.ts </dev/null
 // `npx tsx scripts/rust.ts check` makes sure geom.wasm was built from the Rust as it is.
@@ -58,8 +58,9 @@ function same(a: unknown, b: unknown): boolean {
   if (typeof a === "string" || typeof b === "string") return a === b;
   if (a === null || b === null) return a === b;
   if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
-    return [...a.keys()].every((k) => b.has(k) && same(a.get(k), b.get(k)));
+    // a Map compares entry by entry in its insertion order, as JavaScript iterates it
+    if (!(a instanceof Map) || !(b instanceof Map)) return false;
+    return same([...a.entries()], [...b.entries()]);
   }
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
@@ -127,7 +128,7 @@ check(alignCompared >= 3000, "alignAxis has at least 3,000 compared cases");
 let distCompared = 0;
 for (let k = 0; k < 3000; k++) {
   const n = int(1, 12);
-  const list = makeItems(n, false);
+  const list = makeItems(n, true);
   const axis = int(0, 2);
   const by = pick(MEASURES);
   const before = calls(3302);

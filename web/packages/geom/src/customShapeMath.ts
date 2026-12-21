@@ -48,8 +48,25 @@ const TOKEN = /[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
  * Reads path commands (M, L, C, Q, Z, absolute) into outlines. Curves become straight pieces
  * (CURVE_STEPS each) so an outline draws as one polygon. Throws on a command it does not know, a
  * missing number, or a number with no command before it.
+ * Runs in geom.wasm (op 1707) once the module is handed over; a path the TypeScript throws on is handed over too, so it throws here.
  */
 export function parsePath(d: string): Subpath[] {
+  const out = wasm.call(1707, [d]);
+  if (out === NO_WASM) return parsePathTs(d);
+  const r = out as number[];
+  const subs: Subpath[] = [];
+  let i = 1;
+  for (let s = 0; s < r[0]; s++) {
+    const closed = r[i] === 1;
+    const n = r[i + 1];
+    i += 2;
+    const points: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) points.push({ x: r[i], y: r[i + 1] });
+    subs.push({ points, closed });
+  }
+  return subs;
+}
+export function parsePathTs(d: string): Subpath[] {
   const tokens = d.match(TOKEN) ?? [];
   const subs: { points: Pt[]; closed: boolean }[] = [];
   let i = 0;
@@ -131,6 +148,12 @@ export function quadAt(a: Pt, c: Pt, b: Pt, u: number): Pt {
 
 /** The box round a set of points. Empty points give an empty box at the origin. */
 export function boundsOf(points: readonly Pt[]): Box {
+  const out = wasm.call(1703, [Float64Array.from(points.flatMap((p) => [p.x, p.y]))]);
+  if (out === NO_WASM) return boundsOfTs(points);
+  const r = out as number[];
+  return { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+}
+export function boundsOfTs(points: readonly Pt[]): Box {
   if (points.length === 0) return { x0: 0, y0: 0, x1: 0, y1: 0 };
   let x0 = Infinity;
   let y0 = Infinity;
@@ -151,6 +174,12 @@ export function boundsOf(points: readonly Pt[]): Box {
  * the box keeps `aspect` (width over height) by growing with the longer side of the drag.
  */
 export function dragBox(start: Pt, end: Pt, opts: { readonly shift: boolean; readonly alt: boolean; readonly aspect: number }): Box {
+  const out = wasm.call(1704, [Float64Array.of(start.x, start.y, end.x, end.y, opts.shift ? 1 : 0, opts.alt ? 1 : 0, opts.aspect)]);
+  if (out === NO_WASM) return dragBoxTs(start, end, opts);
+  const r = out as number[];
+  return { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+}
+export function dragBoxTs(start: Pt, end: Pt, opts: { readonly shift: boolean; readonly alt: boolean; readonly aspect: number }): Box {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   let w = Math.abs(dx);
@@ -179,7 +208,15 @@ export function aspectOf(box: Box): number {
  * or height collapses onto the box's near edge.
  */
 export function fitPoints(points: readonly Pt[], box: Box): Pt[] {
-  const b = boundsOf(points);
+  const out = wasm.call(1705, [Float64Array.from(points.flatMap((p) => [p.x, p.y])), Float64Array.of(box.x0, box.y0, box.x1, box.y1)]);
+  if (out === NO_WASM) return fitPointsTs(points, box);
+  const r = out as number[];
+  const fitted: Pt[] = [];
+  for (let i = 0; i < r.length; i += 2) fitted.push({ x: r[i], y: r[i + 1] });
+  return fitted;
+}
+export function fitPointsTs(points: readonly Pt[], box: Box): Pt[] {
+  const b = boundsOfTs(points);
   const bw = b.x1 - b.x0;
   const bh = b.y1 - b.y0;
   const sx = bw > 0 ? (box.x1 - box.x0) / bw : 0;
@@ -190,6 +227,12 @@ export function fitPoints(points: readonly Pt[], box: Box): Pt[] {
 
 /** The box of a shape of `width` by `height` placed with its top-left at `at`, or with its centre at `at`. */
 export function placedBox(at: Pt, width: number, height: number, fromCentre: boolean): Box {
+  const out = wasm.call(1706, [Float64Array.of(at.x, at.y, width, height, fromCentre ? 1 : 0)]);
+  if (out === NO_WASM) return placedBoxTs(at, width, height, fromCentre);
+  const r = out as number[];
+  return { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+}
+export function placedBoxTs(at: Pt, width: number, height: number, fromCentre: boolean): Box {
   const x0 = fromCentre ? at.x - width / 2 : at.x;
   const y0 = fromCentre ? at.y - height / 2 : at.y;
   return { x0, y0, x1: x0 + width, y1: y0 + height };

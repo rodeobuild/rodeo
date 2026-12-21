@@ -5,8 +5,8 @@
 // the bit. An object is given as its low and high corners along each axis, its insertion point (or none) and its locus point
 // (or none); the editor works out the items and the reference object, and turns the moves into its undo step.
 //
-// The sort in distributeAxis is stable, as the TypeScript's is, so the two agree whenever no coordinate is NaN (an object's box
-// is never NaN in the editor). With NaN a comparator that answers NaN is read as equal, which the two sorts may order differently.
+// The sort in distributeAxis is V8's own (js::sort_by in the Rust, Array.prototype.sort in the TypeScript), so NaN corners
+// order the same way in both. The module answers in the order the TypeScript sets its Map, and the Map is built in that order.
 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -81,9 +81,10 @@ export function alignAxisTs(list: readonly Item[], axis: number, by: Measure, an
 export function distributeAxis(list: readonly Item[], axis: number, by: Measure): Map<string, number> {
   const out = wasm.call(3302, [BY[by], packAxis(list, axis)]);
   if (out === NO_WASM) return distributeAxisTs(list, axis, by);
+  // [index, move] pairs in the order the TypeScript sets them, so the Map has the same insertion order
   const r = out as number[];
   const moves = new Map<string, number>();
-  list.forEach((it, i) => moves.set(it.id, r[i]));
+  for (let k = 0; k < r.length; k += 2) moves.set(list[r[k]].id, r[k + 1]);
   return moves;
 }
 

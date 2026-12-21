@@ -13,9 +13,9 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
-import { ANGLE_STEP_DEG, dist, offsetPolyline, signedArea, snapAngle, unitVector } from "@rodeo.build/geom/geom";
+import { ANGLE_STEP_DEG, dist, offsetPolyline, snapAngle } from "@rodeo.build/geom/geom";
+import { foldsBack, ringOf } from "@rodeo.build/geom/doubleLine";
 import { store, type ToolId } from "../state.ts";
-import { joinHoles } from "../surfaces.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -25,8 +25,6 @@ const FIELD_WIDTH: BarField = { key: "width", label: "Width", digits: 2 };
 const WIDTH_STAGE: BarStage = { key: "doubleline", caption: "Double line", fields: [FIELD_WIDTH] };
 /** a click this close (CSS px) to the first corner closes a Double Line Polygon */
 const CLOSE_PX = 6;
-/** a corner whose direction reverses to within this of straight back is refused */
-const FOLD_COS_TOLERANCE = 1e-6;
 
 /** Where the clicked path runs: along the top (left-hand) line, the centre, or the bottom line. */
 export type ControlLine = "top" | "centre" | "bottom";
@@ -289,17 +287,6 @@ export function doubleLinePaths(pts: readonly Pt[], width: number, control: Cont
   return left && right && left.length >= (closed ? 3 : 2) ? [left, right] : null;
 }
 
-/** True when a corner turns straight back along the segment before it (no mitre exists there). */
-function foldsBack(pts: readonly Pt[], closed: boolean): boolean {
-  const n = pts.length;
-  for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
-    const a = unitVector(pts[(i - 1 + n) % n], pts[i]);
-    const b = unitVector(pts[i], pts[(i + 1) % n]);
-    if (a.x * b.x + a.y * b.y < -1 + FOLD_COS_TOLERANCE) return true;
-  }
-  return false;
-}
-
 /**
  * The shapes of a double line: its lines (two lines for a single segment, else two
  * polylines, closed for a Double Line Polygon), the polygon between them, or both
@@ -323,16 +310,8 @@ function doubleLineShapes(
         : { kind: "polyline", points: path, closed: false },
   );
   if (create === "lines") return lines;
-  const band: NewShape = { kind: "polygon", points: closed ? ring(a, b) : [...a, ...[...b].reverse()], closed: true };
+  const band: NewShape = { kind: "polygon", points: closed ? ringOf(a, b) : [...a, ...[...b].reverse()], closed: true };
   return create === "polygon" ? [band] : [band, ...lines];
-}
-
-/** The area between two nested closed outlines as one polygon: the outer one with the inner joined in as a hole. */
-function ring(a: readonly Pt[], b: readonly Pt[]): Pt[] {
-  const [outer, inner] = Math.abs(signedArea(a)) >= Math.abs(signedArea(b)) ? [a, b] : [b, a];
-  // the hole runs the other way round, so it stays empty however the outline is filled
-  const hole = Math.sign(signedArea(inner)) === Math.sign(signedArea(outer)) ? [...inner].reverse() : [...inner];
-  return joinHoles(outer, [hole]);
 }
 
 /** Double Line Polygon: a double line closed back to its start. */

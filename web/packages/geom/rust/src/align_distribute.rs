@@ -46,19 +46,11 @@ fn value(it: &It, by: u32) -> f64 {
     }
 }
 
-/// The comparator `(p, q) => value(p) - value(q)` as a stable sort reads it: negative first, positive after, else equal.
+/// The indexes of `keys` in the order the TypeScript's `[...list].sort((p, q) => key(p) - key(q))` leaves them: V8's own sort
+/// (js::sort_by), so a NaN difference counts as equal exactly as there.
 fn order_by(keys: &[f64]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(|&p, &q| {
-        let d = keys[p] - keys[q];
-        if d < 0.0 {
-            std::cmp::Ordering::Less
-        } else if d > 0.0 {
-            std::cmp::Ordering::Greater
-        } else {
-            std::cmp::Ordering::Equal
-        }
-    });
+    js::sort_by(&mut order, |&p, &q| keys[p] - keys[q]);
     order
 }
 
@@ -82,12 +74,12 @@ pub fn align_axis(list: &[It], by: u32, anchor: Option<usize>) -> Vec<Option<f64
 }
 
 /// distributeAxis: how far each item moves to be spread evenly (by `by`, or with equal gaps for spacing, 4), the outermost
-/// two staying. Returns the move of each item, in the order given.
-pub fn distribute_axis(list: &[It], by: u32) -> Vec<f64> {
+/// two staying. Returns (item index, move) for each item in the order the TypeScript sets them in its Map (the sorted order),
+/// so the caller can build the Map in that insertion order.
+pub fn distribute_axis(list: &[It], by: u32) -> Vec<(usize, f64)> {
     let n = list.len();
-    let mut out = vec![0.0f64; n];
     if n == 0 {
-        return out;
+        return Vec::new();
     }
     if by == 4 {
         let lo: Vec<f64> = list.iter().map(|it| it.lo).collect();
@@ -101,8 +93,9 @@ pub fn distribute_axis(list: &[It], by: u32) -> Vec<f64> {
         }
         let gap = (end - start - sizes) / (n as f64 - 1.0);
         let mut cursor = start;
+        let mut out = Vec::with_capacity(n);
         for &i in &order {
-            out[i] = cursor - list[i].lo;
+            out.push((i, cursor - list[i].lo));
             cursor += (list[i].hi - list[i].lo) + gap;
         }
         return out;
@@ -111,10 +104,11 @@ pub fn distribute_axis(list: &[It], by: u32) -> Vec<f64> {
     let order = order_by(&keys);
     let first = keys[order[0]];
     let step = (keys[order[n - 1]] - first) / (n as f64 - 1.0);
-    for (k, &i) in order.iter().enumerate() {
-        out[i] = first + k as f64 * step - keys[i];
-    }
-    out
+    order
+        .iter()
+        .enumerate()
+        .map(|(k, &i)| (i, first + k as f64 * step - keys[i]))
+        .collect()
 }
 
 /// incrementMoves (alignIncrement.ts): each row's move in x, y and z to put its point on the increment: x and y to the nearest
@@ -150,11 +144,15 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             }
             Ok(Value::Nums(out))
         }
-        // distributeAxis: [by, [six numbers an item]]: the move of each item
+        // distributeAxis: [by, [six numbers an item]]: [index, move] pairs in the order the Map is set
         2 => {
             let by = input.at(0).as_f64().unwrap_or(f64::NAN) as u32;
             let list = items(&input.at(1).nums().unwrap_or_default());
-            Ok(Value::Nums(distribute_axis(&list, by)))
+            let mut out = Vec::with_capacity(list.len() * 2);
+            for (i, d) in distribute_axis(&list, by) {
+                out.extend([i as f64, d]);
+            }
+            Ok(Value::Nums(out))
         }
         // incrementMoves: [[x, y, z on], plan, step, [atX, atY, hasZ, z] per row]: [dx, dy, dz] per row
         3 => {

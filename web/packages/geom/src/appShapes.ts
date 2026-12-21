@@ -247,16 +247,8 @@ export function reshape(shape: Shape, index: number, to: Pt): NewShape | null {
       return withControls(shape, verts);
     }
     case "rect": {
-      if (!isAxisAligned(shape.points)) return null;
-      const opp = shape.points[(index + 2) % 4];
-      if (!opp || to.x === opp.x || to.y === opp.y) return null;
-      return {
-        kind: "rect",
-        x0: Math.min(opp.x, to.x),
-        y0: Math.min(opp.y, to.y),
-        x1: Math.max(opp.x, to.x),
-        y1: Math.max(opp.y, to.y),
-      };
+      const box = reshapeRectBox(shape.points, index, to);
+      return box ? { kind: "rect", x0: box[0], y0: box[1], x1: box[2], y1: box[3] } : null;
     }
     case "arc": {
       const c = shape.center;
@@ -264,20 +256,54 @@ export function reshape(shape: Shape, index: number, to: Pt): NewShape | null {
       if (!c || !r) return null;
       const startAngle = shape.startAngle ?? 0;
       const sweepAngle = shape.sweepAngle ?? 360;
-      if (r.rx !== r.ry) {
-        // grips: centre, then the x and y axis ends
-        const rx = index === 1 ? Math.abs(to.x - c.x) : r.rx;
-        const ry = index === 2 ? Math.abs(to.y - c.y) : r.ry;
-        if (index > 2 || !(rx > 0 && ry > 0)) return null;
-        return { kind: "arc", center: index === 0 ? to : c, radius: rx, radiusY: ry, startAngle, sweepAngle };
-      }
-      if (index === 0) return { kind: "arc", center: to, radius: r.rx, startAngle, sweepAngle };
-      const radius = dist(c, to);
-      return radius > 0 ? { kind: "arc", center: c, radius, startAngle, sweepAngle } : null;
+      const m = reshapeArcMath(index, to, c, r.rx, r.ry);
+      if (!m) return null;
+      const centre = { x: m[1], y: m[2] };
+      if (m[0] === 1) return { kind: "arc", center: centre, radius: m[3], radiusY: m[4], startAngle, sweepAngle };
+      return { kind: "arc", center: centre, radius: m[3], startAngle, sweepAngle };
     }
     default:
       return null;
   }
+}
+
+/**
+ * The box a corner drag of grip `index` makes on an axis-aligned rectangle: [x0, y0, x1, y1], or null (routed to the module,
+ * op 1105, the rectangle's maths in rust/src/app_maths.rs).
+ */
+export function reshapeRectBox(points: readonly Pt[], index: number, to: Pt): number[] | null {
+  const out = wasm.call(1105, [flatPts(points), index, Float64Array.of(to.x, to.y)]);
+  if (out === NO_WASM) return reshapeRectBoxTs(points, index, to);
+  return out as number[] | null;
+}
+export function reshapeRectBoxTs(points: readonly Pt[], index: number, to: Pt): number[] | null {
+  if (!isAxisAligned(points)) return null;
+  const opp = points[(index + 2) % 4];
+  if (!opp || to.x === opp.x || to.y === opp.y) return null;
+  return [Math.min(opp.x, to.x), Math.min(opp.y, to.y), Math.max(opp.x, to.x), Math.max(opp.y, to.y)];
+}
+
+/**
+ * The arc's reshape maths (routed to the module, op 1106): [mode, centre x, centre y, radius, radiusY], or null. Mode 1 is an
+ * ellipse, mode 2 a circle dragged by its centre, mode 3 a circle dragged by its rim.
+ */
+export function reshapeArcMath(index: number, to: Pt, c: Pt, rx: number, ry: number): number[] | null {
+  const out = wasm.call(1106, [index, Float64Array.of(to.x, to.y), Float64Array.of(c.x, c.y), Float64Array.of(rx, ry)]);
+  if (out === NO_WASM) return reshapeArcMathTs(index, to, c, rx, ry);
+  return out as number[] | null;
+}
+export function reshapeArcMathTs(index: number, to: Pt, c: Pt, rx: number, ry: number): number[] | null {
+  if (rx !== ry) {
+    // grips: centre, then the x and y axis ends
+    const nrx = index === 1 ? Math.abs(to.x - c.x) : rx;
+    const nry = index === 2 ? Math.abs(to.y - c.y) : ry;
+    if (index > 2 || !(nrx > 0 && nry > 0)) return null;
+    const centre = index === 0 ? to : c;
+    return [1, centre.x, centre.y, nrx, nry];
+  }
+  if (index === 0) return [2, to.x, to.y, rx, 0];
+  const radius = dist(c, to);
+  return radius > 0 ? [3, c.x, c.y, radius, 0] : null;
 }
 
 /** Text lines split on CR, LF or CRLF. */

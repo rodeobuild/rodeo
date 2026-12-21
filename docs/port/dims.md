@@ -13,7 +13,7 @@ selection's measure totals still asking measureShape one shape at a time where t
 
 - [x] ✅ **Dimension layout and measures** — `web/src/app/dimension.ts` — geom 25 (2501–2511) — `web/packages/geom/src/dimensionLayoutWasm.check.ts` — 42,001 cases; measureShape over 10,000 shapes 37 ms against 51
 - [ ] 🟡 **Exterior wall chains** — `web/src/app/dimensionExteriorWalls.ts` — building exteriorDims (exteriorChains 3301) — `web/packages/building/src/exteriorDimsWasm.check.ts` — buildingChains in `web/packages/building/src/exteriorDims.ts` (~113 lines) and the wallPolysTs fallback still TS; per command
-- [ ] 🟡 **Selection measure totals** — `web/src/app/panels/measureTotals.ts` — geom 25 (2510) — `web/packages/geom/src/dimensionLayoutWasm.check.ts` — routed one shape at a time; switch to measureShapes (one call); on selection change
+- [x] ✅ **Selection measure totals** — `web/src/app/panels/measureTotals.ts` — geom 25 (2510, measureShapes) — `web/src/app/panels/measureTotals.check.ts` — one call to measureShapes for the whole selection (it was one call per shape); the sums stay in TypeScript, in the list's order
 - [ ] 🟡 **Associated dimensions** — `web/src/app/assocDimensions.ts` — geom 25 via frameLayout — `web/packages/geom/src/dimensionLayoutWasm.check.ts` — frameFor, stepFor, follow are small sums; after each edit
 - [x] ✅ **Convert to dimensions** — `web/src/app/convertToDimension.ts` — geom 25 (2501, 2508) — `web/packages/geom/src/dimensionLayoutWasm.check.ts` — selection glue
 - [ ] ➖ **Object Info panel** — `web/src/app/panels/objectInfo.ts` — geom 25 (routed) — — — DOM; small rotate and corner sums
