@@ -402,6 +402,38 @@ the same as the 2022 file's byte for byte, the rest differing only where
 Vectorworks 2022 itself changed the drawing (palette colours, Marionette
 results it computed again).
 
+**Writing them (packages/vwx/src/write2018.ts), measured 2026-12-21.** The reader's
+bodies run backwards, type by type. Round trip on the 2018 and 2019 saves Rodeo reads
+(four 2018 saves, the 2019 survey drawing and two more 2019 saves): every record that
+reads comes back byte for byte, its GUID kept, except that the list mark before a record
+the reader drops is set to 0 as the reader sets it. Facts found on the way:
+
+- The name table of 2018 has twelve zero bytes at +0x0c, the index list from +0x18 (index
+  u32, eight zero bytes), four zero bytes after the list, then the names.
+- A dash table entry is 268 bytes: the 90 dash bytes first, then 178 zeros. The table
+  (30) is a record of the document's list, after the name table (55); the Ladybug 2018
+  export has none (no line types).
+- A 2018 line type keeps 108 bytes of the 274-byte 2021 one (its first 16, the dashes, and
+  the two bytes at +0x6a that the reader's 18-byte body holds); the rest of the 2021 bytes
+  are lost in 2018, and no 2018 save holds them.
+- A terminator is 0x50 bytes on disk (its body the u64 Vectorworks writes; a pointer in the
+  export, not zero).
+- A 2018 save's settings block is 0x9c0 bytes (its own length field and the header's both
+  say so; BeamAngles and the Ladybug export agree); a 2019 save's is 0x9d4. The settings
+  block of 2018 differs from 2022's in places (fonts and names shift), so the year writer
+  cuts the 2021 block to length and keeps its first bytes: not Vectorworks' own block.
+- Exports write `VectorWorks 195` (2018) or `VectorWorks 199` (2019) at 0x0e, the format
+  number at 0x36, and the BUILD text zeroed; the file size at 0x54 is the file's.
+
+Compared with Vectorworks' own 2018 export of the Ladybug install (the 2022 save written for
+2018 by the same rules, 2022 taken as 2021): the pointers in the record header (+0x10 aux
+list, the terminator's body) and the state byte (+0x05 of a body) differ, as session bytes
+do; the export writes 1 where the 2022 save has a pointer in the aux list (not checked
+further). The 2022 save holds 29 type 11 lists (29 terminators, 116 type 76 records) the
+2018 export does not write, and one type 88 record; they are written here and not
+identified. Symbol definitions and plug-in objects differ in length between 2022 and 2018 (2022
+is 90 and 98 bytes longer), so the 2021 rule is wrong for them.
+
 ### 1.5 Saving for an older Vectorworks (packages/vwx/src/yearExport.ts)
 
 Every year from 2020 on uses the layout of §2 (Snappy chunks, 0x50-byte record
