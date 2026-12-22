@@ -234,7 +234,9 @@ function end(e: Entry, failure: { readonly err: unknown } | null): void {
   } else {
     e.status = "done";
     e.fraction = 1;
-    e.text = doneText(e);
+    // a Photoreal job whose pictures are Realistic says so on its card
+    const fell = e.plan.engine === "pathtraced" && e.results.some((r) => r.engine === "Realistic");
+    e.text = fell ? `${doneText(e)} · Realistic: the path tracer could not draw it here` : doneText(e);
   }
   paint();
   if (e.status === "done" && !waiting() && !document.querySelector(".render-viewer-backdrop")) {

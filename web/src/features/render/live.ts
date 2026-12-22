@@ -67,6 +67,11 @@ export class LiveRenderer implements RenderHook {
   /** the path tracer has the current scene */
   private pathScene: RenderScene | null = null;
   private pathBuilding = false;
+  /** each built scene's number, so a failed build is known for its scene without holding the scene */
+  private readonly sceneNumbers = new WeakMap<RenderScene, number>();
+  private sceneCount = 0;
+  /** the build that failed (its scene's number, the engine's kind, the settings' version): not tried again until one of them changes */
+  private pathFailed: { readonly scene: number; readonly kind: EngineKind; readonly settings: number } | null = null;
   private settingsStale = true;
   /** bumped as the settings or the sun change, so the Path Traced panes start over */
   private settingsVersion = 0;
@@ -157,6 +162,13 @@ export class LiveRenderer implements RenderHook {
       this.rasterise(renderer, scene, camera, settings);
       return true;
     }
+    if (engine && this.pathGaveUp(engine, scene)) {
+      // the model is too big for the path tracer here: the Realistic picture stays, with no retry
+      this.rasterise(renderer, scene, camera, settings);
+      publishStatus("Path traced · the model is too big to path trace here: showing Realistic");
+      publishProgress({ mode, phase: "done", samples: 0, target: settings.quality.previewSamples, engine: engine.kind });
+      return false;
+    }
     if (engine && this.pathScene !== scene && !this.pathBuilding) this.givePath(engine, scene, camera);
     if (!engine || !engine.ready || this.pathScene !== scene) {
       // a clean raster picture while the path tracer loads or builds
@@ -188,6 +200,12 @@ export class LiveRenderer implements RenderHook {
     const taken = Math.min(Math.floor(engine.samples), target);
     publishProgress({ mode, phase: taken < target ? "refining" : "done", samples: taken, target, engine: engine.kind });
     return engine.samples < target;
+  }
+
+  /** Whether the build of `scene` failed on this engine with these settings, so it is not tried again. */
+  private pathGaveUp(engine: TraceEngine, scene: RenderScene): boolean {
+    const f = this.pathFailed;
+    return f !== null && f.kind === engine.kind && f.settings === this.settingsVersion && f.scene === this.sceneNumbers.get(scene);
   }
 
   /** WebGPU failed for the rest of the session: its path tracer goes, and WebGL traces from then on. */
@@ -391,6 +409,7 @@ export class LiveRenderer implements RenderHook {
     const lights = this.view.visibleLights();
     const old = this.scene;
     this.scene = buildScene({ faces: this.view.modelFaces(), content: this.view.visibleContent(), lights }, renderSettings(), store.viz3d);
+    this.sceneNumbers.set(this.scene, ++this.sceneCount);
     // the textures may have finished decoding since the build was asked for
     this.builtFrom = `${this.view.modelVersion}|${this.view.textureVersion}|${lightsKey(lights)}`;
     this.settingsStale = false;
@@ -426,6 +445,12 @@ export class LiveRenderer implements RenderHook {
           return;
         }
         console.error("openvwx: path tracer scene", err);
+        // a build that fails is final for this scene, engine and settings: its memory is freed and the Realistic picture stays
+        const number = this.sceneNumbers.get(scene);
+        if (this.engine === engine && number !== undefined) {
+          this.pathFailed = { scene: number, kind: engine.kind, settings: this.settingsVersion };
+          this.dropEngine();
+        }
       })
       .finally(() => {
         if (this.engine === engine || this.engine === null) this.pathBuilding = false;

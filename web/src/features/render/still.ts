@@ -4,7 +4,11 @@
 // stays live. The path tracer is WebGPU's where the browser has it and the settings allow (it
 // spreads its work over frames itself and denoises the picture with Open Image Denoise), else
 // WebGL's, tiled. A WebGPU picture that cannot be drawn or kept is tried once more with WebGL.
-// No editor windows here: the caller shows progress through StillBox.
+// A Photoreal picture the path tracer cannot draw (it lost the GPU, or came out black) is made with
+// Realistic at the same size instead, and says so (Still.fallback). A black picture is found after
+// the first samples, and a device where it came out black starts with Realistic from then on
+// (remembered per GPU and browser version). No editor windows here: the caller shows progress
+// through StillBox.
 
 import * as THREE from "three";
 import type { Shot } from "./camera.ts";
@@ -60,6 +64,24 @@ export interface Still {
   readonly seconds: number;
   /** its render layers, when the plan asked for them */
   readonly layers?: StillLayers;
+  /** the engine that drew it: Realistic where a Photoreal one was asked for and could not be drawn (see fallback) */
+  readonly engine: Engine;
+  /** why the path tracer's picture was not kept and Realistic drew this one */
+  readonly fallback?: Fallback;
+}
+
+/** A Photoreal picture replaced by a Realistic one: why, and the path tracer's error (null when it was not tried here). */
+export interface Fallback {
+  readonly why: string;
+  readonly error: Error | null;
+}
+
+/** A picture the path tracer drew nothing in: it came out black (a dark scene's raster picture of the same shot is lit). */
+export class PictureBlack extends Error {
+  constructor() {
+    super("the picture came out black, so it was not kept");
+    this.name = "PictureBlack";
+  }
 }
 
 /** Where a picture stands among the job's, for its progress line. */
@@ -100,17 +122,27 @@ export interface Tiling {
 /** This computer's tiling, for a GPU that also drives the display */
 export const LOCAL_TILING: Tiling = { ms: 50, pixels: 100_000 };
 const MAX_TILES = 16;
+/** the samples a picture is checked for black at: the first, then each doubling */
+const FIRST_CHECK = 1;
+/** the devices (GPU and browser version) where the path tracer came out black, kept in this browser */
+const BLACK_KEY = "openvwx.pathTracerBlack";
+const BLACK_DEVICES = 8;
 
 /** The engine a path-traced picture is tried with. */
 type TraceKind = "webgpu" | "webgl";
 
 /** A picture as read into memory: an HDR file's bytes, or the picture for PNG or JPEG. */
 type Out = { readonly hdr: Blob } | { readonly picture: ImageData };
+/** A picture made, before it is encoded. */
+interface Made {
+  readonly samples: number | null;
+  readonly out: Out;
+}
 
 /**
  * Makes one picture of `scene` from `shot`. Null when Cancel stopped it; throws when the picture is
- * larger than this browser can draw, or when no engine could draw it (the GPU lost it part way, or it
- * came out black).
+ * larger than this browser can draw, or when Realistic cannot draw it either. A Photoreal picture
+ * the path tracer cannot draw is made with Realistic at the same size (Still.fallback says so).
  */
 export async function renderStill(
   scene: RenderScene,
@@ -122,27 +154,30 @@ export async function renderStill(
   place: StillPlace,
   tiling: Tiling = LOCAL_TILING,
 ): Promise<Still | null> {
-  const renderer = makeRenderer(plan.width, plan.height);
-  // an HDR file takes the linear picture, in floats (the finish leaves a float target linear)
-  let linear: THREE.WebGLRenderTarget | null = null;
+  // the renderer the picture is drawn on; a lost context is replaced for the Realistic picture after it
+  let renderer = makeRenderer(plan.width, plan.height);
+  const renderers: THREE.WebGLRenderer[] = [renderer];
   // a GPU reset or too little memory takes the context: the engines then draw nothing and say nothing
   let lost = false;
   const onLost = (): void => {
     lost = true;
   };
   renderer.domElement.addEventListener("webglcontextlost", onLost);
+  // an HDR file takes the linear picture, in floats (the finish leaves a float target linear)
+  let linear: THREE.WebGLRenderTarget | null = null;
+  const makeLinear = (): THREE.WebGLRenderTarget | null => {
+    if (plan.format !== "hdr") return null;
+    if (!renderer.extensions.has("EXT_color_buffer_float")) throw new Error("this browser can't draw a picture in floating point, which an HDR file needs: choose PNG or JPEG");
+    return new THREE.WebGLRenderTarget(plan.width, plan.height, { type: THREE.FloatType, depthBuffer: false });
+  };
   try {
     const limit = renderer.capabilities.maxTextureSize;
     if (plan.width > limit || plan.height > limit) {
       throw new Error(`A ${plan.width} × ${plan.height} px picture is over ${limit} px a side: choose a smaller size.`);
     }
-    if (plan.format === "hdr") {
-      if (!renderer.extensions.has("EXT_color_buffer_float")) throw new Error("this browser can't draw a picture in floating point, which an HDR file needs: choose PNG or JPEG");
-      linear = new THREE.WebGLRenderTarget(plan.width, plan.height, { type: THREE.FloatType, depthBuffer: false });
-    }
+    linear = makeLinear();
     const camera = renderCamera(shot, plan.width / plan.height, settings.camera, null, null);
     const started = performance.now();
-    const canvas = renderer.domElement;
 
     // the picture as the canvas (or the linear target) holds it now, read into memory; a black one throws
     const read = (): Out => {
@@ -154,7 +189,7 @@ export async function renderStill(
       return { picture: readPicture(renderer, lost) };
     };
 
-    const realistic = async (): Promise<{ samples: number | null; out: Out } | null> => {
+    const realistic = async (): Promise<Made | null> => {
       box.label(`${place.prefix}Rendering…`);
       box.bar(null);
       // a timer, not a frame (frames stop in a hidden tab): the label paints before the blocking call
@@ -170,14 +205,18 @@ export async function renderStill(
     };
 
     // one picture traced with `kind`, read into memory before its buffers go; throws when it cannot be kept
-    const trace = async (kind: TraceKind): Promise<{ samples: number | null; out: Out } | null> => {
+    const trace = async (kind: TraceKind): Promise<Made | null> => {
+      // the path tracer accumulates in floats: without the float extension its frames draw nothing, so it is not started
+      if (kind === "webgl" && !renderer.extensions.has("EXT_color_buffer_float")) throw new PictureBlack();
       box.label(`${place.prefix}Building…`);
       const tracer = await startTracer(kind, renderer, scene, camera, plan.samples, (fraction) => box.bar(fraction));
       try {
         tracer.tiles = tilesFor(plan.width * plan.height, tiling);
         if (job.cancelled) return null;
         const pace = { ...place, started, target: plan.samples, minutes: plan.minutes };
-        const samples = await samplePicture(tracer, canvas, settings, job, box, pace, tiling.ms, () => lost || tracer.failed === true);
+        // a picture that draws nothing is found at its first samples, and only when a raster picture of the shot is lit
+        const blank = (): boolean => tracer.sampleBlack?.() === true && rasterDrawn(renderer, scene, camera, settings);
+        const samples = await samplePicture(tracer, renderer.domElement, settings, job, box, pace, tiling.ms, () => lost || tracer.failed === true, blank);
         if (job.cancelled) return null;
         if (linear) await tracer.show(settings, linear);
         return { samples, out: read() };
@@ -187,35 +226,69 @@ export async function renderStill(
     };
 
     // WebGPU's picture is tried once more with WebGL when it fails; a WebGL one stays WebGL (the user chose it, or WebGPU is absent)
-    const traced = async (): Promise<{ samples: number | null; out: Out } | null> => {
+    const traced = async (): Promise<Made | null> => {
       const first: TraceKind = settings.quality.engine !== "webgl" && (await webgpuAvailable()) ? "webgpu" : "webgl";
       try {
         return await trace(first);
       } catch (err) {
-        if (job.cancelled) return null;
-        if (first === "webgl") throw stillFailed("WebGL", err);
+        if (job.cancelled || first === "webgl") throw err;
         console.warn("openvwx: WebGPU could not draw the picture; WebGL tries it instead", err);
         box.label(`${place.prefix}WebGPU could not draw the picture, so WebGL is trying it…`);
         box.bar(null);
-        try {
-          return await trace("webgl");
-        } catch (again) {
-          throw stillFailed("WebGPU or WebGL", again);
-        }
+        return trace("webgl");
       }
     };
 
-    const made = plan.engine === "realistic" ? await realistic() : await traced();
+    // Realistic's picture: on a new context when the path tracer lost the first one
+    const realisticInstead = async (): Promise<Made | null> => {
+      if (lost || renderer.getContext().isContextLost()) {
+        renderer.domElement.removeEventListener("webglcontextlost", onLost);
+        renderer = makeRenderer(plan.width, plan.height);
+        renderers.push(renderer);
+        lost = false;
+        renderer.domElement.addEventListener("webglcontextlost", onLost);
+        linear?.dispose();
+        linear = makeLinear();
+      }
+      return realistic();
+    };
+
+    let engine: Engine = plan.engine;
+    let fallback: Fallback | undefined;
+    let made: Made | null;
+    if (plan.engine === "realistic") {
+      made = await realistic();
+    } else {
+      const device = deviceOf(renderer);
+      if (blackHere(device)) {
+        // this GPU and browser drew nothing before: Realistic from the start, at the same size
+        engine = "realistic";
+        fallback = { why: "the path tracer drew black pictures on this graphics card before", error: null };
+        made = await realisticInstead();
+      } else {
+        try {
+          made = await traced();
+        } catch (err) {
+          if (job.cancelled) return null;
+          const error = err instanceof Error ? err : new Error(String(err));
+          if (err instanceof PictureBlack) rememberBlack(device);
+          fallback = { why: error.message.replace(/\.$/, "") || "the path tracer failed", error };
+          engine = "realistic";
+          console.warn("openvwx: the path tracer could not draw the picture; Realistic draws it instead", error);
+          made = await realisticInstead();
+        }
+      }
+    }
     if (!made) return null;
     const seconds = (): number => (performance.now() - started) / 1000;
     const out = made.out;
-    if ("hdr" in out) return { blob: out.hdr, samples: made.samples, seconds: seconds() };
+    if ("hdr" in out) return { blob: out.hdr, samples: made.samples, seconds: seconds(), engine, fallback };
     const picture = out.picture;
     box.label(`${place.prefix}Encoding the picture…`);
     box.bar(null);
     const blob = await encode(picture, plan.format === "jpeg" ? "jpeg" : "png");
     const asked = plan.layers?.ids.length ? plan.layers : null;
-    if (!asked) return { blob, samples: made.samples, seconds: seconds() };
+    if (!asked) return { blob, samples: made.samples, seconds: seconds(), engine, fallback };
     const { makeLayers } = await import("./layerFile.ts");
     const layers = await makeLayers({
       renderer,
@@ -235,19 +308,71 @@ export async function renderStill(
       yieldTask,
     });
     if (!layers) return null;
-    return { blob, samples: made.samples, seconds: seconds(), layers };
+    return { blob, samples: made.samples, seconds: seconds(), layers, engine, fallback };
   } finally {
     linear?.dispose();
-    renderer.domElement.removeEventListener("webglcontextlost", onLost);
-    renderer.dispose();
-    renderer.forceContextLoss();
+    for (const r of renderers) {
+      r.domElement.removeEventListener("webglcontextlost", onLost);
+      r.dispose();
+      r.forceContextLoss();
+    }
   }
 }
 
-/** The error a picture ends with when no engine it was tried with could draw it: what was tried, why, and what to try instead. */
-function stillFailed(engines: string, err: unknown): Error {
-  const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
-  return new Error(`The path tracer could not draw this with ${engines}: ${why}. Try Realistic.`);
+/**
+ * Whether the raster picture of the same shot is lit. A path tracer's black picture of a lit scene is
+ * a failure; a dark scene's black is not. Draws onto the renderer's canvas, which the picture replaces.
+ */
+function rasterDrawn(renderer: THREE.WebGLRenderer, scene: RenderScene, camera: THREE.Camera, settings: RenderSettings): boolean {
+  const raster = new RasterEngine(renderer);
+  try {
+    raster.renderStill(scene, camera, settings, FAST_SAMPLES, null);
+    readPicture(renderer, false);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    raster.dispose();
+  }
+}
+
+/** The GPU and browser this page runs on, as a black picture is remembered for them. */
+function deviceOf(renderer: THREE.WebGLRenderer): string {
+  try {
+    const gl = renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const gpu = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+    const browser = /(Edg|OPR|Chrome|Firefox|Version)\/([\d.]+)/.exec(ua);
+    return `${gpu} · ${browser ? `${browser[1]} ${browser[2]}` : ua}`;
+  } catch {
+    return "unknown device";
+  }
+}
+
+/** The devices remembered in this browser (localStorage; none where it is absent). */
+function devicesKept(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(BLACK_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((d): d is string => typeof d === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether the path tracer drew black pictures on this device before. */
+function blackHere(device: string): boolean {
+  return devicesKept().includes(device);
+}
+
+/** Remembers that the path tracer drew a black picture on this device: Photoreal starts with Realistic here from now on. */
+function rememberBlack(device: string): void {
+  try {
+    const kept = devicesKept().filter((d) => d !== device);
+    localStorage.setItem(BLACK_KEY, JSON.stringify([...kept, device].slice(-BLACK_DEVICES)));
+  } catch {
+    // no storage: the next picture tries the path tracer again
+  }
 }
 
 /**
@@ -267,6 +392,7 @@ async function samplePicture(
   pace: Pace,
   tileMs: number,
   lost: () => boolean,
+  blank: () => boolean,
 ): Promise<number> {
   const limit = pace.minutes > 0 ? pace.minutes * 60_000 : Infinity;
   const sampling = performance.now();
@@ -279,6 +405,8 @@ async function samplePicture(
   let slowest = 0;
   let slowestBefore = 0;
   let sample = Math.floor(tracer.samples);
+  // a picture that draws nothing is checked at the first sample and at each doubling after it
+  let nextCheck = FIRST_CHECK;
   // the tile after the picture so far was shown waits for that picture's GPU work too, so it is not timed
   let timed = true;
   for (;;) {
@@ -296,6 +424,10 @@ async function samplePicture(
         // tileMs, by the lesser (one slow sample may be another app's GPU work); merge a step when
         // both were well under, as each tile costs a few ms more
         sample = Math.floor(tracer.samples);
+        if (sample >= nextCheck) {
+          nextCheck *= 2;
+          if (blank()) throw new PictureBlack();
+        }
         const n = tracer.tiles;
         const over = Math.min(slowest, slowestBefore);
         const under = Math.max(slowest, slowestBefore);
@@ -446,7 +578,7 @@ function readPicture(renderer: THREE.WebGLRenderer, lost: boolean): ImageData {
   }
   let drawn = false;
   for (let i = 0; i < pixels.length && !drawn; i += 4) drawn = pixels[i] > 0 || pixels[i + 1] > 0 || pixels[i + 2] > 0;
-  if (!drawn) throw new Error("the picture came out black, so it was not kept");
+  if (!drawn) throw new PictureBlack();
   // WebGL reads from the bottom row up
   const stride = width * 4;
   const row = new Uint8Array(stride);
@@ -480,7 +612,7 @@ function readHdr(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget,
     for (let i = 0; i < rows * width * 4 && !drawn; i += 4) drawn = strip[i] > 0 || strip[i + 1] > 0 || strip[i + 2] > 0;
     for (let r = rows - 1; r >= 0; r--) writer.row(strip, r * width * 4);
   }
-  if (!drawn) throw new Error("the picture came out black, so it was not kept");
+  if (!drawn) throw new PictureBlack();
   return writer.finish();
 }
 
