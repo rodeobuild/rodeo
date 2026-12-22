@@ -1,6 +1,6 @@
 # Editing commands and calculators
 
-Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
+Claimed by: clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only)
 Paths: `web/src/app`
 Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs, spaces, massing, adjacency, framing), site (retaining walls).
 
@@ -63,7 +63,7 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 - [ ] ➖ **Pillar** — `web/src/app/pillar.ts` — — — — screenFaces (four corners per segment) and the extrude or mesh are a few sums and session calls; per command
 - [ ] ➖ **Light beams** — `web/src/app/beams.ts` — geom beamHits (firstHits, routed, `web/packages/geom/src/beamHitsWasm.check.ts`) — — — — the cones are three.js geometry and the box reach is THREE.Ray.intersectBox; per light, on each move of a light
 - [ ] ➖ **Align and distribute 3D** — `web/src/app/alignDistribute3d.ts` — geom frameBoxes and alignDistribute (3301, 3302, routed) — — — — frameBoxes and the axis alignment are routed; the frame basis and the per-object move sums are a few multiplies per object; per command
-- [ ] ⬜ **Point clouds in plan** — `web/src/app/planClouds.ts` — — — — the plan's dots: every n-th point of each cloud (at most 1M in all) placed by the object's matrix and the view, then drawn on the canvas; every plan redraw with a cloud in view; about 110 lines (the drawing calls stay TypeScript)
+- [x] ✅ **Point clouds in plan** — `web/src/app/planClouds.ts` `web/packages/vwx/src/planCloud.ts` — vwx ops 1442 planCloudHold, 1443 planCloudHit, 1444 planCloudPixels, 1445 planCloudDrop (`web/packages/vwx/rust/src/plan_cloud.rs`) — `web/packages/vwx/src/planCloudsWasm.check.ts` — the cloud's plan points (at most 1M x, y and colour) are held in the module under a key (one copy, 11 bytes a point, dropped when the points are collected; -1 holds them again), so a redraw or a pointer move sends the matrix and the window and gets back the window's RGBA bytes or the hit answer. The pixel and hit loops are out of the editor file; the canvas calls stay. Checks: 120 hit and 40 window cases, 0 differences, every one answered by the module (80 counted answers on the first pass). Timing, 1M points, warm, best of 5: a 1000 × 800 window of 2 px dots TypeScript 21.6 ms, module 12.4 ms; a hit that misses everything (the whole list read) 1.26 against 1.18 ms. Weak point: the hit is memory-bound and level with TypeScript, not faster; the window's pixels are one array made per redraw (the window, not the canvas), and each redraw still puts it on a scratch canvas.
 
 ## Weak points
 

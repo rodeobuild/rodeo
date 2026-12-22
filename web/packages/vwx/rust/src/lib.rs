@@ -155,6 +155,7 @@
 //! 1408: vwxHeaderProbe.ts (fileWords), see header_probe.rs
 //! 1409: meshFile.ts (countOf), see count_words.rs
 //! 1410: pointcloud.ts (cloudToMeshFile), see pointcloud_mesh.rs
+//! 1442 to 1445: planClouds.ts (a cloud's plan points held in the module: hold, hit, pixels, drop), see plan_cloud.rs
 //! 1411 and 1412: worksheet.ts (sheetEntriesFilled), worksheetLive.ts (isFormulaCell), see worksheet_gate.rs
 //! 1413 and 1414: worksheetNew.ts (blockTemplate, blankWorksheetTemplate), see worksheet_new.rs
 //! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), 1430: edit.ts (growBoxParts), see small_logic.rs
@@ -332,6 +333,7 @@ pub mod builtins_templates;
 pub mod helvetica;
 pub mod header_probe;
 pub mod count_words;
+pub mod plan_cloud;
 pub mod pointcloud_mesh;
 pub mod worksheet_gate;
 pub mod worksheet_new;
@@ -700,6 +702,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1464 => return radius_polyline::call(op, &input),
         1466 | 1474 => return turn3d::call(op, &input),
         1470 | 1478 => return points_box::call(op, &input),
+        1442..=1445 => return plan_cloud::call(op, &input),
         1473 => return scene_place::call(op, &input),
         1467 | 1468 => return wall_join::call(op, &input),
         _ => return Err(format!("no operation {op}")),

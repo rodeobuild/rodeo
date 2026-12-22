@@ -1,6 +1,6 @@
 # File formats (readers and writers)
 
-Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
+Claimed by: clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only)
 Paths: `web/packages`
 Crates: every format package has its own crate (`npx tsx scripts/rust.ts check` lists them: 79 modules).
 
@@ -32,7 +32,7 @@ doesn't apply.
 
 - [ ] ⬜ **LAS writer** — `web/packages/las/src/write.ts` — — — — exportLas (2026-12-21): the header and every point record from a drawing's point clouds, one pass a point (26 bytes each); runs once per Export LAS or conversion to LAS; about 150 lines. The las crate reads only
 - [ ] ⬜ **Point clouds in PLY and glTF exports** — `web/packages/ply/src/write.ts` `web/packages/gltf/src/write.ts` — — — — a model with point clouds is written in TypeScript (the points after the vertices in PLY; a POINTS mesh with a 16-bit COLOR_0 in glTF), as ply.wasm and gltf.wasm take meshes only; once per export; about 120 lines between them
-- [ ] ⬜ **Point-cloud records** — `web/packages/vwx/src/cloudObject.ts` — — — — cloudBody packs a cloud's points into its CPDR record and readCloud unpacks them, a copy of typed arrays each way; once per import, save and open; about 200 lines
+- [ ] ⬜ **Point-cloud records** — `web/packages/vwx/src/cloudObject.ts` — — — — Not in Rust yet (2026-12-22, Node, 40M points, best of 5). ➖ cloudBody (16.5 ms) and readCloud (12.3 ms) are one typed-array copy each way, the cost itself: readCloud views the record's bytes in place when aligned. ⬜ left: boxOf (163 ms, used only when a cloud has no box) and modelPointsOf's turn of a turned cloud (120 ms); a room copy of the 480 MB of points into the module costs about what either loop does, so each goes to the module only if a measured room run beats it (memory counts). Done in TypeScript: planPoints colours only the points it keeps (cloudColours with a stride): 40M points, 1M kept, Height 47.5 ms, Intensity 49.8, Class 30.6 (the whole cloud's colours before: 392, 566, 654 ms). Check: `web/packages/vwx/src/cloudObjectWasm.check.ts`, 720 colour + 120 plan + 4 record cases, 0 differences.
 
 ## Weak points
 

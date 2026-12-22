@@ -3,6 +3,7 @@
 // (planPoints), each a few device pixels square, written straight into a picture of the part of the canvas it covers.
 
 import { planPoints } from "@rodeo.build/vwx/cloudObject";
+import { planCloudHit, planCloudPixels } from "@rodeo.build/vwx/planCloud";
 import type { BBox, PlacedCloud, Pt } from "@rodeo.build/vwx";
 
 /** A point-cloud object as plan reads it: the cloud, the plan box of its points and its plan placement (x' = a x + c y + e, y' = b x + d y + f). */
@@ -43,14 +44,7 @@ export function planCloudOf(cloud: PlacedCloud): PlanCloud {
 export function cloudHit(pc: PlanCloud, p: Pt, tol: number): boolean {
   const { box } = pc;
   if (p.x < box.x0 - tol || p.x > box.x1 + tol || p.y < box.y0 - tol || p.y > box.y1 + tol) return false;
-  const { xy } = planPoints(pc.cloud.points, pc.cloud.colour);
-  const t2 = tol * tol;
-  for (let i = 0; i + 1 < xy.length; i += 2) {
-    const dx = pc.a * xy[i] + pc.c * xy[i + 1] + pc.e - p.x;
-    const dy = pc.b * xy[i] + pc.d * xy[i + 1] + pc.f - p.y;
-    if (dx * dx + dy * dy <= t2) return true;
-  }
-  return false;
+  return planCloudHit(planPoints(pc.cloud.points, pc.cloud.colour), pc.a, pc.b, pc.c, pc.d, pc.e, pc.f, p.x, p.y, tol);
 }
 
 let scratch: HTMLCanvasElement | OffscreenCanvas | null = null;
@@ -84,21 +78,9 @@ export function drawCloud(ctx: CanvasRenderingContext2D, pc: PlanCloud, dx: numb
   const w = right - left;
   const h = bottom - top;
   if (w <= 0 || h <= 0) return;
-  const image = new ImageData(w, h);
-  const px = new Uint32Array(image.data.buffer);
-  const { xy, rgb } = planPoints(pc.cloud.points, pc.cloud.colour);
-  const half = side >> 1;
-  for (let i = 0, k = 0; i + 1 < xy.length; i += 2, k += 3) {
-    const sx = Math.round(A * xy[i] + C * xy[i + 1] + E) - left - half;
-    const sy = Math.round(B * xy[i] + D * xy[i + 1] + F) - top - half;
-    if (sx + side <= 0 || sy + side <= 0 || sx >= w || sy >= h) continue;
-    // little-endian RGBA
-    const v = (0xff << 24) | (rgb[k + 2] << 16) | (rgb[k + 1] << 8) | rgb[k];
-    for (let y = Math.max(0, sy); y < Math.min(h, sy + side); y++) {
-      const row = y * w;
-      for (let x = Math.max(0, sx); x < Math.min(w, sx + side); x++) px[row + x] = v;
-    }
-  }
+  // the window's RGBA bytes, from the module (or its TypeScript body): one array of the window, made per redraw
+  const bytes = planCloudPixels(planPoints(pc.cloud.points, pc.cloud.colour), A, B, C, D, E, F, left, top, w, h, side);
+  const image = new ImageData(new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength), w, h);
   if (!scratch || scratch.width < w || scratch.height < h) {
     const sw = Math.max(w, scratch?.width ?? 0);
     const sh = Math.max(h, scratch?.height ?? 0);
