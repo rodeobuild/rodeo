@@ -1617,7 +1617,9 @@ export class Session implements EditSession {
     // lookup per record (the same address as the map gives: it is made once per parent)
     let lastParent = -2;
     let lastAddr: Uint8Array | undefined;
-    const out: Uint8Array[] = [];
+    // own: the records are changed where they are, so the answer is the template's own list (no second list of a big
+    // part's million records is made)
+    const out: Uint8Array[] = own ? recs : [];
     for (let i = 0; i < recs.length; i++) {
       const d = own ? recs[i]! : recs[i]!.slice();
       const p = t.parent[i]!;
@@ -1636,7 +1638,7 @@ export class Session implements EditSession {
       }
       if (d.length >= 0x18 ? d[0x10] | d[0x11] | d[0x12] | d[0x13] | d[0x14] | d[0x15] | d[0x16] | d[0x17] : u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
       if (hasGuid(d)) setNewGuid(d);
-      out.push(d);
+      if (!own) out.push(d);
     }
     return out;
   }
@@ -9849,19 +9851,31 @@ export function growBoxFaces(box: Box3 | null, part: FlatFaces): Box3 | null {
 
 /** The TypeScript body of growBoxFaces: the fallback (no module, or a hand-off). */
 export function growBoxFacesTs(box: Box3 | null, part: FlatFaces): Box3 | null {
-  let b: number[] | null = box ? [...box] : null;
+  // the box in six locals, not an array read and written for each corner (the same Math.min and Math.max in the same order)
+  let grown = box !== null;
+  let x0 = box ? box[0] : Infinity;
+  let y0 = box ? box[1] : Infinity;
+  let z0 = box ? box[2] : Infinity;
+  let x1 = box ? box[3] : -Infinity;
+  let y1 = box ? box[4] : -Infinity;
+  let z1 = box ? box[5] : -Infinity;
   const xyz = part.xyz;
   const starts = part.starts;
   for (let fi = 0; fi + 1 < starts.length; fi++) {
     for (let i = starts[fi]; i + 2 < starts[fi + 1]; i += 3) {
-      if (!b) b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let k = 0; k < 3; k++) {
-        b[k] = Math.min(b[k], xyz[i + k]);
-        b[k + 3] = Math.max(b[k + 3], xyz[i + k]);
-      }
+      grown = true;
+      const x = xyz[i];
+      const y = xyz[i + 1];
+      const z = xyz[i + 2];
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      z0 = Math.min(z0, z);
+      z1 = Math.max(z1, z);
     }
   }
-  return b;
+  return grown ? [x0, y0, z0, x1, y1, z1] : null;
 }
 
 /**

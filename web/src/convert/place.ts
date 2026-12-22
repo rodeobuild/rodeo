@@ -425,13 +425,14 @@ export function placeMesh(
   model: MeshFile,
   settings: { mm: number; yUp: boolean },
   named: boolean,
+  consume = false,
 ): { count: number; meshes: number; faces: number; symbols: number; instances: number; flat: number; skipped: Record<string, number> } {
   const skipped: Record<string, number> = { ...model.skipped };
   if (model.textures?.length) skipped["texture (kept as colour)"] = model.textures.length;
   const none = requireNone(s);
   const scale = layerScaleOf(s, layerId);
   return s.batch(() => {
-    const built = model.tree ? treeModel(s, model, model.tree, named, none, scale) : flatModel(s, model, settings, named, none, scale);
+    const built = model.tree ? treeModel(s, model, model.tree, named, none, scale) : flatModel(s, model, settings, named, none, scale, consume);
     if (!built) return { count: 0, meshes: 0, faces: 0, symbols: 0, instances: 0, flat: 0, skipped };
     const made = s.addMeshModel(layerId, built.model, none, { loose: true });
     // 2D objects the drawing has no template for are left out, as the editor counts them
@@ -478,12 +479,17 @@ function stylesOf(s: EditSession, scale: number): Styles {
 }
 
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
-function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
+function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number, consume: boolean): { model: MeshModel; faces: number; twoD: number } | null {
   const { mm, yUp } = settings;
   // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
   // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
-  // the corner transform runs in pdf.wasm (placeCorners, operation 255)
-  const parts = model.parts.map((p): FlatFaces => ({ xyz: placeCorners(p.xyz, yUp, mm), starts: p.starts }));
+  // the corner transform runs in pdf.wasm (placeCorners, operation 255). With `consume` the reader's corners are let go
+  // of as each part is placed (the caller will not read them again): a big model then holds one copy of its corners, not two.
+  const parts = model.parts.map((p): FlatFaces => {
+    const xyz = placeCorners(p.xyz, yUp, mm);
+    if (consume) (p as { xyz: Float64Array }).xyz = xyz;
+    return { xyz, starts: p.starts };
+  });
   const shapes = model.shapes ?? [];
   const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0) return null;

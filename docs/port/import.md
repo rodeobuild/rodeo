@@ -119,6 +119,31 @@ is speed and memory: the notes under the items say what was measured, tried and 
   (was 9.0), each about 0.25 s sooner on localhost, more over a network.
 - **Mesh placement: op 925's memory** (`web/packages/format/src/wasm.ts`, `rust/src/wasm.rs`): the module's memory grows (its doubling policy and the take-the-rest step) past live data. On the rst .nwc sample the op calls took external memory from 1.4 GB to 5.2 GB, peak 4.4 to 5.9 GB; parts above 2^18 corner numbers went back to TypeScript for that, and peaks are now at the TypeScript's level. The bridge is format's: a bridge change would let big parts use the op.
 
+- **Where a JT's open memory goes** (place team, 2026-12-22; `san2.jt`, 0.57 MB, the survey's worst). The reader gives 850 parts,
+  1,543,195 triangles and 4.63 million corners: 276 ms, 285 MB resident alone. After the placing, with a garbage collection, the
+  drawing holds 305 MB of JavaScript heap (one `Rec` of about 104 bytes and one record view of about 80 bytes for each
+  triangle: 116 MB and 115 MB of it, the rest chunk arrays) and 281 MB of record bytes (about 218 bytes a triangle, one record
+  a face: the drawing's own count, so the floor of this model), and 114 MB outside both (WebAssembly). Before the collection the
+  open held about 220 MB more of each as garbage: the reader's corners (112 MB), and arrays of 1.5 million pointers copied
+  three or four times (`rebuild`'s walk and `toArray`, `Chunked.slice` in `record` for the undo step, `meshBlock`'s block and
+  `build`'s recs): about 200 MB allocated in those lists, 136 MB of it `push` growth. Changed (output the same to the byte:
+  hash 54132585 7533fe7bed73 before and after): `flatModel` (place.ts) lets go of the reader's corners as each part is placed
+  when the caller will not read them again (read.ts, not for 3dm, whose write-back reads the model), `instantiateQuickly`
+  (edit.ts) answers a template's own records without a second list, and `growBoxFacesTs` keeps the box in six locals. Open peak
+  1,268 to 1,234 MB, vwx write peak 1,686 to 1,646 MB (median of five, alternating, fresh processes); open 1,009 to 1,002 ms,
+  within noise, so no time is claimed. The checks pass: importPlace (2,167), growBoxParts, rebuild, rebuildWalk (1,423),
+  meshPlaceWasm, smallLogicWasm, vwxEditWasm (edit helpers: 22.5 million compared, 0 differ), addMeshIds (100 checks, 60 drawings),
+  and the convert importPlace (332). Hashes match on 50
+  public files of 14 mesh formats (JT, VOX, RVM, STL, OBJ, PLY, GLB, GLTF, 3MF, OFF, 3DS, SH3D, IFC, SKP): three of them textured
+  (`SweetHome3DExample5`, `3`, `6`, by the readers' texture counts; the glb files' texture use is not checked). Not changed,
+  with the numbers that would move them: the record's `Rec` and view per triangle (about 190 of the 586 MB live; a `Rec`
+  that held its bytes' offset in a shared buffer would take most of it, the records' representation in records.ts and
+  model.ts, not a placing change); the list copies in `rebuild` and `Chunked.slice` (about 100 MB of churn; a walk that
+  writes into one array sized up front). VOX `menger.vox` (0.64 MB, 495 MB peak, 385 ms open) places its big parts in
+  TypeScript: `plainMeshRecords` 47 ms and `numberAt` 47 ms of the open's profile, `take` 15 ms, `splicedRecs` 15 ms; no change
+  (495 to 491 MB). RVM `HE-STRU.RVM` (24.7 MB, a tree of symbols and instances, 810 MB peak, 770 ms open, 349 MB resident after
+  its reader alone): not analysed past the reader.
+
 - **Plan lines in the first draw, and the import's three rebuilds** (placing team, 2026-12-22, measured with the same
   bench and a CPU profile of the first open, Chromium): on Sweet Home 3D the first index's plan lines are not on the
   open's path any more, but the renderer's cull index (scene.ts cullIndex through rawBox, `planLinesBox`) reads every

@@ -360,7 +360,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
   await drawingModules(bytes.length);
-  const placed = placeMesh(s, designLayer(s), model, settingsOf(id, model, options), id !== "skp");
+  const placed = placeMesh(s, designLayer(s), model, settingsOf(id, model, options), id !== "skp", id !== "3dm");
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   // a Rhino file is written back over itself, keeping what the drawing hasn't changed as Rhino has it
   const rhino = id === "3dm" ? { bytes, prints: (await import("@rodeo.build/rhino/rhinoTrip")).rhinoPrints(model, { shapesStay: !!placed.skipped["2D object"] }) } : undefined;
