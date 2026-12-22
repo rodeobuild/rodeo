@@ -17,18 +17,22 @@ use crate::paint_basic::{answer, batch, batch_with, clamp8, for_dab, mode_at, Di
 
 /// averageAt (toneStroke.ts): the mean colour of the 3 × 3 square round (px, py) in the picture `before`, clamped to it.
 fn average_at(before: &[u8], win: &Win, pic: Pic, px: i64, py: i64) -> [f64; 3] {
-    let (mut r, mut g, mut bl) = (0.0, 0.0, 0.0);
+    // The nine sums are whole numbers (at most 9 × 255), so integer adds give the same sums the TypeScript's float adds do,
+    // and the clamp of whole coordinates is the same as its min and max. One conversion, then the divide by 9 as before.
+    let (mut r, mut g, mut bl) = (0u32, 0u32, 0u32);
+    let (x_last, y_last) = (pic.w as i64 - 1, pic.h as i64 - 1);
     for dy in -1..=1 {
-        let y = js::min(pic.h as f64 - 1.0, js::max(0.0, (py + dy) as f64)) as i64;
+        let y = (py + dy).max(0).min(y_last);
         for dx in -1..=1 {
-            let x = js::min(pic.w as f64 - 1.0, js::max(0.0, (px + dx) as f64)) as i64;
+            let x = (px + dx).max(0).min(x_last);
             let i = win.idx(x, y) * 4;
-            r += before[i] as f64;
-            g += before[i + 1] as f64;
-            bl += before[i + 2] as f64;
+            let p = &before[i..i + 3];
+            r += p[0] as u32;
+            g += p[1] as u32;
+            bl += p[2] as u32;
         }
     }
-    [r / 9.0, g / 9.0, bl / 9.0]
+    [r as f64 / 9.0, g as f64 / 9.0, bl as f64 / 9.0]
 }
 
 /// mixInto (toneStroke.ts): moves the colour at byte i toward `top` by t, by the blend mode (Normal is a plain mix).
