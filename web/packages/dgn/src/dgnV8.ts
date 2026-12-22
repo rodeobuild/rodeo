@@ -9,9 +9,10 @@
 // cadkit-wasm loads its own .wasm, so it is imported lazily: only a V8 file pays for it. In the browser
 // its default export (init) fetches that .wasm; under Node the package is ready on load.
 
-import type { CadDocument, Color, Entity, WarningInfo } from "cadkit-wasm";
+import type { CadDocument, Color, Entity, EntityPageOptions, WarningInfo } from "cadkit-wasm";
 import { isCompoundFile } from "@rodeo.build/codecs";
-import { parseDxf, type DxfDrawing, type DxfEntity, type DxfMesh } from "@rodeo.build/dxf/read";
+import { parseDxf } from "@rodeo.build/dxf";
+import type { DxfDrawing, DxfEntity, DxfMesh } from "@rodeo.build/dxf/read";
 import { readDgnV8Revision } from "./dgnV8Header.ts";
 import { matrixTagOf, meshStyleOf, readV8MeshSurfacesRouted, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 
@@ -96,7 +97,7 @@ export async function readDgnV8(bytes: Uint8Array): Promise<DgnV8Read> {
     const flat = doc.clone();
     try {
       flat.explodeInserts();
-      const source = hasNamedCell(entitiesOf(flat, 0)) ? flat : doc;
+      const source = hasNamedCell(entitiesOf(flat, 0, ["group"])) ? flat : doc;
       const written = source.toDxfBytesWithReport();
       // the drawing's units are cadkit's own (its metres per unit), which win over the DXF header's $INSUNITS
       const drawing = parseDxf(written.bytes);
@@ -178,12 +179,15 @@ export function hasNamedCell(entities: readonly Entity[]): boolean {
   return entities.some((e) => e.kind.type === "group" && ((e.kind.group_kind === "cell" && !!e.kind.name) || hasNamedCell(e.kind.children)));
 }
 
-/** The entities of one model, every page of them, as cadkit gives them (top level; groups hold their own). */
-function entitiesOf(doc: CadDocument, model: number): Entity[] {
+/**
+ * The entities of one model, every page of them, as cadkit gives them (top level; groups hold their own), or only those of
+ * `kinds`: each crosses as an object, so a caller names the kinds it looks at.
+ */
+function entitiesOf(doc: CadDocument, model: number, kinds?: EntityPageOptions["kinds"]): Entity[] {
   const out: Entity[] = [];
   let offset: number | null = 0;
   while (offset !== null) {
-    const page = doc.entities(model, { offset, limit: 20000, maxOutputBytes: 64 << 20 });
+    const page = doc.entities(model, { offset, limit: 20000, maxOutputBytes: 64 << 20, ...(kinds ? { kinds } : {}) });
     for (const p of page.entities) out.push(p.entity);
     offset = page.next;
   }
@@ -195,7 +199,7 @@ function entitiesOf(doc: CadDocument, model: number): Entity[] {
  * inserts opened, so cell contents are counted too). A blank text draws nothing.
  */
 function blankTextsOf(flat: CadDocument): number {
-  return blankTextCount(entitiesOf(flat, 0));
+  return blankTextCount(entitiesOf(flat, 0, ["group", "text"]));
 }
 
 /** The text elements among `entities` (groups opened) whose string is blank. */
