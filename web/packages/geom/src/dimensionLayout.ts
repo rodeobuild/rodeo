@@ -858,7 +858,9 @@ export type Measurement =
 /** The measurements of a shape, or null for shapes with no geometry to measure (text, images). */
 export function measureShape(shape: Shape): Measurement | null {
   if (!wasm.inUse()) return measureShapeTs(shape);
-  const out = wasm.call(2510, packShape(shape));
+  const record = new Float64Array(shapeRecordSize(shape));
+  packShapeInto(shape, record, 0);
+  const out = wasm.call(2510, record);
   return out !== NO_WASM ? measureOf(out as Float64Array, 0) : measureShapeTs(shape);
 }
 export function measureShapeTs(shape: Shape): Measurement | null {
@@ -879,49 +881,61 @@ export function measureShapeTs(shape: Shape): Measurement | null {
 
 /** The measurements of many shapes in one call (measureShape, per shape, in the same order). */
 export function measureShapes(shapes: readonly Shape[]): (Measurement | null)[] {
-  const flat: number[] = [];
-  for (const shape of shapes) flat.push(...packShape(shape));
+  // every record goes into one array of the right size (no array per shape, nor a copy of each into the next)
+  let n = 0;
+  for (const shape of shapes) n += shapeRecordSize(shape);
+  const flat = new Float64Array(n);
+  let at = 0;
+  for (const shape of shapes) at = packShapeInto(shape, flat, at);
   const out = wasm.call(2510, flat);
   if (out === NO_WASM) return shapes.map(measureShapeTs);
   const r = out as Float64Array;
   return shapes.map((_, i) => measureOf(r, 4 * i));
 }
 
-/** The shape's record for the module: a header of ten numbers, then its points (rust/src/dimension_layout.rs). */
-function packShape(shape: Shape): number[] {
-  const kindCode = (() => {
-    switch (shape.kind) {
-      case "line":
-        return 0;
-      case "polyline":
-      case "polygon":
-        return 1;
-      case "rect":
-        return 2;
-      case "arc":
-        return 3;
-      default:
-        return 4;
-    }
-  })();
+/** The shape's kind as the module reads it (0 line, 1 polyline or polygon, 2 rect, 3 arc, 4 none). */
+function shapeKindCode(shape: Shape): number {
+  switch (shape.kind) {
+    case "line":
+      return 0;
+    case "polyline":
+    case "polygon":
+      return 1;
+    case "rect":
+      return 2;
+    case "arc":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+/** How many numbers a shape's record takes for the module: ten, then its points (two numbers each). */
+function shapeRecordSize(shape: Shape): number {
+  return 10 + (shapeKindCode(shape) <= 2 ? 2 * shape.points.length : 0);
+}
+
+/** The shape's record for the module, written into `out` at `at`: a header of ten numbers, then its points (rust/src/dimension_layout.rs). Returns the next place. */
+function packShapeInto(shape: Shape, out: Float64Array, at: number): number {
+  const kindCode = shapeKindCode(shape);
   const points = kindCode <= 2 ? shape.points : [];
   const c = kindCode === 3 ? shape.center : undefined;
-  const rx = kindCode === 3 ? (shape.rx ?? NaN) : NaN;
-  const ry = kindCode === 3 ? (shape.ry ?? shape.rx ?? NaN) : NaN;
-  const rec: number[] = [
-    kindCode,
-    kindCode === 1 && shape.closed ? 1 : 0,
-    points.length,
-    c ? 1 : 0,
-    c ? c.x : NaN,
-    c ? c.y : NaN,
-    rx,
-    ry,
-    kindCode === 3 ? (shape.startAngle ?? 0) : NaN,
-    kindCode === 3 ? (shape.sweepAngle ?? 360) : NaN,
-  ];
-  for (const p of points) rec.push(p.x, p.y);
-  return rec;
+  out[at] = kindCode;
+  out[at + 1] = kindCode === 1 && shape.closed ? 1 : 0;
+  out[at + 2] = points.length;
+  out[at + 3] = c ? 1 : 0;
+  out[at + 4] = c ? c.x : NaN;
+  out[at + 5] = c ? c.y : NaN;
+  out[at + 6] = kindCode === 3 ? (shape.rx ?? NaN) : NaN;
+  out[at + 7] = kindCode === 3 ? (shape.ry ?? shape.rx ?? NaN) : NaN;
+  out[at + 8] = kindCode === 3 ? (shape.startAngle ?? 0) : NaN;
+  out[at + 9] = kindCode === 3 ? (shape.sweepAngle ?? 360) : NaN;
+  let k = at + 10;
+  for (const p of points) {
+    out[k++] = p.x;
+    out[k++] = p.y;
+  }
+  return k;
 }
 
 /** The measure at `i` of the module's answer: [kind, a, b, c] (-1 kind for none). */

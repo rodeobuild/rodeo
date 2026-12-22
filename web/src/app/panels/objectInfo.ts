@@ -68,7 +68,7 @@ import { inTitleBlock } from "../titleBlockLayout.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
-import { measureTotals } from "./measureTotals.ts";
+import { measureTotals, type MeasureTotals } from "./measureTotals.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
 import { cropVisible, graphicsOf, setCropVisible } from "../viewportOverrides.ts";
 import { clipOf } from "../viewportGrips.ts";
@@ -141,13 +141,86 @@ export function mountAttributes(root: HTMLElement): void {
   paint();
 }
 
+/**
+ * The selected objects, kept while the selection and the drawing are unchanged: the Shape and the Attributes panels both
+ * paint on each selection change, and read the same list (store.selection is replaced, never changed in place).
+ */
+let picked: { readonly doc: VwxDocument; readonly rev: number; readonly sel: ReadonlySet<string>; readonly objs: ObjectInfo[] } | null = null;
+
 function selectedObjects(doc: VwxDocument): ObjectInfo[] {
+  const p = picked;
+  if (p && p.doc === doc && p.rev === doc.revision() && p.sel === store.selection) return p.objs;
   const objs: ObjectInfo[] = [];
   for (const id of store.selection) {
     const o = doc.object(id);
     if (o) objs.push(o);
   }
+  picked = { doc, rev: doc.revision(), sel: store.selection, objs };
   return objs;
+}
+
+/**
+ * What the panels take from a list of selected objects, read in one pass over the list and kept with it (the list is the
+ * one selectedObjects keeps while nothing changes): the ids, the attributes and the class styles of those that have
+ * attributes, the summary's counts, the class and layer the selection shares, and the values read from all of them.
+ */
+interface Facts {
+  readonly ids: string[];
+  readonly attrIds: string[];
+  readonly attrs: Attributes[];
+  readonly byClass: (readonly ByClassGroup[])[];
+  readonly drawn: ObjectInfo[];
+  readonly marked: ObjectInfo[];
+  readonly counts: Map<string, number>;
+  readonly classShared: number | null;
+  readonly layerShared: string | null;
+  /** the totals measureTotals gives, made on first use */
+  totals?: MeasureTotals;
+  /** the values the attribute controls read from every object, by what they read */
+  readonly read: Map<string, unknown>;
+}
+const factsOf = new WeakMap<readonly ObjectInfo[], Facts>();
+
+function factsFor(objs: readonly ObjectInfo[]): Facts {
+  const known = factsOf.get(objs);
+  if (known) return known;
+  const ids: string[] = [];
+  const attrIds: string[] = [];
+  const attrs: Attributes[] = [];
+  const byClass: (readonly ByClassGroup[])[] = [];
+  const drawn: ObjectInfo[] = [];
+  const marked: ObjectInfo[] = [];
+  const counts = new Map<string, number>();
+  const first = objs[0];
+  let sameClass = true;
+  let sameLayer = true;
+  for (const o of objs) {
+    ids.push(o.id);
+    counts.set(o.typeName, (counts.get(o.typeName) ?? 0) + 1);
+    if (o.classIndex !== first.classIndex) sameClass = false;
+    if (o.layerId !== first.layerId) sameLayer = false;
+    if (o.attrs) {
+      attrIds.push(o.id);
+      attrs.push(o.attrs);
+      byClass.push(o.byClass ?? []);
+      drawn.push(o);
+      if (MARKED_TYPES.has(o.type)) marked.push(o);
+    }
+  }
+  const made: Facts = {
+    ids,
+    attrIds,
+    attrs,
+    byClass,
+    drawn,
+    marked,
+    counts,
+    classShared: first && sameClass ? first.classIndex : null,
+    layerShared: first && sameLayer ? first.layerId : null,
+    read: new Map(),
+  };
+  factsOf.set(objs, made);
+  return made;
 }
 
 function content(): { shape: HTMLElement; data: HTMLElement; render: HTMLElement } {
@@ -280,8 +353,9 @@ function layerLabel(l: LayerInfo): string {
 }
 
 function classField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement {
-  const ids = objs.map((o) => o.id);
-  const current = shared(objs.map((o) => o.classIndex));
+  const f = factsFor(objs);
+  const ids = f.ids;
+  const current = f.classShared;
   const options = classMenuItems(doc.classes(), hierarchyOn());
   if (current === null) options.unshift({ value: "", label: MIXED });
   const control = selectInput(options, current === null ? "" : String(current), (v) => {
@@ -304,8 +378,9 @@ function nameField(o: ObjectInfo): HTMLElement {
 }
 
 function layerField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement {
-  const ids = objs.map((o) => o.id);
-  const current = shared(objs.map((o) => o.layerId));
+  const f = factsFor(objs);
+  const ids = f.ids;
+  const current = f.layerShared;
   // a viewport's annotations are in the sheet's coordinates times its scale: they stay in it
   const open = store.symbolEdit;
   if (open?.viewport && current === open.layer.id) return field("Layer", h("span", { cls: "value", text: `${open.part === "crop" ? "Crop of" : "Annotations of"} ${open.layer.name}` }));
@@ -775,9 +850,7 @@ function renderPanel(doc: VwxDocument, o: ObjectInfo, head: HTMLElement): HTMLEl
 }
 
 function multiPanel(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement {
-  const counts = new Map<string, number>();
-  for (const o of objs) counts.set(o.typeName, (counts.get(o.typeName) ?? 0) + 1);
-  const summary = [...counts].map(([name, n]) => `${n} × ${typeTitle(name) ?? "Object"}`).join(", ");
+  const summary = [...factsFor(objs).counts].map(([name, n]) => `${n} × ${typeTitle(name) ?? "Object"}`).join(", ");
   return h(
     "div",
     { cls: "info" },
@@ -1403,7 +1476,8 @@ function measurementSection(doc: VwxDocument, o: ObjectInfo): HTMLElement | null
  * none can be measured.
  */
 function measurementTotals(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement | null {
-  const t = measureTotals(objs.map((o) => o.shape));
+  const f = factsFor(objs);
+  const t = (f.totals ??= measureTotals(objs.map((o) => o.shape)));
   if (t.measured === 0) return null;
   const units = doc.info.units;
   const row = (label: string, text: string): HTMLElement => field(label, h("span", { cls: "value", text }));
@@ -2193,18 +2267,9 @@ interface AttrTarget {
 }
 
 function attributeSection(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement | null {
-  const ids: string[] = [];
-  const attrs: Attributes[] = [];
-  const byClass: (readonly ByClassGroup[])[] = [];
-  for (const o of objs) {
-    if (o.attrs) {
-      ids.push(o.id);
-      attrs.push(o.attrs);
-      byClass.push(o.byClass ?? []);
-    }
-  }
-  if (attrs.length === 0) return null;
-  return foldingSection("attributes", "Selection", attributeControls(doc, selectionTarget(ids, attrs, byClass)));
+  const f = factsFor(objs);
+  if (f.attrs.length === 0) return null;
+  return foldingSection("attributes", "Selection", attributeControls(doc, selectionTarget(f.attrIds, f.attrs, f.byClass, f.read)));
 }
 
 /** Attributes for new objects. Fields left at "From template" copy the template object. */
@@ -2230,14 +2295,22 @@ function newObjectSection(doc: VwxDocument): HTMLElement {
   );
 }
 
-function selectionTarget(ids: string[], attrs: readonly Attributes[], byClass: readonly (readonly ByClassGroup[])[]): AttrTarget {
+function selectionTarget(
+  ids: string[],
+  attrs: readonly Attributes[],
+  byClass: readonly (readonly ByClassGroup[])[],
+  read?: Map<string, unknown>,
+): AttrTarget {
+  // the values every control reads without a norm, all read in one pass over the selection the first time (sharedReads)
+  if (read && read.size === 0) for (const [k, v] of sharedReads(attrs, byClass)) read.set(k, v);
+  const once = <T>(key: string, value: () => T): T => (read?.has(key) ? (read.get(key) as T) : value());
   return {
     canClear: false,
     byClass: {
-      get: (group) => shared(byClass.map((groups) => groups.includes(group))),
+      get: (group) => once(`byClass/${group}`, () => shared(byClass.map((groups) => groups.includes(group)))),
       set: (group, on) => attempt(on ? "Use class style" : "Stop using class style", (s) => s.setAttributesByClass(ids, group, on)),
     },
-    get: (key, norm) => shared(attrs.map((a) => (norm ? norm(a[key]) : a[key]))),
+    get: (key, norm) => (norm ? shared(attrs.map((a) => norm(a[key]))) : once(`get/${key}`, () => shared(attrs.map((a) => a[key])))),
     set: (label, patch) => {
       const clean: Partial<Attributes> = {};
       for (const key of ATTR_KEYS) {
@@ -2247,6 +2320,29 @@ function selectionTarget(ids: string[], attrs: readonly Attributes[], byClass: r
       if (Object.keys(clean).length > 0) attempt(label, (s) => s.setAttributes(ids, clean));
     },
   };
+}
+
+/**
+ * What shared() gives for each attribute and each class style of a selection, read in one pass over its objects: the value
+ * they all have, or null where they differ (the keys are "get/<attribute>" and "byClass/<group>").
+ */
+function sharedReads(attrs: readonly Attributes[], byClass: readonly (readonly ByClassGroup[])[]): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (attrs.length === 0) return out;
+  const groups = CLASS_STYLE_GROUPS.map((g) => g.group);
+  const first = attrs[0];
+  const sameKey = ATTR_KEYS.map(() => true);
+  const sameGroup = groups.map(() => true);
+  const hasFirst = groups.map((g) => byClass[0].includes(g));
+  for (let i = 1; i < attrs.length; i++) {
+    const a = attrs[i];
+    for (let k = 0; k < ATTR_KEYS.length; k++) if (sameKey[k] && a[ATTR_KEYS[k]] !== first[ATTR_KEYS[k]]) sameKey[k] = false;
+    const groupsOf = byClass[i];
+    for (let g = 0; g < groups.length; g++) if (sameGroup[g] && groupsOf.includes(groups[g]) !== hasFirst[g]) sameGroup[g] = false;
+  }
+  ATTR_KEYS.forEach((key, k) => out.set(`get/${key}`, sameKey[k] ? first[key] : null));
+  groups.forEach((group, g) => out.set(`byClass/${group}`, sameGroup[g] ? hasFirst[g] : null));
+  return out;
 }
 
 function defaultsTarget(): AttrTarget {
@@ -2352,8 +2448,7 @@ function newShadow(doc: VwxDocument): DropShadow {
 
 /** The selection's line markers (lines, arcs, polygons and polylines) and drop shadow. */
 function effectsSection(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement {
-  const drawn = objs.filter((o) => o.attrs);
-  const marked = drawn.filter((o) => MARKED_TYPES.has(o.type));
+  const { drawn, marked } = factsFor(objs);
   const fields: HTMLElement[] = [];
   if (marked.length > 0) fields.push(...markerFields(selectionMarkers(marked)));
   fields.push(...shadowFields(doc, drawn));

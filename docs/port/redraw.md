@@ -66,6 +66,21 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   summary (`src/app/panels/objectInfo.ts` `paint`, from store.emit on every selection: `measurementTotals`, `attributesContent`,
   `multiPanel`, all over the selected objects), and about 20 ms the selection's outlines (`drawSelection`: `stroke` and
   `fillRect`). The panel's repaint is not coalesced, and moving it to a frame would not shorten the frame.
+- Select all, draw team 2026-12-22 (DWG 2018 blocks, `scripts/view-bench.ts dwg`, median of three runs per pair, paired old and new
+  copies on a loaded machine: three pairs so far, `select all` work 27.2, 23.3, 28.6 ms before and 20.3, 24.9, 23.8 after;
+  the panel's own paint in a CPU profile of select all went from 15.7 + 8.6 ms to 8.0 + 4.6 ms). Done: Object Info reads the
+  selection once per selection and drawing (`selectedObjects` kept while the selection set and `doc.revision()` are the same;
+  `factsFor` makes the ids, counts, shared class and layer, measurements and every attribute's shared value in one pass over
+  it), and measureShapes packs its records into one Float64Array instead of a JS array spread per shape (dimensionLayout.ts;
+  the module call is 10.8 to 4.8 ms of the paint). Check: `scripts/objectInfoPanelCheck.ts` compares the panels' text and
+  controls for 36 selections of two public drawings (1, 2, 7, 50, 1,000 and all objects, 12 seeded random subsets):
+  0 differ against HEAD, and a planted text change makes 29 differ. Still in the paint: measureShapes' module call (about
+  4.8 ms) and the sections' own builders.
+- Cull index on a first draw (item 1, not committed): `cullIndex` reads each mesh's plan lines to box it. Tried boxing an
+  unread mesh by its vertices (planBounds of the 3D mesh, a superset that holds every line by construction). First cull
+  of the public Revit 2018 (530 objects, 2.3 to 5 ms of reads), Revit 2023/2025, Revit 2014, omar-studio, the Sweet Home
+  34 MB file: open and drawn 8.9 s and 3.3 s either way, no measurable change. The 170 to 190 ms of the brief is not
+  reproduced on the public files; the reads happen anyway for every mesh the fit view draws. Not committed.
 - Nudge on the 2018 DWG (17 to 21 ms a frame): `patchLayer` (object index, objectIndex.ts) is about 17 ms a nudge on a layer of
   14,700 objects for a one-object move (a probe: each move takes the incremental patch, with the changed span known, so the
   rest of the layer is still walked: its tail loop and the rewrite of its runs, O(objects after the change)). The
