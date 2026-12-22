@@ -87,6 +87,18 @@ fn is_number(w: &str) -> bool {
 /// indexOf(text, count): the 1-based index a statement's number names among `count` items (back from the latest when
 /// negative); None when it names none.
 fn index_of(text: &str, count: usize) -> Option<usize> {
+    // an integer of up to 15 digits is read here as its own value (exact, so the same as Number's and the float compare)
+    if let Some(i) = f::small_int(text) {
+        let c = count as i64;
+        let at = if i > 0 {
+            i - 1
+        } else if i < 0 {
+            c + i
+        } else {
+            -1
+        };
+        return if at >= 0 && at < c { Some(at as usize) } else { None };
+    }
     if !is_int_text(text) {
         return None;
     }
@@ -137,11 +149,6 @@ fn split_head(s: &str) -> (&str, &str) {
     f::split_head(s)
 }
 
-/// The statements of the text: the lines (a backslash-joined line is one), with comments and blank lines gone.
-fn statements(joined: &str) -> impl Iterator<Item = &str> {
-    jsx::lines(joined).map(|l| f::trim(strip_comment(l))).filter(|l| !l.is_empty())
-}
-
 /// `text.replace(/\\\r?\n/g, " ")`
 fn join_continuations(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.as_bytes().contains(&b'\\') {
@@ -178,6 +185,48 @@ fn join_continuations(text: &str) -> std::borrow::Cow<'_, str> {
 fn library_names(rest: &str) -> Vec<String> {
     let replaced = rest.replace("\\ ", "\u{0}");
     js::split_ws_iter(&replaced).filter(|n| !n.is_empty()).map(|n| n.replace('\u{0}', " ")).collect()
+}
+
+/// An all-ASCII line (joined[start..end], with its first '#' at `hash`, usize::MAX for none) as statements, split_head and
+/// split_ws_into give it, in one pass: the comment cut, the trim, the head, the rest and its words. None for a blank line.
+fn ascii_line<'s>(joined: &'s str, start: usize, end: usize, hash: usize, words: &mut Vec<&'s str>) -> Option<(&'s str, &'s str)> {
+    let b = joined.as_bytes();
+    let ws = |c: u8| c == b' ' || (9..=13).contains(&c);
+    let stop = end.min(hash);
+    let mut k = start;
+    while k < stop && ws(b[k]) {
+        k += 1;
+    }
+    if k >= stop {
+        words.clear();
+        return None;
+    }
+    let head_start = k;
+    while k < stop && !ws(b[k]) {
+        k += 1;
+    }
+    let head = &joined[head_start..k];
+    let mut e = stop;
+    while e > k && ws(b[e - 1]) {
+        e -= 1;
+    }
+    let mut r = k;
+    while r < e && ws(b[r]) {
+        r += 1;
+    }
+    words.clear();
+    let mut i = r;
+    while i < e {
+        let s0 = i;
+        while i < e && !ws(b[i]) {
+            i += 1;
+        }
+        words.push(&joined[s0..i]);
+        while i < e && ws(b[i]) {
+            i += 1;
+        }
+    }
+    Some((head, &joined[r..e]))
 }
 
 /// The word at the start of `s` (`/^\S+/`), or "".
@@ -445,7 +494,11 @@ struct Reader<'a> {
     material: String,
     buckets: Vec<Bucket>,
     bucket_index: HashMap<String, usize>,
+    /// the bucket of the last face, while the group and material are the ones it was read under (a statement that changes
+    /// either clears it)
     last_bucket: Option<usize>,
+    /// the texture of the current material, found the first time a face asks (a usemtl clears it)
+    cur_tex: Option<i64>,
     lines: Vec<Vec<f64>>,
     points: Vec<[f64; 3]>,
     textures: Vec<Texture>,
@@ -466,6 +519,9 @@ struct Reader<'a> {
     curv2_pending: Vec<(usize, Vec<i64>)>,
     surfaces: Vec<SurfRec>,
     groups: Vec<RawGroup>,
+    /// the corners and places of the face being read (kept, so a face makes no buffer of its own)
+    face_corners: Vec<f64>,
+    face_uv: Vec<f64>,
 }
 
 impl<'a> Reader<'a> {
@@ -491,6 +547,7 @@ impl<'a> Reader<'a> {
             buckets: Vec::new(),
             bucket_index: HashMap::new(),
             last_bucket: None,
+            cur_tex: None,
             lines: Vec::new(),
             points: Vec::new(),
             textures: Vec::new(),
@@ -511,6 +568,8 @@ impl<'a> Reader<'a> {
             curv2_pending: Vec::new(),
             surfaces: Vec::new(),
             groups: Vec::new(),
+            face_corners: Vec::new(),
+            face_uv: Vec::new(),
         }
     }
 
@@ -599,8 +658,7 @@ impl<'a> Reader<'a> {
     /// texture are the same as the last face's.
     fn face_bucket(&mut self, tex: i64, raw: Option<[f64; 3]>) -> usize {
         if let Some(i) = self.last_bucket {
-            let b = &self.buckets[i];
-            if b.texture == tex && b.group == self.group && b.material == self.material {
+            if self.buckets[i].texture == tex {
                 return i;
             }
         }
@@ -673,8 +731,11 @@ impl<'a> Reader<'a> {
         let nv = self.verts.len() / 3;
         let nt = self.uvs.len() / 2;
         let nn = self.normals;
-        let mut corners: Vec<f64> = Vec::with_capacity(words.len() * 3);
-        let mut uv: Vec<f64> = Vec::with_capacity(words.len() * 2);
+        // the corner and place buffers are the reader's, kept from face to face (cleared here)
+        let mut corners = std::mem::take(&mut self.face_corners);
+        let mut uv = std::mem::take(&mut self.face_uv);
+        corners.clear();
+        uv.clear();
         let mut first: Option<usize> = None;
         let mut ok = true;
         let mut has_uv = true;
@@ -715,12 +776,25 @@ impl<'a> Reader<'a> {
         }
         if !ok || corners.len() < 9 || !corners.iter().all(|x| x.is_finite()) {
             self.skip("bad face");
+            self.face_corners = corners;
+            self.face_uv = uv;
             return;
         }
         let first = first.unwrap_or(0);
         self.bad_uv_refs += bad_uv;
         self.bad_normal_refs += bad_normal;
-        let tex_avail = if self.material.is_empty() { -1 } else { self.texture_of_material() };
+        let tex_avail = if self.material.is_empty() {
+            -1
+        } else {
+            match self.cur_tex {
+                Some(t) => t,
+                None => {
+                    let t = self.texture_of_material();
+                    self.cur_tex = Some(t);
+                    t
+                }
+            }
+        };
         let tex = if has_uv { tex_avail } else { -1 };
         if tex >= 0 {
             if let Some(map) = self.mats.get(self.material.as_str()).and_then(|m| m.map.as_ref()) {
@@ -737,6 +811,8 @@ impl<'a> Reader<'a> {
         if let Some(u) = b.uvs.as_mut() {
             u.extend_from_slice(&uv);
         }
+        self.face_corners = corners;
+        self.face_uv = uv;
     }
 
     fn points_stmt(&mut self, words: &[&str]) {
@@ -783,9 +859,14 @@ impl<'a> Reader<'a> {
                     self.bad_normal_lines += 1;
                 }
             }
-            "o" | "g" => self.group = rest.to_string(),
+            "o" | "g" => {
+                self.group = rest.to_string();
+                self.last_bucket = None;
+            }
             "usemtl" => {
                 self.material = rest.to_string();
+                self.last_bucket = None;
+                self.cur_tex = None;
                 if self.mats.index.get(rest).is_none() {
                     self.warn_once(
                         format!("no-mat:{rest}"),
@@ -864,14 +945,46 @@ impl<'a> Reader<'a> {
     }
 
     fn run(&mut self, joined: &str) {
+        let b = joined.as_bytes();
         let mut words: Vec<&str> = Vec::new();
-        for s in statements(joined) {
-            let (head, rest) = split_head(s);
-            words.clear();
-            if !rest.is_empty() {
-                f::split_ws_into(rest, &mut words);
+        let mut at = 0usize;
+        loop {
+            // one line, from `at` to its break: where its first '#' is, and whether it is all ASCII (then it is read in one
+            // pass; any other line goes the way statements() does it)
+            let start = at;
+            let mut i = start;
+            let mut hash = usize::MAX;
+            let mut ascii = true;
+            while i < b.len() && b[i] != b'\r' && b[i] != b'\n' {
+                let c = b[i];
+                if c == b'#' && hash == usize::MAX {
+                    hash = i;
+                }
+                ascii &= c < 0x80;
+                i += 1;
             }
-            self.statement(head, rest, &words);
+            let stmt = if ascii {
+                ascii_line(joined, start, i, hash, &mut words)
+            } else {
+                let s = f::trim(strip_comment(&joined[start..i]));
+                if s.is_empty() {
+                    None
+                } else {
+                    let (head, rest) = split_head(s);
+                    words.clear();
+                    if !rest.is_empty() {
+                        f::split_ws_into(rest, &mut words);
+                    }
+                    Some((head, rest))
+                }
+            };
+            if let Some((head, rest)) = stmt {
+                self.statement(head, rest, &words);
+            }
+            if i >= b.len() {
+                break;
+            }
+            at = if b[i] == b'\r' && i + 1 < b.len() && b[i + 1] == b'\n' { i + 2 } else { i + 1 };
         }
         self.end_block();
     }

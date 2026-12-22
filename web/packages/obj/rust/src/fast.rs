@@ -206,3 +206,26 @@ pub fn first_part(w: &str) -> &str {
         None => w,
     }
 }
+
+/// The value of a word that is an optional sign and 1 to 15 digits, and nothing else (the value Number gives it, exactly);
+/// None for any other word.
+#[inline]
+pub fn small_int(w: &str) -> Option<i64> {
+    let b = w.as_bytes();
+    let (neg, digits) = match b.first() {
+        Some(b'-') => (true, &b[1..]),
+        Some(b'+') => (false, &b[1..]),
+        _ => (false, b),
+    };
+    if digits.is_empty() || digits.len() > 15 {
+        return None;
+    }
+    let mut v: i64 = 0;
+    for &c in digits {
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        v = v * 10 + (c - b'0') as i64;
+    }
+    Some(if neg { -v } else { v })
+}
