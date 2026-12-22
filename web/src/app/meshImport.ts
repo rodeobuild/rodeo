@@ -42,6 +42,7 @@ import { occtLib, releaseOcct } from "./occtLib.ts";
 import { readOcc } from "./occtRead.ts";
 import type { readFcstd } from "@rodeo.build/fcstd";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
+import { readRhinoAside } from "./rhinoRead.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
 import type { UsdFile } from "@rodeo.build/usd";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
@@ -542,6 +543,11 @@ function placed(from: number, faces: number, objects: number): void {
 async function readModel(format: Format, file: File, c: ImportCard, siblings: readonly File[]): Promise<MeshFile> {
   const reader = meshReader(format);
   if (reader) return readMeshAside(format, reader, file, siblings);
+  // a big Rhino file is read in a worker, its steps shown on the card (rhinoRead.ts); the page reads it below when none starts
+  if (format === "3dm") {
+    const model = await readRhinoAside(file, c?.card ? rhinoWatch(c, c.card, file.size) : undefined);
+    if (model) return model;
+  }
   const { name } = file;
   const bytes = new Uint8Array(await file.arrayBuffer());
   switch (format) {

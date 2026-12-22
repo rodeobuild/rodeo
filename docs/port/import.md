@@ -74,6 +74,27 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   before (two runs), 58 and 110 after; longest stretch 363 and 370 → 58 and 60; total 657 and 666 → 674 and 680 (+2 to 3%,
   inside the run-to-run spread of 20 to 40 ms; the worker starts and compiles laz-perf on each first read). The 6 MB uncompressed
   LAS was already held for 56 ms and stays on the page's reader for its size (a LAS is not compressed: nothing to decode).
+- **Rhino off the page** (`web/src/app/rhinoRead.ts`, `rhinoRead.worker.ts`, `meshImport.ts`'s readModel; `formatWarm.ts`
+  starts the worker when a .3dm is chosen or dropped, so its code is loaded by the read), 2026-12-22: a Rhino file of 1 MB or
+  more is read in a worker: rhino3dm and rhino.wasm read it through read3dm's steps, the breps with no render mesh are meshed
+  by OpenCascade there, the model comes back with its numbers transferred (buffersOf: 2 to 4 ms to walk it, a structuredClone
+  of the rest 7 to 10 ms), and each step is posted to the card, where rhinoWatch shows it as before. The worker is kept 30 s
+  for the next file and then ends (its rhino3dm and OpenCascade memory with it); a worker that does not start leaves the read
+  to the page. `web/scripts/mesh-read-check.ts` reads 22 public .3dm files (every ninth by size, 0.1 to 11 MB) both ways, whole
+  and halved, and the models are the same to the bit: 0 differences. Two of them (v1_Smooth, v1_DeformCubes) give objects new
+  ids on each page read (rhino3dm makes an id for a Rhino 1 object that has none), so those ids are told apart only as ids.
+  `open-freeze-bench`, interleaved before and after (first open: total | longest stretch | held, ms):
+  wheel (11.0 MB): before 1,320 | 389 | 1,019 and 1,331 | 405 | 965; after, the worker warmed by the pick: 1,262 | 397 | 497 and
+  1,278 | 405 | 556; cold (no pick): 1,323 | 381 | 534 and 1,312 | 371 | 472. Second open held: 947, 929 before; 488, 464 after.
+  pose estimation (16.8 MB): before 929 | 229 | 714 and 938 | 230 | 717; warm 910 | 227 | 279 and 968 | 221 | 341; cold 954 |
+  225 | 325 and 946 | 217 | 344. Second open held: 494, 469 before; 194 after. Totals level (within 2%), longest stretches
+  level (the placing after the read is the page's: the wheel's 380 to 400 ms is placing).
+  Tried and not kept: without the warm and without keeping the worker, the pose's first open 1,002 and 1,010 total (+7%
+  against 933), its second 783 (+19% against 656); with the worker kept, the second 695 (+6%); the warm is what brings the first
+  open level. Production build (`vite build`, the drops of `prod-open-bench`, warm as the drop does it): the wheel 1,158 total,
+  484 held; the pose 897, 290; a 3.2 MB LAZ 582, 0 held, longest 42. Worker alone (instrumented, pose): 462 ms the first read
+  (the start included), 321 ms the kept worker's; the page's parse was 345 (254 warm). Still on the page: rhino3dm's own
+  WebAssembly (not one of the prepared modules), compiled again by each read, page or worker.
 - **DXF, DWG and DGN in a worker: not kept** (2026-12-22, `web/scripts/_aside_phase_bench.ts`, the parse timed in the page
   against the structuredClone of its result, warm, medians; the open's first total and held time from the freeze bench above).
   The page's reading of these is a small share of the open; the rest is placing, which stays on the page. DXF example_2000

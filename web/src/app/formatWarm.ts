@@ -39,6 +39,7 @@ import type { WasmSlot } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { WarmDrawing } from "@rodeo.build/vwx/warm";
 import { prepareModule, withWasm } from "./formatWasm.ts";
+import { warmRhinoAside } from "./rhinoRead.ts";
 import type { WarmReply, WarmRequest } from "./formatWarm.worker.ts";
 
 /** The packages whose modules can be warmed, by the name formatWasmUrls.ts gives each, and how each is loaded. */
@@ -237,6 +238,8 @@ function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][], ms?
 const MODULE_OF: Readonly<Record<string, string>> = { svgWrite: "svg", dxfWrite: "dxf" };
 
 export function warmFormat(name: string): Promise<boolean> {
+  // a Rhino file's worker starts while it is chosen (rhinoRead.ts), so its code is loaded when the file is read
+  if (name === "rhino") warmRhinoAside();
   // Revit: its reader's module warmed (as "rvt"), and the modules its import worker is handed prepared (as "revit")
   // (the warm-up is best effort: without a worker it gives false, and the module is still prepared)
   if (name === "revit") return Promise.all([warmFormat("rvt"), prepareFormat(name)]).then(([, prepared]) => prepared);
