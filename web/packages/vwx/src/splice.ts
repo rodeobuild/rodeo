@@ -17,10 +17,14 @@ export function spanOfRuns(runs: readonly Splice[], n: number): Span {
   return out === NO_WASM ? spanOfRunsTs(runs, n) : (out as Span);
 }
 
-/** A Span for two changes one after the other: `a` from a first list to a second, `b` from the second to a third. */
+/**
+ * A Span for two changes one after the other: `a` from a first list to a second, `b` from the second to a third. Always the
+ * TypeScript: it is five sums, asked on every edit, and a call (op 1221, kept for the check) costs many times that. It cost
+ * far more where a caller's span carried its lists too (model.ts's idxSpan), as the call then sent both of them whole:
+ * 0.4 ms an edit on a small house, 1.35 s of a Revit file's rooms (2026-12-22).
+ */
 export function joinSpans(a: Span, b: Span): Span {
-  const out = wasm.call(1221, [a, b]);
-  return out === NO_WASM ? joinSpansTs(a, b) : (out as Span);
+  return joinSpansTs(a, b);
 }
 
 /**

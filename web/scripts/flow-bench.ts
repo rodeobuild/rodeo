@@ -6,6 +6,7 @@
 //   npx tsx scripts/flow-bench.ts                     every flow, a line each
 //   npx tsx scripts/flow-bench.ts vwx ifc             the flows whose name has one of these words
 //   npx tsx scripts/flow-bench.ts --top 25 dwg        with the 25 functions that took the most time themselves
+//   npx tsx scripts/flow-bench.ts --wide              the biggest public sample of every extension, to find what is slow
 //   KEEP=<folder> … --hash                            keeps the written files there, to look at a difference
 //   npx tsx scripts/flow-bench.ts --hash              with each written file's size and hash (TS=1 runs the TypeScript alone)
 //   npx tsx scripts/flow-bench.ts --log "what landed" writes the numbers to docs/port/SPEED.md with today's date
@@ -15,9 +16,10 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { formatOfName } from "../src/convert/formats.ts";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 interface Flow {
@@ -192,6 +194,26 @@ function pct(x: number): string {
   return `${Math.round(x * 100)}%`;
 }
 
+/** The biggest sample (of 40 MB or less) of every extension the converter reads: opened and saved as a drawing (--wide). */
+function biggestOfEach(samples: string): typeof FLOWS {
+  const best = new Map<string, { path: string; size: number }>();
+  const walk = (dir: string): void => {
+    for (const f of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, f.name);
+      if (f.isDirectory()) {
+        if (!/^(venv|node_modules|\.git)$/.test(f.name)) walk(path);
+        continue;
+      }
+      const ext = extname(f.name).toLowerCase();
+      if (!formatOfName(f.name)) continue;
+      const { size } = statSync(path);
+      if (size <= 40e6 && size > (best.get(ext)?.size ?? 0)) best.set(ext, { path, size });
+    }
+  };
+  walk(samples);
+  return [...best].sort().map(([ext, { path, size }]) => ({ name: `${ext.slice(1)} ${(size / 1e6).toFixed(1)} MB`, file: relative(samples, path), to: ["vwx"] }));
+}
+
 function main(args: string[]): void {
   const take = (flag: string): string | undefined => {
     const i = args.indexOf(flag);
@@ -202,7 +224,9 @@ function main(args: string[]): void {
   const hash = args.includes("--hash");
   if (hash) args.splice(args.indexOf("--hash"), 1);
   const samples = process.env.SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples");
-  const picked = FLOWS.filter((f) => args.length === 0 || args.some((a) => f.name.includes(a)));
+  const wide = args.includes("--wide");
+  if (wide) args.splice(args.indexOf("--wide"), 1);
+  const picked = (wide ? biggestOfEach(samples) : FLOWS).filter((f) => args.length === 0 || args.some((a) => f.name.includes(a)));
   const rows: string[] = [];
   let total = 0;
   let most = 0;

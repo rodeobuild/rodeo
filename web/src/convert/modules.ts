@@ -11,13 +11,20 @@ const WAIT_MS = 400;
 
 let starting: Promise<unknown> | null = null;
 let started = false;
+let reading: Promise<unknown> | null = null;
 
 /** Starts the modules every flow runs on, once; settles when they are in, or have failed. Never throws. */
 export function startDrawingModules(): Promise<unknown> {
-  starting ??= Promise.allSettled([withWasm(import("@rodeo.build/vwx/wasm"), "vwx"), loadCsgWasm()]).then(() => {
+  starting ??= Promise.allSettled([readingModules(), withWasm(import("@rodeo.build/vwx/wasm"), "vwx"), withWasm(import("@rodeo.build/geom/wasm"), "geom"), loadCsgWasm()]).then(() => {
     started = true;
   });
   return starting;
+}
+
+/** Starts the module most readers unpack their file with (zlib, gzip, PNG, XML; a small one), once. Never throws. */
+export function readingModules(): Promise<unknown> {
+  reading ??= Promise.allSettled([withWasm(import("@rodeo.build/codecs"), "codecs")]);
+  return reading;
 }
 
 /**
