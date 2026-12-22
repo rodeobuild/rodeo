@@ -75,8 +75,8 @@ addWarmUp(
 
 /**
  * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm (operation 7, the flat answer, parseDxfWasm) when
- * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and its ENTITIES sections
- * are at least WASM_WARM_MIN_ENTITY_BYTES once operation 7 has run on the module (`wasm.warm(7)`: its code is compiled),
+ * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and its ENTITIES and
+ * BLOCKS sections are at least WASM_WARM_MIN_ENTITY_BYTES once operation 7 has run on the module (`wasm.warm(7)`: its code is compiled),
  * or WASM_MIN_ENTITY_BYTES before; else in read.ts. The same drawing
  * either way (dxfWalkWasm.check.ts compares them to the bit).
  */
@@ -98,21 +98,23 @@ export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: Re
 }
 
 /**
- * The size of a file's ENTITIES section (characters, or bytes), from its name to its ENDSEC: the part the module speeds up.
- * A file of mostly objects (dictionaries, layouts) is large but has little to draw, and is read faster in read.ts on a
- * first call. Only the choice of route depends on it; both routes give the same drawing.
+ * The size of a file's ENTITIES and BLOCKS sections (characters, or bytes), each from its name to its ENDSEC: the parts the
+ * module speeds up (a drawing made of blocks has nearly everything in BLOCKS). A file of mostly objects (dictionaries,
+ * layouts) is large but has little to draw, and is read faster in read.ts on a first call. Only the choice of route
+ * depends on it; both routes give the same drawing.
  */
 function entitySectionSize(data: string | Uint8Array): number {
-  if (typeof data === "string") {
-    const i = data.indexOf("ENTITIES");
-    if (i < 0) return 0;
-    const j = data.indexOf("ENDSEC", i);
-    return (j < 0 ? data.length : j) - i;
+  const find = typeof data === "string" ? (s: string, from: number) => data.indexOf(s, from) : (s: string, from: number) => indexOfAscii(data, s, from);
+  let size = 0;
+  let at = 0;
+  for (const name of ["BLOCKS", "ENTITIES"]) {
+    const i = find(name, at);
+    if (i < 0) continue;
+    const j = find("ENDSEC", i);
+    at = j < 0 ? data.length : j;
+    size += at - i;
   }
-  const i = indexOfAscii(data, "ENTITIES", 0);
-  if (i < 0) return 0;
-  const j = indexOfAscii(data, "ENDSEC", i);
-  return (j < 0 ? data.length : j) - i;
+  return size;
 }
 
 /** The first place `s` (ASCII) occurs in the bytes at or after `from`, or -1. */
