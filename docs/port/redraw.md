@@ -174,6 +174,10 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     copies in the drawing (the same list on 32 public drawings). Duplicating a layer of over 64 MB failed ("clipboard data is
     too large", the limit for a paste from outside): it takes up to 1 GB now, and big copies hold the drawing's own records
     rather than two copies of them, 6.7 to 3.7 s for all 463 MB of the home.
+  - A class's changed colour or texture threw every 3D mesh away and made them all again. Now only what is in the class, or
+    places a symbol with something in it, is made again (`inClasses`, `web/packages/vwx/src/model3d.ts`): 1,501 to 135 ms on the
+    home, 775 to 102 on the IFC house. `model3dClasses.check.ts`: 776 class edits on 32 public drawings equal to a build from
+    nothing, 87% of meshes kept, two planted faults caught.
   - Left, measured: duplicating the 200 biggest objects 1,070 ms (some 200 MB of new records), a layer's elevation 770 (every
     mesh's plan lines are made again for a change of height), turning or resizing 200 165. Colouring all of an imported house
     copied four times 1.5 s: every face carries its mesh's colour.
@@ -274,7 +278,8 @@ timelapse's recorder held the new records again, for as long as the drawing was 
 - **Timelapse** (`web/src/features/timelapse/record.ts`): big records kept and stored as differences too; past 64 MB, changes
   already in the browser's storage are let go of and read back when a timelapse is made.
 - 60 nudges of the Sweet Home model add 0.4 GB; the vertex lists alone were 4.5 GB, more than a tab has.
-- Open: a turn or a move along two axes still keeps about half its bytes; a nudge could be kept as its arithmetic.
+- A move is kept as its arithmetic since 2026-12-22 (`movedOf`, above): about 4% of a mesh's bytes along any axes. Open: a turn still
+  keeps about half.
 
 What is left open is the format's own: the Sweet Home drawing is 1.28 million records, 463 MB of bytes in buffers with
 5 MB to spare, 282 MB of it mesh faces at 221 bytes each, of which 206 are the same head on every face of a mesh; and

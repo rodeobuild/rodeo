@@ -2662,9 +2662,10 @@ function sameButShown(a: Rec, b: Rec, at: number): boolean {
  * the layer it is on (its texture, whether it is a design layer), the classes, resources, symbols, colours and formats, and
  * of the names the plug-in formats' only. So a layer or a class shown or hidden, a whole layer come or gone, and any other
  * name leave the meshes be; `renamed` gives the names that differ. A symbol's definition is only drawn where it is placed,
- * and an object says which it places (KeptObject.placed): keptAfter drops those.
+ * and an object says which it places (KeptObject.placed): keptAfter drops those. A class whose look changed (its name index
+ * is added to `restyled`) is only drawn by the records in it.
  */
-function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet<number>): boolean {
+function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet<number>, restyled: Set<number>): boolean {
   const both = change.both();
   if (!both) return false;
   const { gone, fresh } = both;
@@ -2680,7 +2681,10 @@ function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet
     if (!was) {
       if (r.type === CLASS) return false;
       whole.add(r);
-    } else if (!sameButShown(was, r, r.type === LAYER ? LAYER_VIS : CLASS_VIS)) return false;
+    } else if (!sameButShown(was, r, r.type === LAYER ? LAYER_VIS : CLASS_VIS)) {
+      if (r.type === LAYER) return false;
+      restyled.add(r.nameIndex);
+    }
     had.delete(keyOf(r));
   }
   for (const r of had.values()) {
@@ -2707,6 +2711,24 @@ function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet
   return true;
 }
 
+/**
+ * The records in a class of `classes` and everything that holds one, in layers and symbol definitions; null when a layer, or
+ * anything else an object may be drawn with (a wall style, say), is in one.
+ */
+function inClasses(doc: Model, classes: ReadonlySet<number>): Set<Rec> | null {
+  const out = new Set<Rec>();
+  for (const r of doc.recs) {
+    if (r.data.length < 0x24 || !classes.has(r.classIndex) || out.has(r) || r.type === CLASS || r.type === NAMES) continue;
+    if (r.type === LAYER) return null;
+    let top = r;
+    for (; top.parent && top.type !== SYMBOL_DEFINITION && !out.has(top); top = top.parent) out.add(top);
+    if (out.has(top)) continue;
+    if (top.type !== LAYER && top.type !== SYMBOL_DEFINITION) return null;
+    out.add(top);
+  }
+  return out;
+}
+
 /** Whether a definition that is new was placed already, by an instance that found none until now (and so doesn't say it places it). */
 function placedBefore(doc: Model, gone: readonly Rec[], fresh: readonly Rec[]): boolean {
   const news = new Set<number>();
@@ -2723,18 +2745,28 @@ function placedBefore(doc: Model, gone: readonly Rec[], fresh: readonly Rec[]): 
  * (drawnAsBefore), and then every object but the ones it reached, themselves or in a symbol they place.
  */
 export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange, renamed: () => ReadonlySet<number>): KeptModel | null {
-  const reached = change.reached();
-  if (!kept || !reached || !drawnAsBefore(doc, change, renamed)) return null;
+  const edited = change.reached();
+  const restyled = new Set<number>();
+  if (!kept || !edited || !drawnAsBefore(doc, change, renamed, restyled)) return null;
+  let reached = edited;
+  if (restyled.size) {
+    const drawn = inClasses(doc, restyled);
+    if (!drawn) return null;
+    for (const r of edited) drawn.add(r);
+    reached = drawn;
+  }
   const groupNow = groupsAfter(change);
+  // (a group handing on its class's texture may hand on another now)
+  const same = (g: Rec): boolean => groupNow(g) === g && !restyled.has(g.classIndex);
   for (const r of reached) {
     const had = kept.objects.get(r);
     if (!had) continue;
     const group = r.type === GROUP ? groupNow(r) : null;
-    if (group?.parent?.type === LAYER && group.parent === r.parent && keepsMembers(group)) splitKept(doc, kept.members, group, had, (g) => groupNow(g) === g);
+    if (group?.parent?.type === LAYER && group.parent === r.parent && keepsMembers(group)) splitKept(doc, kept.members, group, had, same);
     kept.objects.delete(r);
   }
   for (const r of reached) kept.members.delete(r);
-  if (change.reaches((r) => r.type === SYMBOL_DEFINITION)) {
+  if (restyled.size || change.reaches((r) => r.type === SYMBOL_DEFINITION)) {
     for (const of of [kept.objects, kept.members] as Map<Rec, KeptObject>[]) {
       for (const [r, { placed }] of of) if (placed) for (const def of placed.keys()) if (reached.has(def)) of.delete(r);
     }
