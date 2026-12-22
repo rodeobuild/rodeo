@@ -1,6 +1,6 @@
 # Drawing, picking and the 3D view
 
-Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass; measured 2026-12-22, see Weak points)
+Claimed by: edits team, 2026-12-22 (the edit-path items of the brief: copy and paste, duplicate, group, select all and nudge, the 3D view; see Resolved and Open). The ported lines are as they were: every line ported or judged 2026-12-21.
 Paths: `web/src/app/renderer.ts` `web/src/app/scene.ts` `web/src/app/compose.ts` `web/src/app/snap.ts` `web/src/app/hittest.ts` `web/src/app/view3d.ts` `web/src/app/renderBitmap.ts` `web/src/app/hatchEditor.ts` `web/src/app/sectionViewport.ts` `web/src/app/interiorElevation.ts` `web/src/app/rulers.ts` `web/src/app/viewControl.ts` `web/src/app/view.ts`
 Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 hatch, 85 model build, bounds index), vwx (attrs, csg), stage (markers have no Rust yet).
 
@@ -55,6 +55,24 @@ Not measured: the DWG has no writer in the editor (it is read only; the File > E
 export row. The export rows are the editor's own `writeDrawingAs` with the dialog's default choices; the PDF's dialog
 is pressed by the bench (exportDialog.ts). Edits, undo and save go through `scripts/view-bench.ts`'s `window.__cmd`
 (the editor's commands module), not a click; `edit symbol` calls `editSymbol`, which a double-click also calls.
+
+Edits team 2026-12-22, what the profiles say (not yet changed):
+- Duplicate 1,000 (333 ms worst, unchanged): about 85 ms a run is garbage collection, from the copies of each record
+  (`instantiateQuickly` slices every record, about 55 ms a run) and the per-object sets and walks (`objectWalk`,
+  `objectChildren` about 30 ms a run, `sheetHeld`, `templateOf`). The object index is patched on the first read after the
+  commit (`withinOf` reads it: `patchLayer` about 40 ms a run for 1,000 new objects). `refitGroups` and the rebuild stay
+  local (`buildTree` about 5 ms). No whole rebuild found in the duplicate path.
+- Select all on the 2018 DWG (25 to 38 ms a frame, worst 50 to 83): about 23 ms of it is the Object Info panel's multi-object
+  summary (`src/app/panels/objectInfo.ts` `paint`, from store.emit on every selection: `measurementTotals`, `attributesContent`,
+  `multiPanel`, all over the selected objects), and about 20 ms the selection's outlines (`drawSelection`: `stroke` and
+  `fillRect`). The panel's repaint is not coalesced, and moving it to a frame would not shorten the frame.
+- Nudge on the 2018 DWG (17 to 21 ms a frame): `patchLayer` (object index, objectIndex.ts) is about 17 ms a nudge on a layer of
+  14,700 objects for a one-object move (a probe: each move takes the incremental patch, with the changed span known, so the
+  rest of the layer is still walked: its tail loop and the rewrite of its runs, O(objects after the change)). The
+  quickstart row's refresh (`src/features/quickstart/index.ts` `hasObjects`, `doc.layers()`) builds that index on each
+  edit, but the renderer reads it at once anyway, so moving it saves nothing.
+- The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.
+  Not started in this pass.
 
 Open for an optimise pass, in this order: the IFC export (a worker, or the `put` bridge taking a whole string at once);
 the grouping and duplication rebuild (`splicedRecs` and `isStory` walk the whole record list per commit, a change to
@@ -145,6 +163,27 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
   matched the base build except for random layer ids. Reverted.
 
 ## Resolved weak points
+
+- Copy + paste of 1,000 objects, edits team 2026-12-22 (IFC clinic, `scripts/view-bench.ts clinic`, worst frame, median of
+  three; the machine was shared, load 5 to 10): 433 to 300 ms before this, 517 in the 2026-12-22 pass above. The profile
+  (`BENCH_INCLUSIVE=1 ... --top 30`, now over the timed runs only) showed the copy's own base64 (`toBase64`, about 115 ms
+  a run) and the paste's decode of each record (`fromBase64`, `atob`, about 130 ms a run), both made on the frame.
+  Now: a copy keeps its records' bytes (edit.ts `copiedBytes`), the paste and the held-part check read those, and a record's
+  text is made only when it is read; the system clipboard's text is written after the copy's frame, in slices of 32
+  records a task (`src/app/clipboardText.ts`, `publishCopy` in commands.ts), and a paste while that write is pending takes
+  this window's copy rather than wait for the browser to answer. Checks: `packages/vwx/src/clipboardKept.check.ts` (kept
+  bytes read back the same as a JSON read, held check the same, a changed text read as its new text: 0 differences),
+  `src/app/clipboardText.check.ts` (the sliced text is JSON.stringify's for 0 to 2,000 records: 0 differences).
+  Not done: the copy's own array copy of each record (`slice`, the GC it makes), the paste's slice of each kept record,
+  and reading a Rodeo copy from the system clipboard in another window (JSON.parse of its whole text on each paste there).
+- Paste and duplicate renumbering, edits team 2026-12-22: `withinOf` (src/app/copyNumbers.ts) scanned a layer for every
+  id pasted or duplicated, so 1,000 objects on one layer scanned it 1,000 times (50 ms a run in the profile). It now scans
+  a layer again only after the set has grown since its last scan, in the same order (`src/app/copyNumbersWithin.check.ts`:
+  7 orders on 577 to 608 made-up objects, 0 differences).
+- Splicing many records, edits team 2026-12-22: `Model.splicedRecs` (model.ts) took each splice's new records with
+  `Chunked.slice`, which walks every chunk before the splice, so a group of 1,000 walked the list 1,000 times. It reads
+  them one by one now. `rebuild.check.ts`, `rebuildWalk.check.ts`, `spliceWasm.check.ts` and `objectIndex.check.ts` all
+  pass (the same records, the same tree). Group and ungroup of 1,000 stay near 83 to 100 ms worst, within the noise here.
 
 - Copy and paste of many objects, 2026-12-22: `toBase64` (`web/packages/vwx/src/edit.ts`) spread each copied record's
   bytes into `String.fromCharCode` and `btoa`-ed the result; it now writes the base64 characters as codes into one array
