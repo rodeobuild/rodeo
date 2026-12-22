@@ -153,6 +153,14 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
   }
   const tried: Attempt[] = [];
   let out: Converted | null = null;
+  // OpenCascade starts while the format's module converts the file (the STEP it reads comes after): the first load
+  // takes that start, every later one is a fresh instance as before. A start that fails fails the read as a load would.
+  let started: ReturnType<OcctLoader> | null = null;
+  const reader: OcctLoader = () => {
+    const ready = started ?? occt();
+    started = null;
+    return ready;
+  };
   for (const format of candidatesOf(name)) {
     const notThisFormat = sniffOf(format, bytes);
     if (notThisFormat) {
@@ -160,6 +168,10 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
       continue;
     }
     try {
+      if (!started) {
+        started = occt();
+        started.catch(() => undefined);
+      }
       out = await convert(format, bytes, name);
       break;
     } catch (err) {
@@ -176,7 +188,7 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
   const app = APPS[out.format as CadFormat] ?? guess;
   let file: MeshFile;
   try {
-    file = await readStep(out.step, occt);
+    file = await readStep(out.step, reader);
   } catch {
     const meshed = await transmit();
     if (meshed) return meshed;
