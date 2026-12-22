@@ -2,7 +2,9 @@
 // buffers (records, pictures) and its wasm modules' memories, in megabytes, garbage collected first. The file is opened and
 // closed three times, each a new drawing: "closed" that grows from one time to the next is a leak.
 //
-//   npx tsx scripts/open-memory-bench.ts <file>...      (from web/)
+//   npx tsx scripts/open-memory-bench.ts [--3d] <file>...      (from web/)
+//
+// --3d: each is also shown in 3D, everything in it moved, and the move undone.
 //
 // Needs Playwright installed globally, as view-bench.ts does.
 
@@ -12,7 +14,8 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { createServer } from "vite";
 
-const files = process.argv.slice(2);
+const in3d = process.argv.includes("--3d");
+const files = process.argv.slice(2).filter((a) => a !== "--3d");
 if (!files.length) throw new Error("npx tsx scripts/open-memory-bench.ts <file>...");
 const pw = createRequire(execSync("npm root -g").toString().trim() + "/")("playwright") as { chromium: { launch(o: object): Promise<any> } };
 const serve = {
@@ -66,6 +69,9 @@ for (const [i, f] of files.entries()) {
     console.log(label, "start ", await held());
     for (let k = 0; k < 3; k++) {
       await page.evaluate(`(async () => { const app = ${APP}; await app.openAnyFile(await (await fetch("/__bench/${i}")).blob(), ${JSON.stringify(basename(f))}); })()`);
+      if (in3d) {
+        await page.evaluate(`(async () => { const app = ${APP}; const c = await import(performance.getEntriesByType("resource").map((e) => e.name).find((x) => x.includes("/src/app/commands.ts"))); await app.show3dAlone(); await new Promise((r) => setTimeout(r, 3000)); c.selectAll(app.scene); const { store } = await import(performance.getEntriesByType("resource").map((e) => e.name).find((x) => x.includes("/src/app/state.ts"))); c.moveObjects([...store.selection].slice(0, 200), 10, 0); await new Promise((r) => setTimeout(r, 1500)); c.undo(); await new Promise((r) => setTimeout(r, 1500)); })()`);
+      }
       const open = await held();
       while (await page.locator(".doc-tab-close").count()) {
         await page.locator(".doc-tab-close").first().click({ force: true });

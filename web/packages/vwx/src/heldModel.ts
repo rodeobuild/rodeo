@@ -229,6 +229,8 @@ export class HeldMirror {
    * Doc) or `build` built it, and no change since has dropped it. False is no harm: a read then builds it.
    */
   built = false;
+  /** when it was last read (Date.now()): Model lets go of one nothing has read for a while */
+  readAt = Date.now();
 
   private constructor(id: number, sent: ListLike<Uint8Array>, size: number, synced: ListLike<Uint8Array>) {
     this.id = id;
@@ -443,6 +445,7 @@ export class HeldMirror {
    * means the Doc is built (`built`).
    */
   read(op: number, input: unknown[], options?: { oneBuffer?: boolean }): unknown {
+    this.readAt = Date.now();
     const out = wasm.call(op, input, options);
     if (out !== NO_WASM) this.built = true;
     return out;

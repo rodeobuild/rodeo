@@ -3653,6 +3653,9 @@ export class App {
     if (this.live3d) {
       this.update3d();
       if (!this.lookAsLayer()) this.view3d?.setView("iso");
+    } else if (!this.seen3d) {
+      // built anew when 3D is next shown: until then the drawing before keeps none of it
+      this.view3d?.letGo();
     }
     syncPlanRotation(this.view);
     if (d.view) {
@@ -3835,6 +3838,7 @@ export class App {
     this.stale3d = true;
     this.memory3dFull = false;
     this.shown3d = false;
+    this.view3d?.letGo();
     this.paneCams.clear();
     this.planViews.clear();
     store.emit("session", "file", "layer", "class", "selection", "view3d");

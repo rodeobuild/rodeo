@@ -10,6 +10,7 @@
 // the copying op and then to TypeScript, with the same answers.
 
 import { NO_WASM } from "@rodeo.build/format";
+import { RestingKeys } from "./heldRest.ts";
 import { wasm } from "./wasm.ts";
 
 /** The picking state the view keeps: per object whether it is visible (1) and chosen (1), per top-level part whether it is chosen (1). */
@@ -216,6 +217,9 @@ let nextKey = 1;
 /** The world matrix (and identity flag) last sent to the module for each kept key: a call sends only the ones that changed. */
 const sentMatrix = new Map<number, { m: Float64Array; identity: boolean }>();
 
+/** The groups go once no keyed call has asked for one for a while (heldRest.ts); the next holds them, and sends their matrices, again. */
+const resting = new RestingKeys(DROP_OP, () => sentMatrix.clear());
+
 /** A key for one group the module keeps (its runs and positions): one per merged group, never reused. */
 export function newHeldSetKey(): number {
   return nextKey++;
@@ -231,6 +235,7 @@ const tokens = new Map<number, object>();
 const registry = new FinalizationRegistry<number>((key) => {
   if (tokens.delete(key)) {
     sentMatrix.delete(key);
+    resting.gone(key);
     wasm.call(DROP_OP, [key]);
   }
 });
@@ -253,6 +258,7 @@ export function dropHeldSet(key: number): void {
     tokens.delete(key);
   }
   sentMatrix.delete(key);
+  resting.gone(key);
   wasm.call(DROP_OP, [key]);
 }
 
@@ -272,7 +278,8 @@ export interface KeyedWorldSet extends KeyedRunSet {
 function holdSet(s: KeyedRunSet): void {
   const { runs, xyz } = s.load();
   sentMatrix.delete(s.key);
-  wasm.call(HOLD_OP, [s.key, runs, xyz]);
+  if (wasm.call(HOLD_OP, [s.key, runs, xyz]) === NO_WASM) return;
+  resting.held(s.key);
 }
 
 /** Whether a set's matrix or identity flag differs from the one last sent for its key (or none was sent). */
@@ -303,6 +310,7 @@ function sendMatrices(sets: readonly KeyedWorldSet[], all: boolean): boolean | t
  * asked once more. NO_WASM when the module is not in use or cannot answer.
  */
 function askWorld(op: number, sets: readonly KeyedWorldSet[], rest: unknown[]): unknown {
+  resting.asked();
   const keys = Float64Array.from(sets, (s) => s.key);
   let all = false;
   for (;;) {
@@ -323,6 +331,7 @@ function askWorld(op: number, sets: readonly KeyedWorldSet[], rest: unknown[]): 
  * does not keep one of the keys answers -1; then every group of the call is held again and asked once more.
  */
 function askKept(op: number, args: unknown[], sets: readonly KeyedRunSet[]): unknown {
+  resting.asked();
   let out = wasm.call(op, args);
   if (typeof out === "number") {
     for (const s of sets) holdSet(s);
@@ -369,6 +378,7 @@ export function objectCornersKeyed(sets: readonly KeyedWorldSet[], obj: number):
   // the module lists the sets that hold obj (4010), so only those are compared and sent; the rest are never touched
   const keys = new Float64Array(sets.length);
   for (let i = 0; i < sets.length; i++) keys[i] = sets[i]!.key;
+  resting.asked();
   let at = wasm.call(OBJECT_SETS_OP, [keys, obj]);
   if (typeof at === "number") {
     for (const s of sets) holdSet(s);

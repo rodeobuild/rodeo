@@ -888,6 +888,18 @@ export class View3D {
     }
   }
 
+  /** Lets go of the model shown, its pictures and its highlight: its drawing is closed, or another is in front and shown in 2D. */
+  letGo(): void {
+    if (this.disposed || (this.faces.length === 0 && this.edges.length === 0 && this.resourceByIndex.size === 0)) return;
+    this.setModel([], []);
+    this.dropTextures(() => true);
+    this.freeRetired();
+    this.selected = new Set();
+    this.buildSelection();
+    // three keeps the last geometry it drew (its numbers too) until it draws another
+    this.renderer?.resetState();
+  }
+
   /** Hides the objects on layers that are not in `ids`. */
   setVisibleLayers(ids: ReadonlySet<string>): void {
     this.visibleLayers = new Set(ids);

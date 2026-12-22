@@ -46,7 +46,7 @@ export const RELEASES: readonly Release[] = [
 - IFC buildings open in the editor about 15% sooner.
 - The editor stays usable while a big Rhino file or a laser scan is read.
 - Autosaving a big drawing no longer makes it pause.
-- Closing a drawing gives its memory back: up to 700 MB for a big model.
+- Closing a drawing gives its memory back, up to 1 GB for a big model in 3D, and an open one left alone uses up to 500 MB less.
 - Copying and pasting many objects of a big model takes a third of the time.
 - The page stays live while a model is read: SketchUp, IFC, STEP, Blender, 3MF and most others.
 - The converter page fetches a third of what it did before its first file.

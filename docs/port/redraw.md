@@ -85,6 +85,20 @@ and the slice canvas, and a Revit file's slower second read still running for a 
 A drawing with Marionette formats is copied into vwx.wasm for its reads (`formatWarm.ts`): the copy began before the
 memory its opening took was given back, and then kept it. That memory now goes first: 367 to 124 MB of wasm.
 
+**With the 3D view** (`open-memory-bench.ts --3d`: shown in 3D, 200 objects moved, undone; 2026-12-22):
+
+| | open before | open after, left 20 s | closed before | closed after |
+| --- | --- | --- | --- | --- |
+| Sweet Home 3D, 34 MB | 305 + 1010 + 423 | 305 + 1010 + 95 | 91 + 329 + 423 | 88 + 98 + 95 |
+| IFC house, 25 MB | 146 + 223 + 641 | 146 + 223 + 143 | 88 + 118 + 143 | 87 + 101 + 59 |
+
+The view kept the closed drawing's meshes, pictures and highlight until the next model (`View3D.letGo` now lets them go, and
+when another drawing comes to the front in 2D). The modules kept what they had been sent: the drawing's copy in vwx.wasm that
+a 3D build opens (`Model.restMirror`), the 3D groups and the plan's boxes in geom.wasm (`packages/geom/src/heldRest.ts`). Each is let go after
+20 s without a read and sent again by the next: edits took the same time without the copy (IFC 130 ms against 135), and the first click
+in 3D after a rest about 20 ms more. A module holding nothing is started again small, so 330 to 500 MB goes back.
+Still open: the 3D view's positions are held twice in the page (the model's meshes and three's merged ones, 107 MB each on the home).
+
 What is left open is the format's own: the Sweet Home drawing is 1.28 million records, 463 MB of bytes in buffers with
 5 MB to spare, 282 MB of it mesh faces at 221 bytes each, of which 206 are the same head on every face of a mesh; and
 143 MB of `Rec` and `Uint8Array` objects, one of each a record. Less would take faces kept packed under their mesh and

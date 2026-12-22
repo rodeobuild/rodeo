@@ -1264,6 +1264,11 @@ function boundariesFit(get: (i: number) => Rec | undefined, w: number, datas: Ch
   return true;
 }
 
+/** How long the module keeps a copy of a drawing that nothing reads (Model.restMirror). */
+const MIRROR_REST_MS = 20_000;
+/** The engine's timers, typed here: the package names no DOM or Node types. */
+const timers = globalThis as unknown as { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
+
 export class Model implements VwxDocument {
   /** the file header (settings block included): replaced, never changed in place, by patchHeader */
   header: Uint8Array;
@@ -1437,6 +1442,8 @@ export class Model implements VwxDocument {
   private cloudList: PlacedCloud[] | null = null;
   /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
   private mirror: HeldMirror | null = null;
+  /** restMirror's timer, while one runs */
+  private mirrorTimer: unknown = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
   private mirrorRefused: Chunked<Uint8Array> | null = null;
   /** the record list (dataList) the module handed model3d()'s first build back for: built here while the records are that list */
@@ -1699,11 +1706,32 @@ export class Model implements VwxDocument {
   }
 
   heldMirror(): HeldMirror | null {
-    if (this.mirror) return this.mirror;
+    if (this.mirror) {
+      this.mirror.readAt = Date.now();
+      return this.mirror;
+    }
     if (this.mirrorRefused === this.dataList) return null;
     this.mirror = HeldMirror.open(this.dataList);
-    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.dataList;
+    if (this.mirror) this.restMirror(this.mirror, MIRROR_REST_MS);
+    else if (wasm.inUse()) this.mirrorRefused = this.dataList;
     return this.mirror;
+  }
+
+  /**
+   * Lets go of `m`, a copy a read opened, once nothing has read it for MIRROR_REST_MS: while the module holds it, neither it
+   * nor what its reads grew the module by can go back (a 3D build of a 25 MB house left 500 MB). The next heldMirror opens
+   * it again, about 1 ms for 2 MB of records. One opened in steps ahead of its reads (heldMirrorInSteps) stays.
+   */
+  private restMirror(m: HeldMirror, ms: number): void {
+    this.mirrorTimer = timers.setTimeout(() => {
+      this.mirrorTimer = null;
+      if (this.mirror !== m) return;
+      const left = m.readAt + MIRROR_REST_MS - Date.now();
+      if (left > 0) this.restMirror(m, left);
+      else this.dropMirror();
+    }, ms);
+    // never keeps a Node process alive
+    (this.mirrorTimer as { unref?: () => void }).unref?.();
   }
 
   /**
@@ -1749,6 +1777,8 @@ export class Model implements VwxDocument {
   dropMirror(): void {
     const m = this.mirror;
     this.mirror = null;
+    if (this.mirrorTimer !== null) timers.clearTimeout(this.mirrorTimer);
+    this.mirrorTimer = null;
     m?.close();
   }
 

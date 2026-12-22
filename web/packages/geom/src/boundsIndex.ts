@@ -7,6 +7,7 @@
 // geom.wasm that falls back to that body when no module is in use.
 
 import { NO_WASM } from "@rodeo.build/format";
+import { RestingKeys } from "./heldRest.ts";
 import { wasm } from "./wasm.ts";
 
 const PACK_OP = 5000;
@@ -30,8 +31,11 @@ export function newHeldKey(): number {
 
 /** Keeps a layer's boxes (and pick flags) in the module under `key`, replacing what was kept under it. */
 function holdLayer(key: number, boxes: Float64Array, flags?: Float64Array): void {
-  wasm.call(HOLD_OP, flags ? [key, boxes, flags] : [key, boxes]);
+  if (wasm.call(HOLD_OP, flags ? [key, boxes, flags] : [key, boxes]) !== NO_WASM) resting.held(key);
 }
+
+/** The layers go once nothing has been drawn or clicked for a while (heldRest.ts); the next call holds its layer again. */
+const resting = new RestingKeys(DROP_OP);
 
 /**
  * The unregister token of each key that has an owner (watchHeldLayer). The registry is keyed by the token, not the owner,
@@ -44,7 +48,9 @@ const tokens = new Map<number, object>();
  * so a key is never dropped twice.
  */
 const registry = new FinalizationRegistry<number>((key) => {
-  if (tokens.delete(key)) wasm.call(DROP_OP, [key]);
+  if (!tokens.delete(key)) return;
+  resting.gone(key);
+  wasm.call(DROP_OP, [key]);
 });
 
 /**
@@ -64,6 +70,7 @@ export function dropHeldLayer(key: number): void {
     registry.unregister(token);
     tokens.delete(key);
   }
+  resting.gone(key);
   wasm.call(DROP_OP, [key]);
 }
 
@@ -72,6 +79,7 @@ export function dropHeldLayer(key: number): void {
  * that does not hold `key` answers -1; then the layer is held again (from the arrays the caller has) and asked once more.
  */
 function askHeld(op: number, key: number, args: unknown[], hold: () => void): unknown {
+  resting.asked();
   let out = wasm.call(op, [key, ...args]);
   if (typeof out === "number") {
     hold();
