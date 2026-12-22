@@ -44,6 +44,19 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 
 ## Weak points
 
+- **How long an open holds the page** (`web/scripts/open-freeze-bench.ts`), measured 2026-12-22 on the largest public sample
+  of each format, first open, total | longest stretch | held in all (ms): Sweet Home 3D 6,485 | 4,109 | 6,326; Revit 7,267 |
+  404 | 568; IFC 1,408 | 535 | 1,049; 3MF 1,159 | 604 | 892; Rhino 959 | 223 | 686; DXF 749 | 447 | 615; SketchUp 731 | 166 |
+  381; DWG 690 | 444 | 571; DGN 605 | 398 | 449; Blender 571 | 205 | 360; CityGML 376 | 105 | 177; FBX, glTF, Collada and
+  Archicad next to nothing. The Sweet Home 3D home's placing (3.9 s of it) is fixed below; its reading is next.
+- **Parts with a texture** (`web/packages/vwx/src/meshPlace.ts`, plainMeshRecords' `map`; `web/packages/vwx/src/edit.ts`,
+  meshBlock), 2026-12-22: a part showing a texture was still placed the old way: an array for each face and each corner, and a
+  text key of eight numbers for each corner to number the vertices by. It goes the way plain parts do now, its corners, (u, v)
+  and face normals hashed as numbers, and texture places cross from the readers flat (MeshNode.uvs takes FlatUvs). The same
+  records to the byte: `web/packages/vwx/src/importPlace.check.ts` (1,967 checks, 120 of them models of parts with textures,
+  with missing, short and not-a-number places, repeated corners and -0). The home: 6.5 → 3.9 s, longest stretch 4.1 → 1.6 s.
+  Tried and not kept: making the textures' previews with canvas.toBlob (Chromium encodes in the page's idle time: total
+  +0.7 s for a tenth less held).
 - **Reading on the page** (`web/src/app/meshImport.ts`, readModel), logged 2026-12-22: IFC, Rhino, SketchUp, FBX, glTF, OBJ
   and the CAD formats are read on the editor's main thread, so the page stands still for the read: about 0.7 s on the IFC
   house's second open, seconds on a large STEP file. Archicad, Revit and the native CAD formats already have workers. The

@@ -5,7 +5,7 @@
 import type { CloudColour, PackedCloud } from "./cloudObject.ts";
 import type { DataViz } from "./dataviz.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
-import type { FlatFaces } from "@rodeo.build/format";
+import type { FlatFaces, FlatUvs } from "@rodeo.build/format";
 
 export interface Pt {
   x: number;
@@ -1211,9 +1211,9 @@ export interface MeshNode {
   readonly textures?: readonly (number | undefined)[];
   /**
    * each textured part's place on its texture: for each face, (u, v) for each corner, as
-   * fractions of the image across and up from its lower left
+   * fractions of the image across and up from its lower left; one array a face, or held flat as format's FlatUvs
    */
-  readonly uvs?: readonly (readonly (readonly number[])[] | undefined)[];
+  readonly uvs?: readonly (readonly (readonly number[])[] | FlatUvs | undefined)[];
   /** groups it holds, each named (none when "") and in a class of its own when given */
   readonly groups?: readonly MeshGroupNode[];
   /** symbols it places */

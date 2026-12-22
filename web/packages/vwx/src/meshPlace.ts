@@ -13,7 +13,7 @@
 
 import { ATTR_END, BY_CLASS } from "./attrs.ts";
 import { setF64, setU16, setU32, u16 } from "./bytes.ts";
-import { NO_WASM, type FlatFaces } from "@rodeo.build/format";
+import { NO_WASM, type FlatFaces, type FlatUvs } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
 import { NEXT_MARK } from "./records.ts";
 import type { Template } from "./builtins.ts";
@@ -221,12 +221,142 @@ class Vertices {
   }
 }
 
+/** toFixed(6) of a normal's number as a whole one: the same for two numbers when, and only when, their text is. */
+export function sixPlaces(x: number): number {
+  if (x !== x) return 0x7fffffff;
+  const m = Math.abs(x) * 1e6;
+  let n = Math.floor(m);
+  const rest = m - n;
+  // toFixed rounds the exact number, m is a rounded one: near a half only the text itself says which way
+  if (Math.abs(rest - 0.5) < 1e-6) n = Math.round(Number(Math.abs(x).toFixed(6)) * 1e6);
+  else if (rest > 0.5) n++;
+  // "-0.000000" and "0.000000" are two texts, and -0 is written as 0
+  return x < 0 ? -n - 1 : n;
+}
+
+/**
+ * The vertices of a mesh with a texture, numbered from 1 in the order first met: two corners are one when the text of
+ * their numbers is (as in Vertices), of their (u, v), and of their face's normal to six places (meshRecords's key).
+ */
+class MappedVertices {
+  pts = new Float64Array(3 * 256);
+  uvs = new Float64Array(2 * 256);
+  normals = new Float64Array(3 * 256);
+  count = 0;
+  /** each vertex's normal to six places */
+  private places = new Int32Array(3 * 256);
+  private hashes = new Int32Array(256);
+  private table = new Int32Array(1024);
+  private mask = 1023;
+  // the normal of the face being read, and to six places
+  private readonly normal = new Float64Array(3);
+  private n0 = 0;
+  private n1 = 0;
+  private n2 = 0;
+
+  face(x: number, y: number, z: number): void {
+    this.normal[0] = x;
+    this.normal[1] = y;
+    this.normal[2] = z;
+    this.n0 = sixPlaces(x);
+    this.n1 = sixPlaces(y);
+    this.n2 = sixPlaces(z);
+  }
+
+  /** The number of the vertex at src[o..o + 3) with its (u, v) at uv[k], uv[k + 1] (k -1: none, so 0, 0). */
+  numberAt(src: ArrayLike<number>, o: number, uv: ArrayLike<number>, k: number): number {
+    const x = src[o]!;
+    const y = src[o + 1]!;
+    const z = src[o + 2]!;
+    const u = k < 0 ? 0 : uv[k]!;
+    const v = k < 0 ? 0 : uv[k + 1]!;
+    let h = 0;
+    F64[0] = x + 0;
+    h = Math.imul(U32_OF_F64[0]! ^ Math.imul(U32_OF_F64[1]!, 0x27d4eb2d), 0x9e3779b1);
+    F64[0] = y + 0;
+    h = Math.imul(h ^ (h >>> 13) ^ U32_OF_F64[0]! ^ Math.imul(U32_OF_F64[1]!, 0x165667b1), 0x85ebca77);
+    F64[0] = z + 0;
+    h = Math.imul(h ^ (h >>> 13) ^ U32_OF_F64[0]! ^ Math.imul(U32_OF_F64[1]!, 0xc2b2ae3d), 0x27d4eb2f);
+    F64[0] = u + 0;
+    h = Math.imul(h ^ (h >>> 13) ^ U32_OF_F64[0]! ^ Math.imul(U32_OF_F64[1]!, 0x27d4eb2d), 0x9e3779b1);
+    F64[0] = v + 0;
+    h = Math.imul(h ^ (h >>> 13) ^ U32_OF_F64[0]! ^ Math.imul(U32_OF_F64[1]!, 0x165667b1), 0x85ebca77);
+    h = Math.imul(h ^ (h >>> 13) ^ this.n0 ^ Math.imul(this.n1, 0x165667b1) ^ Math.imul(this.n2, 0xc2b2ae3d), 0x27d4eb2f);
+    h ^= h >>> 15;
+    for (let i = h & this.mask; ; i = (i + 1) & this.mask) {
+      const at = this.table[i]!;
+      if (at === 0) {
+        const n = this.count++;
+        if (this.count > this.hashes.length) this.grow();
+        this.table[i] = this.count;
+        this.hashes[n] = h;
+        this.pts[3 * n] = x;
+        this.pts[3 * n + 1] = y;
+        this.pts[3 * n + 2] = z;
+        this.uvs[2 * n] = u;
+        this.uvs[2 * n + 1] = v;
+        this.normals[3 * n] = this.normal[0]!;
+        this.normals[3 * n + 1] = this.normal[1]!;
+        this.normals[3 * n + 2] = this.normal[2]!;
+        this.places[3 * n] = this.n0;
+        this.places[3 * n + 1] = this.n1;
+        this.places[3 * n + 2] = this.n2;
+        if (2 * this.count > this.mask) this.rehash();
+        return n + 1;
+      }
+      const w = at - 1;
+      if (
+        this.hashes[w] === h &&
+        this.pts[3 * w] === x &&
+        this.pts[3 * w + 1] === y &&
+        this.pts[3 * w + 2] === z &&
+        this.uvs[2 * w] === u &&
+        this.uvs[2 * w + 1] === v &&
+        this.places[3 * w] === this.n0 &&
+        this.places[3 * w + 1] === this.n1 &&
+        this.places[3 * w + 2] === this.n2
+      )
+        return at;
+    }
+  }
+
+  private grow(): void {
+    const twice = <T extends Float64Array | Int32Array>(a: T): T => {
+      const more = new (a.constructor as new (n: number) => T)(2 * a.length);
+      more.set(a);
+      return more;
+    };
+    this.pts = twice(this.pts);
+    this.uvs = twice(this.uvs);
+    this.normals = twice(this.normals);
+    this.places = twice(this.places);
+    this.hashes = twice(this.hashes);
+  }
+
+  private rehash(): void {
+    const size = (this.mask + 1) * 2;
+    this.mask = size - 1;
+    this.table = new Int32Array(size);
+    for (let v = 0; v < this.count; v++) {
+      let i = this.hashes[v]! & this.mask;
+      while (this.table[i] !== 0) i = (i + 1) & this.mask;
+      this.table[i] = v + 1;
+    }
+  }
+}
+
+/** A part's texture: each face's (u, v) at its corners, and what makes the mesh's aux records of its vertices' normals and (u, v). */
+export interface PartMap extends FlatUvs {
+  readonly aux: (normals: Float64Array, uvs: Float64Array, faces: number) => readonly Uint8Array[];
+}
+
 /**
  * The records meshRecords(shell, cls, like, pieces) gives, where pieces are meshPieces's of each face of `faces` (a
  * part held flat, as FlatFaces) that is whole (its length a multiple of 3, every number finite), in order; null when
  * no face gives a piece. `pieces` is meshPieces, for the faces read here no other way. The mesh is raised by `dz` as
  * liftRecord(mesh, MESH, dz) raises it. The template's records are its own (its terminator a copy of the shell's), so
- * instantiate need not copy them.
+ * instantiate need not copy them. With `map`, a part showing a texture: the records meshRecords gives it with its `map`,
+ * each piece's (u, v) as cornerUvs finds them.
  */
 export function plainMeshRecords(
   shell: MeshShellBytes,
@@ -235,6 +365,7 @@ export function plainMeshRecords(
   faces: FlatFaces,
   pieces: (face: number[]) => number[][],
   dz: number,
+  map?: PartMap,
 ): Template | null {
   // every face's record up to its corners, as meshRecords starts each (its length aside)
   const head = new Uint8Array(FACE_CORNERS);
@@ -259,7 +390,12 @@ export function plainMeshRecords(
   const nFaces = starts.length - 1;
   let corners = 0;
   for (let fi = 0; fi < nFaces; fi++) corners += ((starts[fi + 1] - starts[fi]) / 3) | 0;
-  const verts = new Vertices(corners);
+  const verts = map ? null : new Vertices(corners);
+  const mapped = map ? new MappedVertices() : null;
+  // the face being read: where its corners and (u, v) start (uvAt -1: none that go with its corners), and its size
+  let faceAt = 0;
+  let faceLen = 0;
+  let uvAt = -1;
   const room = new RecordRoom(nFaces * FACE_CORNERS + 4 * corners);
   const recs: Uint8Array[] = [new Uint8Array(0)];
 
@@ -272,11 +408,39 @@ export function plainMeshRecords(
     d.set(head);
     putLength(d);
     setU16(d, FACE_COUNT, n);
-    let o = at + 3 * first;
-    putU32(d, FACE_CORNERS, verts.numberAt(src, o));
-    for (let i = 1; i < n; i++) {
-      o = at + 3 * (from + i - 1);
-      putU32(d, FACE_CORNERS + 4 * i, verts.numberAt(src, o));
+    if (verts) {
+      let o = at + 3 * first;
+      putU32(d, FACE_CORNERS, verts.numberAt(src, o));
+      for (let i = 1; i < n; i++) {
+        o = at + 3 * (from + i - 1);
+        putU32(d, FACE_CORNERS + 4 * i, verts.numberAt(src, o));
+      }
+    } else {
+      // the piece's own normal (faceNormal)
+      let n0 = 0;
+      let n1 = 0;
+      let n2 = 0;
+      for (let i = 0; i < n; i++) {
+        const a = at + 3 * (i === 0 ? first : from + i - 1);
+        const b = at + 3 * (i === n - 1 ? first : from + i);
+        n0 += (src[a + 1]! - src[b + 1]!) * (src[a + 2]! + src[b + 2]!);
+        n1 += (src[a + 2]! - src[b + 2]!) * (src[a]! + src[b]!);
+        n2 += (src[a]! - src[b]!) * (src[a + 1]! + src[b + 1]!);
+      }
+      const len = hypot3(n0, n1, n2);
+      if (len > 0) mapped!.face(n0 / len, n1 / len, n2 / len);
+      else mapped!.face(0, 0, 1);
+      for (let i = 0; i < n; i++) {
+        const o = at + 3 * (i === 0 ? first : from + i - 1);
+        // cornerUvs: the (u, v) of the face's first corner at this place
+        let k = -1;
+        if (uvAt >= 0) {
+          let c = 0;
+          while (c < faceLen && (xyz[faceAt + c] !== src[o] || xyz[faceAt + c + 1] !== src[o + 1] || xyz[faceAt + c + 2] !== src[o + 2])) c += 3;
+          if (c < faceLen) k = uvAt + (2 * c) / 3;
+        }
+        putU32(d, FACE_CORNERS + 4 * i, mapped!.numberAt(src, o, map!.uvs, k));
+      }
     }
     recs.push(d);
   };
@@ -297,6 +461,14 @@ export function plainMeshRecords(
     if (!whole) continue;
     const n = len / 3;
     if (n < 3) continue;
+    if (map) {
+      faceAt = at;
+      faceLen = len;
+      uvAt = map.uvStarts ? map.uvStarts[fi]! : (2 * at) / 3;
+      const uvEnd = map.uvStarts ? map.uvStarts[fi + 1]! : uvAt + 2 * n;
+      if (uvEnd - uvAt !== 2 * n) uvAt = -1;
+      for (let i = uvAt; uvAt >= 0 && i < uvEnd; i++) if (!Number.isFinite(map.uvs[i])) uvAt = -1;
+    }
     // the face's normal (Newell's method), as meshPieces finds it
     let n0 = 0;
     let n1 = 0;
@@ -345,8 +517,8 @@ export function plainMeshRecords(
   }
   if (recs.length === 1) return null;
 
-  const nv = verts.count;
-  const pts = verts.pts;
+  const nv = (verts ?? mapped)!.count;
+  const pts = (verts ?? mapped)!.pts;
   const m = new Uint8Array(MESH_VERTS + MESH_VERT_SIZE * nv);
   m.set(shell.head);
   look(m, like, cls);
@@ -388,6 +560,12 @@ export function plainMeshRecords(
   putF64(m, 0xbc, lo1);
   putF64(m, 0xc4, lift ? lo2 + dz : lo2);
   recs[0] = m;
+  if (map) {
+    // its aux records come first in its list
+    const aux = map.aux(mapped!.normals.subarray(0, 3 * nv), mapped!.uvs.subarray(0, 2 * nv), recs.length - 1);
+    m[0x10] = 1;
+    recs.splice(1, 0, ...aux);
+  }
   recs.push(shell.term.slice());
   const parent = new Array<number>(recs.length).fill(0);
   parent[0] = -1;

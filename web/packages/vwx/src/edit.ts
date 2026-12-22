@@ -273,7 +273,7 @@ import type {
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
-import { NO_WASM, flatFaces, type FlatFaces } from "@rodeo.build/format";
+import { NO_WASM, flatFaces, type FlatFaces, flatUvs, type FlatUvs, uvsOf } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
 
@@ -9041,6 +9041,26 @@ export class Session implements EditSession {
         roots.push(made[0]);
         continue;
       }
+      const flat = quick && uvs && !faces.nested ? flatPlaces(uvs, faces.starts) : null;
+      if (flat) {
+        // a part with a texture, the same way
+        const t = plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation, {
+          ...flat,
+          aux: (normals, at, n) => {
+            const aux = [this.newAux(AUX_RECORD, newUvMapDict(normals, at, n)), this.newAux(AUX_RECORD, newUvTextureDict(texture!))];
+            setNext(aux[0], true);
+            setNext(aux[1], false);
+            return aux;
+          },
+        });
+        if (!t) continue;
+        const made = this.instantiate(t, owner, true);
+        if (nameOf) setU16(made[0], 0x1a, nameOf(i));
+        for (let k = 0; k < made.length; k++) block.push(made[k]);
+        roots.push(made[0]);
+        continue;
+      }
+      const places = uvs && isFlatUvs(uvs) ? uvsOf({ ...faces, ...uvs }) : uvs;
       const pieces: { like: Uint8Array; corners: number[]; uvs?: number[] }[] = [];
       // a face's corners as an array, for meshPieces and the texture places (the quick way above never makes one): the
       // caller's own array where the part came as arrays (a hole in one is skipped as forEach skipped it)
@@ -9048,7 +9068,7 @@ export class Session implements EditSession {
       for (let k = 0; k < nFaces; k++) {
         const f = faces.nested ? faces.nested[k] : Array.from(faces.xyz.subarray(faces.starts[k], faces.starts[k + 1]));
         if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
-        const at = uvs?.[k];
+        const at = places?.[k];
         const mapped = at && at.length === (2 * f.length) / 3 && at.every(Number.isFinite) ? at : undefined;
         // a piece's corners are some of its face's, each with the face's (u, v) there
         for (const corners of meshPieces([...f])) pieces.push(mapped ? { like, corners, uvs: cornerUvs(f, mapped, corners) } : { like, corners });
@@ -9781,6 +9801,16 @@ export function growBoxInput(parts: readonly FlatFaces[]): { xyz: Float64Array; 
  * held flat); every other part is plain flat faces, and the quick way makes it.
  */
 export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly number[] | undefined)[] };
+
+const isFlatUvs = (u: readonly (readonly number[])[] | FlatUvs): u is FlatUvs => !Array.isArray(u);
+
+/** A part's texture places held flat, however given; null for ones given an array a face with a face left out. */
+function flatPlaces(uvs: readonly (readonly number[])[] | FlatUvs, starts: Uint32Array): FlatUvs | null {
+  if (isFlatUvs(uvs)) return uvs;
+  if (uvs.length !== starts.length - 1) return null;
+  for (let i = 0; i < uvs.length; i++) if (!uvs[i]) return null;
+  return flatUvs(uvs, starts);
+}
 
 const isFlatPart = (p: GivenFaces): p is FlatFaces => !Array.isArray(p);
 

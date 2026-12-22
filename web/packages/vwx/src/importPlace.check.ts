@@ -13,8 +13,8 @@ import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
 import { setQuickPlacing, meshPieces, meshRecords, flatParts } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
-import { flatFaces } from "@rodeo.build/format";
-import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
+import { flatFaces, flatUvs } from "@rodeo.build/format";
+import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, sixPlaces, type PlainPart } from "./meshPlace.ts";
 import { wasm } from "./wasm.ts";
 import type { Template } from "./builtins.ts";
 import { f64, u16, u32 } from "./bytes.ts";
@@ -486,6 +486,56 @@ both("addMeshes and addMeshGroups, parts held flat beside parts given an array a
     const d = differ(a.recs, b.recs);
     check(d === null && a.ids === b.ids, `createRecordFormats, drawing ${t}: the records of one at a time (${d})`);
   }
+}
+{
+  // a normal's number to six places: alike exactly when toFixed(6)'s text is
+  const q = rng(5);
+  const xs = [0, -0, 1, -1, 1e-9, -1e-9, 5e-7, -5e-7, 4.9999999999e-7, 1 / 128, -1 / 128, 3 / 128, 0.5, NaN];
+  for (let i = 0; i < 20000; i++) xs.push(q() * 2 - 1, Math.round(q() * 1e6) / 1e6, (Math.floor(q() * 1e6) + 0.5) / 1e6, -(Math.floor(q() * 1e6) + 0.5) / 1e6, (2 * Math.floor(q() * 64) + 1) / 128);
+  const text = new Map<number, string>();
+  const place = new Map<string, number>();
+  let bad = 0;
+  for (const x of xs) {
+    const t = x.toFixed(6);
+    const p = sixPlaces(x);
+    if ((text.get(p) ?? t) !== t || (place.get(t) ?? p) !== p) bad++;
+    text.set(p, t);
+    place.set(t, p);
+  }
+  check(bad === 0, `sixPlaces against toFixed(6): ${bad} of ${xs.length} apart`);
+}
+// parts with a texture: (u, v) an array a face or held flat, some faces' missing, too few or not numbers, corners shared,
+// repeated, and at 0 and -0
+for (let t = 0; t < 60; t++) {
+  const textured = (flat: boolean) => (s: EditSession, layer: string): unknown => {
+    const q = rng(900 + t);
+    const part = (): { part: ReturnType<typeof flatFaces>; uvs: number[][] } => {
+      const faces = madeFaces(q, 1 + Math.floor(q() * 80), t % 7 === 0 ? 1e-3 : 1);
+      if (t % 3 === 0) for (const f of faces) if (f.length > 9 && q() < 0.2) f.splice(3, 3, f[0]!, f[1]!, f[2]!);
+      const uvs = faces.map((f) => {
+        const uv = Array.from({ length: Math.floor((2 * f.length) / 3) }, () => (q() < 0.1 ? -0 : Math.round(q() * 4) / 4));
+        const odd = q();
+        if (t % 2) return uv;
+        return odd < 0.05 ? [] : odd < 0.1 ? uv.slice(2) : odd < 0.15 ? uv.map((x, i) => (i === 1 ? NaN : x)) : uv;
+      });
+      return { part: flatFaces(faces), uvs };
+    };
+    const node = (n: number): MeshNode => {
+      const ps = Array.from({ length: n }, part);
+      return {
+        parts: ps.map((p) => p.part),
+        textures: ps.map((_, i) => (i % 4 === 3 ? undefined : 5)),
+        uvs: ps.map((p) => (flat ? flatUvs(p.uvs, p.part.starts) : p.uvs)),
+        attrs: ps.map((_, i) => (i % 2 ? { fillPattern: 1, fillFore: 4, fillBack: 4, fillOpacity: 60 } : undefined)),
+        names: ps.map((_, i) => `p${i}`),
+      };
+    };
+    return s.addMeshModel(layer, { symbols: [{ name: "chair", content: node(2) }], top: { ...node(4), instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 5, 0] }] } });
+  };
+  const a = both(`textured parts ${t}, an array a face`, textured(false));
+  const b = both(`textured parts ${t}, held flat`, textured(true));
+  void a;
+  void b;
 }
 both("addMeshes, no part with a face", (s, layer) => s.addMeshes(layer, [[[0, 0, 0, 1, 0, 0]], []]));
 both("addMeshGroups", (s, layer) =>

@@ -527,7 +527,7 @@ export function newUvTextureDict(texture: number): Uint8Array {
  * what every UV map in the demos does (3, 50 and an unturned frame at the origin, meanings not
  * known); key 6 the vertex count, then two numbers whose meaning isn't known (0 here).
  */
-export function newUvMapDict(normals: readonly number[], uvs: readonly number[], faces: number): Uint8Array {
+export function newUvMapDict(normals: ArrayLike<number>, uvs: ArrayLike<number>, faces: number): Uint8Array {
   return newDict("eMeT", [
     [1, F64, normals],
     [2, F64, uvs],
@@ -542,17 +542,16 @@ export function newUvMapDict(normals: readonly number[], uvs: readonly number[],
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 
 /** A typed dictionary's body (from +0x50) of kind `kind` (as stored) holding `values` by key. */
-function newDict(kind: string, values: readonly (readonly [number, number, readonly number[]])[]): Uint8Array {
+function newDict(kind: string, values: readonly (readonly [number, number, ArrayLike<number>])[]): Uint8Array {
   const dir = 6 * (values.length + 1);
   const blocks = values.map(([, type, vs]) => {
     const b = new Uint8Array(6 + vs.length * SIZE[type]);
     setU16(b, 0, type);
     setU32(b, 2, vs.length);
-    vs.forEach((v, i) => {
-      if (type === I32) setI32(b, 6 + 4 * i, v);
-      else if (type === F64) setF64(b, 6 + 8 * i, v);
-      else b[6 + i] = v;
-    });
+    const n = vs.length;
+    if (type === F64) for (let i = 0; i < n; i++) setF64(b, 6 + 8 * i, vs[i]!);
+    else if (type === I32) for (let i = 0; i < n; i++) setI32(b, 6 + 4 * i, vs[i]!);
+    else for (let i = 0; i < n; i++) b[6 + i] = vs[i]!;
     return b;
   });
   const head = new Uint8Array(0x10 + dir);

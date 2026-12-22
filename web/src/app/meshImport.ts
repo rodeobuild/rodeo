@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
+import { decodeText as objText, faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -1088,7 +1088,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         classes: n.parts.map((p) => classOf(p.tag)),
         ...(named ? { names: n.parts.map((p) => p.name) } : {}),
         textures: n.parts.map((p) => (p.texture === undefined ? undefined : textureOf(p.texture))),
-        uvs: n.parts.map((p) => uvsOfPart(p)),
+        uvs: n.parts.map((p) => (p.uvs ? { uvs: p.uvs, uvStarts: p.uvStarts } : undefined)),
         // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
         lines: (n.lines ?? []).map((q) => ({
           points: q.points.map((v) => v * mm),
