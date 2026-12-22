@@ -663,4 +663,24 @@ DGN water mains, `ops-bench.ts mains`, median of three, two runs each way, alter
 and public drawings, 0 failed. Planted faults in the runs after the change, in the groups' own bounds and in the mesh rule
 each fail it. Dropping three of the guards (`owned !== known`, `eb += next - ea`, a kept record whose parent changed) does
 not, so no case in the check reaches those. `ops-bench.ts --same`, 2D: 45 steps on the DGN and 46 on the sh3d home, 0
-differ. Left: about 80 ms of a 3D edit here is outside this.
+differ. The rest of a 3D edit is in the next section.
+
+## 2026-12-22: one edit shows in 3D at once
+
+With the index out of the way, about 40 ms of a 3D edit on the DGN was work and the rest a timer: the 3D model waits for at
+least 50 ms of quiet after an edit (`REBUILD_3D_LEAST_MS`, app.ts), so a held arrow key does not rebuild it at every repeat.
+An edit more than 100 ms after the last one, when the last rebuild took 25 ms or less, now goes straight through; the ones
+that follow it closely wait as before.
+
+`ops-bench.ts --3d`, ms to the frame that shows it, median of three (before: two runs; now: one):
+
+| Command | DGN before | DGN now | sh3d before | sh3d now |
+|---|--:|--:|--:|--:|
+| move one | 82, 97 | 35 | 71, 86 | 28 |
+| colour one | 81, 83 | 42 | 73, 87 | 21 |
+| duplicate one | 83, 106 | 60 | 86, 86 | 20 |
+| delete one | 97, 108 | 58 | 103, 105 | 52 |
+| undo | 82, 93 | 42 | 70, 71 | 54 |
+| to the front | 119, 135 | 84 | 70, 71 | 41 |
+
+Move 200 and group 20 on the sh3d home are unchanged (about 300 and 165 ms): there the meshes themselves are made again.
