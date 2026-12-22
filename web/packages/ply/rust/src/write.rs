@@ -104,6 +104,45 @@ struct Mesh {
     starts: Vec<usize>,
 }
 
+/// A point cloud as operation 3 passes it: its points (metres after the origin, mm), its origin in mm and its colours
+/// (three bytes a point, or none: white).
+struct Cloud<'a> {
+    origin: [f64; 3],
+    xyz: &'a [f32],
+    rgb: Option<&'a [u8]>,
+}
+
+/// Operation 3's clouds: meta a Float64Array of five numbers a cloud (its point count, origin x, y, z, whether it has
+/// colours), xyz a list of each cloud's Float32Array, rgb a list of each cloud's bytes (empty where it has none).
+fn clouds_of(input: &Value) -> Result<Vec<Cloud<'_>>, String> {
+    let bad = |why: &str| to_typescript(why);
+    let meta: &[f64] = match input.at(3) {
+        Value::F64s(m) => m,
+        _ => return Err(bad("the cloud meta is not a Float64Array")),
+    };
+    let xyz = input.at(4).as_arr().ok_or_else(|| bad("the cloud xyz are not a list"))?;
+    let rgb = input.at(5).as_arr().ok_or_else(|| bad("the cloud colours are not a list"))?;
+    if meta.len() != 5 * xyz.len() || rgb.len() != xyz.len() {
+        return Err(bad("the clouds do not add up"));
+    }
+    let mut out = Vec::with_capacity(xyz.len());
+    for (k, x) in xyz.iter().enumerate() {
+        let Value::F32s(xyz) = x else { return Err(bad("a cloud's xyz is not a Float32Array")) };
+        let m = &meta[5 * k..5 * k + 5];
+        let points = xyz.len() / 3;
+        if m[0] != points as f64 || xyz.len() % 3 != 0 {
+            return Err(bad("a cloud's count does not add up"));
+        }
+        let rgb = match &rgb[k] {
+            Value::Bytes(b) if m[4] != 0.0 && b.len() == 3 * points => Some(b.as_slice()),
+            Value::Bytes(_) if m[4] == 0.0 => None,
+            _ => return Err(bad("a cloud's colours do not add up")),
+        };
+        out.push(Cloud { origin: [m[1], m[2], m[3]], xyz, rgb });
+    }
+    Ok(out)
+}
+
 /// A block of a piece's triangles, `from` to `to` (a whole number of triangles, but the piece's last block).
 #[inline(never)]
 fn gather_block(t: &[f32], from: usize, to: usize, corners: &mut Corners, m: &mut Mesh) {
@@ -197,6 +236,45 @@ fn put_f32(out: &mut [u8], at: usize, v: f32) {
     out[at..at + 4].copy_from_slice(&bits.to_le_bytes());
 }
 
+/// A block of a cloud's text lines, `${x} ${y} ${z}` (metres, each as the float32 it is written as) then its colour
+/// (` ${r} ${g} ${b}`, or white) and the line's end, as write.ts writes them.
+#[inline(never)]
+fn cloud_lines(c: &Cloud, from: usize, to: usize, out: &mut String) {
+    for i in from..to {
+        for k in 0..3 {
+            js::push_num(out, (((c.origin[k] + c.xyz[3 * i + k] as f64) / 1000.0) as f32) as f64);
+            out.push(' ');
+        }
+        match c.rgb {
+            Some(rgb) => {
+                push_uint(out, rgb[3 * i] as u32);
+                out.push(' ');
+                push_uint(out, rgb[3 * i + 1] as u32);
+                out.push(' ');
+                push_uint(out, rgb[3 * i + 2] as u32);
+            }
+            None => out.push_str("255 255 255"),
+        }
+        out.push('\n');
+    }
+}
+
+/// A block of a cloud's binary vertices (15 bytes each) from `at`: its position as the float32 it is written as, and its
+/// colour's three bytes, or white.
+#[inline(never)]
+fn cloud_bytes(c: &Cloud, from: usize, to: usize, out: &mut [u8], mut at: usize) {
+    for i in from..to {
+        for k in 0..3 {
+            put_f32(out, at + 4 * k, ((c.origin[k] + c.xyz[3 * i + k] as f64) / 1000.0) as f32);
+        }
+        match c.rgb {
+            Some(rgb) => out[at + 12..at + 15].copy_from_slice(&rgb[3 * i..3 * i + 3]),
+            None => out[at + 12..at + 15].copy_from_slice(&[255, 255, 255]),
+        }
+        at += 15;
+    }
+}
+
 /// A block of binary vertices (15 bytes each) from `at`.
 #[inline(never)]
 fn vertex_bytes(xyz: &[f32], from: usize, to: usize, colour: [u8; 3], out: &mut [u8], mut at: usize) {
@@ -223,9 +301,11 @@ fn face_bytes(tri: &[u32], from: usize, to: usize, out: &mut [u8], mut at: usize
 
 /// The file for the pieces' triangles and their colours (three numbers a piece), after ANSWER_HEAD bytes left for the
 /// answer's head (made in `answer` or dropped by `write`).
-fn build(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
+fn build(pieces: &[&[f32]], colours: &[f64], ascii: bool, clouds: &[Cloud]) -> Vec<u8> {
     let m = gather(pieces);
-    let nv = m.xyz.len() / 3;
+    // the clouds' points are vertices of their own, after the pieces' (write.ts)
+    let points: usize = clouds.iter().map(|c| c.xyz.len() / 3).sum();
+    let nv = m.xyz.len() / 3 + points;
     let nf = m.tri.len() / 3;
     let head = format!(
         "ply\n{}\ncomment Rodeo 3D model, metres, z up\nelement vertex {nv}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face {nf}\nproperty list uchar int vertex_indices\nend_header\n",
@@ -259,6 +339,15 @@ fn build(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
                 from = to;
             }
         }
+        for c in clouds {
+            let n = c.xyz.len() / 3;
+            let mut from = 0;
+            while from < n {
+                let to = (from + BLOCK / 3).min(n);
+                cloud_lines(c, from, to, &mut text);
+                from = to;
+            }
+        }
         let mut from = 0;
         while from < nf {
             let to = (from + BLOCK / 3).min(nf);
@@ -279,6 +368,16 @@ fn build(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
         while from < end {
             let to = (from + BLOCK / 3).min(end);
             vertex_bytes(&m.xyz, from, to, bytes, &mut out, at);
+            at += 15 * (to - from);
+            from = to;
+        }
+    }
+    for c in clouds {
+        let n = c.xyz.len() / 3;
+        let mut from = 0;
+        while from < n {
+            let to = (from + BLOCK / 3).min(n);
+            cloud_bytes(c, from, to, &mut out, at);
             at += 15 * (to - from);
             from = to;
         }
@@ -317,7 +416,7 @@ fn answer(mut out: Vec<u8>) -> Value {
 
 /// exportPly for the pieces' triangles (a list of Float32Arrays) and their colours (three bytes a piece, flat).
 pub fn write(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
-    let mut out = build(pieces, colours, ascii);
+    let mut out = build(pieces, colours, ascii, &[]);
     out.drain(..ANSWER_HEAD);
     out
 }
@@ -337,12 +436,23 @@ pub fn write_pieces(input: &Value) -> Result<Value, String> {
         return Err(to_typescript("fewer colours than pieces"));
     }
     let ascii = input.at(2).as_str() == Some("ascii");
-    Ok(answer(build(&triangles, &colours, ascii)))
+    Ok(answer(build(&triangles, &colours, ascii, &[])))
 }
 
 /// Operation 2: [triangles, counts, version], the model flat (plyFlat in write.ts); a count that does not add up hands
 /// the model to the TypeScript.
 pub fn write_flat(input: &Value) -> Result<Value, String> {
+    flat(input, &[])
+}
+
+/// Operation 3: [triangles, counts, version, cloudMeta, xyz, rgb]: the model flat as operation 2, and its point clouds
+/// (clouds_of), each a vertex after the pieces' in the file.
+pub fn write_clouds(input: &Value) -> Result<Value, String> {
+    let clouds = clouds_of(input)?;
+    flat(input, &clouds)
+}
+
+fn flat(input: &Value, clouds: &[Cloud]) -> Result<Value, String> {
     let bad = || to_typescript("the flat model does not add up");
     let counts: &[f64] = match input.at(1) {
         Value::F64s(c) => c,
@@ -386,5 +496,5 @@ pub fn write_flat(input: &Value) -> Result<Value, String> {
         _ => return Err(bad()),
     }
     let ascii = input.at(2).as_str() == Some("ascii");
-    Ok(answer(build(&pieces, &colours, ascii)))
+    Ok(answer(build(&pieces, &colours, ascii, clouds)))
 }

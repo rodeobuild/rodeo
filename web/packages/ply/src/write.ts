@@ -49,6 +49,17 @@ export const MODULE_ASCII_MIN_NUMBERS = 20_000;
 export const MODULE_ASCII_WARM_MIN_NUMBERS = 27;
 export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;
 
+/**
+ * The gate for a model with point clouds (operation 3): from this many points, once the module is there. Measured in fresh
+ * Node processes, the first call (median of three, 2026-12-22, a cloud with colours): binary 1,000 points 0.7 ms TypeScript
+ * against the module's 0.7, 10,000 1.7 against 1.7 (level), 100,000 8.0 against 2.9; ASCII 1,000 1.0 against 1.0, 10,000
+ * 6.9 against 3.5, 100,000 62 against 15. Warm, a million points: binary 27 ms TypeScript against 6 module
+ * (plyWriteWasm.check.ts).
+ */
+export const MODULE_CLOUD_MIN_POINTS = 10_000;
+/** The most a module write of clouds may hold, its input and estimated output together (the 32-bit address space). */
+export const MODULE_PLY_SAFE_BYTES = 1_500_000_000;
+
 /** The numbers (floats) of the pieces' triangles. */
 function numbersOf(pieces: readonly { triangles: Float32Array }[]): number {
   let numbers = 0;
@@ -111,12 +122,54 @@ export function plyFlat(pieces: readonly { triangles: Float32Array; color: strin
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
   const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
-  const clouds = model.layers.some((layer) => layer.objects.some((obj) => obj.points));
-  if (!clouds && wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array) && moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
-    const out = wasm.call(2, [...plyFlat(pieces), version]);
-    if (out !== NO_WASM) return out as Uint8Array;
+  const clouds: ModelPoints[] = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
+  const ascii = version === "ascii";
+  if (wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array)) {
+    if (!clouds.length) {
+      if (moduleWritesPly(numbersOf(pieces), pieces.length, ascii)) {
+        const out = wasm.call(2, [...plyFlat(pieces), version]);
+        if (out !== NO_WASM) return out as Uint8Array;
+      }
+    } else {
+      // a model with point clouds goes to operation 3: the clouds as their typed arrays cross, and the module's memory
+      // (input and estimated output, the text's lines at 90 bytes a vertex) under MODULE_PLY_SAFE_BYTES
+      const flat = plyCloudsFlat(clouds);
+      let points = 0;
+      for (let k = 0; flat && k < clouds.length; k++) points += flat[0][5 * k]!;
+      const numbers = numbersOf(pieces);
+      if (flat && points >= MODULE_CLOUD_MIN_POINTS) {
+        const vertices = numbers / 3 + points;
+        const input = 8 * numbers + 16 * points;
+        const output = ascii ? 90 * vertices + 36 * (numbers / 9) : 15 * vertices + 13 * (numbers / 9);
+        if (input + output <= MODULE_PLY_SAFE_BYTES) {
+          const out = wasm.call(3, [...plyFlat(pieces), version, flat[0], flat[1], flat[2]]);
+          if (out !== NO_WASM) return out as Uint8Array;
+        }
+      }
+    }
   }
   return exportPlyTs(model, version);
+}
+
+/**
+ * The point clouds as operation 3 takes them after the pieces (write.rs's clouds_of): meta, five numbers a cloud (its
+ * point count, its origin in mm, whether it has colours), each cloud's xyz and its colours (empty where none). Null when
+ * a cloud's arrays don't match its points, so the TypeScript writes the model.
+ */
+export function plyCloudsFlat(clouds: readonly ModelPoints[]): [Float64Array, Float32Array[], Uint8Array[]] | null {
+  const meta = new Float64Array(5 * clouds.length);
+  const xyz: Float32Array[] = [];
+  const rgb: Uint8Array[] = [];
+  for (const [k, c] of clouds.entries()) {
+    if (!(c.xyz instanceof Float32Array) || c.xyz.length % 3 !== 0) return null;
+    const points = c.xyz.length / 3;
+    if (c.rgb && !(c.rgb instanceof Uint8Array && c.rgb.length === 3 * points)) return null;
+    const [ox, oy, oz] = c.origin;
+    meta.set([points, ox, oy, oz, c.rgb ? 1 : 0], 5 * k);
+    xyz.push(c.xyz);
+    rgb.push(c.rgb ?? new Uint8Array(0));
+  }
+  return [meta, xyz, rgb];
 }
 
 // the module's warm-up (format's WasmSlot.warmWith): two made-up pieces of 8 triangles in two colours, one with a
