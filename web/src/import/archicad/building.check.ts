@@ -747,7 +747,45 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   check(key?.view === laid.views.findIndex((v) => v.name === "Section 1") && key.name === "Key" && key.scale === 100 && at(key.at, 0, 0) && key.hidden === undefined, "a section anchored by its own origin, turned, by the view it shows");
   check(first?.unsized === 5 && plan?.unsized === undefined, "a frame Archicad hasn't fitted to its drawing yet is marked");
   check(laid.views.find((v) => v.name === "Section 1")?.scale === 100, "a view is drawn for the scale of the first drawing placed of it");
-  check(laid.skipped["schedules and indexes on layouts"] === 1 && laid.skipped["3D views on layouts"] === 1 && laid.skipped["placed drawings whose view isn't drawn"] === 1, "a schedule, a 3D view and a drawing with no view are left out and counted");
+  check(laid.skipped["schedules and indexes on layouts"] === 1 && laid.skipped["3D views on layouts"] === 1 && laid.skipped["placed drawings whose view isn't drawn"] === 1, "a schedule with no picture, a 3D view and a drawing with no view are left out and counted");
+  // the same schedule placed twice, cropped the second time, by two pictures of it; and one whose picture isn't among those read
+  const black = { r: 0, g: 0, b: 0 };
+  const pen = { color: black, weight: 0.25 };
+  const table = { widths: [40, 60], heights: [10, 10], rows: [[{ text: "Doors", justify: "center" as const }, null], [{ text: "D-01", justify: "left" as const }, { text: "900", justify: "right" as const }]], merges: [[0, 0, 0, 1] as [number, number, number, number]] };
+  const schedules = {
+    schedules: [
+      {
+        guid: "pic1",
+        name: "Door List",
+        marks: [
+          { kind: "fill" as const, shape: { points: Float64Array.of(0, 0, 0.1, 0, 0.1, -0.01, 0, -0.01), ends: Uint32Array.of(4), arcs: new Float64Array(0) }, color: { r: 200, g: 200, b: 200 }, opacity: 50 },
+          { kind: "path" as const, points: Float64Array.of(0, -0.01, 0.1, -0.01), pen, line: "Dashed" },
+          { kind: "path" as const, points: Float64Array.of(0, 0, 0.1, 0, 0.1, -0.02, 0, -0.02, 0, 0), pen, line: null },
+          { kind: "arc" as const, arc: Float64Array.of(0.05, -0.015, 0.004, 1, 0, 0, Math.PI / 2), reflected: true, pen, line: null },
+          { kind: "text" as const, text: "Doors", lines: ["Doors"], justify: "center" as const, corner: [0.001, -0.008] as const, along: [0.098, 0] as const, up: [0, 0.006] as const, size: 3, color: black },
+        ],
+        table,
+      },
+    ],
+    shownBy: new Map([["pic1", "pic1"], ["pic2", "pic1"]]),
+    problems: 0,
+  };
+  const list = { ...section, name: "Door List", kind: "IESV", source: null };
+  const listed = { placed: [put({ view: list, picture: "pic1", scale: 1, anchor: 1, x: 0.1, y: 0.2, model: [0, -0.02, 0.1, 0] }), put({ sequence: 2, view: list, picture: "pic2", scale: 1, magnification: 0.5, anchor: 1, x: 0.1, y: 0.2, model: [0, -0.02, 0.1, 0] }), put({ view: list, picture: "pic3" })], problems: 0 };
+  const dashes = { guid: "dash", index: 1, name: "Dashed", kind: "dashed", scaled: false, defineScale: 1, period: 6, height: 0, segments: [{ start: 0, length: 4 }], symbol: null };
+  const shown = archicadBuilding({ ...read, attributes: { ...attributes, lineTypes: [dashes] } as unknown as ArchicadAttributes, drafting: { ...drafting, databases: new Map([...databases, ["ies1", "iesCommon"], ["ies2", "iesCommon"], ["ies3", "iesCommon"]]), sheets, databaseNames: new Map([["lay", "A.01 Plan"]]) } as Drafting, placedDrawings: listed, schedules } as unknown as ArchicadRead, "Schedules.pla", palette);
+  const at0 = shown.views.findIndex((v) => v.table);
+  const door = shown.views[at0];
+  const placedOn = shown.views.find((v) => v.name === "A.01 Plan")?.drawings ?? [];
+  check(shown.views.filter((v) => v.table).length === 1 && door?.name === "Door List" && door.scale === 1 && !door.sheet && door.table === table, "a schedule on a layout is one view at its size on paper, with its table");
+  check(placedOn.length === 2 && placedOn.every((v) => v.view === at0) && placedOn[0]!.scale === 1 && placedOn[1]!.scale === 2, `each drawing of it shows that view, at its own scale (${placedOn.map((v) => v.scale).join()})`);
+  const kinds = door?.items.map((i) => i.shape.kind).join() ?? "";
+  const bow = door?.items.find((i) => i.shape.kind === "arc")?.shape;
+  const title = door?.items.find((i) => i.shape.kind === "text")?.shape;
+  check(kinds === "polygon,polygon,arc,line,text" && door?.items[0]?.attrs?.fillOpacity === 50 && !!door?.items[3]?.lineType, `its fills and solid lines, then its dashed lines and texts (${kinds})`);
+  check(bow?.kind === "arc" && near(bow.center.x, 50) && near(bow.center.y, -15) && near(bow.startAngle, 0) && near(bow.sweepAngle, -270), `an arc stored clockwise runs the long way round (${bow?.kind === "arc" ? `${bow.startAngle} ${bow.sweepAngle}` : "none"})`);
+  check(title?.kind === "text" && title.text === "Doors" && near(title.at.x, 50) && near(title.at.y, -5) && title.height === 3 && title.hAlign === 2, "a text stands in the middle of its box, by its side");
+  check(shown.skipped.schedules === 2 && shown.skipped["schedules and indexes on layouts"] === 1, `the schedules brought in aren't counted as left out (${shown.skipped.schedules}, ${shown.skipped["schedules and indexes on layouts"]})`);
 }
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");

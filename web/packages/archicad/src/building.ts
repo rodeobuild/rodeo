@@ -55,6 +55,7 @@ import { at3, partBodies, partKey, partPlan, type PartFrame, type PlanLook, type
 import { SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { AutotextSource } from "./pln.ts";
+import type { SchedulePen, Schedules, ScheduleTable } from "./schedules.ts";
 import type { SolidOperation } from "./solidOperations.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -120,6 +121,8 @@ export interface ArchicadView {
   scale?: number;
   /** the drawings placed on a layout, lowest first; none given when it has none */
   drawings?: ArchicadPlacedView[];
+  /** a schedule's table, where its picture makes one (schedules.ts) */
+  table?: ScheduleTable;
 }
 
 /** A drawing placed on a layout: a story's plan or a view, shown at a scale in a frame on the sheet (a viewport of Rodeo's). */
@@ -203,6 +206,7 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
   layout: "Layout",
   masterLayout: "Master Layout",
   document3d: "3D Document",
+  schedule: "Schedule",
 };
 
 /** The drawing's palette index nearest an Archicad colour (0..255 channels). */
@@ -1976,6 +1980,8 @@ const draftOrder = (p: DraftPlacement): DrawOrder | null => (p.order === null ||
 /** The views and sinks of one drafting: where each element is drawn (its story's plan, or its view), made as the elements need them. */
 export interface DraftingSinks {
   readonly views: Map<string, ArchicadView>;
+  /** the view of `owner`, a view of the kind `where` (VIEW_NAMES), made at its first element */
+  readonly viewFor: (owner: string, where: string) => ArchicadView;
   readonly sinkOf: (p: DraftPlacement) => Sink | null;
 }
 
@@ -1985,31 +1991,35 @@ export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pe
   const viewCount = new Map<string, number>();
   const taken = new Set<string>();
   const planSinks = new Map<number, Sink>();
+  const viewFor = (owner: string, where: string): ArchicadView => {
+    let view = views.get(owner);
+    if (!view) {
+      // the view's own name when the file gives one, else a generic one numbered among the unnamed views of its kind;
+      // a name already taken gets " 2", " 3"… (two sections both called Building Section)
+      let base = names.get(owner);
+      if (!base) {
+        const label = VIEW_NAMES[where] ?? "View";
+        const n = (viewCount.get(label) ?? 0) + 1;
+        viewCount.set(label, n);
+        base = `${label} ${n}`;
+      }
+      let name = base;
+      for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
+      taken.add(name);
+      const sheet = where === "layout" || where === "masterLayout";
+      const scale = sheet ? undefined : scales.get(owner);
+      view = { name, sheet, items: [], ...(scale === undefined ? {} : { scale }) };
+      views.set(owner, view);
+    }
+    return view;
+  };
   /** where a drafting item is drawn: its story's plan, or its view's layer; null for a hotlinked module's own copy, and for a
    *  schedule's (the dimensions on its pictures of elements, each about its own element: they have no place but its rows) */
   const sinkOf = (p: DraftPlacement): Sink | null => {
     const where = p.ownerKind;
     if (where === "hotlinkModule" || where === "iesCommon") return null;
     if (where && where !== "floorPlan" && p.owner) {
-      let view = views.get(p.owner);
-      if (!view) {
-        // the view's own name when the file gives one, else a generic one numbered among the unnamed views of its kind;
-        // a name already taken gets " 2", " 3"… (two sections both called Building Section)
-        let base = names.get(p.owner);
-        if (!base) {
-          const label = VIEW_NAMES[where] ?? "View";
-          const n = (viewCount.get(label) ?? 0) + 1;
-          viewCount.set(label, n);
-          base = `${label} ${n}`;
-        }
-        let name = base;
-        for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
-        taken.add(name);
-        const sheet = where === "layout" || where === "masterLayout";
-        const scale = sheet ? undefined : scales.get(p.owner);
-        view = { name, sheet, items: [], ...(scale === undefined ? {} : { scale }) };
-        views.set(p.owner, view);
-      }
+      const view = viewFor(p.owner, where);
       const items = view.items;
       return {
         scale: view.sheet ? 1 : (view.scale ?? PLAN_SCALE),
@@ -2026,7 +2036,7 @@ export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pe
     if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => draw(storey, category, shape, attrs, gradient, line, symbol) }));
     return sink;
   };
-  return { views, sinkOf };
+  return { views, viewFor, sinkOf };
 }
 
 /** The drafting's lines, arcs, polylines and splines, each in its line type (putLined) on the sink its element is drawn on. */
@@ -2182,7 +2192,7 @@ function strokesShapes(strokes: readonly [Pt, Pt][]): NewShape[] {
 
 /**
  * The view kinds whose element drawings are drawn. A plan's and a layout's are not (their elements are drawn on the plan), nor a
- * schedule's: those are the pictures in its rows, one element each, all about one point, and the schedules aren't read.
+ * schedule's: those are the pictures in its rows, one element each, all about one point (archicadSchedules draws a placed one).
  */
 const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "document3d"]);
 
@@ -2346,6 +2356,57 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
 }
 
 /**
+ * The schedules placed on the layouts (schedules.ts), each on a layer of its own as Archicad last drew it, at its size on paper,
+ * with its table. Its colours and weights are its picture's own pens', its line types the project's of the same name. Fills and
+ * solid lines first, in the picture's order, then dashed lines and texts, all in the "Archicad Layer" category.
+ */
+export function archicadSchedules(schedules: Schedules, lineTypes: ArchicadAttributes["lineTypes"], viewFor: DraftingSinks["viewFor"], setup: ArchicadSetup, palette: PaletteOf): void {
+  if (!schedules.schedules.length) return;
+  const { approx, categoryOf, lineOf } = setup;
+  const category = categoryOf(null);
+  const typeOf = new Map(lineTypes.map((t) => [t.name, t.index]));
+  const inPen = (pen: SchedulePen): Partial<Attributes> => ({ penFore: palette(pen.color), lineWeight: Math.max(1, Math.round(pen.weight * MILS)), fillPattern: 0 });
+  for (const s of schedules.schedules) {
+    const view = viewFor(s.guid, "schedule");
+    if (s.table) view.table = s.table;
+    const over: ArchicadView["items"] = [];
+    for (const m of s.marks) {
+      if (m.kind === "text") {
+        const share = m.justify === "center" ? 0.5 : m.justify === "right" ? 1 : 0;
+        const at = draftPoint(m.corner[0] + m.along[0] * share + m.up[0] / 2, m.corner[1] + m.along[1] * share + m.up[1] / 2);
+        const shape: NewShape = { kind: "text", at, text: m.lines.join("\r"), height: m.size, angle: deg(Math.atan2(m.along[1], m.along[0])), hAlign: share === 0.5 ? 2 : share === 1 ? 3 : 1, vAlign: 3 };
+        over.push({ category, shape, attrs: { penFore: palette(m.color) } });
+        continue;
+      }
+      if (m.kind === "fill") {
+        const contours = draftRings(m.shape, false).filter((ring) => ring.length >= 3);
+        if (!contours.length) continue;
+        const color = palette(m.color);
+        view.items.push({ category, shape: { kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, attrs: { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0, ...(m.opacity < 100 ? { fillOpacity: m.opacity } : {}) } });
+        continue;
+      }
+      let shape: NewShape;
+      if (m.kind === "arc") {
+        const [x, y, radius, ratio, axisAngle, beginAngle, endAngle] = m.arc as unknown as [number, number, number, number, number, number, number];
+        shape = arcShape({ center: { x, y }, radius, axisAngle, ratio, beginAngle, endAngle, reflected: m.reflected, whole: beginAngle === endAngle });
+      } else {
+        const points: Pt[] = [];
+        for (let k = 0; k < m.points.length; k += 2) points.push(draftPoint(m.points[k]!, m.points[k + 1]!));
+        const closed = points.length > 2 && points[0]!.x === points[points.length - 1]!.x && points[0]!.y === points[points.length - 1]!.y;
+        shape = points.length === 2 ? { kind: "line", a: points[0]!, b: points[1]! } : { kind: "polygon", points: closed ? points.slice(0, -1) : points, closed };
+      }
+      const attrs = inPen(m.pen);
+      const type = m.line === null ? undefined : typeOf.get(m.line);
+      const line = type === undefined ? undefined : lineOf(type);
+      if (line) over.push({ category, shape, attrs, lineType: line });
+      else view.items.push({ category, shape, attrs });
+    }
+    for (const it of over) view.items.push(it);
+  }
+  approx("schedules: as Archicad last drew them on its layouts, their values as text");
+}
+
+/**
  * The placed pictures (pictures.ts): each picture on the sink its owner is drawn on, in its drawing order, as an image shape
  * stretched over its box (the box's corners in the owner's units, drawn as the drafting's points are). A picture without its
  * image (its data record not found, or not a PNG or JPEG) is not drawn.
@@ -2445,13 +2506,20 @@ export function archicadDrafting(
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
   // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
   const d = r.drafting;
-  const { views, sinkOf } = draftingSinks(setup, draw, order, d.databaseNames, placedScales(r.placedDrawings?.placed ?? []));
+  const names = new Map(d.databaseNames);
+  const scales = placedScales(r.placedDrawings?.placed ?? []);
+  // a schedule's view is its picture, at its size on paper
+  for (const s of r.schedules?.schedules ?? []) {
+    names.set(s.guid, s.name);
+    scales.set(s.guid, 1);
+  }
+  const { views, viewFor, sinkOf } = draftingSinks(setup, draw, order, names, scales);
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
   let schedules = 0;
   for (const kind of d.databases?.values() ?? []) if (kind === "iesCommon") schedules++;
-  setup.skip("schedules", schedules);
+  setup.skip("schedules", schedules - (r.schedules?.schedules.length ?? 0));
   // Archicad's own drawings of the views: their items go first in each view, under the drafting's (the views keep their order)
   if (r.geometry && d.databases) {
     order.pending = null;
@@ -2550,6 +2618,8 @@ export function archicadDrafting(
   }
   if (left.length) approx(`Some title-block autotexts aren't filled in: ${leftAutotexts(left)}`);
 
+  if (r.schedules) archicadSchedules(r.schedules, a.lineTypes, viewFor, setup, palette);
+
   return { views: placedOnLayouts(r, setup, views), cameras, textures, textured };
 }
 
@@ -2569,9 +2639,9 @@ const LEFT_OUT: Readonly<Record<string, string>> = { IESV: "schedules and indexe
 /**
  * The views that have something in them, each layout's with the drawings placed on it (placedDrawings.ts): its master layout's
  * first, then its own, each in their drawing order. A layout with drawings alone gets its view here. A drawing whose view isn't
- * drawn (a schedule, an index, a 3D view, another file's) is left out and counted.
+ * drawn (an index, a schedule Archicad kept no picture of, a 3D view, another file's) is left out and counted.
  */
-export function placedOnLayouts(r: Pick<ArchicadRead, "attributes" | "drafting" | "placedDrawings">, setup: ArchicadSetup, views: Map<string, ArchicadView>): ArchicadView[] {
+export function placedOnLayouts(r: Pick<ArchicadRead, "attributes" | "drafting" | "placedDrawings" | "schedules">, setup: ArchicadSetup, views: Map<string, ArchicadView>): ArchicadView[] {
   const { skip, byFloor, categoryOf } = setup;
   const d = r.drafting;
   const layers = new Map(r.attributes.layers.map((l, i) => [l.index, i]));
@@ -2583,14 +2653,15 @@ export function placedOnLayouts(r: Pick<ArchicadRead, "attributes" | "drafting" 
   for (const p of placed) {
     const v = p.view;
     const storey = v?.floor ? byFloor.get(v.floor) : undefined;
-    if (!v || !p.owner || (p.ownerKind !== "layout" && p.ownerKind !== "masterLayout") || (storey === undefined && !(v.source && drawn(v.source)))) {
+    const source = v?.source ?? r.schedules?.shownBy.get(p.picture ?? "") ?? null;
+    if (!v || !p.owner || (p.ownerKind !== "layout" && p.ownerKind !== "masterLayout") || (storey === undefined && !(source && drawn(source)))) {
       skip((v && LEFT_OUT[v.kind]) ?? "placed drawings whose view isn't drawn");
       continue;
     }
     const hidden = combinations.get(v.layerCombination)?.layers.flatMap((l) => (l.hidden && layers.has(l.layer) ? [layers.get(l.layer)!] : []));
     const drawing: ArchicadPlacedView = { name: p.name || v.name, category: categoryOf(p.layer), ...(storey === undefined ? {} : { storey }), ...placedFrame(p), ...(hidden ? { hidden } : {}) };
     const list = on.get(p.owner) ?? on.set(p.owner, []).get(p.owner)!;
-    list.push({ drawing, shows: storey === undefined ? v.source : null });
+    list.push({ drawing, shows: storey === undefined ? source : null });
   }
   for (const owner of on.keys()) {
     if (!views.has(owner)) views.set(owner, { name: d.databaseNames.get(owner) ?? VIEW_NAMES[d.databases.get(owner) ?? ""] ?? "View", sheet: true, items: [] });

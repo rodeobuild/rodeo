@@ -34,6 +34,7 @@ pub mod gdl_host;
 pub mod gdl_parts;
 pub mod host_read;
 pub mod run_of;
+pub mod schedules;
 pub mod bodies;
 pub mod flat;
 pub mod building_geom;
@@ -159,7 +160,8 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 180 its beams and columns, 181 its curtain walls, 182 to 202 the stairs, railings and their helpers.
 /// libparts.ts's (libparts.rs, libparts_read.rs): 60 readLibParts(objects), 61 readLibraryFiles, 62 readLibraryFolders,
 /// 63 readLibraryHeaders, 64 readGsm(bytes), 65 gsmScript, probe-only (not faster); probes 220 to 223.
-/// drafting.ts's (drafting.rs): 70 readDrafting(objects); probes 240 frameOf(bytes), 241 linksOf(bytes). lineTypes.ts and
+/// drafting.ts's (drafting.rs): 70 readDrafting(objects); probes 240 frameOf(bytes), 241 linksOf(bytes). schedules.ts's
+/// (schedules.rs): 71 readSchedules(objects) over its own readPlacedDrawings, probe-only. lineTypes.ts and
 /// symbolLines.ts (line_types.rs): probes 242 to 246; imageColors.ts (image_colors.rs): probes 247 and 248.
 /// gdl's lexer and parser (gdl/, from ../src/gdl/lexer.ts and parser.ts; the script's text is the input): 300 lex(text),
 /// 301 parse(text), not routed yet (the interpreter will take the Program directly). 320 the interpreter's run (interp.rs,
@@ -230,6 +232,7 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         182..=200 | 202 => structure_read::probe(op, &input),
         60..=65 | 220..=223 => libparts_read::call(op, &input),
         70 => drafting::read_drafting_value(&Objects::from_value(&input)?),
+        71 => Ok(schedules::read_schedules_value(&Objects::from_value(&input)?)),
         240..=241 => drafting::probe(op, &input),
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),

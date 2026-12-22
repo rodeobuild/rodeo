@@ -23,8 +23,11 @@
 // with a backslash), its layer combination, a name not known, its dimension standard. Then u32 the view's scale, and a four
 // letter kind, stored back to front: STOR a story's plan, SECT, ELEV, INTE, DEDR a detail, DRAF a worksheet, DF3D a 3D
 // document, PERS and AXON 3D views, IESV a schedule, TOCV an index, APIM (not known). At the kind + 44 the GUID of the
-// database it shows (a section, elevation, interior elevation, detail, worksheet or 3D document); at the kind + 66 the GUID of
-// the navigator's story item for STOR, which leads to the story by three links (918a8d05…, 67acb625…, EDB::Floor).
+// database it shows (a section, elevation, interior elevation, detail, worksheet or 3D document; zeros for the others); at the
+// kind + 66 the GUID of the navigator's item: for STOR the story's, which leads to the story by three links (918a8d05…,
+// 67acb625…, EDB::Floor), for IESV the schedule's, which leads to its definition (docs/formats/pln.md, "Schedule").
+//
+// The settings also link the picture Archicad keeps of the drawing as it last drew it, by one of two kinds (K_PICTURES).
 
 import { DATABASE_CLASSES, DRAFTING_LINKS, headerOf, linksOf, polygonAt, View, type DatabaseKind, type Polygon } from "./drafting.ts";
 import { hex, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
@@ -36,11 +39,16 @@ const STORY_ITEM_CLASS = "e49c0035c5183347a0163315aaa3ea70";
 const NAVIGATOR_NODE_CLASS = "918a8d050b97e54eb8082c7aaae75328";
 const STORY_NODE_CLASS = "67acb6252b597048912d3fd0d55006c9";
 
+/** The classes of the pictures Archicad keeps of the placed drawings (schedules.ts reads the schedules'). */
+export const DRAWING_PICTURE_CLASSES: readonly string[] = ["4a793f7f092ff24aa19ff99210247ae2", "7cc2b17fb8efa845aeb442ab893ac81f"];
+
 /** The classes the placed drawings read (gathered with the other decoders' classes; the databases are the drafting's). */
-export const PLACED_DRAWING_CLASSES: ReadonlySet<string> = new Set([PLACED_DRAWING_CLASS, DRAWING_SETTINGS_CLASS, VIEW_SETTINGS_CLASS, STORY_ITEM_CLASS, NAVIGATOR_NODE_CLASS, STORY_NODE_CLASS]);
+export const PLACED_DRAWING_CLASSES: ReadonlySet<string> = new Set([PLACED_DRAWING_CLASS, DRAWING_SETTINGS_CLASS, VIEW_SETTINGS_CLASS, STORY_ITEM_CLASS, NAVIGATOR_NODE_CLASS, STORY_NODE_CLASS, ...DRAWING_PICTURE_CLASSES]);
 
 const K_SETTINGS = "48a34c00da048b4fbf9422d0e313040b";
 const K_VIEW = "ab1c2077f6664749831dc851ba54217d";
+/** the settings' link to the drawing's stored picture: a drawing has one of the two */
+const K_PICTURES: readonly string[] = ["651fa73e7a62eb458b976b8dd46504ef", "8b409c30f5e0cb40b5770d9433f62500"];
 const K_ITEM_NODE = "b49a2580d8ba1e468ade1da4d0109d58";
 const K_NODE_STORY = "ec6808ba1df0cb4b8bc75f7afec473be";
 const K_STORY_FLOOR = "8d60593130591049a501006c623ad668";
@@ -52,7 +60,7 @@ export interface DrawingView {
   readonly layerCombination: string;
   /** the four letters: STOR, SECT, ELEV, INTE, DEDR, DRAF, DF3D, PERS, AXON, IESV, TOCV, APIM */
   readonly kind: string;
-  /** the database it shows, for every kind that has one */
+  /** the database it shows, for every kind that has one (a schedule names none here) */
   readonly source: string | null;
   /** the story it shows (its EDB::Floor), for STOR */
   readonly floor: string | null;
@@ -82,6 +90,8 @@ export interface PlacedDrawing {
   readonly anchor: number;
   /** the part of the view it shows: x0, y0, x1, y1, metres of the view */
   readonly model: readonly [number, number, number, number];
+  /** the object that keeps its picture as Archicad last drew it (DRAWING_PICTURE_CLASSES) */
+  readonly picture?: string | null;
   /** null when its settings lead to none this reads */
   readonly view: DrawingView | null;
 }
@@ -108,7 +118,7 @@ function viewOf(d: Uint8Array, floorOf: (item: string) => string | null): Drawin
     const k = end + 4;
     if (texts.length < 6 || !texts[2]!.startsWith("\\") || k + 82 > d.length) continue;
     const kind = String.fromCharCode(d[k + 3]!, d[k + 2]!, d[k + 1]!, d[k]!);
-    return { name: texts[1]!.trim(), layerCombination: texts[3]!, kind, source: kind === "STOR" ? null : hex(d, k + 44, 16), floor: kind === "STOR" ? floorOf(hex(d, k + 66, 16)) : null };
+    return { name: texts[1]!.trim(), layerCombination: texts[3]!, kind, source: kind === "STOR" || kind === "IESV" ? null : hex(d, k + 44, 16), floor: kind === "STOR" ? floorOf(hex(d, k + 66, 16)) : null };
   }
   return null;
 }
@@ -139,13 +149,15 @@ export function readPlacedDrawings(objects: ObjectsByClass): PlacedDrawings {
       problems++;
       continue;
     }
-    const view = follow(follow(o, K_SETTINGS, settings), K_VIEW, views);
-    placed.push({ ...read, view: view ? viewOf(view.data, floorOf) : null });
+    const own = follow(o, K_SETTINGS, settings);
+    const picture = own ? (linksOf(own.data).links.find((l) => K_PICTURES.includes(l.kind))?.target ?? null) : null;
+    const view = follow(own, K_VIEW, views);
+    placed.push({ ...read, picture, view: view ? viewOf(view.data, floorOf) : null });
   }
   return { placed, problems };
 }
 
-function drawingOf(o: ArchicadObject, ownerKind: ReadonlyMap<string, DatabaseKind>): Omit<PlacedDrawing, "view"> | null {
+function drawingOf(o: ArchicadObject, ownerKind: ReadonlyMap<string, DatabaseKind>): Omit<PlacedDrawing, "picture" | "view"> | null {
   const d = o.data;
   const h = headerOf(d, (gen) => (gen === 29 ? 24 : 0));
   if (!h || h.gen === 22) return null;

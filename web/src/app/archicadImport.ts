@@ -23,6 +23,7 @@ import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { isTrialLocked, readLegacyHead } from "@rodeo.build/archicad/legacy";
 import { placeDrawings } from "./archicadLayouts.ts";
+import { scheduleSheet } from "./archicadSchedules.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
 
@@ -158,8 +159,8 @@ function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => num
 }
 
 /**
- * Each view's drafting on a layer of its own, in its categories' classes, then the layouts' drawings as viewports of those
- * layers and the storeys' (`written`), as one change; how many objects were made.
+ * Each view's drafting on a layer of its own, in its categories' classes, with a worksheet of a schedule's table, then the
+ * layouts' drawings as viewports of those layers and the storeys' (`written`), as one change; how many objects were made.
  */
 function writeViews(
   s: EditSession,
@@ -175,24 +176,34 @@ function writeViews(
   const viewLayers: string[] = [];
   let made = 0;
   const gradients = new Map<string, number>();
+  // a layer's or a worksheet's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another
+  // layer's: a view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
+  const named = <T>(base: string, make: (name: string) => T): T => {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base} (${n})`;
+      if (taken.has(name)) continue;
+      taken.add(name);
+      try {
+        return make(name);
+      } catch (err) {
+        if (n > 1000 || !/already (used|a layer name)/.test(String(err))) throw err;
+      }
+    }
+  };
   s.batch(() => {
     for (const view of views) {
       // a view placed on a layout is drawn for the scale it is placed at (a detail at 1:10 has texts for 1:10)
       const scale = view.scale ?? planScale;
-      // a layer's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another layer's: a
-      // view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
-      let created: string | null = null;
-      for (let n = 1; created === null; n++) {
-        const name = n === 1 ? view.name : `${view.name} (${n})`;
-        if (taken.has(name)) continue;
+      // a schedule's table is a worksheet too, made first so that it has the schedule's name
+      if (view.table) {
         try {
-          created = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
-        } catch (err) {
-          if (n > 1000 || !/already (used|a layer name)/.test(String(err))) throw err;
+          const { table } = view;
+          named(view.name, (name) => s.createWorksheet(scheduleSheet(name, table)));
+        } catch {
+          failed["schedules' worksheets"] = (failed["schedules' worksheets"] ?? 0) + 1;
         }
-        taken.add(name);
       }
-      const layer: string = created;
+      const layer = named(view.name, (name) => s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale));
       viewLayers.push(layer);
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
