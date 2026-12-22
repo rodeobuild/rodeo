@@ -135,8 +135,9 @@ function start(r: Running, resume: boolean): void {
     .catch((err: unknown) => {
       r.state = "stopped";
       r.el.classList.add("stopped");
-      // the server no longer takes it (an hour went by): sending again can't help
-      const gone = err instanceof ApiError && err.status === 404;
+      // the server no longer takes it (an hour went by): sending again can't help. A 404 that was a proxy's
+      // page is not that: the server's own answer is JSON
+      const gone = err instanceof ApiError && err.status === 404 && !err.proxied;
       draw(r, gone ? "It can't be sent now." : errorMessage(err), !gone);
     });
 }

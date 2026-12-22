@@ -43,7 +43,7 @@ const uploads = new Map<string, Upload>();
 
 function ownUpload(id: string, userId: string): Upload {
   const u = uploads.get(id);
-  if (!u || u.userId !== userId) fail(404, "That upload has expired or never started. Try again.", "not_found");
+  if (!u || u.userId !== userId) fail(404, "That upload has expired or never started. Try again.", "upload_expired");
   return u;
 }
 
@@ -52,6 +52,12 @@ async function drop(id: string): Promise<void> {
   if (!u) return;
   uploads.delete(id);
   await rm(u.tmp, { force: true });
+}
+
+/** Drops an upload its save no longer needs: a repeat of the save was answered from what it made. */
+export async function forgetUpload(id: string | undefined, userId: string): Promise<void> {
+  const u = id ? uploads.get(id) : undefined;
+  if (id && u && u.userId === userId && !u.busy) await drop(id);
 }
 
 /** Drops uploads not touched for an hour (housekeeping). */
@@ -116,8 +122,12 @@ export function registerUploads(app: Hono): void {
     u.touched = Date.now();
     let got = 0;
     try {
+      const body = Readable.fromWeb(c.req.raw.body as unknown as NodeWebReadableStream);
+      // a part whose connection went (the proxy gave up on it) is cut off here: the server can't wait on its
+      // body for ever, and the next try must not be refused as busy with this one
+      c.req.raw.signal.addEventListener("abort", () => body.destroy(new Error("the part was cut off")), { once: true });
       await pipeline(
-        Readable.fromWeb(c.req.raw.body as unknown as NodeWebReadableStream),
+        body,
         async function* (source) {
           for await (const chunk of source) {
             got += chunk.byteLength;
