@@ -784,21 +784,26 @@ impl Arch {
                 }
             }
         }
-        let mut edge_slots = Vec::new();
-        let mut senses = Vec::new();
+        let mut edge_slots = Vec::with_capacity(pair_count);
+        let mut senses = Vec::with_capacity(pair_count);
         let mut new_entities = 0i64;
         let mut run_curve: FxMap<usize, i64> = FxMap::default();
+        // each corner is looked up once: an edge's end is the next one's start, and the last one's end the first one's start
+        // (its slot known once its own edge is written). A corner written below takes its slot from there (k1 != k2)
+        let k0 = vkey(pts[0]);
+        let mut k2 = k0;
+        let mut v2 = m.vertex.get(&k0).copied();
+        let mut v0 = v2;
         for i in 0..pair_count {
             let p1 = pts[i];
             let p2 = pts[(i + 1) % n];
-            let k1 = vkey(p1);
-            let k2 = vkey(p2);
+            let k1 = k2;
+            let v1 = v2;
+            k2 = vkey(p2);
             if k1 == k2 {
                 continue;
             }
-            // each corner's slot is looked up once here: a corner's own write below takes it from here (k1 != k2)
-            let v1 = m.vertex.get(&k1).copied();
-            let v2 = m.vertex.get(&k2).copied();
+            v2 = if k2 == k0 && v0.is_some() { v0 } else { m.vertex.get(&k2).copied() };
             if let (Some(a), Some(b)) = (v1, v2) {
                 if let Some(&(eslot, fwd)) = m.edges.get(&edge_key(a, b)) {
                     edge_slots.push(eslot);
@@ -856,6 +861,10 @@ impl Arch {
                     }
                 }
             }
+            if k1 == k0 {
+                v0 = Some(s1);
+            }
+            v2 = Some(s2);
             edge_slots.push(edge);
             senses.push(0);
             new_entities += 1;
