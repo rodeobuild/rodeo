@@ -75,15 +75,16 @@ import { ALL_OBJECTS, type DataViz, MATERIAL, OBJECT_STYLE, type VizStyle, field
 import { FONT_LIST, readFontList } from "./fonts.ts";
 import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
-import { readDropShadow } from "./shadow.ts";
+import { DROP_SHADOW, readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
 import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
+import { model3dByRuns, modelTreeByRuns } from "./model3dRuns.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
+import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { CLOUD_COLOURS, CLOUD_PLUGIN, type CloudColour, isCloudRecord, readCloud } from "./cloudObject.ts";
@@ -359,9 +360,17 @@ const SHOWS_ITS_OWN_PLAN: ReadonlySet<number> = new Set([16, 15, 86]);
 /** folds sharper than this between a mesh's faces show in Top/Plan: cos 20° */
 const MESH_PLAN_CREASE = Math.cos((20 * Math.PI) / 180);
 
+/** planBounds of the meshes, by their bytes (placedBounds) */
+const meshBounds = new WeakMap<Uint8Array, BBox | null>();
+
 /** A 3D object's plan bounds, placed by m, for picking and moving it where plan draws little or nothing of it. */
 export function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
-  const b = planBounds(r.data, r.type);
+  // (a mesh's is the box of its points, read again whenever its group is: kept by its bytes, which never change)
+  let b = r.type === MESH ? meshBounds.get(r.data) : undefined;
+  if (b === undefined) {
+    b = planBounds(r.data, r.type);
+    if (r.type === MESH) meshBounds.set(r.data, b);
+  }
   if (!b) return {};
   const corners = [
     { x: b.x0, y: b.y0 },
@@ -369,7 +378,7 @@ export function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
     { x: b.x1, y: b.y1 },
     { x: b.x0, y: b.y1 },
   ].map((q) => applyAffine(m, q));
-  return { bounds: bboxOfPoints(corners) ?? b };
+  return { bounds: bboxOfPoints(corners) ?? { ...b } };
 }
 
 /** Part of a 3D solid (an extrude's profile, say), which Top/Plan draws as wireframe. */
@@ -1097,6 +1106,43 @@ export function auxCount(parent: Rec): number {
  *  their child list, so these count as objects wherever they appear. */
 const DRAWN = new Set([2, 3, 5, 6, 10, 11, 14, 15, 21, 86]);
 
+/** What the object index reads from the records a mesh holds (meshKids). */
+interface MeshKids {
+  /** its faces' classes, as AddObject takes them */
+  readonly faces: Int32Array;
+  /** whether its faces are the only objects it holds, so nothing in it is listed */
+  readonly onlyFaces: boolean;
+  /** its fill mapping record, when it has one */
+  readonly fillMapping: Rec | undefined;
+  /** whether it has a drop shadow record */
+  readonly shadow: boolean;
+}
+
+/**
+ * What the index reads from a mesh's records, kept while they are the same (a record's list of children is made anew when any
+ * of them changes, never changed in place): an edit of one member of a group reads every member again, and an imported
+ * model's meshes hold thousands of faces each (moving one of 342 records on a drawing of 1.27 million: 100 ms, 2026-12-22).
+ */
+const meshKidsKept = new WeakMap<readonly Rec[], MeshKids>();
+const NO_PAIRS = new Int32Array(0);
+
+function meshKids(mesh: Rec): MeshKids {
+  let got = meshKidsKept.get(mesh.children);
+  if (!got) {
+    const objects = objectChildren(mesh);
+    const faces = objects.filter((f) => f.type === MESH_FACE);
+    got = {
+      faces: faces.length ? classPairs(faces) : NO_PAIRS,
+      onlyFaces: faces.length === objects.length,
+      fillMapping: mesh.children.find((c) => c.type === FILL_MAPPING),
+      shadow: mesh.children.some((c) => c.type === DROP_SHADOW),
+    };
+    // (the empty list is one for every record that holds nothing)
+    if (mesh.children.length) meshKidsKept.set(mesh.children, got);
+  }
+  return got;
+}
+
 /** Child objects of a record (no aux data, no terminator). */
 export function objectChildren(parent: Rec): Rec[] {
   const k = auxCount(parent);
@@ -1405,6 +1451,9 @@ export class Model implements VwxDocument {
   private idxSpan: (Span & { from: Chunked<Rec>; to: Chunked<Rec> }) | null = null;
   /** the `datas` list `recs` were last built from (rebuild) */
   private builtFrom: Chunked<Uint8Array> | null = null;
+  /** the records the run-by-run meshes (model3dRuns.ts) last had no answer for, and the tree's: not asked again while they are these */
+  private meshRunsRefused: Chunked<Uint8Array> | null = null;
+  private treeRunsRefused: Chunked<Uint8Array> | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
   constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
@@ -1632,7 +1681,7 @@ export class Model implements VwxDocument {
     this.slabStyles = null;
     this.meshes = null;
     this.meshRecords = null;
-    this.meshParts = keptAfter(this.meshParts, change);
+    this.meshParts = keptAfter(this, this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
     this.cloudList = null;
@@ -2231,7 +2280,7 @@ export class Model implements VwxDocument {
         only?: Rec,
       ) => {
         // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
-        if (!only && parent.children.length === 0) return;
+        if (!only && (parent.children.length === 0 || (parent.type === MESH && meshKids(parent).onlyFaces))) return;
         const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
@@ -2268,7 +2317,7 @@ export class Model implements VwxDocument {
           const follows = holds && (OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS));
           const inner = !holds ? outer : follows ? outer : [...outer, c.classIndex];
           // its faces count in their classes with it (AddObject)
-          add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined, hidden);
+          add(info, c, c.type === MESH ? meshKids(c).faces : undefined, hidden);
           // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
           // listed after it as lines of its own, read-only, in its pen
           if (c.type === DIMENSION) {
@@ -2347,10 +2396,11 @@ export class Model implements VwxDocument {
   }
 
   private info_(r: Rec, id: string, layerId: string, parentId: string | null, shape: Shape | null, m: Affine): ObjectInfo {
-    const map = r.children.find((c) => c.type === FILL_MAPPING);
+    const kids = r.type === MESH ? meshKids(r) : null;
+    const map = kids ? kids.fillMapping : r.children.find((c) => c.type === FILL_MAPPING);
     const fill = map && readFillMapping(map.data);
     const marks = readMarkers(r);
-    const shadow = readDropShadow(r);
+    const shadow = kids && !kids.shadow ? null : readDropShadow(r);
     // the keys are set in the order an object literal would list them (an object's keys are read in that order, by
     // the dumps and the checks), without a spread of an empty object for each optional key; shape and attrs follow
     // the name, so they are set after it, and the literal is cast until then
@@ -3871,7 +3921,14 @@ export class Model implements VwxDocument {
       if (kept) {
         this.meshes = kept.meshes;
         this.meshParts = kept.kept;
-      } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+      } else {
+        // a drawing past MIRROR_MAX_BYTES, which the module can't hold whole, is walked a run at a time (model3dRuns.ts)
+        const runs = this.meshParts?.objects.size || this.meshRunsRefused === this.dataList ? null : this.model3dInRuns();
+        if (runs) {
+          this.meshes = runs.meshes;
+          this.meshParts = runs.kept;
+        } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+      }
     }
     // the open symbol definition (openSymbol) is drawn too, as the layer it is edited as; opening
     // or leaving one builds only its meshes, not the layers' again
@@ -3892,6 +3949,14 @@ export class Model implements VwxDocument {
    * decoded is a view into the module's memory, which a later call's growth would detach: nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
    * this build does.
    */
+  /** The 3D meshes of a drawing the module can't hold whole, walked a run at a time (model3dRuns.ts), or null to build them here. */
+  private model3dInRuns(): { meshes: Mesh3D[]; kept: KeptModel } | null {
+    if (!wasm.inUse() || this.meshRecordCount() === 0) return null;
+    const built = model3dByRuns(this);
+    if (!built) this.meshRunsRefused = this.dataList;
+    return built;
+  }
+
   private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
     if (!wasm.inUse() || this.model3dRefused === this.dataList || !model3dRouted(this)) return null;
     const held = this.heldMirror();
@@ -3916,6 +3981,12 @@ export class Model implements VwxDocument {
     if (held && this.builtFrom === this.dataList) {
       const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
       if (tree !== undefined) return tree as ModelTree;
+    }
+    // past MIRROR_MAX_BYTES, run by run (model3dRuns.ts), unless a run has symbols or a run was refused before
+    if (!held && this.treeRunsRefused !== this.dataList) {
+      const tree = modelTreeByRuns(this);
+      if (tree) return tree;
+      this.treeRunsRefused = this.dataList;
     }
     return buildModelTree(this);
   }

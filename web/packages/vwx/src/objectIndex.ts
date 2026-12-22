@@ -47,11 +47,12 @@ export interface Index {
  * Puts an object in the index; `rec` is its record, null for one drawn from a symbol or a worksheet.
  * `parts`: records it holds that are its own data, not objects (a mesh's faces: a model of a
  * million triangles has several hundred thousand). They are counted in their classes with it,
- * so a class only they are in still counts as used, and are found through the object, not by id.
+ * so a class only they are in still counts as used, and are found through the object, not by id. A caller that has counted
+ * them already gives the counts (classPairs).
  * `unlisted`: found by its id but left out of its layer's list, which drawing, picking and the
  * exports go by (a plug-in's path, which the plug-in is reshaped through and nothing draws).
  */
-export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[], unlisted?: boolean) => void;
+export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[] | Int32Array, unlisted?: boolean) => void;
 
 /** What the index is built from. */
 export interface IndexSource {
@@ -126,7 +127,7 @@ function lastOf(rec: Rec): number {
 }
 
 /** The classes of `parts`, as pairs of class and how many of them are in it. */
-function classPairs(parts: readonly Rec[]): Int32Array {
+export function classPairs(parts: readonly Rec[]): Int32Array {
   // nearly always one class, the object's own
   const first = parts[0].classIndex;
   let same = 0;
@@ -350,7 +351,7 @@ export class ObjectIndex {
       recs.set(id, rec);
       if (counted) classCounts.set(rec.classIndex, (classCounts.get(rec.classIndex) ?? 0) + 1);
       if (!parts?.length) return;
-      const pairs = classPairs(parts);
+      const pairs = parts instanceof Int32Array ? parts : classPairs(parts);
       this.partClasses.set(info, pairs);
       if (counted) for (let i = 0; i < pairs.length; i += 2) classCounts.set(pairs[i], (classCounts.get(pairs[i]) ?? 0) + pairs[i + 1]);
     };

@@ -104,6 +104,34 @@ step("move on the other layer", () => s.moveObjects([some(b, 1)], -2, 1), b, [so
 // a mesh, and the group of meshes: each alone is built again
 for (const o of tops(a).filter((t) => doc.model3d().some((m) => m.objectId === t.id)).slice(-3)) step(`move ${o.typeName} in 3D`, () => s.moveObjects([o.id], 10, 5), a, [o.id]);
 step("group two", () => s.groupObjects([some(a, 0), some(a, 1)]), a);
+// a big group keeps its members' meshes apart (walkGroup): an edit of one builds that one alone, the first edit too
+{
+  const kinds = s.addMeshes(a, Array.from({ length: 24 }, (_, i) => slab(800 * i, 2000)));
+  const nested = s.groupObjects(kinds.slice(0, 18));
+  const small = s.groupObjects(kinds.slice(18, 20));
+  const walls = s.extrudeObjects(s.addObjects(a, rects(4)), 300);
+  const [big] = [s.groupObjects([...[nested].flat(), ...[small].flat(), ...kinds.slice(20), ...walls])].flat() as string[];
+  const inside = (id: string): string[] => doc.objects(a).filter((o) => o.parentId === id).map((o) => o.id);
+  const members = inside(big!);
+  check(members.length >= 6, "a big group with groups in it");
+  const deep = members.flatMap(inside);
+  const partOf = (m: { objectId: string; partId?: string }): string | undefined => (m.objectId === big ? m.partId : undefined);
+  for (const [what, id] of [["a mesh deep in a big group", deep[2]!], ["another", deep[3]!], ["an extrusion in it", inside(big!).at(-1)!]] as const) {
+    step(`warm ${what}`, () => s.moveObjects([some(b, 1)], 1, 1), b, [some(b, 1)]);
+    const before = doc.model3d().filter((m) => partOf(m) && partOf(m) !== id);
+    step(`move ${what}`, () => s.moveObjects([id], 7, 3), a, [big!]);
+    const now = new Set(doc.model3d());
+    const kept = before.filter((m) => now.has(m)).length;
+    check(kept > before.length / 2 && kept >= 16, `move ${what}: the other members' meshes are kept (${kept} of ${before.length})`);
+  }
+  step("a member's class", () => s.setObjectClass([deep[4]!], doc.classes().at(-1)!.index), a, [big!]);
+  step("the big group's texture class", () => s.setObjectClass([big!], doc.classes().at(-1)!.index), a, [big!]);
+  step("delete a member", () => s.deleteObjects([deep[5]!]), a, [big!]);
+  step("undo it", () => s.undo(), a, [big!]);
+  step("move the group", () => s.moveObjects([big!], 5, 5), a, [big!]);
+  step("move a member after it", () => s.moveObjects([deep[6]!], 5, 5), a, [big!]);
+  step("take it apart", () => s.ungroupObjects([big!]));
+}
 step("move on both layers", () => s.moveObjects([some(a, 3), some(b, 2)], 1, 1));
 
 const camera = doc.cameras()[0];

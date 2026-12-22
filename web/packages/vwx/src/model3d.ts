@@ -175,9 +175,9 @@ const HELIODON = "Heliodon";
 const LENS_GAP = 20;
 const PLUGIN_MATRIX = 0xf0;
 /** Attached data, never geometry. */
-const NOT_GEOMETRY = new Set([0, 48, 76, 91, 93, 101, 119, 121, 124, 125]);
+export const NOT_GEOMETRY = new Set([0, 48, 76, 91, 93, 101, 119, 121, 124, 125]);
 /** 2D-only containers whose children are drawn in plan, not built in 3D. */
-const PLAN_ONLY = new Set([63, 122]);
+export const PLAN_ONLY = new Set([63, 122]);
 
 const DEFAULT_COLOR = "#d8d4cc";
 const MAX_SYMBOL_DEPTH = 12;
@@ -2578,6 +2578,11 @@ function treeSymbol(ctx: Ctx, def: Rec, index: number): number {
 export interface KeptModel {
   /** each layer's own objects' meshes as last built, by the object's record */
   objects: Map<Rec, KeptObject>;
+  /**
+   * the same for the members of big groups (walkGroup): an imported model is often one group of thousands of meshes, and an
+   * edit of one of them walked them all again. Filled as a group is walked, and kept from build to build
+   */
+  members: Map<Rec, KeptMember>;
   /** placementsOf as last counted; null once an edit has reached a symbol instance or definition */
   placements: Map<Rec, number> | null;
 }
@@ -2588,27 +2593,107 @@ interface KeptObject {
   readonly placed: ReadonlyMap<Rec, number> | null;
 }
 
+/** A group's member: its meshes also follow the top-level object it is in and the texture its group hands it. */
+interface KeptMember extends KeptObject {
+  readonly top: string;
+  readonly texture: number;
+}
+
+/** A group of at least this many children keeps its members' meshes apart (walkGroup); a smaller one is walked whole, unless it holds such a group. */
+const BIG_GROUP = 16;
+
 /** an object that shows nothing in 3D and places no symbol: most 2D objects */
 const NOTHING_KEPT: KeptObject = { meshes: [], placed: null };
 
 export function newKeptModel(): KeptModel {
-  return { objects: new Map(), placements: null };
+  return { objects: new Map(), members: new Map(), placements: null };
 }
 
 /**
  * What is still good of `kept` after an edit: nothing unless the edit stayed inside the layers'
  * own objects, and then every object but the ones it reached.
  */
-export function keptAfter(kept: KeptModel | null, change: RecChange): KeptModel | null {
+export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange): KeptModel | null {
   const reached = change.reached();
   if (!kept || !reached) return null;
   // classes, resources, symbol definitions, names, colours: all outside the layers
   if (!change.within((r) => r.type === LAYER)) return null;
   // a layer's own record and data (its texture), which every object on it is drawn with
   if (change.changes((r) => r.type === LAYER || (r.parent?.type === LAYER && NOT_GEOMETRY.has(r.type)))) return null;
-  for (const r of reached) kept.objects.delete(r);
+  const groupNow = groupsAfter(change);
+  for (const r of reached) {
+    const had = kept.objects.get(r);
+    if (!had) continue;
+    const group = r.type === GROUP ? groupNow(r) : null;
+    if (group?.parent?.type === LAYER && group.parent === r.parent && keepsMembers(group)) splitKept(doc, kept.members, group, had, (g) => groupNow(g) === g);
+    kept.objects.delete(r);
+  }
+  for (const r of reached) kept.members.delete(r);
   if (change.changes((r) => r.type === SYMBOL_INSTANCE || r.type === SYMBOL_DEFINITION)) kept.placements = null;
   return kept;
+}
+
+/**
+ * How a group stands after an edit: the group itself when the edit left its record; the record it has now when only that was
+ * made again (its box grows as a member moves), its id, class and data records as they were, so it hands on the same
+ * texture; null when it is gone or can't be told. A record made again answers itself.
+ */
+function groupsAfter(change: RecChange): (g: Rec) => Rec | null {
+  const byId = new Map<string, Rec[]>();
+  let data = false;
+  change.changes((r) => {
+    if (r.type === AUX) data = true;
+    if (r.type !== GROUP) return false;
+    const of = byId.get(guidOf(r));
+    if (of) of.push(r);
+    else byId.set(guidOf(r), [r]);
+    return false;
+  });
+  return (g) => {
+    const pair = byId.get(guidOf(g));
+    if (!pair?.includes(g)) return g;
+    // (as they were, then as they are: RecChange's order)
+    return !data && pair.length === 2 && pair[0]!.classIndex === pair[1]!.classIndex ? pair[1]! : null;
+  };
+}
+
+/** The members splitKept takes: what they make is their own, placing no symbol and showing no layer. */
+const SPLITS = new Set([MESH, EXTRUDE, MULTI_EXTRUDE, SWEEP]);
+
+/**
+ * Adds the members of a big group an edit reached to `members`, their meshes picked from the group's by the part each says
+ * it comes from, so that the first edit in a group doesn't walk it all either. Only what a walk would surely give again is
+ * added: a member in a group whose texture is the one the meshes were made with (`same`, see groupsAfter), of a kind that
+ * depends on nothing but its own records, that made a mesh, and whose id no other member has.
+ */
+function splitKept(doc: Model, members: Map<Rec, KeptMember>, group: Rec, had: KeptObject, same: (g: Rec) => boolean): void {
+  if (!had.meshes.length) return;
+  const parts = new Map<string, Mesh3D[]>();
+  for (const m of had.meshes) {
+    if (!m.partId) continue;
+    const of = parts.get(m.partId);
+    if (of) of.push(m);
+    else parts.set(m.partId, [m]);
+  }
+  const top = guidOf(group);
+  const found = new Map<string, { rec: Rec; texture: number } | null>();
+  // (a group walked whole is looked through too, only for the ids in it)
+  const visit = (g: Rec, outer: number, whole: boolean): void => {
+    whole ||= !keepsMembers(g) || !same(g);
+    const texture = whole ? outer : textureOf(doc, g, outer);
+    for (const c of g.children) {
+      if (c.type === GROUP) visit(c, texture, whole);
+      else {
+        const id = guidOf(c);
+        found.set(id, whole || found.has(id) || !SPLITS.has(c.type) ? null : { rec: c, texture });
+      }
+    }
+  };
+  visit(group, textureOf(doc, group.parent!, -1), false);
+  for (const [id, of] of found) {
+    const meshes = of && !members.has(of.rec) ? parts.get(id) : undefined;
+    if (of && meshes) members.set(of.rec, { meshes, placed: null, top, texture: of.texture });
+  }
 }
 
 /**
@@ -2616,7 +2701,7 @@ export function keptAfter(kept: KeptModel | null, change: RecChange): KeptModel 
  * build before kept (`had`), and which are still what a walk would give, takes those; any other is
  * walked, and its meshes kept in `now`.
  */
-function walkLayer(ctx: Ctx, layer: Rec, had: ReadonlyMap<Rec, KeptObject>, now: Map<Rec, KeptObject>): void {
+function walkLayer(ctx: Ctx, layer: Rec, had: ReadonlyMap<Rec, KeptObject>, now: Map<Rec, KeptObject>, members: Map<Rec, KeptMember>): void {
   const outer = ctx.texture;
   const outerRecessed = ctx.recessed;
   ctx.texture = textureOf(ctx.doc, layer, outer);
@@ -2631,13 +2716,65 @@ function walkLayer(ctx: Ctx, layer: Rec, had: ReadonlyMap<Rec, KeptObject>, now:
     const first = ctx.out.length;
     ctx.placed = null;
     ctx.outside = false;
-    walkChildren(ctx, layer, IDENTITY, null, c);
+    if (keepsMembers(c)) walkGroup(ctx, c, guidOf(c), members);
+    else walkChildren(ctx, layer, IDENTITY, null, c);
     // what shows other layers follows what they hold: walked every time
     if (!ctx.outside) now.set(c, ctx.out.length === first && !ctx.placed ? NOTHING_KEPT : { meshes: ctx.out.slice(first), placed: ctx.placed });
   }
   ctx.placed = undefined;
   ctx.texture = outer;
   ctx.recessed = outerRecessed;
+}
+
+/** Whether walkGroup walks an object: a big group, or one with a big group in it, that walkChildren would only walk on into (not a wall's hole, nor one with a body). */
+function keepsMembers(c: Rec): boolean {
+  return c.type === GROUP && !isWallHoleGroup(c) && !c.children.some((k) => k.type === BODY) && (c.children.length >= BIG_GROUP || c.children.some(keepsMembers));
+}
+
+/**
+ * Walks a big group of the top-level object `top` as walkChildren walks it, a member at a time: one whose meshes were kept,
+ * and which would still give them (it is under the same object, handed the same texture, and its symbols are placed as
+ * often), takes those. A 3D polygon is walked every time, as its texture can be fitted to its group's box.
+ */
+function walkGroup(ctx: Ctx, group: Rec, top: string, members: Map<Rec, KeptMember>): void {
+  const outer = ctx.texture;
+  const outerRecessed = ctx.recessed;
+  const outerPart = ctx.part;
+  const outerChain = ctx.chain;
+  ctx.texture = textureOf(ctx.doc, group, outer);
+  ctx.chain = group;
+  ctx.part = undefined;
+  // what the members place and show, gathered for the object they are in
+  let placed = ctx.placed ?? null;
+  let outside = ctx.outside;
+  const place = (more: ReadonlyMap<Rec, number> | null | undefined): void => {
+    if (more?.size) placed = new Map([...(placed ?? []), ...more]);
+  };
+  for (const c of group.children) {
+    if (NOT_GEOMETRY.has(c.type) || PLAN_ONLY.has(c.type)) continue;
+    ctx.placed = null;
+    ctx.outside = false;
+    if (keepsMembers(c)) walkGroup(ctx, c, top, members);
+    else {
+      const kept = members.get(c);
+      if (kept && kept.top === top && kept.texture === ctx.texture && stillPlaced(ctx, kept)) {
+        for (const m of kept.meshes) ctx.out.push(m);
+        place(kept.placed);
+        continue;
+      }
+      const first = ctx.out.length;
+      walkChildren(ctx, group, IDENTITY, top, c);
+      if (!ctx.outside && c.type !== POLY3D) members.set(c, { meshes: ctx.out.slice(first), placed: ctx.placed, top, texture: ctx.texture });
+    }
+    place(ctx.placed);
+    outside ||= ctx.outside;
+  }
+  ctx.placed = placed;
+  ctx.outside = outside;
+  ctx.texture = outer;
+  ctx.recessed = outerRecessed;
+  ctx.part = outerPart;
+  ctx.chain = outerChain;
 }
 
 /** Whether the drawing still places each symbol a kept object places as often as when its meshes were built. */
@@ -3140,7 +3277,7 @@ export function buildModel3d(doc: Model, kept?: KeptModel): Mesh3D[] {
   for (const layer of doc.layerRecs) {
     if (layer.data[layerKindAt(layer.data)] !== 1) continue;
     const ctx: Ctx = { doc, ...resources, layerId: guidOf(layer), out, depth: 0, texture: -1, recessed: false, placements, repeat: 1 };
-    if (kept) walkLayer(ctx, layer, kept.objects, now);
+    if (kept) walkLayer(ctx, layer, kept.objects, now, kept.members);
     else walk(ctx, layer, IDENTITY, null);
   }
   if (kept) {
@@ -3175,7 +3312,18 @@ const NO_PLACED = 0xffffffff;
  * are doc.recs by index (read with recAt: no flat copy of the records is made for them).
  */
 export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; kept: KeptModel } {
-  const now = new Map<Rec, KeptObject>();
+  const kept = newKeptModel();
+  addKept(kept, walk, (i) => doc.recAt(i)!, new Set());
+  kept.placements = new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const));
+  return { meshes: walk.meshes, kept };
+}
+
+/**
+ * Adds a walk's objects to `kept`, its record indexes read with `rec`. An object already there (a group whose members went
+ * in two runs, model3dRuns.ts) takes these meshes after its own; one that shows other layers in any run is in `outside`,
+ * and not kept.
+ */
+export function addKept(kept: KeptModel, walk: WalkAnswer, rec: (index: number) => Rec, outside: Set<Rec>): void {
   let at = 0;
   let pair = 0;
   for (let i = 0; i < walk.index.length; i++) {
@@ -3185,14 +3333,21 @@ export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; 
     at += count;
     const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
     if (placed) {
-      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recAt(walk.placed[pair])!, walk.placed[pair + 1]);
+      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(rec(walk.placed[pair]), walk.placed[pair + 1]);
     }
-    if (walk.outside[i]) continue;
+    const r = rec(walk.index[i]);
+    if (walk.outside[i] || outside.has(r)) {
+      outside.add(r);
+      kept.objects.delete(r);
+      continue;
+    }
     // (the slice only for what is kept: most children make no mesh and place nothing, and an empty slice each was most of
     // this loop's time on the Ladybug sample's 14,860)
-    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes: walk.meshes.slice(from, at), placed });
+    const meshes = count === 0 ? NOTHING_KEPT.meshes : walk.meshes.slice(from, at);
+    const had = kept.objects.get(r);
+    if (had) kept.objects.set(r, { meshes: had.meshes.concat(meshes), placed: had.placed && placed ? new Map([...had.placed, ...placed]) : (had.placed ?? placed) });
+    else kept.objects.set(r, count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
   }
-  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const)) } };
 }
 
 /** The record kinds whose own geometry the walk turns into meshes (walkChildren's extrudes, sweeps, locus, polyface and mesh objects, and solid additions). */

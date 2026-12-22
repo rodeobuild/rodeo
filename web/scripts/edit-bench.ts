@@ -89,7 +89,19 @@ for (const [name, file] of wanted) {
     if (doc.revision() !== before) session.undo();
   };
   let refused = "";
+  // an object in the middle of a group: what an imported model's parts are (null when the layer has no groups)
+  const inside = doc.objects(layer.id).filter((o) => o.parentId !== null && !o.id.includes("/"));
+  const part = inside.length ? inside[inside.length >> 1]!.id : null;
   const steps: readonly (readonly [string, () => void])[] = [
+    ...(part
+      ? ([
+          ["move one part", () => session.moveObjects([part], 10, 5)],
+          ["3D after that", () => {
+            session.moveObjects([part], 1, 0);
+            doc.model3d?.();
+          }],
+        ] as const)
+      : []),
     ["move one object", () => session.moveObjects([one], 10, 5)],
     ["move many", () => session.moveObjects(many, 10, 5)],
     ["duplicate one", () => void session.duplicateObjects([one], 50, 50)],
