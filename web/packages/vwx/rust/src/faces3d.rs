@@ -149,7 +149,7 @@ fn drop_straight(pts: &[f64], looped: &[usize]) -> Vec<usize> {
 }
 
 /// facesOf in faces3d.ts.
-fn faces_of(tris: &[f64]) -> R<Vec<Vec<f64>>> {
+pub(crate) fn faces_of(tris: &[f64]) -> R<Vec<Vec<f64>>> {
     let mut w = Welder { pts: Vec::new(), by_key: HashMap::new() };
     let mut corners: Vec<[usize; 3]> = Vec::new();
     let mut planes: Vec<([f64; 3], f64)> = Vec::new();

@@ -19,7 +19,7 @@ import { f64, i32, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
-import { NEXT_MARK, Rec, newGuid } from "./records.ts";
+import { NEXT_MARK, Rec, setNewGuidBytes } from "./records.ts";
 import { wasm } from "./wasm.ts";
 
 const MESH_FACE = 41;
@@ -265,14 +265,17 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   writeBBox(head, { x0: lo0, y0: lo1, x1: hi0, y1: hi1 });
   [hi0, hi1, hi2, lo0, lo1, lo2].forEach((v, i) => setF64(head, 0x9c + 8 * i, v));
 
+  // the faces' records are views of one buffer (one allocation for the mesh's faces, not one each)
+  const faceLen = FACE_CORNERS + 4 * 3;
+  const slab = new Uint8Array(faceLen * s.parts.length);
   const newFaces = s.parts.map((part, t) => {
     const like = faces[lookFace[part]].data;
-    const d = new Uint8Array(FACE_CORNERS + 4 * 3);
+    const d = slab.subarray(faceLen * t, faceLen * (t + 1));
     d.set(like.subarray(0, FACE_CORNERS));
     setU64(d, 0, BigInt(d.length));
     setU64(d, 0x08, NEXT_MARK);
     setU64(d, 0x10, 0n);
-    if (d.subarray(0x38, 0x48).some((b) => b !== 0)) new Rec(d).guid = newGuid();
+    if (d.subarray(0x38, 0x48).some((b) => b !== 0)) setNewGuidBytes(d);
     d[FACE_UNBOXED] = 1;
     [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE].forEach((v, i) => setF64(d, 0x68 + 8 * i, v));
     [-1, -1, -1, 1, 1, 1].forEach((v, i) => setF64(d, 0x9c + 8 * i, v * Number.MAX_VALUE));
