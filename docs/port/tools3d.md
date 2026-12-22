@@ -67,6 +67,10 @@ None open (2026-12-21).
   - One group of 1,000,000 triangles: hold and gather 222.2 MB before, 84.8 MB now (hold alone 84.8 MB too); hold and gather, median of 5 warm: 4.6 ms before, 3.8 ms now.
   - The kept copy is the group's own 36 bytes a triangle (f32 positions, i32 runs, one 16-number matrix a set): no duplicates, no f64 boxes, no spare tree. The 20-group peak is the gather's answer (its list and its encoded room, about 23 MB for 11.7 MB of answer) and the allocator's doubling on growth, which belong to the bridge (rodeo_format wasm.rs), not to the held copy.
   - The one-group peak was the bridge's room: a call reserves 4 times its input (RESERVE_PER_BYTE, capped at 256 MB) and the room stays, so a 36 MB message took about 144 MB. A group over 1,000,000 numbers is now sent in 256K-number pieces (holdStart 4011, holdPart 4012; PIECE and HOLD_WHOLE in meshPick.ts). The check is web/packages/geom/src/meshPickPiecesWasm.check.ts; PLANT=1 must FAIL.
+  - In real memory (resident, Node, a fresh process each, 3 runs alike): that one group costs 103 MB sent whole and 38 MB in
+    pieces, so the pieces save 65 MB, not the 137 the module's size suggests. The room a call reserves is address space: pages
+    nothing writes to are not resident. What costs is the message, its decoded copy and the kept copy, 36 MB each. So a smaller
+    reserve in `rodeo_format` (all 79 modules rebuilt) would save next to nothing: not done.
   - Tried and dropped: taking the decoded arrays into the kept group instead of cloning them (20 groups 120.8 MB against 107.1): the allocator, not a copy, moved the numbers.
 
 ## Notes
