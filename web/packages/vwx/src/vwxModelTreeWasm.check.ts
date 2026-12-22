@@ -13,6 +13,7 @@ import { differ } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
 import { buildModelTree, currentTurnSteps } from "./model3d.ts";
+import { checkRunCap, modelTreeByRuns, planRuns, runsRefusal } from "./model3dRuns.ts";
 import type { ModelTree, ModelTreeNode } from "./types.ts";
 import { TREE_OP } from "./modelReads.ts";
 import { csgLimit } from "./csg.ts";
@@ -60,6 +61,9 @@ const cube = (b: Box): Float64Array => {
 let opened = 0;
 let decodedFiles = 0;
 let notHeld = 0;
+let runsSplit = 0;
+let runsFell = 0;
+let runsSymbols = 0;
 const counts = { symbols: 0, objects: 0, pieces: 0, instances: 0, groups: 0, faces: 0, lines: 0, points: 0, uvs: 0 };
 
 function count(n: ModelTreeNode): void {
@@ -122,6 +126,23 @@ for (const path of files) {
   opened++;
   cancelXt();
   compare(path, ts, md, "before decoding");
+  // run by run (model3dRuns.ts): the tree joined from runs of a sixth of the records (no less than 4 KB) is buildModelTree's
+  {
+    const cap = checkRunCap(md);
+    if (planRuns(md, cap, 0)) {
+      runsSplit++;
+      const got = modelTreeByRuns(md, cap, 0);
+      if (!got) {
+        // a run with symbols is the TypeScript's to build (its keys are not in the answer): counted, not a failure
+        if (runsRefusal === "a run has symbols") runsSymbols++;
+        else fail(path, `the tree run by run was refused: ${runsRefusal}`);
+      } else {
+        const d = differ(got, buildModelTree(ts));
+        if (d) fail(path, `the tree run by run differs from the TypeScript's at ${d}`);
+      }
+      cancelXt();
+    } else runsFell++;
+  }
   // the stand-in decoder: what it gives depends on the body alone, so both copies' bodies get the same answer
   let jobs = 0;
   const mesher: XtMesher = {
@@ -144,6 +165,7 @@ for (const path of files) {
   held.close();
 }
 
+console.log(`run by run: ${runsSplit - runsSymbols} drawings' trees joined from runs and compared with the TypeScript's (${runsSymbols} with symbols, left to the TypeScript; ${runsFell} have no run)`);
 console.log(
   `${opened} drawings held of ${files.length}; ${counts.objects} objects, ${counts.symbols} symbols, ${counts.pieces} pieces (${counts.faces} with a mesh's faces, ${counts.uvs} with uvs, ${counts.lines} lines, ${counts.points} points), ${counts.instances} instances, ${counts.groups} groups; ${decodedFiles} drawings compared again after a stand-in decoder answered their bodies; ${notHeld} trees the module did not answer`,
 );

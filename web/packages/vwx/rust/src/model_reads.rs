@@ -4,6 +4,7 @@
 //! triangle limit, turn steps, Parasolid answers (op 940's form)]; answer: the read's answer, or {a: the answer, q: the
 //! bodies the walk met without an answer (queued_value's)} when there are any, which modelReads.ts answers (a second call)
 //! or queues.
+//! Op 1185: set_placements (a run's placements, see model3dRuns.ts).
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
@@ -20,6 +21,9 @@ const PLAN_FACES_MAX: usize = 3 * 3000;
 
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num(input, 0, "the held id")?;
+    if op == 1185 {
+        return set_placements(id, input);
+    }
     if op == 1182 {
         // model3dTree: [id, max, steps, answers]
         let (a, q) = crate::model3d_build::model3d_walk::held_tree(id, input.at(3), num(input, 1, "the triangle limit")?, num(input, 2, "the turn steps")?)?;
@@ -168,6 +172,22 @@ fn symbol_plan(id: f64, r: usize, answers: &Value, max: f64, steps: f64) -> R<(V
         out.push(y);
     }
     Ok((Obj::new().set("hull", Value::F64s(out)).into(), q))
+}
+
+/// Op 1185: the placements the walks read (model3d_walk.rs's placements_memo: how many times each symbol definition is
+/// placed in the whole drawing), set by the caller for a held run of a drawing too big to hold whole (model3dRuns.ts):
+/// input [held id, pairs]: the pairs as numbers, (record index in the run, count) each. Set once per held copy, before its
+/// first walk (a set after the placements were read is refused, the TypeScript's to take).
+fn set_placements(id: f64, input: &Value) -> R<Value> {
+    let flat = input.at(1).nums().ok_or_else(|| "the placements are not numbers".to_string())?;
+    if flat.len() % 2 != 0 {
+        return Err("the placements are index and count pairs".into());
+    }
+    let pairs: Vec<(usize, f64)> = flat.chunks_exact(2).map(|p| (p[0] as usize, p[1])).collect();
+    crate::held_doc::with_cached_doc(id, |doc| {
+        doc.memo.placements.set(Ok(pairs)).map_err(|_| "the placements were read already".to_string())?;
+        Ok(Value::Bool(true))
+    })
 }
 
 fn num(input: &Value, i: usize, what: &str) -> R<f64> {

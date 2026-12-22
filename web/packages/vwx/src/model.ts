@@ -81,6 +81,7 @@ import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
 import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
+import { model3dByRuns, modelTreeByRuns } from "./model3dRuns.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
@@ -1403,6 +1404,9 @@ export class Model implements VwxDocument {
   private idxSpan: (Span & { from: Chunked<Rec>; to: Chunked<Rec> }) | null = null;
   /** the `datas` list `recs` were last built from (rebuild) */
   private builtFrom: Chunked<Uint8Array> | null = null;
+  /** the records the run-by-run meshes (model3dRuns.ts) last had no answer for, and the tree's: not asked again while they are these */
+  private meshRunsRefused: Chunked<Uint8Array> | null = null;
+  private treeRunsRefused: Chunked<Uint8Array> | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
   constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
@@ -3852,7 +3856,14 @@ export class Model implements VwxDocument {
       if (kept) {
         this.meshes = kept.meshes;
         this.meshParts = kept.kept;
-      } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+      } else {
+        // a drawing past MIRROR_MAX_BYTES, which the module can't hold whole, is walked a run at a time (model3dRuns.ts)
+        const runs = this.meshParts?.objects.size || this.meshRunsRefused === this.dataList ? null : this.model3dInRuns();
+        if (runs) {
+          this.meshes = runs;
+          this.meshParts = newKeptModel();
+        } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+      }
     }
     // the open symbol definition (openSymbol) is drawn too, as the layer it is edited as; opening
     // or leaving one builds only its meshes, not the layers' again
@@ -3873,6 +3884,14 @@ export class Model implements VwxDocument {
    * decoded is a view into the module's memory, which a later call's growth would detach: nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
    * this build does.
    */
+  /** The 3D meshes of a drawing the module can't hold whole, walked a run at a time (model3dRuns.ts), or null to build them here. */
+  private model3dInRuns(): Mesh3D[] | null {
+    if (!wasm.inUse() || this.meshRecordCount() === 0) return null;
+    const meshes = model3dByRuns(this);
+    if (!meshes) this.meshRunsRefused = this.dataList;
+    return meshes;
+  }
+
   private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
     if (!wasm.inUse() || this.model3dRefused === this.dataList || !model3dRouted(this)) return null;
     const held = this.heldMirror();
@@ -3897,6 +3916,12 @@ export class Model implements VwxDocument {
     if (held && this.builtFrom === this.dataList) {
       const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
       if (tree !== undefined) return tree as ModelTree;
+    }
+    // past MIRROR_MAX_BYTES, run by run (model3dRuns.ts), unless a run has symbols or a run was refused before
+    if (!held && this.treeRunsRefused !== this.dataList) {
+      const tree = modelTreeByRuns(this);
+      if (tree) return tree;
+      this.treeRunsRefused = this.dataList;
     }
     return buildModelTree(this);
   }

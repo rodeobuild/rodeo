@@ -21,6 +21,7 @@ import { csgLimit } from "./csg.ts";
 import { HeldMirror } from "./heldModel.ts";
 import { openVwx } from "./index.ts";
 import { buildModel3d, currentTurnSteps, keptFromWalk, model3dRouted, newKeptModel, xtAnswersOf, type WalkAnswer } from "./model3d.ts";
+import { checkRunCap, model3dByRuns, planRuns } from "./model3dRuns.ts";
 import type { Model } from "./model.ts";
 import { cancelXt } from "./parasolid.ts";
 import { wasm } from "./wasm.ts";
@@ -237,6 +238,53 @@ for (const r of rows) {
     const withMirror = edits(true);
     console.log(`bedlam-v2: an edit (a rectangle added) takes ${f(median(without))} ms without the mirror, ${f(median(withMirror))} ms with it (its sync: about ${f(median(withMirror) - median(without))} ms; medians of 10)`);
   }
+}
+
+// run by run (model3dRuns.ts): each drawing cut into runs of about a sixth of its records (no less than 4 KB), each run walked
+// in the module, the runs joined: the same meshes as buildModel3d to the bit. A drawing whose object is bigger than a run
+// (and not a plain group) has no runs and goes to the TypeScript, which is counted; the made-up mixes too.
+{
+  await wasm.use(MODULE);
+  let drawings = 0;
+  let split = 0;
+  let fell = 0;
+  let runs = 0;
+  const cases: [string, Uint8Array][] = [];
+  for (const path of walk(ROOT)) {
+    try {
+      cases.push([path.slice(ROOT.length + 1), readFileSync(path)]);
+    } catch {
+      // unreadable: not a case
+    }
+  }
+  for (const [name, make] of made) cases.push([name, make()]);
+  for (const [name, bytes] of cases) {
+    let doc: Model;
+    try {
+      doc = openVwx(bytes, name).doc as Model;
+    } catch {
+      continue;
+    }
+    drawings++;
+    const cap = checkRunCap(doc);
+    const plan = planRuns(doc, cap, 0);
+    if (!plan) {
+      fell++;
+      continue;
+    }
+    split++;
+    runs += plan.runs.length;
+    const want = buildModel3d(openVwx(bytes, name).doc as Model, newKeptModel());
+    const got = model3dByRuns(doc, cap, 0);
+    if (got === null) {
+      fail(`${name}: the runs were refused`);
+      continue;
+    }
+    const d = differ(got, want);
+    if (d) fail(`${name}: the meshes run by run differ from the TypeScript's at ${d}`);
+    cancelXt(doc);
+  }
+  console.log(`run by run: ${drawings} drawings, ${split} cut into ${runs} runs at a sixth of their records (the rest have no run: ${fell}), each joined to the TypeScript's meshes`);
 }
 
 console.log(failures ? `${failures} failures` : `all vwxModel3dRoute checks pass (${rows.length} drawings timed, ${rows.filter((r) => r.routed).length} routed)`);
