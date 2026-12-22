@@ -49,14 +49,11 @@ export function seedRandom(seed: number): void {
 }
 
 /**
- * A model from this many triangles up is written in a worker. Measured on the public samples (Sweet Home 3D's Loft, about 5 s held
- * on the page for 3MF and 20 s for 3DM, against 17 ms in a worker; a small drawing held 7 to 33 ms, and the worker's start made its
- * export 2 to 4 times slower), so a drawing is worth the worker when the page would be held for tens of milliseconds or more.
+ * Whether a model of `n` triangles is written in a worker: from `from` up, each format's own measured limit
+ * (MODEL_FROM_TRIANGLES, RHINO_FROM_TRIANGLES), unless exportAside.minTriangles overrides it. Below it the worker's start
+ * makes a small drawing's export 2 to 4 times slower, for a page held 7 to 33 ms.
  */
-export const WORKER_FROM_TRIANGLES = 50_000;
-
-/** Whether a model of `n` triangles is written in a worker (the gate of every format, unless exportAside.minTriangles overrides it). */
-export function workerWorthIt(n: number, from: number = WORKER_FROM_TRIANGLES): boolean {
+export function workerWorthIt(n: number, from: number): boolean {
   exportAside.lastTriangles = n;
   return exportAside.on && typeof Worker === "function" && n >= (exportAside.minTriangles ?? from);
 }

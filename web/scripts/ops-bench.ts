@@ -82,7 +82,8 @@ const RARER: readonly [string, string][] = [
   ["rename a layer", "s.renameLayer(layer, 'Bench ' + n)"],
   ["layer elevation", "s.setLayerElevation(layer, 100 * n)"],
   ["layer scale", "s.setLayerScale(layer, n % 2 ? 50 : 100)"],
-  ["name 100", "s.setObjectNames(ids.slice(0, 100).map((id, i) => ({ id, name: 'Bench ' + n + ' ' + i })))"],
+  // (only objects without a name take one: each run names the next hundred; 0 ms where an import named them all)
+  ["name 100", "s.setObjectNames(ids.slice(100 * n, 100 * n + 100).map((id, i) => ({ id, name: 'Bench ' + n + ' ' + i })))"],
   ["what to purge", "s.purgeable()"],
 ];
 
