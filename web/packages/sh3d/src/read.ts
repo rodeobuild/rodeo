@@ -1317,10 +1317,12 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const cached = splitModels.get(m.path);
     if (cached !== undefined) return cached ?? undefined;
     let found: Model | null = null;
-    const read = entries.get(m.path);
-    if (read) {
+    // the model's bytes as parseModelEntry read them: inflated once, not again here
+    const parsed = parsedModels.get(m.path);
+    const bytes = typeof parsed === "object" ? parsed.bytes : entries.get(m.path)?.();
+    if (bytes) {
       try {
-        const byMaterial = objByMaterial(objText(read()));
+        const byMaterial = objByMaterial(objText(bytes));
         const file = parseObj(byMaterial.text, siblingsOf(m.path), m.path.split("/").pop()?.replace(/\.obj$/i, ""));
         const extraBase = extra.length;
         for (const t of file.textures ?? []) extra.push(t);
