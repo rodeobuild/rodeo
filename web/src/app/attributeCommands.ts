@@ -12,12 +12,13 @@ import { attempt } from "./commands.ts";
 import type { Row } from "./menu.ts";
 import { store, type DrawEffects } from "./state.ts";
 import { toast } from "./toast.ts";
+import { markOf, type DrawingMark } from "./perDrawing.ts";
 
 /** The default set Set Default Attributes saved, for the drawing it was saved in. */
-let defaults: { session: unknown; attrs: Partial<Attributes>; effects: DrawEffects } | null = null;
+let defaults: { session: DrawingMark; attrs: Partial<Attributes>; effects: DrawEffects } | null = null;
 
 function savedSet(): { attrs: Partial<Attributes>; effects: DrawEffects } | null {
-  return defaults && defaults.session === store.session ? defaults : null;
+  return defaults && defaults.session.is(store.session) ? defaults : null;
 }
 
 const GROUPS: readonly ByClassGroup[] = ["fill", "lineStyle", "penColor", "lineWeight", "opacity"];
@@ -66,14 +67,14 @@ export function canSetDefaultAttributes(): boolean {
 export function setDefaultAttributes(): void {
   if (!store.session) return;
   if (store.selection.size === 0) {
-    defaults = { session: store.session, attrs: { ...store.drawAttrs }, effects: { ...store.drawEffects } };
+    defaults = { session: markOf(store.session), attrs: { ...store.drawAttrs }, effects: { ...store.drawEffects } };
     toast("The Attributes palette's settings are the default attributes.", "info");
     return;
   }
   const [o] = selectedWithAttrs();
   if (!o?.attrs) return;
   store.drawAttrs = { ...o.attrs };
-  defaults = { session: store.session, attrs: { ...o.attrs }, effects: { ...store.drawEffects } };
+  defaults = { session: markOf(store.session), attrs: { ...o.attrs }, effects: { ...store.drawEffects } };
   store.emit("attrs");
   toast("New objects draw with the selected object's attributes.", "info");
 }

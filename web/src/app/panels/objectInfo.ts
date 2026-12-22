@@ -77,6 +77,7 @@ import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
 import { onActivePane } from "../viewPanes.ts";
 import { wallSourceOf, wallSources } from "../wallSources.ts";
+import { markOf } from "../perDrawing.ts";
 
 const MIXED = "— mixed —";
 /** select value for "From template"; "" is reserved for MIXED */
@@ -151,9 +152,9 @@ function selectedObjects(doc: VwxDocument): ObjectInfo[] {
 
 function content(): { shape: HTMLElement; data: HTMLElement; render: HTMLElement } {
   const s = store.session;
-  if (s !== keptSession) {
+  if (!keptSession.is(s)) {
     kept.clear();
-    keptSession = s;
+    keptSession = markOf(s);
   }
   if (!s) return { shape: note("No drawing open"), data: note("No drawing open"), render: note("No drawing open") };
   const doc = s.doc;
@@ -1618,7 +1619,7 @@ interface Kept {
 }
 const kept = new Map<string, Kept>();
 /** The session `kept` belongs to: a different file starts with no saved state. */
-let keptSession: EditSession | null = null;
+let keptSession = markOf(null);
 
 function keptState(key: string): Kept {
   let state = kept.get(key);

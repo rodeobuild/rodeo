@@ -7,6 +7,7 @@
 import { glide, stopGlide } from "./glide.ts";
 import { store } from "./state.ts";
 import type { View } from "./view.ts";
+import { markOf } from "./perDrawing.ts";
 
 /** how long a view must stay put to count, ms */
 const SETTLE_MS = 500;
@@ -26,7 +27,7 @@ let past: Shot[] = [];
 let ahead: Shot[] = [];
 let current: Shot | null = null;
 /** the drawing the history is of */
-let of: unknown = null;
+let of = markOf(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** set while a step back or forward moves the view, which is not a new view */
 let stepping = false;
@@ -44,11 +45,11 @@ function same(a: Shot, b: Shot): boolean {
 function settle(view: View): void {
   clearTimeout(timer);
   timer = undefined;
-  if (of !== store.session) {
+  if (!of.is(store.session)) {
     past = [];
     ahead = [];
     current = null;
-    of = store.session;
+    of = markOf(store.session);
   }
   if (!store.session || store.view3d) return;
   const now = shotOf(view);
@@ -76,11 +77,11 @@ function show(view: View, s: Shot): void {
 }
 
 export function hasPreviousView(): boolean {
-  return !store.view3d && store.session === of && (past.length > 0 || timer !== undefined);
+  return !store.view3d && of.is(store.session) && (past.length > 0 || timer !== undefined);
 }
 
 export function hasNextView(): boolean {
-  return !store.view3d && store.session === of && ahead.length > 0 && timer === undefined;
+  return !store.view3d && of.is(store.session) && ahead.length > 0 && timer === undefined;
 }
 
 /** Back to the view before this one. */

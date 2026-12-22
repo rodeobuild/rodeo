@@ -4,6 +4,7 @@
 // overlay can draw them without decoding a picture. Also the record helper the Count Tool uses.
 
 import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
+import { onDrawingClosed } from "../../ext.ts";
 import { store } from "../../state.ts";
 import { imageBox, layerImages, readRaster, targetImage, toPixel, toWorld } from "../pixels.ts";
 import type { Raster, Rgb } from "@rodeo.build/raster/types";
@@ -111,6 +112,7 @@ export function writeSamplers(s: EditSession, id: string, list: readonly Pt[]): 
 /** Decoded pictures by the shape they came from, the latest few kept (readings run on every pointer move). */
 const pictures = new Map<object, Raster>();
 const KEEP = 6;
+onDrawingClosed(() => pictures.clear());
 
 /** A picture's pixels, read once and kept while the picture stays the same. The caller must not change them. */
 export async function pictureOf(obj: ObjectInfo): Promise<Raster> {

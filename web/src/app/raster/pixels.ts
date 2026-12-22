@@ -6,7 +6,7 @@
 
 import { imageBytes, type BBox, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { appContext } from "../ext.ts";
+import { appContext, onDrawingClosed } from "../ext.ts";
 import { layerInfo, store } from "../state.ts";
 import { endLive, showLive } from "./live.ts";
 import { newRaster, type Raster } from "@rodeo.build/raster/types";
@@ -59,6 +59,8 @@ export function density(box: BBox, w: number): number {
 /** Decoded pictures by the shape they came from (a changed object has a new shape), most recent last. */
 const decoded = new Map<object, Raster>();
 const KEEP = 4;
+// (a closed drawing's go with it: each is a whole picture's pixels)
+onDrawingClosed(() => decoded.clear());
 
 /** Object `obj`'s picture as pixels, a copy the caller may change. Throws when it can't be read. */
 export async function readRaster(obj: ObjectInfo): Promise<Raster> {

@@ -3,10 +3,11 @@
 // its own shows what its box holds, so its box has the grips, and dragging one makes its crop. The Select tool drags
 // them (tools/select.ts) and the renderer draws them.
 
-import type { Clip, Pt, VwxDocument } from "@rodeo.build/vwx/types";
+import type { Clip, Pt } from "@rodeo.build/vwx/types";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { cropRing } from "./viewportCrop.ts";
+import { markOf, type DrawingMark } from "./perDrawing.ts";
 
 /** A crop with more points than this (a circle's, a traced outline's) has no grips: Edit Crop is for those. */
 const MAX_POINTS = 40;
@@ -91,7 +92,7 @@ export function withoutVertex(ring: readonly Pt[], grip: CropGrip): Pt[] | null 
   return grip.kind === "vertex" && ring.length > 3 ? ring.filter((_, i) => i !== grip.index) : null;
 }
 
-let last: { doc: VwxDocument; rev: number; id: string; grips: CropGrips | null } | null = null;
+let last: { doc: DrawingMark; rev: number; id: string; grips: CropGrips | null } | null = null;
 
 /**
  * The grips of the one sheet viewport that is selected, when it can be changed, at `scale` pixels to a sheet unit;
@@ -104,11 +105,11 @@ export function selectedCropGrips(scene: Scene, scale: number): CropGrips | null
   const obj = doc.object(id);
   if (!obj || obj.shape || scene.isLocked(obj)) return null;
   const rev = doc.revision();
-  if (last?.doc !== doc || last.rev !== rev || last.id !== id) {
+  if (!last?.doc.is(doc) || last.rev !== rev || last.id !== id) {
     const info = doc.viewport(id);
     const ring = info && cropRing(info);
     const list = ring ? gripsOf(ring) : [];
-    last = { doc, rev, id, grips: ring && list.length ? { id, ring: levelRect(ring) ?? ring, list } : null };
+    last = { doc: markOf(doc), rev, id, grips: ring && list.length ? { id, ring: levelRect(ring) ?? ring, list } : null };
   }
   if (!last.grips) return null;
   const { x0, y0, x1, y1 } = clipOf(last.grips.ring);

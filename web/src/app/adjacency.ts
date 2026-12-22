@@ -18,6 +18,7 @@ import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { formatArea, parseLength } from "@rodeo.build/vwx/units";
 import { startBuildingWasm } from "./buildingWasm.ts";
+import { perDrawing } from "./perDrawing.ts";
 
 export const SPACE_LINK = "Space Link";
 export const ADJACENCY_MATRIX = "Adjacency Matrix";
@@ -132,22 +133,8 @@ export function spaceNodes(doc: VwxDocument): SpaceNode[] {
   return out;
 }
 
-let memo: { session: EditSession; nodes: readonly SpaceNode[] } | null = null;
-const watched = new WeakSet<EditSession>();
-
 /** The drawing's spaces, read once per change: the Space Link tool asks as the pointer moves. */
-function liveNodes(session: EditSession): readonly SpaceNode[] {
-  if (memo?.session === session) return memo.nodes;
-  if (!watched.has(session)) {
-    watched.add(session);
-    session.onChange(() => {
-      if (memo?.session === session) memo = null;
-    });
-  }
-  const nodes = spaceNodes(session.doc);
-  memo = { session, nodes };
-  return nodes;
-}
+const liveNodes = perDrawing((session): readonly SpaceNode[] => spaceNodes(session.doc));
 
 /** The space at a point: on the active layer before any other, and the smallest of those there. */
 export function spaceAt(p: Pt): SpaceNode | null {

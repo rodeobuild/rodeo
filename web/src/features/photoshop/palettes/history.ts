@@ -51,13 +51,13 @@ export function historyPalette(): HTMLElement {
 let watched: unknown = null;
 let unwatch: (() => void) | null = null;
 
-/** Calls `draw` on every change of the open drawing, following it when another one opens. */
+/** Calls `draw` on every change of the open drawing, following it when another one opens and letting go of one that closed. */
 function watchSession(draw: () => void): void {
   const s = store.session;
-  if (!s || s === watched) return;
+  if (s === watched) return;
   unwatch?.();
   watched = s;
-  unwatch = s.onChange(() => draw());
+  unwatch = s ? s.onChange(() => draw()) : null;
 }
 
 /** One row for a step; `current` marks the last step done, `redoable` a step that is undone. */

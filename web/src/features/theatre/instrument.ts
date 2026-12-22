@@ -19,25 +19,15 @@ import type { LegendField } from "./devices/legendBook.ts";
 import { legendNamed, readLegends } from "./devices/legendData.ts";
 import { colorOf, hexOf } from "@rodeo.build/stage/gels";
 import { levelOf, onLevels } from "./levels.ts";
+import { perDrawing } from "../../app/perDrawing.ts";
 
 /** The drawing's instruments, read once per change of it. */
-let memo: { session: EditSession; list: readonly Fixture[] } | null = null;
-const watched = new WeakSet<EditSession>();
+const fixturesOf = perDrawing((s): readonly Fixture[] => readFixtures(s.doc));
 
 /** Every lighting instrument in the open drawing, Rodeo's and Vectorworks'. */
 export function fixtures(): readonly Fixture[] {
   const s = store.session;
-  if (!s) return [];
-  if (memo?.session === s) return memo.list;
-  if (!watched.has(s)) {
-    watched.add(s);
-    s.onChange(() => {
-      if (memo?.session === s) memo = null;
-    });
-  }
-  const list = readFixtures(s.doc);
-  memo = { session: s, list };
-  return list;
+  return s ? fixturesOf(s) : [];
 }
 
 /** The one instrument `id`, or undefined. */

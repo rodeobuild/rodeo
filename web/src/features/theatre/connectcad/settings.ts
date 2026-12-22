@@ -31,6 +31,7 @@ import {
   type CcadSettings,
 } from "@rodeo.build/stage/settingsShapes";
 import "./connectcad.css";
+import { markOf, perDrawing } from "../../../app/perDrawing.ts";
 
 const KEY = "connectcad.settings";
 
@@ -41,22 +42,14 @@ const metricIn = (s: EditSession): boolean => {
 };
 
 /** The open drawing's settings, read once per change of it. */
-let memo: { session: EditSession; settings: CcadSettings; file: FileSettings } | null = null;
-const watched = new WeakSet<EditSession>();
+const read = perDrawing((s): { settings: CcadSettings; file: FileSettings } => {
+  const settings = settingsFrom(readShow<unknown>(KEY, null), metricIn(s));
+  return { settings, file: fileSettingsOf(settings) };
+});
 
 function current(): { settings: CcadSettings; file: FileSettings } | null {
   const s = store.session;
-  if (!s) return null;
-  if (memo?.session === s) return memo;
-  if (!watched.has(s)) {
-    watched.add(s);
-    s.onChange(() => {
-      if (memo?.session === s) memo = null;
-    });
-  }
-  const settings = settingsFrom(readShow<unknown>(KEY, null), metricIn(s));
-  memo = { session: s, settings, file: fileSettingsOf(settings) };
-  return memo;
+  return s ? read(s) : null;
 }
 
 export const settingsOf = (): CcadSettings => current()?.settings ?? defaultSettings(true);
@@ -71,11 +64,11 @@ function applyToTools(c: CcadSettings): void {
   p.connector = c.prefixes.connector;
   numbering.system = c.numbering;
 }
-let applied: EditSession | null = null;
+let applied = markOf(null);
 store.on("session", () => {
   const s = store.session;
-  if (!s || s === applied) return;
-  applied = s;
+  if (!s || applied.is(s)) return;
+  applied = markOf(s);
   applyToTools(settingsOf());
 });
 

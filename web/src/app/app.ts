@@ -350,6 +350,7 @@ import {
   documentChanged,
   documentSource,
   drawingClosed,
+  onDrawingClosed,
   editMade,
   extensionPalettes,
   extensionTabMarks,
@@ -2072,10 +2073,14 @@ export class App {
     // the drawing made again with more elements in full, from the worker once this one is open
     let tab: OpenDrawing | null = null;
     let detail: { drawing: RevitDrawing; count: number } | null = null;
+    // stops the read: the loading card's X, or the drawing's tab closing while the slower pass still runs
+    const stop = new AbortController();
     const opened = await this.openReading(fileName, async (say, signal) => {
-      const drawing = await revitModelDrawing(bytes, fileName, (step) => say(`${step}…`), signal, (d, count) => {
-        detail = { drawing: d, count };
+      signal.addEventListener("abort", () => stop.abort());
+      const drawing = await revitModelDrawing(bytes, fileName, (step) => say(`${step}…`), stop.signal, (d, count) => {
         if (tab) void this.detailRevit(tab, d, count);
+        else detail = { drawing: d, count };
+        tab = null;
       });
       made = drawing;
       return { data: drawing.bytes, name: fileName, handle: null };
@@ -2084,9 +2089,19 @@ export class App {
     if (store.session === before || !made) return;
     this.untitled = true;
     toast(revitSummary(made), "info");
-    tab = this.shown;
+    made = null;
     const early = detail as { drawing: RevitDrawing; count: number } | null;
-    if (tab && early) void this.detailRevit(tab, early.drawing, early.count);
+    detail = null;
+    if (!this.shown) return stop.abort();
+    if (early) return void this.detailRevit(this.shown, early.drawing, early.count);
+    tab = this.shown;
+    const { ref } = tab;
+    const forget = onDrawingClosed((d) => {
+      if (d !== ref) return;
+      stop.abort();
+      tab = null;
+      forget();
+    });
   }
 
   /**

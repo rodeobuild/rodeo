@@ -6,7 +6,7 @@
 // picture changes; the overlay reads it at once.
 
 import type { BBox, EditSession, ObjectInfo } from "@rodeo.build/vwx";
-import { appContext } from "../ext.ts";
+import { appContext, onDrawingClosed } from "../ext.ts";
 import { store } from "../state.ts";
 import { docCanvas, layerImages, toPixel, toWorld } from "./pixels.ts";
 import { type PxRect } from "@rodeo.build/raster/sliceMath";
@@ -49,6 +49,7 @@ export const sliceView = {
 /** The canvas as last read, with the picture it came from (a new picture means it was read again). */
 let canvasCache: { shape: unknown; canvas: SliceCanvas | null } | null = null;
 let reading = false;
+onDrawingClosed(() => (canvasCache = null));
 
 /** The bottom picture: the one the canvas is made of and the slices are kept on. */
 export function canvasPicture(): ObjectInfo | null {

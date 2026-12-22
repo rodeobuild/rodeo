@@ -3,24 +3,25 @@
 // A selection whose objects have all gone, or are in a group that isn't open, is passed over; one
 // on another layer makes that layer active. Bringing another drawing to the front starts afresh.
 
-import type { EditSession, ObjectInfo } from "@rodeo.build/vwx";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { setActiveLayer, setSelection } from "./commands.ts";
 import { store } from "./state.ts";
+import { markOf } from "./perDrawing.ts";
 
 const MAX_KEPT = 20;
 
 /** the earlier selections, oldest first */
 let history: (readonly string[])[] = [];
 let current: readonly string[] = [];
-let session: EditSession | null = null;
+let of = markOf(null);
 /** Previous Selection is setting the selection: the one it leaves isn't kept */
 let restoring = false;
 
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
 store.on(["selection", "session"], () => {
-  if (store.session !== session) {
-    session = store.session;
+  if (!of.is(store.session)) {
+    of = markOf(store.session);
     history = [];
     current = [...store.selection];
     return;

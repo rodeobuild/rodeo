@@ -1234,7 +1234,8 @@ for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
   for (const r of all) {
     checkFree("recOfData", 916, [r.data], () => {
       const q = new Rec(r.data);
-      return { ownerLo: q.ownerLo, ownerHi: q.ownerHi, kind: q.kind };
+      // (Rec keeps the halves signed; the module gives them unsigned)
+      return { ownerLo: q.ownerLo >>> 0, ownerHi: q.ownerHi >>> 0, kind: q.kind };
     });
     freeHits.rec++;
     const owners = (): Float64Array[] => objectTriangles(doc, r).map((x) => x.triangles);

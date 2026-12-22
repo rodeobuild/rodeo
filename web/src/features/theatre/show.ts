@@ -6,6 +6,7 @@ import { store } from "../../app/state.ts";
 import { attempt } from "../../app/commands.ts";
 import { registerPluginDrivers, type PluginDriver } from "../../app/ext.ts";
 import type { EditSession, PluginFieldSpec, VwxDocument } from "@rodeo.build/vwx";
+import { perDrawing } from "../../app/perDrawing.ts";
 
 export const SHOW_DATA = "Rodeo Show Data";
 const KEY = "Key";
@@ -40,21 +41,7 @@ function storedOf(doc: VwxDocument): Map<string, Stored> {
 }
 
 /** The stored objects, read once per change of the drawing. */
-let memo: { session: EditSession; stored: Map<string, Stored> } | null = null;
-const watched = new WeakSet<EditSession>();
-
-function stored(s: EditSession): Map<string, Stored> {
-  if (memo?.session === s) return memo.stored;
-  if (!watched.has(s)) {
-    watched.add(s);
-    s.onChange(() => {
-      if (memo?.session === s) memo = null;
-    });
-  }
-  const map = storedOf(s.doc);
-  memo = { session: s, stored: map };
-  return map;
-}
+const stored = perDrawing((s): Map<string, Stored> => storedOf(s.doc));
 
 /** The JSON text under `key` in the open drawing, or undefined when there's none (or no drawing). The same text while the show is unchanged. */
 export function showJson(key: string): string | undefined {

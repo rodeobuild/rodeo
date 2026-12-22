@@ -13,6 +13,7 @@ import { pricing, sellsHere } from "../account/credit.ts";
 import type { AgentEvent } from "../agents/agent.ts";
 import { agentSettings, type AgentSettings } from "../agents/settings.ts";
 import type { Thread } from "../agents/threads.ts";
+import { markOf, type DrawingMark } from "../../app/perDrawing.ts";
 
 /** A selected object, as the agent is told it. */
 export interface AskSubject { readonly id: string; readonly label: string; readonly className: string; readonly layerName: string }
@@ -65,7 +66,7 @@ const CARRY_MS = 10 * 60 * 1000;
 const LIST_MAX = 20;
 
 /** The voice conversation in progress, with when it last ran and the drawing it was in. */
-let kept: { thread: Thread; at: number; session: unknown } | null = null;
+let kept: { thread: Thread; at: number; session: DrawingMark } | null = null;
 
 /** Whether the agent can take a voice request now, and on which models. */
 export async function agentGate(model: "fast" | "full"): Promise<Gate> {
@@ -145,7 +146,7 @@ export async function askAgent(input: AskInput, settings: AgentSettings, signal:
     ]);
     const session = store.session;
     let t: Thread | null = null;
-    if (kept && Date.now() - kept.at < CARRY_MS && kept.session === session) t = kept.thread;
+    if (kept && Date.now() - kept.at < CARRY_MS && kept.session.is(session as object | null)) t = kept.thread;
     if (!t) {
       t = threads.newThread();
       t.title = threads.titleFrom(`Voice: ${input.transcript}`);
@@ -190,7 +191,7 @@ export async function askAgent(input: AskInput, settings: AgentSettings, signal:
     t.updated = Date.now();
     t.cost += cost;
     await threads.saveThread(t);
-    kept = { thread: t, at: Date.now(), session };
+    kept = { thread: t, at: Date.now(), session: markOf(session as object | null) };
     // the balance moved: the account's figure is read again for the next start
     if (cost) void refreshUser();
     return { reply: lastReply(end.added), error: end.error, errorCode: end.errorCode, stopped: end.stopped, threadId, cost };

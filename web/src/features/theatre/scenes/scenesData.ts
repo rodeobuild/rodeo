@@ -8,9 +8,10 @@ import { appContext } from "../../../app/ext.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Affine, BBox, EditSession } from "@rodeo.build/vwx";
+import type { Affine, BBox } from "@rodeo.build/vwx";
 import { showJson, writeShow, writeShowIn } from "../show.ts";
 import { isStill, moveMatrix, parseSceneData, rectangleOf, type Piece, type Pose, type Scene, type SceneData } from "./transitions.ts";
+import { markOf } from "../../../app/perDrawing.ts";
 
 export const SCENES_KEY = "scenes.data";
 
@@ -19,12 +20,12 @@ export const TAPE_COLOURS: readonly string[] = ["#e53935", "#1e88e5", "#43a047",
 
 /** Each piece's turn as the drawing has it now, from the last Go or the scene the drawing was in when it was opened. */
 const turned = new Map<string, number>();
-let turnedFor: EditSession | null = null;
+let turnedFor = markOf(null);
 
 function turns(): Map<string, number> {
-  if (turnedFor !== store.session) {
+  if (!turnedFor.is(store.session)) {
     turned.clear();
-    turnedFor = store.session;
+    turnedFor = markOf(store.session);
   }
   return turned;
 }

@@ -568,7 +568,8 @@ export function onDrawingClosed(fn: (d: DrawingRef, next: DrawingRef | null) => 
 }
 
 export function drawingClosed(d: DrawingRef, next: DrawingRef | null): void {
-  for (const fn of closeHooks) fn(d, next);
+  // (a copy: one may take itself off as it hears)
+  for (const fn of [...closeHooks]) fn(d, next);
 }
 
 /** Adds a mark and right-click rows to each layer in the Layers list (it redraws on the store's "layer" event). */

@@ -23,6 +23,7 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatLength, formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
+import { markOf, type DrawingMark } from "./perDrawing.ts";
 
 const STORAGE_KEY = "openvwx.filehealth.v1";
 /** Vectorworks' polygon, polyline and 3D polygon object types */
@@ -370,7 +371,7 @@ function save(s: Saved): void {
 }
 
 /** The last run's issues by test, for the drawing they were found in. */
-let last: { session: unknown; issues: Map<TestKey, Issue[]> } | null = null;
+let last: { session: DrawingMark; issues: Map<TestKey, Issue[]> } | null = null;
 
 type Outcome = { kind: "locate"; issues: Issue[] } | { kind: "simplify"; ids: string[] } | { kind: "done" };
 
@@ -379,7 +380,7 @@ export async function fileHealthDialog(scene: Scene, view: View): Promise<void> 
   const session = store.session;
   if (!session) return;
   const saved = loadSaved();
-  if (last?.session !== session) last = { session, issues: new Map() };
+  if (!last?.session.is(session)) last = { session: markOf(session), issues: new Map() };
   const issues = last.issues;
   const u = units();
   // inches, feet, yards and miles are whole numbers of 25.4 mm

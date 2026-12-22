@@ -3,9 +3,10 @@
 
 import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
-import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
+import type { BBox, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { NUMBER_DIRECTIONS, positionUnder, type NumberDirection } from "@rodeo.build/stage/hangingNumbering";
 import { startStageWasm } from "../../../app/stageWasm.ts";
+import { perDrawing } from "../../../app/perDrawing.ts";
 
 export const HANGING_POSITION = "Hanging Position";
 
@@ -70,23 +71,12 @@ function read(doc: VwxDocument): HangingPosition[] {
   return out;
 }
 
-let memo: { session: EditSession; list: readonly HangingPosition[] } | null = null;
-const watched = new WeakSet<EditSession>();
+const positionsOf = perDrawing((s): readonly HangingPosition[] => read(s.doc));
 
 /** Every hanging position in the open drawing. */
 export function hangingPositions(): readonly HangingPosition[] {
   const s = store.session;
-  if (!s) return [];
-  if (memo?.session === s) return memo.list;
-  if (!watched.has(s)) {
-    watched.add(s);
-    s.onChange(() => {
-      if (memo?.session === s) memo = null;
-    });
-  }
-  const list = read(s.doc);
-  memo = { session: s, list };
-  return list;
+  return s ? positionsOf(s) : [];
 }
 
 /** The position a load placed at `p` goes on, or null. */
