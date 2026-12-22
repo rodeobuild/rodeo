@@ -9,15 +9,15 @@
 // package, and timed on a 1,000,000-triangle scene. writeGlb routes a scene to the module past the gate
 // (gltfExportRoute.check.ts times that). GLTF_WRITE_ROUNDS sets the number of made-up scenes (default 60, and 20 big).
 // The public glTF samples are not used here: they are read into the reader's model, not a GlbScene.
-// Point clouds (operation 7, glbCloudsFlat): made-up scenes with clouds among their meshes (colours or none, origins far
-// from the origin, NaN positions handed to the TypeScript), the edges (clouds alone, a cloud of no points), the hand-offs,
-// writeGlb's gate, and a million-point cloud timed.
+// Point clouds (operation 8, in blocks, glbBytesInBlocks): made-up scenes with clouds among their meshes (colours or none,
+// origins far from the origin, NaN positions handed to the TypeScript), the edges (clouds alone, a cloud of no points), the
+// hand-offs, writeGlb's gate, and a million-point cloud timed.
 
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { exportGlb, gatherGlb, glbBytes, glbCloudPoints, glbCloudsFlat, glbFlat, MODULE_GLB_CLOUD_MIN_POINTS, writeGlb, type GlbScene } from "./write.ts";
+import { exportGlb, gatherGlb, glbBytes, glbBytesInBlocks, glbCloudPoints, glbFlat, MODULE_GLB_CLOUD_MIN_POINTS, writeGlb, type GlbScene } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -211,7 +211,8 @@ for (const [what, input] of [
 }
 
 
-// point clouds (operation 7): the module's bytes are the TypeScript's, to the bit, on made-up scenes with clouds
+// point clouds (operation 8, in blocks): the module's bytes are the TypeScript's, to the bit, on made-up scenes with clouds
+// (alone and among meshes), written by glbBytesInBlocks (the module for each block, the TypeScript for a block it hands back)
 {
   const cloudsOf = (seed: number, finite: boolean): GlbScene => {
     const scene = randomScene(seed, 2, finite);
@@ -231,29 +232,17 @@ for (const [what, input] of [
   };
   const cloudRounds = Number(process.env.GLTF_CLOUD_ROUNDS ?? 60);
   let same = 0;
-  let handed = 0;
   let firstFail = "";
   for (let seed = 1; seed <= cloudRounds; seed++) {
     const scene = cloudsOf(seed, seed % 3 !== 0);
     if (!scene.groups.some((g) => g.clouds?.length)) continue;
-    const ts = glbBytes(scene);
-    const flat = glbCloudsFlat(scene);
-    if (!flat) throw new Error(`glbCloudsFlat refused made-up scene ${seed}`);
-    let rs: Uint8Array;
-    try {
-      rs = wasm.strict(7, flat) as Uint8Array;
-    } catch (err) {
-      if (!(err instanceof HandedToTypeScript)) throw err;
-      handed++;
-      continue;
-    }
-    const d = firstDiff(ts, rs);
+    const d = firstDiff(glbBytes(scene), glbBytesInBlocks(scene));
     if (d) {
       if (!firstFail) firstFail = `seed ${seed}: ${d}`;
     } else same++;
   }
-  check(!firstFail, firstFail || `operation 7: ${cloudRounds} made-up scenes with clouds: ${same} written the same by the module and the TypeScript, ${handed} handed to the TypeScript (a NaN position)`);
-  check(same > 10, `operation 7: some scenes with clouds are written by the module (${same})`);
+  check(!firstFail, firstFail || `operation 8: ${cloudRounds} made-up scenes with clouds written in blocks: the same bytes as the TypeScript (${same} with clouds)`);
+  check(same > 10, `operation 8: some scenes with clouds are written (${same})`);
 
   // the edges: clouds alone (no meshes, so no materials), a cloud of no points, a layer of clouds and no meshes
   const edges: GlbScene[] = [
@@ -262,15 +251,15 @@ for (const [what, input] of [
     { groups: [{ name: "A", meshes: [{ name: "m", color: "#ff0000", opacity: 1, triangles: new Float32Array(9) }], clouds: [{ name: "c", origin: [-5, 0, 7], xyz: Float32Array.from([1, 2, 3]) }] }, { name: "B", meshes: [], clouds: [] }] },
   ];
   for (const [i, scene] of edges.entries()) {
-    const d = firstDiff(glbBytes(scene), wasm.strict(7, glbCloudsFlat(scene)!) as Uint8Array);
-    check(!d, `operation 7: edge scene ${i} written the same${d ? `: ${d}` : ""}`);
+    const d = firstDiff(glbBytes(scene), glbBytesInBlocks(scene));
+    check(!d, `operation 8: edge scene ${i} written the same${d ? `: ${d}` : ""}`);
   }
 
-  // hand-offs: a NaN position gives NO_WASM through wasm.call; a cloud whose colours don't match its points is left to the TypeScript
-  const nan: GlbScene = { groups: [{ name: "x", meshes: [], clouds: [{ name: "c", origin: [0, 0, 0], xyz: Float32Array.from([NaN, 0, 0]) }] }] };
-  check(wasm.call(7, glbCloudsFlat(nan)!) === NO_WASM, "operation 7: a NaN position gives NO_WASM through wasm.call (the TypeScript writes it)");
-  const short: GlbScene = { groups: [{ name: "x", meshes: [], clouds: [{ name: "c", origin: [0, 0, 0], xyz: new Float32Array(6), rgb: new Uint8Array(3) }] }] };
-  check(glbCloudsFlat(short) === null, "glbCloudsFlat: a cloud whose colours don't match its points is left to the TypeScript");
+  // hand-offs: a NaN position gives NO_WASM through wasm.call; a valid block gives its bytes (positions, then colours)
+  const nan = Float32Array.from([NaN, 0, 0]);
+  check(wasm.call(8, [nan, new Uint8Array(0), Float64Array.of(1, 0)]) === NO_WASM, "operation 8: a NaN position gives NO_WASM through wasm.call (the TypeScript writes it)");
+  const ok = wasm.call(8, [Float32Array.from([1000, 2000, 3000]), Uint8Array.from([255, 0, 9]), Float64Array.of(1, 1)]);
+  check(ok instanceof Uint8Array && ok.length === 12 + 8, "operation 8: a valid block answers its positions and colours (20 bytes a point)");
 
   // writeGlb routes a scene of clouds past the gate once the module is in use, and gives the TypeScript's bytes
   const big = (n: number): GlbScene => ({ groups: [{ name: "Scan", meshes: [], clouds: [{ name: "c", origin: [530_099_000, 180_098_000, 20_000], xyz: Float32Array.from({ length: 3 * n }, (_, i) => (i * 37) % 9000), rgb: Uint8Array.from({ length: 3 * n }, (_, i) => i % 256) }] }] });
@@ -278,7 +267,7 @@ for (const [what, input] of [
   const routed = big(MODULE_GLB_CLOUD_MIN_POINTS);
   check(glbCloudPoints(routed) >= MODULE_GLB_CLOUD_MIN_POINTS && !firstDiff(writeGlb(routed), glbBytes(routed)), `writeGlb on a scene of ${MODULE_GLB_CLOUD_MIN_POINTS.toLocaleString("en")} points gives the TypeScript's bytes`);
 
-  // timed: a million-point cloud, TypeScript against module, warm, median of three
+  // timed: a million-point cloud, TypeScript against module blocks, warm, median of three; and the peak memory is in mem.mts
   const huge = big(1_000_000);
   const times = (f: () => unknown): number => {
     f();
@@ -291,9 +280,9 @@ for (const [what, input] of [
     return xs.sort((a, b) => a - b)[1]!;
   };
   const tsMs = times(() => glbBytes(huge));
-  const rsMs = times(() => wasm.strict(7, glbCloudsFlat(huge)!));
-  const d = firstDiff(glbBytes(huge), wasm.strict(7, glbCloudsFlat(huge)!) as Uint8Array);
-  check(!d, `1,000,000 points written the same: module ${rsMs.toFixed(0)} ms, TypeScript ${tsMs.toFixed(0)} ms (median of three, warm)${d ? `: ${d}` : ""}`);
+  const rsMs = times(() => glbBytesInBlocks(huge));
+  const d = firstDiff(glbBytes(huge), glbBytesInBlocks(huge));
+  check(!d, `1,000,000 points written the same: module blocks ${rsMs.toFixed(0)} ms, TypeScript ${tsMs.toFixed(0)} ms (median of three, warm)${d ? `: ${d}` : ""}`);
 }
 if (failures) process.exit(1);
 console.log(`ok: ${rounds} scenes and the edges written the same by the module and the TypeScript`);
