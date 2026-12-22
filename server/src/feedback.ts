@@ -537,8 +537,12 @@ export function registerFeedback(app: Hono): void {
     f.busy = true;
     let got = 0;
     try {
+      const body = Readable.fromWeb(c.req.raw.body as unknown as NodeWebReadableStream);
+      // a part whose connection went (the proxy gave up on it) is cut off here: the server can't wait on its
+      // body for ever, and the next try must not be refused as busy with this one
+      c.req.raw.signal.addEventListener("abort", () => body.destroy(new Error("the part was cut off")), { once: true });
       await pipeline(
-        Readable.fromWeb(c.req.raw.body as unknown as NodeWebReadableStream),
+        body,
         async function* (source) {
           for await (const chunk of source) {
             got += chunk.byteLength;

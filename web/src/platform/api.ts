@@ -69,14 +69,68 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** the answer was not the server's own JSON: a proxy in front of it answered (a deploy swapping containers) */
+    readonly proxied = false,
   ) {
     super(message);
   }
 }
 
+/**
+ * How a call that fails for a moment is tried again (a deploy: the proxy answers 502/503/504 or drops
+ * the connection for some seconds). Tests shorten these.
+ */
+export const retryTiming = {
+  /** the whole time a retried call may take, from its first try */
+  forMs: 45_000,
+  /** the first wait between tries, doubled each time up to maxWaitMs */
+  firstWaitMs: 400,
+  maxWaitMs: 8000,
+  /** a part whose upload makes no progress for this long is cut off and sent again */
+  stallMs: 30_000,
+};
+
+/**
+ * Whether a failed call is one a retry can mend: no answer at all (status 0), the proxy's 502, 503,
+ * 504 or 520-527, or a 404 that was not the server's own JSON (a proxy's page for a route it has lost).
+ * A 4xx or 5xx answer from the server itself is final.
+ */
+export function transientFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return true;
+  if (err.status >= 520 && err.status <= 527) return true;
+  return err.status === 404 && err.proxied;
+}
+
+/** Runs `attempt` again for a transient failure until retryTiming.forMs has passed from the first try. */
+export async function retrying<T>(attempt: () => Promise<T>): Promise<T> {
+  const until = Date.now() + retryTiming.forMs;
+  for (let n = 0; ; n++) {
+    try {
+      return await attempt();
+    } catch (err) {
+      if (!transientFailure(err) || Date.now() >= until) throw err;
+      await pause(Math.min(retryTiming.maxWaitMs, retryTiming.firstWaitMs * 2 ** n));
+    }
+  }
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 type Body = unknown;
 
-export async function request(method: string, path: string, body?: Body, headers: Record<string, string> = {}): Promise<Response> {
+/**
+ * A call to the server. With `retry` (only for reads, which are safe to ask twice) a transient failure
+ * is tried again for up to retryTiming.forMs; other calls are tried once, since a lost answer to a
+ * change would be a second change. Callers that poll, or that must answer fast, leave it off.
+ */
+export function request(method: string, path: string, body?: Body, headers: Record<string, string> = {}, retry = false): Promise<Response> {
+  return retry ? retrying(() => requestOnce(method, path, body, headers)) : requestOnce(method, path, body, headers);
+}
+
+async function requestOnce(method: string, path: string, body?: Body, headers: Record<string, string> = {}): Promise<Response> {
   const h: Record<string, string> = { "X-Requested-With": "openvwx", ...headers };
   let payload: BodyInit | undefined;
   if (body instanceof Uint8Array) {
@@ -99,14 +153,16 @@ export async function request(method: string, path: string, body?: Body, headers
   if (!res.ok) {
     let message = plainStatus(res.status, res.statusText);
     let code: string | undefined;
+    let proxied = true;
     try {
       const j = (await res.json()) as { error?: string; code?: string };
       if (j.error) message = j.error;
       code = j.code;
+      proxied = false;
     } catch {
       // not JSON: a proxy in front answered (Cloudflare's own pages are HTML)
     }
-    throw new ApiError(message, res.status, code);
+    throw new ApiError(message, res.status, code, proxied);
   }
   return res;
 }
@@ -135,9 +191,25 @@ async function sendWatched<T>(method: string, path: string, body: Blob | Uint8Ar
     const type = body instanceof Blob && body.type ? body.type : "application/octet-stream";
     const auth: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
     for (const [k, v] of Object.entries({ "X-Requested-With": "openvwx", "Content-Type": type, ...headers, ...auth })) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = (e) => onSent(e.loaded);
-    xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new ApiError("The Rodeo server could not be reached", 0, "network"));
+    // a connection that stops moving (no progress, no answer) is cut off and reported as a dropped one, so the
+    // part is sent again; the watchdog is armed from the start and again after each bit of progress
+    let watchdog = 0;
+    const arm = (): void => {
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => xhr.abort(), retryTiming.stallMs);
+    };
+    const done = (): void => window.clearTimeout(watchdog);
+    arm();
+    xhr.upload.onprogress = (e) => {
+      arm();
+      onSent(e.loaded);
+    };
+    xhr.onerror = xhr.ontimeout = xhr.onabort = () => {
+      done();
+      reject(new ApiError("The Rodeo server could not be reached", 0, "network"));
+    };
     xhr.onload = () => {
+      done();
       let answer: { error?: string; code?: string } | null = null;
       try {
         answer = JSON.parse(xhr.responseText) as { error?: string; code?: string };
@@ -145,7 +217,7 @@ async function sendWatched<T>(method: string, path: string, body: Blob | Uint8Ar
         // not JSON: a proxy in front answered (Cloudflare's own pages are HTML)
       }
       if (xhr.status >= 200 && xhr.status < 300 && answer) resolve(answer as T);
-      else reject(new ApiError(answer?.error ?? plainStatus(xhr.status, xhr.statusText), xhr.status, answer?.code));
+      else reject(new ApiError(answer?.error ?? plainStatus(xhr.status, xhr.statusText), xhr.status, answer?.code, answer === null));
     };
     xhr.send(body as Blob | Uint8Array<ArrayBuffer>);
   });
@@ -159,23 +231,28 @@ export type Progress = (sent: number, total: number) => void;
  * may refuse a large request outright (Cloudflare takes 100 MB at most), and parts show progress.
  */
 const PART = 8 * 1024 * 1024;
-/** tries for each part, when the line drops or the server is restarting */
-const PART_TRIES = 4;
-/**
- * A report's file tries for longer: about a minute, which rides out a deploy (the server keeps what
- * has arrived, server/src/feedback.ts), and the sender isn't waiting on it to go on working.
- */
-const REPORT_PART_TRIES = 8;
-/** the longest wait between two tries of a part */
-const PART_WAIT_MAX_MS = 16_000;
+/** how long a part that fails is tried again: a deploy swaps the server in about 30 s */
+const PART_FOR_MS = 60_000;
+/** how long a report's file part is tried again: a few minutes, so a slow line or a long deploy is ridden out */
+const REPORT_PART_FOR_MS = 5 * 60_000;
 
 function megabytes(n: number): string {
   return `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`;
 }
 
 /**
+ * A new id for one save. The server keeps the version it made under it (X-Save-Id), so a save sent
+ * again after its answer was lost is not stored twice.
+ */
+function newSaveId(): string {
+  return crypto.randomUUID();
+}
+
+/**
  * Sends a drawing's or a job's bytes for `method path`: in one request when small, else in parts
  * first and then the call itself with X-Upload-Id. Bytes larger than the server takes fail at once.
+ * `keyed` (saves and new drawings) gives the call a save id and tries it again for a transient
+ * failure: the server answers a repeat with the version the first call made. Other calls are sent once.
  */
 export async function sendBytes(
   method: string,
@@ -184,6 +261,7 @@ export async function sendBytes(
   what: string,
   headers: Record<string, string>,
   onProgress?: Progress,
+  keyed = false,
 ): Promise<Response> {
   const size = bytes instanceof Blob ? bytes.size : bytes.length;
   const max = (await serverConfig())?.maxUploadBytes;
@@ -191,27 +269,40 @@ export async function sendBytes(
     throw new ApiError(`${what} is ${megabytes(size)}, more than the ${megabytes(max)} the cloud takes`, 413, "too_large");
   }
   onProgress?.(0, size);
+  const all = keyed ? { ...headers, "X-Save-Id": newSaveId() } : headers;
   if (size <= PART) {
-    const res = await request(method, path, bytes, headers);
+    const res = keyed ? await retrying(() => request(method, path, bytes, all)) : await request(method, path, bytes, all);
     onProgress?.(size, size);
     return res;
   }
-  const { id } = await json<{ id: string }>("POST", "/uploads", undefined, { "X-Upload-Size": String(size) });
-  // each part is cut from the bytes as it goes: a large drawing made into one Blob can be more than
-  // the browser's store for Blobs holds (ERR_BLOB_OUT_OF_MEMORY part way through the upload)
-  let sent = 0;
-  while (sent < size) {
-    const from = sent;
-    const part = bytes instanceof Blob ? bytes.slice(from, from + PART) : bytes.subarray(from, from + PART);
-    sent = await sendPart(`/uploads/${encodeURIComponent(id)}`, from, part, {}, (n) => onProgress?.(from + n, size));
-    onProgress?.(sent, size);
+  for (let restart = 0; ; restart++) {
+    const { id } = await retrying(() => json<{ id: string }>("POST", "/uploads", undefined, { "X-Upload-Size": String(size) }));
+    // each part is cut from the bytes as it goes: a large drawing made into one Blob can be more than
+    // the browser's store for Blobs holds (ERR_BLOB_OUT_OF_MEMORY part way through the upload)
+    let sent = 0;
+    while (sent < size) {
+      const from = sent;
+      const part = bytes instanceof Blob ? bytes.slice(from, from + PART) : bytes.subarray(from, from + PART);
+      sent = await sendPart(`/uploads/${encodeURIComponent(id)}`, from, part, {}, (n) => onProgress?.(from + n, size));
+      onProgress?.(sent, size);
+    }
+    const last = { ...all, "X-Upload-Id": id };
+    try {
+      return keyed ? await retrying(() => request(method, path, undefined, last)) : await request(method, path, undefined, last);
+    } catch (err) {
+      // the upload is gone (the server restarted before the call took it): a save sent again from its
+      // first part is still one save, since the server answers a repeat it already made
+      if (keyed && restart < 2 && err instanceof ApiError && err.code === "upload_expired") continue;
+      throw err;
+    }
   }
-  return request(method, path, undefined, { ...headers, "X-Upload-Id": id });
 }
 
 /**
  * Sends one part at `offset` to `at` (an upload, or a report's file), telling `onSent` how much of
- * it has gone; a part lost on the way is sent again. Resolves with how much has arrived.
+ * it has gone (counted from the part's start). A part that fails is sent again for up to `forMs`:
+ * from where the server says it got to, so a part that arrived though its answer didn't is not sent
+ * twice. Resolves with how much has arrived.
  */
 async function sendPart(
   at: string,
@@ -219,25 +310,42 @@ async function sendPart(
   part: Blob | Uint8Array,
   headers: Record<string, string> = {},
   onSent: (sent: number) => void = () => undefined,
-  tries = PART_TRIES,
+  forMs = PART_FOR_MS,
 ): Promise<number> {
+  const until = Date.now() + forMs;
+  const end = offset + (part instanceof Blob ? part.size : part.length);
+  // where the next try starts, and the bytes still to send from there
+  let from = offset;
+  let rest: Blob | Uint8Array = part;
   for (let attempt = 1; ; attempt++) {
+    const start = from;
     try {
-      return (await sendWatched<{ size: number }>("PUT", `${at}?offset=${offset}`, part, headers, onSent)).size;
+      return (await sendWatched<{ size: number }>("PUT", `${at}?offset=${start}`, rest, headers, (n) => onSent(start - offset + n))).size;
     } catch (err) {
-      const again = err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.status === 409);
-      if (!again || attempt >= tries) throw err;
-      await new Promise((resolve) => window.setTimeout(resolve, Math.min(PART_WAIT_MAX_MS, 1000 * 2 ** (attempt - 1))));
-      // the part may have arrived though its answer didn't
-      const { size } = await json<{ size: number }>("GET", at, undefined, headers);
-      if (size >= offset + (part instanceof Blob ? part.size : part.length)) return size;
-      if (size !== offset) throw err;
+      // a 409 is the server busy with a part, or not at the offset sent: asking where it is settles which
+      const again = transientFailure(err) || (err instanceof ApiError && err.status === 409);
+      if (!again || Date.now() >= until) throw err;
+      await pause(Math.min(retryTiming.maxWaitMs, retryTiming.firstWaitMs * 2 ** (attempt - 1)));
+      let size: number;
+      try {
+        size = (await json<{ size: number }>("GET", at, undefined, headers)).size;
+      } catch (ask) {
+        // asking failed too (the proxy again): the part is sent once more from where it was
+        if (transientFailure(ask)) continue;
+        throw ask;
+      }
+      if (size >= end) return size;
+      if (size < offset) throw err;
+      if (size > from) {
+        from = size;
+        rest = part instanceof Blob ? part.slice(size - offset) : part.subarray(size - offset);
+      }
     }
   }
 }
 
-export async function json<T>(method: string, path: string, body?: Body, headers?: Record<string, string>): Promise<T> {
-  return (await (await request(method, path, body, headers)).json()) as T;
+export async function json<T>(method: string, path: string, body?: Body, headers?: Record<string, string>, retry = false): Promise<T> {
+  return (await (await request(method, path, body, headers, retry)).json()) as T;
 }
 
 export async function bytesOf(res: Response): Promise<Uint8Array> {
@@ -465,11 +573,11 @@ async function drawingContent(path: string): Promise<Content> {
   let resumable = false;
   for (let attempt = 1; ; attempt++) {
     try {
-      let res = await request("GET", path, undefined, received > 0 ? { Range: `bytes=${received}-` } : {});
+      let res = await request("GET", path, undefined, received > 0 ? { Range: `bytes=${received}-` } : {}, true);
       if (received > 0 && (res.status !== 206 || res.headers.get("X-Version-Id") !== head?.versionId)) {
         // the server sent the whole drawing again, or another version: the bytes held are no part of it
         received = 0;
-        res = await request("GET", path);
+        res = await request("GET", path, undefined, {}, true);
       }
       const versionId = res.headers.get("X-Version-Id") ?? "";
       const collabSeq = Number(res.headers.get("X-Collab-Seq") ?? 0);
@@ -522,12 +630,12 @@ async function drawingContent(path: string): Promise<Content> {
 }
 
 export const files = {
-  list: async (): Promise<CloudFile[]> => (await json<{ files: CloudFile[] }>("GET", "/files")).files,
+  list: async (): Promise<CloudFile[]> => (await json<{ files: CloudFile[] }>("GET", "/files", undefined, undefined, true)).files,
   create: async (bytes: Uint8Array, name: string, onProgress?: Progress): Promise<CloudFile> => {
-    const res = await sendBytes("POST", "/files", bytes, "The drawing", { "X-File-Name": encodeURIComponent(name) }, onProgress);
+    const res = await sendBytes("POST", "/files", bytes, "The drawing", { "X-File-Name": encodeURIComponent(name) }, onProgress, true);
     return ((await res.json()) as { file: CloudFile }).file;
   },
-  get: (id: string): Promise<{ file: CloudFile; members: Member[] }> => json("GET", `/files/${id}`),
+  get: (id: string): Promise<{ file: CloudFile; members: Member[] }> => json("GET", `/files/${id}`, undefined, undefined, true),
   rename: async (id: string, name: string): Promise<CloudFile> => (await json<{ file: CloudFile }>("PATCH", `/files/${id}`, { name })).file,
   remove: async (id: string): Promise<void> => void (await request("DELETE", `/files/${id}`)),
   async content(id: string, versionId?: string): Promise<Content> {
@@ -544,10 +652,10 @@ export const files = {
     if (opts.label) headers["X-Version-Label"] = encodeURIComponent(opts.label);
     if (opts.collabSeq !== undefined) headers["X-Collab-Seq"] = String(opts.collabSeq);
     if (opts.autosave) headers["X-Autosave"] = opts.autosave;
-    const res = await sendBytes("PUT", `/files/${id}/content`, bytes, "The drawing", headers, opts.onProgress);
+    const res = await sendBytes("PUT", `/files/${id}/content`, bytes, "The drawing", headers, opts.onProgress, true);
     return (await res.json()) as { file: CloudFile; version: Version };
   },
-  versions: async (id: string): Promise<Version[]> => (await json<{ versions: Version[] }>("GET", `/files/${id}/versions`)).versions,
+  versions: async (id: string): Promise<Version[]> => (await json<{ versions: Version[] }>("GET", `/files/${id}/versions`, undefined, undefined, true)).versions,
   restore: (id: string, versionId: string): Promise<{ file: CloudFile; version: Version }> =>
     json("POST", `/files/${id}/versions/${versionId}/restore`),
   labelVersion: async (id: string, versionId: string, label: string): Promise<Version> =>
@@ -559,7 +667,7 @@ export const files = {
 // ---- sharing ---------------------------------------------------------------------
 
 export const sharing = {
-  members: async (id: string): Promise<Member[]> => (await json<{ members: Member[] }>("GET", `/files/${id}/members`)).members,
+  members: async (id: string): Promise<Member[]> => (await json<{ members: Member[] }>("GET", `/files/${id}/members`, undefined, undefined, true)).members,
   setRole: async (id: string, userId: string, role: Role): Promise<Member> =>
     (await json<{ member: Member }>("PATCH", `/files/${id}/members/${userId}`, { role })).member,
   removeMember: async (id: string, userId: string): Promise<void> => void (await request("DELETE", `/files/${id}/members/${userId}`)),
@@ -571,14 +679,14 @@ export const sharing = {
   createShare: async (id: string, allowDownload: boolean): Promise<Share> =>
     (await json<{ share: Share }>("POST", `/files/${id}/shares`, { allowDownload })).share,
   revokeShare: async (token: string): Promise<void> => void (await request("DELETE", `/shares/${token}`)),
-  shared: (token: string): Promise<SharedFile> => json("GET", `/s/${token}`),
+  shared: (token: string): Promise<SharedFile> => json("GET", `/s/${token}`, undefined, undefined, true),
   sharedContent: (token: string): Promise<Content> => drawingContent(`/s/${token}/content`),
 };
 
 // ---- crit mode -------------------------------------------------------------------
 
 export const comments = {
-  list: async (fileId: string): Promise<Comment[]> => (await json<{ comments: Comment[] }>("GET", `/files/${fileId}/comments`)).comments,
+  list: async (fileId: string): Promise<Comment[]> => (await json<{ comments: Comment[] }>("GET", `/files/${fileId}/comments`, undefined, undefined, true)).comments,
   add: async (fileId: string, c: NewComment): Promise<Comment> => (await json<{ comment: Comment }>("POST", `/files/${fileId}/comments`, c)).comment,
   update: async (id: string, patch: { body?: string; resolved?: boolean }): Promise<Comment> =>
     (await json<{ comment: Comment }>("PATCH", `/comments/${id}`, patch)).comment,
@@ -640,7 +748,7 @@ export const feedback = {
       // a part's bytes, read first: a desktop file kept on disk (app/shellFiles.ts) is a Blob only to
       // the page, and XHR would send it empty
       const part = bytes instanceof Blob ? new Uint8Array(await bytes.slice(from, from + PART).arrayBuffer()) : bytes.subarray(from, from + PART);
-      done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size), REPORT_PART_TRIES);
+      done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size), REPORT_PART_FOR_MS);
       onProgress?.(done, size);
     }
   },

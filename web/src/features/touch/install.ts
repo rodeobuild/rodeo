@@ -5,6 +5,7 @@
 
 import { appContext, type AppContext } from "../../app/ext.ts";
 import { writeHandle } from "../../app/fileio.ts";
+import { leaveHeld } from "../../app/shellWindow.ts";
 import { rememberRecent } from "../../app/recent.ts";
 import { errorMessage, notice, toast } from "../../app/toast.ts";
 import { inShell } from "../../platform/shell.ts";
@@ -141,7 +142,11 @@ function announce(build: string): void {
         run: () => {
           const ctx = appContext();
           if (ctx) void ctx.reload();
-          else location.reload();
+          else {
+            const held = leaveHeld();
+            if (held) toast(held, "info");
+            else location.reload();
+          }
         },
       },
     ],

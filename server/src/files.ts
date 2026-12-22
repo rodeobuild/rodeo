@@ -11,7 +11,7 @@ import { config } from "./config.ts";
 import { all, get, run, tx } from "./db.ts";
 import { readJson } from "./http.ts";
 import { getHub } from "./hub.ts";
-import { receiveUpload } from "./uploads.ts";
+import { forgetUpload, receiveUpload } from "./uploads.ts";
 import { cleanLine, fail, fileStream, formatBytes, HttpError, KB, newId, nowIso } from "./util.ts";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -176,6 +176,35 @@ function assertBytesQuota(owner: UserRow): void {
   }
 }
 
+/**
+ * A save's key (X-Save-Id): a short id the client makes once per save and sends again when the answer
+ * was lost, so the server answers the repeat with the version the first call made instead of a second one.
+ */
+export function saveKeyOf(v: string | undefined): string | undefined {
+  const s = v?.trim();
+  if (!s) return undefined;
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(s)) fail(400, "X-Save-Id must be a short id made once per save");
+  return s;
+}
+
+/** The version this drawing's save with `saveId` by `userId` made already, or undefined. */
+function savedVersion(fileId: string, userId: string, saveId: string): VersionRow | undefined {
+  return get<VersionRow>(`${VERSION_SQL} WHERE v.file_id = ? AND v.author_id = ? AND v.save_id = ?`, fileId, userId, saveId);
+}
+
+/** The drawing a create with `saveId` by `userId` made already, or undefined. */
+function createdWith(userId: string, saveId: string): string | undefined {
+  return get<{ file_id: string }>("SELECT file_id FROM versions WHERE author_id = ? AND save_id = ? ORDER BY rowid LIMIT 1", userId, saveId)?.file_id;
+}
+
+/** Thrown inside a save's transaction when the save turns out to be a repeat: the transaction rolls back and the version is answered. */
+class SaveRepeat {
+  readonly row: VersionRow;
+  constructor(row: VersionRow) {
+    this.row = row;
+  }
+}
+
 function assertBase(fileId: string, base: string | undefined): void {
   if (base === undefined) return;
   const head = get<{ head_version_id: string | null }>("SELECT head_version_id FROM files WHERE id = ?", fileId);
@@ -205,6 +234,8 @@ export interface NewVersion {
   readonly label: string | null;
   readonly collabSeq: number;
   readonly autosave?: Autosave;
+  /** the save's key (X-Save-Id), kept with the version so a repeat of the save is recognised */
+  readonly saveId?: string;
 }
 
 /**
@@ -243,8 +274,8 @@ export function addVersionTx(v: NewVersion): { row: VersionRow; pruned: string[]
   const now = nowIso();
   const id = newId();
   run(
-    `INSERT INTO versions (id, file_id, author_id, created_at, size, label, blob, sha256, collab_seq, autosave)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO versions (id, file_id, author_id, created_at, size, label, blob, sha256, collab_seq, autosave, save_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     v.fileId,
     v.authorId,
@@ -255,6 +286,7 @@ export function addVersionTx(v: NewVersion): { row: VersionRow; pruned: string[]
     v.sha256,
     v.collabSeq,
     v.autosave ? 1 : 0,
+    v.saveId ?? null,
   );
   run("UPDATE files SET head_version_id = ?, size = ?, updated_at = ? WHERE id = ?", id, v.size, now, v.fileId);
 
@@ -350,12 +382,23 @@ export function registerFiles(app: Hono): void {
   app.post("/api/files", async (c) => {
     const user = requireUser(c);
     const name = cleanLine(decodeHeader(c.req.header("x-file-name")), 200) || "Untitled drawing";
+    const saveId = saveKeyOf(c.req.header("x-save-id"));
+    // a repeat of a create whose answer was lost: the drawing it made
+    const made = saveId ? createdWith(user.id, saveId) : undefined;
+    if (made) {
+      await forgetUpload(c.req.header("x-upload-id"), user.id);
+      return c.json({ file: mustFile(made, user.id) }, 201);
+    }
     assertFileQuota(user);
     const received = await receiveUpload(c.req.raw, user.id, config.maxUploadBytes, "The drawing");
     const blob = await commitBlob(received);
     const fileId = newId();
+    let repeatOf: string | undefined;
     try {
-      tx(() => {
+      repeatOf = tx(() => {
+        // a repeat that raced the first (sent again while it was arriving) is the same drawing
+        const dup = saveId ? createdWith(user.id, saveId) : undefined;
+        if (dup) return dup;
         assertFileQuota(user);
         const now = nowIso();
         run(
@@ -367,11 +410,16 @@ export function registerFiles(app: Hono): void {
           now,
         );
         run("INSERT INTO members (file_id, user_id, role, added_at) VALUES (?, ?, 'owner', ?)", fileId, user.id, now);
-        addVersionTx({ fileId, authorId: user.id, blob, size: received.size, sha256: received.sha256, label: null, collabSeq: 0 });
+        addVersionTx({ fileId, authorId: user.id, blob, size: received.size, sha256: received.sha256, label: null, collabSeq: 0, saveId });
+        return undefined;
       });
     } catch (e) {
       await releaseBlobs([blob]);
       throw e;
+    }
+    if (repeatOf) {
+      await releaseBlobs([blob]);
+      return c.json({ file: mustFile(repeatOf, user.id) }, 201);
     }
     return c.json({ file: mustFile(fileId, user.id) }, 201);
   });
@@ -426,6 +474,13 @@ export function registerFiles(app: Hono): void {
     const fileId = c.req.param("id");
     requireRole(fileId, user.id, CAN_EDIT, "Only the owner or an editor can save this drawing");
     const hub = getHub();
+    const saveId = saveKeyOf(c.req.header("x-save-id"));
+    // a repeat of a save whose answer was lost: the version it made, and nothing is stored again
+    const earlier = saveId ? savedVersion(fileId, user.id, saveId) : undefined;
+    if (earlier) {
+      await forgetUpload(c.req.header("x-upload-id"), user.id);
+      return c.json({ file: mustFile(fileId, user.id), version: toVersion(earlier) });
+    }
 
     // A save from a live session carries its seq. A plain save comes from outside it (an editor that isn't in
     // it, a script): it waits until the room has nothing unsaved, then everyone in the room reloads onto it.
@@ -444,11 +499,18 @@ export function registerFiles(app: Hono): void {
     const received = await receiveUpload(c.req.raw, user.id, config.maxUploadBytes, "The drawing");
     const blob = await commitBlob(received);
     let saved: { row: VersionRow; pruned: string[] };
+    let repeat = false;
     try {
       const add = (collabSeq: number): { row: VersionRow; pruned: string[] } =>
-        addVersionTx({ fileId, authorId: user.id, blob, size: received.size, sha256: received.sha256, label, collabSeq, autosave });
+        addVersionTx({ fileId, authorId: user.id, blob, size: received.size, sha256: received.sha256, label, collabSeq, autosave, saveId });
+      // checked again inside the transaction: a repeat sent while the first was still arriving is the same save
+      const check = (): void => {
+        const again = saveId ? savedVersion(fileId, user.id, saveId) : undefined;
+        if (again) throw new SaveRepeat(again);
+      };
       if (seq === null) {
         saved = hub.reset(fileId, (next) => {
+          check();
           assertBase(fileId, base);
           if (!hub.canSavePlain(fileId) || hub.currentSeq(fileId) !== plainSeq) {
             fail(409, "The live session changed while this drawing was uploading. Reload it before saving.", "conflict");
@@ -457,6 +519,7 @@ export function registerFiles(app: Hono): void {
         });
       } else {
         saved = tx(() => {
+          check();
           assertBase(fileId, base);
           assertSeq(fileId, seq, hub.currentSeq(fileId));
           return add(seq);
@@ -464,9 +527,15 @@ export function registerFiles(app: Hono): void {
       }
     } catch (e) {
       await releaseBlobs([blob]);
-      if (seq !== null && e instanceof HttpError && e.code === "limit") hub.saveRefused(fileId, received.size);
-      throw e;
+      if (e instanceof SaveRepeat) {
+        repeat = true;
+        saved = { row: e.row, pruned: [] };
+      } else {
+        if (seq !== null && e instanceof HttpError && e.code === "limit") hub.saveRefused(fileId, received.size);
+        throw e;
+      }
     }
+    if (repeat) return c.json({ file: mustFile(fileId, user.id), version: toVersion(saved.row) });
     await releaseBlobs(saved.pruned);
     if (seq !== null) hub.versionSaved(fileId, saved.row.id, seq);
     return c.json({ file: mustFile(fileId, user.id), version: toVersion(saved.row) });

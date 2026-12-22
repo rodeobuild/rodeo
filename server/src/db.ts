@@ -772,6 +772,12 @@ ALTER TABLE magic_links ADD COLUMN code_tries INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX magic_links_email ON magic_links(email);
 `;
 
+/** a save's key (X-Save-Id), so a repeat of a save whose answer was lost is answered with its version, not stored twice */
+const SCHEMA_V20 = `
+ALTER TABLE versions ADD COLUMN save_id TEXT;
+CREATE INDEX versions_save ON versions(author_id, save_id);
+`;
+
 /** The schema, one entry per version: entry v takes the database from version v to v + 1 (checks build old versions from it). */
 export const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
@@ -793,6 +799,7 @@ export const MIGRATIONS: readonly string[] = [
   SCHEMA_V17,
   SCHEMA_V18,
   SCHEMA_V19,
+  SCHEMA_V20,
 ];
 
 let conn: DatabaseSync | null = null;

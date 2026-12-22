@@ -1,6 +1,6 @@
 // Checks the retry and resume of a drawing's download (api.ts files.content) with a fake fetch, under Node.
 // Run from web/: npx tsx src/platform/api.check.ts
-import { ApiError, DOWNLOAD_STOPPED, files } from "./api.ts";
+import { ApiError, DOWNLOAD_STOPPED, files, retryTiming } from "./api.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -8,7 +8,8 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 
-// the retry pauses are short here
+// the retry pauses are short here, and a failed read is not retried inside request(): the drawing's own tries are what is checked
+retryTiming.forMs = 0;
 (globalThis as unknown as { window: { setTimeout: (fn: () => void, ms: number) => number } }).window = {
   setTimeout: (fn: () => void) => setTimeout(fn, 0) as unknown as number,
 };

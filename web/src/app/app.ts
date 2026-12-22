@@ -41,7 +41,7 @@ import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
-import { installShellWindow, quitShell } from "./shellWindow.ts";
+import { installShellWindow, leaveHeld, quitShell } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
 import { baseOf, defaultSaveFormat, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
 import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from "./fileNaming.ts";
@@ -2633,7 +2633,8 @@ export class App {
    * feature keeps them) is named first, and left out only if the user says so.
    */
   private async reloadKeeping(): Promise<void> {
-    const why = leaveRefusal();
+    // a report's file still on its way goes with the page, so the reload waits for it
+    const why = leaveRefusal() ?? leaveHeld();
     if (why) {
       toast(why, "info");
       return;

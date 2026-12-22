@@ -91,6 +91,15 @@ export function holdLeave(why: () => string | null): () => void {
   return () => holds.delete(why);
 }
 
+/** What is still held from leaving the page (holdLeave), in a sentence, or null when nothing is. */
+export function leaveHeld(): string | null {
+  for (const why of holds) {
+    const said = why();
+    if (said) return said;
+  }
+  return null;
+}
+
 /** File > Quit in the desktop app: closes the window as its close button does, asking about unsaved changes. False in a browser, where there is no window of Rodeo's own to close. */
 export function quitShell(): boolean {
   if (!quit) return false;
