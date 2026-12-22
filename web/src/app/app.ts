@@ -4,25 +4,22 @@
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
-import { exportDxfParts, type DxfVersion, warmExportDxf } from "@rodeo.build/dxf/write";
+import { warmExportDxf } from "@rodeo.build/dxf/write";
+import type { FbxVersion } from "@rodeo.build/fbx/write";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
 import type { ColladaVersion } from "@rodeo.build/collada";
-import type { FbxVersion } from "@rodeo.build/fbx/write";
 import type { PlyVersion } from "@rodeo.build/ply";
 import type { RhinoVersion } from "@rodeo.build/rhino/write";
-import type { SkpVersion } from "@rodeo.build/skp";
 import { exportForAnyYear, noteSummary } from "@rodeo.build/vwx/oldYearExport";
 import { fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
 import { withWasm } from "./formatWasm.ts";
 import { pageEmf } from "@rodeo.build/emf/write";
-import { pageEps } from "@rodeo.build/eps/write";
 import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, warmLayersPage, type DrawnPage } from "@rodeo.build/pdf/write";
 import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
 import type { IfcVersion } from "@rodeo.build/ifc/write";
 import { writeIfcFile } from "./ifcWrite.ts";
 import { isIfcJsonHead } from "@rodeo.build/ifc/read";
-import { exportObjFile, exportObjParts } from "@rodeo.build/obj";
 import { exportGlb } from "@rodeo.build/gltf";
 import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
@@ -153,6 +150,7 @@ import { PanTool, ToolController, type ToolEnv, type ToolOverlay } from "./tools
 import { SelectTool, forceSelect, forceSelectTarget, selectForMenu } from "./tools/select.ts";
 import { exploded, explodedMeshes, onExplode } from "./explode.ts";
 import { hiddenObjects, onHiddenChange, withoutHidden } from "./hiddenObjects.ts";
+import { drawingFile } from "./drawingWrite.ts";
 import { isLockedObject } from "./lockedObjects.ts";
 import { mountUnhideButton } from "./objectVisibility.ts";
 import { decodeWaitingXt, stopDecodingXt } from "./parasolidDecode.ts";
@@ -4292,11 +4290,10 @@ export class App {
     const version = ask ? await askVersion("dxf", "Export DXF") : (given ?? lastVersion("dxf"));
     if (version === null || store.session !== session) return false;
     try {
-      // a big drawing's pictures are read back from its file for the export (withHeldImages)
-      const report: Record<string, number> = {};
-      const parts = await withHeldImages(session.doc, () => exportDxfParts(withoutHidden(session.doc), { version: version as DxfVersion | undefined, report }));
+      // written in a worker when the drawing is big enough (drawingWrite.ts); a big drawing's pictures are read back from its file on the page (withHeldImages)
+      const { blob, report = {} } = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "dxf", version } });
       const name = `${baseOf(store.fileName)}.dxf`;
-      await out(name, partsBlob(parts, "application/dxf"));
+      await out(name, blob);
       // lights: AutoCAD 2004 and older have no light, and one in a symbol or a group isn't written yet
       const tooOld = report[LIGHT_TOO_OLD] ?? 0;
       const lights = tooOld + (report[LIGHT_NOT_PLACED] ?? 0);
@@ -4374,6 +4371,12 @@ export class App {
     return page;
   }
 
+  /** The toast of an export with nothing drawn on the layers shown: false, for the caller to return. */
+  private nothingDrawn(): false {
+    toast("Nothing is drawn on the layers shown.", "info");
+    return false;
+  }
+
   /** Says how many images an EPSF or metafile export left out, when it left any. */
   private imagesLeftOut(file: string, count: number, why = "this format is written with vector objects only"): void {
     if (count > 0) toast(`Exported ${file} without its ${count} ${count === 1 ? "image" : "images"}: ${why}.`, "info");
@@ -4389,15 +4392,19 @@ export class App {
       const session = store.session;
       if (ask && session) warmWhileAsking(session, warmLayersPage);
       if (ask && (await askVersion("eps", "Export EPSF")) === null) return false;
-      const page = this.exportPage();
-      if (!page) return false;
+      if (!session || store.session !== session) return false;
+      const drawn = this.scene.drawnLayers(store.activeLayerId);
+      const active = drawn.find((l) => l.id === store.activeLayerId) ?? drawn[0];
+      if (!active) return this.nothingDrawn();
       const name = baseOf(store.fileName);
-      // written in eps.wasm (its pictures about 5 times faster), fetched the first time, or by the TypeScript if it doesn't start
-      await withWasm(import("@rodeo.build/eps"), "eps");
-      const eps = pageEps(page, name);
-      await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
-      this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");
-      if (eps.charactersLeftOut > 0) toast(`${eps.charactersLeftOut} ${eps.charactersLeftOut === 1 ? "character" : "characters"} of ${name}.eps left out. Export PDF to keep them.`, "info");
+      // the page's layers at the active layer's scale, laid out and written in a worker when the drawing is big enough (drawingWrite.ts):
+      // the layout is the module's own (eps.wasm, its pictures about 5 times faster), fetched the first time, or the TypeScript's if it doesn't start
+      const eps = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "eps", ids: drawn.map((l) => l.id), scale: paperScale(active), name } });
+      if (eps.empty) return this.nothingDrawn();
+      await out(`${name}.eps`, eps.blob);
+      this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut ?? 0, "CMYK JPEGs aren't written");
+      const left = eps.charactersLeftOut ?? 0;
+      if (left > 0) toast(`${left} ${left === 1 ? "character" : "characters"} of ${name}.eps left out. Export PDF to keep them.`, "info");
       return true;
     } catch (err) {
       toast(`EPSF export failed: ${errorMessage(err)}`);
@@ -4435,11 +4442,12 @@ export class App {
     if (!session) return false;
     const layers = this.layers3d();
     const doc = withoutHidden(session.doc);
-    // a Rhino file takes the 2D, and each site model's contours at their heights; a SketchUp file the 2D
-    const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : format === "skp" ? flatOf(doc, layers) : [];
     // a point cloud goes to the formats that hold points (PLY, glTF, LAS), and only it to LAS
     const clouds = format === "ply" || format === "glb" || format === "las" ? doc.pointClouds().some((c) => layers.has(c.layerId)) : false;
     const has3d = format !== "las" && doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length > 0);
+    // a Rhino file takes the 2D, and each site model's contours at their heights; a SketchUp file the 2D, which it is written from in
+    // its worker when the drawing has 3D (drawingWrite.ts), so the page takes it out only for a drawing with none
+    const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : format === "skp" && !has3d ? flatOf(doc, layers) : [];
     if (!has3d && !clouds && flat.length === 0) {
       toast(format === "las" ? "No point clouds on the visible design layers." : format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return false;
@@ -4454,10 +4462,9 @@ export class App {
       await nextPaint();
       const name = baseOf(store.fileName);
       if (format === "obj") {
-        await withWasm(import("@rodeo.build/obj"), "obj");
-        // a textured drawing downloads as a zip of the .obj, its .mtl and the images; written over a file (Save As), it is the plain .obj
-        const o = out === download ? exportObjFile(doc, layers, name) : { name: `${name}.obj`, parts: exportObjParts(doc, layers) };
-        await out(o.name, "zip" in o ? new Blob([o.zip as BlobPart], { type: "application/zip" }) : partsBlob(o.parts, "model/obj"));
+        // written in a worker when the drawing is big enough (drawingWrite.ts): a textured drawing downloads as a zip of the .obj, its .mtl and the images; written over a file (Save As), it is the plain .obj
+        const o = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "obj", layers: [...layers], name, zip: out === download } });
+        await out(o.name ?? `${name}.obj`, o.blob);
       }
       else if (format === "ifc") {
         await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
@@ -4498,9 +4505,9 @@ export class App {
         // written in a worker when one can start (modelWrite.ts)
         await out(`${name}.3mf`, await writeModelFile({ kind: "3mf", model: modelOf(doc, layers, true), textures }));
       } else if (format === "skp") {
-        const { exportSkp } = await import("@rodeo.build/skp");
-        const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);
-        await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
+        // written in a worker when the drawing is big enough (drawingWrite.ts), from the drawing's records and what the export reads
+        const skp = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "skp", layers: [...layers], version, flat: has3d ? null : flat } });
+        await out(`${name}.skp`, skp.blob);
         const n = skp.texturesLeftOut;
         if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour. SketchUp keeps only PNG and JPEG images.`, "info");
         else if (skp.textsLeftOut) toast(`Exported ${name}.skp without its ${skp.textsLeftOut === 1 ? "text" : `${skp.textsLeftOut} texts`}.`, "info");

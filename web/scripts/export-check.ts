@@ -36,7 +36,7 @@ const FILES: readonly string[] = [
 const DUMP = process.env.DUMP;
 const dumpBytes = DUMP ? "await (async () => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); })()" : "null";
 /** The formats whose export is checked: each has a worker route. */
-const FORMATS: readonly string[] = ["ifc", "3dm", "3mf", "dae"];
+const FORMATS: readonly string[] = ["ifc", "3dm", "3mf", "dae", "skp", "dxf", "eps", "obj"];
 
 const args = process.argv.slice(2);
 const formats = FORMATS.filter((f) => !args.length || args.some((a) => f.includes(a)));
@@ -121,7 +121,7 @@ for (const format of formats) {
       // the writers' random numbers are fixed (seed 1 before each write, on the page and in the worker alike)
       // the worker route forces the worker for every size (minTriangles 0); the page route switches the workers off
       await page.evaluate(`(window.__aside.exportAside.on = ${aside}, window.__aside.exportAside.minTriangles = ${aside ? 0 : "null"}, window.__aside.exportAside.seed = 1)`);
-      const before = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite)\\.worker/.test(e.name)).length`);
+      const before = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite|drawingWrite)\\.worker/.test(e.name)).length`);
       await page.evaluate("Object.assign(window.__frames, { worst: 0, last: performance.now(), on: true })");
       const out = await page.evaluate(`(async () => {
         const fmt = window.__fmt.SAVE_FORMATS.find((f) => f.id === ${JSON.stringify(format)});
@@ -137,7 +137,7 @@ for (const format of formats) {
         }
       })()`);
       const worst = await page.evaluate("(window.__frames.on = false, window.__frames.worst)") as number;
-      const after = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite)\\.worker/.test(e.name)).length`);
+      const after = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite|drawingWrite)\\.worker/.test(e.name)).length`);
       // a drawing with nothing to write (no 3D objects, say) gives no file on either route: it is left out, and says so
       if (!out) break;
       if (DUMP && out.bytes) writeFileSync(join(DUMP, `${basename(file)}.${aside ? "worker" : "page"}.bin`), Buffer.from(out.bytes, "base64"));
