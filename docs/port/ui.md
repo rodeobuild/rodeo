@@ -63,6 +63,14 @@ except Center Drawing). Selections: 200 and all (455 on the house, 702 on the Re
 Tried, no measurable gain, not committed: skip the tab-stop layout read (checkVisibility instead of getClientRects) — Create Report
 unchanged (Revit 164 to 165 ms); measure each object once and a shared collator in reportRows — within noise (146 to 172 ms).
 
-Not ours, found: app.ts rebuilds the 3D model after every edit while the 3D view is live, though a worksheet edit changes no
-geometry (ChangeEvent kind "all" for it: a packages/vwx change would say which edits move no objects). packages/vwx
-recalculateWorksheets and createWorksheet are the rest of the make-commands' time.
+Found there and fixed, 2026-12-22: a worksheet made or typed in threw the whole 3D model away. It now keeps every mesh
+(`drawnAsBefore`, model3d.ts), the object index is patched where no worksheet is placed (`gapsKept`, objectIndex.ts), and the 3D view
+compares the textures, not the whole resource list (`isShown`, view3d.ts; pictures are compared by where their bytes lie, so an edit no
+longer sends every texture to the graphics card again). A new worksheet with the 3D open, `ops-bench.ts --3d --more --op "new worksheet"`:
+sh3d Loft 874 to 85 ms, a Revit project 202 to 87, ifc4 house 135 to 85. Checks: `model3dClasses.check.ts` (every mesh kept),
+`objectIndex.check.ts` (made, typed in, undone, placed, deleted: reads as the file reopened), `ops-bench.ts --same sh3d` (66 steps, none
+differ from a view made from nothing).
+
+Still open: a whole object index built by the module on a drawing whose 3D is open took 56 ms where the TypeScript, whose shapes are
+already read, took 6.5 (Revit project); a gate that knows the shapes are read would pick the TypeScript. A new hatch, line type or text
+style still drops the 3D model as a worksheet did.

@@ -88,6 +88,8 @@ export interface IndexSource {
    * name is built whole, as the objects of every layer may read it.
    */
   readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
+  /** No object draws from a worksheet (the drawing has no worksheet image), so a worksheet made, changed or gone leaves every object be. */
+  readonly sheetsUnread?: boolean;
   /**
    * What indexes an object directly on `layer`, with everything it holds, through `add`; with `within`, only the parts of it
    * that names.
@@ -195,6 +197,8 @@ export class ObjectIndex {
   private built: Built | null = null;
   /** the name table the built index read its names from (IndexSource.names), null when not known */
   private namesSeen: ReadonlyMap<number, string> | null = null;
+  /** no object drew from a worksheet when the index was last built (IndexSource.sheetsUnread) */
+  private sheetsUnread = false;
   /** ids more than one object has: looking one up finds the last indexed, as it always did */
   private dupIds = new Set<string>();
   /** the records of the objects with those ids */
@@ -214,6 +218,7 @@ export class ObjectIndex {
     this.built = (prev && this.patch(prev, src)) || this.whole(src);
     // the name table the objects now read their names from (null when the source does not say: the next change is built whole)
     this.namesSeen = src.names?.map ?? null;
+    this.sheetsUnread = src.sheetsUnread === true;
     return this.built.idx;
   }
 
@@ -584,7 +589,7 @@ export class ObjectIndex {
     // definition or any record between the layers is read by objects of every layer, so a change to one is built whole (as
     // patch builds whole a change outside one layer). Definitions the span only passes over are no reason to: naming an
     // object and then adding another spans them all, the name table being before them and the layers after
-    if (!gapsKept(prev.layers, now, before, after, s, eb, ea, newNames)) return null;
+    if (!gapsKept(prev.layers, now, before, after, s, eb, ea, newNames, src.sheetsUnread === true && this.sheetsUnread)) return null;
     const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
     const recheck = new Set<string>();
     const layers: Layer[] = [];
@@ -823,7 +828,12 @@ function gapsKept(
   eb: number,
   ea: number,
   newNames: boolean,
+  sheetsUnread: boolean,
 ): boolean {
+  const inSheet = (r: Rec): boolean => {
+    for (let p: Rec | null = r; p; p = p.parent) if (p.type === WORKSHEET) return true;
+    return false;
+  };
   if (was.length !== now.length) return false;
   const order = was.map((_, k) => k).sort((a, b) => was[a].start - was[b].start);
   // the gaps: before the first layer, between each two, after the last
@@ -835,12 +845,19 @@ function gapsKept(
     if (b1 < b0 || a1 < a0) return false;
     const reached = (b0 < eb && s < b1) || (a0 < ea && s < a1);
     if (!reached) continue;
-    if (b1 - b0 !== a1 - a0) return false;
-    for (let i = 0; i < b1 - b0; i++) {
-      const b = itemAt(before, b0 + i)!;
-      const a = itemAt(after, a0 + i)!;
+    if (b1 - b0 !== a1 - a0 && !sheetsUnread) return false;
+    let i = b0;
+    let j = a0;
+    while (i < b1 || j < a1) {
+      const b = i < b1 ? itemAt(before, i)! : null;
+      const a = j < a1 ? itemAt(after, j)! : null;
       // the name table may differ where names were created (onlyNewNames): no object read one before
-      if (b !== a && !(newNames && b.type === NAME_TABLE && a.type === NAME_TABLE)) return false;
+      if (b && (b === a || (newNames && b.type === NAME_TABLE && a?.type === NAME_TABLE))) {
+        i++;
+        j++;
+      } else if (sheetsUnread && a && inSheet(a)) j++;
+      else if (sheetsUnread && b && inSheet(b)) i++;
+      else return false;
     }
   }
   return true;

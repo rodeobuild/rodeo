@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:05:00Z",
+    "smoother-big-models",
+    "Smoother with big models",
+    `Exports and edits hold the page up less.
+- Export STEP and Export IGES no longer freeze the page while they write.
+- A worksheet made with the 3D open shows up to ten times sooner.
+- Big soft brushes keep up with the pointer.`,
+    "shapes",
+  ),
+  release(
     "2026-12-22T12:04:00Z",
     "textured-models-upright",
     "Textured models at their true size",

@@ -502,6 +502,22 @@ interface EdgeBuild {
   readonly boxes: Map<string, number[]>;
 }
 
+/** Whether two pictures are the same bytes in the same place: a resource read again gives new views of the record's own bytes, which never change. */
+function sameBytes(a: Uint8Array | null | undefined, b: Uint8Array | null | undefined): boolean {
+  return a === b || (!!a && !!b && a.buffer === b.buffer && a.byteOffset === b.byteOffset && a.byteLength === b.byteLength);
+}
+
+/** Whether two resource lists hold the same textures, in all the lists say of each. */
+function sameTextures(a: readonly ResourceInfo[], b: readonly ResourceInfo[]): boolean {
+  const texturesOf = (list: readonly ResourceInfo[]): ResourceInfo[] => list.filter((r) => r.kind === "texture").sort((x, y) => x.index - y.index);
+  const [was, now] = [texturesOf(a), texturesOf(b)];
+  const rest = ({ image: _i, mask: _m, preview: _p, ...facts }: ResourceInfo): string => JSON.stringify(facts);
+  return was.length === now.length && was.every((r, i) => {
+    const n = now[i]!;
+    return r === n || (sameBytes(r.image, n.image) && sameBytes(r.mask, n.mask) && sameBytes(r.preview, n.preview) && rest(r) === rest(n));
+  });
+}
+
 const BUTTON = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, zoom: THREE.MOUSE.DOLLY } as const;
 
 export class View3D {
@@ -896,7 +912,7 @@ export class View3D {
       // a texture whose image the new model's resources still hold is kept: after an edit its picture is not decoded and sent to the GPU again
       this.dropTextures((idx, from) => {
         const res = this.resourceByIndex.get(idx);
-        return !res || !from || res.image !== from.image || res.mask !== from.mask;
+        return !res || !from || !sameBytes(res.image, from.image) || !sameBytes(res.mask, from.mask);
       });
       this.build(meshes);
       this.clouds.set(clouds);
@@ -920,11 +936,16 @@ export class View3D {
     }
   }
 
-  /** Whether this is the model shown: the very same meshes and resources, and no point clouds (each edit reads those anew). */
+  /** Whether this is the model shown: the very same meshes, their textures as they were, and no point clouds (each edit reads those anew). */
   private isShown(meshes: readonly Mesh3D[], resources: readonly ResourceInfo[], clouds: readonly PlacedCloud[]): boolean {
     const was = this.modelOf;
-    if (!was || was.resources !== resources || was.clouds > 0 || clouds.length > 0 || was.meshes.length !== meshes.length || meshes.length === 0) return false;
+    if (!was || was.clouds > 0 || clouds.length > 0 || was.meshes.length !== meshes.length || meshes.length === 0) return false;
     for (let i = 0; i < meshes.length; i++) if (was.meshes[i] !== meshes[i]) return false;
+    if (was.resources === resources) return true;
+    // the list comes anew with any resource (a worksheet, a hatch): the 3D draws with the textures in it
+    if (!sameTextures(was.resources, resources)) return false;
+    this.resourceByIndex = new Map(resources.map((r): [number, ResourceInfo] => [r.index, r]));
+    this.modelOf = { ...was, resources };
     return true;
   }
 

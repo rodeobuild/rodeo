@@ -298,6 +298,32 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
     }], t.doc, layer);
     check(redefined >= 1, `symbols: a definition redrawn among the edits: the index built whole (${redefined})`);
     check(read(t.doc) === read(openVwx(t.doc.toBytes(), "symbols-redrawn.vwx").doc), "symbols: a definition redrawn among the edits: reads as the file reopened");
+    // worksheets: with none placed no object reads one, so making one or typing in it is patched, on its own and with an object
+    const again = (what: string): void => check(read(t.doc) === read(openVwx(t.doc.toBytes(), "sheets.vwx").doc), `${what}: reads as the file reopened`);
+    const sheetOf = (name: string) => t.createWorksheet({ name, widths: [72], rowHeight: 14, rows: [[{ value: "a" }]] });
+    let sheet = 0;
+    const made = builds([
+      () => (sheet = sheetOf("Sheet one")),
+      () => t.setWorksheetCell(sheet, 0, 0, "longer than it was"),
+      () => {
+        sheetOf("Sheet two");
+        id = t.addObject(layer, { kind: "locus", at: { x: 7, y: 7 } });
+        t.addObject(other, { kind: "locus", at: { x: 8, y: 7 } });
+      },
+    ], t.doc, layer);
+    check(made === 0, `worksheets: two made and one typed in, none placed: the index patched, not built whole (${made})`);
+    again("worksheets: two made and one typed in");
+    t.undo();
+    again("worksheets: undone");
+    // once placed, its image draws from it
+    let image = "";
+    const placed = builds([() => (image = t.placeWorksheet(sheet, layer, { x: 0, y: 0 }))], t.doc, layer);
+    again(`worksheets: one placed (${placed} built whole)`);
+    const typed = builds([() => t.setWorksheetCell(sheet, 0, 0, "typed once placed")], t.doc, layer);
+    check(typed >= 1, `worksheets: a placed one typed in: the index built whole (${typed})`);
+    again("worksheets: a placed one typed in");
+    const gone = builds([() => t.deleteObjects([image])], t.doc, layer);
+    again(`worksheets: its image deleted (${gone} built whole)`);
   } finally {
     proto.whole = whole;
   }

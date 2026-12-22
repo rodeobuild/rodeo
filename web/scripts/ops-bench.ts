@@ -73,6 +73,7 @@ const RARER: readonly [string, string][] = [
   ["duplicate 200", "s.duplicateObjects(ids.slice(0, 200), 50, 50)"],
   ["delete 100", "s.deleteObjects(ids.slice(100 * n, 100 * n + 100))"],
   ["undo it", "s.undo()"],
+  ["new worksheet", "s.createWorksheet({ name: 'Bench sheet ' + n, widths: [72], rowHeight: 14, rows: [[{ value: 'a' }]] })"],
   ["colour 200", "s.setAttributes(ids.slice(0, 200), { penFore: 5 + n })"],
   ["class of 200", "s.setObjectClass(ids.slice(0, 200), n % 2 ? doc.classes()[0].index : doc.classes().at(-1).index)"],
   ["group, ungroup", "s.ungroupObjects([].concat(s.groupObjects(ids.slice(20 * n, 20 * n + 20)) ?? []))"],
@@ -100,6 +101,7 @@ const MORE: readonly [string, string][] = [
   ["undo one layer", "s.undo()"],
   ["delete 30", "s.deleteObjects(ids.slice(0, 30))"],
   ["undo the delete", "s.undo()"],
+  ["make a worksheet", "s.createWorksheet({ name: 'Bench sheet ' + n, widths: [72], rowHeight: 14, rows: [[{ value: 'a' }]] })"],
   ["delete all", "s.deleteObjects(ids)"],
   ["undo all", "s.undo()"],
 ];
