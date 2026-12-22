@@ -2460,7 +2460,7 @@ export interface EditSession {
     }[],
     classIndex?: number,
     name?: string,
-  ): { id: string; count: number };
+  ): { id: string; count: number; meshes: string[] };
   /**
    * Model import with symbols (SketchUp components): `model.symbols` made as symbol definitions at
    * the top of the resource library, each named its `name` ("name 2" and on when that is taken),
