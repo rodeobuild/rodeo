@@ -338,6 +338,70 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
   ParseHTML events in the trace is not parse time in the page. The DOM after the start and after three menu commands
   matched the base build except for random layer ids. Reverted.
 
+### Editor start, measured again (2026-12-22, start-up team)
+
+Production builds (`vite build` of HEAD 8e80a97ff, served by `vite preview`), Playwright's Chromium, headless. Each
+number is the median of five runs, and the three builds (base, the PDF table change, and that with the release-log change)
+ran interleaved, one after another, five times over. "Fast" is this Mac unthrottled; "slow" is CPU at 4 times and the
+page on a 20 Mbit/s line (20 ms latency; the service worker's own fetches are not throttled). Cold: a fresh browser context
+for each file. Warm: a second visit in a context whose service worker is in. Files: a public vwx (vw2018, 509 KB), dwg
+(AC1027 gh109_1, 102 KB) and skp (SU2016 box, 131 KB), each dropped on the start screen as a File.
+
+Base build, milliseconds from navigation start (welcome: the start page's own HTML is visible; menu: the first click on
+the menu button that opens a `.menu-panel`; drawn: the file name set and two frames painted):
+
+| condition | welcome | menu answers | drawn (vwx / dwg / skp) | longest task, all | sum of long tasks | heap MB settled |
+|---|---|---|---|---|---|---|
+| fast, cold | 65 to 74 | 506 to 534 | 833 / 827 / 792 | 113 to 114 | 185 to 279 | 27 to 29 |
+| fast, warm | 63 to 167 | 363 to 490 | 781 / 725 / 662 | 105 to 107 | 179 to 265 | 27 to 29 |
+| slow, cold | 144 to 146 | 2,560 to 2,587 | 3,254 / 3,351 / 3,083 | 442 to 445 | 1,233 to 1,396 | 27 to 30 |
+| slow, warm | 1,085 to 1,260 | 1,322 to 1,541 | 2,103 / 2,269 / 1,855 | 414 to 435 | 995 to 1,432 | 26 to 29 |
+
+At start, cold: 125 to 127 files, 64 of them JavaScript (about 9.9 MB parsed: main 3.7, menubar 2.0, three.module 0.75,
+csgWasm 0.77 with the PDF reader in it, releases 0.32, still 0.34, edit 0.33, model 0.40 MB); 3.4 MB transferred over the
+network. Wasm fetched at start (about 10.8 MB): vwx 4.97, dwg 1.84, geom 1.84, dxf 1.75, codecs 0.33, csg 0.09 MB, the
+first five between 440 and 580 ms of the fast cold load. The dwg and dxf warm-ups were in place before this pass (startFormats)
+and are kept, as above.
+
+The CPU profile (slow, cold, 200 us sampling, up to the menu answer; 1.24 s in all, 0.40 s of it the browser's own parse,
+compile, style and layout) puts the cost here, self time at 4 times CPU (about a quarter of it on this Mac):
+
+- `menubar` chunk, 302 ms: `viewPanes.ts` `apply`, `chipsOnly`, `ringOnly`, `placeChips` (about 60 ms: the chip rect is read
+  after each write in its loop); `dock.ts` `fit` and `placeShelf` (about 45 ms, forced reads after writes); `toolbar.ts`
+  `over` and `scrollTools` (about 30 ms); `viewbar.ts` `fit` (about 20 ms); `docTabs.ts` `render`; `looks/thumbs.ts`
+  `lookThumb` (about 10 ms). Forced layout, not parse.
+- `main` chunk, 160 ms: `app.ts` `start` (about 11 ms), the `app.ts` fit of the ends, `panels/navigation.ts` `mountPanels`.
+- `dom.ts` `h()`, 52 ms self: every UI builder, not one caller.
+- `renderer.ts` `resize`, 30 ms: the layout forced by `clientWidth` (the notes above: a size guard did not help).
+- `menu.ts` `open`, `update`, `buildPanel`, 35 ms: about 75 `.menu-panel` elements are built at start, most hidden.
+- `csgWasm` chunk: `pdfCrypt.ts` module body, about 9 ms (`gmul`: the S-box's inverses found by a 255-step search, 2.8 ms
+  in node; the SHA constants, 0.6 ms of BigInt).
+- `still` (10 ms) and `three.module` (9 ms): on the start path through static imports (`still.ts` by the render feature's
+  importers, `three` by `view3d.ts` and `cornerShade.ts`).
+
+Tried and dropped (within noise against base, the same interleaved medians):
+
+- `pdfCrypt.ts` inverse in the S-box by x^254 (14 multiplies) instead of the search. The table is the same: 255 of 255
+  inverses equal, and `pdfCrypt.check.ts` passes. Module body 2.8 ms to 0.8 ms in node. In the page, menu and drawn moved by
+  less than their spread (slow, cold, vwx: menu 2,640 against 2,587, spread about 60).
+- The release log fetched when the editor is idle, not at start (`news.ts`, `releasesReady`). The chunk still arrives at about
+  450 ms, since the start screen asks for it as soon as the editor is idle, and the parsed total is unchanged (10.02 MB).
+  Menu and drawn within noise. The "What's new" link is still shown once the log is in, and its click reads the list.
+- Warming the csg module at idle instead of at start: not built. The `csgWasm` chunk stays at start (`app.ts` imports the PDF
+  reader statically), so only 90 KB of wasm would move, and `csgLimit()` caps a boolean's triangles until that module is in, so
+  a boolean in the first second would be done differently. Not worth it.
+
+Remaining, with who could take it: the menubar's layout reads (viewPanes, dock, toolbar, viewbar: the forced reads after
+writes, about 150 ms of the slow menu time) belong to the UI team, and batching them changes four layouts. `three.module`
+and the render engine's `still` chunk (about 1 MB parsed at start) need the render and view teams to make them lazy with
+their first use waiting. The PDF reader (about 300 KB) stays at start by the decision above.
+
+Measurement notes: the start page's HTML is visible before any script runs, so "welcome" is not a working screen; the
+first real answer is the menu. First paint is not captured in the cold runs (reads 0). The page's script parse is the
+Debugger's scriptParsed (it counts wasm too); workers are not counted. One thing not explained: on the slow warm load the
+start page shows at 1,085 to 1,260 ms against 144 ms cold, which the service worker's path for the HTML or the styles may
+explain; not looked into here.
+
 ## Resolved weak points
 
 - Copy + paste of 1,000 objects, edits team 2026-12-22 (IFC clinic, `scripts/view-bench.ts clinic`, worst frame, median of
