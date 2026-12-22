@@ -520,6 +520,7 @@ export function propertyRecords(s: EditSession, all: Iterable<PropertySets>, fti
       const kinds = fieldsOf.get(set) ?? fieldsOf.set(set, new Map()).get(set)!;
       for (const p of props) if (!kinds.has(p.name)) kinds.set(p.name, p.kind);
     }
+  const specs: { set: string; name: string; fields: RecordFieldSpec[]; kinds: Map<string, Property["kind"]>; names: Map<string, string> }[] = [];
   for (const [set, kinds] of fieldsOf) {
     const names = new Map<string, string>();
     const taken = new Set<string>();
@@ -533,8 +534,9 @@ export function propertyRecords(s: EditSession, all: Iterable<PropertySets>, fti
       names.set(name, field);
       fields.push({ name: field, kind: FIELD_KIND[kind], value: blank(kind) });
     }
-    formats.set(set, { index: named(set.slice(0, MAX_FIELD_NAME - 4), (n) => s.createRecordFormat(n, fields)), kinds, names });
+    specs.push({ set, name: set.slice(0, MAX_FIELD_NAME - 4), fields, kinds, names });
   }
+  s.createRecordFormats(specs).forEach((index, i) => formats.set(specs[i]!.set, { index, kinds: specs[i]!.kinds, names: specs[i]!.names }));
   /** the records the objects made wait for, attached at the end in one change */
   const records: { id: string; format: number; fields: Record<string, RecordValue> }[] = [];
   return {

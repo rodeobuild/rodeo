@@ -450,6 +450,43 @@ both("addMeshes and addMeshGroups, parts held flat beside parts given an array a
     check(d === null, `the top group named as it is placed, drawing ${t}: the records of naming it after (${d})`);
   }
 }
+{
+  // record formats made in one change: the records of making them one at a time, each with the first free name
+  const made = (once: boolean, t: number): { recs: Uint8Array[]; ids: string } => {
+    setQuickPlacing(true);
+    seed = 0x2545f491;
+    mathSeed = 99;
+    const q = rng(300 + t);
+    const s = fresh();
+    if (t % 2) s.createRecordFormat("Size", [{ name: "Width", kind: "number", value: 3 }]);
+    const kinds = ["text", "number", "boolean"] as const;
+    const formats = Array.from({ length: 1 + Math.floor(q() * 8) }, (_, i) => ({
+      name: ["Size", " Size", "", s.doc.layers()[0]!.name, `Set ${i}`][Math.floor(q() * 5)]!,
+      fields: Array.from({ length: 1 + Math.floor(q() * 6) }, (_, k) => {
+        const kind = kinds[Math.floor(q() * 3)]!;
+        return { name: `F${k}`, kind, value: kind === "text" ? "a".repeat(Math.floor(q() * 9)) : kind === "number" ? q() * 100 : q() < 0.5 };
+      }),
+    }));
+    const free = (name: string, make: (n: string) => number): number => {
+      const base = name.trim() || "Unnamed";
+      for (let n = 1; ; n++) {
+        try {
+          return make(n === 1 ? base : `${base} ${n}`);
+        } catch (err) {
+          if (!/already/.test(String(err))) throw err;
+        }
+      }
+    };
+    const ids = once ? s.createRecordFormats(formats) : formats.map((f) => free(f.name, (n) => s.createRecordFormat(n, f.fields)));
+    return { recs: s.records().slice(), ids: JSON.stringify([ids, s.doc.recordFormats(), ids.map((i) => s.doc.recordFormatFields(i))]) };
+  };
+  for (let t = 0; t < 80; t++) {
+    const a = made(false, t);
+    const b = made(true, t);
+    const d = differ(a.recs, b.recs);
+    check(d === null && a.ids === b.ids, `createRecordFormats, drawing ${t}: the records of one at a time (${d})`);
+  }
+}
 both("addMeshes, no part with a face", (s, layer) => s.addMeshes(layer, [[[0, 0, 0, 1, 0, 0]], []]));
 both("addMeshGroups", (s, layer) =>
   s.addMeshGroups(layer, [

@@ -5967,7 +5967,27 @@ export class Session implements EditSession {
   }
 
   createRecordFormat(name: string, fields: readonly RecordFieldSpec[]): number {
-    if (fields.some((f) => f.from !== undefined)) throw new Error("a new record format has no fields to keep");
+    this.checkName(name);
+    return this.makeRecordFormats([{ name, fields }])[0]!;
+  }
+
+  createRecordFormats(formats: readonly { readonly name: string; readonly fields: readonly RecordFieldSpec[] }[]): number[] {
+    if (!formats.length) return [];
+    const taken = new Set([...this.doc.names.values(), ...this.doc.layerRecs.map((l) => this.doc.layerName(l))]);
+    return this.makeRecordFormats(
+      formats.map(({ name, fields }) => {
+        const base = name.trim() || "Unnamed";
+        let free = base;
+        for (let n = 2; taken.has(free); n++) free = `${base} ${n}`;
+        taken.add(free);
+        return { name: free, fields };
+      }),
+    );
+  }
+
+  /** Record formats with these (free) names, in one change: each copied from the one made before it, as one at a time would. */
+  private makeRecordFormats(formats: readonly { readonly name: string; readonly fields: readonly RecordFieldSpec[] }[]): number[] {
+    if (formats.some((x) => x.fields.some((f) => f.from !== undefined))) throw new Error("a new record format has no fields to keep");
     // a data record format with only its defaults under it: other children (a choice list) aren't copied;
     // a texture shader's format is not a template, so a drawing's own format stays out of the shader list
     const tpl = findRecOfType(
@@ -5978,22 +5998,28 @@ export class Session implements EditSession {
     // none to copy: a new one, first in the class list so that list's end stays as it is
     const before = tpl ?? this.doc.classList?.children[0];
     if (!before) throw new Error("this drawing has no class list to keep a record format in");
-    this.checkName(name);
-    const copies = this.instantiate(tpl ? templateOf(tpl) : recordFormatTemplate(), before.owner);
-    const fresh = this.freshName();
-    copies[0] = encodeFormat(copies[0], fields);
-    setU16(copies[0], 0x1a, fresh);
-    const fmt = readFormat(copies[0]);
-    copies[1] = encodeRecord(copies[1], fmt, fields.map((f) => f.value));
-    setU16(copies[1], 0x50, fresh);
     const names = new Map(this.doc.names);
-    names.set(fresh, name);
+    const made: Uint8Array[][] = [];
+    let template = tpl ? templateOf(tpl) : recordFormatTemplate();
+    const indexes = formats.map(({ name, fields }) => {
+      const copies = this.instantiate(template, before.owner);
+      const fresh = this.freshName();
+      copies[0] = encodeFormat(copies[0], fields);
+      setU16(copies[0], 0x1a, fresh);
+      const fmt = readFormat(copies[0]);
+      copies[1] = encodeRecord(copies[1], fmt, fields.map((f) => f.value));
+      setU16(copies[1], 0x50, fresh);
+      names.set(fresh, name);
+      made.push(copies);
+      template = { recs: copies, parent: template.parent };
+      return fresh;
+    });
     const p = this.plan();
     this.writeNames(p, names);
-    // before the one copied, so the new format is never the last of its list
-    p.insert(before.index, copies);
+    // before the one copied, so a new format is never the last of its list
+    p.insert(before.index, made.reverse().flat());
     this.commit(p, "all", []);
-    return fresh;
+    return indexes;
   }
 
   editRecordFormat(format: number, fields: readonly RecordFieldSpec[]): void {

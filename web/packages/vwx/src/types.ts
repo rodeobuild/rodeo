@@ -2263,6 +2263,8 @@ export interface EditSession {
    * of one the drawing has; returns its name index.
    */
   createRecordFormat(name: string, fields: readonly RecordFieldSpec[]): number;
+  /** createRecordFormat for each of these, in one change, each named the first free of its name, "name 2"…; their name indexes in order. */
+  createRecordFormats(formats: readonly { readonly name: string; readonly fields: readonly RecordFieldSpec[] }[]): number[];
   /**
    * Sets a data record format's fields: kept ones (`from`) keep their values in every record of
    * the format, new ones start at their defaults there; fields left out go with their values.
