@@ -8,6 +8,7 @@
 
 import type { EditSession, SpliceOp } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
+import { documentBytes } from "../../app/writeOut.ts";
 import { historyOp, sha256Hex, storable, type HistoryOp } from "./history.ts";
 import * as db from "./store.ts";
 
@@ -44,10 +45,10 @@ class Sitting {
   /** every change this sitting made, in order: ops[i] is the history's op base + i */
   readonly ops: HistoryOp[] = [];
   /**
-   * the opening bytes, taken by snapshot(): before the records first change (the drawing as it was opened), or once
+   * the opening bytes, taken by openingBytes(): before the records first change (the drawing as it was opened), or once
    * the drawing has shown, whichever comes first; null until then
    */
-  private start: Uint8Array | null = null;
+  private start: Promise<Uint8Array | null> | null = null;
   /** the sitting was not recorded after all (its drawing is too big, or could not be written out): nothing is kept */
   private dropped = false;
   /** the stored history, once the opening bytes are matched to it */
@@ -79,7 +80,7 @@ class Sitting {
       session.applyRemote = apply;
     };
     // the opening bytes are written out before the records first change: they are the drawing as it was opened
-    session.doc.beforeChange(() => void this.snapshot());
+    session.doc.beforeChange(() => void this.openingBytes());
   }
 
   private push(op: SpliceOp): void {
@@ -87,34 +88,25 @@ class Sitting {
   }
 
   /**
-   * The opening bytes, taken once (snapshot). Asked for before any change, they are the drawing as it was opened:
-   * a change to the records runs snapshot first (beforeChange), so none is in them. Null when not recorded.
+   * The opening bytes, taken once: the drawing as it was opened, for a change to the records asks for them first
+   * (beforeChange) and they are the records as they are when asked for (documentBytes), written out in the workers when
+   * there are many. Matched to a history once written. Null when not recorded: over RECORD_LIMIT, or it can't be written.
    */
-  openingBytes(): Uint8Array | null {
-    return this.snapshot();
-  }
-
-  /**
-   * Takes the opening bytes (the drawing written out, a full serialisation that a drawing's first frame does not
-   * need) and matches them to a history. A drawing that cannot be written out, or is over RECORD_LIMIT, is not recorded.
-   */
-  private snapshot(): Uint8Array | null {
+  openingBytes(): Promise<Uint8Array | null> {
+    if (this.dropped) return Promise.resolve(null);
     if (this.start) return this.start;
-    if (this.dropped) return null;
-    let bytes: Uint8Array;
-    try {
-      bytes = this.session.doc.toBytes();
-    } catch {
-      this.drop();
-      return null;
-    }
-    if (bytes.length > RECORD_LIMIT) {
-      this.drop();
-      return null;
-    }
-    this.start = bytes;
-    this.attach();
-    return bytes;
+    // a drawing with parts still in its file is too big to record: its opening bytes are not read back from there
+    const written = this.session.doc.holdsParts() ? Promise.resolve(null) : documentBytes(this.session);
+    const start = written
+      .then((bytes) => (bytes && bytes.length <= RECORD_LIMIT ? bytes : null))
+      .catch(() => null)
+      .then((bytes) => {
+        if (!bytes) this.drop();
+        return bytes;
+      });
+    this.start = start;
+    this.attach(start);
+    return start;
   }
 
   /** Stops recording this sitting: nothing more is kept or stored, and the session is left as it was. */
@@ -128,11 +120,14 @@ class Sitting {
   }
 
   /** Matches the opening bytes to a history; from then on the ops are stored as they come. */
-  private attach(): void {
-    const startBytes = this.start!;
+  private attach(start: Promise<Uint8Array | null>): void {
+    const name = store.fileName;
+    // in the queue from now on, so that a drawing closed and opened again finds what was stored first
     void serial(async () => {
+      const startBytes = await start;
+      if (!startBytes) return;
       const hash = await sha256Hex(startBytes);
-      const found = await db.openHistory(hash, startBytes, store.fileName);
+      const found = await db.openHistory(hash, startBytes, name);
       this.historyId = found.id;
       this.base = found.base;
       await this.store();
@@ -171,20 +166,20 @@ class Sitting {
     const at = this.ops.length;
     whenIdle(() => {
       if (this.closed || this.ops.length !== at || this.session.dirty) return;
-      let bytes: Uint8Array;
-      try {
-        bytes = this.session.doc.toBytes();
-      } catch {
-        return;
-      }
-      if (bytes.length > SAVED_STATE_LIMIT) return;
-      void sha256Hex(bytes).then((hash) =>
-        serial(async () => {
+      // a drawing with parts still in its file has no saved state (nor opening bytes)
+      if (this.session.doc.holdsParts()) return;
+      const hashed = documentBytes(this.session).then(
+        (bytes) => (bytes.length > SAVED_STATE_LIMIT ? null : sha256Hex(bytes)),
+        () => null,
+      );
+      void hashed.then((hash) => {
+        if (hash === null) return;
+        void serial(async () => {
           await this.store();
           // only a state every op before it is stored for: the history is replayed up to it
           if (this.historyId !== null && this.stored >= at) await db.addSavedState(this.historyId, { hash, at: this.base + at });
-        }),
-      );
+        });
+      });
     });
   }
 
@@ -205,9 +200,9 @@ class Sitting {
 let current: Sitting | null = null;
 
 /** The changes made to the open drawing since it was opened, and its opening bytes (null: not recorded). */
-export function sessionRecording(): { readonly start: Uint8Array; readonly ops: readonly HistoryOp[]; readonly created: number } | null {
+export async function sessionRecording(): Promise<{ readonly start: Uint8Array; readonly ops: readonly HistoryOp[]; readonly created: number } | null> {
   const s = current;
-  const start = s?.openingBytes();
+  const start = await s?.openingBytes();
   return s && start ? { start, ops: s.ops.slice(), created: s.started } : null;
 }
 

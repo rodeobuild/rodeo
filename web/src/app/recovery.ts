@@ -9,7 +9,7 @@
 import { type EditSession, FileStream, heldTables } from "@rodeo.build/vwx";
 import { shell } from "../platform/shell.ts";
 import { asHandle, KeptHandle, keptList, keptReadSmall, keptRemove, keptWriteSmall } from "./shellFiles.ts";
-import { HOLD_FROM, sameFile, writeToFile } from "./writeOut.ts";
+import { documentBytes, HOLD_FROM, sameFile, writeToFile } from "./writeOut.ts";
 
 /** A browser copy: the drawing's bytes, kept in the browser's storage. */
 export interface Backup {
@@ -337,7 +337,7 @@ const browserStore: RecoveryStore = {
   keys: () => request("readonly", s => s.getAllKeys()),
   read: readBackup,
   write: async (key, session, name, savedAt) => {
-    await writeBackup(key, { name, bytes: session.doc.toBytes(), savedAt });
+    await writeBackup(key, { name, bytes: await documentBytes(session), savedAt });
   },
   remove: async (key) => {
     await deleteBackup(key);

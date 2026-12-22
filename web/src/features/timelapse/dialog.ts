@@ -39,7 +39,7 @@ const SOURCE_LABEL: Record<SourceKind, string> = { session: "This session", save
 /** The contents of a source; throws, with the reason, when it has none. */
 async function loadSource(kind: SourceKind): Promise<Source> {
   if (kind === "session") {
-    const r = sessionRecording();
+    const r = await sessionRecording();
     if (!r) throw new Error("This drawing is not recorded.");
     return { kind: "history", label: SOURCE_LABEL.session, start: r.start, ops: r.ops, created: r.created };
   }
@@ -250,7 +250,7 @@ class TimelapseDialog {
 
   /** Lists the sources, and shows the first one that has contents. */
   private async offerSources(): Promise<void> {
-    const sessionOk = sessionRecording() !== null;
+    const sessionOk = (await sessionRecording()) !== null;
     // storage can be blocked: then there is no saved history, and the rest still works
     const savedOk = sessionOk && (await hasSavedState().catch(() => false));
     const cloudOk = isCloudSource(documentSource());

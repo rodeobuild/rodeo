@@ -21,6 +21,7 @@ import { createServer } from "vite";
 const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
   { name: "vwx plan, symbols", file: "vwx/found-2026-12-21/onokennote-VectorworksTools/コンセントスイッチ照明サンプル.vwx" },
   { name: "vwx house, 3D", file: "vwx/found-2026-12-08/bedlam-floor-plan/floor-plan.vwx" },
+  { name: "vwx 2018, many records", file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx" },
   { name: "dwg 2018 blocks", file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg" },
   { name: "ifc4 house", file: "ifc/IFC4/ifc4rac_basic_sample_project.ifc" },
   { name: "ifc2x3 clinic", file: "ifc/IFC2X3/Clinic_A_20110906.ifc" },
@@ -160,6 +161,11 @@ for (const [k, d] of found.entries()) {
     await page.evaluate("new Promise((r) => setTimeout(r, 1500))");
   }
   await page.evaluate("new Promise((r) => setTimeout(r, 2500))");
+  // the drawing written out whole while someone works, as an autosave does: `worst` is the pause they feel
+  await measure(page, cdp, "copy out", async () => {
+    await page.evaluate("window.__app.documentBytes().then((b) => b.length)");
+    await settle();
+  });
   // the middle of the plan's canvas, and a sweep round it
   const c = await page.evaluate<{ x: number; y: number }>("(() => { const b = window.__app.canvas.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
   const sweep = async (steps: number, r: number): Promise<void> => {

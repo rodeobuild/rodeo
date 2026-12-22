@@ -43,6 +43,7 @@ export const RELEASES: readonly Release[] = [
 - Moving the pointer over a busy drawing no longer redraws all of it.
 - OBJ and Sweet Home 3D files open up to twice as fast.
 - IFC buildings open in the editor about 15% sooner.
+- Autosaving a big drawing no longer makes it pause.
 - Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),

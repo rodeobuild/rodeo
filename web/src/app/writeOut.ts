@@ -8,6 +8,7 @@
 // and still in the undo history) is read into memory first, before the file it was in is replaced.
 
 import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type StreamOptions, type VwxSink, type Written } from "@rodeo.build/vwx";
+import { deflateChunks } from "@rodeo.build/vwx/container";
 import { deflater, inflater } from "./inflate.ts";
 import { sourcesOf } from "./drawingSources.ts";
 
@@ -123,12 +124,15 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
 /** The drawing written out, in parts (each a slice of the file, the header patched once its size is known). */
 async function writtenParts(session: EditSession, onProgress?: (fraction: number) => void): Promise<Uint8Array<ArrayBuffer>[]> {
   const parts: Uint8Array<ArrayBuffer>[] = [];
+  const { deflate: send, ahead } = deflater();
+  // a worker is given a copy: should it stop, the run is compressed here and the drawing is written all the same
+  const deflate = (raw: Uint8Array): Promise<Uint8Array> => send(raw.slice()).catch(() => deflateChunks(raw));
   await session.doc.write(
     {
       write: async (bytes) => void parts.push(bytes as Uint8Array<ArrayBuffer>),
       patch: async (at, bytes) => parts[0].set(bytes, at),
     },
-    { ...deflater(), onProgress },
+    { deflate, ahead, onProgress },
   );
   return parts;
 }
@@ -138,9 +142,24 @@ export async function documentBlob(session: EditSession, onProgress?: (fraction:
   return new Blob(await writtenParts(session, onProgress), { type: "application/octet-stream" });
 }
 
-/** The drawing as .vwx bytes: toBytes() unless parts of it are still in its file, when they are read back as it is written. */
+/** a drawing whose records come to less is written on the page at once: it takes a few milliseconds */
+const AT_ONCE = 4 << 20;
+
+/** Whether the drawing's records come to less than AT_ONCE. */
+function isSmall(session: EditSession): boolean {
+  let left = AT_ONCE;
+  for (const d of session.records()) if ((left -= d.length) < 0) return false;
+  return true;
+}
+
+/**
+ * The drawing as .vwx bytes, as it is now: an edit made while it is written isn't in them. toBytes() for a small one; a
+ * bigger one is written a slice at a time and compressed in the workers, so an autosave doesn't stop the page, and parts
+ * still in its file are read back as it goes.
+ */
 export async function documentBytes(session: EditSession): Promise<Uint8Array> {
-  if (!session.doc.holdsParts()) return session.doc.toBytes();
+  const holds = session.doc.holdsParts();
+  if (!holds && isSmall(session)) return session.doc.toBytes();
   const parts = await writtenParts(session);
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
