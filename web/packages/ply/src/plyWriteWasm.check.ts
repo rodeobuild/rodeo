@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { differ, HandedToTypeScript, type Model3D, facesOf } from "@rodeo.build/format";
 import { parsePly as parsePlyTs } from "./read.ts";
 import { exportPly, plyFlat } from "./index.ts";
-import { MODULE_CLOUD_MIN_POINTS, plyCloudsFlat } from "./write.ts";
+import { MODULE_CLOUD_MIN_POINTS, PLY_BLOCK_POINTS, plyCloudBlocks } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -214,7 +214,7 @@ const bigDiff = [differ(rustOutput(bigModel, "binary"), await tsOutput(bigModel,
 check(!bigDiff, `the grid agrees${bigDiff ? `: ${bigDiff}` : ""}`);
 
 
-// point clouds (operation 3): the clouds after the vertices, as the TypeScript writes them, with and without colours
+// point clouds alone, in blocks (operation 4, plyCloudBlocks): the same bytes as the TypeScript, in both forms
 function randomCloudModel(r: () => number, points: number[]): Model3D {
   const objects = points.map((n, k) => {
     const xyz = new Float32Array(3 * n);
@@ -228,8 +228,7 @@ function randomCloudModel(r: () => number, points: number[]): Model3D {
     const rgb = r() < 0.6 ? Uint8Array.from({ length: 3 * n }, () => Math.floor(r() * 256)) : undefined;
     return { id: `c${k}`, name: "", className: "None", pieces: [], points: { origin, xyz, ...(rgb ? { rgb } : {}) } };
   });
-  const pieces = [{ color: COLOURS[Math.floor(r() * COLOURS.length)], opacity: 1, triangles: randomTriangles(r, 1 + Math.floor(r() * 40)) }];
-  return { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "o", name: "", className: "None", pieces }, ...objects] }] } as unknown as Model3D;
+  return { layers: [{ id: "l", name: "", elevation: 0, objects }] } as unknown as Model3D;
 }
 
 let cloudCompared = 0;
@@ -238,16 +237,12 @@ const cloudRounds = Number(process.env.PLY_WRITE_CLOUD_ROUNDS ?? 120);
 for (let round = 0; round < cloudRounds; round++) {
   const counts = Array.from({ length: 1 + Math.floor(r() * 3) }, () => (r() < 0.2 ? 0 : Math.floor(r() * 400)));
   const model = randomCloudModel(r, counts);
-  const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
   const clouds = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
-  for (const version of ["binary", "ascii"]) {
+  for (const version of ["binary", "ascii"] as const) {
     const ts = await tsOutput(model, version);
-    const flat = plyCloudsFlat(clouds);
-    if (!flat) throw new Error("plyCloudsFlat refused a made-up cloud");
-    const direct = wasm.strict(3, [...plyFlat(pieces), version, ...flat]);
-    const routed = exportPly(model, version as never);
+    const blocks = plyCloudBlocks(clouds, version);
     cloudCompared++;
-    const d = differ(direct, ts) || differ(routed, ts);
+    const d = blocks ? differ(blocks, ts) : "the module handed a block back";
     if (d) {
       cloudDiffs++;
       failures++;
@@ -255,32 +250,40 @@ for (let round = 0; round < cloudRounds; round++) {
     }
   }
 }
-check(cloudDiffs === 0, `${cloudCompared} models with point clouds agree (binary and ASCII, colours or none, NaN and infinite positions): ${cloudDiffs} differ`);
+check(cloudDiffs === 0, `${cloudCompared} models of point clouds in blocks agree (binary and ASCII, colours or none, NaN and infinite positions): ${cloudDiffs} differ`);
 
-// a big cloud, routed through exportPly (over MODULE_CLOUD_MIN_POINTS), timed warm
+// clouds of several blocks, and a model with a mesh (written in TypeScript, as before), and a million points timed warm
 {
-  const n = 1_000_000;
+  const n = 2 * PLY_BLOCK_POINTS + 123;
   const xyz = new Float32Array(3 * n);
   for (let i = 0; i < xyz.length; i++) xyz[i] = Math.fround(((i * 2654435761) % 100000) / 10 - 5000);
-  const big = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "c", name: "", className: "None", pieces: [], points: { origin: [530_099_000, 180_098_000, 20_000] as [number, number, number], xyz, rgb: Uint8Array.from({ length: 3 * n }, (_, i) => i % 251) } }] }] } as unknown as Model3D;
-  for (const version of ["binary", "ascii"]) {
+  const rgb = Uint8Array.from({ length: 3 * n }, (_, i) => i % 251);
+  const big = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "c", name: "", className: "None", pieces: [], points: { origin: [530_099_000, 180_098_000, 20_000] as [number, number, number], xyz, rgb } }] }] } as unknown as Model3D;
+  for (const version of ["binary", "ascii"] as const) {
     const ts = await tsOutput(big, version);
     const routed = exportPly(big, version as never);
     const d = differ(routed, ts);
-    console.log(`     cloud of ${n.toLocaleString("en")} points, ${version}: ${d ? "DIFFERS" : "same bytes"}`);
+    console.log(`     cloud of ${n.toLocaleString("en")} points in blocks, ${version}: ${d ? "DIFFERS" : "same bytes"}`);
     if (d) failures++;
   }
+  const meshed = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "o", name: "", className: "None", pieces: [{ color: "#4080c0", opacity: 1, triangles: randomTriangles(r, 20) }], points: { origin: [0, 0, 0] as [number, number, number], xyz: new Float32Array(30) } }] }] } as unknown as Model3D;
+  const dm = differ(exportPly(meshed, "binary"), await tsOutput(meshed, "binary"));
+  check(!dm, `a model with a mesh and a cloud is written as before (TypeScript)${dm ? `: ${dm}` : ""}`);
   const timeIt = async (f: () => unknown): Promise<number> => {
     await f();
-    const t0 = performance.now();
-    await f();
-    return performance.now() - t0;
+    const xs: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      await f();
+      xs.push(performance.now() - t0);
+    }
+    return xs.sort((a, b) => a - b)[1]!;
   };
   await wasm.use(null);
   const tsBin = await timeIt(() => exportPly(big, "binary"));
   await wasm.use(bytes);
   const rBin = await timeIt(() => exportPly(big, "binary"));
-  console.log(`     ${n.toLocaleString("en")} points binary: ${tsBin.toFixed(0)} ms TypeScript, ${rBin.toFixed(0)} ms module (warm)`);
+  console.log(`     ${n.toLocaleString("en")} points binary: ${tsBin.toFixed(0)} ms TypeScript, ${rBin.toFixed(0)} ms module blocks (median of three, warm)`);
   check(MODULE_CLOUD_MIN_POINTS > 0, `the cloud gate is ${MODULE_CLOUD_MIN_POINTS.toLocaleString("en")} points`);
 }
 

@@ -4,8 +4,7 @@
 //! ../src/write.ts's way: [pieces, colours, version], where pieces is the list of each piece's triangles
 //! (Float32Arrays), colours its three bytes a piece (flat) and version "ascii" or "binary". Operation 2 writes the same
 //! file from the model flat, [triangles, counts, version] (write.ts's plyFlat): every piece's floats in one
-//! Float32Array, or a list of each piece's, and four numbers a piece in a Float64Array, its float count and colour. Operation 3
-//! is operation 2 with point clouds after the vertices (write.rs's Cloud).
+//! Float32Array, or a list of each piece's, and four numbers a piece in a Float64Array, its float count and colour.
 
 pub mod read;
 pub mod write;
@@ -15,13 +14,12 @@ pub use read::read_ply;
 use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes, name, files] (files a Map, or
-/// undefined); 1 writes [pieces, colours, version]; 2 writes [triangles, counts, version]; 3 writes the same with the point
-/// clouds, [triangles, counts, version, cloudMeta, xyz, rgb].
+/// undefined); 1 writes [pieces, colours, version]; 2 writes [triangles, counts, version].
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1 => write::write_pieces(&input),
         2 => write::write_flat(&input),
-        3 => write::write_clouds(&input),
+        4 => write::write_cloud_block(&input),
         0 => {
             let files: Vec<(&str, &[u8])> = match input.at(2) {
                 Value::Map(kv) => kv
