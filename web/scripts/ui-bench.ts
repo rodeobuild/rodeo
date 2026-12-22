@@ -16,10 +16,10 @@
 // The line gives the median of each. Needs Playwright and the public samples, as ops-bench.ts does; BENCH_PORT sets the port (5510).
 
 import { execSync } from "node:child_process";
-import { appendFileSync, createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, loadavg } from "node:os";
-import { basename, join } from "node:path";
+import { homedir, loadavg, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { createServer } from "vite";
 
 const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
@@ -28,7 +28,7 @@ const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
   { name: "rvt omar", file: "rvt/found-2026-12-07b/omar-studio-34.rvt" },
 ];
 const SAMPLES = process.env.SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples");
-const SCRATCH = "/private/tmp/claude-501/s/003663422942/scratchpad/ui-bench";
+const SCRATCH = join(tmpdir(), "rodeo-ui-bench");
 const RUNS = 3;
 const STATES = ["none", "200", "all"] as const;
 type State = (typeof STATES)[number];
@@ -59,6 +59,7 @@ const kSlow = Number(take("--k") ?? 12);
 const top = Number(take("--top") ?? 15);
 const outFile = take("--out") ?? join(SCRATCH, `results-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.jsonl`);
 const words = args;
+mkdirSync(dirname(outFile), { recursive: true });
 
 interface Row {
   drawing: string;

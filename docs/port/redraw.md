@@ -443,6 +443,14 @@ the default and 31 decoded solids in one file (leaving either out of the message
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
+- The interface, 2026-12-22 (`web/scripts/ui-bench.ts`: palettes, dialogs, searches, selection commands, views; it cancels or
+  undoes each). Three big drawings with nothing selected, and the 344,000-record IFC house with 200 objects and with everything
+  selected: nothing there needed fixing. With a selection the slowest are Detach Record 108 ms and the 3D display modes 85 to 98;
+  on the 1.27-million-record home Center Drawing on Internal Origin takes 199 (one walk of the drawing, run once: left). A 300 px
+  turn of the 3D view paints in 360 to 390 ms over about 20 frames. Not measured: the home and the Revit file with a selection,
+  what opens no dialog in that state (about half the rows), and how long a first 3D model takes to show after a view switch.
+- Chrome against Node for each export, 2026-12-22, on the same house: only SketchUp was slower in Chrome (a route not taken,
+  below). 3DM is the slowest left there, 3.1 s (4.5 in Node). STL, USDZ, STEP and IGES gave no file to compare.
 - EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
   held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
   the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
