@@ -1,5 +1,5 @@
 // What an edit changed in a drawing's records, so the model can keep what it read from the rest.
-// Records are immutable once in the list, and the same bytes give back the same Rec in a drawing
+// Records are immutable once in the list, and bytes that stay in a drawing keep their Rec
 // (Model.recByData), so the changed records are the window between the common prefix and suffix of the lists before and
 // after the edit. A move on a drawing of a few hundred thousand objects changes a handful.
 

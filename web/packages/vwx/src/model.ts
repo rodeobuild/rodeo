@@ -1286,12 +1286,14 @@ export class Model implements VwxDocument {
   }
   roots: Rec[] = [];
   /**
-   * This drawing's Rec for each record's bytes, kept across rebuilds. Not shared with other
+   * This drawing's Rec for the bytes of each record in recList, kept across rebuilds (a record an edit takes out leaves it,
+   * and gets a new Rec should an undo bring it back). A Map: a WeakMap took four times as long to fill with an import of
+   * 2.4 million records, the garbage collector going through it again and again. Not shared with other
    * Models: the bytes are (a timelapse replays the live drawing's own records into a second Model
    * in the same page), but rebuild writes where each Rec sits in this drawing's tree, and a shared
    * Rec would leave the live drawing reading and editing at the other drawing's positions.
    */
-  private recByData = new WeakMap<Uint8Array, Rec>();
+  private recByData = new Map<Uint8Array, Rec>();
   /**
    * Whether recByData holds the Recs of recList. A first build makes its Recs without it (there is nothing to find in
    * it yet, and a drawing of 600,000 records paid 50 ms to fill it): byData() fills it from recList the first time a
@@ -1440,12 +1442,25 @@ export class Model implements VwxDocument {
    * recByData, filled (once) with the Recs of recList when it was not yet: called only where recList is still the list
    * the Recs were made for (the start of a rebuild, before it is replaced).
    */
-  private byData(): WeakMap<Uint8Array, Rec> {
+  private byData(): Map<Uint8Array, Rec> {
     if (!this.recByDataSeeded) {
       this.recByDataSeeded = true;
       for (const chunk of this.recList.chunkArrays()) for (const r of chunk) this.recByData.set(r.data, r);
     }
     return this.recByData;
+  }
+
+  /**
+   * Takes the Recs of `gone` out of recByData, but those a rebuild put back somewhere (marked `placed`). When more left
+   * than stay (`left`), the whole map is let go, and byData() fills it again when the next rebuild asks.
+   */
+  private forget(gone: readonly Rec[], placed: number, left: number): void {
+    if (gone.length > left) {
+      this.recByData = new Map();
+      this.recByDataSeeded = false;
+      return;
+    }
+    for (const r of gone) if (r.mark !== placed && this.recByData.get(r.data) === r) this.recByData.delete(r.data);
   }
 
   /**
@@ -1536,6 +1551,7 @@ export class Model implements VwxDocument {
       recs = Chunked.of(walked);
       while (i < before.length) gone.push(was(i++)!);
     }
+    this.forget(gone, bySplices ? stamp + 1 : stamp, recs.length);
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);

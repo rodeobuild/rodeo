@@ -91,7 +91,6 @@ for (const [name, file] of wanted) {
     ["duplicate many", () => void session.duplicateObjects(many, 50, 50)],
     ["undo", () => session.undo()],
     ["redo", () => session.redo()],
-    ["delete ten", () => session.deleteObjects(session.doc.objects(layer.id).filter((o) => o.shape && !o.id.includes("/")).slice(-10).map((o) => o.id))],
     ["3D after an edit", () => {
       session.moveObjects([one], 1, 0);
       doc.model3d?.();
@@ -106,6 +105,7 @@ for (const [name, file] of wanted) {
     ["to 3D polygons", undone(() => void session.convertTo3DPolygons(many))],
     ["to groups", undone(() => void session.convertToGroups(many))],
     ["group and ungroup", undone(() => void session.ungroupObjects([session.groupObjects(many)]))],
+    ["delete ten", () => session.deleteObjects(session.doc.objects(layer.id).filter((o) => o.shape && !o.id.includes("/")).slice(-10).map((o) => o.id))],
   ];
   for (const [step, run] of steps) {
     refused = "";
