@@ -10,7 +10,9 @@
 //! keys, the pick (or the object and corners) and, for 4008, each set's world matrix as the call gives it (never kept).
 //! setMatrices (4009) keeps a set's world matrix under its key, so objectCornersHeld (4007) takes only the keys and the
 //! object: the TypeScript sends a matrix again only when it changed. setsWithObject (4010) lists the kept sets that hold an
-//! object, so the TypeScript compares and sends matrices for those only. A key the module does not hold (or a set with no
+//! object, so the TypeScript compares and sends matrices for those only. holdStart (4011) and holdPart (4012) keep a big group
+//! sent in pieces: the room a call reserves for its input is four times the input, so one message of a 36 MB group left
+//! about 220 MB of module memory, and the pieces leave the group's own bytes and a piece's. A key the module does not hold (or a set with no
 //! matrix kept) answers the number -1, and the TypeScript holds again and asks once more. Each held group counts once as
 //! held (rodeo_held), like the bounds layers.
 
@@ -362,17 +364,88 @@ fn hold_set(input: &Value) -> Res<Value> {
         Value::Nums(n) if n.is_empty() => Vec::new(),
         _ => return Err(to_typescript("the positions are a Float32Array")),
     };
-    let held = Held { runs, xyz, mat: None, identity: 0 };
+    keep(key, Held { runs, xyz, mat: None, identity: 0 });
+    Ok(Value::Num(1.0))
+}
+
+/// Keeps a group under key in place of one kept under it (counted once as held, like the bounds layers).
+fn keep(key: u64, held: Held) {
     let fresh = HELD_SETS.with(|h| h.borrow_mut().insert(key, held).is_none());
     if fresh {
         hold(1);
     }
+}
+
+/// A big group being sent in pieces (holdStart, holdPart): its arrays, filled to their full lengths (runs_n, xyz_n) and
+/// only then kept. A message holds its whole input and the room a call reserves for it (4 times the input, see
+/// rodeo_format's call), so a 36 MB group sent at once left about 110 MB of module memory; in pieces it takes the
+/// group's own bytes and one piece's.
+struct Pending {
+    held: Held,
+    runs_n: usize,
+    xyz_n: usize,
+}
+
+thread_local! {
+    static PENDING_SETS: RefCell<KeyMap<Pending>> = RefCell::new(KeyMap::default());
+}
+
+/// holdStart (4011): input [key, runs count, positions count]. Starts a group under key, sized once, not kept until its
+/// pieces are all in (holdPart). Answer 1.
+fn hold_start(input: &Value) -> Res<Value> {
+    let key = key_of(input.at(0))?;
+    let runs_n = num_of(input.at(1), "the run count is a number")? as usize;
+    let xyz_n = num_of(input.at(2), "the position count is a number")? as usize;
+    let pending = Pending {
+        held: Held { runs: Vec::with_capacity(runs_n), xyz: Vec::with_capacity(xyz_n), mat: None, identity: 0 },
+        runs_n,
+        xyz_n,
+    };
+    PENDING_SETS.with(|p| p.borrow_mut().insert(key, pending));
     Ok(Value::Num(1.0))
 }
 
-/// drop (4005): input [key]. Lets the group under key go (nothing when it is not kept). Answer 1 when it was kept, else 0.
+/// holdPart (4012): input [key, 0 for runs or 1 for positions, the piece]. Appends the piece to the group being started
+/// under key, and keeps the group once both lists are full. Answer 1; the number -1 when no group is being started there.
+fn hold_part(input: &Value) -> Res<Value> {
+    let key = key_of(input.at(0))?;
+    let which = num_of(input.at(1), "the list is 0 or 1")?;
+    let done = PENDING_SETS.with(|p| -> Res<Option<Held>> {
+        let mut map = p.borrow_mut();
+        let pending = match map.get_mut(&key) {
+            Some(x) => x,
+            None => return Ok(None),
+        };
+        if which == 0.0 {
+            match input.at(2) {
+                Value::I32s(a) => pending.held.runs.extend_from_slice(a),
+                _ => return Err(to_typescript("the run piece is an Int32Array")),
+            }
+        } else {
+            match input.at(2) {
+                Value::F32s(a) => pending.held.xyz.extend_from_slice(a),
+                _ => return Err(to_typescript("the position piece is a Float32Array")),
+            }
+        }
+        if pending.held.runs.len() >= pending.runs_n && pending.held.xyz.len() >= pending.xyz_n {
+            let finished = map.remove(&key).map(|x| x.held);
+            return Ok(finished);
+        }
+        Ok(None)
+    })?;
+    match done {
+        Some(held) => keep(key, held),
+        None if PENDING_SETS.with(|p| p.borrow().contains_key(&key)) => {}
+        None => return Ok(Value::Num(-1.0)),
+    }
+    Ok(Value::Num(1.0))
+}
+
+/// drop (4005): input [key]. Lets the group under key go (nothing when it is not kept), and one being started there.
+/// Answer 1 when it was kept, else 0.
 fn drop_set(input: &Value) -> Res<Value> {
     let key = key_of(input.at(0))?;
+    PENDING_SETS.with(|p| p.borrow_mut().remove(&key));
     let gone = HELD_SETS.with(|h| h.borrow_mut().remove(&key).is_some());
     if gone {
         release(1);
@@ -557,6 +630,8 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
         8 => corners_match_held(&input),
         9 => set_matrices(&input),
         10 => sets_with_object(&input),
+        11 => hold_start(&input),
+        12 => hold_part(&input),
         13..=15 => crate::view_index::call(own, input),
         _ => Err(format!("no operation {own} in module 40")),
     }
