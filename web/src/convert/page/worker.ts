@@ -20,7 +20,12 @@ import { occtLib, releaseOcct } from "../../app/occtLib.ts";
 import { releaseRhino, rhinoLib } from "../../app/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 import { previewMesh } from "./previewMesh.ts";
+import { withWasm } from "../../app/formatWasm.ts";
 import { browserRevit, browserRevitAgain } from "../../app/rvtBrowser.ts";
+
+// The preview's clustering and placing run in geom.wasm (module 73): started here without waiting, so a small file's
+// preview is not held up by the download; until it is in use the TypeScript makes the preview.
+void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
 
 /**
  * What the page sends the worker. `id` is a read's id (the drawing it makes), or the drawing a write or drop is for.

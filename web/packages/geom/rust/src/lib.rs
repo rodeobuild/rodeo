@@ -78,6 +78,7 @@ pub mod freehand;
 pub mod double_line;
 pub mod dimension_layout;
 pub mod tool_hits;
+pub mod preview_mesh;
 pub mod lisp_commands;
 pub mod lisp_select;
 pub mod lisp_trans;
@@ -184,6 +185,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         62 => lisp_trans::call(own, &input),
         63 => lisp_region::call(own, &input),
         64 => guest_bulge::call(own, &input),
+        73 => preview_mesh::call(own, input),
         80 => hatch_lines::call(own, input),
         81 => hatch_lines::call_tiles(own, input),
         _ => Err(format!("no operation {op}")),

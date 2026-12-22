@@ -1,6 +1,6 @@
 # Interface (stays TypeScript)
 
-Claimed by: —
+Claimed by: claude/rust-port-optimization-507bb5 (team preview, 2026-12-22)
 Paths: `web/src/admin` `web/src/landing` `web/src/convert/page` `web/src/app/looks` `web/src/features/touch` `web/src/mcpviewer` `web/src/platform` `web/src/app/dock.ts` `web/src/app/toolbar.ts` `web/src/app/viewPanes.ts` `web/src/app/floatingPanes.ts` `web/src/app/app.ts`
 Crates: none.
 
@@ -24,8 +24,24 @@ real geometry moves to its section's page.
 - [ ] ➖ **Landing scene** — `web/src/landing/scene/index.ts`, `web/src/landing/scene/house.ts` — — — — THREE scene of the landing page
 - [ ] ➖ **Converter page** — `web/src/convert/page/main.ts` — — — — DOM of the converter page
 - [ ] ➖ **Touch icons** — `web/src/features/touch/make-icons.ts` — — — — icon drawing script
-- [ ] ⬜ **Preview triangles and dots** — `web/src/convert/page/previewMesh.ts` — — — — previewOfMeshes (vertex clustering of up to 4M triangles, grids tried in turn) and previewOfClouds (a drawing's point clouds placed by their matrices, every n-th past 4M points); once per file read on the converter page, the chat viewer and Send, in a worker; about 200 lines
+- [x] ✅ **Preview triangles and dots** — `web/src/convert/page/previewMesh.ts` — geom 73 (ops 7301 to 7306, `rust/src/preview_mesh.rs`) — `web/packages/geom/src/previewMeshWasm.check.ts` — previewOfMeshes (clustering, the plan held in the module, positions and colours written into the caller's arrays) and previewOfClouds (placing, colours by stride); the editor file keeps the limits and previewMesh(drawing); worker.ts and mcpviewer/read.ts start geom.wasm without waiting
 
 ## Weak points
+
+- **Preview of a 4.5 million triangle model, memory**: whole-process peak 995 MB on the module against 546 MB in TypeScript
+  (input alone 268 MB; `/usr/bin/time -l`, separate processes, geom plan with 3M and 1.5M triangles, limit 4M). The module
+  copies the triangles in (162 MB, held from the plan to the free so the positions and colours can be written), and builds
+  each output array in its own memory before it is encoded into a message, so each array costs two copies in the module.
+  Fixing it needs a format change (an output room the caller allocates, as the input rooms are) — not made, as packages/format
+  is out of this change. The module's memory stays at its peak until the worker's instance is renewed: wasm.ts renews it
+  after IDLE_RENEW_MS once nothing is held and memory is past 64 MB, so an idle worker gives it back.
+- **Preview of a 300,000 triangle model (fits)**: module 6.4 ms against TypeScript 2.4 ms: the input copy and the two output
+  copies, with nothing clustered. Small models (2,000 triangles) are level (0.1 ms each).
+- **Clustering grid search**: 4.5 million triangles, the grid passes (about a dozen, each stopped at the limit once it is past
+  it) take 0.58 s in the module, the whole preview 0.83 s against 1.03 s in TypeScript. The passes cannot be shared: a
+  coarser grid's cells are not provably the finer grid's cells in floating point, and keeping per-triangle cells costs the
+  input's size again.
+- **Point clouds**: placed by the module in one call per cloud and colours in another (the colours are the TypeScript's
+  coloursOf, which the module does not take); not timed separately.
 
 ## Notes

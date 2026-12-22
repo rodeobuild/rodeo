@@ -18,6 +18,7 @@ import {
 } from "../convert/index.ts";
 import type { PreviewMesh } from "../convert/page/preview3d.ts";
 import { previewMesh } from "../convert/page/previewMesh.ts";
+import { withWasm } from "../app/formatWasm.ts";
 import { ifcReader } from "../app/ifcLoader.ts";
 import { convertInWorker } from "../app/nativeImport.ts";
 import { cancelXt, stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
@@ -59,6 +60,8 @@ export interface Reading {
 
 /** Reads a file's bytes. `progress` gets the reader's steps. Throws with the reason when the file can't be read. */
 export async function readFile(bytes: Uint8Array, name: string, progress: (step: string) => void): Promise<Reading> {
+  // the preview's clustering runs in geom.wasm once it is in (not waited for: the TypeScript makes the preview until then)
+  void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
   const drawing = await readAny(bytes, name, { progress });
   const summary = describe(drawing);
   const mesh = previewMesh(drawing);
