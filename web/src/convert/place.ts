@@ -485,9 +485,11 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
   // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
   // the corner transform runs in pdf.wasm (placeCorners, operation 255). With `consume` the reader's corners are let go
   // of as each part is placed (the caller will not read them again): a big model then holds one copy of its corners, not two.
+  // Not where a part is listed twice: the second would be placed from corners already placed.
+  const letGo = consume && new Set(model.parts).size === model.parts.length;
   const parts = model.parts.map((p): FlatFaces => {
     const xyz = placeCorners(p.xyz, yUp, mm);
-    if (consume) (p as { xyz: Float64Array }).xyz = xyz;
+    if (letGo) (p as { xyz: Float64Array }).xyz = xyz;
     return { xyz, starts: p.starts };
   });
   const shapes = model.shapes ?? [];
