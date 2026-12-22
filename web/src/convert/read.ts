@@ -163,7 +163,7 @@ function watchEdits(session: EditSession, sources: readonly HeadlessSource[]): v
 }
 
 /** The format of bytes whose name says none the converter reads: a Rodeo file, a PDF, a DWG, a glTF or a packaged format by its first bytes, else null. */
-function sniff(bytes: Uint8Array): string | null {
+export function sniff(bytes: Uint8Array): string | null {
   if (looksLikeRodeo(bytes)) return "rodeo";
   // a MiniCAD 7 drawing (.mcd, 1997) by its signature (packages/vwx/src/mcd.ts)
   if (looksLikeMcd(bytes)) return "mcd";
