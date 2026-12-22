@@ -380,8 +380,15 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     // an annotation's lines and surfaces are read from every batch: the skeleton keeps a surface in each batch, but its
     // annotation's holder is in one, so each batch gives what it links, and one taken from an earlier batch is not taken again.
     // The skips are counted from the first batch only, as they were before batches
-    pmiLines.push(...side.lines.filter((l) => takeNew(seenPmi, lineKey(l), here)));
-    pmiSurfaces.push(...side.surfaces.filter((x) => takeNew(seenPmi, surfaceKey(x), here)));
+    // (a file read in one batch has no earlier batch to be taken again from: its keys, which stringify each surface's
+    // triangles, are not made)
+    if (all.length === 1) {
+      pmiLines.push(...side.lines);
+      pmiSurfaces.push(...side.surfaces);
+    } else {
+      pmiLines.push(...side.lines.filter((l) => takeNew(seenPmi, lineKey(l), here)));
+      pmiSurfaces.push(...side.surfaces.filter((x) => takeNew(seenPmi, surfaceKey(x), here)));
+    }
     if (i === 0) {
       applySkips(walk.skipped, side.graphSkipped);
       applySkips(walk.skipped, side.viewSkipped);

@@ -1,6 +1,6 @@
 # File formats (readers and writers)
 
-Claimed by: —
+Claimed by: cad team (branch worktree-agent-a0c9ff9db51730e8d, 2026-12-22: CAD and STEP open speed)
 Paths: `web/packages`
 Crates: every format package has its own crate (`npx tsx scripts/rust.ts check` lists them: 79 modules).
 
@@ -39,13 +39,65 @@ doesn't apply.
 - [x] ✅ **Point clouds in PLY and glTF exports** — `web/packages/ply/src/write.ts` `web/packages/gltf/src/write.ts` — ply `web/packages/ply/rust/src/write.rs` (op 4, a model of clouds alone in blocks of 131,072 points: binary blocks straight into the file, ASCII joined) and gltf `web/packages/gltf/rust/src/write.rs` (op 8, the clouds' binary in blocks, POINTS meshes with COLOR_0 as 16-bit normalised; a model with meshes stays in TypeScript) — `web/packages/ply/src/plyWriteWasm.check.ts`, `web/packages/gltf/src/gltfWriteWasm.check.ts`, `web/packages/ply/src/plyExportRoute.check.ts`, `web/packages/gltf/src/gltfExportRoute.check.ts` — byte-identical to the TypeScript (927 PLY comparisons; 60 glTF scenes with clouds and the edges; a million points the same). At 10,000,000 points, peak memory, module against TypeScript: PLY binary 391 MB against 390 MB (53 ms against 131), PLY ASCII 1,342 MB against 1,538 MB (1.2 s against 4.4 s), glTF 488 MB against 491 MB (139 ms against 157). The gate is 10,000 points, from fresh first calls measured earlier (PLY binary level at 10,000, ASCII ahead; glTF 10,000 2.1 against 2.6, 100,000 3.6 against 9.2).
 - [ ] ➖ **Point-cloud records** — `web/packages/vwx/src/cloudObject.ts` — — — — Judged 2026-12-22 (Node, 40M points, best of 5): cloudBody (16.5 ms) and readCloud (12.3 ms) are one typed-array copy each way, the cost itself: readCloud views the record's bytes in place when aligned. boxOf (163 ms, only when a cloud has no box) and modelPointsOf's turn of a turned cloud (120 ms) run once per open or save, and copying 480 MB of points into the module costs about what either loop does, and the memory twice. Done in TypeScript: planPoints colours only the points it keeps (cloudColours with a stride): 40M points, 1M kept, Height 47.5 ms, Intensity 49.8, Class 30.6 (the whole cloud's colours before: 392, 566, 654 ms). Check: `web/packages/vwx/src/cloudObjectWasm.check.ts`, 720 colour + 120 plan + 4 record cases, 0 differences.
 
+- [ ] ➖ **CAD open: OpenCascade starts while the CAD module converts** — `web/packages/mcad/src/read.ts` (readNative) — — `web/src/import/native.check.ts`, `web/src/import/fcstd.check.ts` — the OCCT start (its module's compile and start: 26 to 30 ms cold for most samples, about 300 ms for the inventor one) is begun before cadmpeg's to_step rather than after it, and the first read takes that instance. In Node the to_step call is synchronous, so the start still runs after it and the wall time is the same (sldprt 1944 ms, f3d 2171, inventor 1159, before 1950, 2229, 1157). In the editor the conversion runs in a worker (`convertInWorker`), so the start on the page overlaps it: not measured in a browser. The read model is unchanged: the hash of what each of the 241 public CAD and STEP samples reads as (a Vectorworks write of the drawing) is the same before and after, 231 readable and 10 refused with the same reasons. Done in TypeScript (no op).
+- [ ] ➖ **STEP reader: PMI keys for a one-batch file** — `web/packages/step/src/read.ts` (readShapes) — — `web/src/import/step.check.ts`, `web/src/import/stepColours.check.ts`, `web/packages/step/src/stepBatchWasm.check.ts` — the duplicate test across batches stringified every PMI surface's triangles (`surfaceKey`, 47 ms on the 6.1 MB AP242 sample), though with one batch nothing can repeat. A file read in one batch now takes every line and surface without the keys (the same as before: the set starts empty). The 241-sample hash is unchanged; the NIST AP242 open went from 2134 to 2059 ms (one run each, inside the 20% noise).
+- [ ] ➖ **OCCT's mesh out to JavaScript (emval)** — `web/node_modules/occt-import-js/dist/occt-import-js.js` (third-party, not edited) — — — the JS side of OpenCascade's result: per open, FreeCAD BIMExample 0.83 s (114 BREP shapes), STEP AP242 0.27 s, STEPZ beam 0.12 s (CPU profile, `__emval_take_value`, `__emval_get_property`, `__emval_decref`, `requireRegisteredType`, `wasm-to-js`). Not changed: the handle table and the type readers are closures inside the glue, so a replacement made at instantiation would copy them and their state, and a change that is not byte-for-byte safe. The lever is in occt-import-js itself: hand each mesh over as typed arrays, not element by element through embind.
+- [ ] ➖ **cadmpeg at opt-level 2 or 3** — `web/scripts/cadmpeg-wasm/Cargo.toml` (release profile: `opt-level = "z"`, fat LTO) — — — the NX module built from the same source at three levels (the numbers are in the Notes, "CAD opens by stage"): cold to_step 1.37 s at z, 0.81 at 3, 0.77 at 2; end to end (fresh process) 1.85 s, 1.30 s, 1.32 s, about 30% faster. brotli -q 9 grows 41% (2) and 47% (3). The rule is a size growth under 25%, so the modules stay at z; not rebuilt. The rebuild also can't be made from the pinned commit here (see Notes).
+
+
 ## Weak points
 
+- **CAD module, the second open in one session**: `letGoOfIdleMemory` (packages/format/src/wasm.ts, called by `drawingModules` in `web/src/convert/modules.ts` before a read places its drawing) renews every module past 64 MB that holds nothing, by starting it again. Measured on the SolidWorks sample, the second open in the same process: 688 ms, and the open itself as before (cold 1.9 s, warm 2.3 s). A fresh process (flow-bench, the editor's first open) doesn't pay it. The renewal is the format package's memory rule, and packages/format is outside this section: the lever is the rule, or skipping the renewal for a module this read didn't use. Not changed.
+- **cadmpeg's NX reader, time inside to_step** (vendored module, upstream code): on the NIST NX part (1.2 MB), a profile of 3 calls to to_step with the names kept (a scratch build of the same source): about 25% in `memcmp` and slice equality reached from `cadmpeg_codec_nx::om::state_status::operation_state_status_row_at` (a row found by comparing names), about 18% in serde_json parsing, about 18% in cadmpeg's own checks (`cadmpeg_ir` native compare and canon), about 12% in the NX codec's decode. The STEP text writer's own named frames are under 1%. Upstream fix, not ours.
+- **FreeCAD**: 114 BREP shapes are read per open, each distinct (hashed, no repeat), so no read can be shared. 2.2 s of the 3.3 s is OpenCascade's own reading and meshing, 0.8 s is the emval hand-over above.
 
 ## Notes
 
 The Vectorworks and Archicad decoders move slice by slice in [docs/formats/vwx.md](../formats/vwx.md) and
 [docs/formats/pln.md](../formats/pln.md).
+
+### CAD opens by stage (2026-12-22)
+
+Fresh Node process, one open of the biggest public sample of each extension (the bench's `--wide` picks), the same
+stages timed by wrapping the converter's loaders (`convertCad`, `occtFresh`, the OCCT reading functions); "other" is the
+rest of the open (the STEP text, the placing). Milliseconds, cold (the first open of a process) and warm (the median of
+the next five in that process). The cadmpeg read and the STEP write are one `to_step` call: they are not timed apart
+(the profile of the NX part below is the split).
+
+| Format (sample) | cadmpeg start | to_step (read + STEP text) | OCCT start | OCCT read, mesh, out (its JS hand-over) | other | total cold | total warm | bench, cold |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| CATIA .catpart (nist_ctc_02, 4.0 MB) | 25 | 2,250 (warm 1,797) | 29 | 173 | 43 | 2,520 | 1,930 | 2,506 |
+| Fusion .f3d (1WireRGBWController, 1.3 MB) | 19 | 1,365 (1,108) | 27 | 734 | 84 | 2,229 | 2,380 | 2,247 |
+| SolidWorks .sldprt (nist_ftc_08, 0.9 MB) | 23 | 1,237 (1,018) | 26 | 586 | 78 | 1,950 | 2,266 | 2,012 |
+| NX .prt (nist_ctc_03, 1.2 MB) | 12 | 1,370 (1,117) | 28 | 377 | 60 | 1,847 | 1,442 | 1,923 |
+| Inventor .ipt (INV_nist_ctc_01, 0.5 MB) | 11 | 480 (310) | 301 | 310 | 55 | 1,157 | 569 | 1,182 |
+| FreeCAD .fcstd (BIMExample, 2.1 MB; no cadmpeg: Rodeo's own reader, 114 OCCT BREP reads) | - | - | 38 | 3,033 | 241 | 3,312 | 3,296 | 3,382 |
+| STEP .stp (nist_ftc_09 AP242, 6.1 MB; no cadmpeg) | - | - | 28 | 1,705 | 346 | 2,079 | 2,377 | 2,134 |
+| STEPZ .stpz (Beam, 0.4 MB; no cadmpeg) | - | - | 26 | 1,340 | 133 | 1,499 | 1,331 | 1,536 |
+
+The OCCT columns for FreeCAD and STEP are the whole of their reads. Per open, over two opens of each (CPU profile):
+the OCCT wasm (read and mesh) is 2.2 s for FreeCAD, 1.65 s for STEP, 1.36 s for STEPZ; its JS hand-over is 0.83, 0.27
+and 0.12 s; the TypeScript is 0.17, 0.17 and 0.04 s. The module start is 10 to 25 ms cold; the first to_step is 170 to 450 ms
+slower than the warm ones because V8 compiles the module's functions at their first call.
+
+Opt-level (the NX module built from the same cadmpeg source, `scripts/cadmpeg-wasm/Cargo.toml` with `opt-level` changed by
+the environment; no `wasm-opt`, which this Mac doesn't have, in any of the three):
+
+| Build | raw MB | brotli -q 9 MB | to_step cold (median of 3) | to_step warm | end to end cold | end to end warm |
+|---|--:|--:|--:|--:|--:|--:|
+| z (the vendored release profile) | 11.57 | 2.73 | 1,374 | 1,122 | 1,854 | 1,456 |
+| 2 | 19.32 | 3.85 (+41%) | 765 | 442 | 1,315 | 769 |
+| 3 | 20.29 | 4.00 (+47%) | 807 | 435 | 1,301 | 765 |
+
+The rule for a faster build is a brotli growth under about 25% and at least 25% faster end to end: 2 and 3 are about 30%
+faster but grow 41 to 47%, so the vendored modules stay at z. The rebuild would also need the pinned commit (98f2ce90),
+which is not in the local clone (~/Desktop/openvwx-scratch/cadmpeg/src is at c688932a84, 2026-11-09): its
+`cadmpeg-wasm.patch` has no hunk that applies there (the code it changed is gone), and `scripts/cadmpeg-wasm/src/lib.rs`
+needed seven call changes to the clone's API (the decode, check and plan calls, and the removed Strictness and
+GeometryFindings), which were made in a scratch copy only.
+
+Read-model check of the two changes above: 241 public samples (catia, f3d, sldprt, nx, inventor, fcstd, step folders), each
+read and written as a Vectorworks file, hashed before and after: 0 differences (231 read, 10 refused with the same message).
 
 ## Resolved weak points
 
