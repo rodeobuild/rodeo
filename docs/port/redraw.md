@@ -748,3 +748,41 @@ that follow it closely wait as before.
 | to the front | 119, 135 | 84 | 70, 71 | 41 |
 
 Move 200 and group 20 on the sh3d home are unchanged (about 300 and 165 ms): there the meshes themselves are made again.
+
+## 2026-12-22 night: many meshes moved or grouped (redraw team): tried, nothing landed
+
+Target: move 200 and group 20 on the sh3d home in 3D (about 300 and 165 ms to the frame). Nothing is committed: the two
+ideas below were measured, and neither beat the TypeScript. `BENCH_PORT=5521 ops-bench.ts --3d --op "move 200" --top 40 sh3d`,
+ms to the frame (`call` is the call alone).
+
+Where the time goes now (one profile, `--top 40`): after the call (about 220 of 297 ms),
+- `meshGeometry` (model3d.ts) remakes the 200 moved meshes: 69 ms inside `walkGroup`, 56 ms of it its own loop (per face:
+  `readAttrs` 4.5 ms, `tdmdInt` 6.5 ms, which runs twice per face, `ownTexture` and then `textureOf` on the same record;
+  `Growing.take` 3.9 ms; the `Map` key string). `apply` (model3d.ts:249) 8 ms.
+- `view3d.ts` `build` and `merge` 18 ms: a group holding a moved mesh is merged again whole (`sameMeshes` fails for it).
+- `buildModel3d` 105 ms in all with `walkChildren`; `setModel` 18 ms; `bufferData` 2.6 ms.
+
+Inside the call (about 79 ms): `moveObjects` → `translate` 19 ms (`translateRecord`, `planBounds` 9 ms self), `commit` 56 ms
+(`onDocChange`: quickstart's `hasObjects` → `index` → `objectIndex.update` 42 ms, of which `patch` 19, and `replaceInfo`'s
+`indexOf` per moved object; the timelapse's `pack` → `movedOf` 12 ms).
+
+Tried, in this order (median of three per row, alternated where two were run):
+
+| Variant | Shown, ms | In the call, ms | Result |
+|---|--:|--:|---|
+| Before (HEAD) | 304, 303, 320 | 81, 83, 84 | |
+| `textureOf` given the face's own texture already read (`textureFrom`, no second `tdmdInt` per face) | 292, 316, 320 | 80, 85, 86 | no gain beyond the noise (about 15 ms run to run); reverted |
+| `meshGeometry` through vwx.wasm op 619 (`mesh_geometry` in model3d_body.rs), TypeScript body kept as the fallback | 634, 585, 552 | 92, 87, 82 | about twice as slow: each walked mesh's children, grandchildren and class data are copied into the call's objects, and the loop in Rust is not where the time is; reverted |
+
+Check run on the op 619 variant: `vwxModel3dBodyWasm.check.ts` passed (113,957 comparisons, 0 failures, 0 handed to the
+TypeScript). That only means something once its reference is the TypeScript body: with `meshGeometry` routed to the module
+its reference was the module itself, so the check compared it with itself. Any future route of `meshGeometry` must point
+the check's `meshShape` at `meshGeometryTs`.
+
+Not tried, and why: shifting the old plan lines for a moved mesh (not bit-exact, see 2026-12-22 above); batching the 200
+remade meshes into one wasm call (the variant above shows the per-mesh boundary cost; a batch would need the whole walk
+inside the module, which op 941 already does for big drawings, and the sh3d home is below its threshold); group 20's rebuild
+(`rehangSpliced`, `hold`, `splicedRecs`, 51 ms: already walks only the records the splice reached, so no whole-list walk was
+found to remove; not profiled further). Open for a next session: `objectIndex.replaceInfo` looks each moved object up
+with `indexOf` in its layer's list (a map from object to position would drop it: about 0.5 ms here, more on a layer of
+thousands); the timelapse's `movedOf` (12 ms per move) could run after the frame, if its inputs are kept.
