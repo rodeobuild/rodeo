@@ -117,6 +117,26 @@ a 3D build opens (`Model.restMirror`), the 3D groups and the plan's boxes in geo
 in 3D after a rest about 20 ms more. A module holding nothing is started again small, so 330 to 500 MB goes back.
 Still open: the 3D view's positions are held twice in the page (the model's meshes and three's merged ones, 107 MB each on the home).
 
+**Over many edits** (2026-12-22, 3D shown, five objects nudged or pasted 300 times, MB as above). A mesh keeps its vertices in world
+places, so a nudge of an import rewrites them: 5.3 MB on the IFC house, 75 MB on the Sweet Home model (457 vertex lists), and a step
+held those and two lists of every record between its first change and its last (346,000 and 1.27 million references). The
+timelapse's recorder held the new records again, for as long as the drawing was open.
+
+| IFC house | before | after |
+| --- | --- | --- |
+| opened | 141 + 223 + 189 | 144 + 223 + 59 |
+| 300 nudges | 1101 + 1807 + 189 | 257 + 622 + 189 |
+| 300 nudges, each undone | 1194 + 3397 + 359 | 227 + 490 + 359 |
+
+- **Undo steps** (`web/packages/vwx/src/undoSteps.ts`, `recordDelta.ts`): cut to the runs that changed soon after the edit, and past 64 MB
+  of the newest a big record is kept as the difference between its two sides (4% of its bytes change in a whole-unit nudge along
+  an axis, 19% in a fractional one, 43% along two), made again from the drawing on undo. At most 1 GB is kept, the oldest
+  steps going first. undoSteps.check.ts: 22,616 comparisons over made-up meshes and 35 public drawings, 0 different.
+- **Timelapse** (`web/src/features/timelapse/record.ts`): big records kept and stored as differences too; past 64 MB, changes
+  already in the browser's storage are let go of and read back when a timelapse is made.
+- 60 nudges of the Sweet Home model add 0.4 GB; the vertex lists alone were 4.5 GB, more than a tab has.
+- Open: a turn or a move along two axes still keeps about half its bytes; a nudge could be kept as its arithmetic.
+
 What is left open is the format's own: the Sweet Home drawing is 1.28 million records, 463 MB of bytes in buffers with
 5 MB to spare, 282 MB of it mesh faces at 221 bytes each, of which 206 are the same head on every face of a mesh; and
 143 MB of `Rec` and `Uint8Array` objects, one of each a record. Less would take faces kept packed under their mesh and

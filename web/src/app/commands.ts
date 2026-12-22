@@ -318,7 +318,7 @@ const CLIPBOARD_FORMAT = "openvwx-objects-1";
 
 /** The last copy made in this editor; used when the system clipboard holds nothing of ours. */
 let clipboard: ClipboardData | null = null;
-/** for a copy holding parts of a big drawing left in its file, what the system clipboard was given: read back there, it is this copy */
+/** what the system clipboard was given of this window's copy: read back there, it is that copy, and isn't parsed */
 let clipboardText = "";
 /** set in this browser once anything is copied, so a window that copied nothing itself still offers Paste (the copy comes from the system clipboard) */
 const COPIED_KEY = "openvwx.copied";
@@ -353,29 +353,45 @@ function rememberCopy(data: ClipboardData): void {
 }
 
 /**
- * The copy's text for the system clipboard, written in tasks after the copy's (a copy of many objects takes long to make
- * its text, and the frame that copies should not wait for it). A denied write is not an error, and an older copy is not
- * written over a newer one.
+ * Gives the system clipboard the copy's text. The text is made in tasks after the copy's (a copy of many objects takes long
+ * to make its text, and the frame that copies should not wait for it), but the write is asked for at once, with a
+ * promise of the text: Safari's engine (the Mac app's too) takes a write only from the click or key that asks for it. A denied
+ * write is not an error, and an older copy is not written over a newer one.
  */
 async function publishCopy(data: ClipboardData): Promise<void> {
-  await nextTask();
-  if (clipboard !== data) return;
+  const text = copyText(data);
+  // (a write that is refused at once leaves the text's own failure to no one)
+  text.catch(() => undefined);
   try {
-    if (!clipboardHolds(data)) {
-      const text = await jsonInSlices(data);
-      if (clipboard !== data) return;
-      await navigator.clipboard.writeText(text);
-      return;
+    if (typeof ClipboardItem === "function" && typeof navigator.clipboard?.write === "function") {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
+        return;
+      } catch {
+        // a browser that takes no promise here: written once it is made
+      }
     }
-    // parts of a big drawing left in its file (packages/vwx/src/held.ts) are put back for other windows, which can't read them
-    const full = await expandClipboard(data);
-    if (clipboard !== data) return;
-    clipboardText = await jsonInSlices(full);
-    if (clipboard !== data) return;
-    await navigator.clipboard.writeText(clipboardText);
+    await navigator.clipboard.writeText(await text);
   } catch {
     // no clipboard API here (insecure context), or the write was denied: the in-editor clipboard still works
   }
+}
+
+/** The copy's text, made a slice at a time; rejects once a newer copy takes its place. */
+async function copyText(data: ClipboardData): Promise<string> {
+  const current = (): void => {
+    if (clipboard !== data) throw new Error("a newer copy took its place");
+  };
+  await nextTask();
+  current();
+  // parts of a big drawing left in its file (packages/vwx/src/held.ts) are put back for other windows, which can't read them
+  const full = clipboardHolds(data) ? await expandClipboard(data) : data;
+  current();
+  const text = await jsonInSlices(full);
+  current();
+  // read back by a paste here, it is known for this window's copy, which needs no reading
+  clipboardText = text;
+  return text;
 }
 
 /** Copied objects read back from the system clipboard; null when it holds anything else. */
