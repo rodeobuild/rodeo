@@ -162,7 +162,7 @@ export const MESH_READERS = {
   ifc: {
     module: "ifc",
     read: async (bytes) => {
-      const [{ parseAnyIfc }, { ifcReader, releaseIfc }] = await Promise.all([import("@rodeo.build/ifc/read"), import("./ifcLoader.ts")]);
+      const [{ parseAnyIfc }, { ifcReader, releaseIfc }] = await Promise.all([import("@rodeo.build/ifc/read"), import("./ifcLoader.ts"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
       try {
         return await parseAnyIfc(bytes, await ifcReader());
       } finally {

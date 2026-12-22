@@ -222,8 +222,15 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
   smaller. Having the start screen's hint ask `hasObjects` rather than the index only moved the build to the layers panel
   (523 against 571 ms held, noise), so it was left.
 
-## IFC property lines in one pass (ifc, 2026-12-22)
+## IFC property lines in one pass (ifc op 102, 2026-12-22)
 
-- Clinic_A (IFC2X3, 18 MB), flow-bench open, median of three alternating pairs: 1,504 ms before, 1,378 ms after; peak 692 to 703 MB.
-- IFC4 house (25 MB, 1,302 property lines): the pass costs 60 to 80 ms and saves less, so open is about 80 to 100 ms slower there (1,004 to 1,100 ms in the single runs). Not fixed yet.
-- Property pass alone: 71.7 ms on Clinic's 70,711 lines, 61.6 ms on the house's 1,302.
+- Three kinds of property line are read from the file's bytes in `props.rs`; any line it can't read exactly stays web-ifc's.
+- Clinic_A (IFC2X3, 18 MB, 70,711 lines): open 1,612 to 1,445 ms, median of three alternating pairs, peak level. The pass is
+  39 ms (58 as first written), its objects 14.
+- A file with few property values skips the pass (`worthPass`): the IFC4 house (25 MB, 1,302 lines) stays at 1,065 ms.
+  Without that it was 80 to 100 ms slower. Its geometry is passed eight bytes at a time, 63 to 20 ms.
+- The editor's own import never started ifc.wasm, so none of the reader's Rust ran there; it does now (meshReaders.ts).
+- In Chrome (open-freeze-bench, first and second open): Clinic_A 1,808 and 1,409 to 1,639 and 1,170 ms; the house level.
+- Checks: `ifcPropertiesWasm.check.ts`, 700,093 comparisons on all public files, 0 differences, planted fault caught; the whole
+  read of 194 public files with the module and without, the same to the bit (3 of them refused either way).
+- Tried, no gain: type names remembered per line (noise), `GetLines` in batches (3%).

@@ -86,13 +86,19 @@ struct Out {
     nominal: Vec<f64>,
     type_name: Vec<f64>,
     payload: Vec<f64>,
-    strings: Vec<String>,
+    /// the strings, a newline between each two, and how many there are
+    text: String,
+    strings: usize,
 }
 
 impl Out {
     fn string(&mut self, s: &str) -> f64 {
-        self.strings.push(s.to_string());
-        (self.strings.len() - 1) as f64
+        if self.strings > 0 {
+            self.text.push('\n');
+        }
+        self.text.push_str(s);
+        self.strings += 1;
+        (self.strings - 1) as f64
     }
 }
 
@@ -167,6 +173,41 @@ fn record_end(bytes: &[u8], mut p: usize, close: u8) -> Option<usize> {
         p += 1;
     }
     None
+}
+
+/// Whether one of the word's eight bytes is `b`, eight copies of which are `all` (no false answers either way).
+#[inline(always)]
+fn holds(word: u64, all: u64) -> bool {
+    let x = word ^ all;
+    x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080 != 0
+}
+
+const QUOTES: u64 = 0x2727_2727_2727_2727;
+const SLASHES: u64 = 0x2f2f_2f2f_2f2f_2f2f;
+const SEMIS: u64 = 0x3b3b_3b3b_3b3b_3b3b;
+
+/// The position of the `;` that ends the record `p` is in, strings and comments passed: eight bytes at a time, as most of
+/// a file is the numbers of its geometry, which nothing here reads.
+fn past_record(bytes: &[u8], mut p: usize) -> Option<usize> {
+    loop {
+        while let Some(w) = bytes.get(p..p + 8) {
+            let w = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+            if holds(w, SEMIS) || holds(w, QUOTES) || holds(w, SLASHES) {
+                break;
+            }
+            p += 8;
+        }
+        while p < bytes.len() && !matches!(bytes[p], b';' | b'\'' | b'/') {
+            p += 1;
+        }
+        match *bytes.get(p)? {
+            b';' => return Some(p),
+            // to the closing quote; a doubled one opens the next string at once, which comes to the same
+            b'\'' => p += 1 + bytes[p + 1..].iter().position(|&b| b == b'\'')? + 1,
+            _ if bytes.get(p + 1) == Some(&b'*') => p = find(bytes, p + 2, b"*/")? + 2,
+            _ => p += 1,
+        }
+    }
 }
 
 /// The text's top-level comma-separated parts (inside its brackets and strings the commas don't count).
@@ -388,6 +429,18 @@ pub fn scan(bytes: &[u8]) -> Result<Value, String> {
         if q >= end || bytes[q] != b'(' {
             break;
         }
+        let code = match type_name {
+            b"IFCRELDEFINESBYPROPERTIES" => REL_DEFINES,
+            b"IFCPROPERTYSET" => PSET,
+            b"IFCPROPERTYSINGLEVALUE" => SINGLE,
+            _ => match past_record(bytes, q + 1) {
+                Some(semi) => {
+                    p = semi + 1;
+                    continue;
+                }
+                None => break,
+            },
+        };
         let args_start = q + 1;
         let Some(args_close) = record_end(bytes, args_start, b')') else { break };
         let after = skip_space(bytes, args_close + 1);
@@ -395,12 +448,6 @@ pub fn scan(bytes: &[u8]) -> Result<Value, String> {
             break;
         }
         p = after + 1;
-        let code = match type_name {
-            b"IFCRELDEFINESBYPROPERTIES" => REL_DEFINES,
-            b"IFCPROPERTYSET" => PSET,
-            b"IFCPROPERTYSINGLEVALUE" => SINGLE,
-            _ => continue,
-        };
         let Some(id) = id else { continue };
         ids.push(id);
         let Ok(args) = std::str::from_utf8(&bytes[args_start..args_close]) else { continue };
@@ -490,7 +537,6 @@ fn accept(out: &mut Out, id: u32, code: u8, args: &str) {
 
 fn to_value(mut out: Out) -> Value {
     out.list_at.push(out.list.len() as f64);
-    let text = out.strings.join("\n");
     Value::Obj(
         Obj::new()
             .set("id", Value::Nums(out.id))
@@ -502,7 +548,7 @@ fn to_value(mut out: Out) -> Value {
             .set("nominal", Value::Nums(out.nominal))
             .set("typeName", Value::Nums(out.type_name))
             .set("payload", Value::Nums(out.payload))
-            .set("text", Value::Str(text))
+            .set("text", Value::Str(out.text))
             .0,
     )
 }

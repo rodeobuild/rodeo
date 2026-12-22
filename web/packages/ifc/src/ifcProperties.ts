@@ -36,6 +36,14 @@ const NOM_BOOL = 2;
 const NOM_NUMBER = 3;
 
 /**
+ * Whether the pass is quicker than web-ifc for a file of `size` bytes with `values` property values: web-ifc takes about
+ * 2.7 us a line, the pass 1 ms or so a megabyte and less than 1 us a line (measured 2026-12-22, Node).
+ */
+export function worthPass(values: number, size: number): boolean {
+  return values * 1500 > size;
+}
+
+/**
  * The file's property lines that ifc.wasm reads exactly, by line id, as web-ifc's GetLine objects would hold them for the
  * reader (see the top of this file). Null when ifc.wasm isn't in use, so the reader asks web-ifc for every line.
  */
