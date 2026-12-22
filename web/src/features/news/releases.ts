@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:06:00Z",
+    "opening-and-saving",
+    "Opening and saving, more reliable",
+    `More files open, and a save gets through a bad connection.
+- Some Revit files opened with levels but no walls, floors or doors. More of them now open in full, and one that still comes in empty says so and can be sent to us.
+- A file with the wrong extension opens as what it really is. A damaged one says what is wrong with it.
+- Saving to your account tries again after a dropped connection.
+- The number pad picks the 3D view in every layout: 5 is the top, the keys around it the sides and corners.
+- Path Traced changes to Realistic on a graphics card that draws it black.
+- Large image exports use less memory, and say the highest dpi your browser can draw.`,
+    "shapes",
+  ),
+  release(
     "2026-12-22T12:05:00Z",
     "smoother-big-models",
     "Smoother with big models",
