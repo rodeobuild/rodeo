@@ -51,6 +51,7 @@ doesn't apply.
 
 - [x] ✅ **3MF writer: numbers and coordinates without a String each (2026-12-22)** — `web/packages/3mf/rust/src/write.rs` (num_into writes number text into a reused buffer; the coordinate key is one reused String; vertex and coordinate maps use the Fx hasher, `fx.rs`) — 3mf op 1, same op. Checks: `3mfWriteWasm.check.ts` (1,000,000 triangles and 60 models, same as the TypeScript), `write.check.ts`, `3mfWasm.check.ts`, all pass. Public samples hash the same as before (IFC house, Loft, Walt, bike, Rhino wheel, STEP, SketchUp theatre, STL, GLB). Median of five, Node, old 3mf.wasm (0f0880eb1) then new: IFC house 859 to 797 ms (peak 973 to 1,005 MB); Rhino wheel 1,267 to 1,191 ms (peak 1,141 to 1,192 MB). Peak memory rose, time fell about 7%.
 - [x] ✅ **SketchUp writer: streams as bytes, node geometry typed (2026-12-22)** — `web/packages/skp/rust/src/classic.rs`, `web/packages/skp/rust/src/geometry.rs`, `web/packages/skp/rust/src/fast.rs` (take_stream, take_f64s), `web/packages/skp/src/classicRecord.ts`, `web/packages/skp/src/write.ts` (routeNode, emitRouted) — skp op 5 and op 6, same ops — `web/packages/skp/src/write.check.ts`, `web/packages/skp/src/skpWriteWasm.check.ts` (the routed 2017 and 2025 files equal the TypeScript and openskp to the bit, 13 of 13 each), `skp.check.ts`, `skpWasm.check.ts`, `skpVff.check.ts`, `skpGeo.check.ts`, `deflateWasm.check.ts`, `writeBig.check.ts`; the public files below hash the same before and after. Gallery Loft to SketchUp 2017, median of five alternating fresh processes: 6.96 s to 6.06 s; peak 4.91 GB to 4.92 GB (memory is not down; see the section below). Detail and what remains: the SketchUp section at the end of this page.
+- [x] ✅ **SketchUp writer: node geometry flat, outputs u32 and bytes, recorder streams in parts (2026-12-22, team skpmem)** — `web/packages/skp/rust/src/geometry.rs` (write_node), `web/packages/skp/rust/src/fast.rs` (Vals, take_vals, Parts, take_parts), `web/packages/skp/rust/src/classic.rs` (Cursor), `web/packages/skp/src/write.ts` (routeNode, emitRouted, pinsAt), `web/packages/skp/src/classicRecord.ts` (Stream) — skp ops 5 and 6, same ops — `web/packages/skp/src/skpWriteWasm.check.ts` (33 of 33), `write.check.ts` (76), `skp.check.ts` (107), `skpWasm.check.ts` (10), `skpVff.check.ts` (51), `skpGeo.check.ts` (24), `deflateWasm.check.ts` (1), `writeBig.check.ts` (12), all pass; 18 public files hash the same as the base commit, to the bit. Gallery Loft to SketchUp 2017, median of five alternating fresh processes against the base: 6,108 ms to 5,396 ms; peak 4,855 MB to 4,225 MB. Detail and what remains: "SketchUp write, third pass" at the end of this page.
 
 - [ ] ⬜ **USDZ writer: profile only (2026-12-22)** — no change made. Hashes match the baselines (IFC house 43807674 6957aa4b5b82, wheel 73943972 d8ff25d8835c). Profile with `usd.wasm` built with symbols, no SAME=1, export stage only: IFC house 515 ms: `write::mesh_of` 15%, `push_digits` 15%, `str::from_utf8` 7%, `crc32_update` 6%, `memcmp` 5%, `push_num` 5%. Wheel 780 ms over three runs: `mesh_of` 19 / 21 / 23% (median 21%), `push_digits` 16-17%, `crc32_update` 7%, `from_utf8` 7%, `memcmp` 4-7%, `push_num` 4-5%. `mesh_of` is over 20% only on the wheel; not changed, because the IFC house is 15%. Lever: the per-corner text is formatted for every triangle and keyed by String in the dedupe map; a key by rounded value would need to match the text dedupe exactly. Not done.
 
@@ -283,3 +284,51 @@ read and written as a Vectorworks file, hashed before and after: 0 differences (
   per loop and per corner arrays in emitRouted's put, the flag tuples for the flagger, the points openskp's addFace takes);
   (4) the recorder's streams have no count before the call, so they grow by half (about 0.25 GB of slack on the Loft).
 
+## SketchUp write, third pass (2026-12-22, team skpmem)
+
+Done, two commits (the same file bytes before and after each; the checks above pass after each):
+
+- b84f214d8, write_node flat (geometry.rs). The corners are one list of positions with a table of their ids, sized from
+  the input's corner count and grown past half full; a corner's key is recomputed from its place, not stored. The edges
+  are one open-addressed table of packed corner pairs (`PairTable` in geometry.rs), used by healed's use counts, the edge ids
+  and the triangle pass. A face is a row of arrays (piece, normal, uv set), its loops and its triangles ranges into one
+  list each (loops as (start, length) into one corner list). The (u, v) of textured faces are one table keyed by (set,
+  corner) (`UvStore`), so a set is a few entries and nothing is allocated per face. Each loop corner's and each
+  triangle's edge id is kept beside it, so the output has no second lookup. simplify compacts the loops in place; an
+  outline's maps are local to one run. The node's arrays are read where their bytes lie (`Vals`), not converted to
+  Vec<f64> first. Outputs: faces and lines U32s, soft and inby Bytes (0 or 1), and the pins' (u, v) a Float64s of their
+  own (`pins`, 6 a pin set), because a pin mixes a corner number and two doubles. write.ts reads faces with one cursor
+  and pins with another.
+- 5d7677754, recorder streams (classicRecord.ts Stream, classic.rs Cursor). The op and float streams were Float64Arrays
+  growing by half: up to half their size again as slack, and a copy per growth. They are parts of 1 MB (the last
+  part-filled) handed over as a list of byte views; classic.rs reads them through `Parts` (fast.rs, `take_parts`). A
+  single byte view is still one part, so the warm-up and any single-view caller work as before.
+- Measured, Gallery Loft to SketchUp 2017 (SAME=1 hash 634d8e225c63 at every step). Base commit c902415cd: the true
+  base tree (git archive) reproduces 6.3 s and 4,914 MB on one run. Median of five alternating fresh processes:
+  base 6,317 ms, 4,899 MB; after write_node alone 5,541 ms, 4,332 MB; after both 5,396 ms, 4,225 MB (the parts
+  alone: 4,332 to 4,225 MB, about 100 MB). The first run's mixed pairing (the old module with the new TypeScript) is
+  not a measurement and is not used.
+- Hashes: the true base tree against this worktree, sha1 of the file, SAME=1, the 2017 writer: 18 public files, 0
+  differ: SweetHome3D Example2, the Loft, the STL sphere with a hole, the OBJ tree, the glb orientation test, the PLY cube
+  with uvs, the DXF leader (2004), the 3DS portal gun, the OFF Wuson, the Collada cube with three instances, the 3MF box,
+  the STEP box, the DGN v8 test, the SketchUp v4 box (nothing to draw, the same message both sides), the Walt head OBJ,
+  the DGN v7 1264t, the Rhino wheel (66 MB) and the IFC4X1 mapped shape.
+- The checks: skpWriteWasm (33), write (76), skp (107), skpWasm (10), skpVff (51), skpGeo (24), deflateWasm (1) and
+  writeBig (12): all pass.
+- Not done, what remains (the module's peak was not measured by phase after this pass; the 4.2 GB is the whole
+  export, of which the open drawing is about 1.55 GB):
+  1. The high-water mark of the module's linear memory on the 2.2-million-triangle node is not known since the flat
+     rewrite. Probe it (the RSS and the module's memory size around write_node, as the second pass did) before the next
+     change; the output's U32 faces (about 120 MB on the Loft's first node) and pins are copied out while the module
+     still holds them.
+  2. routeNode's Doubles (write.ts) still grow by half per node: a node's triangles are about 72 bytes each as doubles,
+     so the slack is up to half of that per node. The lengths are known before the pushes, so the lists can be sized
+     first (count first).
+  3. The UV table (FxMap of (set, corner)) and joined's pool (48 bytes a textured triangle) are not measured on a textured
+     file. The Loft has no textures, so the textured paths are checked only by skpWriteWasm's made-up drawings and by
+     the TypeScript comparison, not timed.
+  4. emitRouted's JavaScript garbage is unchanged: a point tuple per edge, the flag tuples for the flagger, the
+     options spread (about 0.9 s on the Loft in the second pass's profile). The output could be written per face into one
+     typed buffer if openskp took one.
+  5. edge_chain, new_of_known and span_of in classic.rs are unchanged (the second pass's list, items 2).
+- No change to docs/formats/skp.md: the file bytes are the same, and nothing about the format was learned.
