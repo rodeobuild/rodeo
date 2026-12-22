@@ -19,6 +19,39 @@ Newest first.
 
 <!-- runs -->
 
+### 2026-12-22 13:57 UTC: Rhino, EPS, EMF, STEP and SketchUp exports; Revit reads
+
+23.2 s in all, highest peak 2,065 MB.
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 91 · vwx 333 · pdf 39 · dxf 54 · svg 12 | 66% / 31% / 2% / 0% | 645 |
+| vwx 2018 plug-ins | open 141 · vwx 108 · pdf 22 · dxf 90 | 47% / 39% / 14% / 0% | 756 |
+| vwx house, 3D | open 55 · vwx 107 · pdf 43 · dxf 55 · svg 32 · ifc 201 · glb 44 · skp 260 · obj 19 · fbx 11 · dae 20 | 39% / 55% / 6% / 0% | 543 |
+| ifc4 house | open 1,154 · vwx 141 · pdf 202 · dxf 416 · glb 134 | 47% / 36% / 7% / 9% | 1,139 |
+| ifc2x3 clinic | open 1,700 · vwx 82 · ifc 289 | 36% / 29% / 7% / 27% | 852 |
+| dwg 2018 blocks | open 322 · vwx 19 · pdf 100 · dxf 115 | 32% / 58% / 10% / 0% | 503 |
+| dxf 2018 blocks | open 406 · vwx 21 · dxf 133 | 42% / 49% / 9% / 0% | 465 |
+| dgn v7 | open 310 · vwx 45 · pdf 119 | 8% / 75% / 17% / 0% | 469 |
+| rhino wheel | open 1,943 · vwx 136 · glb 210 | 46% / 35% / 9% / 11% | 1,164 |
+| rhino scene | open 749 · vwx 40 · 3dm 1,117 | 50% / 35% / 6% / 9% | 742 |
+| sketchup theatre | open 455 · vwx 16 · skp 300 | 12% / 39% / 9% / 40% | 420 |
+| revit house | open 1,209 · vwx 5 · pdf 29 | 74% / 18% / 3% / 5% | 709 |
+| archicad 28 sample | open 305 · vwx 6 · pdf 39 | 29% / 65% / 5% / 1% | 350 |
+| pdf pages | open 76 · vwx 1 | 50% / 45% / 4% / 0% | 244 |
+| step part | open 2,245 · vwx 48 · step 477 | 80% / 7% / 1% / 13% | 926 |
+| sweet home flat | open 2,562 · vwx 596 · glb 672 | 73% / 18% / 10% / 0% | 2,065 |
+| gbxml office | open 285 · vwx 8 | 70% / 26% / 4% / 0% | 358 |
+| ply scan | open 88 · vwx 21 · ply 12 | 49% / 47% / 4% / 0% | 283 |
+| obj head | open 82 · vwx 11 · obj 56 · stl 4 · 3mf 53 | 35% / 58% / 7% / 0% | 266 |
+| las survey | open 69 · vwx 20 · las 20 · ply 6 | 22% / 70% / 9% / 0% | 279 |
+| e57 scan | open 189 · vwx 15 · las 20 | 73% / 23% / 4% / 0% | 357 |
+| blender bike | open 317 · vwx 27 | 70% / 26% / 4% / 0% | 408 |
+| max house | open 81 · vwx 12 · fbx 48 | 28% / 68% / 4% / 0% | 268 |
+| usdz bike | open 571 · vwx 66 · usdz 238 | 74% / 20% / 7% / 0% | 630 |
+| dwfx plans | open 178 · vwx 3 · pdf 24 | 52% / 36% / 12% / 0% | 426 |
+
+
 ### 2026-12-22 03:47 UTC: big models walked a run at a time and kept after edits, Revit grids five times faster
 
 23.9 s in all, highest peak 2,313 MB.
