@@ -30,6 +30,8 @@ export const RELEASES: readonly Release[] = [
 - DXFs of large buildings save in under half the time.
 - Previews of very large models are ready sooner.
 - Rhino files with big meshes open in two thirds of the time, MicroStation files in half, and DXFs save twice as fast.
+- Large Revit projects open in about two thirds of the time, on half the memory.
+- Moving one part of a very big model no longer pauses the drawing.
 - Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),

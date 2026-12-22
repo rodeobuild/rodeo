@@ -10,9 +10,45 @@ and warm-up are in the numbers, as they are for someone converting one file. The
 `~/Desktop/openvwx-scratch/version-samples` (or `SAMPLES=<folder>`). Runs on a busy machine are noisy: read a change of
 under 20% as nothing.
 
+`--wide` opens the biggest public sample of every extension, to find what is slow; `npx tsx scripts/edit-bench.ts` times
+everyday edits and the heavier 3D commands on big drawings, with the reads the editor makes after each.
+
 Newest first.
 
 <!-- runs -->
+
+### 2026-12-22 03:47 UTC: big models walked a run at a time and kept after edits, Revit grids five times faster
+
+23.9 s in all, highest peak 2,313 MB.
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 87 · vwx 296 · pdf 37 · dxf 51 · svg 8 | 63% / 31% / 6% / 0% | 668 |
+| vwx 2018 plug-ins | open 130 · vwx 92 · pdf 26 · dxf 87 | 45% / 46% / 9% / 0% | 772 |
+| vwx house, 3D | open 57 · vwx 95 · pdf 40 · dxf 51 · svg 28 · ifc 175 · glb 29 · skp 225 · obj 9 · fbx 11 · dae 17 | 34% / 54% / 12% / 0% | 558 |
+| ifc4 house | open 1,068 · vwx 132 · pdf 197 · dxf 470 · glb 130 | 39% / 43% / 8% / 9% | 1,355 |
+| ifc2x3 clinic | open 1,461 · vwx 77 · ifc 316 | 36% / 29% / 7% / 28% | 861 |
+| dwg 2018 blocks | open 277 · vwx 17 · pdf 89 · dxf 97 | 33% / 57% / 10% / 0% | 515 |
+| dxf 2018 blocks | open 357 · vwx 17 · dxf 103 | 42% / 50% / 8% / 0% | 473 |
+| dgn v7 | open 275 · vwx 40 · pdf 110 | 8% / 74% / 18% / 0% | 480 |
+| rhino wheel | open 1,782 · vwx 110 · glb 281 | 39% / 39% / 14% / 8% | 1,211 |
+| rhino scene | open 685 · vwx 35 · 3dm 1,047 | 50% / 34% / 5% / 11% | 716 |
+| sketchup theatre | open 374 · vwx 14 · skp 257 | 14% / 38% / 7% / 40% | 424 |
+| revit house | open 981 · vwx 5 · pdf 27 | 73% / 18% / 3% / 6% | 716 |
+| archicad 28 sample | open 264 · vwx 6 · pdf 34 | 29% / 66% / 4% / 1% | 345 |
+| pdf pages | open 66 · vwx 1 | 52% / 43% / 5% / 0% | 240 |
+| step part | open 2,034 · vwx 40 · step 361 | 78% / 9% / 1% / 12% | 1,125 |
+| sweet home flat | open 4,425 · vwx 492 · glb 891 | 78% / 16% / 7% / 0% | 2,313 |
+| gbxml office | open 249 · vwx 6 | 69% / 27% / 4% / 0% | 358 |
+| ply scan | open 75 · vwx 17 · ply 11 | 47% / 49% / 4% / 0% | 278 |
+| obj head | open 80 · vwx 10 · obj 56 · stl 3 · 3mf 50 | 42% / 51% / 7% / 0% | 268 |
+| las survey | open 62 · vwx 18 · las 18 · ply 5 | 22% / 73% / 5% / 0% | 274 |
+| e57 scan | open 165 · vwx 14 · las 18 | 75% / 22% / 3% / 0% | 361 |
+| blender bike | open 276 · vwx 22 | 72% / 25% / 2% / 0% | 408 |
+| max house | open 72 · vwx 11 · fbx 45 | 24% / 68% / 8% / 0% | 271 |
+| usdz bike | open 1,204 · vwx 53 · usdz 231 | 88% / 9% / 3% / 0% | 877 |
+| dwfx plans | open 149 · vwx 3 · pdf 22 | 51% / 38% / 11% / 0% | 423 |
+
 
 ### 2026-12-22 03:18 UTC: Rhino, DGN and DXF passes, a reader's memory given back before placing, the records' index a Map
 
