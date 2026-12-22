@@ -44,6 +44,7 @@ export const RELEASES: readonly Release[] = [
 - OBJ and Sweet Home 3D files open up to twice as fast.
 - Models with many textures open in under two thirds of the time.
 - IFC buildings open in the editor about 15% sooner.
+- USDZ models open about a third sooner.
 - The editor stays usable while a big Rhino file or a laser scan is read.
 - Autosaving a big drawing no longer makes it pause.
 - An edit shows in the 3D view about four times sooner in most drawings, and big meshes are redrawn faster.

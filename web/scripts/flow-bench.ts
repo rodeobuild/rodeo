@@ -10,6 +10,9 @@
 //   KEEP=<folder> … --hash                            keeps the written files there, to look at a difference
 //   npx tsx scripts/flow-bench.ts --hash              with each written file's size and hash (TS=1 runs the TypeScript alone)
 //   npx tsx scripts/flow-bench.ts --log "what landed" writes the numbers to docs/port/SPEED.md with today's date
+//   NAMED=<folder> … --top 25                         names the Rust functions: <folder> holds every packages/<name>/<name>.wasm, those of
+//                                                     interest built in packages/ with CARGO_PROFILE_RELEASE_STRIP=none and a
+//                                                     CARGO_TARGET_DIR elsewhere (cargo build --release --target wasm32-unknown-unknown -p <crate>)
 //
 // The samples are not in the repository: SAMPLES (or ~/Desktop/openvwx-scratch/version-samples) is the folder they are in, and
 // a missing one is skipped. Run it with nothing else running: a loaded machine reads up to twice as slow.
@@ -20,7 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { formatOfName } from "../src/convert/formats.ts";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 interface Flow {
   readonly name: string;
@@ -128,6 +131,11 @@ async function one(file: string, to: readonly string[]): Promise<void> {
     const { useModuleDir } = await import("../src/app/formatWasm.ts");
     useModuleDir(new URL("file:///no/modules/here/"));
     console.warn = () => undefined;
+  }
+  // NAMED=<folder>: the modules in it, built with their functions' names, so --top names them (the header says how)
+  if (process.env.NAMED) {
+    const { useModuleDir } = await import("../src/app/formatWasm.ts");
+    useModuleDir(pathToFileURL(`${process.env.NAMED}/`));
   }
   // V8 can lock up starting its profiler when a collection begins at the same moment, so a run that only compares files
   // leaves it off (and one that times goes again, see main)

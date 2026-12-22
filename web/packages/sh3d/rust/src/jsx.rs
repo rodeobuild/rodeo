@@ -122,7 +122,17 @@ pub fn obj_head_match(text: &str) -> bool {
 
 /// The group of each `/^\s*mtllib\s+(.+?)\s*$/gm` match, in the text's order.
 pub fn mtllib_names(text: &str) -> Vec<String> {
-    text.split(is_term).filter_map(|seg| keyword_arg(seg, "mtllib")).collect()
+    // only a line with the word in it can match: it is looked for in the whole text, and each line that has it is read once
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(p) = text[from..].find("mtllib") {
+        let at = from + p;
+        let start = text[from..at].rfind(is_term).map_or(from, |k| from + k + text[from + k..].chars().next().map_or(1, char::len_utf8));
+        let end = text[at..].find(is_term).map_or(text.len(), |k| at + k);
+        out.extend(keyword_arg(&text[start..end], "mtllib"));
+        from = end;
+    }
+    out
 }
 
 /// `/\.ext$/i` for an ASCII extension given with its dot: whether the name ends with it, ignoring case.

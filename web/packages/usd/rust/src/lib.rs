@@ -47,8 +47,7 @@ pub fn parse_usda(text: &str) -> R<Value> {
     if !scene::is_usda_header(text) {
         return Err("it isn't a text USD layer".into());
     }
-    // the UTF-16 units are dropped once tokenized: only the tokens and their text are kept while the layer is parsed
-    let toks = layer::tokenize(&text.encode_utf16().collect::<Vec<u16>>());
+    let toks = layer::tokenize(text);
     let mut arena = Arena::default();
     let (meta, prims) = layer::Parser::new(&toks, &mut arena).layer()?;
     finish(arena, &meta, &prims, None)

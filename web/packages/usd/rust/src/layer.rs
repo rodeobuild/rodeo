@@ -4,6 +4,7 @@
 
 use crate::lval::{LVal, OMap};
 use rodeo_format::js;
+use std::borrow::Cow;
 
 /// The deepest nest of values, prims or dictionaries the reader follows before it gives the file to the TypeScript.
 pub const MAX_DEPTH: u32 = 1000;
@@ -70,13 +71,19 @@ impl Tok {
     }
 }
 
-/// A layer's tokens and the text they point into.
-pub struct Tokens {
+/// A layer's tokens and the text they point into: the layer's own (tokenize_plain), or one made of the tokens' texts.
+pub struct Tokens<'t> {
     pub toks: Vec<Tok>,
-    pub buf: String,
+    pub buf: Cow<'t, str>,
 }
 
-impl Tokens {
+/// The tokens of a text read as UTF-16 units, their texts copied into a buffer.
+struct Copied {
+    toks: Vec<Tok>,
+    buf: String,
+}
+
+impl Copied {
     /// Records a token of kind k whose text starts at `a` and runs to the end of the buffer.
     fn add(&mut self, k: K, a: usize) {
         let b = self.buf.len();
@@ -85,7 +92,7 @@ impl Tokens {
 }
 
 /// The UTF-16 units from a to b (clamped into the text), as String::from_utf16_lossy reads them, into the buffer.
-fn push16(out: &mut Tokens, k: K, t: &[u16], a: usize, b: usize) {
+fn push16(out: &mut Copied, k: K, t: &[u16], a: usize, b: usize) {
     let (a, b) = clamp16(t, a, b);
     let start = out.buf.len();
     out.buf.extend(char::decode_utf16(t[a..b].iter().copied()).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)));
@@ -129,7 +136,7 @@ fn number_match(s: &[u8]) -> Option<usize> {
         k = 1;
     }
     let word = |w: &[u8]| s.len() >= k + w.len() && s[k..k + w.len()].eq_ignore_ascii_case(w);
-    if word(b"inf") || word(b"nan") {
+    if matches!(at(k), Some(b'i' | b'I' | b'n' | b'N')) && (word(b"inf") || word(b"nan")) {
         return Some(k + 3);
     }
     let d1 = digits(k);
@@ -157,10 +164,70 @@ fn number_match(s: &[u8]) -> Option<usize> {
     Some(k)
 }
 
-/// read.ts's tokenize over UTF-16 units. A lone surrogate outside a string is a panic (the TypeScript reports it).
-pub fn tokenize(t: &[u16]) -> Tokens {
+/// read.ts's tokenize. A text of ASCII with no escape in it (most layers) is read as it is; any other as UTF-16 units.
+pub fn tokenize(text: &str) -> Tokens<'_> {
+    if text.is_ascii() && !text.as_bytes().contains(&b'\\') {
+        return Tokens { toks: tokenize_plain(text.as_bytes()), buf: Cow::Borrowed(text) };
+    }
+    let out = tokenize16(&text.encode_utf16().collect::<Vec<u16>>());
+    Tokens { toks: out.toks, buf: Cow::Owned(out.buf) }
+}
+
+/// tokenize16 over a text that is all ASCII and holds no backslash, where a unit is a byte and every token's text is a piece of the
+/// layer's own: nothing is copied.
+fn tokenize_plain(t: &[u8]) -> Vec<Tok> {
     let n = t.len();
-    let mut out = Tokens { toks: Vec::new(), buf: String::new() };
+    let mut toks: Vec<Tok> = Vec::new();
+    let mut add = |k: K, a: usize, b: usize| toks.push(Tok { k, a: a.min(b) as u32, b: b as u32 });
+    let tripled = |i: usize, c: u8| i + 3 <= n && t[i + 1] == c && t[i + 2] == c;
+    // where the quote `c`, tripled or not, comes next, or the end
+    let closing = |from: usize, c: u8, triple: bool| (from..n).find(|&j| t[j] == c && (!triple || tripled(j, c))).unwrap_or(n);
+    let mut i = 0usize;
+    while i < n {
+        let c = t[i];
+        let next = t.get(i + 1).copied().unwrap_or(0);
+        match c {
+            b' ' | b'\t' | b'\n' | b'\r' => i += 1,
+            b'#' => i = closing(i, b'\n', false),
+            b'"' | b'\'' | b'@' => {
+                let triple = tripled(i, c);
+                let q = if triple { 3 } else { 1 };
+                let j = closing(i + q, c, triple);
+                add(if c == b'@' { K::Asset } else { K::Str }, i + q, j);
+                i = j + q;
+            }
+            b'<' => {
+                let j = closing(i, b'>', false);
+                add(K::Path, i + 1, j);
+                i = j + 1;
+            }
+            _ if c.is_ascii_digit()
+                || (matches!(c, b'.' | b'+' | b'-') && (next.is_ascii_digit() || next == b'.'))
+                || (matches!(c, b'+' | b'-') && matches!(next, b'i' | b'I' | b'n')) =>
+            {
+                // a number is looked for in 64 units, as in tokenize16
+                let len = number_match(&t[i..(i + 64).min(n)]).unwrap_or(1);
+                add(K::Num, i, i + len);
+                i += len;
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                let len = t[i..].iter().position(|&u| !(u.is_ascii_alphanumeric() || matches!(u, b'_' | b':' | b'.'))).unwrap_or(n - i);
+                add(K::Id, i, i + len);
+                i += len;
+            }
+            _ => {
+                add(K::P, i, i + 1);
+                i += 1;
+            }
+        }
+    }
+    toks
+}
+
+/// read.ts's tokenize over UTF-16 units. A lone surrogate outside a string is a panic (the TypeScript reports it).
+fn tokenize16(t: &[u16]) -> Copied {
+    let n = t.len();
+    let mut out = Copied { toks: Vec::new(), buf: String::new() };
     let mut i = 0usize;
     while i < n {
         let c = t[i];
@@ -285,7 +352,7 @@ pub struct Parser<'a> {
 type R<T> = Result<T, String>;
 
 impl<'a> Parser<'a> {
-    pub fn new(t: &'a Tokens, arena: &'a mut Arena) -> Self {
+    pub fn new(t: &'a Tokens<'_>, arena: &'a mut Arena) -> Self {
         Parser { t: &t.toks, buf: &t.buf, i: 0, depth: 0, arena }
     }
 
