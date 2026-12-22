@@ -191,7 +191,7 @@ function checkMapValues(): void {
   const carried = new Float64Array(5 * m);
   for (let i = 0; i < carried.length; i++) carried[i] = rnd() < 0.8 ? rnd() * 4 - 2 : pick([0, -0, 1e-300, NaN, Infinity]);
   const nf = pick([0, 1, 4, 9]);
-  const from = Array.from({ length: nf }, () => Math.floor(rnd() * 12));
+  const from = Uint32Array.from({ length: nf }, () => Math.floor(rnd() * 12));
   const old = new Uint8Array(0x60 + 64 + 8 * 12);
   for (let i = 0; i < old.length; i++) old[i] = Math.floor(rnd() * 256);
   const perFaceAt = rnd() < 0.7 ? 0x60 + 8 : -1;

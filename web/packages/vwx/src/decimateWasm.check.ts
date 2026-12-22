@@ -71,7 +71,7 @@ function compare(mesh: Mesh, keep: number, label: string): void {
   } catch (e) {
     routed = { err: (e as Error).message };
   }
-  const dr = differ(routed, s);
+  const dr = differ(routed, wantTyped);
   if (dr) {
     failures++;
     if (shown.length < 40) shown.push(`${label}: routed ${dr}`);
