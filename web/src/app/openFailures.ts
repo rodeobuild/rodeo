@@ -19,7 +19,7 @@ export function isUnreadableFileError(err: unknown): boolean {
   const e = err as { name?: unknown; message?: unknown } | null;
   if (!e) return false;
   if (e.name === "NotReadableError" || e.name === "NotFoundError") return true;
-  return typeof e.message === "string" && /could not be read|NotReadableError|NotFoundError/i.test(e.message);
+  return typeof e.message === "string" && /requested file could not be (read|found)|NotReadableError/i.test(e.message);
 }
 
 /** The sentence for a file that can't be read again, after one retry. */
@@ -42,7 +42,7 @@ export function headerRefusal(message: string, name: string, size: number, decla
     if (declared !== null && declared > size) {
       return `${name} is cut short: it should be ${sizeText(declared)} but has ${sizeText(size)}. Copy or download it again.`;
     }
-    return `${name} is a Vectorworks file, but not a whole drawing: its header doesn't describe one.`;
+    return `${name} is a Vectorworks file, but not a whole drawing.`;
   }
   if (/it isn't a Vectorworks file/.test(message)) {
     return `${name} doesn't start the way a Vectorworks drawing does.`;
@@ -73,11 +73,9 @@ export function bytesRefusal(head: Uint8Array, name: string): string | null {
   return null;
 }
 
-/** The toast for a file whose bytes are another format than its name says, once it has been opened as that format. */
+/** The toast for a file whose bytes are another format than its name says, opened as that format. */
 export function misnamedToast(label: string, name: string): string {
-  const ext = extensionName(name);
-  const named = ext ? `named .${ext}` : "with no extension";
-  return `This is a ${label} file ${named}. Opened it as ${label}.`;
+  return `${name} is really a ${label} file. Opened it as ${label}.`;
 }
 
 /** The name a file has once it is named with `ext`: its stem plus the extension. */

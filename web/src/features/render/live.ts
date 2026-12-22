@@ -163,9 +163,9 @@ export class LiveRenderer implements RenderHook {
       return true;
     }
     if (engine && this.pathGaveUp(engine, scene)) {
-      // the model is too big for the path tracer here: the Realistic picture stays, with no retry
+      // the path tracer could not take this model (most often it is too big for the memory here): the Realistic picture stays, with no retry
       this.rasterise(renderer, scene, camera, settings);
-      publishStatus("Path traced · the model is too big to path trace here: showing Realistic");
+      publishStatus("Realistic · this model can't be path traced here");
       publishProgress({ mode, phase: "done", samples: 0, target: settings.quality.previewSamples, engine: engine.kind });
       return false;
     }

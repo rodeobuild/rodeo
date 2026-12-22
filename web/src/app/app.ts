@@ -65,7 +65,7 @@ import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
 import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
 import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
-import { bytesRefusal, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
+import { bytesRefusal, extensionName, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
 import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
@@ -417,10 +417,6 @@ function tellFileIn(file: Blob | Uint8Array, name: string, opened: Opened): void
   else if (opened !== "cancelled") fileIn(file, name, opened.error);
 }
 
-/**
- * Refuses a file too small to be read (empty, or a drawing shorter than its header) before any reader
- * runs: an info line in place of the reader's error, and no error report. True when it refused.
- */
 /** The file as it can be read now, or null after a plain "changed or moved" refusal is shown. */
 async function readableOrToast(file: File, name: string, handle: FileSystemFileHandle | null): Promise<File | null> {
   const ok = await readableFile(file, handle);
@@ -434,15 +430,20 @@ async function readableOrToast(file: File, name: string, handle: FileSystemFileH
 /** The first bytes a name-and-bytes check looks at (a format's signature is in them, and a sniffer reads what it needs). */
 const SNIFF_BYTES = 256 * 1024;
 
+/** Whether Open has a route for the file by its name alone (a drawing, model, building, worksheet, picture or map name, or one it has advice for). */
+function openTakesName(name: string): boolean {
+  return formatOfName(name) !== null || importsIntoDrawing(name) || isImageName(name) || isRevitName(name) || isArchicadName(name) || exportAdvice(name) !== null || /\.(zip|bcf|bcfzip)$/i.test(name);
+}
+
 /**
- * A file whose name promises no format its bytes have (a .vwx or .sta, no extension, or one nothing reads) but whose
- * bytes are another format Rodeo reads: renamed for that format, to be opened as it; or refused in a plain sentence
- * when the bytes are zeros, a ZIP, a web page, or nothing Rodeo reads. Null when the name stands (or the bytes are a
- * Vectorworks drawing, a MiniCAD file, a Rodeo file, a picture or Photoshop, which have their own routes).
+ * A file whose name is no guide to what it is (a .vwx or .sta that isn't a Vectorworks drawing, no extension, or one
+ * Open has no route for), judged by its bytes. When they are a format Rodeo reads: renamed for it, to be opened as it.
+ * A .vwx, .sta or bare name whose bytes are zeros, a ZIP or a web page is refused in a sentence saying so. Null when
+ * the file goes on as it is: its name stands, its bytes have a route of their own, or nothing certain can be said.
  */
 async function misnamedGate(file: Blob, name: string): Promise<{ readonly rename: string; readonly file: File; readonly label: string } | { readonly refuse: string } | null> {
-  const promises = /\.(vwx|sta)$/i.test(name);
-  if (!promises && formatOfName(name) !== null) return null;
+  const drawing = /\.(vwx|sta)$/i.test(name);
+  if (!drawing && openTakesName(name)) return null;
   const sample = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
   if (looksLikeVectorworks(sample) || looksLikeMcd(sample) || looksLikeRodeo(sample) || pictureKindOf(sample) || isPsdHead(sample)) return null;
   const { sniff } = await import("../convert/read.ts");
@@ -452,10 +453,10 @@ async function misnamedGate(file: Blob, name: string): Promise<{ readonly rename
     const newName = renamedWith(name, row.readExtensions[0]);
     return { rename: newName, file: new File([file], newName, { type: file.type }), label: row.name };
   }
+  if (!drawing && extensionName(name)) return null;
   const why = bytesRefusal(sample, name);
   if (why) return { refuse: why };
-  if (promises) return { refuse: `${name} doesn't start the way a Vectorworks drawing does, and Rodeo doesn't recognise it as another format.` };
-  return null;
+  return drawing ? { refuse: `${name} doesn't start the way a Vectorworks drawing does.` } : null;
 }
 
 /** The sentence for a reader error about a Vectorworks header (the reader's own message is kept in the report), or null. */
@@ -466,6 +467,10 @@ async function headerSentence(message: string, data: Uint8Array | Blob, name: st
   return headerRefusal(message, name, size, declared);
 }
 
+/**
+ * Refuses a file too small to be read (empty, or a drawing shorter than its header) before any reader
+ * runs: an info line in place of the reader's error, and no error report. True when it refused.
+ */
 function refuseTooSmall(file: Blob, name: string): boolean {
   const why = tooSmallRefusal(name, file.size);
   if (!why) return false;
