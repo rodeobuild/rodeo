@@ -570,3 +570,72 @@ worker that fails mid-write rejects with its message.
   in a public 1.27M-record home: changedRuns 127 to 69 ms, deltaOf 71 to 44 ms. `undoSteps.check.ts` compares shared
   answers with fresh ones; 19,851 checks over ten public drawings, 0 failed. What a move of that home still costs is its
   size: it is one object, so every mesh is moved, redrawn and hung again.
+
+## 2026-12-22 commands bench (commands team): what is over 100 ms, and why it stays
+
+`web/scripts/ops-bench.ts` now times 12 more menu commands (align, distribute, rotate, rotate each, mirror, scale, align to
+grid, select similar, zoom to selection, isolate (Show Only), unhide all, switch layer), which call the menus' own functions
+through `window.__cmd`, and six more drawings: a Revit 2022 basic project (935 objects), a JT 9.5 coffee maker (65), a glTF
+Avocado (1 object), a Navisworks cache (`.nwc`, 7,279), a FreeCAD 1.1 file (15) and the bedlam floor plan with its textures
+(3,170). The glTF and FreeCAD files have no objects the everyday edits can take ids from, so their delete, move-to-layer and
+symbol rows fail (`TypeError`), and their group rows say nothing to group. Not timed: find and replace (a dialog, no command
+function), offset and trim (no menu command function), edit symbol and leave (`editSymbol` needs a definition index the bench
+does not read), object info changes (they go through `setAttributes`, as colour one does), and a saved view switch (its code
+is in the panels, not exported). Two bench fixes came with it: the menu rows run on the active layer, and the modules they
+use are imported by address when the page has not loaded them.
+
+Timed 2026-12-22, one run of each drawing in Chromium (`npx tsx scripts/ops-bench.ts`, and `--3d`), median of three per
+command, milliseconds from the call to the frame that shows it (the call alone in brackets where it differs).
+
+| Drawing | Mode | Command over 100 ms | Shown | In the call |
+|---|---|---|--:|--:|
+| sh3d home, 457 objects | 2D | bytes to save | 646 | 635 |
+| sh3d home | 2D | move 200 | 163 | 81 |
+| sh3d home | 2D | group 20 | 124 | 85 |
+| ifc4 house, 809 | 2D | paste 20 | 132 | 111 |
+| ifc4 house | 2D | bytes to save | 202 | 187 |
+| rvt omar, 3,651 | 2D | bytes to save | 170 | 156 |
+| nwc cache, 7,279 | 2D | bytes to save | 271 | 262 |
+| nwc cache | 2D | to a layer | 102 | 48 |
+| vwx 2018, 15,946 | 2D | bytes to save | 103 | 97 |
+| sh3d home | 3D | move 200 | 319 | 80 |
+| sh3d home | 3D | group 20 | 170 | 98 |
+| sh3d home | 3D | delete one | 136 | 69 |
+| sh3d home | 3D | hide a class | 139 | 18 |
+| sh3d home | 3D | make a symbol | 105 | 35 |
+| dgn water mains, 66,054 | 3D | duplicate one, delete one, undo, redo, group 20, hide a layer, to the front, to a layer, make a symbol | 119 to 149 | 40 to 74 |
+| nwc cache | 3D | move 200, group 20, to a layer, make a symbol, duplicate one, delete one, undo, hide a class, turn one, and 5 more | 101 to 153 | 24 to 61 |
+| ifc4 house | 3D | move 200 | 111 | 20 |
+| rvt 2022, 935 | 3D | align 20 | 104 | 23 |
+| JT 9.5 coffee maker | 3D | move 200 | 104 | 19 |
+| dwg 2018, dxf, dgn plan | 3D | 4 to 10 edits each at 100 to 103 | 100 to 103 | 25 to 36 |
+
+Where the time goes (`--top 12` profiles, the worst of each):
+
+- **bytes to save, sh3d home (646 ms).** `toBytes` → `writeContainer` → one vwx.wasm function (465 ms of self time) and
+  `joinRecordChunks` (46 ms). It is the container's own write, which compresses the whole drawing: a format writer's cost,
+  not an everyday edit's. Not changed (format territory, and changing the compression changes the bytes).
+- **move 200, sh3d home, 2D (155 shown, 78 in the call).** `scene.ts` `cullIndex` rebuilds the layer's cull boxes after
+  every edit, and 53 of its 78 ms is `meshPlan` for the 200 moved meshes: a moved mesh has new record bytes, so its plan
+  lines (WeakMap by record bytes) are made again. Not changed. Shifting the old plan lines by (dx, dy) would be the fix, but
+  `meshPlanLinesTs` merges points by their coordinates rounded to 1/1000, so a shifted plan could merge differently at the
+  rounding edges: not exact, and correct comes first.
+- **move 200, sh3d home, 3D (319 shown, 80 in the call).** `buildModel3d` → `walkGroup` → `meshGeometry` (59 ms of self
+  time). The untouched meshes are kept (the walk is incremental); the 200 moved ones are made again, for the same reason as
+  above. Not changed.
+- **paste 20, ifc4 house (111 in the call).** `pasteAt` (edit.ts), its own 25 ms, garbage collection 20, `instantiateQuickly`
+  14, the commit's `rebuild` 16. One suspect was tried and dropped: `pasteAt` built its plug-in format table by scanning
+  `doc.recs` (a flat copy of the whole record list, rebuilt after every edit). Building it only when a pasted item has a
+  format, from the chunks, gave 112.0 ms against 112.0 ms for the old code (median of five pairs, alternated, `ab` runs):
+  no gain, reverted.
+- **group 20, sh3d home, 2D (85 in the call).** `commit` → `rebuild` (model.ts:1567) 51 ms: `rehangSpliced`, `hold`
+  (recChange.ts) and `splicedRecs`. The rebuild of a structural edit, not one object's cost. Not changed.
+- **3D edits on the dgn water mains (about 120 ms each, 34 ms of it in the call).** After delete, duplicate and undo the first
+  read goes through `onDocChange` → `pruneSelection` → `doc.object` → the object index's `patch` (34 ms). The same edit in 2D
+  stays under 100 ms. A node probe of the same deletes (no editor, no 3D view) costs 1 to 2 ms in all, so the extra time
+  comes from what the editor does around the edit in 3D, not from the index alone. The line numbers the profiler gives for `objectIndex.ts` do not match the file, so the cause inside `patch`
+  is not pinned. Open: the next step is a profile with source maps on, or a counter inside `patchLayer`.
+
+Fixes this pass: none committed. The one tried (the paste's format table) showed no gain and was reverted; each of the causes
+above is exact-or-nothing, and the two that would be big (the moved meshes' plan lines and geometry) need a shift that is
+not bit-exact, or a change to the 3D builder's keeping, which is the sh3d team's and the 3D view's area.

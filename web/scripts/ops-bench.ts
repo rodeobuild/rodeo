@@ -30,6 +30,12 @@ const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
   { name: "dgn water mains, 2D", file: "dgn/V8/Water_distribution_mains.dgn" },
   { name: "sh3d home", file: "sh3d/gallery_Loft_Apartment-compressed.sh3d" },
   { name: "rvt omar", file: "rvt/found-2026-12-07b/omar-studio-34.rvt" },
+  { name: "rvt 2022 basic, middling", file: "rvt/2022/rst_basic_2022.rvt" },
+  { name: "jt 9.5 coffee maker", file: "jt/9.5/CoffeeMaker.jt" },
+  { name: "glb avocado, large", file: "gltf/2.0/Avocado-glTF-Binary.glb" },
+  { name: "nwc navisworks cache", file: "nwd/lichunk-008/rme_basic_sample_project.nwc" },
+  { name: "fcstd core operations", file: "fcstd/freecad-1.1.1/core_operations.FCStd" },
+  { name: "vwx bedlam floor plan, textures", file: "vwx/found-2026-12-08/bedlam-floor-plan/floor-plan.vwx" },
 ];
 const SAMPLES = process.env.SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples");
 
@@ -60,6 +66,19 @@ const OPS: readonly [string, string][] = [
   ["new layer", "s.createLayer('Bench layer ' + n, 'design', 50)"],
   ["rename a class", "s.renameClass(doc.classes().at(-1).index, 'Bench renamed ' + n)"],
   ["make a symbol", "s.createSymbol([ids[40 + n]], 'Bench symbol ' + n)"],
+  // the menu commands that act on the selection (Modify, View, Layers), called as the menus call them
+  ["align 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.alignSelection(window.__app.scene, 'left')"],
+  ["distribute 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.distributeSelection(window.__app.scene, 'horizontal')"],
+  ["rotate 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.rotateBy(window.__app.scene, 90)"],
+  ["rotate each 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.rotateEachBy(window.__app.scene, 90)"],
+  ["mirror 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.flipSelection(window.__app.scene, 'vertical')"],
+  ["scale 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.scaleBy(window.__app.scene, 1.1)"],
+  ["align to grid 20", "window.__cmd.setSelection(ids.slice(20 * n, 20 * n + 20)); window.__cmd.alignToGrid(window.__app.scene, window.__app.view)"],
+  ["select similar", "window.__cmd.setSelection([ids[(ids.length >> 1) + n]]); window.__sel.selectSimilar()"],
+  ["zoom to 200", "window.__cmd.setSelection(ids.slice(0, 200)); window.__cmd.zoomToSelection(window.__app.scene, window.__app.view)"],
+  ["isolate 200", "window.__cmd.setSelection(ids.slice(0, 200)); window.__vis.showSelectedObjectsOnly(window.__app.scene)"],
+  ["unhide all", "window.__vis.unhideObjects()"],
+  ["switch layer", "window.__cmd.setActiveLayer(doc.layers().find((l) => l.id !== layer && l.kind === 'design')?.id ?? layer)"],
   ["bytes to save", "doc.toBytes()"],
 ];
 
@@ -234,6 +253,11 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     app.fit(false);
     await new Promise((r) => setTimeout(r, 3000));
     if (${in3d}) await app.show3dAlone();
+    const modAt = (name) => performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.includes("/src/" + name + "?") || n.endsWith("/src/" + name));
+    window.__cmd = await import(modAt("app/commands.ts"));
+    // not every module is loaded yet: the page's own address for it, from the dev server, is the same module
+    window.__sel = await import(modAt("app/selectSimilar.ts") ?? "/src/app/selectSimilar.ts");
+    window.__vis = await import(modAt("app/objectVisibility.ts") ?? "/src/app/objectVisibility.ts");
     window.__idle = () => new Promise((r) => requestIdleCallback(() => setTimeout(r, 60), { timeout: 4000 }));
     window.__op = async (body, n) => {
       const d = app.frontDrawing(), s = d.session, doc = s.doc;
@@ -241,6 +265,8 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
       const all = doc.objects(layer).filter((o) => !o.id.includes("/"));
       const ids = all.filter((o) => o.type !== 11).map((o) => o.id);
       const f = new Function("d", "s", "doc", "layer", "ids", "n", body);
+      // the menus' selection commands work on the active layer's objects: it is the layer the ids come from (not timed)
+      if (body.indexOf("__cmd.") >= 0 && !/switch layer/.test(body)) window.__cmd.setActiveLayer(layer);
       const t = performance.now();
       f(d, s, doc, layer, ids, n);
       const js = performance.now() - t;
@@ -273,7 +299,7 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
   }
   for (const [op, body] of more ? RARER : OPS) {
     // what draws nothing in 3D
-    if (in3d && /select|copy|paste|bytes|name|new class/.test(op)) continue;
+    if (in3d && /^(select|copy|paste|bytes|name|new class|switch layer|zoom)/.test(op)) continue;
     if (only && op !== only && op !== after && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
     const profiled = top > 0 && (!only || op === only);
     const self = new Map<string, number>();
