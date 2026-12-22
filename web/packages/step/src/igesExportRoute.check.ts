@@ -236,7 +236,7 @@ interface Row {
 const rows: Row[] = [];
 
 const modelOf = (p: Plain): Model3D => ({ layers: p.layers.map((l) => ({ ...l, objects: l.objects.map((o) => ({ ...o, pieces: o.pieces.map((q) => ({ ...q, triangles: Float32Array.from(q.triangles) })) })) })) }) as unknown as Model3D;
-const pieces = (e: IgesExport): unknown => [e.parts, e.solids, e.surfaces, e.faces];
+const pieces = (e: IgesExport): unknown => [e.text, e.bytes.length, e.solids, e.surfaces, e.faces];
 
 let fileNo = 0;
 for (const [input, spec] of inputs) {
