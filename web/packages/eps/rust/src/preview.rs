@@ -101,27 +101,21 @@ pub fn page_preview(page: &Page) -> Preview {
         tx: 0.0,
         subpaths: Vec::new(),
     };
+    // the operands since the last operator, and the numbers among them
     let mut args: Vec<Token> = Vec::new();
+    let mut a: Vec<f64> = Vec::new();
     for t in page_ops::tokens(&page.content) {
         match t {
             Token::Op { v } => {
-                p.op(&v, &args, page);
+                p.op(v, &args, &a, page);
                 args.clear();
+                a.clear();
             }
+            Token::Num { v, .. } => a.push(v),
             other => args.push(other),
         }
     }
     Preview { width, height, grey: p.grey }
-}
-
-/// The numbers among the operands since the last operator (pageOps' nums()).
-pub fn nums(args: &[Token]) -> Vec<f64> {
-    args.iter()
-        .filter_map(|t| match t {
-            Token::Num { v, .. } => Some(*v),
-            _ => None,
-        })
-        .collect()
 }
 
 struct Saved {
@@ -278,12 +272,9 @@ impl Painter {
         self.subpaths.clear();
     }
 
-    /// One content operator with its operands; `args` are all the operands since the last operator.
-    fn op(&mut self, v: &[u16], args: &[Token], page: &Page) {
-        let a = nums(args);
-        let a = a.as_slice();
-        let op = String::from_utf16_lossy(v);
-        match op.as_str() {
+    /// One content operator with its operands; `a` are the numbers since the last operator, `args` its other operands.
+    fn op(&mut self, v: &[u16], args: &[Token], a: &[f64], page: &Page) {
+        match page_ops::op_name(v, &mut [0; 4]) {
             "q" => self.stack.push(Saved {
                 ctm: self.ctm,
                 fill: self.fill.clone(),
@@ -318,7 +309,7 @@ impl Painter {
             "RG" => self.stroke = a.iter().take(3).copied().collect(),
             "gs" => {
                 let al = match args.iter().find_map(|t| match t {
-                    Token::Name { v } => Some(v),
+                    Token::Name { v } => Some(*v),
                     _ => None,
                 }) {
                     Some(name) => page_ops::state_alpha(page.states.get(name).map(|d| d.as_slice())),

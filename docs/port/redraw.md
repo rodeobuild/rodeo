@@ -454,6 +454,15 @@ worker that fails mid-write rejects with its message.
   has no setting for: its table's level 9 row is now given level 6's numbers before the module starts
   (`packages/rhino/src/quickDeflate.ts`; left alone when the table isn't there once). 5.2 to 1.8 s in Node, 3.3 to 1.3 s in
   Chrome, files 0.3% bigger. Checks: `quickDeflate.check.ts`, `scripts/export-check.ts 3dm` 11 of 11 the same. STL, USDZ, STEP and IGES gave no file to compare.
+- EPS and EMF writers, 2026-12-22 (`packages/pdf/rust/src/page_ops.rs`, `packages/eps/rust/src/write.rs`): the page's tokens
+  are read one at a time out of its text rather than copied into a list, a number is read without a string of its own, and EPS
+  lines are written straight into the file's pieces. EPS 4.9 to 2.7 s on the home, 2.4 to 1.3 on the Revit file, 1.2 to 0.6 on
+  the house; EMF 2.6 to 1.7, 1.1 to 0.7, 0.57 to 0.37. 17 public files, 34 outputs, the same bytes; `epsWriteWasm.check.ts`,
+  `emfWriteWasm.check.ts`. Left: a page of a drawing over the mirror's cap (`MIRROR_MAX_BYTES`) is drawn by the TypeScript
+  (1 s on the home), which is that cap's choice.
+- Big text files made by the converter in Node, 2026-12-22 (`encodeParts`, codecs): a million characters or more goes to the
+  engine's encoder, not through codecs.wasm (217 to 23 ms at 248 M characters, and no two copies kept in its memory). STEP
+  of the house 1.6 to 1.0 s, the run's peak 690 MB lower; STEP, OBJ, IFC and Collada the same bytes with time and chance fixed.
 - EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
   held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
   the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
