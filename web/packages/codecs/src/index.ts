@@ -473,9 +473,15 @@ export { partsBlob, PartsWriter } from "./parts.ts";
 
 /**
  * The UTF-8 bytes of the pieces joined (parts.ts's encodePartsTs), in codecs.wasm's op 1301. The module copies every piece
- * in and out: 1.9 ms against the TypeScript's 0.8 at 8 M characters (2026-12-15). Lone surrogates go to the TypeScript.
+ * in and out: 1.9 ms against the TypeScript's 0.8 at 8 M characters (2026-12-15), 217 against 23 at 248 M (2026-12-22), and
+ * its memory stays as big as both copies. So a text of ENCODE_NATIVE_FROM characters or more goes to the engine's own encoder
+ * (encodePartsTs). Lone surrogates go there too.
  */
+const ENCODE_NATIVE_FROM = 1_000_000;
 export function encodeParts(parts: readonly string[]): Uint8Array {
+  let chars = 0;
+  for (const part of parts) chars += part.length;
+  if (chars >= ENCODE_NATIVE_FROM) return encodePartsTs(parts);
   const out = wasm.call(1301, [parts]);
   return out === NO_WASM ? encodePartsTs(parts) : (out as Uint8Array);
 }
