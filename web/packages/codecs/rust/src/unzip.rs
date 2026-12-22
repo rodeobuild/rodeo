@@ -8,7 +8,7 @@
 //! Operations (op 300 + these): 0 unzip(bytes) → [[name, bytes]...] in the Map's order; a file that fails to read is
 //! [name, null, message]; a directory that fails is the error.
 
-use crate::flate::inflate;
+use crate::flate::{inflate, inflate_raw};
 use rodeo_format::js::{dataview_u16 as get_u16, dataview_u32 as get_u32, dataview_u64 as get_u64, subarray};
 use rodeo_format::{js, Value};
 use std::collections::HashMap;
@@ -149,11 +149,8 @@ impl<'a> Zip<'a> {
         if e.method != 8 {
             return Err(format!("the archive holds {} compressed in a way that can't be read", e.name));
         }
-        // a zlib header before the raw deflate (inflate doesn't check the trailing checksum)
-        let mut z = Vec::with_capacity(data.len() + 2);
-        z.extend_from_slice(&[0x78, 0x9c]);
-        z.extend_from_slice(data);
-        inflate(&z)
+        // the raw deflate, read in place: the zlib header inflate would check is not part of an entry's data
+        inflate_raw(data, &[])
     }
 }
 
