@@ -134,6 +134,77 @@ step("group two", () => s.groupObjects([some(a, 0), some(a, 1)]), a);
 }
 step("move on both layers", () => s.moveObjects([some(a, 3), some(b, 2)], 1, 1));
 
+// what no object is drawn with leaves the 3D model be: the meshes are the very same (every one but those of `ids`)
+function keeps(what: string, edit: () => void, ids: readonly string[] = [], after = ""): void {
+  doc.model3d();
+  const was = doc.model3d().filter((m) => !ids.includes(m.objectId));
+  step(what, edit);
+  const now = new Set(doc.model3d());
+  const kept = was.filter((m) => now.has(m)).length;
+  check(was.length > 0 && kept === was.length, `${what}: the meshes are kept${after} (${kept} of ${was.length})`);
+}
+{
+  const [one, two] = s.addMeshes(a, [slab(0, 9000), slab(800, 9000)]);
+  keeps("name an object", () => s.setObjectName(one!, "Kept check object"), [one!]);
+  keeps("name it again", () => s.setObjectName(one!, "Kept check object 2"), [one!]);
+  keeps("delete one with a name", () => s.deleteObjects([one!]), [one!]);
+  keeps("undo that", () => s.undo());
+  keeps("redo that", () => s.redo(), [one!]);
+  keeps("hide a layer", () => s.setLayerVisibility(b, "hidden"));
+  keeps("gray it", () => s.setLayerVisibility(b, "grayed"));
+  keeps("show it", () => s.setLayerVisibility(b, "visible"));
+  keeps("hide a class", () => s.setClassVisibility(doc.classes()[0]!.index, "hidden"));
+  keeps("undo hiding it", () => s.undo());
+  keeps("a new layer", () => s.createLayer("Kept check new", "design", 50));
+  const third = doc.layers().find((l) => l.name === "Kept check new")!.id;
+  keeps("undo it", () => s.undo());
+  keeps("redo it", () => s.redo());
+  keeps("a mesh on it", () => s.addMeshes(third, [slab(0, 100)]));
+  keeps("delete the layer", () => s.deleteLayer(third), doc.objects(third).map((o) => o.id));
+  keeps("undo deleting it", () => s.undo());
+  // a symbol of a mesh, placed: what it holds is drawn with every place it has
+  const block = s.addMeshes(a, [slab(0, 12000)]);
+  step("a symbol of a mesh", () => s.createSymbol(block, "Kept check block"));
+  const blockDef = doc.symbolDefs().find((d) => d.name === "Kept check block")?.index;
+  check(blockDef !== undefined, "a symbol of a mesh is made");
+  if (blockDef !== undefined) {
+    const at = (): string => json(doc.model3d().map((m) => [...m.triangles.slice(0, 9)]));
+    step("place it", () => s.insertSymbol(a, blockDef, { x: 9000, y: 0 }));
+    const was = at();
+    step("move the mesh in it", () => {
+      const open = doc.openSymbol(blockDef)!;
+      try {
+        s.moveObjects([tops(open)[0]!.id], 500, 300);
+      } finally {
+        doc.openSymbol(null);
+      }
+    });
+    check(at() !== was, "the mesh moved in its symbol is seen moved in the model");
+    // a colour changes no box, so no placed copy's own record: only the definition's
+    const colours = (): string => json(doc.model3d().map((m) => m.color));
+    const wasColours = colours();
+    step("recolour the mesh in it", () => {
+      const open = doc.openSymbol(blockDef)!;
+      try {
+        s.setAttributes([tops(open)[0]!.id], { fillFore: 90, fillBack: 91, fillPattern: 1 });
+      } finally {
+        doc.openSymbol(null);
+      }
+    });
+    check(colours() !== wasColours, "the mesh recoloured in its symbol is seen in the model");
+    keeps("name one beside it", () => s.setObjectName(two!, "Kept check beside"), [two!]);
+  }
+  // two edits read as one: a layer hidden while an object of it moves
+  keeps("hide a layer and move on it", () => {
+    s.setLayerVisibility(a, "hidden");
+    s.moveObjects([two!], 5, 5);
+  }, [two!]);
+  step("a layer's class and its visibility", () => {
+    s.setLayerVisibility(a, "visible");
+    s.setClassAttributes(doc.classes()[0]!.index, { fillFore: 7 });
+  });
+}
+
 const camera = doc.cameras()[0];
 if (camera) {
   step("move a camera", () => s.moveObjects([camera.id], 100, 50), camera.layerId);
@@ -226,6 +297,64 @@ step("move after redoing", () => s.moveObjects([some(a, 2)], 2, 2), a, [some(a, 
 
 // another drawing holding the same records (a timelapse replay's) hangs Recs of its own
 // (Model.firstRecs): this drawing's stay where it has them, and what an edit changed is found
+// in any order, between edits of every kind: the model kept from edit to edit is the one built whole
+{
+  let seed = 20261222;
+  const int = (n: number): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  const texture = doc.resources().find((r) => r.kind === "texture")?.index;
+  // drawn by its class, so a class's colour and texture are seen in the model
+  for (const l of doc.layers().filter((x) => x.kind === "design")) {
+    const solid = doc.model3d().filter((m) => m.layerId === l.id).slice(0, 12).map((m) => m.objectId);
+    if (solid.length) step("draw some by class", () => s.setAttributesByClass([...new Set(solid)], ["fill", "penColor"], true));
+  }
+  const seen = (): string => json(doc.model3d().map((m) => m.color));
+  const was = seen();
+  for (const c of new Set(doc.model3d().map((m) => m.classIndex))) step("a class's colour", () => s.setClassAttributes(c, { fillFore: 77, fillBack: 78, fillPattern: 1 }));
+  check(seen() !== was, "a class's colour is seen in the model");
+  let differ = 0;
+  let made = 0;
+  for (let n = 0; n < 150; n++) {
+    const layers = doc.layers().filter((l) => l.kind === "design");
+    const l = layers[int(layers.length)]!.id;
+    const list = tops(l);
+    const id = list[int(list.length)]?.id;
+    const classes = doc.classes();
+    const c = classes[int(classes.length)]!.index;
+    const kinds: [string, () => unknown][] = [
+      ["layer shown", () => s.setLayerVisibility(l, int(2) ? "hidden" : "visible")],
+      ["class shown", () => s.setClassVisibility(c, int(2) ? "hidden" : "visible")],
+      ["new layer", () => s.createLayer(`Random ${n}`, "design", 50)],
+      ["delete layer", () => layers.length > 2 && s.deleteLayer(layers.at(-1)!.id)],
+      ["name", () => id && s.setObjectName(id, `Random ${n}`)],
+      ["move", () => id && s.moveObjects([id], int(50), int(50))],
+      ["delete", () => id && s.deleteObjects([id])],
+      ["mesh", () => s.addMeshes(l, [slab(int(5000), int(5000))])],
+      ["class", () => id && s.setObjectClass([id], c)],
+      ["class colour", () => s.setClassAttributes(c, { fillFore: 1 + int(200), fillBack: 1 + int(200), fillPattern: 1 })],
+      ["class texture", () => texture !== undefined && s.setClassTexture(c, texture)],
+      ["new class", () => s.createClass(`Random ${n}`)],
+      ["scale", () => s.setLayerScale(l, 1 + int(50))],
+      ["undo", () => s.undo()],
+      ["undo", () => s.undo()],
+      ["redo", () => s.redo()],
+    ];
+    const does = Array.from({ length: 1 + int(2) }, () => kinds[int(kinds.length)]!);
+    for (const [, f] of does) {
+      try {
+        f();
+      } catch {
+        // one the drawing refuses
+      }
+    }
+    made++;
+    if (json(doc.model3d()) !== json(openVwx(doc.toBytes(), "again.vwx").doc.model3d()) && differ++ < 5) console.log(`  differs after ${does.map(([w]) => w).join(" and ")} (${n})`);
+  }
+  check(differ === 0, `${made} random edits: the 3D model kept is the one built whole (${differ} differ)`);
+}
+
 const model = doc as Model;
 const before = [...model.recs];
 const twin = new Model(doc.toBytes(), "twin.vwx");

@@ -801,7 +801,7 @@ export class ObjectIndex {
  * same records, in the same number, before and after. `was` and `now` are the layers' extents, paired by position.
  */
 /** The name indexes whose text differs between two name tables. */
-function renamedBetween(was: ReadonlyMap<number, string>, now: ReadonlyMap<number, string>): Set<number> {
+export function renamedBetween(was: ReadonlyMap<number, string>, now: ReadonlyMap<number, string>): Set<number> {
   const out = new Set<number>();
   if (was === now) return out;
   for (const [k, v] of now) if (was.get(k) !== v) out.add(k);

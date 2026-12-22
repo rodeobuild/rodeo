@@ -42,6 +42,7 @@ export const RELEASES: readonly Release[] = [
 - Moving or recolouring part of an imported DWG, DXF or PDF shows up to three times sooner.
 - Undo and redo in big drawings are up to six times faster, and deleting, hiding layers, reordering and adding classes two to three times.
 - Edits to Revit projects show in under half the time.
+- In 3D, hiding layers and classes, undoing and deleting on big models take a fraction of the time, and drawing in plan no longer restarts a Path Traced picture.
 - Bring to Front with objects inside and outside a group no longer doubles what the group holds.
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
 - Moving the pointer over a busy drawing no longer redraws all of it.

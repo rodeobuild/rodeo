@@ -22,6 +22,8 @@ export class RecChange {
   /** the changed records as they are, whose holders are found once the tree is built */
   private fresh: readonly Rec[] = [];
   private readonly after: RecList;
+  /** how many of `changed` are the records as they were */
+  private goneCount = 0;
 
   /**
    * Made before the tree of `after` is built: what held the old records is read from the old tree.
@@ -55,6 +57,7 @@ export class RecChange {
     // be, what held it can't be read from it: then all changed
     if (!this.hold(was, before)) return;
     this.fresh = fresh;
+    this.goneCount = was.length;
     this.changed = was.concat(fresh);
   }
 
@@ -82,6 +85,11 @@ export class RecChange {
     if (!this.hold(this.fresh, this.after)) this.changed = null;
     this.fresh = [];
     return this.changed && this.held;
+  }
+
+  /** The changed records as they were, then as they are: one moved is in both. Null when everything changed. */
+  both(): { readonly gone: readonly Rec[]; readonly fresh: readonly Rec[] } | null {
+    return this.reached() && { gone: this.changed!.slice(0, this.goneCount), fresh: this.changed!.slice(this.goneCount) };
   }
 
   /** Whether the edit stayed inside top-level records `is` picks (inside the layers, say), before and after. */

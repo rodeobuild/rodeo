@@ -119,8 +119,29 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     taken out and put back. The home 409 to 116 ms, the IFC4 house 75 to 18; the bytes are the same as before on 458 random orders of 14 public
     drawings.
 
+  With the drawing in 3D (`ops-bench.ts --3d`: to the frame after the model is made again, the wait for a pause in the edits
+  with it), which nothing had timed before:
+
+  | Command, in 3D | Sweet Home home | IFC4 house | Revit project |
+  |---|--:|--:|--:|
+  | hide a layer | 906 to 68 ms | 255 to 118 | 530 to 119 |
+  | new layer | 904 to 84 ms | 299 to 119 | 407 to 119 |
+  | hide a class | 912 to 140 ms | 307 to 124 | 489 to 101 |
+  | undo | 921 to 329 ms | 338 to 106 | level (79) |
+  | delete one | 954 to 362 ms | 294 to 135 | level (77) |
+  | draw a line | 327 to 83 ms | level (100) | level (81) |
+
+  (The IFC4 house was not timed again after the last two changes below, so its figures are from the first alone.)
+
+  - An edit that touched anything outside the layers' objects threw every mesh away: a named object deleted (its name leaves
+    the name table), a layer or class shown or hidden (two bytes), a layer added. The walk reads none of those, so the meshes
+    are kept (`drawnAsBefore`, model3d.ts). `recChange.check.ts` holds it to the file read whole, with 150 random edits.
+  - The 3D view leaves its model alone when the meshes are the very ones it shows (`isShown`, view3d.ts), so a line drawn in
+    plan no longer restarts a Path Traced picture. 62 pictures after edits, each against one of a whole rebuild: the same.
+  - three.js walked every vertex for a bounding sphere at the frame after each edit (41 ms); it is given the box known already.
+
   Left, each with what it is: moving 200 meshes of the home (170 ms: the meshes' plan lines read again at their new place,
-  and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), copying and pasting 20 meshes of the IFC4
+  and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), making a symbol with the drawing in 3D (0.9 s: a new definition still lets every mesh go), copying and pasting 20 meshes of the IFC4
   house (100 and 180 ms: an entry for each face), an object added or deleted inside an imported group (40 ms on the DWG: its
   layer's list is read again, where a change in place is not; patchInside, objectIndex.ts).
 - The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.

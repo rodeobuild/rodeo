@@ -4,6 +4,7 @@
 //   npx tsx scripts/ops-bench.ts                every drawing, a line a command
 //   npx tsx scripts/ops-bench.ts dwg ifc        the drawings whose name has one of these words
 //   npx tsx scripts/ops-bench.ts --top 12 --op "delete one" dwg     with the functions that took the most time in that command
+//   npx tsx scripts/ops-bench.ts --3d           each command with the drawing in 3D, to the frame after its model is made again
 //
 // Each command runs three times (after one to warm up): the line gives the median, then the three. It needs Playwright and the
 // public samples, as view-bench.ts does, and a machine with nothing else running. BENCH_PORT sets the port (5480 by default).
@@ -61,6 +62,8 @@ const take = (flag: string): string | null => {
 };
 const top = Number(take("--top") ?? 0);
 const only = take("--op");
+const in3d = args.includes("--3d");
+if (in3d) args.splice(args.indexOf("--3d"), 1);
 const req = createRequire(join(execSync("npm root -g", { encoding: "utf8" }).trim(), "x.js"));
 const { chromium } = req("playwright");
 const server = await createServer({
@@ -102,6 +105,7 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     await app.openAnyFile(await (await fetch("/__bench/${k}")).blob(), ${JSON.stringify(basename(file))});
     app.fit(false);
     await new Promise((r) => setTimeout(r, 3000));
+    if (${in3d}) await app.show3dAlone();
     window.__idle = () => new Promise((r) => requestIdleCallback(() => setTimeout(r, 60), { timeout: 4000 }));
     window.__op = async (body, n) => {
       const d = app.frontDrawing(), s = d.session, doc = s.doc;
@@ -112,6 +116,16 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
       const t = performance.now();
       f(d, s, doc, layer, ids, n);
       const js = performance.now() - t;
+      if (${in3d}) {
+        // the model is made a moment after the edit: until it has been (setModel), or none was asked for in half a second
+        const v = app.view3d(), had = v.setModel;
+        const made = await new Promise((r) => {
+          v.setModel = (...a) => { delete v.setModel; const t1 = performance.now(); had.apply(v, a); window.__set = performance.now() - t1; r(true); };
+          setTimeout(() => r(false), 3000);
+        });
+        delete v.setModel;
+        if (!made) return 'no 3D model was made';
+      }
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
       return [js, performance.now() - t];
     };
@@ -125,6 +139,8 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
   }
   for (const [op, body] of OPS) {
+    // what draws nothing in 3D
+    if (in3d && /select|copy|bytes|name|new class/.test(op)) continue;
     if (only && op !== only && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
     const profiled = top > 0 && (!only || op === only);
     const self = new Map<string, number>();

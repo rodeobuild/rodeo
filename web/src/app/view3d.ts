@@ -479,6 +479,8 @@ interface EdgeBuild {
   fill: number;
   positions: Float32Array;
   readonly runs: Run[];
+  /** the box of its lines: least x, y, z, then greatest */
+  readonly box: number[];
 }
 
 const BUTTON = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, zoom: THREE.MOUSE.DOLLY } as const;
@@ -627,6 +629,8 @@ export class View3D {
   private shown = false;
   private disposed = false;
   private framed = false;
+  /** what the model on the GPU was made of (setModel); null when there is none */
+  private modelOf: { readonly meshes: readonly Mesh3D[]; readonly resources: readonly ResourceInfo[]; readonly clouds: number } | null = null;
   /** the next model set is framed, as the first is (frameNextModel) */
   private frameNext = false;
   /** bumped on every rebuild and on dispose, so late texture decodes are dropped */
@@ -857,6 +861,8 @@ export class View3D {
    */
   setModel(meshes: Mesh3D[], resources: ResourceInfo[], clouds: readonly PlacedCloud[] = []): void {
     if (this.disposed) return;
+    // an edit that changed nothing seen in 3D (a line drawn in plan, a new layer) leaves what is on the GPU, and a picture being traced goes on
+    if (this.framed && !this.frameNext && this.isShown(meshes, resources, clouds)) return;
     this.clearModel(true);
     try {
       // the light objects' shadows are fitted to the model: they come again with its lights
@@ -881,11 +887,20 @@ export class View3D {
       this.loadTextures();
       this.applyMode();
       this.selectionStale = true;
+      this.modelOf = { meshes, resources, clouds: clouds.length };
     } catch (err) {
       // a model that failed part way is not kept: its geometry is freed and the view stays empty
       this.clearModel();
       throw err;
     }
+  }
+
+  /** Whether this is the model shown: the very same meshes and resources, and no point clouds (each edit reads those anew). */
+  private isShown(meshes: readonly Mesh3D[], resources: readonly ResourceInfo[], clouds: readonly PlacedCloud[]): boolean {
+    const was = this.modelOf;
+    if (!was || was.resources !== resources || was.clouds > 0 || clouds.length > 0 || was.meshes.length !== meshes.length || meshes.length === 0) return false;
+    for (let i = 0; i < meshes.length; i++) if (was.meshes[i] !== meshes[i]) return false;
+    return true;
   }
 
   /** Lets go of the model shown, its pictures and its highlight: its drawing is closed, or another is in front and shown in 2D. */
@@ -902,6 +917,8 @@ export class View3D {
 
   /** Hides the objects on layers that are not in `ids`. */
   setVisibleLayers(ids: ReadonlySet<string>): void {
+    const was = this.visibleLayers;
+    if (was && was.size === ids.size && [...ids].every((id) => was.has(id))) return;
     this.visibleLayers = new Set(ids);
     // what is visible is what the light objects' shadows are fitted to
     this.lampIds = "";
@@ -3132,6 +3149,7 @@ export class View3D {
    */
   private clearModel(replacing = false): void {
     this.serial++;
+    this.modelOf = null;
     // a hidden view draws no frame to free them after
     const later = replacing && this.shown && this.renderer !== null;
     for (const g of this.faces) {
@@ -3200,7 +3218,7 @@ export class View3D {
       if (segs > 0) {
         let eb = edgeBuilds.get(m.color);
         if (!eb) {
-          eb = { segs: 0, fill: 0, positions: EMPTY, runs: [] };
+          eb = { segs: 0, fill: 0, positions: EMPTY, runs: [], box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
           edgeBuilds.set(m.color, eb);
         }
         eb.segs += segs;
@@ -3239,7 +3257,7 @@ export class View3D {
         eb.positions.set(src, s0 * 6);
         eb.fill += segs;
         eb.runs.push({ start: s0, end: eb.fill, obj, part });
-        this.extendBounds(m.layerId, src);
+        this.extendBounds(m.layerId, src, eb.box);
       }
     }
 
@@ -3253,6 +3271,7 @@ export class View3D {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(fb.positions, 3));
     if (fb.uvs) geometry.setAttribute("uv", new THREE.BufferAttribute(fb.uvs, 2));
+    const pick = this.pickBoxes(fb, geometry);
     const index = new THREE.BufferAttribute(new Uint32Array(fb.tris * 3), 1);
     geometry.setIndex(index);
     const shaded = faceMaterial(fb.color, fb.opacity, fb.recessed);
@@ -3268,7 +3287,7 @@ export class View3D {
     else if (fb.opacity >= 0.95) mesh.layers.enable(fb.edged ? SHADED_LAYER : UNLINED_LAYER);
     const runs = fb.runs;
     const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(mesh) }) };
-    const group: FaceGroup = { mesh, index, runs, pick: this.pickBoxes(fb), held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
+    const group: FaceGroup = { mesh, index, runs, pick, held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
     watchHeldSet(group, held.key);
     this.scene.add(mesh);
     this.faces.push(group);
@@ -3276,12 +3295,18 @@ export class View3D {
   }
 
   /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
-  private pickBoxes(fb: FaceBuild): PickBoxes {
+  private pickBoxes(fb: FaceBuild, geometry: THREE.BufferGeometry): PickBoxes {
     const chunks = pickChunks(fb.positions, fb.runs, PICK_CHUNK);
+    const all = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
     fb.runs.forEach((run, r) => {
       const w = 6 * r;
       this.growLayerBox(this.objectLayer[run.obj], chunks.whole[w], chunks.whole[w + 1], chunks.whole[w + 2], chunks.whole[w + 3], chunks.whole[w + 4], chunks.whole[w + 5]);
+      for (let k = 0; k < 3; k++) {
+        all[k] = Math.min(all[k]!, chunks.whole[w + k]!);
+        all[k + 3] = Math.max(all[k + 3]!, chunks.whole[w + k + 3]!);
+      }
     });
+    boundBy(geometry, all);
     return { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box };
   }
 
@@ -3296,6 +3321,7 @@ export class View3D {
     geometry.setAttribute("position", new THREE.BufferAttribute(eb.positions, 3));
     const index = new THREE.BufferAttribute(new Uint32Array(eb.segs * 2), 1);
     geometry.setIndex(index);
+    boundBy(geometry, eb.box);
     const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
     this.scene.add(lines);
     const runs = eb.runs;
@@ -3348,8 +3374,8 @@ export class View3D {
     return part;
   }
 
-  /** Grows the bounding box of a layer by the points of `xyz` (3 floats per point). */
-  private extendBounds(layer: string, xyz: Float32Array): void {
+  /** Grows the bounding box of a layer, and `whole`, by the points of `xyz` (3 floats per point). */
+  private extendBounds(layer: string, xyz: Float32Array, whole: number[]): void {
     if (xyz.length < 3) return;
     let x0 = Infinity;
     let y0 = Infinity;
@@ -3368,6 +3394,8 @@ export class View3D {
       if (z < z0) z0 = z;
       if (z > z1) z1 = z;
     }
+    [x0, y0, z0].forEach((v, k) => (whole[k] = Math.min(whole[k]!, v)));
+    [x1, y1, z1].forEach((v, k) => (whole[k + 3] = Math.max(whole[k + 3]!, v)));
     this.growLayerBox(layer, x0, y0, z0, x1, y1, z1);
   }
 
@@ -4024,6 +4052,17 @@ function pointsGeometry(xyz: Float32Array): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(xyz, 3));
   return geometry;
+}
+
+/**
+ * Gives a geometry its bounding sphere from its box (least x, y, z, then greatest), known already: three.js would walk every
+ * vertex for it twice at the next frame (41 ms for 1.27 million triangles). It holds the box, so nothing seen is left out.
+ */
+function boundBy(geometry: THREE.BufferGeometry, box: ArrayLike<number>): void {
+  const [x0, y0, z0, x1, y1, z1] = [box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!];
+  const radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
+  if (!Number.isFinite(radius)) return;
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), radius);
 }
 
 /** Writes the vertices of the runs whose object is visible into `index`; returns how many were written (viewIndex.ts). */

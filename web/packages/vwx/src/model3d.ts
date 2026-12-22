@@ -114,7 +114,7 @@ import { simplifyMesh } from "./decimate.ts";
 import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } from "./encode.ts";
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
 import { axisOf, isLightingDevice, pluginLightReader, readDeviceLight, type PluginLightReader } from "./lightingDevice.ts";
-import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
+import { CLASS_VIS, guidOf, LAYER_VIS, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
 import { type Box, facesArea, onXtFaces, queueXt, xtAnswered, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
@@ -2636,6 +2636,10 @@ interface KeptMember extends KeptObject {
   readonly texture: number;
 }
 
+const CLASS = 94;
+/** the name table */
+const NAMES = 55;
+
 /** A group of at least this many children keeps its members' meshes apart (walkGroup); a smaller one is walked whole, unless it holds such a group. */
 const BIG_GROUP = 16;
 
@@ -2646,17 +2650,68 @@ export function newKeptModel(): KeptModel {
   return { objects: new Map(), members: new Map(), placements: null };
 }
 
+/** Whether two records' bytes are the same but for the visibility at `at` (two bytes). */
+function sameButShown(a: Rec, b: Rec, at: number): boolean {
+  if (a.data.length !== b.data.length) return false;
+  for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i] && i !== at && i !== at + 1) return false;
+  return true;
+}
+
 /**
- * What is still good of `kept` after an edit: nothing unless the edit stayed inside the layers'
- * own objects, and then every object but the ones it reached.
+ * Whether an edit left every object it didn't reach drawn as it was. What an object is drawn with besides its own records:
+ * the layer it is on (its texture, whether it is a design layer), the classes, resources, symbols, colours and formats, and
+ * of the names the plug-in formats' only. So a layer or a class shown or hidden, a whole layer come or gone, and any other
+ * name leave the meshes be; `renamed` gives the names that differ.
  */
-export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange): KeptModel | null {
+function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet<number>): boolean {
+  const both = change.both();
+  if (!both) return false;
+  const { gone, fresh } = both;
+  // the layers and classes made again, as they were
+  const had = new Map<string, Rec>();
+  const keyOf = (r: Rec): string => (r.type === LAYER ? guidOf(r) : `class ${r.nameIndex}`);
+  for (const r of gone) if (r.type === LAYER || r.type === CLASS) had.set(keyOf(r), r);
+  // layers that came or went whole: their own records are no other layer's
+  const whole = new Set<Rec>();
+  for (const r of fresh) {
+    if (r.type !== LAYER && r.type !== CLASS) continue;
+    const was = had.get(keyOf(r));
+    if (!was) {
+      if (r.type === CLASS) return false;
+      whole.add(r);
+    } else if (!sameButShown(was, r, r.type === LAYER ? LAYER_VIS : CLASS_VIS)) return false;
+    had.delete(keyOf(r));
+  }
+  for (const r of had.values()) {
+    if (r.type === CLASS) return false;
+    whole.add(r);
+  }
+  const inLayers = change.within((r) => r.type === LAYER);
+  let names = false;
+  const other = (r: Rec): boolean => {
+    if (r.type === LAYER || r.type === CLASS) return false;
+    if (r.type === NAMES) {
+      names = true;
+      return false;
+    }
+    if (r.parent?.type === LAYER) return NOT_GEOMETRY.has(r.type) && !whole.has(r.parent);
+    if (inLayers) return false;
+    let top = r;
+    while (top.parent) top = top.parent;
+    return top.type !== LAYER;
+  };
+  if (gone.some(other) || fresh.some(other)) return false;
+  if (names) for (const k of renamed()) if (doc.isFormat(k)) return false;
+  return true;
+}
+
+/**
+ * What is still good of `kept` after an edit: nothing unless the objects it didn't reach are drawn as they were
+ * (drawnAsBefore), and then every object but the ones it reached.
+ */
+export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange, renamed: () => ReadonlySet<number>): KeptModel | null {
   const reached = change.reached();
-  if (!kept || !reached) return null;
-  // classes, resources, symbol definitions, names, colours: all outside the layers
-  if (!change.within((r) => r.type === LAYER)) return null;
-  // a layer's own record and data (its texture), which every object on it is drawn with
-  if (change.changes((r) => r.type === LAYER || (r.parent?.type === LAYER && NOT_GEOMETRY.has(r.type)))) return null;
+  if (!kept || !reached || !drawnAsBefore(doc, change, renamed)) return null;
   const groupNow = groupsAfter(change);
   for (const r of reached) {
     const had = kept.objects.get(r);

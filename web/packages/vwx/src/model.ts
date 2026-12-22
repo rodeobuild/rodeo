@@ -84,7 +84,7 @@ import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswe
 import { model3dByRuns, modelTreeByRuns } from "./model3dRuns.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex, type Within } from "./objectIndex.ts";
+import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex, renamedBetween, type Within } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { CLOUD_COLOURS, CLOUD_PLUGIN, type CloudColour, isCloudRecord, readCloud } from "./cloudObject.ts";
@@ -1645,6 +1645,7 @@ export class Model implements VwxDocument {
     // or changed: each setObjectName) leaves them as they are
     const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k] || (r.type === 55 && roots[k]!.type === 55));
     const nameTable = this.roots.find((r) => r.type === 55) ?? null;
+    const namesBefore = this.names;
     if (!local || nameTable !== this.nameTable) this.names = nameTable ? readNameTable(nameTable) : new Map();
     this.nameTable = nameTable;
     const classList = this.roots.find((r) => r.type === 57) ?? null;
@@ -1705,7 +1706,7 @@ export class Model implements VwxDocument {
     this.slabStyles = null;
     this.meshes = null;
     this.meshRecords = null;
-    this.meshParts = keptAfter(this, this.meshParts, change);
+    this.meshParts = keptAfter(this, this.meshParts, change, () => renamedBetween(namesBefore, this.names));
     this.withOpen = null;
     this.lights = null;
     this.cloudList = null;
@@ -3926,6 +3927,11 @@ export class Model implements VwxDocument {
     if (!fmt || fmt.parametric) return null;
     const defaults = findRecOfType(this.recChunks, RECORD_FORMAT, (r) => r.nameIndex === format)?.children.find((c) => c.type === RECORD);
     return defaults ? readValues(defaults.data, fmt) : null;
+  }
+
+  /** Whether a record format has this name index. */
+  isFormat(index: number): boolean {
+    return this.formatRecs.has(index);
   }
 
   /** Field layout of the record format with this name index. */
