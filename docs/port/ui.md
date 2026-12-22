@@ -45,3 +45,24 @@ real geometry moves to its section's page.
   coloursOf, which the module does not take); not timed separately.
 
 ## Notes
+
+## Panel timings, many objects selected (2026-12-22)
+
+Measured with `web/scripts/ui-bench.ts` (paint = call to frame, median of 3; longest and blocked are long tasks, none over 50 ms
+except Center Drawing). Selections: 200 and all (455 on the house, 702 on the Revit sample). Revit = rvt/2014 rac_basic_sample_project.
+
+- Turn the 3D view (GPU, not ours): house 372 / 366 ms, Revit 358 / 370 ms.
+- Center Drawing on Internal Origin (known, left): house 226 / 224 ms, longest 186 ms, blocked 136 ms.
+- Create Report: house 191 / 206 ms, Revit 132 / 178 ms. No long task; sub-50 ms work. Profile: house time is mostly the 3D model
+  rebuilt after the edit (update3d, buildModel3d) and a texture upload; Revit time is two forced layouts (tabStops in showDialog and
+  editWorksheet, 32 ms each) and the worksheet made in vwx.
+- Create Schedule: house 111 / 99 ms (the dialog says "No doors yet", so little work), Revit 133 / 130 ms (vwx createSchedule and recalc).
+- Recalculate Worksheets: house 89 / 91 ms, Revit 95 / 91 ms. All in vwx (recalculateWorksheets, edit.ts).
+- Everything else over 100 ms in the bench is a 3D display mode (GPU) or a Studies window that opens no dialog.
+
+Tried, no measurable gain, not committed: skip the tab-stop layout read (checkVisibility instead of getClientRects) — Create Report
+unchanged (Revit 164 to 165 ms); measure each object once and a shared collator in reportRows — within noise (146 to 172 ms).
+
+Not ours, found: app.ts rebuilds the 3D model after every edit while the 3D view is live, though a worksheet edit changes no
+geometry (ChangeEvent kind "all" for it: a packages/vwx change would say which edits move no objects). packages/vwx
+recalculateWorksheets and createWorksheet are the rest of the make-commands' time.

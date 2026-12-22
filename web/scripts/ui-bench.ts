@@ -10,6 +10,13 @@
 //   npx tsx scripts/ui-bench.ts --rank <results.jsonl>   everything over 100 ms, slowest first (median of the three runs)
 //   npx tsx scripts/ui-bench.ts --profile <results.jsonl> --k 12 --top 15
 //                                                        re-runs the k slowest once more, profiled: the functions that took the time
+//   npx tsx scripts/ui-bench.ts sh3d --snapshot <out.jsonl>
+//                                                        also writes the text and input values of the dialogs and palettes each action
+//                                                        left on screen (first run of each action), to compare before and after a change
+//
+// A menu command that is greyed for the selection is noted with its reason and not waited for; a dialog that does not come
+// is noted as enabled but not shown (some commands open a palette, a tool or a bar instead). The time spent waiting for such
+// a dialog is left out of "paint", and a dialog's OK is pressed by script.
 //
 // Each action runs three times. The figures per run: "paint" (from the call to the frame that shows its result, two frames
 // waited for), "longest" (the longest long task in that span) and "blocked" (over every long task in it, its time above 50 ms).
@@ -26,6 +33,7 @@ const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
   { name: "sh3d home", file: "sh3d/gallery_Loft_Apartment-compressed.sh3d" },
   { name: "ifc4 house", file: "ifc/IFC4/ifc4rac_basic_sample_project.ifc" },
   { name: "rvt omar", file: "rvt/found-2026-12-07b/omar-studio-34.rvt" },
+  { name: "rvt rac 2014", file: "rvt/2014/rac_basic_sample_project.rvt" },
 ];
 const SAMPLES = process.env.SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples");
 const SCRATCH = join(tmpdir(), "rodeo-ui-bench");
@@ -57,6 +65,7 @@ const rankFile = take("--rank");
 const profileFile = take("--profile");
 const kSlow = Number(take("--k") ?? 12);
 const top = Number(take("--top") ?? 15);
+const snapFile = take("--snapshot");
 const outFile = take("--out") ?? join(SCRATCH, `results-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.jsonl`);
 const words = args;
 mkdirSync(dirname(outFile), { recursive: true });
@@ -104,7 +113,7 @@ const PAGE_HELPERS = `(() => {
       return { paint: t1 - this.t0, longest: Math.max(0, ...durs), blocked: durs.reduce((n, d) => n + Math.max(0, d - 50), 0) };
     },
     idle: () => new Promise((r) => setTimeout(r, 60)),
-    dialogOpen: () => !!document.querySelector("form[role=dialog]"),
+    dialogOpen: () => !!document.querySelector("form[role=dialog], .sx-query-input"),
     palsShown: () => [...document.querySelectorAll(".pal[data-pal]")].map((p) => p.getAttribute("data-pal")),
     count(s) { window.__steps = 0; window.__off = s.onStep(() => window.__steps++); },
     uncount() { if (window.__off) window.__off(); window.__off = null; const n = window.__steps; window.__steps = 0; return n; },
@@ -186,17 +195,30 @@ const evalIdle = async (page: any, fn: string): Promise<void> => {
 };
 const focusedInput = "document.activeElement && document.activeElement.tagName === 'INPUT'";
 
-/** The dialog a command opens: its form appears, or the run says none did. With `submit`, Enter presses its OK and waits for it to close. */
+/** Milliseconds the run spent waiting for a dialog that did not come: taken off its paint time (set by dialogOf, read by runOnce). */
+let benchWaited = 0;
+
+/** The dialog a command opens: its form appears, or the run says none did. With `submit`, its OK is pressed and the wait ends when the form closes, is replaced (a worksheet opens its editor) or shows a message. */
 async function dialogOf(page: any, path: string, submit: boolean): Promise<string> {
+  // a command that is greyed for this selection opens nothing: say why, and do not wait for a dialog that cannot come
+  const greyed = await page.evaluate(`(() => { const it = window.__mb.menuItemAt(${JSON.stringify(path)}); if (!it) return "not found"; let on = true; try { on = !it.enabled || !!it.enabled(); } catch (e) { on = false; } if (on) return ""; return "greyed: " + (it.why ? it.why() ?? "" : ""); })()`);
+  if (greyed) return greyed;
   await cmd(page, path);
   // a dialog comes up within a few frames; one that does not is measured at 600 ms and noted
-  const shown = await page.evaluate(`new Promise((r) => { const t = performance.now(); (function poll() { if (document.querySelector("form[role=dialog]")) return r(true); if (performance.now() - t > 600) return r(false); setTimeout(poll, 8); })(); })`);
-  if (!shown) return "no dialog within 600 ms";
+  const t0 = Date.now();
+  const shown = await page.evaluate(`new Promise((r) => { const t = performance.now(); (function poll() { if (document.querySelector("form[role=dialog], .sx-query-input")) return r(true); if (performance.now() - t > 600) return r(false); setTimeout(poll, 8); })(); })`);
+  if (!shown) {
+    benchWaited += Date.now() - t0;
+    return "enabled, but no dialog within 600 ms";
+  }
   if (submit) {
     // a list whose first choice is greyed (no doors to schedule, say) takes the first one that can be picked
     await page.evaluate(`(() => { for (const sel of document.querySelectorAll("form[role=dialog] select")) { if (!sel.selectedOptions[0]?.disabled) continue; const ok = [...sel.options].find((o) => !o.disabled); if (ok) { sel.value = ok.value; sel.dispatchEvent(new Event("change", { bubbles: true })); } } })()`);
-    const clicked = await page.locator("form[role=dialog] button[type=submit]").first().click({ timeout: 3000 }).then(() => "", (e: Error) => String(e.message).split("\n")[0]);
-    const closed = await page.waitForSelector("form[role=dialog]", { state: "detached", timeout: 3000 }).then(() => true, () => false);
+    // the OK is pressed by script (a button under the dialog's edge is not a reason to wait for a click timeout)
+    const clicked = await page.evaluate(`(() => { const f = document.querySelector("form[role=dialog]"); window.__ubForm = f; const b = f && f.querySelector("button[type=submit]"); if (!b) return "no OK button"; b.click(); return ""; })()`);
+    // closed, replaced (a worksheet opens its editor), or a message shown for the values it refused: any ends the wait
+    await page.waitForFunction(`(() => { const f = document.querySelector("form[role=dialog]"); return !f || f !== window.__ubForm || !!document.querySelector("form[role=dialog] .menu-dialog-error:not([hidden])"); })()`, null, { timeout: 3000 }).catch(() => {});
+    const closed = !(await page.evaluate(`!!document.querySelector("form[role=dialog]")`));
     await page.evaluate("window.__ub.idle()");
     if (closed) return "";
     const err = await page.evaluate(`document.querySelector("form[role=dialog] .menu-dialog-error:not([hidden])")?.textContent ?? ""`);
@@ -322,6 +344,17 @@ async function tidy(page: any, shownBefore: string[]): Promise<number> {
   return steps;
 }
 
+/** The text and values of the dialogs and palettes on screen, read once after an action's first run (--snapshot): the panels' output, to compare before and after a change. */
+const SNAP_READ = `(() => {
+  const pick = (root) => [...root.querySelectorAll("input, select, textarea")].map((el) => el.tagName + ":" + (el.type || "") + ":" + (el.type === "checkbox" || el.type === "radio" ? el.checked : el.value) + ":" + (el.disabled ? "off" : "on"));
+  const out = [];
+  for (const f of document.querySelectorAll("form[role=dialog]")) out.push({ kind: "dialog", text: f.innerText, values: pick(f) });
+  for (const p of document.querySelectorAll(".pal[data-pal]")) out.push({ kind: "palette", id: p.getAttribute("data-pal"), text: p.innerText, values: pick(p) });
+  return out;
+})()`;
+let currentDrawing = "";
+const snapped = new Set<string>();
+
 /** One timed run of an action at a selection state. */
 async function runOnce(page: any, a: Action, state: State, shownBefore: string[]): Promise<{ paint: number; longest: number; blocked: number; note: string }> {
   const ph: number[] = [];
@@ -329,19 +362,27 @@ async function runOnce(page: any, a: Action, state: State, shownBefore: string[]
   mark();
   await page.evaluate("window.__ub.count(window.__app.frontDrawing().session)");
   await selectState(page, state);
+  const picked = await page.evaluate("window.__app.frontDrawing().selection().size");
   if (a.before) await a.before(page);
   mark();
   await page.evaluate("window.__ub.idle()");
   mark();
   await page.evaluate("window.__ub.begin()");
+  benchWaited = 0;
   const note = await a.run(page);
   mark();
   const r = await page.evaluate("window.__ub.end()");
+  if (snapFile && !snapped.has(`${a.group}: ${a.name}|${state}`)) {
+    snapped.add(`${a.group}: ${a.name}|${state}`);
+    appendFileSync(snapFile, JSON.stringify({ drawing: currentDrawing, group: a.group, name: a.name, state, note, panels: await page.evaluate(SNAP_READ) }) + "\n");
+  }
+  r.paint = Math.max(0, r.paint - benchWaited);
   mark();
   const steps = await tidy(page, shownBefore);
   mark();
   if (process.env.PHASES) console.log(`    phases ms ${ph.slice(1).map((t, i) => t - ph[i]!).join(" ")}  (${a.name})`);
-  return { ...r, note: note || (steps ? `undid ${steps} step${steps > 1 ? "s" : ""}` : "") };
+  const sel = `${picked} selected`;
+  return { ...r, note: [note, steps ? `undid ${steps} step${steps > 1 ? "s" : ""}` : "", sel].filter(Boolean).join("; ") };
 }
 
 /** The functions the action spent its time in: the ones it is, and the ones with what they call. */
@@ -407,8 +448,10 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
   const skipped = new Map<string, number>();
   if (!profileFile && !listOnly) writeFileSync(outFile, "");
+  if (snapFile) writeFileSync(snapFile, "");
 
   for (const { d, k } of selected) {
+    currentDrawing = d.name;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(600000);
     page.on("pageerror", (e: Error) => console.log(`  page error: ${e.message}`));
@@ -429,7 +472,7 @@ async function main(): Promise<void> {
       continue;
     }
     if (profileFile) {
-      const slow = readFileSync(profileFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Row).filter((r) => r.drawing === d.name && r.paint.length && !/no dialog|stayed open/.test(r.note));
+      const slow = readFileSync(profileFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Row).filter((r) => r.drawing === d.name && r.paint.length && !/no dialog/.test(r.note));
       const ranked = slow.map((r) => ({ r, p: median(r.paint) })).filter((x) => x.p > 100).sort((a, b) => b.p - a.p).slice(0, kSlow);
       for (const { r, p } of ranked) {
         const a = actions.find((x) => x.group === r.group && x.name === r.name);
