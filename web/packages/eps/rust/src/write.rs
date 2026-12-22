@@ -63,30 +63,84 @@ fn ascii(s: &str) -> U {
 
 /// `num` in write.ts: 4 decimals, trailing zeros and a point dropped, -0 as 0.
 pub fn num(v: f64) -> String {
+    let mut out = String::new();
+    push_num(&mut out, v);
+    out
+}
+
+/// `num(v)` written on the end of `out`.
+fn push_num(out: &mut String, v: f64) {
     let x = if v.abs() < 5e-7 { 0.0 } else { v };
-    let s = js::to_fixed(x, 4);
-    let t = strip_zeros(&s);
-    if t == "-0" {
-        "0".to_string()
-    } else {
-        t
+    let from = out.len();
+    js::push_fixed(out, x, 4);
+    let end = from + strip_zeros(&out[from..]);
+    out.truncate(end);
+    if &out[from..] == "-0" {
+        out.truncate(from);
+        out.push('0');
     }
 }
 
-/// `s.replace(/\.?0+$/, "")` for a number's fixed-point text.
-fn strip_zeros(s: &str) -> String {
+/// Where `s.replace(/\.?0+$/, "")` ends a number's fixed-point text.
+fn strip_zeros(s: &str) -> usize {
     let b = s.as_bytes();
     let mut end = b.len();
     while end > 0 && b[end - 1] == b'0' {
         end -= 1;
     }
-    if end == b.len() {
-        return s.to_string();
-    }
-    if end > 0 && b[end - 1] == b'.' {
+    if end < b.len() && end > 0 && b[end - 1] == b'.' {
         end -= 1;
     }
-    s[..end].to_string()
+    end
+}
+
+/// The file's lines in the pieces joinParts makes of them: each about PART_CHARS long at most, a piece that isn't the last
+/// ended by a newline. Written as they come, so the lines are never held apart from the pieces.
+#[derive(Default)]
+struct Text {
+    parts: Vec<U>,
+    piece: U,
+    /// a number's text on its way to the piece
+    digits: String,
+}
+
+impl Text {
+    fn push(&mut self, line: &[u16]) {
+        self.piece.extend_from_slice(line);
+        self.end();
+    }
+    fn end(&mut self) {
+        self.piece.push(10);
+        if self.piece.len() >= PART_CHARS {
+            self.parts.push(std::mem::take(&mut self.piece));
+        }
+    }
+    /// The numbers as nums_text gives them, then ` op`, on a line.
+    fn numbers(&mut self, a: &[f64], op: &str) {
+        self.digits.clear();
+        for (i, &v) in a.iter().enumerate() {
+            if i > 0 {
+                self.digits.push(' ');
+            }
+            push_num(&mut self.digits, v);
+        }
+        self.digits.push(' ');
+        self.digits.push_str(op);
+        self.piece.extend(self.digits.bytes().map(u16::from));
+        self.end();
+    }
+    /// The pieces; the last line has no newline after it.
+    fn done(mut self) -> Vec<U> {
+        if self.piece.is_empty() {
+            if let Some(last) = self.parts.last_mut() {
+                last.pop();
+            }
+        } else {
+            self.piece.pop();
+            self.parts.push(self.piece);
+        }
+        self.parts
+    }
 }
 
 /// A line being built: text in UTF-16 units.
@@ -119,12 +173,14 @@ impl Line {
 
 /// `"${a.map(num).join(" ")}"`
 fn nums_text(a: &[f64]) -> String {
-    a.iter().map(|&v| num(v)).collect::<Vec<_>>().join(" ")
-}
-
-/// The numbers among the operands since the last operator.
-fn nums(args: &[Token]) -> Vec<f64> {
-    preview::nums(args)
+    let mut out = String::new();
+    for (i, &v) in a.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        push_num(&mut out, v);
+    }
+    out
 }
 
 fn num_arg(a: &[f64], i: usize) -> Result<f64, String> {
@@ -132,51 +188,23 @@ fn num_arg(a: &[f64], i: usize) -> Result<f64, String> {
 }
 
 /// The page's operands: the first raw array, name and string.
-fn first_arr(args: &[Token]) -> Option<&U> {
+fn first_arr<'a>(args: &[Token<'a>]) -> Option<&'a [u16]> {
     args.iter().find_map(|t| match t {
-        Token::Arr { raw } => Some(raw),
+        Token::Arr { raw } => Some(*raw),
         _ => None,
     })
 }
-fn first_name(args: &[Token]) -> Option<&U> {
+fn first_name<'a>(args: &[Token<'a>]) -> Option<&'a [u16]> {
     args.iter().find_map(|t| match t {
-        Token::Name { v } => Some(v),
+        Token::Name { v } => Some(*v),
         _ => None,
     })
 }
-fn first_str(args: &[Token]) -> Option<&U> {
+fn first_str<'a>(args: &[Token<'a>]) -> Option<&'a [u16]> {
     args.iter().find_map(|t| match t {
-        Token::Str { raw } => Some(raw),
+        Token::Str { raw } => Some(*raw),
         _ => None,
     })
-}
-
-/// JavaScript's joinParts(lines, "\n"): pieces whose concatenation is the lines joined, each about PART_CHARS long at most.
-fn join_parts(lines: &[U]) -> Vec<U> {
-    let mut parts: Vec<U> = Vec::new();
-    let mut from = 0;
-    let mut chars = 0usize;
-    let last_index = lines.len().wrapping_sub(1);
-    for i in 0..lines.len() {
-        chars += lines[i].len() + 1;
-        if chars >= PART_CHARS || i == last_index {
-            let last = i == last_index;
-            let mut piece: U = Vec::new();
-            for (j, l) in lines[from..=i].iter().enumerate() {
-                if j > 0 {
-                    piece.push(10);
-                }
-                piece.extend_from_slice(l);
-            }
-            if !last {
-                piece.push(10);
-            }
-            parts.push(piece);
-            from = i + 1;
-            chars = 0;
-        }
-    }
-    parts
 }
 
 /// The PostScript for each extra font of the page (write.ts's extraFontDefs).
@@ -227,7 +255,7 @@ fn extra_font_defs(fonts: &[(U, Font)]) -> Vec<U> {
 struct Ops<'a> {
     page: &'a Page,
     alpha_on: bool,
-    out: Vec<U>,
+    out: Text,
     st: State,
     stack: Vec<State>,
     clip_next: Option<&'static str>,
@@ -274,24 +302,24 @@ impl Ops<'_> {
     fn paint(&mut self, ops: U) {
         if let Some(clip) = self.clip_next.take() {
             if ops == ascii("newpath") {
-                self.out.push(Line::default().s(clip).s(" newpath").done());
+                self.out.push(&Line::default().s(clip).s(" newpath").done());
             } else {
-                self.out.push(Line::default().s("gsave ").u(&ops).s(" grestore ").s(clip).s(" newpath").done());
+                self.out.push(&Line::default().s("gsave ").u(&ops).s(" grestore ").s(clip).s(" newpath").done());
             }
         } else {
-            self.out.push(ops);
+            self.out.push(&ops);
         }
     }
 
     fn close_text(&mut self) {
         if self.text_open {
-            self.out.push(ascii("grestore"));
+            self.out.push(&ascii("grestore"));
         }
         self.text_open = false;
     }
 
     /// The PostScript of a picture drawn with Do, computed once per name (pictureOps).
-    fn picture_ops(&mut self, name: &U) -> Option<[U; 2]> {
+    fn picture_ops(&mut self, name: &[u16]) -> Option<[U; 2]> {
         if let Some(done) = self.pictures.get(name) {
             return done.clone();
         }
@@ -311,7 +339,7 @@ impl Ops<'_> {
                 Some([ascii(&op), ascii(&picture::ascii85(data))])
             }
         };
-        self.pictures.insert(name.clone(), ops.clone());
+        self.pictures.insert(name.to_vec(), ops.clone());
         ops
     }
 
@@ -325,36 +353,35 @@ impl Ops<'_> {
         }
     }
 
-    fn op(&mut self, v: &[u16], args: &[Token]) -> Result<(), String> {
-        let a = nums(args);
-        let name = String::from_utf16_lossy(v);
-        match name.as_str() {
+    /// One content operator: `a` are the numbers since the last one, `args` its other operands.
+    fn op(&mut self, v: &[u16], args: &[Token], a: &[f64]) -> Result<(), String> {
+        match page_ops::op_name(v, &mut [0; 4]) {
             "q" => {
                 self.stack.push(self.st.clone());
-                self.out.push(ascii("gsave"));
+                self.out.push(&ascii("gsave"));
             }
             "Q" => {
                 if let Some(s) = self.stack.pop() {
                     self.st = s;
                 }
-                self.out.push(ascii("grestore"));
+                self.out.push(&ascii("grestore"));
             }
             "cm" => {
                 if a.len() == 6 {
-                    self.out.push(Line::default().s("[").s(&nums_text(&a)).s("] concat").done());
+                    self.out.push(&Line::default().s("[").s(&nums_text(a)).s("] concat").done());
                 }
             }
-            "w" => self.out.push(Line::default().f(a.first().copied().unwrap_or(1.0)).s(" setlinewidth").done()),
-            "J" => self.out.push(Line::default().n(a.first().copied().unwrap_or(0.0)).s(" setlinecap").done()),
-            "j" => self.out.push(Line::default().n(a.first().copied().unwrap_or(0.0)).s(" setlinejoin").done()),
-            "M" => self.out.push(Line::default().f(a.first().copied().unwrap_or(10.0)).s(" setmiterlimit").done()),
+            "w" => self.out.push(&Line::default().f(a.first().copied().unwrap_or(1.0)).s(" setlinewidth").done()),
+            "J" => self.out.push(&Line::default().n(a.first().copied().unwrap_or(0.0)).s(" setlinecap").done()),
+            "j" => self.out.push(&Line::default().n(a.first().copied().unwrap_or(0.0)).s(" setlinejoin").done()),
+            "M" => self.out.push(&Line::default().f(a.first().copied().unwrap_or(10.0)).s(" setmiterlimit").done()),
             "d" => {
                 let arr: U = match first_arr(args) {
-                    Some(raw) => raw.clone(),
+                    Some(raw) => raw.to_vec(),
                     None => ascii("[]"),
                 };
                 let last = a.last().copied().unwrap_or(0.0);
-                self.out.push(Line::default().u(&arr).s(" ").f(last).s(" setdash").done());
+                self.out.push(&Line::default().u(&arr).s(" ").f(last).s(" setdash").done());
             }
             "rg" => self.st.fill = a.iter().take(3).copied().collect(),
             "RG" => self.st.stroke = a.iter().take(3).copied().collect(),
@@ -367,21 +394,19 @@ impl Ops<'_> {
                 self.st.stroke_alpha = al.1;
             }
             "m" => {
-                let (x, y) = (num_arg(&a, 0)?, num_arg(&a, 1)?);
-                self.out.push(Line::default().f(x).s(" ").f(y).s(" moveto").done());
+                let (x, y) = (num_arg(a, 0)?, num_arg(a, 1)?);
+                self.out.numbers(&[x, y], "moveto");
             }
             "l" => {
-                let (x, y) = (num_arg(&a, 0)?, num_arg(&a, 1)?);
-                self.out.push(Line::default().f(x).s(" ").f(y).s(" lineto").done());
+                let (x, y) = (num_arg(a, 0)?, num_arg(a, 1)?);
+                self.out.numbers(&[x, y], "lineto");
             }
             "c" => {
-                let first: Vec<f64> = a.iter().take(6).copied().collect();
-                self.out.push(Line::default().s(&nums_text(&first)).s(" curveto").done());
+                self.out.numbers(&a[..a.len().min(6)], "curveto");
             }
-            "h" => self.out.push(ascii("closepath")),
+            "h" => self.out.push(&ascii("closepath")),
             "re" => {
-                let first: Vec<f64> = a.iter().take(4).copied().collect();
-                self.out.push(Line::default().s(&nums_text(&first)).s(" re").done());
+                self.out.numbers(&a[..a.len().min(4)], "re");
             }
             "W" => self.clip_next = Some("clip"),
             "W*" => self.clip_next = Some("eoclip"),
@@ -413,7 +438,7 @@ impl Ops<'_> {
             }
             "Tf" => {
                 if let Some(n) = first_name(args) {
-                    self.st.font = n.clone();
+                    self.st.font = n.to_vec();
                 }
                 self.st.size = a.first().copied().unwrap_or(self.st.size);
             }
@@ -422,16 +447,16 @@ impl Ops<'_> {
             "Tm" => {
                 self.close_text();
                 if a.len() == 6 {
-                    self.tm = Some(format!("[{}]", nums_text(&a)));
+                    self.tm = Some(format!("[{}]", nums_text(a)));
                 }
             }
             "Tj" => self.show(args)?,
             "Do" => {
-                if let Some(n) = first_name(args).cloned() {
-                    if let Some(ops) = self.picture_ops(&n) {
-                        self.out.push(ops[0].clone());
-                        self.out.push(ops[1].clone());
-                        self.written.insert(n);
+                if let Some(n) = first_name(args) {
+                    if let Some(ops) = self.picture_ops(n) {
+                        self.out.push(&ops[0].clone());
+                        self.out.push(&ops[1].clone());
+                        self.written.insert(n.to_vec());
                     }
                 }
             }
@@ -442,13 +467,13 @@ impl Ops<'_> {
 
     /// Tj: the string set in the font, in fill mode a run sharing one gsave, in the other modes its outline.
     fn show(&mut self, args: &[Token]) -> Result<(), String> {
-        let Some(raw) = first_str(args).cloned() else {
+        let Some(raw) = first_str(args) else {
             return Ok(());
         };
         // a CID (CJK) font is not written: its characters are left out and counted, as an image is
         let is_cid = self.page.fonts.iter().any(|(n, f)| *n == self.st.font && matches!(f, Font::Cid));
         if is_cid {
-            self.cid_left += (page_ops::string_text(&raw).len() / 2) as f64;
+            self.cid_left += (page_ops::string_text(raw).len() / 2) as f64;
             return Ok(());
         }
         let known = self.known_font();
@@ -465,25 +490,25 @@ impl Ops<'_> {
             .done();
         if self.st.render == 0.0 {
             if !self.text_open {
-                self.out.push(Line::default().s("gsave ").s(&tm).s(" concat 0 0 moveto").done());
+                self.out.push(&Line::default().s("gsave ").s(&tm).s(" concat 0 0 moveto").done());
             }
             self.text_open = true;
             let c = self.fill_colour();
-            self.out.push(Line::default().u(&font).s(" ").u(&c).s(" ").u(&raw).s(" show").done());
+            self.out.push(&Line::default().u(&font).s(" ").u(&c).s(" ").u(raw).s(" show").done());
             return Ok(());
         }
         self.close_text();
         let at = Line::default().s("gsave ").s(&tm).s(" concat 0 0 moveto ").u(&font).done();
         if self.st.render == 1.0 {
             let s = self.stroke_colour();
-            self.out.push(Line::default().u(&at).s(" ").u(&raw).s(" false charpath ").u(&s).s(" stroke grestore").done());
+            self.out.push(&Line::default().u(&at).s(" ").u(raw).s(" false charpath ").u(&s).s(" stroke grestore").done());
         } else if self.st.render == 2.0 {
             let (f, s) = (self.fill_colour(), self.stroke_colour());
             self.out.push(
-                Line::default()
+                &Line::default()
                     .u(&at)
                     .s(" ")
-                    .u(&raw)
+                    .u(raw)
                     .s(" false charpath gsave ")
                     .u(&f)
                     .s(" fill grestore ")
@@ -516,26 +541,26 @@ pub fn page_eps(page: &Page, title: &[u16], date: &str) -> Result<Eps, String> {
         .take(200)
         .collect();
 
-    let mut lines: Vec<U> = Vec::new();
-    lines.push(ascii("%!PS-Adobe-3.0 EPSF-3.0"));
-    lines.push(Line::default().s("%%BoundingBox: 0 0 ").n(w.ceil()).s(" ").n(h.ceil()).done());
-    lines.push(Line::default().s("%%HiResBoundingBox: 0 0 ").f(w).s(" ").f(h).done());
-    lines.push(Line::default().s("%%Title: (").u(&t).s(")").done());
-    lines.push(ascii("%%Creator: Rodeo (File > Export > Export EPSF)"));
-    lines.push(Line::default().s("%%CreationDate: (").s(date).s(")").done());
-    lines.push(ascii("%%DocumentNeededResources: font Helvetica Helvetica-Bold Helvetica-Oblique Helvetica-BoldOblique"));
-    lines.push(ascii("%%LanguageLevel: 2"));
-    lines.push(ascii("%%Pages: 1"));
+    let mut lines = Text::default();
+    lines.push(&ascii("%!PS-Adobe-3.0 EPSF-3.0"));
+    lines.push(&Line::default().s("%%BoundingBox: 0 0 ").n(w.ceil()).s(" ").n(h.ceil()).done());
+    lines.push(&Line::default().s("%%HiResBoundingBox: 0 0 ").f(w).s(" ").f(h).done());
+    lines.push(&Line::default().s("%%Title: (").u(&t).s(")").done());
+    lines.push(&ascii("%%Creator: Rodeo (File > Export > Export EPSF)"));
+    lines.push(&Line::default().s("%%CreationDate: (").s(date).s(")").done());
+    lines.push(&ascii("%%DocumentNeededResources: font Helvetica Helvetica-Bold Helvetica-Oblique Helvetica-BoldOblique"));
+    lines.push(&ascii("%%LanguageLevel: 2"));
+    lines.push(&ascii("%%Pages: 1"));
     // the EPSI preview is part of the header comments, so it comes before %%EndComments
     let prev = preview::page_preview(page);
     for l in preview::epsi_preview(&prev) {
-        lines.push(ascii(&l));
+        lines.push(&ascii(&l));
     }
-    lines.push(ascii("%%EndComments"));
-    lines.push(ascii("%%BeginProlog"));
-    lines.push(ascii("/RodeoDict 16 dict def"));
-    lines.push(ascii("RodeoDict begin"));
-    lines.push(ascii("/re { 4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath } bind def"));
+    lines.push(&ascii("%%EndComments"));
+    lines.push(&ascii("%%BeginProlog"));
+    lines.push(&ascii("/RodeoDict 16 dict def"));
+    lines.push(&ascii("RodeoDict begin"));
+    lines.push(&ascii("/re { 4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath } bind def"));
     // the encoding the base strings are written in: Latin-1, with cp1252's own characters at 0x80 to 0x9F
     let mut latin = String::from("/RodeoLatin [");
     for (i, n) in LATIN1_NAMES.iter().enumerate() {
@@ -546,25 +571,27 @@ pub fn page_eps(page: &Page, title: &[u16], date: &str) -> Result<Eps, String> {
         latin.push_str(n);
     }
     latin.push_str("] def");
-    lines.push(ascii(&latin));
+    lines.push(&ascii(&latin));
     // a copy of a font with that encoding
-    lines.push(ascii("/latin1 { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding RodeoDict /RodeoLatin get def currentdict end definefont pop } bind def"));
+    lines.push(&ascii("/latin1 { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding RodeoDict /RodeoLatin get def currentdict end definefont pop } bind def"));
     for (k, name) in FONTS {
-        lines.push(ascii(&format!("/Rodeo{k} /{name} latin1")));
+        lines.push(&ascii(&format!("/Rodeo{k} /{name} latin1")));
     }
     // the extra fonts pdfText.ts made: a Latin Extended, Greek or Cyrillic font with its glyph names by code
-    lines.extend(extra_font_defs(&page.fonts));
+    for l in extra_font_defs(&page.fonts) {
+        lines.push(&l);
+    }
     // Level 3 constant alpha, when the interpreter has it: a test made once, so every paint can use it
     if alpha_on {
-        lines.push(ascii("/RodeoL3 /.setfillconstantalpha where { pop /.setstrokeconstantalpha where { pop true } { false } ifelse } { false } ifelse def"));
+        lines.push(&ascii("/RodeoL3 /.setfillconstantalpha where { pop /.setstrokeconstantalpha where { pop true } { false } ifelse } { false } ifelse def"));
     }
-    lines.push(ascii("end"));
-    lines.push(ascii("%%EndProlog"));
-    lines.push(ascii("%%Page: 1 1"));
-    lines.push(ascii("RodeoDict begin"));
-    lines.push(ascii("save"));
+    lines.push(&ascii("end"));
+    lines.push(&ascii("%%EndProlog"));
+    lines.push(&ascii("%%Page: 1 1"));
+    lines.push(&ascii("RodeoDict begin"));
+    lines.push(&ascii("save"));
     // PostScript's own defaults, set here so the page never depends on the state the printer left
-    lines.push(ascii("0 setlinecap 0 setlinejoin 10 setmiterlimit"));
+    lines.push(&ascii("0 setlinecap 0 setlinejoin 10 setmiterlimit"));
 
     let mut ops = Ops {
         page,
@@ -579,20 +606,24 @@ pub fn page_eps(page: &Page, title: &[u16], date: &str) -> Result<Eps, String> {
         pictures: HashMap::new(),
         written: HashSet::new(),
     };
+    // the operands since the last operator, and the numbers among them
     let mut args: Vec<Token> = Vec::new();
+    let mut a: Vec<f64> = Vec::new();
     for t in page_ops::tokens(&page.content) {
         match t {
             Token::Op { v } => {
-                ops.op(&v, &args)?;
+                ops.op(v, &args, &a)?;
                 args.clear();
+                a.clear();
             }
+            Token::Num { v, .. } => a.push(v),
             other => args.push(other),
         }
     }
     ops.close_text();
     // the last piece ends with the newline the file ends with (the empty line after %%EOF)
     for l in ["restore", "end", "showpage", "%%Trailer", "%%EOF", ""] {
-        ops.out.push(ascii(l));
+        ops.out.push(&ascii(l));
     }
-    Ok(Eps { parts: join_parts(&ops.out), images_left_out: js::max(0.0, page.images - ops.written.len() as f64), chars_left_out: page.unwritten + ops.cid_left })
+    Ok(Eps { parts: ops.out.done(), images_left_out: js::max(0.0, page.images - ops.written.len() as f64), chars_left_out: page.unwritten + ops.cid_left })
 }

@@ -6,9 +6,9 @@ Crates: geom (22 panorama, 23 camera paths, render build, BVH, pack faces), astr
 
 ## Brief
 
-The heavy render maths (BVH, scene build, sky, panorama, camera paths) is in Rust. Left: the HDR encoder (a per-pixel
-pass on every HDR still), the scene build's per-triangle owner loop and per-vertex UVs, the pack job's face gather,
-and the camera set-up for spins and movies. Start with the HDR encoder and the scene build loops.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

@@ -1,6 +1,6 @@
 // Checks that a class's changed look remakes the 3D meshes it is drawn on, and only those (model3d.ts, keptAfter): on each
 // drawing every class (the first 12) gets another fill colour, opacity and texture in turn, alone and with an object moved in
-// the same step, and after each the meshes the drawing has are compared, value for value, with those built from nothing.
+// the same step, and a worksheet is made and typed in (which must keep every mesh), and after each the meshes the drawing has are compared, value for value, with those built from nothing.
 // It says how many meshes were kept. Not covered: a group with its class's texture, which only another program makes. Drawings: given as arguments (.vwx). Run from web/:
 //   npx tsx packages/vwx/src/model3dClasses.check.ts <file.vwx> …
 
@@ -53,6 +53,25 @@ for (const [n, file] of process.argv.slice(2).entries()) {
   const textures = doc.resources().filter((r) => r.kind === "texture").map((r) => r.index);
   const layer = doc.layers().find((l) => l.kind === "design" && doc.objects(l.id).length > 0);
   const some = layer ? doc.objects(layer.id).filter((o) => o.parentId === null).slice(0, 1).map((o) => o.id) : [];
+  // nothing in 3D is drawn from a worksheet: made, typed in, renamed or undone, every mesh stays
+  const sheetTest = (what: string, edit: () => void): void => {
+    const was = doc.model3d();
+    test(what, edit);
+    const now = doc.model3d();
+    if (now.length !== was.length || now.some((m, i) => m !== was[i])) {
+      failures++;
+      console.log(`FAIL drawing ${n + 1}, ${what}: the meshes were made again`);
+    }
+  };
+  let sheet = 0;
+  sheetTest("a new worksheet", () => (sheet = s.createWorksheet({ name: "Check sheet", widths: [72], rowHeight: 14, rows: [[{ value: "a" }]] })));
+  if (sheet) {
+    sheetTest("a worksheet's cell", () => s.setWorksheetCell(sheet, 0, 0, "b"));
+    sheetTest("undo of that", () => void s.undo());
+    sheetTest("undo of the worksheet", () => void s.undo());
+  }
+  sheetTest("a new line type", () => void s.createLineType("Check dashes", [0.1, 0.05], new Map()));
+  sheetTest("a new text style", () => void s.createTextStyle("Check text", { font: "Arial", points: 12, hAlign: 1, vAlign: 1 }, new Map()));
   for (const [i, c] of doc.classes().slice(0, 12).entries()) {
     test(`class ${i} filled anew`, () => s.setClassAttributes(c.index, { fillFore: 20 + i, fillPattern: 1 }));
     test(`class ${i} half clear`, () => s.setClassAttributes(c.index, { fillOpacity: 50 }));

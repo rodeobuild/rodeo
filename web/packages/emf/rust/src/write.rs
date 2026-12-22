@@ -191,15 +191,6 @@ fn arg(a: &[f64], i: usize) -> f64 {
     a.get(i).copied().unwrap_or(f64::NAN)
 }
 
-fn nums(args: &[Token]) -> Vec<f64> {
-    args.iter()
-        .filter_map(|t| match t {
-            Token::Num { v, .. } => Some(*v),
-            _ => None,
-        })
-        .collect()
-}
-
 #[derive(Clone)]
 struct State {
     ctm: M,
@@ -524,18 +515,22 @@ pub fn page_emf(
     w.out.ints(EMR_SELECTOBJECT, &[NULL_PEN as f64]);
     w.out.ints(EMR_SELECTOBJECT, &[NULL_BRUSH as f64]);
 
+    // the operands since the last operator, and the numbers among them
     let mut args: Vec<Token> = Vec::new();
+    let mut a: Vec<f64> = Vec::new();
     for t in page_ops::tokens(content) {
         let op = match t {
             Token::Op { v } => v,
+            Token::Num { v, .. } => {
+                a.push(v);
+                continue;
+            }
             other => {
                 args.push(other);
                 continue;
             }
         };
-        let a = nums(&args);
-        let name = String::from_utf16_lossy(&op);
-        match name.as_str() {
+        match page_ops::op_name(op, &mut [0; 4]) {
             "q" => {
                 w.stack.push(w.st.clone());
                 w.out.add(EMR_SAVEDC, 0, |_| {});
@@ -557,11 +552,11 @@ pub fn page_emf(
             "j" => w.st.join = a.first().copied().unwrap_or(0.0),
             "d" => {
                 let arr = args.iter().find_map(|t| match t {
-                    Token::Arr { raw } => Some(raw.clone()),
+                    Token::Arr { raw } => Some(*raw),
                     _ => None,
                 });
                 let dash: Vec<f64> = match arr {
-                    Some(raw) => page_ops::array_numbers(&raw).into_iter().filter(|&v| v >= 0.0).collect(),
+                    Some(raw) => page_ops::array_numbers(raw).into_iter().filter(|&v| v >= 0.0).collect(),
                     None => Vec::new(),
                 };
                 w.st.dash = if dash.iter().all(|&v| v == 0.0) { Vec::new() } else { dash };
@@ -570,7 +565,7 @@ pub fn page_emf(
             "RG" => w.st.stroke = a.iter().take(3).copied().collect(),
             "gs" => {
                 let al = match args.iter().find_map(|t| match t {
-                    Token::Name { v } => Some(v),
+                    Token::Name { v } => Some(*v),
                     _ => None,
                 }) {
                     Some(n) => page_ops::state_alpha(w.states.get(n).map(|d| d.as_slice())),
@@ -613,7 +608,7 @@ pub fn page_emf(
             "BT" | "ET" => w.tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             "Tf" => {
                 if let Some(n) = args.iter().find_map(|t| match t {
-                    Token::Name { v } => Some(v.clone()),
+                    Token::Name { v } => Some(v.to_vec()),
                     _ => None,
                 }) {
                     w.st.font = n;
@@ -628,15 +623,15 @@ pub fn page_emf(
             }
             "Tj" => {
                 if let Some(raw) = args.iter().find_map(|t| match t {
-                    Token::Str { raw } => Some(raw.clone()),
+                    Token::Str { raw } => Some(*raw),
                     _ => None,
                 }) {
-                    w.text(&raw);
+                    w.text(raw);
                 }
             }
             "Do" => {
                 if let Some(n) = args.iter().find_map(|t| match t {
-                    Token::Name { v } => Some(v.clone()),
+                    Token::Name { v } => Some(v.to_vec()),
                     _ => None,
                 }) {
                     if w.picture(&n) {
@@ -647,6 +642,7 @@ pub fn page_emf(
             _ => {}
         }
         args.clear();
+        a.clear();
     }
 
     w.out.ints(EMR_EOF, &[0.0, 16.0, 20.0]); // no palette; this record's size

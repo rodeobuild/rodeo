@@ -2265,7 +2265,9 @@ export class Model implements VwxDocument {
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
     const notes = this.openAnno === null ? null : this.partOf(this.openAnno, this.openCropPart);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
-    this.idx = this.objectIndex.update(this.indexSource(layers, notes, this.idxSpan));
+    // walked here, not in the module (fromModule): the shapes read stay with their records for the next build and for every other
+    // reader, where the module reads them all again and hands them over (docs/port/formats.md, Object index)
+    this.idx = this.objectIndex.update({ ...this.indexSource(layers, notes, this.idxSpan), fromModule: null });
     return this.idx;
   }
 
@@ -2402,7 +2404,9 @@ export class Model implements VwxDocument {
       };
       return (top: Rec, within?: Within) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top, within);
     };
-    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() }, fromModule: () => this.moduleLayers(layers) };
+    // a worksheet is read by objects only where an image of one is placed
+    const sheetsUnread = !findRecOfType(this.recList, WORKSHEET_IMAGE);
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, idOf: guidOf, changed, visitor, names: { map: this.names, fixed: this.fixedNames(sheetsUnread) }, sheetsUnread, fromModule: () => this.moduleLayers(layers) };
   }
 
   /**
@@ -2418,10 +2422,10 @@ export class Model implements VwxDocument {
     return out === NO_WASM || !Array.isArray(out) ? null : (out as ModuleLayer[]);
   }
 
-  /** the name indexes of the top-level records other than the name table, and of the classes: a rename of one of them is built whole (objectIndex's names) */
-  private fixedNames(): Set<number> {
+  /** the name indexes of the top-level records other than the name table (and the worksheets, when no object reads one), and of the classes: a rename of one of them is built whole (objectIndex's names) */
+  private fixedNames(sheetsUnread: boolean): Set<number> {
     const out = new Set<number>();
-    for (const r of this.roots) if (r.type !== 55) out.add(r.nameIndex);
+    for (const r of this.roots) if (r.type !== 55 && !(sheetsUnread && r.type === WORKSHEET)) out.add(r.nameIndex);
     for (const r of this.classRecs.values()) out.add(r.nameIndex);
     return out;
   }

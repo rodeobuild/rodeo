@@ -19,6 +19,7 @@ pub mod write_props;
 pub mod write_sets;
 pub mod write_space;
 pub mod fx;
+pub mod props;
 
 use rodeo_format::value::Obj;
 use rodeo_format::Value;
@@ -293,6 +294,8 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
             let bytes = input.get("bytes").as_bytes().unwrap_or(&[]).to_vec();
             Ok(Value::Str(guid::ifc_guid(input.get("uuid").as_str(), &bytes)))
         }
+        // propertyLines(bytes): the property lines of the file, read in one pass (props.rs)
+        102 => props::scan(input.as_bytes().unwrap_or(&[])),
         _ => Err(format!("no operation {op}")),
     }
 }

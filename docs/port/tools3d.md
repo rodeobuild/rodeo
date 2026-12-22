@@ -6,9 +6,9 @@ Crates: geom (30 solid tools, solids3d, solidOps, loft, chain extrude, extract, 
 
 ## Brief
 
-Push/Pull and Solid Edit run in geom module 30 (ops 3003–3007). Left: attribute mapping on solids (attrmap3dMath, 224 lines, planned for geom module 29), the deform and
-analysis tools' remaining TypeScript, chain extrude's plan preview, and the loft tool's curve pick. Start with
-attrmap3d, then chain extrude.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 
@@ -59,6 +59,34 @@ None open (2026-12-21).
   0.167 ms module against 0.156 TypeScript (1.07x, level), 3,000 curves, 0 differences.
 
 - dragChange (attribute mapping's 3D maths, geom op 4104, fast lane), bare harness 2026-12-21: routed 176 ns against TypeScript 165 to 190 (level; was 4.0 ms against 2.9 for 20,000 commits, about 55 ns over).
+
+## Memory, measured 2026-12-22 (team memory)
+
+- Pick 4006 (gatherSelection by key), 1,000,000 triangles, measured 2026-12-22 (module memory is the instance's memory.buffer; the medians are of 5 warm calls):
+  - 20 groups of 50,000 triangles, 324,000 picked: hold alone 42.4 MB; hold and gather 107.1 MB; warm gather 1.2 to 1.3 ms. Unchanged by the fix below.
+  - One group of 1,000,000 triangles: hold and gather 222.2 MB before, 84.8 MB now (hold alone 84.8 MB too); hold and gather, median of 5 warm: 4.6 ms before, 3.8 ms now.
+  - The kept copy is the group's own 36 bytes a triangle (f32 positions, i32 runs, one 16-number matrix a set): no duplicates, no f64 boxes, no spare tree. The 20-group peak is the gather's answer (its list and its encoded room, about 23 MB for 11.7 MB of answer) and the allocator's doubling on growth, which belong to the bridge (rodeo_format wasm.rs), not to the held copy.
+  - The one-group peak was the bridge's room: a call reserves 4 times its input (RESERVE_PER_BYTE, capped at 256 MB) and the room stays, so a 36 MB message took about 144 MB. A group over 1,000,000 numbers is now sent in 256K-number pieces (holdStart 4011, holdPart 4012; PIECE and HOLD_WHOLE in meshPick.ts). The check is web/packages/geom/src/meshPickPiecesWasm.check.ts; PLANT=1 must FAIL.
+  - In real memory (resident, Node, a fresh process each, 3 runs alike): that one group costs 103 MB sent whole and 38 MB in
+    pieces, so the pieces save 65 MB, not the 137 the module's size suggests. The room a call reserves is address space: pages
+    nothing writes to are not resident. What costs is the message, its decoded copy and the kept copy, 36 MB each. So a smaller
+    reserve in `rodeo_format` (all 79 modules rebuilt) would save next to nothing: not done.
+  - Tried and dropped: taking the decoded arrays into the kept group instead of cloning them (20 groups 120.8 MB against 107.1): the allocator, not a copy, moved the numbers.
+- Simplify Mesh checked again by the lead, old and new modules in turn, fresh processes, 3 runs each, same digest: a million
+  triangles 2,030 to 2,027 ms (level), 80,000 plain 88 to 78, 80,000 with texture coordinates 57 to 46, 2,000 bodies of 512
+  894 to 838; process peak 742 to 670 MB.
+
+## Simplify Mesh and Marionette, measured 2026-12-22 (team memory, round 2)
+
+- Simplify Mesh (vwx op 120, decimate.rs), median of 5 warm (`measure.mts`, `big.mts` in the team scratchpad; module memory is the instance's memory.buffer; process peak is the process's max RSS):
+  - 1,000,000 triangles, keep 0.5: 1301 to 1388 ms before, 1390 ms after (level). One call on its own: module memory 434 MB before, 402 MB after; process peak 724 MB before, 697 MB after.
+  - 2,000 bodies of 512 triangles, keep 0.5: 250 to 260 ms before, 243 ms after (about 7% less). Module memory after the whole run 690 MB before, 658 MB after.
+  - Output identical to the bit: digests of every output match the committed module (1M body and the 2,000 bodies).
+  - What changed: one reused state per module (its buffers keep their capacity, no allocation per body); a point's triangles are a linked list in one pool, not a Vec per point; wedge keys (with carried values) are one arena with hash chains, not a Vec per wedge; a state that grew past 262,144 triangles is let go after its call, so a big body does not hold its size for the small ones; maps that grew for a big mesh are let go before a small one (clearing a big table cost each small call).
+  - Tried and dropped: reserving the input's full size for the position and edge maps (2 M points reserved for 0.5 M used: 130 MB of nothing; the single-call peak went to 648 MB until the over-reserves were removed).
+  - Checks: decimateWasm.check.ts (1,210 comparisons, 0 differences), bigMeshSimplify.check.ts, meshSimplifyWasm.check.ts, simplifiedMeshWasm.check.ts pass. Planted fault: held flags not cleared between meshes, decimateWasm.check.ts FAILED with 1,358 differences; restored, passes.
+- Marionette (the reader, marionette.ts): not worth doing. 200 made-up nodes read here: nodes 0.93 ms, wires 0.65 ms, networks 0.58 ms (median of 5, warm). The reader carries no lists between nodes: a node has two ports and its controls (scalars), and the networks hold references to the nodes that already exist; nothing passes 10,000-item lists. Its lists are cached per drawing version (listCache), so nothing is copied per call. Nothing changed.
+
 
 ## Notes
 

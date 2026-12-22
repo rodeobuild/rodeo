@@ -6,11 +6,9 @@ Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 h
 
 ## Brief
 
-The hottest code in the editor: every redraw, pointer move and 3D frame. The big pieces are routed; what's left runs
-per object per frame (the renderer's culls and hatch frames, the snap's candidate packing, hit tests), so it's worth
-porting whole, ideally as one call per redraw rather than per object. Start with the annotation markers (540 lines of
-pure geometry in stage's markerShapes.ts with no Rust, every section redraw), then the snap candidates, then the
-renderer's per-object pass. The redraw's whole scene walk in one call is the end goal (a queued team, "redraw-whole").
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 
@@ -443,6 +441,36 @@ the default and 31 decoded solids in one file (leaving either out of the message
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
+- The interface, 2026-12-22 (`web/scripts/ui-bench.ts`: palettes, dialogs, searches, selection commands, views; it cancels or
+  undoes each). Three big drawings with nothing selected, and the 344,000-record IFC house with 200 objects and with everything
+  selected: nothing there needed fixing. With a selection the slowest are Detach Record 108 ms and the 3D display modes 85 to 98;
+  on the 1.27-million-record home Center Drawing on Internal Origin takes 199 (one walk of the drawing, run once: left). A 300 px
+  turn of the 3D view paints in 360 to 390 ms over about 20 frames. Not measured: the home and the Revit file with a selection,
+  what opens no dialog in that state (about half the rows), and how long a first 3D model takes to show after a view switch.
+- Chrome against Node for each export, 2026-12-22, on the same house: only SketchUp was slower in Chrome (a route not taken,
+  below). 3DM was the slowest left there, 3.1 s, and 3.7 of its 5.2 s in Node was rhino3dm deflating at zlib's level 9, which it
+  has no setting for: its table's level 9 row is now given level 6's numbers before the module starts
+  (`packages/rhino/src/quickDeflate.ts`; left alone when the table isn't there once). 5.2 to 1.8 s in Node, 3.3 to 1.3 s in
+  Chrome, files 0.3% bigger. Checks: `quickDeflate.check.ts`, `scripts/export-check.ts 3dm` 11 of 11 the same. STL, USDZ, STEP and IGES gave no file to compare.
+- EPS and EMF writers, 2026-12-22 (`packages/pdf/rust/src/page_ops.rs`, `packages/eps/rust/src/write.rs`): the page's tokens
+  are read one at a time out of its text rather than copied into a list, a number is read without a string of its own, and EPS
+  lines are written straight into the file's pieces. EPS 4.9 to 2.7 s on the home, 2.4 to 1.3 on the Revit file, 1.2 to 0.6 on
+  the house; EMF 2.6 to 1.7, 1.1 to 0.7, 0.57 to 0.37. 17 public files, 34 outputs, the same bytes; `epsWriteWasm.check.ts`,
+  `emfWriteWasm.check.ts`. Left: a page of a drawing over the mirror's cap (`MIRROR_MAX_BYTES`) is drawn by the TypeScript
+  (1 s on the home), which is that cap's choice.
+- Big text files made by the converter in Node, 2026-12-22 (`encodeParts`, codecs): a million characters or more goes to the
+  engine's encoder, not through codecs.wasm (217 to 23 ms at 248 M characters, and no two copies kept in its memory). STEP
+  of the house 1.6 to 1.0 s, the run's peak 690 MB lower; STEP, OBJ, IFC and Collada the same bytes with time and chance fixed.
+- Placing one very large part, measured and left, 2026-12-22 (a public 2.44-million-record Navisworks model, 2.7 s, peak 2.4 GB
+  in Node): 719 of the TypeScript's 901 ms is garbage collection, for one view a face. Tried: a young-generation heap of 32, 64
+  and 128 MB, no gain on it, on a smaller one or on the home (the faces live on, so they are copied whatever the size). A
+  record costs about 230 bytes of heap in Node besides its own bytes: a 96-byte view, a 104-byte `Rec` and its places in lists
+  (`Rec` has ten slots, only `keyed` could go). Less than that needs faces held as packed runs with no object each until one
+  is read, which changes every reader of records: a project of its own, for Cal to choose.
+- What the slowest opens are made of, 2026-12-22 (Node, public samples), for the next session: the IFC clinic (1.55 s) is mostly
+  web-ifc, 440 ms of it handing property lines over one by one (`GetLines`); the STEP part (2.0 s) is OpenCascade; the Sweet
+  Home loft (2.4 s) is its own reader's inflating and OBJ text (1.5 s) and placing (0.6 s); a 2.7 s Navisworks file is placing
+  one very large part, which is over the batch op's part cap and made by the TypeScript on purpose (memory).
 - EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
   held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
   the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
@@ -485,13 +513,19 @@ worker that fails mid-write rejects with its message.
   566,749,473 bytes (the dev server's size), `drawingWrite.worker` fetched, 36.5 s to the download.
 - Not moved: glTF (worst frame 100 ms) and FBX (worst 200 to 233 ms). A FBX worker held the page 400 ms on the Loft (the clone),
   so it would have held longer than the page does.
-- Open: the OBJ text of the same drawing differs from one page load to the next (Loft and AC20-FZK-Haus, same size, different
-  order), on the page route alone, so the check's comparison holds within a page only. Not investigated here.
+- Explained, no fault: the OBJ text of the same imported file differs from one run to the next, in Node too (AC20-FZK-Haus,
+  416 lines of diff, every one an `o` line's name). An object's name ends in eight digits of its id, and an import gives its
+  objects new ids each time. Order, vertices and faces are the same; `SAME=1` in flow-bench fixes the ids for a comparison.
 - IFC export in a worker, 2026-12-22: clinic (279 MB output) page held 3,833 to 3,967 ms worst, a worker with the input
   sent in pieces about 100 ms worst, median wall 3,635 ms against 3,900 (-7%). Sweet Home 3D Loft (196 MB): page 2,300 to
   2,717 ms worst, worker 17 ms steady (417 to 667 ms on the first, cold, export).
 - 3DM export in a worker, 2026-12-22: Loft (56 MB): page held 20,216 to 20,566 ms worst, worker 17 ms steady (383 to 600
   ms on the first export); wall 21,044 against 20,457 ms (+3%). Peak renderer memory 2.7 GB against 3.7 GB.
+- STEP and IGES in a worker, 2026-12-22 (`brepWrite.ts`, `modelWrite.ts`, from 20,000 triangles; `export-check.ts step iges`, same bytes
+  as on the page). Worst frame, page to worker: STEP Loft (1.7 GB) 22,816 to 300 ms, bedlam 1,000 to 33, ifc4rac 967 to 67, Smiley
+  350 to 33; IGES ifc4rac (617 MB) 1,933 to 67, bedlam 1,567 to 17, Smiley 583 to 33. Wall time 1 to 17% more, none more on the Loft.
+  An IGES the module can't hold (from about 800,000 triangles) is refused with "Try STEP": the TypeScript it fell back to ran out
+  of a 4 GB heap at every size tried, and took the tab with it.
 - 3MF in a worker, 2026-12-22: Loft (46.6 MB): page 5,000 to 6,683 ms worst, worker 17 ms; wall 5,106 against 5,096 ms.
 - COLLADA in a worker, 2026-12-22: Loft (112 MB): page 833 to 900 ms worst, worker 17 ms steady (400 ms first export);
   wall 958 against 880 ms (+9%, the worker's own start).
@@ -536,3 +570,117 @@ worker that fails mid-write rejects with its message.
   in a public 1.27M-record home: changedRuns 127 to 69 ms, deltaOf 71 to 44 ms. `undoSteps.check.ts` compares shared
   answers with fresh ones; 19,851 checks over ten public drawings, 0 failed. What a move of that home still costs is its
   size: it is one object, so every mesh is moved, redrawn and hung again.
+
+## 2026-12-22 commands bench (commands team): what is over 100 ms, and why it stays
+
+`web/scripts/ops-bench.ts` now times 12 more menu commands (align, distribute, rotate, rotate each, mirror, scale, align to
+grid, select similar, zoom to selection, isolate (Show Only), unhide all, switch layer), which call the menus' own functions
+through `window.__cmd`, and six more drawings: a Revit 2022 basic project (935 objects), a JT 9.5 coffee maker (65), a glTF
+Avocado (1 object), a Navisworks cache (`.nwc`, 7,279), a FreeCAD 1.1 file (15) and the bedlam floor plan with its textures
+(3,170). The glTF and FreeCAD files have no objects the everyday edits can take ids from, so their delete, move-to-layer and
+symbol rows fail (`TypeError`), and their group rows say nothing to group. Not timed: find and replace (a dialog, no command
+function), offset and trim (no menu command function), edit symbol and leave (`editSymbol` needs a definition index the bench
+does not read), object info changes (they go through `setAttributes`, as colour one does), and a saved view switch (its code
+is in the panels, not exported). Two bench fixes came with it: the menu rows run on the active layer, and the modules they
+use are imported by address when the page has not loaded them.
+
+Timed 2026-12-22, one run of each drawing in Chromium (`npx tsx scripts/ops-bench.ts`, and `--3d`), median of three per
+command, milliseconds from the call to the frame that shows it (the call alone in brackets where it differs).
+
+| Drawing | Mode | Command over 100 ms | Shown | In the call |
+|---|---|---|--:|--:|
+| sh3d home, 457 objects | 2D | bytes to save | 646 | 635 |
+| sh3d home | 2D | move 200 | 163 | 81 |
+| sh3d home | 2D | group 20 | 124 | 85 |
+| ifc4 house, 809 | 2D | paste 20 | 132 | 111 |
+| ifc4 house | 2D | bytes to save | 202 | 187 |
+| rvt omar, 3,651 | 2D | bytes to save | 170 | 156 |
+| nwc cache, 7,279 | 2D | bytes to save | 271 | 262 |
+| nwc cache | 2D | to a layer | 102 | 48 |
+| vwx 2018, 15,946 | 2D | bytes to save | 103 | 97 |
+| sh3d home | 3D | move 200 | 319 | 80 |
+| sh3d home | 3D | group 20 | 170 | 98 |
+| sh3d home | 3D | delete one | 136 | 69 |
+| sh3d home | 3D | hide a class | 139 | 18 |
+| sh3d home | 3D | make a symbol | 105 | 35 |
+| dgn water mains, 66,054 | 3D | duplicate one, delete one, undo, redo, group 20, hide a layer, to the front, to a layer, make a symbol | 119 to 149 | 40 to 74 |
+| nwc cache | 3D | move 200, group 20, to a layer, make a symbol, duplicate one, delete one, undo, hide a class, turn one, and 5 more | 101 to 153 | 24 to 61 |
+| ifc4 house | 3D | move 200 | 111 | 20 |
+| rvt 2022, 935 | 3D | align 20 | 104 | 23 |
+| JT 9.5 coffee maker | 3D | move 200 | 104 | 19 |
+| dwg 2018, dxf, dgn plan | 3D | 4 to 10 edits each at 100 to 103 | 100 to 103 | 25 to 36 |
+
+Where the time goes (`--top 12` profiles, the worst of each):
+
+- **bytes to save, sh3d home (646 ms).** `toBytes` → `writeContainer` → one vwx.wasm function (465 ms of self time) and
+  `joinRecordChunks` (46 ms). It is the container's own write, which compresses the whole drawing: a format writer's cost,
+  not an everyday edit's. Not changed (format territory, and changing the compression changes the bytes).
+- **move 200, sh3d home, 2D (155 shown, 78 in the call).** `scene.ts` `cullIndex` rebuilds the layer's cull boxes after
+  every edit, and 53 of its 78 ms is `meshPlan` for the 200 moved meshes: a moved mesh has new record bytes, so its plan
+  lines (WeakMap by record bytes) are made again. Not changed. Shifting the old plan lines by (dx, dy) would be the fix, but
+  `meshPlanLinesTs` merges points by their coordinates rounded to 1/1000, so a shifted plan could merge differently at the
+  rounding edges: not exact, and correct comes first.
+- **move 200, sh3d home, 3D (319 shown, 80 in the call).** `buildModel3d` → `walkGroup` → `meshGeometry` (59 ms of self
+  time). The untouched meshes are kept (the walk is incremental); the 200 moved ones are made again, for the same reason as
+  above. Not changed.
+- **paste 20, ifc4 house (111 in the call).** `pasteAt` (edit.ts), its own 25 ms, garbage collection 20, `instantiateQuickly`
+  14, the commit's `rebuild` 16. One suspect was tried and dropped: `pasteAt` built its plug-in format table by scanning
+  `doc.recs` (a flat copy of the whole record list, rebuilt after every edit). Building it only when a pasted item has a
+  format, from the chunks, gave 112.0 ms against 112.0 ms for the old code (median of five pairs, alternated, `ab` runs):
+  no gain, reverted.
+- **group 20, sh3d home, 2D (85 in the call).** `commit` → `rebuild` (model.ts:1567) 51 ms: `rehangSpliced`, `hold`
+  (recChange.ts) and `splicedRecs`. The rebuild of a structural edit, not one object's cost. Not changed.
+- **3D edits on the dgn water mains (about 120 ms each, 34 ms of it in the call).** After delete, duplicate and undo the first
+  read goes through `onDocChange` → `pruneSelection` → `doc.object` → the object index's `patch` (34 ms). The same edit in 2D
+  stays under 100 ms. A node probe of the same deletes (no editor, no 3D view) costs 1 to 2 ms in all, so the extra time
+  comes from what the editor does around the edit in 3D, not from the index alone. The line numbers the profiler gives for `objectIndex.ts` do not match the file, so the cause inside `patch`
+  was not pinned here; it was found the same evening, see the next section.
+
+Fixes this pass: none committed. The one tried (the paste's format table) showed no gain and was reverted; each of the causes
+above is exact-or-nothing, and the two that would be big (the moved meshes' plan lines and geometry) need a shift that is
+not bit-exact, or a change to the 3D builder's keeping, which is the sh3d team's and the 3D view's area.
+
+## 2026-12-22: objects put in or taken out of a big group
+
+An imported drawing is one group, and `patchInside` only answered when each record had another in its place. A delete, copy,
+group, undo or redo changes how many there are, so the object index read the whole group again: all 66,054 objects of the DGN
+water mains for one line. (The Node probe above missed it because the drawing has no group until the editor imports it.)
+`patchHeld` (objectIndex.ts) reads what is new, drops what is gone, reads the groups round them again and keeps the rest. It
+hands back to the old way inside anything but plain groups, when the change could move which records are objects, and when
+something that draws in plan comes or goes beside a mesh.
+
+DGN water mains, `ops-bench.ts mains`, median of three, two runs each way, alternated, ms to the frame that shows it:
+
+| Command | 2D before | 2D now | 3D before | 3D now |
+|---|--:|--:|--:|--:|
+| duplicate one | 77, 105 | 47, 51 | 118, 133 | 99, 106 |
+| delete one | 73, 75 | 55, 56 | 120, 133 | 97, 107 |
+| undo | 68, 82 | 47, 54 | 119, 133 | 82, 83 |
+| redo | 66, 71 | 46, 47 | 118, 119 | 82, 82 |
+| group 20 | 86, 90 | 42, 57 | 119, 133 | 83, 83 |
+
+`objectIndexInside.check.ts` now also groups and ungroups, and fails if `patchHeld` never answers: 2,422 checks on made-up
+and public drawings, 0 failed. Planted faults in the runs after the change, in the groups' own bounds and in the mesh rule
+each fail it. Dropping three of the guards (`owned !== known`, `eb += next - ea`, a kept record whose parent changed) does
+not, so no case in the check reaches those. `ops-bench.ts --same`, 2D: 45 steps on the DGN and 46 on the sh3d home, 0
+differ. The rest of a 3D edit is in the next section.
+
+## 2026-12-22: one edit shows in 3D at once
+
+With the index out of the way, about 40 ms of a 3D edit on the DGN was work and the rest a timer: the 3D model waits for at
+least 50 ms of quiet after an edit (`REBUILD_3D_LEAST_MS`, app.ts), so a held arrow key does not rebuild it at every repeat.
+An edit more than 100 ms after the last one, when the last rebuild took 25 ms or less, now goes straight through; the ones
+that follow it closely wait as before.
+
+`ops-bench.ts --3d`, ms to the frame that shows it, median of three (before: two runs; now: one):
+
+| Command | DGN before | DGN now | sh3d before | sh3d now |
+|---|--:|--:|--:|--:|
+| move one | 82, 97 | 35 | 71, 86 | 28 |
+| colour one | 81, 83 | 42 | 73, 87 | 21 |
+| duplicate one | 83, 106 | 60 | 86, 86 | 20 |
+| delete one | 97, 108 | 58 | 103, 105 | 52 |
+| undo | 82, 93 | 42 | 70, 71 | 54 |
+| to the front | 119, 135 | 84 | 70, 71 | 41 |
+
+Move 200 and group 20 on the sh3d home are unchanged (about 300 and 165 ms): there the meshes themselves are made again.

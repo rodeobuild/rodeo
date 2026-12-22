@@ -9,18 +9,59 @@
 
 import { closes, facePlane, gatherModel, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { PartsWriter } from "@rodeo.build/codecs";
+import { PartsWriter, encodeParts } from "@rodeo.build/codecs";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { stepModelSize } from "./write.ts";
 
 export interface IgesExport {
-  /** The file in pieces, which join to `text`; a big model's file is written from these. */
+  /** The file's bytes (plain ASCII): what is written to disk. */
+  readonly bytes: Uint8Array;
+  /** The file in pieces, which join to `text` (a big file's pieces are a few megabytes each: one string can't hold a 500 MB file). */
   readonly parts: string[];
+  /** The whole file as text (a small file: `parts` joined). */
   readonly text: string;
   readonly solids: number;
   readonly surfaces: number;
   readonly faces: number;
+}
+
+/** Bytes a piece of `parts` covers, at most (cut after a newline). */
+const PART_BYTES = 8 << 20;
+
+/** The file's bytes as pieces of text, each ended by a newline, for the callers that want strings. */
+function asciiParts(bytes: Uint8Array): string[] {
+  const decoder = new TextDecoder("latin1");
+  const parts: string[] = [];
+  let at = 0;
+  while (at < bytes.length) {
+    let end = Math.min(bytes.length, at + PART_BYTES);
+    if (end < bytes.length) {
+      const nl = bytes.lastIndexOf(10, end - 1);
+      if (nl >= at) end = nl + 1;
+    }
+    parts.push(decoder.decode(bytes.subarray(at, end)));
+    at = end;
+  }
+  return parts;
+}
+
+/** An IgesExport over the file's bytes (the pieces made when first asked for). */
+function ofBytes(bytes: Uint8Array, solids: number, surfaces: number, faces: number): IgesExport {
+  let parts: string[] | undefined;
+  const pieces = (): string[] => (parts ??= asciiParts(bytes));
+  return {
+    bytes,
+    solids,
+    surfaces,
+    faces,
+    get parts() {
+      return pieces();
+    },
+    get text() {
+      return pieces().join("");
+    },
+  };
 }
 
 /** Directory entry status numbers: visible, then independent or physically dependent, the use flag, top-down. */
@@ -109,14 +150,22 @@ export function moduleWritesIges(floats: number): boolean {
 }
 
 /**
+ * The mesh numbers (750,000 triangles, about 1.6 GB of IGES) past which the TypeScript is not tried when the module turned the
+ * model down: it ran out of a 4 GB heap at every size tried from 800,000 triangles, which ends the browser's tab.
+ */
+const TS_IGES_FLOATS = 6_750_000;
+
+/**
  * The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a
  * trimmed surface of its own. Routed: a model the gate sends to step.wasm (op 51, the same text to the bit, stepWriteWasm.check)
- * is written there, the rest by exportIgesTs.
+ * is written there, the rest by exportIgesTs. Throws for a model too big for either.
  */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
-  if (wasm.inUse() && moduleWritesIges(stepModelSize(model).floats)) {
+  const { floats } = stepModelSize(model);
+  if (wasm.inUse() && moduleWritesIges(floats)) {
     const out = exportIgesWasm(model, trimmed, base, now);
     if (out !== NO_WASM) return out;
+    if (floats > TS_IGES_FLOATS) throw new Error("This model is too big for IGES. Try STEP.");
   }
   return exportIgesTs(model, trimmed, base, now);
 }
@@ -129,8 +178,10 @@ export function exportIgesWasm(model: Model3D, trimmed: boolean, base: string, n
   if (!wasm.inUse()) return NO_WASM;
   const out = wasm.call(51, [gatherModel(model), trimmed, base, now.getTime()]);
   if (out === NO_WASM) return NO_WASM;
-  const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
-  return { parts: o.parts, get text() { return o.parts.join(""); }, solids: o.solids, surfaces: o.surfaces, faces: o.faces };
+  // the answer: the three counts (solids, surfaces, faces: u32 little-endian), then the file's bytes
+  const answer = out as Uint8Array;
+  const counts = new DataView(answer.buffer, answer.byteOffset, answer.byteLength);
+  return ofBytes(answer.subarray(12), counts.getUint32(0, true), counts.getUint32(4, true), counts.getUint32(8, true));
 }
 
 /** exportIges in the TypeScript alone (the writer the route falls back to; igesExportRoute.check.ts compares the two). */
@@ -280,5 +331,5 @@ export function exportIgesTs(model: Model3D, trimmed: boolean, base: string, now
   });
   out.line((seq("S", start.length) + seq("G", global.length) + seq("D", 2 * ents.length) + seq("P", p)).padEnd(72) + seq("T", 1));
   const parts = out.done();
-  return { parts, get text() { return parts.join(""); }, solids, surfaces, faces: faceCount };
+  return { bytes: encodeParts(parts), parts, get text() { return parts.join(""); }, solids, surfaces, faces: faceCount };
 }

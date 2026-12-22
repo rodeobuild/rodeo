@@ -1015,7 +1015,11 @@ pub fn to_fixed(x: f64, digits: u32) -> String {
 /// `new TextDecoder().decode(bytes)`: UTF-8, a leading byte order mark dropped, each bad sequence U+FFFD.
 pub fn decode_utf8(bytes: &[u8]) -> String {
     let b = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
-    String::from_utf8_lossy(b).into_owned()
+    // whole valid text first: that check reads ASCII a word at a time, where from_utf8_lossy goes byte by byte
+    match std::str::from_utf8(b) {
+        Ok(s) => s.to_owned(),
+        Err(_) => String::from_utf8_lossy(b).into_owned(),
+    }
 }
 
 /// `new TextDecoder("utf-16le")` (or "utf-16be"), as the Encoding standard decodes: a leading byte order mark

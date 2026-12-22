@@ -161,11 +161,13 @@ fn read_u64(data: &[u8], p: usize) -> u64 {
 }
 
 /// compress_into: `data`'s block appended to `out`, step for step snappy.ts's compress. Every position from 0 to n - 4
-/// is looked up in the table (the last position that had the same hash, stored as position + 1 in an i32, as the
-/// TypeScript's Int32Array stores it); a candidate within 64 KiB whose 4 bytes are equal starts a copy, extended while
-/// the bytes go on matching. The 4-byte compare is one u32 equality, and the extension reads 8 bytes a step: the xor
+/// is looked up in the table (the last position that had the same hash, stored as position + 1, as the TypeScript's
+/// Int32Array stores it, with the 4 bytes there beside it); a candidate within 64 KiB whose 4 bytes are equal starts a
+/// copy, extended while the bytes go on matching. The candidate's bytes are compared in the table, so the input is read
+/// only where a copy runs on. The 4-byte compare is one u32 equality, and the extension reads 8 bytes a step: the xor
 /// of two words has its lowest set bit in the first byte that differs (little-endian), so it stops where the byte loop
-/// would. The same matches come out, so the same bytes.
+/// would. The same matches come out, so the same bytes. From position 2^31 - 1 on, no position is kept (the TypeScript's
+/// Int32Array wraps it negative, so it counts as empty), and none is kept here either.
 pub fn compress_into(data: &[u8], out: &mut Vec<u8>) {
     let n = data.len();
     let mut v = n as u64;
@@ -175,19 +177,23 @@ pub fn compress_into(data: &[u8], out: &mut Vec<u8>) {
     }
     out.push(v as u8);
 
-    // stores position + 1; 0 = empty (a fixed array, so the hash indexes it with no check)
-    let mut table: Box<[i32; 1 << 16]> = vec![0i32; 1 << 16].into_boxed_slice().try_into().unwrap();
+    // each entry packs position + 1 (high half; 0 = empty, and a fixed array, so the hash indexes it with no check) with
+    // the 4 bytes at that position (low half)
+    let mut table: Box<[u64; 1 << 16]> = vec![0u64; 1 << 16].into_boxed_slice().try_into().unwrap();
     let mut lit = 0usize;
     let mut i = 0usize;
     while i + 4 <= n {
         let word = read_u32(data, i);
         // the top 16 bits of the product: below 1 << 16, so the table needs no bounds check
         let h = ((word.wrapping_mul(0x1e35a7bd) >> 16) & 0xffff) as usize;
-        let slot = table[h];
-        table[h] = (i as i32).wrapping_add(1);
-        // slot is position + 1 of an earlier i (so cand < i); 0 and negative slots are empty
-        if slot > 0 && i - (slot as usize - 1) <= 0xffff && read_u32(data, slot as usize - 1) == word {
-            let cand = slot as usize - 1;
+        let entry = table[h];
+        // a position from 2^31 - 1 on is stored as nothing (position + 1 would not fit the TypeScript's Int32Array, so it
+        // wraps negative and counts as empty)
+        table[h] = if i < 0x7fff_ffff { ((i as u64 + 1) << 32) | word as u64 } else { 0 };
+        // slot is position + 1 of an earlier i (so cand < i); 0 is empty
+        let slot = (entry >> 32) as usize;
+        if slot > 0 && i - (slot - 1) <= 0xffff && entry as u32 == word {
+            let cand = slot - 1;
             let mut j = 4usize;
             let mut mismatch = false;
             while i + j + 8 <= n {

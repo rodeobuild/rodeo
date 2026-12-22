@@ -31,9 +31,11 @@ const bytes = readFileSync(new URL("../../raster.wasm", import.meta.url));
 const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unknown };
 const realCall = callWasm.call;
 let moduleCalls = 0;
+let heldKeyCalls = 0;
 callWasm.call = (op: number, input: unknown): unknown => {
   if (op >= 4301 && op <= 4305 && wasm.inUse()) {
     moduleCalls++;
+    if (Array.isArray(input) && input[1] instanceof Float64Array) heldKeyCalls++;
     return wasm.strict(op, input);
   }
   return realCall(op, input);
@@ -248,6 +250,41 @@ for (const n of [100, 2000]) {
         for (let k = 0; k < n; k += 3) run(s, pts.subarray(k * 2, Math.min(n, k + 3) * 2), carry);
       });
     console.log(`${name} ${n} dabs on ${BIG}×${BIG}: one call TypeScript ${whole(ts).toFixed(1)} ms, module ${whole(mod).toFixed(1)} ms; moves of 3 dabs TypeScript ${moves(ts).toFixed(1)} ms, module ${moves(mod).toFixed(1)} ms`);
+  }
+}
+
+// ---- A module restart in the middle of a stroke ------------------------------------------------------------------------
+// The module is started afresh after the fourth batch of an eight-batch stroke on 64 × 48: what it held (the start picture,
+// under the key the stroke sends) is gone, so the next batch's key answers -1, the picture is held again, and the batch is
+// asked once more. Every batch is compared with the TypeScript as above, and the held-key calls before and after are counted.
+// Smudge, Dodge, Burn and Sponge read no start picture: their restart only checks that nothing else was lost.
+{
+  const RW = 64;
+  const RH = 48;
+  for (const [name, ts, mod] of runs) {
+    const before = picture(RW, RH);
+    const tsS: PaintStroke = { raster: copyRaster(before), before: copyRaster(before), mask: null, dirty: null, state: {} };
+    const modS: PaintStroke = { raster: copyRaster(before), before: copyRaster(before), mask: null, dirty: null, state: {} };
+    const tsC = [40, 120, 200];
+    const modC = [40, 120, 200];
+    let keyedBefore = 0;
+    let keyedAfter = 0;
+    for (let k = 0; k < 8; k++) {
+      if (k === 4) await wasm.use(bytes);
+      const pts = points(RW, RH, 12);
+      const keyed0 = heldKeyCalls;
+      ts(tsS, pts, tsC);
+      mod(modS, pts, modC);
+      if (k < 4) keyedBefore += heldKeyCalls - keyed0;
+      else keyedAfter += heldKeyCalls - keyed0;
+      const label = `${name} restart batch ${k}`;
+      check(sameBytes(tsS.raster.data, modS.raster.data), `${label}: picture bytes`);
+      check(sameBox(tsS.dirty, modS.dirty), `${label}: dirty box`);
+      check(sameBytes(tsC, modC), `${label}: carried colour`);
+    }
+    // Blur and Sharpen read the start picture (by key once it is held); the other four read none, so they restart with no key.
+    if (name === "blur" || name === "sharpen") check(keyedBefore > 0 && keyedAfter > 0, `${name}: the start picture was held on both sides of the restart (${keyedBefore}, ${keyedAfter})`);
+    console.log(`restart ${name}: start picture sent by key ${keyedBefore} batches before, ${keyedAfter} after the restart; picture, dirty box and carried colour compared after each of 8 batches`);
   }
 }
 

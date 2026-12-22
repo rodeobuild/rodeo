@@ -120,6 +120,9 @@ import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
 import { REPEAT_BUDGET, REPEAT_FLOOR } from "./repeat.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
+import { FONT_LIST } from "./fonts.ts";
+import { TEXT_STYLE_TYPE } from "./resources.ts";
+import { WORKSHEET } from "./worksheet.ts";
 import { OVERALL, readTextureParts, TEXTURE_BY_CLASS, TEXTURE_NONE, textureDict } from "./texmap.ts";
 import type { Attributes, Light3D, LightChange, Mesh3D, ModelTree, ModelTreeGroup, ModelTreeNode, ModelTreePiece, ResourceInfo, SymbolPlacement, TexturePart, Vec3 } from "./types.ts";
 
@@ -2637,6 +2640,9 @@ interface KeptMember extends KeptObject {
 }
 
 const CLASS = 94;
+const LINE_TYPE = 96;
+/** resources no mesh is made with: worksheets, line types (the view asks for the dashes itself), text styles and the font list */
+const NOT_IN_3D: ReadonlySet<number> = new Set([WORKSHEET, LINE_TYPE, TEXT_STYLE_TYPE, FONT_LIST]);
 /** the name table */
 const NAMES = 55;
 
@@ -2661,7 +2667,7 @@ function sameButShown(a: Rec, b: Rec, at: number): boolean {
  * Whether an edit left every object it didn't reach drawn as it was. What an object is drawn with besides its own records:
  * the layer it is on (its texture, whether it is a design layer), the classes, resources, symbols, colours and formats, and
  * of the names the plug-in formats' only. So a layer or a class shown or hidden, a whole layer come or gone, and any other
- * name leave the meshes be; `renamed` gives the names that differ. A symbol's definition is only drawn where it is placed,
+ * name leave the meshes be, as a worksheet, line type or text style does; `renamed` gives the names that differ. A symbol's definition is only drawn where it is placed,
  * and an object says which it places (KeptObject.placed): keptAfter drops those. A class whose look changed (its name index
  * is added to `restyled`) is only drawn by the records in it.
  */
@@ -2702,7 +2708,8 @@ function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet
     if (r.parent?.type === LAYER) return NOT_GEOMETRY.has(r.type) && !whole.has(r.parent);
     if (inLayers) return false;
     let top = r;
-    while (top.parent && top.type !== SYMBOL_DEFINITION) top = top.parent;
+    while (top.parent && top.type !== SYMBOL_DEFINITION && !NOT_IN_3D.has(top.type)) top = top.parent;
+    if (NOT_IN_3D.has(top.type)) return false;
     return top.type !== LAYER && top.type !== SYMBOL_DEFINITION;
   };
   if (gone.some(other) || fresh.some(other)) return false;

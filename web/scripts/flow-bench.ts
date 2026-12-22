@@ -123,6 +123,9 @@ function fixChance(): () => void {
 }
 
 async function one(file: string, to: readonly string[]): Promise<void> {
+  // as the rodeo command does (rodeo.ts): with no work pending Node blocks until the engine's background compiles end, which
+  // was up to 0.8 s of a Rhino or STEP open here and is no part of the reader
+  const busy = setInterval(() => {}, 1_000_000);
   const again = process.env.SAME ? fixChance() : undefined;
   await import("../src/convert/node.ts");
   const { readAny, writeAs } = await import("../src/convert/index.ts");
@@ -196,6 +199,7 @@ async function one(file: string, to: readonly string[]): Promise<void> {
     for (const format of to) await run(format, () => writeAs(fresh, format), (w) => (process.env.KEEP && writeFileSync(join(process.env.KEEP, `${basename(file)}.${format}`), w.bytes), `${w.bytes.length} ${createHash("sha1").update(w.bytes).digest("hex").slice(0, 12)}`));
   }
   process.stdout.write(`\u0001${JSON.stringify(stages)}\n`);
+  clearInterval(busy);
 }
 
 function pct(x: number): string {

@@ -89,116 +89,107 @@ struct Place {
     cost: f64,
 }
 
+thread_local! {
+    /// The working state of the last decimation, kept for the next one: its buffers are reused, their values are not.
+    static NET: std::cell::RefCell<Net> = std::cell::RefCell::new(Net::default());
+}
+
 /// simplifyMesh(m, keep). `carried` is (values, size) when the mesh has carried values. Returns None to hand the mesh
 /// to the TypeScript (values the TypeScript would read as undefined).
 pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles: &[f64], parts: &[f64], keep: f64) -> Result<Simplified, String> {
+    let mut net = NET.with(|c| std::mem::take(&mut *c.borrow_mut()));
+    let out = run(&mut net, points, carried, triangles, parts, keep);
+    // a mesh bigger than KEEP_TRIANGLES is let go with its buffers (module memory never shrinks, so a big one kept would
+    // hold its size for every later call); a smaller one keeps them for the next
+    if net.tri.capacity() > 3 * KEEP_TRIANGLES {
+        net = Net::default();
+    }
+    NET.with(|c| *c.borrow_mut() = net);
+    out
+}
+
+/// The most triangles whose buffers are kept from one decimation to the next (see simplify_mesh).
+const KEEP_TRIANGLES: usize = 1 << 18;
+
+/// simplify_mesh's work, in the buffers of `net` (cleared here, their capacity kept from the last mesh).
+fn run(net: &mut Net, points: &[f64], carried: Option<(&[f64], usize)>, triangles: &[f64], parts: &[f64], keep: f64) -> Result<Simplified, String> {
     let size = carried.map(|c| c.1).unwrap_or(0);
     let onto = size > 0;
     let values: &[f64] = match carried {
         Some((vals, _)) => vals,
         None => &[],
     };
-    // points by place, vertices ("wedges") by place and values
-    let mut pos: Vec<f64> = Vec::new();
-    let mut carry: Vec<f64> = Vec::new();
-    let mut point_of: Vec<usize> = Vec::new();
-    let mut point_by_key: FxMap<[u64; 3], usize> = FxMap::default();
-    let mut wedge_by_key: FxMap<Vec<u64>, usize> = FxMap::default();
-    let mut wedge_of: Vec<usize> = Vec::new();
     let vertex_count = points.len() / 3;
+    net.begin(vertex_count);
+    // points by place, vertices ("wedges") by place and values
     for v in 0..vertex_count {
         let place = place_key(points[3 * v], points[3 * v + 1], points[3 * v + 2]);
-        let p = match point_by_key.get(&place) {
+        let p = match net.point_by_key.get(&place) {
             Some(&p) => p,
             None => {
-                let p = pos.len() / 3;
-                point_by_key.insert(place, p);
-                pos.extend_from_slice(&[points[3 * v], points[3 * v + 1], points[3 * v + 2]]);
+                let p = net.pos.len() / 3;
+                net.point_by_key.insert(place, p);
+                net.pos.extend_from_slice(&[points[3 * v], points[3 * v + 1], points[3 * v + 2]]);
                 p
             }
         };
         let w = if size == 0 {
             // a point is its one wedge: a new place is a new point and a new wedge, in the same order
-            if point_of.len() <= p {
-                point_of.push(p);
+            if net.point_of.len() <= p {
+                net.point_of.push(p);
             }
             p
         } else {
-            let mut key: Vec<u64> = Vec::with_capacity(3 + size);
-            key.extend_from_slice(&place);
+            net.keybuf.clear();
+            net.keybuf.extend_from_slice(&place);
             for k in 0..size {
                 let x = match js::index_of((size * v + k) as f64, values.len()) {
                     Some(i) => values[i],
                     None => return Err(rodeo_format::wasm::to_typescript("the carried values are fewer than the vertices'")),
                 };
-                key.push(js::map_key(x));
+                net.keybuf.push(js::map_key(x));
             }
-            match wedge_by_key.get(&key) {
-                Some(&w) => w,
+            match net.find_wedge(size) {
+                Some(w) => w,
                 None => {
-                    let w = point_of.len();
-                    wedge_by_key.insert(key, w);
-                    point_of.push(p);
+                    let w = net.point_of.len();
+                    net.add_wedge(p);
                     for k in 0..size {
-                        carry.push(values[size * v + k]);
+                        net.carry.push(values[size * v + k]);
                     }
                     w
                 }
             }
         };
-        wedge_of.push(w);
+        net.wedge_of.push(w);
     }
-    let nv = pos.len() / 3;
-    let mut tv: Vec<usize> = Vec::new();
-    let mut tw: Vec<usize> = Vec::new();
-    let mut tp: Vec<f64> = Vec::new();
+    let nv = net.pos.len() / 3;
+    net.tri.reserve(triangles.len());
+    net.wedge.reserve(triangles.len());
+    net.tpart.reserve(triangles.len() / 3);
     let mut i = 0;
     while i + 2 < triangles.len() {
         let ws: Option<[usize; 3]> = (|| {
             Some([
-                *wedge_of.get(js::index_of(triangles[i], wedge_of.len())?)?,
-                *wedge_of.get(js::index_of(triangles[i + 1], wedge_of.len())?)?,
-                *wedge_of.get(js::index_of(triangles[i + 2], wedge_of.len())?)?,
+                *net.wedge_of.get(js::index_of(triangles[i], net.wedge_of.len())?)?,
+                *net.wedge_of.get(js::index_of(triangles[i + 1], net.wedge_of.len())?)?,
+                *net.wedge_of.get(js::index_of(triangles[i + 2], net.wedge_of.len())?)?,
             ])
         })();
         if let Some(ws) = ws {
-            let (a, b, c) = (point_of[ws[0]], point_of[ws[1]], point_of[ws[2]]);
+            let (a, b, c) = (net.point_of[ws[0]], net.point_of[ws[1]], net.point_of[ws[2]]);
             if !(a == b || b == c || a == c) {
-                tv.extend_from_slice(&[a, b, c]);
-                tw.extend_from_slice(&ws);
-                tp.push(parts[i / 3]);
+                net.tri.extend_from_slice(&[a, b, c]);
+                net.wedge.extend_from_slice(&ws);
+                net.tpart.push(parts[i / 3]);
             }
         }
         i += 3;
     }
-    let nt = tp.len();
+    let nt = net.tpart.len();
     // Math.max(0, Math.ceil(nt * Math.min(1, Math.max(0, keep)))): NaN when keep is NaN, so no collapse runs
     let target: f64 = js::max(0.0, (nt as f64 * js::min(1.0, js::max(0.0, keep))).ceil());
-    let mut net = Net {
-        pos,
-        q: vec![0.0f64; 10 * nv],
-        tri: tv,
-        wedge: tw,
-        alive: vec![true; nt],
-        live: nt,
-        round: vec![Vec::new(); nv],
-        held: vec![false; nv],
-        border: vec![false; nv],
-        dead: vec![false; nv],
-        version: vec![0u32; nv],
-        onto,
-        mark: vec![0u32; nv],
-        gen: 0,
-        qs: [0.0f64; 10],
-        buf: Vec::new(),
-        buf2: Vec::new(),
-    };
-    for t in 0..nt {
-        for k in 0..3 {
-            let v = net.tri[3 * t + k];
-            net.round[v].push(t);
-        }
-    }
+    net.setup(nv, nt, onto);
 
     // each point's quadric: a², ab, ac, ad, b², bc, bd, c², cd, d² of its planes, summed
     for t in 0..nt {
@@ -215,8 +206,10 @@ pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles
         }
     }
     // each edge's triangles: one is a border, two of different parts or vertices a seam, more a fin
-    let mut edges: Vec<(u64, usize, usize, bool)> = Vec::new();
-    let mut edge_index: FxMap<u64, usize> = FxMap::default();
+    let mut edges = std::mem::take(&mut net.edges);
+    edges.clear();
+    let mut edge_index = std::mem::take(&mut net.edge_index);
+    reset_map(&mut edge_index, nt);
     for t in 0..nt {
         for k in 0..3 {
             let a = net.tri[3 * t + k];
@@ -230,7 +223,7 @@ pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles
                 Some(&i) => {
                     let et = edges[i].1;
                     edges[i].2 += 1;
-                    if tp[et] != tp[t] || net.wedge_at(et, a) != net.wedge_at(t, a) || net.wedge_at(et, b) != net.wedge_at(t, b) {
+                    if net.tpart[et] != net.tpart[t] || net.wedge_at(et, a) != net.wedge_at(t, a) || net.wedge_at(et, b) != net.wedge_at(t, b) {
                         edges[i].3 = true;
                     }
                 }
@@ -273,7 +266,8 @@ pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles
     }
 
     // a heap of collapses, cheapest on top; each notes its ends' versions, and is stale once either changed
-    let mut heap: Vec<Entry> = Vec::new();
+    let mut heap = std::mem::take(&mut net.heap);
+    heap.clear();
     for &(key, _, _, _) in &edges {
         let a = (key / nv as u64) as usize;
         let b = (key % nv as u64) as usize;
@@ -313,9 +307,11 @@ pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles
     }
 
     // what's left, its vertices numbered afresh
-    let mut number: Vec<usize> = vec![usize::MAX; point_of.len()];
+    let mut number = std::mem::take(&mut net.number);
+    number.clear();
+    number.resize(net.point_of.len(), usize::MAX);
     let mut count = 0usize;
-    let mut out = Simplified { points: Vec::new(), carried: Vec::new(), triangles: Vec::new(), parts: Vec::new(), given: nt };
+    let mut out = Simplified { points: Vec::new(), carried: Vec::new(), triangles: Vec::with_capacity(3 * net.live), parts: Vec::with_capacity(net.live), given: nt };
     for t in 0..nt {
         if !net.alive[t] {
             continue;
@@ -331,14 +327,18 @@ pub fn simplify_mesh(points: &[f64], carried: Option<(&[f64], usize)>, triangles
                 let v = net.tri[3 * t + k];
                 out.points.extend_from_slice(&[net.pos[3 * v], net.pos[3 * v + 1], net.pos[3 * v + 2]]);
                 for j in 0..size {
-                    out.carried.push(carry[size * w + j]);
+                    out.carried.push(net.carry[size * w + j]);
                 }
                 n
             };
             out.triangles.push(n as f64);
         }
-        out.parts.push(tp[t]);
+        out.parts.push(net.tpart[t]);
     }
+    net.number = number;
+    net.edges = edges;
+    net.edge_index = edge_index;
+    net.heap = heap;
     Ok(out)
 }
 
@@ -397,16 +397,127 @@ fn pop_entry(heap: &mut Vec<Entry>) -> (usize, usize, u32, u32) {
     (top.a, top.b, top.va, top.vb)
 }
 
+/// Where a list of entries ends (and where a point's list is empty).
+const NIL: u32 = u32::MAX;
+
+/// Each point's triangles, in the order they were added: one linked list per point, its entries in one pool, the freed
+/// entries reused. The TypeScript's Sets (and the Rust's first-met order) walk them in this order.
+#[derive(Default)]
+struct Lists {
+    head: Vec<u32>,
+    tail: Vec<u32>,
+    tri: Vec<u32>,
+    next: Vec<u32>,
+    free: Vec<u32>,
+}
+
+impl Lists {
+    fn reset(&mut self, points: usize, entries: usize) {
+        self.head.clear();
+        self.head.resize(points, NIL);
+        self.tail.clear();
+        self.tail.resize(points, NIL);
+        self.tri.clear();
+        self.next.clear();
+        self.free.clear();
+        self.tri.reserve(entries);
+        self.next.reserve(entries);
+    }
+
+    /// Adds entry e (not on any list) at the end of point v's list.
+    fn append(&mut self, v: usize, e: u32) {
+        self.next[e as usize] = NIL;
+        if self.head[v] == NIL {
+            self.head[v] = e;
+        } else {
+            let t = self.tail[v];
+            self.next[t as usize] = e;
+        }
+        self.tail[v] = e;
+    }
+
+    /// Adds triangle t at the end of point v's list.
+    fn push(&mut self, v: usize, t: usize) {
+        let e = match self.free.pop() {
+            Some(e) => {
+                self.tri[e as usize] = t as u32;
+                e
+            }
+            None => {
+                self.tri.push(t as u32);
+                self.next.push(NIL);
+                (self.tri.len() - 1) as u32
+            }
+        };
+        self.append(v, e);
+    }
+
+    /// Takes the dead triangles out of point v's list (its live ones stay in their order).
+    fn retain_alive(&mut self, v: usize, alive: &[bool]) {
+        let mut prev = NIL;
+        let mut e = self.head[v];
+        while e != NIL {
+            let nx = self.next[e as usize];
+            if !alive[self.tri[e as usize] as usize] {
+                if prev == NIL {
+                    self.head[v] = nx;
+                } else {
+                    self.next[prev as usize] = nx;
+                }
+                if self.tail[v] == e {
+                    self.tail[v] = prev;
+                }
+                self.free.push(e);
+            } else {
+                prev = e;
+            }
+            e = nx;
+        }
+    }
+}
+
+/// Clears a map for about `want` entries: a map that grew for a much bigger mesh is let go (clearing it walks its whole
+/// table, which a small mesh would pay for on every call), else it is cleared and kept.
+fn reset_map<K: std::hash::Hash + Eq, V>(m: &mut FxMap<K, V>, want: usize) {
+    if m.capacity() > 4 * want + 1024 {
+        *m = FxMap::default();
+    } else {
+        m.clear();
+    }
+}
+
+/// A hash of a wedge's key (its place and carried values), for the chains of wedges that share one.
+fn hash_key(k: &[u64]) -> u64 {
+    let mut h = 0u64;
+    for &w in k {
+        h = (h.rotate_left(5) ^ w).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    h
+}
+
 /// The working state of a decimation: the points, the triangles and each point's triangles, with the marks that stand in
-/// for the Sets the TypeScript builds.
+/// for the Sets the TypeScript builds. Kept between calls (NET): every call clears it and reuses its buffers.
+#[derive(Default)]
 struct Net {
     pos: Vec<f64>,
-    q: Vec<f64>,
+    /// the carried values of each wedge (size per wedge)
+    carry: Vec<f64>,
+    /// the point each wedge is at
+    point_of: Vec<usize>,
+    point_by_key: FxMap<[u64; 3], usize>,
+    /// the keys of the wedges (3 + size numbers a wedge), their chains by hash (wkey_head, wkey_next)
+    wkey: Vec<u64>,
+    wkey_head: FxMap<u64, u32>,
+    wkey_next: Vec<u32>,
+    keybuf: Vec<u64>,
+    wedge_of: Vec<usize>,
     tri: Vec<usize>,
     wedge: Vec<usize>,
+    tpart: Vec<f64>,
+    q: Vec<f64>,
     alive: Vec<bool>,
     live: usize,
-    round: Vec<Vec<usize>>,
+    lists: Lists,
     held: Vec<bool>,
     border: Vec<bool>,
     dead: Vec<bool>,
@@ -419,9 +530,87 @@ struct Net {
     /// the neighbours of the point last looked up (in the order they are first met)
     buf: Vec<usize>,
     buf2: Vec<usize>,
+    /// the triangles the ends of a collapse share, and the pairing of the gone point's wedges
+    shared: Vec<usize>,
+    pair: Vec<(usize, usize)>,
+    edges: Vec<(u64, usize, usize, bool)>,
+    edge_index: FxMap<u64, usize>,
+    heap: Vec<Entry>,
+    number: Vec<usize>,
 }
 
 impl Net {
+    /// Clears the points and wedges for a mesh of `vertices` vertices, keeping the buffers.
+    fn begin(&mut self, vertices: usize) {
+        self.pos.clear();
+        self.carry.clear();
+        self.point_of.clear();
+        reset_map(&mut self.point_by_key, vertices);
+        self.wkey.clear();
+        reset_map(&mut self.wkey_head, vertices);
+        self.wkey_next.clear();
+        self.keybuf.clear();
+        self.wedge_of.clear();
+        self.wedge_of.reserve(vertices);
+        self.tri.clear();
+        self.wedge.clear();
+        self.tpart.clear();
+    }
+
+    /// The wedge whose key is in keybuf (size carried values after its place), if one was added.
+    fn find_wedge(&self, size: usize) -> Option<usize> {
+        let stride = 3 + size;
+        let mut e = self.wkey_head.get(&hash_key(&self.keybuf)).copied().unwrap_or(NIL);
+        while e != NIL {
+            let w = e as usize;
+            if self.wkey[w * stride..(w + 1) * stride] == self.keybuf[..] {
+                return Some(w);
+            }
+            e = self.wkey_next[w];
+        }
+        None
+    }
+
+    /// Adds a wedge at point p with the key in keybuf (its index is the number of wedges so far).
+    fn add_wedge(&mut self, p: usize) {
+        let h = hash_key(&self.keybuf);
+        let w = self.point_of.len() as u32;
+        let prev = self.wkey_head.get(&h).copied().unwrap_or(NIL);
+        self.wkey.extend_from_slice(&self.keybuf);
+        self.wkey_next.push(prev);
+        self.wkey_head.insert(h, w);
+        self.point_of.push(p);
+    }
+
+    /// Sizes the per-mesh state for nv points and nt triangles (the triangles are in tri and wedge), with every
+    /// point's list of its triangles.
+    fn setup(&mut self, nv: usize, nt: usize, onto: bool) {
+        self.live = nt;
+        self.onto = onto;
+        self.alive.clear();
+        self.alive.resize(nt, true);
+        self.q.clear();
+        self.q.resize(10 * nv, 0.0);
+        self.held.clear();
+        self.held.resize(nv, false);
+        self.border.clear();
+        self.border.resize(nv, false);
+        self.dead.clear();
+        self.dead.resize(nv, false);
+        self.version.clear();
+        self.version.resize(nv, 0);
+        self.mark.clear();
+        self.mark.resize(nv, 0);
+        self.gen = 0;
+        self.lists.reset(nv, 3 * nt);
+        for t in 0..nt {
+            for k in 0..3 {
+                let v = self.tri[3 * t + k];
+                self.lists.push(v, t);
+            }
+        }
+    }
+
     fn normal_of(&self, t: usize) -> [f64; 3] {
         let (a, b, c) = (self.tri[3 * t], self.tri[3 * t + 1], self.tri[3 * t + 2]);
         let p = &self.pos;
@@ -506,7 +695,7 @@ impl Net {
     /// Drops the triangles no longer alive from v's list (in place).
     fn live_round(&mut self, v: usize) {
         let alive = &self.alive;
-        self.round[v].retain(|&t| alive[t]);
+        self.lists.retain_alive(v, alive);
     }
 
     /// v's neighbours, each once, in the order they are first met, into `self.buf` (a Set's order).
@@ -518,7 +707,9 @@ impl Net {
         }
         let gen = self.gen;
         self.buf.clear();
-        for &t in &self.round[v] {
+        let mut e = self.lists.head[v];
+        while e != NIL {
+            let t = self.lists.tri[e as usize] as usize;
             for k in 0..3 {
                 let c = self.tri[3 * t + k];
                 if c != v && self.mark[c] != gen {
@@ -526,6 +717,7 @@ impl Net {
                     self.buf.push(c);
                 }
             }
+            e = self.lists.next[e as usize];
         }
     }
 
@@ -534,8 +726,10 @@ impl Net {
         if self.pos[3 * v] == x && self.pos[3 * v + 1] == y && self.pos[3 * v + 2] == z {
             return true;
         }
-        for i in 0..self.round[v].len() {
-            let t = self.round[v][i];
+        let mut e = self.lists.head[v];
+        while e != NIL {
+            let t = self.lists.tri[e as usize] as usize;
+            e = self.lists.next[e as usize];
             if self.has(t, other) {
                 continue;
             }
@@ -564,29 +758,49 @@ impl Net {
     }
 
     /// For `gone` moving onto `stay`: each wedge of gone's the wedge of stay its triangles take (the one the shared
-    /// triangles pair it with), or None when a wedge has none or two. A short list, looked up by search.
-    fn pairing(&self, gone: usize, stay: usize, shared: &[usize]) -> Option<Vec<(usize, usize)>> {
-        let mut to: Vec<(usize, usize)> = Vec::new();
+    /// triangles pair it with), into `to`; false when a wedge has none or two. A short list, looked up by search.
+    fn pairing(&self, gone: usize, stay: usize, shared: &[usize], to: &mut Vec<(usize, usize)>) -> bool {
+        to.clear();
         for &t in shared {
             let from = self.wedge_at(t, gone);
             let w = self.wedge_at(t, stay);
             match to.iter().find(|e| e.0 == from) {
-                Some(e) if e.1 != w => return None,
+                Some(e) if e.1 != w => return false,
                 Some(_) => {}
                 None => to.push((from, w)),
             }
         }
-        for &t in &self.round[gone] {
-            if !self.has(t, stay) && !to.iter().any(|e| e.0 == self.wedge_at(t, gone)) {
-                return None;
+        let mut e = self.lists.head[gone];
+        while e != NIL {
+            let t = self.lists.tri[e as usize] as usize;
+            e = self.lists.next[e as usize];
+            if !self.has(t, stay) && !to.iter().any(|x| x.0 == self.wedge_at(t, gone)) {
+                return false;
             }
         }
-        Some(to)
+        true
     }
 
     /// The collapse of `gone` onto `stay`, its point moved to (x, y, z), when it may be made; whether it was.
     fn collapse(&mut self, stay: usize, gone: usize, x: f64, y: f64, z: f64) -> bool {
-        let shared: Vec<usize> = self.round[stay].iter().copied().filter(|&t| self.has(t, gone)).collect();
+        let mut shared = std::mem::take(&mut self.shared);
+        let mut pair = std::mem::take(&mut self.pair);
+        let made = self.collapse_with(stay, gone, (x, y, z), &mut shared, &mut pair);
+        self.shared = shared;
+        self.pair = pair;
+        made
+    }
+
+    fn collapse_with(&mut self, stay: usize, gone: usize, (x, y, z): (f64, f64, f64), shared: &mut Vec<usize>, pair: &mut Vec<(usize, usize)>) -> bool {
+        shared.clear();
+        let mut e = self.lists.head[stay];
+        while e != NIL {
+            let t = self.lists.tri[e as usize] as usize;
+            e = self.lists.next[e as usize];
+            if self.has(t, gone) {
+                shared.push(t);
+            }
+        }
         if shared.is_empty() || shared.len() > 2 {
             return false;
         }
@@ -627,12 +841,8 @@ impl Net {
         if !self.keeps_turn(stay, gone, x, y, z) || !self.keeps_turn(gone, stay, x, y, z) {
             return false;
         }
-        let mut to: Option<Vec<(usize, usize)>> = None;
-        if self.onto {
-            match self.pairing(gone, stay, &shared) {
-                Some(m) => to = Some(m),
-                None => return false,
-            }
+        if self.onto && !self.pairing(gone, stay, shared, pair) {
+            return false;
         }
         self.pos[3 * stay] = x;
         self.pos[3 * stay + 1] = y;
@@ -642,25 +852,33 @@ impl Net {
         }
         self.border[stay] = self.border[stay] | self.border[gone];
         // without values to keep, a point is one vertex: the one that stays
-        let sole: usize = if to.is_some() { 0 } else { self.wedge_at(self.round[stay][0], stay) };
-        let gone_tris = std::mem::take(&mut self.round[gone]);
-        for t in gone_tris.iter().copied() {
+        let sole: usize = if self.onto { 0 } else { self.wedge_at(self.lists.tri[self.lists.head[stay] as usize] as usize, stay) };
+        // gone's triangles move to stay's list (in their order); those holding stay die
+        let mut e = self.lists.head[gone];
+        self.lists.head[gone] = NIL;
+        self.lists.tail[gone] = NIL;
+        while e != NIL {
+            let nx = self.lists.next[e as usize];
+            let t = self.lists.tri[e as usize] as usize;
             if self.has(t, stay) {
                 self.alive[t] = false;
                 self.live -= 1;
-                continue;
-            }
-            for k in 0..3 {
-                if self.tri[3 * t + k] != gone {
-                    continue;
+                self.lists.free.push(e);
+            } else {
+                for k in 0..3 {
+                    if self.tri[3 * t + k] != gone {
+                        continue;
+                    }
+                    self.tri[3 * t + k] = stay;
+                    self.wedge[3 * t + k] = if self.onto {
+                        pair.iter().find(|p| p.0 == self.wedge[3 * t + k]).expect("a pairing for every wedge of the gone point").1
+                    } else {
+                        sole
+                    };
                 }
-                self.tri[3 * t + k] = stay;
-                self.wedge[3 * t + k] = match &to {
-                    Some(m) => m.iter().find(|e| e.0 == self.wedge[3 * t + k]).expect("a pairing for every wedge of the gone point").1,
-                    None => sole,
-                };
+                self.lists.append(stay, e);
             }
-            self.round[stay].push(t);
+            e = nx;
         }
         self.dead[gone] = true;
         self.live_round(stay);

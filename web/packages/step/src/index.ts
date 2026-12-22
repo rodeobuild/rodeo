@@ -58,7 +58,7 @@ export const iges: FormatLib<Promise<MeshFile>, Model3D> = {
   read: (bytes, options) => readIges(bytes, loaderOf(options), readerOf(options)),
   write: (model, options) => {
     const o = options as StepWriteOptions | undefined;
-    return encodeParts(exportIges(model, o?.trimmed ?? false, o?.title ?? "").parts);
+    return exportIges(model, o?.trimmed ?? false, o?.title ?? "").bytes;
   },
 };
 

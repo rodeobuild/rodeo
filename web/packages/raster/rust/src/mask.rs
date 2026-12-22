@@ -483,7 +483,7 @@ fn held_drop(key: u32) -> Value {
 /// per-pixel distances use these, so the module does not cross into the engine for each pixel. Safari's Math.hypot may
 /// differ in its last bit (format's js.rs says so); the check in raster/src/select/hypotWasm.check.ts pins V8's bits.
 fn v8_hypot2(a: f64, b: f64) -> f64 {
-    js::hypot(&[a, b])
+    crate::paint_basic::distance(a, b)
 }
 
 fn v8_hypot3(a: f64, b: f64, c: f64) -> f64 {

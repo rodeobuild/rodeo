@@ -8,14 +8,14 @@
 use rodeo_format::js;
 use rodeo_format::{Obj as VObj, Value};
 
-/// A content token (pageOps.ts's Token).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Token {
-    Num { v: f64, raw: Vec<u16> },
-    Name { v: Vec<u16> },
-    Str { raw: Vec<u16> },
-    Arr { raw: Vec<u16> },
-    Op { v: Vec<u16> },
+/// A content token (pageOps.ts's Token), its text where the content has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Token<'a> {
+    Num { v: f64, raw: &'a [u16] },
+    Name { v: &'a [u16] },
+    Str { raw: &'a [u16] },
+    Arr { raw: &'a [u16] },
+    Op { v: &'a [u16] },
 }
 
 const SLASH: u16 = 0x2f;
@@ -29,17 +29,27 @@ const GT: u16 = 0x3e;
 const BACKSLASH: u16 = 0x5c;
 
 /// /\s/ on one UTF-16 unit.
+#[inline]
 fn is_ws(u: u16) -> bool {
+    if u < 0x80 {
+        return u == 0x20 || (0x09..=0x0d).contains(&u);
+    }
     char::from_u32(u as u32).is_some_and(js::is_space)
 }
 
 /// The characters that end a name: /[\s/[\]()<>]/.
+#[inline]
 fn is_name_end(u: u16) -> bool {
     is_ws(u) || matches!(u, SLASH | LBRACKET | RBRACKET | LPAREN | RPAREN | LT | GT)
 }
 
 /// The characters that end a word: /[\s/[\]()<>%]/.
+#[inline]
 fn is_word_end(u: u16) -> bool {
+    // numbers and operators are almost all of a page: no ending is above "]" in ASCII, nor one of 0 to 9
+    if (0x2a..=0x2e).contains(&u) || is_digit(u) || (0x5e..0x80).contains(&u) {
+        return false;
+    }
     is_name_end(u) || u == PERCENT
 }
 
@@ -49,6 +59,16 @@ fn is_digit(u: u16) -> bool {
 
 /// Number(word) for a string of units (a lone surrogate is never a number, so the lossy form gives the same NaN).
 fn to_number(units: &[u16]) -> f64 {
+    // a number's text is short and ASCII: read without a string of its own
+    let mut buf = [0u8; 40];
+    if units.len() <= buf.len() && units.iter().all(|&u| u < 0x80) {
+        for (b, &u) in buf.iter_mut().zip(units) {
+            *b = u as u8;
+        }
+        if let Ok(t) = std::str::from_utf8(&buf[..units.len()]) {
+            return js::to_number(t);
+        }
+    }
     js::to_number(&String::from_utf16_lossy(units))
 }
 
@@ -62,11 +82,43 @@ fn number_shape(word: &[u16]) -> bool {
     }
 }
 
-/// The tokens of a PDF content stream (pageOps.ts's tokens).
-pub fn tokens(c: &[u16]) -> Vec<Token> {
+/// An operator's name for a match: its text when it is ASCII of 4 units or fewer (every operator a page draws with is), else
+/// nothing, which is no operator either.
+pub fn op_name<'b>(v: &[u16], buf: &'b mut [u8; 4]) -> &'b str {
+    if v.len() > buf.len() || v.iter().any(|&u| u >= 0x80) {
+        return "";
+    }
+    for (b, &u) in buf.iter_mut().zip(v) {
+        *b = u as u8;
+    }
+    std::str::from_utf8(&buf[..v.len()]).unwrap_or("")
+}
+
+/// The tokens of a PDF content stream (pageOps.ts's tokens), read as they are asked for: a big page has millions.
+pub fn tokens(c: &[u16]) -> Tokens<'_> {
+    Tokens { c, i: 0 }
+}
+
+pub struct Tokens<'a> {
+    c: &'a [u16],
+    i: usize,
+}
+
+impl<'a> Iterator for Tokens<'a> {
+    type Item = Token<'a>;
+
+    fn next(&mut self) -> Option<Token<'a>> {
+        let mut i = self.i;
+        let token = next_token(self.c, &mut i);
+        self.i = i;
+        token
+    }
+}
+
+/// The next token from `at` on, which moves past it; None at the end of the content.
+fn next_token<'a>(c: &'a [u16], at: &mut usize) -> Option<Token<'a>> {
     let n = c.len();
-    let mut out = Vec::new();
-    let mut i = 0;
+    let mut i = *at;
     while i < n {
         let ch = c[i];
         if is_ws(ch) {
@@ -94,23 +146,23 @@ pub fn tokens(c: &[u16]) -> Vec<Token> {
                 j += 1;
             }
             let end = (j + 1).min(n);
-            out.push(Token::Str { raw: c[i..end].to_vec() });
-            i = j + 1;
+            *at = j + 1;
+            return Some(Token::Str { raw: &c[i..end] });
         } else if ch == LBRACKET {
             // an array runs to its "]", or to the end of the content when there is none
             let end = match c[i..].iter().position(|&u| u == RBRACKET) {
                 Some(k) => i + k + 1,
                 None => n,
             };
-            out.push(Token::Arr { raw: c[i..end].to_vec() });
-            i = end;
+            *at = end;
+            return Some(Token::Arr { raw: &c[i..end] });
         } else if ch == SLASH {
             let mut j = i + 1;
             while j < n && !is_name_end(c[j]) {
                 j += 1;
             }
-            out.push(Token::Name { v: c[i + 1..j].to_vec() });
-            i = j;
+            *at = j;
+            return Some(Token::Name { v: &c[i + 1..j] });
         } else if ch == LT && i + 1 < n && c[i + 1] == LT {
             // a dictionary operand (inline images): not written by pdf.ts content
             let found = (i..n.saturating_sub(1)).find(|&k| c[k] == GT && c[k + 1] == GT);
@@ -125,16 +177,18 @@ pub fn tokens(c: &[u16]) -> Vec<Token> {
             }
             let end = if j > i { j } else { i + 1 };
             let word = &c[i..end];
-            let v = to_number(word);
-            if !word.is_empty() && v.is_finite() && number_shape(word) {
-                out.push(Token::Num { v, raw: word.to_vec() });
-            } else {
-                out.push(Token::Op { v: word.to_vec() });
+            *at = end;
+            if number_shape(word) {
+                let v = to_number(word);
+                if v.is_finite() {
+                    return Some(Token::Num { v, raw: word });
+                }
             }
-            i = end;
+            return Some(Token::Op { v: word });
         }
     }
-    out
+    *at = n;
+    None
 }
 
 /// The numbers of an array operand ("[3 2]"), as a dash pattern gives them (pageOps.ts's arrayNumbers).
@@ -265,7 +319,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     match op {
         83 => {
             let c = units_arg(input.at(0))?;
-            Ok(Value::Arr(tokens(&c).iter().map(token_value).collect()))
+            Ok(Value::Arr(tokens(&c).map(|t| token_value(&t)).collect()))
         }
         84 => {
             let raw = units_arg(input.at(0))?;

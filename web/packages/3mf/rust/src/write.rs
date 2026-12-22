@@ -13,6 +13,8 @@ use std::fmt::Write as _;
 use rodeo_codecs::zip::zip_files;
 use rodeo_format::{js, wasm::to_typescript, Value};
 
+use crate::fx::FxMap;
+
 const NS_CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const NS_MATERIAL: &str = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02";
 const TEXTURE_TYPE: &str = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dtexture";
@@ -32,11 +34,14 @@ struct Image<'a> {
     tex_id: u64,
     group_id: u64,
     path: String,
-    index: HashMap<(String, String), usize>,
+    /// the coordinate's text as it is written, "u,v", to its place in `coords`
+    index: FxMap<String, usize>,
     coords: Vec<(String, String)>,
 }
 
 struct Writer<'a> {
+    /// the scratch text of a coordinate pair (Writer::coord)
+    key: String,
     textures: HashMap<u64, &'a [u8]>,
     bases: Vec<String>,
     base_of: HashMap<String, usize>,
@@ -118,17 +123,20 @@ fn ge_pow10(m: u128, q: i64, k: i64) -> bool {
     }
 }
 
-/// A number as the TypeScript's num writes it: NaN, Infinity, 0 below a millionth, else String(Number(v.toPrecision(9))),
-/// worked out exactly for |v| below 1e12 (the caller hands larger values to the TypeScript).
-pub fn num(v: f64) -> String {
+/// A number as the TypeScript's num writes it, written into `out`: NaN, Infinity, 0 below a millionth, else
+/// String(Number(v.toPrecision(9))), worked out exactly for |v| below 1e12 (the caller hands larger values to the TypeScript).
+pub fn num_into(out: &mut String, v: f64) {
     if v.is_nan() {
-        return "NaN".to_string();
+        out.push_str("NaN");
+        return;
     }
     if v.is_infinite() {
-        return if v > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
+        out.push_str(if v > 0.0 { "Infinity" } else { "-Infinity" });
+        return;
     }
     if v.abs() < 1e-6 {
-        return "0".to_string();
+        out.push('0');
+        return;
     }
     let a = v.abs();
     let bits = a.to_bits();
@@ -159,28 +167,50 @@ pub fn num(v: f64) -> String {
         }
         (numer + denom / 2) / denom
     };
-    let digits = (n as u64).to_string();
-    let mut out = String::new();
+    // the digits of n (at most ten: nine, and one more when rounding carries), written into a buffer of their own
+    let mut dig = [0u8; 20];
+    let mut at = dig.len();
+    let mut m64 = n as u64;
+    loop {
+        at -= 1;
+        dig[at] = b'0' + (m64 % 10) as u8;
+        m64 /= 10;
+        if m64 == 0 {
+            break;
+        }
+    }
+    let digits = &dig[at..];
     if v < 0.0 {
         out.push('-');
     }
     if s <= 0 {
-        out.push_str(&digits);
-        out.extend(std::iter::repeat('0').take((-s) as usize));
+        out.push_str(std::str::from_utf8(digits).unwrap_or(""));
+        for _ in 0..(-s) {
+            out.push('0');
+        }
     } else {
         let s = s as usize;
-        let (int, frac): (String, String) = if digits.len() > s {
-            (digits[..digits.len() - s].to_string(), digits[digits.len() - s..].to_string())
+        // the integer part and the fraction (zeros padded in front when the digits are fewer than the places)
+        let (int, frac): (&[u8], Vec<u8>) = if digits.len() > s {
+            (&digits[..digits.len() - s], digits[digits.len() - s..].to_vec())
         } else {
-            ("0".to_string(), format!("{}{}", "0".repeat(s - digits.len()), digits))
+            let mut f = vec![b'0'; s - digits.len()];
+            f.extend_from_slice(digits);
+            (b"0", f)
         };
-        out.push_str(&int);
-        let frac = frac.trim_end_matches('0');
-        if !frac.is_empty() {
+        out.push_str(std::str::from_utf8(int).unwrap_or(""));
+        let end = frac.iter().rposition(|&c| c != b'0').map_or(0, |i| i + 1);
+        if end > 0 {
             out.push('.');
-            out.push_str(frac);
+            out.push_str(std::str::from_utf8(&frac[..end]).unwrap_or(""));
         }
     }
+}
+
+/// A number's text as num_into writes it.
+pub fn num(v: f64) -> String {
+    let mut out = String::new();
+    num_into(&mut out, v);
     out
 }
 
@@ -223,7 +253,7 @@ fn squashed(t: &[f32], i: usize) -> bool {
 }
 
 /// The vertex of corner `i` of `t` in the object's list, added the first time its position is seen.
-fn vertex(verts: &mut String, count: &mut u64, index: &mut HashMap<[u64; 3], u64>, t: &[f32], i: usize) -> u64 {
+fn vertex(verts: &mut String, count: &mut u64, index: &mut FxMap<[u64; 3], u64>, t: &[f32], i: usize) -> u64 {
     let (x, y, z) = (t[i] as f64, t[i + 1] as f64, t[i + 2] as f64);
     let k = [key_of(x), key_of(y), key_of(z)];
     if let Some(&v) = index.get(&k) {
@@ -232,12 +262,25 @@ fn vertex(verts: &mut String, count: &mut u64, index: &mut HashMap<[u64; 3], u64
     let v = *count;
     *count += 1;
     index.insert(k, v);
-    let _ = write!(verts, r#"<vertex x="{}" y="{}" z="{}"/>"#, num(x), num(y), num(z));
+    verts.push_str(r#"<vertex x=""#);
+    num_into(verts, x);
+    verts.push_str(r#"" y=""#);
+    num_into(verts, y);
+    verts.push_str(r#"" z=""#);
+    num_into(verts, z);
+    verts.push_str(r#""/>"#);
     v
 }
 
 fn matrix_text(v: &Value) -> String {
-    v.nums().unwrap_or_default().iter().map(|&x| num(x)).collect::<Vec<_>>().join(" ")
+    let mut out = String::new();
+    for (k, &x) in v.nums().unwrap_or_default().iter().enumerate() {
+        if k > 0 {
+            out.push(' ');
+        }
+        num_into(&mut out, x);
+    }
+    out
 }
 
 impl<'a> Writer<'a> {
@@ -281,7 +324,7 @@ impl<'a> Writer<'a> {
             tex_id: 0,
             group_id: 0,
             path: format!("/3D/Textures/t{}.{}", at, ext),
-            index: HashMap::new(),
+            index: FxMap::default(),
             coords: Vec::new(),
         });
         self.image_of.insert(k, at);
@@ -290,14 +333,24 @@ impl<'a> Writer<'a> {
 
     /// The index of the (u, v) pair of corner `j` of `uv` in the image's list, added the first time it is seen.
     fn coord(&mut self, at: usize, uv: &[f32], j: usize) -> usize {
-        let key = (num(uv[j] as f64), num(uv[j + 1] as f64));
+        // the pair's text, built in the scratch String: a lookup that finds it makes no String
+        let mut key = std::mem::take(&mut self.key);
+        key.clear();
+        num_into(&mut key, uv[j] as f64);
+        key.push(',');
+        num_into(&mut key, uv[j + 1] as f64);
         let image = &mut self.images[at];
-        if let Some(&k) = image.index.get(&key) {
-            return k;
-        }
-        let k = image.coords.len();
-        image.index.insert(key.clone(), k);
-        image.coords.push(key);
+        let k = match image.index.get(&key) {
+            Some(&k) => k,
+            None => {
+                let k = image.coords.len();
+                let (u, v) = key.split_once(',').map(|(u, v)| (u.to_string(), v.to_string())).unwrap_or_default();
+                image.index.insert(key.clone(), k);
+                image.coords.push((u, v));
+                k
+            }
+        };
+        self.key = key;
         k
     }
 
@@ -305,7 +358,7 @@ impl<'a> Writer<'a> {
     fn mesh_object(&mut self, o: &Value) -> Option<u64> {
         let mut verts = String::new();
         let mut vert_count = 0u64;
-        let mut index: HashMap<[u64; 3], u64> = HashMap::new();
+        let mut index: FxMap<[u64; 3], u64> = FxMap::default();
         let mut tris = String::new();
         let mut tri_count = 0usize;
         for piece in o.get("pieces").as_arr().unwrap_or(&[]) {
@@ -448,6 +501,7 @@ pub fn write_3mf(input: &Value) -> Result<Value, String> {
         }
     }
     let mut w = Writer {
+        key: String::new(),
         textures,
         bases: Vec::new(),
         base_of: HashMap::new(),

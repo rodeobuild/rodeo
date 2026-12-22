@@ -6,8 +6,9 @@ Crates: agent (build, iso, place, plan), raster (picture tools).
 
 ## Brief
 
-The agents' model building, plan reading and picture tools run in the agent and raster modules. Left: buildParts and
-placeParts in the agent package (no Rust yet), called on every agent build. Port those two.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

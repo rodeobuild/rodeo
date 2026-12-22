@@ -2,17 +2,15 @@
 // them: Export Solid as Trimmed Surfaces, then the 3D objects on the design layers the 3D view shows as
 // a .stp file (packages/step/src/write.ts) or an .igs file (packages/step/src/igesWrite.ts).
 
-import { exportIges } from "@rodeo.build/step/igesWrite";
-import { partsBlob } from "@rodeo.build/codecs";
-import { exportStep, type StepVersion } from "@rodeo.build/step/write";
+import type { StepVersion } from "@rodeo.build/step/write";
 import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { download } from "./fileio.ts";
-import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
+import { writeBrepFile } from "./modelWrite.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { keepVersion, versionField } from "./exportVersion.ts";
@@ -20,8 +18,8 @@ import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 
 const FORMATS = {
-  step: { name: "STEP", ext: "stp", type: "model/step", write: exportStep },
-  iges: { name: "IGES", ext: "igs", type: "model/iges", write: exportIges },
+  step: { name: "STEP", ext: "stp" },
+  iges: { name: "IGES", ext: "igs" },
 } as const;
 
 /**
@@ -54,13 +52,13 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   if (!v || store.session !== session) return false;
   const done = showLoading(`Writing the ${f.name} file…`);
   try {
-    // the module, started when the options were asked: the writers' gates send it the model (TypeScript if it didn't start)
-    await Promise.all([nextPaint(), withWasm(import("@rodeo.build/step"), "step")]);
+    await nextPaint();
     const name = baseOf(store.fileName) || "drawing";
     const picked = version ? v.choice("version") : undefined;
     if (picked) keepVersion(format, picked);
-    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName), undefined, picked as StepVersion | undefined) : f.write(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName));
-    await out(`${name}.${f.ext}`, partsBlob(r.parts, f.type));
+    // written in a worker when the model is big (modelWrite.ts)
+    const r = await writeBrepFile({ format, model: modelOf(doc, shown), trimmed: v.flag("trimmed"), base: baseOf(store.fileName), version: format === "step" ? (picked as StepVersion | undefined) : undefined });
+    await out(`${name}.${f.ext}`, r.blob);
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
     toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers" : ""}.`, "info");
     return true;

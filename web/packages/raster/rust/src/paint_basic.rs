@@ -118,10 +118,23 @@ pub(crate) fn tip_weight(d: f64, radius: f64, hardness: f64) -> f64 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
+/// Math.hypot(dx, dy) as V8 computes it (js::hypot), written out for two numbers: each over the larger, squared and summed (of
+/// two, Kahan's compensation is always 0). A soft tip asks for it at every pixel, and a call into the engine's own was two
+/// thirds of an 800-pixel brush's time. As with mask.rs's distances, Safari's own may differ in the last bit.
+#[inline(always)]
+pub(crate) fn distance(dx: f64, dy: f64) -> f64 {
+    let (a, b) = (dx.abs(), dy.abs());
+    let m = if a > b { a } else { b };
+    if !(m > 0.0 && a < f64::INFINITY && b < f64::INFINITY) {
+        return js::hypot(&[dx, dy]);
+    }
+    let (p, q) = (a / m, b / m);
+    (p * p + q * q).sqrt() * m
+}
+
 /// tip_weight at a pixel whose centre is (dx, dy) from the tip's middle, as forDab's loop takes it: None where the weight is 0
 /// (the TypeScript's `continue`). A pixel well inside the core (weight 1) or well past the radius (0) needs no distance: the
-/// weight is the same whatever its exact distance, so the engine's hypot (a call into JavaScript) is made only for a pixel in
-/// the band between them. The classification uses the square root of dx² + dy², within a margin far above its rounding.
+/// weight is the same whatever its exact distance, so the exact distance is found only for a pixel in the band between them. The classification uses the square root of dx² + dy², within a margin far above its rounding.
 #[inline]
 pub(crate) fn tip_weight_xy(dx: f64, dy: f64, radius: f64, hardness: f64) -> Option<f64> {
     if radius > 0.5 {
@@ -135,7 +148,7 @@ pub(crate) fn tip_weight_xy(dx: f64, dy: f64, radius: f64, hardness: f64) -> Opt
             return None;
         }
     }
-    let w = tip_weight(js::hypot2(dx, dy), radius, hardness);
+    let w = tip_weight(distance(dx, dy), radius, hardness);
     if w <= 0.0 {
         None
     } else {

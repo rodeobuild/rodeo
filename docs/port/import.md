@@ -6,10 +6,10 @@ Crates: the format packages (reading and writing), vwx (pictureFit, pictureRaste
 
 ## Brief
 
-The format readers and writers are Rust (see [formats](formats.md)); what's left is the editor's placement of what they
-read: DXF's placeDrawing (~290 lines), the converter's hole-joining ring maths, PDF fills, mesh import's texture pixel
-loops, Rhino layout pages, shapefile export features, and the file health scan. All run once per import or export, on
-big files. Start with DXF placeDrawing and the converter's ring maths, then mesh import's pixel loops.
+Every line here that can run in Rust does (2026-12-22) but one, Mesh placement (🟡: its very large parts stay TypeScript, and
+why is in [redraw](redraw.md), "Placing one very large part"); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 
@@ -28,7 +28,7 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 - [ ] ➖ **Resource import** — `web/src/app/resourceImport.ts` — — — — a dependency walk on a small graph; dialogs
 - [ ] ➖ **Converter self-check** — `web/src/convert/check.ts` — — — — a test script, not app code
 - [x] ✅ **Revit grids and levels** — `web/src/app/revitImport.ts` (revitCensus, revitGrids, revitLevels), `web/packages/rvt/src/rvtRecordGrids.ts`, `web/packages/rvt/src/rvtClassIds.ts` — rvt 5 (gridLinesOfFile, the whole file: partitions inflated and searched in the module, op 5), rvt 2 and 3 for the TypeScript's pieces; rvt-rs savedClassIds for the census — `web/src/import/rvtRecordGrids.check.ts`, `web/src/import/rvtRecordLevels.check.ts`, `web/src/app/revitGrids.check.ts` — the census read decoded every record and serialized 48 MB of JSON on a 34 MB Revit project (2.9 s); now only the Grid and Level records (0.6 s, the same ids on all 58 readable public samples). The grids step: 3.6 s → 0.73 s, peak 1.9 → 1.1 GB on magnetar 2024 Core Interior; the whole drawing is byte-identical on every public sample (`flow-bench --one` vwx hashes, before and after). The import worker reads the census once for its levels too: the grids worker's census (Grid and Level) is passed on with the grids (2026-12-22, about 0.45 s less on the worker's critical path on magnetar 2024). Weak points: rvt-rs's own open ("Reading the Revit model", 3.0 s on wasm) is untouched (see docs/formats/rvt.md Next)
-- [x] ✅ **Revit rooms and railings** — `web/scripts/rvt-wasm.patch` (partition_room_parameters.rs, native_rails.rs, native_saved_scene.rs) — rvt-rs — `web/src/import/rvtBuilding.check.ts` — 59 public files give the same drawing, byte for byte (2026-12-22) — the room search looks 16 bytes at a time for offsets that can hold an id (392 → 159 ms of a 34 MB file), and the railings inflate only the groups their records are in (384 ms → under 20 on a 57 MB one): 7.1 → 6.7 s in all, 5.5 → 5.3. Left: pattern searches 1.1 s over some twenty scans, inflating 0.5 to 0.9 s, checksums of the data objects' headers 0.13 s
+- [x] ✅ **Revit rooms and railings** — `web/scripts/rvt-wasm.patch` (partition_room_parameters.rs, native_rails.rs, native_saved_scene.rs) — rvt-rs — `web/src/import/rvtBuilding.check.ts` — 59 public files give the same drawing, byte for byte (2026-12-22) — the room search looks 16 bytes at a time for offsets that can hold an id (392 → 159 ms of a 34 MB file), and the railings inflate only the groups their records are in (384 ms → under 20 on a 57 MB one): 7.1 → 6.7 s in all, 5.5 → 5.3. Left: pattern searches 1.1 s over some twenty scans, inflating 0.5 to 0.9 s, checksums of the data objects' headers 0.13 s. 2026-12-22 (the Revit team, `rvt` only): the levels read the whole file in one call (rvt.wasm op 6, `levelsOfFile`: no partition copied out and back, one inflated partition held at a time, the frame and layout-C names scanned once instead of twice); rst 2026 levels 1.15 → 0.44 s, and the grid and frame tests read a byte first (exact, same answers). The converter's open of the rst 2016 to 2027 samples is 15 to 25% faster (rst 2026 4.05 → 3.2 s, rst 2024 4.06 → 3.2 s, magnetar 2024 5.4 → 5.1 s), with the same drawing bytes on 21 public files, and the module's answers equal the TypeScript's on 42. Left: the big projects (dosymep 2018 to 2025, 11 to 14 s and 4 to 5 GB) are not a partition scan: rvt-rs's own read and the garbage collector (2.7 s of 13.8 s on dosymep 2025); see [formats/rvt.md](../formats/rvt.md) Next 12
 - [ ] ➖ **Revit file view** — `web/src/app/revitFile.ts` — — — — display glue; reading is in rvt
 - [ ] ➖ **Underlay frame** — `web/src/import/underlayFrame.ts` — — — — the clip corners, point scale, fade and picture fit are a few sums per frame; the page maths is pdf pageWorld (TypeScript, 11 lines), applied per point inside pageShapes in `web/src/import/pdfPage.ts` (the PDF page helpers line)
 - [ ] ➖ **Shape look** — `web/src/import/shapeAttrs.ts` — — — — pen, plot weight and fill from the file's look: a few sums per imported 2D object
@@ -118,6 +118,31 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   and fetches the reader it needs: a DWG converted to PDF fetches 2.6 MB of script in all (was 8.2), a SketchUp file 3.7
   (was 9.0), each about 0.25 s sooner on localhost, more over a network.
 - **Mesh placement: op 925's memory** (`web/packages/format/src/wasm.ts`, `rust/src/wasm.rs`): the module's memory grows (its doubling policy and the take-the-rest step) past live data. On the rst .nwc sample the op calls took external memory from 1.4 GB to 5.2 GB, peak 4.4 to 5.9 GB; parts above 2^18 corner numbers went back to TypeScript for that, and peaks are now at the TypeScript's level. The bridge is format's: a bridge change would let big parts use the op.
+
+- **Where a JT's open memory goes** (place team, 2026-12-22; `san2.jt`, 0.57 MB, the survey's worst). The reader gives 850 parts,
+  1,543,195 triangles and 4.63 million corners: 276 ms, 285 MB resident alone. After the placing, with a garbage collection, the
+  drawing holds 305 MB of JavaScript heap (one `Rec` of about 104 bytes and one record view of about 80 bytes for each
+  triangle: 116 MB and 115 MB of it, the rest chunk arrays) and 281 MB of record bytes (about 218 bytes a triangle, one record
+  a face: the drawing's own count, so the floor of this model), and 114 MB outside both (WebAssembly). Before the collection the
+  open held about 220 MB more of each as garbage: the reader's corners (112 MB), and arrays of 1.5 million pointers copied
+  three or four times (`rebuild`'s walk and `toArray`, `Chunked.slice` in `record` for the undo step, `meshBlock`'s block and
+  `build`'s recs): about 200 MB allocated in those lists, 136 MB of it `push` growth. Changed (output the same to the byte:
+  hash 54132585 7533fe7bed73 before and after): `flatModel` (place.ts) lets go of the reader's corners as each part is placed
+  when the caller will not read them again (read.ts, not for 3dm, whose write-back reads the model), `instantiateQuickly`
+  (edit.ts) answers a template's own records without a second list, and `growBoxFacesTs` keeps the box in six locals. Open peak
+  1,268 to 1,234 MB, vwx write peak 1,686 to 1,646 MB (median of five, alternating, fresh processes); open 1,009 to 1,002 ms,
+  within noise, so no time is claimed. The checks pass: importPlace (2,167), growBoxParts, rebuild, rebuildWalk (1,423),
+  meshPlaceWasm, smallLogicWasm, vwxEditWasm (edit helpers: 22.5 million compared, 0 differ), addMeshIds (100 checks, 60 drawings),
+  and the convert importPlace (332). Hashes match on 50
+  public files of 14 mesh formats (JT, VOX, RVM, STL, OBJ, PLY, GLB, GLTF, 3MF, OFF, 3DS, SH3D, IFC, SKP): three of them textured
+  (`SweetHome3DExample5`, `3`, `6`, by the readers' texture counts; the glb files' texture use is not checked). Not changed,
+  with the numbers that would move them: the record's `Rec` and view per triangle (about 190 of the 586 MB live; a `Rec`
+  that held its bytes' offset in a shared buffer would take most of it, the records' representation in records.ts and
+  model.ts, not a placing change); the list copies in `rebuild` and `Chunked.slice` (about 100 MB of churn; a walk that
+  writes into one array sized up front). VOX `menger.vox` (0.64 MB, 495 MB peak, 385 ms open) places its big parts in
+  TypeScript: `plainMeshRecords` 47 ms and `numberAt` 47 ms of the open's profile, `take` 15 ms, `splicedRecs` 15 ms; no change
+  (495 to 491 MB). RVM `HE-STRU.RVM` (24.7 MB, a tree of symbols and instances, 810 MB peak, 770 ms open, 349 MB resident after
+  its reader alone): not analysed past the reader.
 
 - **Plan lines in the first draw, and the import's three rebuilds** (placing team, 2026-12-22, measured with the same
   bench and a CPU profile of the first open, Chromium): on Sweet Home 3D the first index's plan lines are not on the
@@ -221,3 +246,273 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
   (allocating in the same order, or the bytes change), or an id-to-record map kept through a rebuild; the second is the
   smaller. Having the start screen's hint ask `hasObjects` rather than the index only moved the build to the layers panel
   (523 against 571 ms held, noise), so it was left.
+
+## IFC property lines in one pass (ifc op 102, 2026-12-22)
+
+- Three kinds of property line are read from the file's bytes in `props.rs`; any line it can't read exactly stays web-ifc's.
+- Clinic_A (IFC2X3, 18 MB, 70,711 lines): open 1,612 to 1,445 ms, median of three alternating pairs, peak level. The pass is
+  39 ms (58 as first written), its objects 14.
+- A file with few property values skips the pass (`worthPass`): the IFC4 house (25 MB, 1,302 lines) stays at 1,065 ms.
+  Without that it was 80 to 100 ms slower. Its geometry is passed eight bytes at a time, 63 to 20 ms.
+- The editor's own import never started ifc.wasm, so none of the reader's Rust ran there; it does now (meshReaders.ts).
+- In Chrome (open-freeze-bench, first and second open): Clinic_A 1,808 and 1,409 to 1,639 and 1,170 ms; the house level.
+- Checks: `ifcPropertiesWasm.check.ts`, 700,093 comparisons on all public files, 0 differences, planted fault caught; the whole
+  read of 194 public files with the module and without, the same to the bit (3 of them refused either way).
+- Tried, no gain: type names remembered per line (noise), `GetLines` in batches (3%).
+
+## Opening the Gallery Loft: inflate and the Sweet Home 3D reader (2026-12-22, team opening)
+
+- Done: codecs' inflate decodes a symbol inline and hands its output back without a copy (commit 389b01319, the codecs
+  only). Inflating all 396 entries of the Loft (110 MB, module, median of five): 377 to 287 ms. Fuzzed against the previous
+  module and the TypeScript on 5,238 streams (every level and strategy, dictionaries, cuts, byte flips, garbage behind
+  zlib and raw headers): the same bytes or the same message in all three. sh3d.wasm links the codecs, so it is rebuilt
+  with it (fbcbfcb03): the Loft's open (`readAny`, fresh process, median of five alternating) 2.27 to 2.21 s, peak
+  1.5 GB both. The six public .sh3d files give the same vwx and glb output (SAME=1 hashes) before and after.
+- Done: the TypeScript reader (no module) read a split model's OBJ entry a second time (a second inflate and decode).
+  It takes the bytes it already read (99bb7d3fd). TypeScript path, Loft, median of three: 6.49 to 6.09 s; the Loft's vwx
+  is the same on both paths.
+- Measured, not changed: the `objByMaterial` rewrite on borrowed lines (no per-line strings): 2.07 against 2.07 s, noise.
+  Dropped. The codecs' rebuilt modules: 54 modules embed rodeo-codecs and `rust.ts check` lists them (the lead rebuilds
+  them; skp.wasm is among them, see formats.md).
+- Where the Loft's open goes now (sh3d.wasm, from a profile with symbols, about 2.2 s open in all): obj's `read_obj` about
+  0.6 s (the statement loop, a corner and a uv Vec per face, `match_indices("mtllib")` over the whole text, SipHash maps in
+  the reader), inflate about 0.29 s. The rest of sh3d.wasm is the home (about 0.4 s). Outside this item: format's
+  `Doubling` GlobalAlloc (alloc, realloc and dealloc about 0.1 to 0.25 s in the profiles; packages/format, not changed),
+  and the vwx placement (edit.ts, plainMeshRecordsCall, growBoxFacesTs, about 0.7 s; another team's).
+- Remaining, in order of size: (a) the OBJ statement loop: borrow words and reuse the face buffers, keep the number parse
+  (fast.rs already reads plain decimals on bytes); (b) decode_text runs two or three times per OBJ (declared_materials, the
+  read, objby_material), each a full copy into a String; (c) peak 1.5 GB: the zip cache keeps every inflated entry (110 MB
+  here) until the read ends, and the parts are built in full; (d) the JS and module copies: the open copies the 34 MB file in
+  once and the parts out once, which is as few as the route allows (no double copy found on the module route).
+- Checks: sh3dWasm.check.ts (5,060 inputs, 0 handed to read.ts), sh3d.check.ts, flateWasm.check.ts, flate.check.ts,
+  tailWasm.check.ts, archiveWasm.check.ts; the fuzz above (not committed; its generator is in the commit message).
+
+## Revit open: what allocates (bigrevit, 2026-12-22)
+
+Measured on dosymep 2025 (`rvt/2025/dosymep_rac_basic_sample_project.rvt`, 18.8 MB, 2,243 entities, 30 MB of glb) with
+`flow-bench.ts --one` (SAME=1), Node 22, heap sampling and `--trace-gc` per stage. Where the time goes, in Node:
+
+- rvt-rs's wasm (`vendor/rvt-rs`, not changed): about 5 s of the open, most of it unnamed wasm functions in the open itself.
+  Its glue (`vendor/rvt-rs/rvt.js`) takes about 0.25 s more in `__wbindgen_number_get` and `getDataViewMemory0`, a DataView
+  check on each number it reads.
+- The model comes back as JavaScript objects. Live after the read: 207 MB, of which 130 MB is `new Array()` from the glue
+  (`__wbg_new_682678e2f47e32bc`, rvt.js:661). The arrays are the meshes: 1.62 million arrays of numbers (4.86 million numbers),
+  1.615 million of them the `TriangulatedFaceSet` vertices and faces of `solid_shape`. Each full collection while they are live
+  costs about 80 ms. The open ran 25 to 40 of them, about 2.4 s, the largest share of "(garbage collector)" in the profile.
+  Their count, not the heap's size, is what makes a collection slow (the 1.6 million small objects are marked each time).
+- `modelToGlb` and `modelToIfcStep` each copy the whole JavaScript model back into the wasm (both take the model as a JS
+  object). The IFC text is 39 MB (1.0 s to make) and is copied to a JS string, then to the rodeo rvt module again for op 65.
+- The drawing: `splicedRecs` (packages/vwx/src/model.ts), `splitRecords` and `subarray` (records.ts) hold about 200 MB live
+  at the end of the writing: a Rec object and a typed-array view per record. Not changed here (the drawing model's shape).
+- Peak memory, about 4.1 GB, is mostly rvt-rs's wasm memory: it only grows.
+
+Done (2026-12-22, `web/src/convert/read.ts`, `releaseBodies`): a model whose glb is over 16 MB has its IFC text taken before
+the build, then each `solid_shape` is set to `true`. The building only tests a solid shape for being there (rvtBuilding.ts),
+so the drawing is the same to the byte. Hash check (flow-bench `--hash`, SAME=1, old against new, 19 public Revit files
+2014 to 2027, every one the same output hash): all the same. Only the four dosymep files are over 16 MB of glb (omar-studio-34
+is 13.6 MB and was left out: forcing the drop there cost 0.3 s for 65 MB less peak).
+
+| file | open median ms old / new (5 runs, alternating) | peak MB old / new |
+| --- | --- | --- |
+| 2025 dosymep basic | 13,353 / 11,439 | 4,223 / 4,098 |
+| 2023 dosymep basic | 11,127 / 10,255 | 4,760 / 4,627 |
+| 2018 dosymep basic | 10,834 / 9,751 | 4,724 / 4,582 |
+| 2020 dosymep advanced (one run each) | 13,829 / 12,537 | 4,289 / 4,123 |
+
+The IFC text is made even for the files that never ask for it (dosymep 2018, 2020, 2023: 1 to 2 s), which the drop still
+more than repays on those. Not done: the editor's worker (`revitImport.worker.ts`) keeps the model, because its detail
+pass (`readDetailWith`, rvtModel.ts) builds the glb of the merged model from the same solid shapes, so the drop cannot
+happen there until that pass is reworked. The editor's open keeps the collections.
+
+Weak points and what remains:
+- The glue returns each mesh as nested JavaScript arrays. In rvt-rs (not changed here) it should return the vertices as one
+  `Float64Array` (3 per vertex) and the faces as one `Uint32Array` per `TriangulatedFaceSet`, and accept typed arrays back, so
+  the model is a few hundred objects rather than 1.6 million. That alone would take the editor's collections away.
+- `modelToGlb` and `modelToIfcStep` should take a handle to the model kept inside the wasm (`openRvt` returns it) rather than
+  copy the JS object back in. And `modelToIfcStep` should return the openings' outlines (what rvtOpenings.ts reads) instead of
+  the whole STEP text, which is 39 MB here.
+- Op 70 answers `needIfc` before op 65 gets the text, so the IFC could be made only when a hole asks for it, without a second
+  build, if the solid shapes could be dropped after op 65 instead of after the build. Measured as an alternative (drop after
+  the build, lazy IFC): dosymep 2025 saved 0.5 s, against 1.9 s for the eager version here, so the eager version stays.
+- The drawing's records: `splitRecords` with views keeps a Rec and a view per record for the life of the session.
+
+## Survey of slow opens and exports, not yet on the ledger (2026-12-22, survey team)
+
+Every folder of the public version samples: the two largest drawing files of each (169 picks; 24 are in a folder whose
+files Rodeo doesn't read and are skipped; 132 opened, 13 refused by their reader, which is the reader's answer, not a
+time). Each open and a vwx save, one process at a time, through `flow-bench --one`, in its SAME (hash) and profiled passes.
+Ranked by the non-engine milliseconds (the JavaScript engines' own share is in the profile; vendored readers' WebAssembly
+is not split out by the bench, so their rows are marked below), by absolute time, and by peak memory per MB of input.
+The full tables are in the survey team's scratch folder, not in the repository; the run logged with this fix is the
+top of the speed page, [SPEED.md](SPEED.md).
+
+**Top 20 by absolute time** (file type and size; public samples only):
+
+| # | Type, size | Open ms | Where it goes |
+|---|---|--:|---|
+| 1 | Revit 57.6 MB | 6,523 | excluded (Revit brief) |
+| 2 | Revit 33.7 MB | 5,087 | excluded |
+| 3 | Navisworks 15.5 MB | 2,522 + 751 write | excluded (Navisworks brief) |
+| 4 | Sweet Home 3D 34.1 MB | 2,104 + 517 | excluded (Loft brief) |
+| 5 | CATIA 2.9 MB | 2,589 | vendored: cadmpeg + OpenCascade, 91% WebAssembly |
+| 6 | CATIA 4.0 MB | 2,476 | vendored, same |
+| 7 | FreeCAD 2.1 MB | 3,143 | excluded (FreeCAD brief) |
+| 8 | Fusion 1.3 MB | 2,147 | vendored, 93% WebAssembly |
+| 9 | Sweet Home 3D 26.9 MB | 1,537 + 441 | excluded |
+| 10 | SolidWorks 0.9 MB | 1,909 | vendored, 92% WebAssembly |
+| 11 | STEP 5.3 MB | 2,030 + 42 | excluded (STEP brief) |
+| 12 | NX 1.2 MB | 1,823 | vendored |
+| 13 | SolidWorks 0.6 MB | 1,462 | vendored |
+| 14 | Revit (flat) 6.8 MB | 1,547 | excluded |
+| 15 | FreeCAD 1.9 MB | 1,745 | excluded |
+| 16 | JT 0.57 MB | 825 + 411 write | ours: mesh placement in TypeScript, peak 1.7 GB (below) |
+| 17 | IFC 18.1 MB | 1,274 | excluded (IFC house and clinic) |
+| 18 | Navisworks 4.3 MB | 753 + 282 | excluded |
+| 19 | IFC 25.4 MB | 963 + 124 | excluded |
+| 20 | Revit (flat) 30.2 MB | 958 | excluded |
+
+The next ones on our own code: RVM 24.7 MB (645 open, 202 write, 951 MB peak: mesh placement); VOX 0.64 MB (404 open,
+124 write, 637 MB peak: `plainMeshRecords` and `numberAt` in `meshPlace.ts`, the same placement); DGN 5.0 MB (412 open,
+71 write: 19% garbage collection, the converter's TypeScript); a DWG 0.40 MB with 3D solids (2,059 open: 84% in
+OpenCascade's WebAssembly, the solids meshed through `meshSolids` in `src/convert/read.ts`; a sibling 0.33 MB DWG
+in the same folder, with no solids, opens in 62 ms).
+
+**Top 20 by time per MB of input** (0.5 MB and over): the CAD readers again (SolidWorks, Fusion, NX, CATIA, FreeCAD,
+Solid Edge, 1.5 to 2.4 s per MB, vendored), then JT (2,150 ms per MB; 2,941 MB peak per MB of input), VOX (825 ms per MB),
+two small BCF files (about 500 ms per MB, but that is the first import of the converter's modules inside the bench's fresh
+process, a per-process cost, not the reader), Solid Edge, BREP, STEP, Navisworks, Revit (flat), DWF (195 ms per MB) and
+RVM (186 ms per MB).
+
+**Peak memory per MB of input** is worst on JT (2,941 MB per MB; 1.7 GB for a 0.57 MB file), then VOX (995), SolidWorks
+(956), NX (890). Navisworks (193 per MB, 3.0 GB for 15 MB) and Revit (51 per MB, 2.9 GB for 58 MB) are excluded.
+
+**What is ours and not yet fixed.**
+
+- Mesh placement in TypeScript (`web/packages/vwx/src/meshPlace.ts` plainMeshRecords and numberAt, `edit.ts` meshBlock,
+  instantiateQuickly, growBoxFacesTs, `model.ts` splicedRecs). It is the 🟡 line above, and it takes the JT (825 ms open, a
+  peak of 1.26 GB at the end of the open, 21% garbage collection), VOX, RVM and Revit parts. The Rust placement stops at
+  2^19 corner numbers because the module's memory grows past live data on big parts (Weak points above, "Mesh placement:
+  op 925's memory"); lifting that is in `web/packages/format/src/wasm.ts`, the bridge, which this survey did not touch.
+- DGN 5 MB: 412 ms open, 19% garbage collection, spread over `edit.ts` addObjectGroups, `encode.ts` writeGeometry and
+  `place.ts`; no single cause in the profile. Not changed.
+- BCF and the first open of each format: the bench's fresh process loads the converter's modules inside the first open,
+  so small files show 40 to 400 ms of start-up. The CLI pays that once per process, not per file. Not a reader cost.
+
+**Fixed in this survey.** vwx save: the Snappy compressor (`web/packages/vwx/rust/src/snappy.rs`, commit 1bb9f5a4c). Its
+table now carries the candidate's bytes, so the input is read only where a copy runs. A 54 MB .vwx save went from 293 to
+149 ms (median of five, fresh processes), and every vwx write of any format benefits. Same output: 145 public samples as
+raw blocks and 12 .vwx files written through the flow, all by hash. OFFENDERS.md has the line.
+
+**Not touched.** web/packages/skp, archicad source, format and codecs (other teams' or the bridge's), and the vendored
+readers (cadmpeg, OpenCascade, rvt-rs, web-ifc, rhino3dm), which are most of the top twenty and are noted above.
+
+## DGN, DXF and DWG placing: what allocates (2026-12-22, team dgn)
+
+Not a port: the TypeScript placing (`web/src/convert/place.ts` placeDxf, `addObjectGroups` in `packages/vwx/src/edit.ts`)
+measured with `--cpu-prof` over 30 opens in one process, through an esbuild bundle (see the tsx note below).
+
+- **Done.** `writeGeometry` takes `own`: a record the caller made for the call (addObjectGroups's instantiated copy) is
+  written in place, not copied again (line, rect, roundrect, arc, locus and light: one copy fewer per object). `encodeText`
+  makes its record once: the head, the new advances and the text in UTF-16 go straight into it, where `concat` copied them
+  (two copies and the text's own array fewer per text; a text is 36% of the 1264t file's 29,564 entities). Same bytes:
+  12,976 made-up texts and shapes compared old against new (encodeText, writeGeometry with alignment and angle, every
+  simple kind, own and not own), 0 differences. `vwxEncodeWasm.check.ts` 4,537,331 comparisons, 0 failures.
+- **Measured.** 1264t (5.3 MB DGN V7), warm in one process, 8 alternating pairs: wall 116 to 110 ms, CPU 176 to 167 ms, peak
+  1,528 to 1,516 MB. Fresh processes (`flow-bench --one`, alternating, median of 5): open 252 to 241 ms, peak 348 to 347 MB;
+  the vwx write 37 to 38 ms. 2056t (1.8 MB) 152 and 155 ms, and the V8 Water main (3.8 MB, cadkit) 1,478 and 1,478 ms: within
+  noise. Output hash identical on 107 public DGN, 29 DXF and 24 DWG (the rest refused the same way on both sides);
+  `routedReaders.check.ts` 677 files, 0 differences; `importPlace.check.ts` 2,167 and 332 passed.
+- **Where the time is** (1264t, bundled, 30 opens): 85% of the open is `placeDxf`, 70 ms of 110 in `addObjects`: `writeGeometry`
+  40 ms (`encodeText` 15 ms of it), `instantiateQuickly` 12 ms, `commit`/`rebuild` 6 ms, `splicedRecs` 3 ms. The reader is about
+  15 ms (the wasm parse and `entitiesOf`). GC is 28% of CPU: about 18 scavenges an open, each freeing ~11 MB, so most of what
+  is allocated survives (the records are live). The hottest source lines are typed arrays made per record: the per-record
+  `slice()` in `instantiateQuickly` (edit.ts, about 16% of ticks) and the new arrays of polylines and texts.
+- **Left, and why.** The per-record copy is the lever for DGN, DXF and DWG alike, and it is the other team's
+  (`instantiateQuickly`, `splicedRecs`, `meshBlock`): a placement that copied the template once per object and set its owner
+  and address in place would remove one of the two copies every object gets (`instantiate`'s and the writer's). Not done here.
+  Smaller, not done: `readTextFrame` and `textCorners` are run again on each text with an alignment (about 4 ms an open: an
+  exact replay of the frame's read-back is needed); `recOfData(d).guid` per object (about 1 ms: the caller needs the ids);
+  `whitePng` is computed for each blank drawing (about 1 ms an open, `builtins.ts`; cacheable, not changed); `placeDxf` keeps
+  a colour key per object as a string (`nearestColor`; not measured, dropped).
+- **Fresh process.** A DGN open in a fresh process is about 250 ms against about 110 ms warm: `drawingModules` waits for the
+  vwx, geom, csg and codecs modules (`web/src/convert/modules.ts`), which is most of the difference. That is loading, not the
+  reader; it is the first open of each process only.
+- **Bench trap.** tsx keeps function names (`keepNames`), so every closure made in a hot function calls `__name` (a
+  `defineProperty`); in a tsx profile that is about a third of `addObjectGroups`' own time (`__name` 280 ms of 6.5 s), and
+  it is not in the app's build. Profile an esbuild bundle of the harness (`esbuild --bundle --platform=node --sourcemap`,
+  placed two folders below `web/` so the modules resolve) and map its positions back with the source map.
+
+## Slab copies and list copies: tried, not kept (2026-12-22, team slab)
+
+Nothing in the code changed: both ideas were measured and dropped. The numbers are here so the next team does not repeat them.
+
+- **Records copied into slabs** (`instantiateQuickly`, edit.ts: each template record's `slice()` as a subarray of a 64 KB slab,
+  8-byte aligned, records over 4 KB keep a buffer of their own). Node microbench, 30,000 records of 120 bytes: `slice` 5.8 ms,
+  slab 1.6 ms. Flow-bench (fresh processes, alternating, five each; open, median): DGN 1264t 242 to 237 ms (new faster in
+  5 of 5 pairs), DXF 2018 318 to 311 (5 of 5), DWG 2018 259 to 254 (4 of 5); IFC4 house 995 to 986, JT san2 1,010 to 1,001,
+  SweetHome flat 2,330 to 2,325 (within noise). Peaks: DXF 396 to 385 MB, DWG 369 to 358, DGN 346 to 349, JT 1,234 to 1,234.
+  The vwx stage is unchanged on all of them and the output hashes are equal on the six files. Dropped: about 4 ms of a 240 ms
+  open, mixed peaks, and a risk: a slab lives as long as any record in it, and a structured clone copies a whole slab
+  (drawingWrite.ts posts `records: [...parts.datas]` to its worker; the sharing is kept, the bytes are the slab's).
+- **Where it is safe to share a buffer.** Grepped `web/packages/vwx/src`, `web/src/app`, `web/src/convert`, `web/src/import`
+  and `web/src/features` for `.buffer`, `byteLength` against a buffer's, `postMessage` and transfers. Record views are all
+  offset-aware: cloudObject.ts (117-173, the readers check alignment; `cloudBody` makes its own buffer), edit.ts (560,
+  `byteOffset` in the compare), heldModel.ts (184: records back to back in one buffer already go as one copy), wallBreaks,
+  legacyOld, vwxDimension, model3d, docScripts, meshPlanLines. Not records: recordDelta.ts (179, 292 copy into `new
+  Uint8Array(a)`), planCloud, settings, worksheet, warm.ts. Transfers of record buffers: none (texture, mesh and inflate
+  workers transfer their own arrays); the one structured clone of records is drawingWrite.ts's.
+- **The mesh's records are already in slabs.** meshPlace.ts's `RecordRoom` cuts face records from 1 MB chunks (no alignment
+  kept), and op 925 returns one buffer per call that its records are `subarray`s of. The JT's per-triangle record buffers
+  are therefore not buffers of their own; the 1.5 million `Rec` objects and their views are what is left (import.md above).
+- **Lists (not done).** The rebuild walk makes `walked` and then `Chunked.of(walked)` copies it into chunks (12 MB on the JT).
+  Both are needed: `buildTree` takes the flat array and the chunk table is what `spliceRuns` shares, so only a chunk builder
+  that walks straight into chunks would save the copy (under 1% of the JT's 1,646 MB write peak). `record()`'s
+  `before.slice(s, eb)` and `after.slice(s, ea)` run on editor commits only: a temporary trace showed no call on the three
+  open-and-write flows tried (DGN, DWG, JT). Each costs 8 bytes a record of the changed span, transient (24 MB for a
+  whole-drawing edit of 1.5 million records). Holding a range would change undoSteps.ts's readers (`cutDown`, `openStep`,
+  `sharedRuns`), which is a change to undo, not to placing: left for an ops-bench case that shows it.
+- **Not run.** ops-bench and the undo, timelapse and collab checks (no change to measure). Hashes checked only on the six
+  files above, not 60.
+
+## Sweet Home 3D and OBJ open: the OBJ reader and the zip cache (sh3dobj, 2026-12-22)
+
+What changed (`web/packages/obj/rust/src/read.rs`, `fast.rs`; `web/packages/sh3d/rust/src/home.rs`; obj.wasm and sh3d.wasm rebuilt).
+The OBJ reader reads each line in one pass when the line is ASCII: its comment cut, trim, head, rest and words come from the
+same scan (`ascii_line`; a line with any other character goes the way it did, so no Unicode space is read differently). The
+corner and place buffers of a face are the reader's own, kept from face to face. A word that is an optional sign and up to
+15 digits is read as its integer (`small_int`), and the face index is taken from that, with the same range test. The
+reader's bucket lookup and the material's texture are found once per group, material or usemtl, not per face. In
+sh3d: the zip cache holds each inflated entry and each folder's files as weak references, so an entry's bytes go when the
+last reader is done (before, all of them stayed until the read ended: about 110 MB on the Loft); an OBJ's text is borrowed
+from its bytes when they are UTF-8 with no byte order mark (no copy); objByMaterial writes one buffer (no line strings).
+
+Measured. Native reader alone (`rodeo-obj`'s read_obj over the Loft's 94 OBJ, 99.7 MB, median of 7, the sweet harness):
+412 ms before, about 290 ms after (282 to 316 over four runs on the same machine). The 95 public OBJ files: 55 to 35 ms. The
+Loft's open in flow-bench (fresh processes, five alternating pairs, medians): 2,403 to 2,170 ms, peak 1,519 to 1,436 MB;
+AlpsHotel 1,618 to 1,549 ms (peak 1,493 both); Modern Flat 1,851 to 1,626 ms (peak 1,283 to 1,271). The named profile of the
+Loft after the change: the reader's run 324 ms of a 1,965 ms open, codecs' inflate 312 ms, JavaScript's garbage collector 229
+ms, sh3d's add_piece 56 ms, the reader's index and number parse 41 + 41 ms, split_model 31 ms.
+
+Same output. The 12 public homes give the same vwx and glb hashes before and after (flow-bench, SAME=1); the 95 public OBJ
+files give the same output per file (read_obj's whole Value, textures, UVs, materials, warnings, hashed); 3,100 made-up OBJ
+texts (odd whitespace, CRLF and CR endings, U+2028 and U+3000, comments, bad and negative indexes, mtllib and usemtl, bad
+UTF-8) give the same output per file. The integer path: `small_int` and the old index logic agree on 60 million random
+words of every shape (0 differences). Checks passed: objWasm (6,413), objWriteWasm (397), obj, objWrite, surfaces; sh3dWasm
+(5,060 inputs, 0 handed to read.ts), sh3d, yUpWasm (6,108 files), unfoldWasm, treeCountWasm.
+
+Left, in order of size (none done here):
+- The statement scan and the faces: about 320 ms of the Loft's open is the reader's per-byte work. The line scan, the word
+  split, slash_parts and the index parse are four passes over each word; one pass that reads a face's words as they come
+  would cut it further (the number parse, plain, is about 40 ms).
+- inflate (codecs, 312 ms on the Loft) and the zip copy in codecs: not this team's (codecs and format are not changed here).
+- JavaScript's garbage collector (229 ms) and the output: the homes' parts cross as JavaScript objects (format's wasm.ts
+  rCopy, rTyped), and the output Value is built whole and then serialised (format's wasm.rs). Peak 1.44 GB is mostly those
+  copies: the model's file kept per model, the output Value, its bytes, and the JavaScript copy. Streaming the output from
+  the model would remove one, but that is format's bridge.
+- mtllib is searched twice per OBJ: obj's read_obj (match_indices over the text, about 30 ms of the open) and sh3d's
+  declared_materials (mtllib_names, about 25 ms). They use different rules (sh3d reads a keyword line; obj reads the joined
+  text), so one search is not a drop-in: a single scan that gives both would need the two rules made the same first.
+- A folder shared by several models is inflated twice at most: the second time it is asked for, it is held (`dirs_kept` in home.rs).
+  Without that, a made-up home with 38 models in one folder opened in 560 ms against 330.
+- The split path (a piece with material children) reads its OBJ again through objByMaterial: about 31 ms of the Loft's open
+  is still spent in it.

@@ -6,8 +6,9 @@ Crates: codecs (1600–1601 GIF), psd, branches, xray, site (landmark shapes).
 
 ## Brief
 
-Mostly done. Left: the USDZ export's scene build (per-vertex bounds, normals and UVs on every export) and the plug-in
-host's mesh digests. Port USDZ first.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

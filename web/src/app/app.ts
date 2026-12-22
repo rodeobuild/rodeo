@@ -385,6 +385,12 @@ function drawingYear(doc: VwxDocument): number | null {
  */
 const REBUILD_3D_LEAST_MS = 50;
 const REBUILD_3D_MOST_MS = 400;
+/**
+ * an edit after a pause this long is one of its own, not a step in a run: the model follows it at once when the last rebuild
+ * took no longer than REBUILD_3D_CHEAP_MS, and the edits after it wait as above
+ */
+const REBUILD_3D_PAUSE_MS = 100;
+const REBUILD_3D_CHEAP_MS = 25;
 /** how long the panes' pictures wait for a pause in changes before they are drawn again */
 const PICTURE_DELAY_MS = 120;
 /** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
@@ -565,6 +571,8 @@ export class App {
   private rebuild3dTimer = 0;
   /** what the last 3D rebuild took (ms) */
   private rebuild3dMs = 0;
+  /** when the last edit was made (ms) */
+  private editedAt = 0;
   /** the open drawing came from a template and has not been saved: Save As offers its untitled name */
   private untitled = false;
   /** numbers the untitled drawings of this window, as Vectorworks does */
@@ -3898,7 +3906,10 @@ export class App {
     // rebuilding a big model takes a moment: wait for a pause in the edits
     if (this.seen3d) {
       clearTimeout(this.rebuild3dTimer);
-      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), Math.min(REBUILD_3D_MOST_MS, Math.max(REBUILD_3D_LEAST_MS, this.rebuild3dMs)));
+      const now = performance.now();
+      const alone = now - this.editedAt > REBUILD_3D_PAUSE_MS && this.rebuild3dMs <= REBUILD_3D_CHEAP_MS;
+      this.editedAt = now;
+      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), alone ? 0 : Math.min(REBUILD_3D_MOST_MS, Math.max(REBUILD_3D_LEAST_MS, this.rebuild3dMs)));
     }
     store.emit("session");
     const session = store.session;

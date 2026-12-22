@@ -45,3 +45,32 @@ real geometry moves to its section's page.
   coloursOf, which the module does not take); not timed separately.
 
 ## Notes
+
+## Panel timings, many objects selected (2026-12-22)
+
+Measured with `web/scripts/ui-bench.ts` (paint = call to frame, median of 3; longest and blocked are long tasks, none over 50 ms
+except Center Drawing). Selections: 200 and all (455 on the house, 702 on the Revit sample). Revit = rvt/2014 rac_basic_sample_project.
+
+- Turn the 3D view (GPU, not ours): house 372 / 366 ms, Revit 358 / 370 ms.
+- Center Drawing on Internal Origin (known, left): house 226 / 224 ms, longest 186 ms, blocked 136 ms.
+- Create Report: house 191 / 206 ms, Revit 132 / 178 ms. No long task; sub-50 ms work. Profile: house time is mostly the 3D model
+  rebuilt after the edit (update3d, buildModel3d) and a texture upload; Revit time is two forced layouts (tabStops in showDialog and
+  editWorksheet, 32 ms each) and the worksheet made in vwx.
+- Create Schedule: house 111 / 99 ms (the dialog says "No doors yet", so little work), Revit 133 / 130 ms (vwx createSchedule and recalc).
+- Recalculate Worksheets: house 89 / 91 ms, Revit 95 / 91 ms. All in vwx (recalculateWorksheets, edit.ts).
+- Everything else over 100 ms in the bench is a 3D display mode (GPU) or a Studies window that opens no dialog.
+
+Tried, no measurable gain, not committed: skip the tab-stop layout read (checkVisibility instead of getClientRects) — Create Report
+unchanged (Revit 164 to 165 ms); measure each object once and a shared collator in reportRows — within noise (146 to 172 ms).
+
+Found there and fixed, 2026-12-22: a worksheet made or typed in threw the whole 3D model away. It now keeps every mesh
+(`drawnAsBefore`, model3d.ts), the object index is patched where no worksheet is placed (`gapsKept`, objectIndex.ts), and the 3D view
+compares the textures, not the whole resource list (`isShown`, view3d.ts; pictures are compared by where their bytes lie, so an edit no
+longer sends every texture to the graphics card again). A new worksheet with the 3D open, `ops-bench.ts --3d --more --op "new worksheet"`:
+sh3d Loft 874 to 85 ms, a Revit project 202 to 87, ifc4 house 135 to 85. Checks: `model3dClasses.check.ts` (every mesh kept),
+`objectIndex.check.ts` (made, typed in, undone, placed, deleted: reads as the file reopened), `ops-bench.ts --same sh3d` (66 steps, none
+differ from a view made from nothing).
+
+The whole object index is built in TypeScript again, 58 ms sooner on an ifc4 house and 80 on a Revit project (formats.md, Object index).
+A new line type or text style (and the font it adds) keeps the 3D model too. A new hatch, tile or gradient still drops it: those colour
+3D faces.

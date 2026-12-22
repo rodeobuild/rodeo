@@ -456,7 +456,7 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
   // symbols come before any that place them, so one pass decides
   const draws = tree.symbols.map(() => false);
   const drawsAnything = (n: ModelTreeNode): boolean =>
-    n.pieces.some((p) => p.triangles.length >= 9 || (p.line && p.line.length >= 6)) || n.instances.some((i) => draws[i.symbol]) || n.groups.some(drawsAnything);
+    n.pieces.some((p) => hasArea(p.triangles) || (p.line && p.line.length >= 6)) || n.instances.some((i) => draws[i.symbol]) || n.groups.some(drawsAnything);
   tree.symbols.forEach((s, k) => (draws[k] = used.has(k) && drawsAnything(s.content)));
   const within = (n: ModelTreeNode): ModelTreeNode[] => [n, ...n.groups.flatMap(within)];
   const nodes = [...tree.symbols.filter((_, k) => draws[k]).map((s) => s.content), ...objects].flatMap(within);
@@ -532,6 +532,10 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     if (list) pushAll(list, chains);
     else byClass.set(cls, chains);
   }
+
+  // texts alone, or objects flattened to nothing: the 2017 writer takes no empty file, and its refusal is written for programmers
+  const loci = objects.flatMap(within).some((n) => n.pieces.some((p) => p.point)) || flat.some((f) => f.shape.kind === "locus" && f.shape.points[0]);
+  if (classic && !linework.size && !loci && !objects.some(drawsAnything)) throw new Error("there are no 3D objects on the design layers chosen");
 
   // the 2D loci's classes' tags too, before any definition is written (the 2017 writer adds a layer only before the
   // definitions); made here in the order the loci are, after the linework's, as the loci's own tags were made last
@@ -634,6 +638,24 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
   return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size, lines, textsLeftOut };
 }
 
+/**
+ * Whether any of these triangles would be written: one with no area is left out (SLIVER, by the corners as they are welded), and
+ * SketchUp takes no component or group with nothing in it, so an object flattened to a line is left out whole.
+ */
+function hasArea(t: ArrayLike<number>): boolean {
+  const same = (a: number, b: number): boolean => [0, 1, 2].every((k) => Math.round(t[a + k]! * WELD) === Math.round(t[b + k]! * WELD));
+  for (let i = 0; i + 8 < t.length; i += 9) {
+    const ax = t[i + 3]! - t[i]!;
+    const ay = t[i + 4]! - t[i + 1]!;
+    const az = t[i + 5]! - t[i + 2]!;
+    const bx = t[i + 6]! - t[i]!;
+    const by = t[i + 7]! - t[i + 1]!;
+    const bz = t[i + 8]! - t[i + 2]!;
+    if (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) > SLIVER && !same(i, i + 3) && !same(i + 3, i + 6) && !same(i, i + 6)) return true;
+  }
+  return false;
+}
+
 /** list.push(...items) with no limit on how many: a call takes its arguments on the stack, which overflows past about 120,000. */
 function pushAll<T>(list: T[], items: readonly T[]): void {
   for (const item of items) list.push(item);
@@ -656,13 +678,48 @@ function instanceOptions(i: ModelTreeInstance, layer: number | undefined) {
 /** write.rs's operation 5: a node's geometry (writeNode's faces and lines) flat. */
 const NODE_OP = 5;
 
-/** A node's geometry as write.rs gives it: corners in inches (3 each), each edge's softened and used-by-a-loop flags, faces and lines flat. */
+/**
+ * A node's geometry as write.rs gives it: corners in inches (3 each), each edge's softened and used-by-a-loop flags (bytes),
+ * faces and lines flat as corner numbers (u32), and the (u, v) of the textured faces' pins (doubles, 6 a pin set).
+ */
 interface RoutedGeometry {
   pts: Float64Array;
-  soft: number[];
-  inby: number[];
-  faces: number[];
-  lines: number[];
+  soft: Uint8Array;
+  inby: Uint8Array;
+  faces: Uint32Array;
+  pins: Float64Array;
+  lines: Uint32Array;
+}
+
+/** Numbers growing in one Float64Array, which goes to the module as its bytes (no plain array of them is made). */
+class Doubles {
+  private buf = new Float64Array(256);
+  private n = 0;
+
+  push(x: number): void {
+    if (this.n === this.buf.length) this.grow(this.n + 1);
+    this.buf[this.n++] = x;
+  }
+
+  pushAll(xs: ArrayLike<number>): void {
+    if (this.n + xs.length > this.buf.length) this.grow(this.n + xs.length);
+    for (let i = 0; i < xs.length; i++) this.buf[this.n++] = xs[i]!;
+  }
+
+  get length(): number {
+    return this.n;
+  }
+
+  /** the numbers' bytes, for the call's message (a view of the same memory) */
+  bytes(): Uint8Array {
+    return new Uint8Array(this.buf.buffer, 0, this.n * 8);
+  }
+
+  private grow(need: number): void {
+    const next = new Float64Array(Math.max(need, Math.ceil(this.buf.length * 1.5)));
+    next.set(this.buf.subarray(0, this.n));
+    this.buf = next;
+  }
 }
 
 /** A node's routed geometry, with each piece's material, tag and whether its look is textured (emitRouted reads them by piece). */
@@ -680,13 +737,13 @@ interface RoutedNode {
  */
 function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) => Look, tagOf: (classIndex: number) => number | undefined): RoutedNode | typeof NO_WASM {
   if (!wasm.inUse() || !wasm.warm(NODE_OP)) return NO_WASM;
-  const meta: number[] = [];
-  const tris: Float64Array[] = [];
-  const uvs: Float64Array[] = [];
-  const faces: number[] = [];
-  const faceUv: number[] = [];
-  const faceMeta: number[] = [];
-  const lines: number[] = [];
+  const meta = new Doubles();
+  const tri = new Doubles();
+  const uv = new Doubles();
+  const faces = new Doubles();
+  const faceUv = new Doubles();
+  const faceMeta = new Doubles();
+  const lines = new Doubles();
   const material: number[] = [];
   const tag: (number | undefined)[] = [];
   const textured: boolean[] = [];
@@ -706,42 +763,34 @@ function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) =>
       m[1] = p.faces.length;
       m[2] = faceMeta.length / 4;
       for (const f of p.faces) {
-        faceMeta.push(faces.length, f.corners.length, f.uvs ? faceUv.length : -1, f.uvs ? f.uvs.length : -1);
-        for (const x of f.corners) faces.push(x);
-        if (f.uvs) for (const x of f.uvs) faceUv.push(x);
+        faceMeta.push(faces.length);
+        faceMeta.push(f.corners.length);
+        faceMeta.push(f.uvs ? faceUv.length : -1);
+        faceMeta.push(f.uvs ? f.uvs.length : -1);
+        faces.pushAll(f.corners);
+        if (f.uvs) faceUv.pushAll(f.uvs);
       }
     } else if (draws) {
       m[3] = triAt;
       m[4] = p.triangles.length;
-      tris.push(p.triangles);
+      tri.pushAll(p.triangles);
       triAt += p.triangles.length;
       if (tx && p.uvs) {
         m[5] = uvAt;
         m[6] = p.uvs.length;
-        uvs.push(p.uvs);
+        uv.pushAll(p.uvs);
         uvAt += p.uvs.length;
       }
     }
     if (p.line) {
       m[11] = lines.length;
       m[12] = p.line.length;
-      for (const x of p.line) lines.push(x);
+      lines.pushAll(p.line);
     }
-    for (const x of m) meta.push(x);
+    meta.pushAll(m);
   }
-  const tri = new Float64Array(triAt);
-  let at = 0;
-  for (const t of tris) {
-    tri.set(t, at);
-    at += t.length;
-  }
-  const uv = new Float64Array(uvAt);
-  at = 0;
-  for (const u of uvs) {
-    uv.set(u, at);
-    at += u.length;
-  }
-  const geo = wasm.call(NODE_OP, { pieces: meta, tri, uv, faces, faceUv, faceMeta, lines });
+  // the numbers go over as their bytes (a byte view is handed to the module without a copy on this side)
+  const geo = wasm.call(NODE_OP, { pieces: meta.bytes(), tri: tri.bytes(), uv: uv.bytes(), faces: faces.bytes(), faceUv: faceUv.bytes(), faceMeta: faceMeta.bytes(), lines: lines.bytes() });
   if (geo === NO_WASM) return NO_WASM;
   return { geo: geo as RoutedGeometry, material, tag, textured };
 }
@@ -775,12 +824,15 @@ wasm.warmWith(() => [
   [ZIP_OP, zipWarmInput()],
 ]);
 
-/** The UV pins of three corners laid out as write.rs gives them: corner, u, v, three times over, from `at`. */
-function pinsAt(pts: Float64Array, a: readonly number[], at: number): UvPair[] {
+/**
+ * The UV pins of three corners as write.rs gives them: the corners (three numbers from `at` in `corners`) and their (u, v)
+ * (six doubles from `uat` in `uvs`).
+ */
+function pinsAt(pts: Float64Array, corners: Uint32Array, at: number, uvs: Float64Array, uat: number): UvPair[] {
   const out: UvPair[] = [];
   for (let i = 0; i < 3; i++) {
-    const k = a[at + 3 * i];
-    out.push([[pts[3 * k], pts[3 * k + 1], pts[3 * k + 2]], [a[at + 3 * i + 1], a[at + 3 * i + 2]]]);
+    const k = corners[at + i]!;
+    out.push([[pts[3 * k]!, pts[3 * k + 1]!, pts[3 * k + 2]!], [uvs[uat + 2 * i]!, uvs[uat + 2 * i + 1]!]]);
   }
   return out;
 }
@@ -788,11 +840,18 @@ function pinsAt(pts: Float64Array, a: readonly number[], at: number): UvPair[] {
 /**
  * writeNode's faces and lines from a node's routed geometry, in the order writeNode writes them: each face's
  * outside is written when openskp takes it, its edges' flags as the TypeScript's do, and a refused face's triangles
- * are written one by one. Returns how many faces were written.
+ * are written one by one. Returns how many faces were written. The face list is read in place: a loop is the run of
+ * `faces` at its offset (its corners, then the ids of its edges), so no array is made for a loop or a triangle.
  */
 function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<D>): number {
-  const { pts, soft, inby, faces, lines } = r.geo;
-  const pt = (k: number): Point3 => [pts[3 * k], pts[3 * k + 1], pts[3 * k + 2]];
+  const { pts, soft, inby, faces, pins, lines } = r.geo;
+  // a corner's point, made once: the points are only read (by the recorder, or by openskp), so a corner shared by its faces is one array
+  const made: (Point3 | undefined)[] = new Array(pts.length / 3);
+  const pt = (k: number): Point3 => {
+    let p = made[k];
+    if (p === undefined) made[k] = p = [pts[3 * k]!, pts[3 * k + 1]!, pts[3 * k + 2]!];
+    return p;
+  };
   // an edge's soft flag; a refused face's triangles are soft where no face of the node has them as a loop's edge
   const softOf = new Uint8Array(soft.length);
   const triSoftOf = new Uint8Array(soft.length);
@@ -802,32 +861,37 @@ function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<
   }
   const drawn = new Uint8Array(soft.length);
   let count = 0;
-  const put = (loops: number[][], ids: number[][], flag: Uint8Array, uv: UvPair[] | undefined, piece: number): boolean => {
+  // the loops of one face (or one triangle): loop l is `len[l]` corners at `corner[l]` in `faces`, its edge ids at `edge[l]`
+  const put = (corner: number[], len: number[], edge: number[], flag: Uint8Array, uv: UvPair[] | undefined, piece: number): boolean => {
     const next: [Point3, Point3, boolean][] = [];
     const fresh: number[] = [];
-    for (let li = 0; li < loops.length; li++) {
-      const loop = loops[li];
-      const edges = ids[li];
-      for (let i = 0; i < loop.length; i++) {
-        const e = edges[i];
+    for (let li = 0; li < len.length; li++) {
+      const at = corner[li]!;
+      const ids = edge[li]!;
+      const n = len[li]!;
+      for (let i = 0; i < n; i++) {
+        const e = faces[ids + i]!;
         if (drawn[e] || fresh.includes(e)) continue;
         fresh.push(e);
-        next.push([pt(loop[i]), pt(loop[(i + 1) % loop.length]), flag[e] === 1]);
+        next.push([pt(faces[at + i]!), pt(faces[at + ((i + 1) % n)]!), flag[e] === 1]);
       }
     }
     const done = flags(target, next);
     const material = r.material[piece];
     const tag = r.tag[piece];
+    const loops: Point3[][] = [];
+    for (let li = 0; li < len.length; li++) {
+      const loop: Point3[] = [];
+      for (let i = 0; i < len[li]!; i++) loop.push(pt(faces[corner[li]! + i]!));
+      loops.push(loop);
+    }
     try {
-      target.addFace(
-        loops[0].map((k) => pt(k)),
-        {
-          material,
-          ...(uv ? { frontUv: uv } : { backMaterial: material }),
-          ...(tag !== undefined ? { layer: tag } : {}),
-          ...(loops.length > 1 ? { holes: loops.slice(1).map((l) => l.map((k) => pt(k))) } : {}),
-        },
-      );
+      target.addFace(loops[0]!, {
+        material,
+        ...(uv ? { frontUv: uv } : { backMaterial: material }),
+        ...(tag !== undefined ? { layer: tag } : {}),
+        ...(loops.length > 1 ? { holes: loops.slice(1) } : {}),
+      });
     } catch (err) {
       done();
       if (err instanceof SkpWriteError) return false;
@@ -838,47 +902,48 @@ function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<
     count++;
     return true;
   };
+  // `at` walks the faces (and each textured face's pin corners), `pv` the pins' (u, v)
   let at = 0;
+  let pv = 0;
   while (at < faces.length) {
-    const piece = faces[at++];
-    const loopCount = faces[at++];
-    const loops: number[][] = [];
-    const ids: number[][] = [];
+    const piece = faces[at++]!;
+    const loopCount = faces[at++]!;
+    const corner: number[] = [];
+    const len: number[] = [];
+    const edge: number[] = [];
     for (let l = 0; l < loopCount; l++) {
-      const len = faces[at++];
-      loops.push(faces.slice(at, at + len));
-      at += len;
-      ids.push(faces.slice(at, at + len));
-      at += len;
+      const n = faces[at++]!;
+      corner.push(at);
+      len.push(n);
+      at += n;
+      edge.push(at);
+      at += n;
     }
-    const triCount = faces[at++];
-    const tris: number[][] = [];
-    const triIds: number[][] = [];
-    for (let t = 0; t < triCount; t++) {
-      tris.push(faces.slice(at, at + 3));
-      triIds.push(faces.slice(at + 3, at + 6));
-      at += 6;
-    }
+    const triCount = faces[at++]!;
+    const triAt = at;
+    at += 6 * triCount;
     let facePins: UvPair[] | undefined;
-    const triPins: UvPair[][] = [];
+    const pinAt = at;
+    const pinUv = pv;
     if (r.textured[piece]) {
-      facePins = pinsAt(pts, faces, at);
-      at += 9;
-      for (let t = 0; t < triCount; t++) {
-        triPins.push(pinsAt(pts, faces, at));
-        at += 9;
-      }
+      facePins = pinsAt(pts, faces, at, pins, pv);
+      at += 3 + 3 * triCount;
+      pv += 6 + 6 * triCount;
     }
-    if (put(loops, ids, softOf, facePins, piece)) continue;
+    if (put(corner, len, edge, softOf, facePins, piece)) continue;
     // refused (a corner off its plane by openskp's measure): its triangles, soft between themselves
-    for (let t = 0; t < triCount; t++) put([tris[t]], [triIds[t]], triSoftOf, triPins[t], piece);
+    for (let t = 0; t < triCount; t++) {
+      const tc = triAt + 6 * t;
+      put([tc], [3], [tc + 3], triSoftOf, r.textured[piece] ? pinsAt(pts, faces, pinAt + 3 + 3 * t, pins, pinUv + 6 + 6 * t) : undefined, piece);
+    }
   }
   at = 0;
   while (at < lines.length) {
-    const len = lines[at++];
-    const ks = lines.slice(at, at + len);
+    const len = lines[at++]!;
+    const ks: Point3[] = [];
+    for (let i = 0; i < len; i++) ks.push(pt(lines[at + i]!));
     at += len;
-    target.addPolyline(ks.map((k) => pt(k)));
+    target.addPolyline(ks);
   }
   return count;
 }

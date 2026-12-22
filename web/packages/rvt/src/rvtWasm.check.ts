@@ -19,7 +19,7 @@ import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import { findGridLines, findGridLinesTs, inflatePartition, inflatePartitionTs } from "./rvtRecordGrids.ts";
 import { findLevelFrames, placesOf, readLevelFrame } from "./rvtLevelFrames.ts";
-import { findLevelRecords, findLevelsNamedBefore, levelsOfPartitions, levelsOfPartitionsTs, readLevelRecord } from "./rvtRecordLevels.ts";
+import { findLevelRecords, findLevelsNamedBefore, levelsOfFile, levelsOfPartitions, levelsOfPartitionsTs, readLevelRecord } from "./rvtRecordLevels.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -358,6 +358,10 @@ for (const path of samples.filter((_, i) => i % stride === 0).slice(0, limit)) {
   }
   if (parts.length && ids.size) {
     routed(`${name} levelsOfPartitions`, () => levelsOfPartitions(parts, ids), () => levelsOfPartitionsTs(parts, ids));
+    // the whole file in the module (op 6, levelsOfFile, with the census given) against the levels read partition by partition
+    // in TypeScript (the same ids as above)
+    const census = { Level: [...ids] };
+    routed(`${name} levelsOfFile`, () => levelsOfFile(undefined as never, bytes, readCompoundFile, undefined, census), () => ({ records: ids.size, levels: levelsOfPartitionsTs(parts, ids) }));
   }
 }
 console.log(`samples: ${sampleFiles} Revit files and ${sampleParts} partitions (${(sampleBytes / 1e6).toFixed(0)} MB inflated), ${((Date.now() - t0) / 1000).toFixed(1)} s`);

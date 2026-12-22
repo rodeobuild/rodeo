@@ -6,8 +6,9 @@ Crates: geom (25 dimension layout serves miscSteps' dimensions).
 
 ## Brief
 
-Scripts call the host through step files. Two of them still compute geometry in TypeScript on every host call: 3D
-bounds, volume and area, and 2D offset paths and areas. Port those two; the rest is host glue.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

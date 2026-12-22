@@ -4,6 +4,7 @@
 // file; a page hands its own loaders to useLibraries instead.
 
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IfcReader } from "@rodeo.build/ifc/read";
@@ -11,6 +12,7 @@ import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, readCo
 import { initCadmpeg, WASM } from "../app/cadmpegLoaders.ts";
 import { useModuleDir } from "../app/formatWasm.ts";
 import { loadOcct } from "@rodeo.build/brep";
+import { quickDeflate } from "@rodeo.build/rhino/quickDeflate";
 import type { Rhino } from "@rodeo.build/rhino/read";
 import { type Libraries, type RvtModule, useLibraries } from "./libs.ts";
 import { loadXtMesherNode } from "./xtNode.ts";
@@ -53,6 +55,16 @@ const convertCad: CadConvert = async (format, bytes, name) => {
   }
 };
 
+/** rhino3dm's own WebAssembly made to write faster (quickDeflate), as its options; nothing where its file can't be found, so it loads its own. */
+function quickRhino(): { wasmBinary?: Uint8Array } {
+  try {
+    const wasmBinary = new Uint8Array(readFileSync(wasmDir ? join(wasmDir, "rhino3dm.wasm") : createRequire(import.meta.url).resolve("rhino3dm/rhino3dm.wasm")));
+    return quickDeflate(wasmBinary) ? { wasmBinary } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** A loader that loads once and hands back the same thing after; a failed load is tried again next time. */
 let rhinoLoading: Promise<Rhino> | null = null;
 
@@ -78,7 +90,7 @@ useLibraries({
   rhino: () => {
     rhinoLoading ??= (async () => {
       const { default: rhino3dm } = await import("rhino3dm");
-      return (await rhino3dm()) as Rhino;
+      return (await rhino3dm(quickRhino())) as Rhino;
     })().catch((err: unknown) => {
       rhinoLoading = null;
       throw err;
