@@ -38,7 +38,7 @@ import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 import { lazWasm } from "../app/lazLoader.ts";
 import { withWasm } from "../app/formatWasm.ts";
-import { drawingModules, startDrawingModules } from "./modules.ts";
+import { drawingModules, readingModules, startDrawingModules } from "./modules.ts";
 
 /** Receives each step of a read, as a short phrase without its dots. */
 type Progress = (step: string) => void;
@@ -60,7 +60,10 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   const id = formatOfName(name) ?? sniff(bytes) ?? refuse(name);
   // a drawing's own reader runs in vwx.wasm, so it is waited for; any other file is read while it comes, and placed with it
   if (id === "rodeo" || id === "vwx") await drawingModules(bytes.length);
-  else void startDrawingModules();
+  else {
+    void startDrawingModules();
+    await readingModules();
+  }
   if (id === "rodeo") return rodeo(bytes, name, progress);
   const drawing = await readFormat(id, bytes, name, options, progress);
   // a file of any format but Vectorworks is kept as the drawing's source, as it was, until the drawing is written
@@ -188,7 +191,8 @@ function refuse(name: string): never {
 async function revit(bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a Revit file");
   progress("Loading the Revit reader");
-  const rvt = await libraries().revit();
+  // the record grids are read in rvt.wasm and the saved meshes in gltf.wasm, as the editor's import worker reads them
+  const [rvt] = await Promise.all([libraries().revit(), withWasm(import("@rodeo.build/rvt/wasm"), "rvt").catch(() => undefined), withWasm(import("@rodeo.build/gltf"), "gltf").catch(() => undefined)]);
   let read: RvtRead;
   let grids;
   let levels;

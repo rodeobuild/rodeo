@@ -787,3 +787,66 @@ fn answer(mut out: Vec<u8>, mut bin: Vec<u8>) -> Value {
         Value::Bytes(out)
     }
 }
+
+/// Operation 8: [xyz, rgb, params], one block of a point cloud's binary chunk (write.ts's cloud blocks): xyz a Float32Array
+/// (three numbers a point), rgb the block's colour bytes (empty where the cloud has none), params a Float64Array of the
+/// point count and whether the cloud has colours. Answers the block's positions (12 bytes a point, each as the float32 of
+/// positionsOf: metres, z up, y and z exchanged and y negated) and then, where it has colours, its colours (four 16-bit
+/// numbers a point: each byte's linear light, then 65535). A NaN position is handed to the TypeScript.
+pub fn write_cloud_block(input: &Value) -> Result<Value, String> {
+    let bad = |why: &str| to_typescript(why);
+    let xyz: &[f32] = match input.at(0) {
+        Value::F32s(t) => t,
+        _ => return Err(bad("the block's xyz is not a Float32Array")),
+    };
+    let p: &[f64] = match input.at(2) {
+        Value::F64s(p) if p.len() == 2 => p,
+        _ => return Err(bad("the block's parameters are not a Float64Array of two")),
+    };
+    let n = xyz.len() / 3;
+    if xyz.len() != 3 * n || p[0] != n as f64 {
+        return Err(bad("the block's count does not add up"));
+    }
+    let has_rgb = p[1] != 0.0;
+    let rgb: &[u8] = match input.at(1) {
+        Value::Bytes(b) if has_rgb && b.len() == 3 * n => b,
+        Value::Bytes(b) if !has_rgb && b.is_empty() => &[],
+        _ => return Err(bad("the block's colours do not add up")),
+    };
+    if xyz.iter().any(|x| x.is_nan()) {
+        return Err(bad("a NaN position: the sign of a NaN is the engine's, so the TypeScript writes it"));
+    }
+    let mut out = vec![0u8; 5 + 12 * n + if has_rgb { 8 * n } else { 0 }];
+    out[0] = 8;
+    let total = out.len() - 5;
+    out[1..5].copy_from_slice(&(total as u32).to_le_bytes());
+    for i in 0..n {
+        // positionsOf: the float32 of t * 0.001, with y and z exchanged and y negated
+        let at = 5 + 12 * i;
+        let v = [
+            (xyz[3 * i] as f64 * M_PER_MM) as f32,
+            (xyz[3 * i + 2] as f64 * M_PER_MM) as f32,
+            ((-(xyz[3 * i + 1] as f64)) * M_PER_MM) as f32,
+        ];
+        for k in 0..3 {
+            out[at + 4 * k..at + 4 * k + 4].copy_from_slice(&v[k].to_le_bytes());
+        }
+    }
+    if has_rgb {
+        let table: [u16; 256] = core::array::from_fn(|i| js::round(linear(i as f64 / 255.0) * 65535.0) as u16);
+        let base = 5 + 12 * n;
+        for i in 0..n {
+            for k in 0..3 {
+                let at = base + 8 * i + 2 * k;
+                out[at..at + 2].copy_from_slice(&table[rgb[3 * i + k] as usize].to_le_bytes());
+            }
+            out[base + 8 * i + 6..base + 8 * i + 8].copy_from_slice(&65535u16.to_le_bytes());
+        }
+    }
+    Ok(if cfg!(target_arch = "wasm32") {
+        rodeo_format::wasm::encoded(out)
+    } else {
+        out.drain(..5);
+        Value::Bytes(out)
+    })
+}

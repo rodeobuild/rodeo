@@ -388,3 +388,70 @@ pub fn write_flat(input: &Value) -> Result<Value, String> {
     let ascii = input.at(2).as_str() == Some("ascii");
     Ok(answer(build(&pieces, &colours, ascii)))
 }
+
+/// Operation 4: [xyz, rgb, params], one block of a point cloud's points (write.ts's cloud blocks): xyz a Float32Array of the
+/// block's points (three numbers each), rgb the block's colour bytes (empty where the cloud has none), params a Float64Array:
+/// the block's point count, the cloud's origin (mm), whether the cloud has colours, and whether the file is text (ASCII).
+/// Answers the block's vertices as the file has them: binary records of 15 bytes (each position the float32 of (origin + x)
+/// / 1000, a NaN as the canonical one, then the colour's three bytes, white where none), or text lines
+/// `${x} ${y} ${z} ${r} ${g} ${b}` (the same numbers, a line each, as write.ts writes them). A block's answer is its own
+/// bytes only, so the module holds one block at a time.
+pub fn write_cloud_block(input: &Value) -> Result<Value, String> {
+    let bad = |why: &str| to_typescript(why);
+    let xyz: &[f32] = match input.at(0) {
+        Value::F32s(t) => t,
+        _ => return Err(bad("the block's xyz is not a Float32Array")),
+    };
+    let p: &[f64] = match input.at(2) {
+        Value::F64s(p) if p.len() == 6 => p,
+        _ => return Err(bad("the block's parameters are not a Float64Array of six")),
+    };
+    let n = xyz.len() / 3;
+    if xyz.len() != 3 * n || p[0] != n as f64 {
+        return Err(bad("the block's count does not add up"));
+    }
+    let has_rgb = p[4] != 0.0;
+    let rgb: &[u8] = match input.at(1) {
+        Value::Bytes(b) if has_rgb && b.len() == 3 * n => b,
+        Value::Bytes(b) if !has_rgb && b.is_empty() => &[],
+        _ => return Err(bad("the block's colours do not add up")),
+    };
+    let origin = [p[1], p[2], p[3]];
+    let ascii = p[5] != 0.0;
+    let colour = |i: usize| -> [u8; 3] {
+        if has_rgb {
+            [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]]
+        } else {
+            [255, 255, 255]
+        }
+    };
+    if ascii {
+        // the answer's head as five characters (replaced by `answer`), the lines written straight into it
+        let mut text = String::with_capacity(ANSWER_HEAD + 64 * n);
+        text.push_str("\0\0\0\0\0");
+        for i in 0..n {
+            for k in 0..3 {
+                js::push_num(&mut text, (((origin[k] + xyz[3 * i + k] as f64) / 1000.0) as f32) as f64);
+                text.push(' ');
+            }
+            let c = colour(i);
+            push_uint(&mut text, c[0] as u32);
+            text.push(' ');
+            push_uint(&mut text, c[1] as u32);
+            text.push(' ');
+            push_uint(&mut text, c[2] as u32);
+            text.push('\n');
+        }
+        return Ok(answer(text.into_bytes()));
+    }
+    let mut out = vec![0u8; ANSWER_HEAD + 15 * n];
+    for i in 0..n {
+        let at = ANSWER_HEAD + 15 * i;
+        for k in 0..3 {
+            put_f32(&mut out, at + 4 * k, ((origin[k] + xyz[3 * i + k] as f64) / 1000.0) as f32);
+        }
+        let c = colour(i);
+        out[at + 12..at + 15].copy_from_slice(&c);
+    }
+    Ok(answer(out))
+}

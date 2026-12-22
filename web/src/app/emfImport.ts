@@ -4,8 +4,7 @@
 // centred in the view at the picture's size at the chosen scale, in one undo step. The reading is
 // in @rodeo.build/emf (emf.wasm for a big EMF, read.ts otherwise), with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
 
-import { readEmf } from "@rodeo.build/emf";
-import { readWmf } from "@rodeo.build/emf/wmfRead";
+import { readEmf, readWmf } from "@rodeo.build/emf";
 import type { PdfPage } from "@rodeo.build/pdf/read";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
@@ -47,7 +46,7 @@ export async function importMetafile(file: File, scene: Scene, view: View): Prom
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const wmf = /\.wmf$/i.test(file.name);
-    if (!wmf && bytes.length >= EMF_MODULE_BYTES) await withWasm(import("@rodeo.build/emf"), "emf");
+    if (bytes.length >= EMF_MODULE_BYTES) await withWasm(import("@rodeo.build/emf"), "emf");
     page = wmf ? readWmf(bytes) : readEmf(bytes);
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);

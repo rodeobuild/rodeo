@@ -35,6 +35,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => Ok(Value::Bytes(meshopt::decode_quaternion(bytes_of(input.at(0)))?)),
         5 => write::write_glb(&input),
         6 => write::write_glb_flat(&input),
+        8 => write::write_cloud_block(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

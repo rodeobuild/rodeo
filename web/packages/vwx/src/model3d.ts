@@ -3228,14 +3228,16 @@ export function countMeshRecords(doc: Model): number {
  * Past ROUTE_COUNTED_RECORDS, a drawing whose design layers hold few objects directly still goes to the module when at least
  * one record in this many makes a mesh (a drawing of extrusions in groups: 20,000 in groups of 100 is one in 5, and the
  * module's first build was 216 ms against the TypeScript's 233). The public and private drawings past 60,000 records make a
- * mesh in one record of 88 or more, and stay as they were.
+ * mesh in one record of 88 or more, and stay as they were. A mesh counts as its faces (each a record of its own, and the
+ * walk's real work): an imported model is a few meshes of thousands of faces, and its first build is then 2.3 times faster in
+ * the module (a public wheel of 308,570 records 258 ms against 111, a house of 344,007 234 against 97; 2026-12-22).
  */
 const ROUTE_MESH_SHARE = 16;
 /** meshShareReached gives up once it has seen this many objects and fewer than one in ROUTE_MESH_SHARE of them made meshes. */
 const ROUTE_MESH_PROBE = 1024;
 
 /**
- * Whether at least `need` records make meshes, walked as countMeshRecords walks them and stopped early: yes once `need` are
+ * Whether at least `need` records make meshes (a mesh with its faces counted, one for each), walked as countMeshRecords walks them and stopped early: yes once `need` are
  * found, no once ROUTE_MESH_PROBE objects or more are seen with too few among them (the Ladybug sample: 106 of 73,000
  * grouped objects, so the gate costs it under two thousand steps, not the whole walk). It only ever says yes on a count it has made.
  */
@@ -3246,7 +3248,8 @@ function meshShareReached(doc: Model, need: number): boolean {
   const count = (parent: Rec, depth: number): number => {
     for (const c of parent.children) {
       seen++;
-      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (c.type === MESH) n += Math.max(1, c.children.length);
+      else if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
       if (n >= need) return STOP;
       if (seen >= ROUTE_MESH_PROBE && n * ROUTE_MESH_SHARE < seen) return STOP;
       if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {

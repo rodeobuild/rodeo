@@ -49,6 +49,15 @@ export const MODULE_ASCII_MIN_NUMBERS = 20_000;
 export const MODULE_ASCII_WARM_MIN_NUMBERS = 27;
 export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;
 
+/** The points a module call writes: a block of a cloud, so nothing whole is in the module. */
+export const PLY_BLOCK_POINTS = 131_072;
+/**
+ * The gate for a model of point clouds alone: from this many points, once the module is in use. Measured in fresh Node
+ * processes, the first call (median of three, 2026-12-22, a cloud with colours): binary 1,000 points 0.7 ms TypeScript
+ * against the module's 0.7, 10,000 1.7 against 1.7 (level), 100,000 8.0 against 2.9; ASCII 1,000 1.0 against 1.0, 10,000
+ * 6.9 against 3.5, 100,000 62 against 15. Warm, a million points: binary 27 ms TypeScript against 6 module.
+ */
+export const MODULE_CLOUD_MIN_POINTS = 10_000;
 /** The numbers (floats) of the pieces' triangles. */
 function numbersOf(pieces: readonly { triangles: Float32Array }[]): number {
   let numbers = 0;
@@ -111,12 +120,70 @@ export function plyFlat(pieces: readonly { triangles: Float32Array; color: strin
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
   const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
-  const clouds = model.layers.some((layer) => layer.objects.some((obj) => obj.points));
-  if (!clouds && wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array) && moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
-    const out = wasm.call(2, [...plyFlat(pieces), version]);
-    if (out !== NO_WASM) return out as Uint8Array;
+  const clouds: ModelPoints[] = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
+  if (wasm.module() && pieces.every((p) => p.triangles instanceof Float32Array)) {
+    if (!clouds.length) {
+      if (moduleWritesPly(numbersOf(pieces), pieces.length, version === "ascii")) {
+        const out = wasm.call(2, [...plyFlat(pieces), version]);
+        if (out !== NO_WASM) return out as Uint8Array;
+      }
+    } else if (numbersOf(pieces) === 0 && wasm.inUse() && clouds.reduce((n, c) => n + Math.floor(c.xyz.length / 3), 0) >= MODULE_CLOUD_MIN_POINTS) {
+      // a model of point clouds alone goes to the module block by block (plyCloudBlocks); a model with meshes is written
+      // in TypeScript, as before
+      const out = plyCloudBlocks(clouds, version);
+      if (out) return out;
+    }
   }
   return exportPlyTs(model, version);
+}
+
+/**
+ * A model of point clouds alone, written in ply.wasm a block at a time (write.rs, operation 4): the header first (its counts
+ * are the clouds' points), then each cloud's points in blocks of PLY_BLOCK_POINTS, each block's bytes (or text) copied in
+ * where it goes. Binary is allocated once at its final size; text is its blocks joined, as exportPlyTs joins its own. Null
+ * when the module hands a block back (the caller writes the model in TypeScript).
+ */
+export function plyCloudBlocks(clouds: readonly ModelPoints[], version: PlyVersion): Uint8Array | null {
+  let points = 0;
+  for (const c of clouds) points += Math.floor(c.xyz.length / 3);
+  const head = plyHead(version, points, 0);
+  const none = new Uint8Array(0);
+  const ascii = version === "ascii";
+  const parts: Uint8Array[] = [head];
+  const out = ascii ? null : new Uint8Array(head.length + 15 * points);
+  if (out) out.set(head);
+  let at = head.length;
+  for (const c of clouds) {
+    const n = Math.floor(c.xyz.length / 3);
+    const [ox, oy, oz] = c.origin;
+    for (let i0 = 0; i0 < n; i0 += PLY_BLOCK_POINTS) {
+      const i1 = Math.min(n, i0 + PLY_BLOCK_POINTS);
+      const params = Float64Array.of(i1 - i0, ox, oy, oz, c.rgb ? 1 : 0, ascii ? 1 : 0);
+      const inputs = [c.xyz.subarray(3 * i0, 3 * i1), c.rgb ? c.rgb.subarray(3 * i0, 3 * i1) : none, params];
+      if (out) {
+        // binary: the block's records go straight into the file (`into` is the file's slice, of its exact size)
+        const dst = out.subarray(at, at + 15 * (i1 - i0));
+        const got = wasm.call(4, inputs, { into: dst });
+        if (got === NO_WASM) return null;
+        if (got !== dst) dst.set(got as Uint8Array);
+        at += dst.length;
+      } else {
+        // ASCII: the text's length is not known until every block is written, so the blocks are joined
+        const bytes = wasm.call(4, inputs);
+        if (bytes === NO_WASM) return null;
+        parts.push(bytes as Uint8Array);
+        at += (bytes as Uint8Array).length;
+      }
+    }
+  }
+  if (out) return out;
+  const text = new Uint8Array(at);
+  let k = 0;
+  for (const p of parts) {
+    text.set(p, k);
+    k += p.length;
+  }
+  return text;
 }
 
 // the module's warm-up (format's WasmSlot.warmWith): two made-up pieces of 8 triangles in two colours, one with a
@@ -146,6 +213,28 @@ wasm.warmWith(
     wasm.call(0, [new TextEncoder().encode(WARM_TEXT), "warm.ply", undefined]);
   },
 );
+
+/** The PLY header of a file with nv vertices and nf faces, in `version`, as the bytes it is written in. */
+export function plyHead(version: PlyVersion, nv: number, nf: number): Uint8Array {
+  return new TextEncoder().encode(
+    [
+      "ply",
+      version === "ascii" ? "format ascii 1.0" : "format binary_little_endian 1.0",
+      "comment Rodeo 3D model, metres, z up",
+      `element vertex ${nv}`,
+      "property float x",
+      "property float y",
+      "property float z",
+      "property uchar red",
+      "property uchar green",
+      "property uchar blue",
+      `element face ${nf}`,
+      "property list uchar int vertex_indices",
+      "end_header",
+      "",
+    ].join("\n"),
+  );
+}
 
 /** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
 function setF32(dv: DataView, at: number, v: number): void {
@@ -188,24 +277,7 @@ function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
   const meshVertices = xyz.length / 3;
   const nv = meshVertices + np;
   const nf = tri.length / 3;
-  const head = new TextEncoder().encode(
-    [
-      "ply",
-      version === "ascii" ? "format ascii 1.0" : "format binary_little_endian 1.0",
-      "comment Rodeo 3D model, metres, z up",
-      `element vertex ${nv}`,
-      "property float x",
-      "property float y",
-      "property float z",
-      "property uchar red",
-      "property uchar green",
-      "property uchar blue",
-      `element face ${nf}`,
-      "property list uchar int vertex_indices",
-      "end_header",
-      "",
-    ].join("\n"),
-  );
+  const head = plyHead(version, nv, nf);
   if (version === "ascii") {
     // a line a vertex and a line a face, the floats as short as they read back the same; encoded a block of lines at a
     // time, as a scan's millions of lines are too many for one string

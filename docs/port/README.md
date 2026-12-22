@@ -53,7 +53,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 357 lines: 267 ✅, 0 🟡, 0 🟠, 2 ⬜, 88 ➖. **99% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 11 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 359 lines: 270 ✅, 0 🟡, 0 🟠, 0 ⬜, 89 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 12 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -62,8 +62,8 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Editing commands and calculators](commands.md) | 52 | 41 | 0 | 0 | 0 | 11 | 100% | 1 |  | clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [File formats (readers and writers)](formats.md) | 16 | 12 | 0 | 0 | 2 | 2 | 86% |  |  | clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only) |
-| [Imports, exports and conversion placement](import.md) | 19 | 11 | 0 | 0 | 0 | 8 | 100% | 2 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [File formats (readers and writers)](formats.md) | 16 | 14 | 0 | 0 | 0 | 2 | 100% |  |  |  |
+| [Imports, exports and conversion placement](import.md) | 21 | 12 | 0 | 0 | 0 | 9 | 100% | 3 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Pixel editing (raster)](raster.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 2 |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle. |
