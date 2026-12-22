@@ -150,14 +150,22 @@ export function moduleWritesIges(floats: number): boolean {
 }
 
 /**
+ * The mesh numbers (750,000 triangles, about 1.6 GB of IGES) past which the TypeScript is not tried when the module turned the
+ * model down: it ran out of a 4 GB heap at every size tried from 800,000 triangles, which ends the browser's tab.
+ */
+const TS_IGES_FLOATS = 6_750_000;
+
+/**
  * The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a
  * trimmed surface of its own. Routed: a model the gate sends to step.wasm (op 51, the same text to the bit, stepWriteWasm.check)
- * is written there, the rest by exportIgesTs.
+ * is written there, the rest by exportIgesTs. Throws for a model too big for either.
  */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
-  if (wasm.inUse() && moduleWritesIges(stepModelSize(model).floats)) {
+  const { floats } = stepModelSize(model);
+  if (wasm.inUse() && moduleWritesIges(floats)) {
     const out = exportIgesWasm(model, trimmed, base, now);
     if (out !== NO_WASM) return out;
+    if (floats > TS_IGES_FLOATS) throw new Error("This model is too big for IGES. Try STEP.");
   }
   return exportIgesTs(model, trimmed, base, now);
 }

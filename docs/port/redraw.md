@@ -521,6 +521,11 @@ worker that fails mid-write rejects with its message.
   2,717 ms worst, worker 17 ms steady (417 to 667 ms on the first, cold, export).
 - 3DM export in a worker, 2026-12-22: Loft (56 MB): page held 20,216 to 20,566 ms worst, worker 17 ms steady (383 to 600
   ms on the first export); wall 21,044 against 20,457 ms (+3%). Peak renderer memory 2.7 GB against 3.7 GB.
+- STEP and IGES in a worker, 2026-12-22 (`brepWrite.ts`, `modelWrite.ts`, from 20,000 triangles; `export-check.ts step iges`, same bytes
+  as on the page). Worst frame, page to worker: STEP Loft (1.7 GB) 22,816 to 300 ms, bedlam 1,000 to 33, ifc4rac 967 to 67, Smiley
+  350 to 33; IGES ifc4rac (617 MB) 1,933 to 67, bedlam 1,567 to 17, Smiley 583 to 33. Wall time 1 to 17% more, none more on the Loft.
+  An IGES the module can't hold (from about 800,000 triangles) is refused with "Try STEP": the TypeScript it fell back to ran out
+  of a 4 GB heap at every size tried, and took the tab with it.
 - 3MF in a worker, 2026-12-22: Loft (46.6 MB): page 5,000 to 6,683 ms worst, worker 17 ms; wall 5,106 against 5,096 ms.
 - COLLADA in a worker, 2026-12-22: Loft (112 MB): page 833 to 900 ms worst, worker 17 ms steady (400 ms first export);
   wall 958 against 880 ms (+9%, the worker's own start).

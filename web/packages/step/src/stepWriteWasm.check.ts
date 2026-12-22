@@ -168,10 +168,12 @@ function compareWriters(what: string, m: Model3D, title: string, now: Date, vers
 function compareIges(what: string, m: Model3D, title: string, now: Date, trimmed: boolean): void {
   const gathered = gatherModel(m);
   const ts = exportIgesTs(m, trimmed, title, now);
-  const mod = strict(51, [gathered, trimmed, title, now.getTime()]) as { parts: string[]; solids: number; surfaces: number; faces: number } | null;
+  // the answer: three counts (u32 little-endian), then the file's bytes
+  const mod = strict(51, [gathered, trimmed, title, now.getTime()]) as Uint8Array | null;
   if (mod === null) return;
-  same(`${what} iges parts`, mod.parts, ts.parts);
-  same(`${what} iges counts`, [mod.solids, mod.surfaces, mod.faces], [ts.solids, ts.surfaces, ts.faces]);
+  const counts = new DataView(mod.buffer, mod.byteOffset, 12);
+  same(`${what} iges file`, new TextDecoder("latin1").decode(mod.subarray(12)), ts.text);
+  same(`${what} iges counts`, [0, 4, 8].map((k) => counts.getUint32(k, true)), [ts.solids, ts.surfaces, ts.faces]);
 }
 
 /** The probes of bodies.ts against the module: objectBodies, facePlane and closes of each object's bodies. */
@@ -325,7 +327,7 @@ const stepRs = time(() => stepModule(big, "big", WHEN[0]));
 console.log(`time exportStep ${stepRs.toFixed(0)} ms in Rust (op 50, gathering included), ${stepTs.toFixed(0)} ms in TypeScript (ap214, big model)`);
 const igesGathered = gatherModel(big);
 const igesTs = time(() => exportIgesTs(big, false, "big", WHEN[0]).text.length);
-const igesRs = time(() => (wasm.strict(51, [igesGathered, false, "big", WHEN[0].getTime()]) as { parts: string[] }).parts.length);
+const igesRs = time(() => (wasm.strict(51, [igesGathered, false, "big", WHEN[0].getTime()]) as Uint8Array).length);
 console.log(`time exportIges ${igesRs.toFixed(0)} ms in Rust (module op 51, gathering excluded), ${igesTs.toFixed(0)} ms in TypeScript (big model)`);
 if (steps.length) {
   const largest = steps.reduce((a, b) => (JSON.stringify(a.model).length >= JSON.stringify(b.model).length ? a : b));

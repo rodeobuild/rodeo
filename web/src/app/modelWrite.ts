@@ -1,9 +1,10 @@
-// Writes a big 3MF or COLLADA export in a worker of its own (modelWrite.worker.ts), so the page stays live while the writer's
+// Writes a big 3MF, COLLADA, STEP or IGES export in a worker of its own (modelWrite.worker.ts), so the page stays live while the writer's
 // WebAssembly writes the file: the page gathers the model and the worker writes it. Without a worker the page writes it as before.
 
 import type { ColladaModel, ColladaVersion } from "@rodeo.build/collada";
 import type { Model3D } from "@rodeo.build/format";
-import { exportAside, seedRandom, trianglesOf, workerWorthIt, writeInWorker } from "./exportAside.ts";
+import { writeBrep, type BrepJob, type BrepResult } from "./brepWrite.ts";
+import { exportAside, seedRandom, trianglesOf, workerWorthIt, writeInWorker, writeResultInWorker } from "./exportAside.ts";
 import { preparedModules, withWasm } from "./formatWasm.ts";
 import type { ModelWriteRequest } from "./modelWrite.worker.ts";
 
@@ -42,6 +43,25 @@ export async function writeModelFile(job: ModelWriteJob): Promise<Blob> {
         job.kind === "3mf"
           ? { kind: "3mf", model: job.model, textures: job.textures, modules: preparedModules(["3mf"]), seed }
           : { kind: "dae", model: job.model, version: job.version, modules: preparedModules(["collada"]), seed };
+      worker.postMessage(request);
+    },
+    onPage,
+  );
+}
+
+/** The triangles from which a STEP or IGES is written in a worker (measured, redraw.md). */
+export const BREP_FROM_TRIANGLES = 20_000;
+
+/** A STEP or IGES file and what it holds: written in a worker for a big model when one can start, else on the page. */
+export async function writeBrepFile(what: Omit<BrepJob, "now">): Promise<BrepResult> {
+  if (exportAside.seed !== null) seedRandom(exportAside.seed);
+  const job: BrepJob = { ...what, now: new Date() };
+  const onPage = (): Promise<BrepResult> => writeBrep(job);
+  if (!workerWorthIt(trianglesOf(job.model), BREP_FROM_TRIANGLES)) return onPage();
+  return writeResultInWorker<BrepResult>(
+    () => new Worker(new URL("./modelWrite.worker.ts", import.meta.url), { type: "module" }),
+    (worker) => {
+      const request: ModelWriteRequest = { kind: "brep", job, modules: preparedModules(["step"]) };
       worker.postMessage(request);
     },
     onPage,
