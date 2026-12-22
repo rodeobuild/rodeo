@@ -58,6 +58,14 @@ class Stream {
     return this.n;
   }
 
+  /** push of one number, no list made */
+  add(x: number): void {
+    const part = Math.floor(this.n / PART);
+    if (part === this.parts.length) this.parts.push(new Float64Array(PART));
+    this.parts[part]![this.n % PART] = x;
+    this.n++;
+  }
+
   set(at: number, v: number): void {
     this.parts[Math.floor(at / PART)]![at % PART] = v;
   }
@@ -180,6 +188,64 @@ function faceAccepted(points: readonly Point3[], holes: readonly (readonly Point
 }
 
 /**
+ * faceAccepted of a face whose corners are numbered: loop l is `len[l]` corners at `corner[l]` in `faces`, each the place of a
+ * point in `pts` (its outer boundary first). The same sums in the same order.
+ */
+function facesAccepted(pts: Float64Array, faces: Uint32Array, corner: readonly number[], len: readonly number[]): boolean {
+  const n = len[0]!;
+  const c0 = corner[0]!;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = 3 * faces[c0 + i]!;
+    const b = 3 * faces[c0 + ((i + 1) % n)]!;
+    const x0 = pts[a]!;
+    const y0 = pts[a + 1]!;
+    const z0 = pts[a + 2]!;
+    const x1 = pts[b]!;
+    const y1 = pts[b + 1]!;
+    const z1 = pts[b + 2]!;
+    nx += (y0 - y1) * (z0 + z1);
+    ny += (z0 - z1) * (x0 + x1);
+    nz += (x0 - x1) * (y0 + y1);
+    sx += x0;
+    sy += y0;
+    sz += z0;
+    minX = Math.min(minX, x0);
+    maxX = Math.max(maxX, x0);
+    minY = Math.min(minY, y0);
+    maxY = Math.max(maxY, y0);
+    minZ = Math.min(minZ, z0);
+    maxZ = Math.max(maxZ, z0);
+  }
+  const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  if (length < 1e-9) return false;
+  nx /= length;
+  ny /= length;
+  nz /= length;
+  const d = nx * (sx / n) + ny * (sy / n) + nz * (sz / n);
+  const tol = Math.max(Math.max(maxX - minX, maxY - minY, maxZ - minZ), 1) * 1e-6;
+  for (let l = 0; l < len.length; l++) {
+    if (len[l]! < 3) return false;
+    for (let i = corner[l]!, e = i + len[l]!; i < e; i++) {
+      const k = 3 * faces[i]!;
+      if (Math.abs(nx * pts[k]! + ny * pts[k + 1]! + nz * pts[k + 2]! - d) > tol) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * A random GUID as openskp draws it: the 16 raw bytes from crypto.getRandomValues (kept in `draws`, so a fallback to
  * openskp replays them, see exportSkp), then the version bits set and, for a definition's, openskp's byte order
  */
@@ -260,6 +326,11 @@ export class RecDef implements Into<RecDef> {
 
   addFace(points: readonly Point3[], options?: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void {
     this.rec.face(this, points, options ?? {});
+  }
+
+  /** ClassicRecorder.numbered */
+  addNumbered(pts: Float64Array, faces: Uint32Array, corner: readonly number[], len: readonly number[], flags: readonly number[], material: number | undefined, layer: number | undefined): boolean {
+    return this.rec.numbered(this, pts, faces, corner, len, flags, material, layer);
   }
 
   addPolyline(points: readonly Point3[], options?: { closed?: boolean }): void {
@@ -475,6 +546,36 @@ export class ClassicRecorder implements Builder<RecDef> {
     for (const p of points) this.fl.push(Number(p[0]), Number(p[1]), Number(p[2]));
     for (const h of holes) for (const p of h) this.fl.push(Number(p[0]), Number(p[1]), Number(p[2]));
     if (pins !== null) for (const [p, [u, v]] of pins) this.fl.push(p[0], p[1], p[2], u, v);
+  }
+
+  /**
+   * `face` for one with no texture, its corners given as places in `pts` (facesAccepted) and the same material on both
+   * sides, with its new edges' flags: the same stream with no point, loop or option made on the way. False where `face`
+   * throws SkpWriteError, with nothing written.
+   */
+  numbered(target: RecDef, pts: Float64Array, faces: Uint32Array, corner: readonly number[], len: readonly number[], flags: readonly number[], material: number | undefined, layer: number | undefined): boolean {
+    if (this.open !== target) throw new NotRouted("a face outside its definition");
+    if (len[0]! < 3 || !facesAccepted(pts, faces, corner, len)) return false;
+    const { ops, fl } = this;
+    ops.add(OP.FACE);
+    ops.add(this.handle(material));
+    ops.add(this.handle(material));
+    ops.add(this.handle(layer));
+    ops.add(0);
+    ops.add(flags.length);
+    for (let i = 0; i < flags.length; i++) ops.add(flags[i]!);
+    ops.add(len.length);
+    for (let l = 0; l < len.length; l++) ops.add(len[l]!);
+    ops.add(0);
+    for (let l = 0; l < len.length; l++) {
+      for (let i = corner[l]!, e = i + len[l]!; i < e; i++) {
+        const k = 3 * faces[i]!;
+        fl.add(pts[k]!);
+        fl.add(pts[k + 1]!);
+        fl.add(pts[k + 2]!);
+      }
+    }
+    return true;
   }
 
   polyline(target: RecDef, points: readonly Point3[], options: { closed?: boolean }): void {

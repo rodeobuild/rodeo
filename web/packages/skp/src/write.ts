@@ -26,7 +26,7 @@ import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, 
 import { ringsOf, type FlatObject } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { CLASSIC_OP, classicWarmInput, ClassicRecorder } from "./classicRecord.ts";
+import { CLASSIC_OP, classicWarmInput, ClassicRecorder, RecDef } from "./classicRecord.ts";
 import { VFF_OP, VffRecorder, vffWarmInput, type Shadow } from "./vffRecord.ts";
 import { ZIP_OP, zipWarmInput } from "./zipRust.ts";
 
@@ -861,8 +861,30 @@ function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<
   }
   const drawn = new Uint8Array(soft.length);
   let count = 0;
+  // the recorder takes a face with no texture by its corners' numbers: no point, loop or option is made for it
+  const numbered = target instanceof RecDef ? target : null;
+  const newEdges: number[] = [];
+  const newFlags: number[] = [];
+  const putNumbered = (rec: RecDef, corner: number[], len: number[], edge: number[], flag: Uint8Array, piece: number): boolean => {
+    newEdges.length = 0;
+    newFlags.length = 0;
+    for (let li = 0; li < len.length; li++) {
+      const ids = edge[li]!;
+      for (let i = 0, n = len[li]!; i < n; i++) {
+        const e = faces[ids + i]!;
+        if (drawn[e] || newEdges.includes(e)) continue;
+        newEdges.push(e);
+        newFlags.push(flag[e]!);
+      }
+    }
+    if (!rec.addNumbered(pts, faces, corner, len, newFlags, r.material[piece], r.tag[piece])) return false;
+    for (let i = 0; i < newEdges.length; i++) drawn[newEdges[i]!] = 1;
+    count++;
+    return true;
+  };
   // the loops of one face (or one triangle): loop l is `len[l]` corners at `corner[l]` in `faces`, its edge ids at `edge[l]`
   const put = (corner: number[], len: number[], edge: number[], flag: Uint8Array, uv: UvPair[] | undefined, piece: number): boolean => {
+    if (numbered && !uv) return putNumbered(numbered, corner, len, edge, flag, piece);
     const next: [Point3, Point3, boolean][] = [];
     const fresh: number[] = [];
     for (let li = 0; li < len.length; li++) {

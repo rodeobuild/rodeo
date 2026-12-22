@@ -331,4 +331,10 @@ Done, two commits (the same file bytes before and after each; the checks above p
      options spread (about 0.9 s on the Loft in the second pass's profile). The output could be written per face into one
      typed buffer if openskp took one.
   5. edge_chain, new_of_known and span_of in classic.rs are unchanged (the second pass's list, items 2).
+- Later the same evening, on the Loft (377 MB of SketchUp output, other work running, so the spread is wide): `edge_chain`
+  carries a corner's slot from one edge to the next, where it looked every corner of a loop up twice (5.62, 6.35, 6.70 s
+  to 5.33, 5.97, 5.68 in three alternated pairs); and item 4 for faces with no texture: the recorder takes them
+  by their corners' numbers (`RecDef.addNumbered`), so no point, tuple, loop or option is made. Seven alternated pairs of the
+  second alone: median 6.61 to 5.94 s, peak the same within the spread (4,175 and 4,140 MB). 569 public drawings export to
+  the same bytes, and the eight skp checks pass. Textured faces still go the old way.
 - No change to docs/formats/skp.md: the file bytes are the same, and nothing about the format was learned.
