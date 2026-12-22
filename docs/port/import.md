@@ -74,12 +74,16 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   before (two runs), 58 and 110 after; longest stretch 363 and 370 → 58 and 60; total 657 and 666 → 674 and 680 (+2 to 3%,
   inside the run-to-run spread of 20 to 40 ms; the worker starts and compiles laz-perf on each first read). The 6 MB uncompressed
   LAS was already held for 56 ms and stays on the page's reader for its size (a LAS is not compressed: nothing to decode).
-- **Reading DXF, DWG and DGN: what the page holds** (2026-12-22, `web/scripts/_aside_clone_bench.ts`, Node, parse in TypeScript
-  and then structuredClone of the drawing, medians of 7; the object counts are the drawing's): DXF example_2000 (1.4 MB): parse
-  17 ms, clone 15 ms, 57,116 objects; DWG libredwg-2004-material (1.5 MB): parse 7, clone 0, 231 objects; DWG libredwg-2018
-  Dynblocks (2.2 MB): parse 156, clone 60, 169,792 objects; DGN 1264t (5.3 MB): parse 28, clone 95, 278,146 objects. So a
-  plain hand-over of a parsed drawing costs about what the parse saves for DXF and DGN. (The page's split between reading and
-  placing is measured in the browser below, not yet.)
+- **DXF, DWG and DGN in a worker: not kept** (2026-12-22, `web/scripts/_aside_phase_bench.ts`, the parse timed in the page
+  against the structuredClone of its result, warm, medians; the open's first total and held time from the freeze bench above).
+  The page's reading of these is a small share of the open; the rest is placing, which stays on the page. DXF example_2000
+  (1.4 MB, 57,116 objects): parse 8 ms warm (29 first), clone 11, open 384 total, 121 held. DWG libredwg-2018-Dynblocks (2.2
+  MB, 169,792 objects): parse 56 (98 first), clone 45. DWG libredwg-2004-material (1.5 MB): parse 2, clone 0, open 223 total, 93
+  held. DGN 1264t (5.3 MB, 278,146 objects): parse 11 (26 first), clone 69, open 624 total, 390 held. A worker hands back what
+  it parsed as a structuredClone that costs as much as the parse saves (DGN: more), and the clone's page-side half is about
+  the same; a cheaper hand-over could save at most the parse, about 10 to 50 ms of 220 to 620 ms, so none is shipped. The
+  reading of these formats is not what holds the page: placing is (the object building through the session; see the Mesh
+  placement and DXF placement lines above). Rhino's parse is 300 ms of its page (below), so it is the one worth a worker.
 - **Workers built in pieces** (`web/vite.config.ts`, `worker.format`), 2026-12-22: Vite builds a worker as one file unless
   told otherwise, so the converter's worker was 8.1 MB and fetched whole to read one file. As ES modules it starts with 2.1 MB
   and fetches the reader it needs: a DWG converted to PDF fetches 2.6 MB of script in all (was 8.2), a SketchUp file 3.7
