@@ -32,25 +32,6 @@ export class OccWorkerNotStarted extends Error {
 export const OCC_OUT_OF_MEMORY = "Array buffer allocation failed";
 
 /**
- * Every ArrayBuffer under `value` (the typed arrays' buffers, once each), to be transferred with it. Plain objects and
- * arrays are walked; a value with no buffer of its own is left to the copy.
- */
-export function buffersOf(value: unknown, into: Set<ArrayBuffer> = new Set(), seen: Set<object> = new Set()): ArrayBuffer[] {
-  if (value === null || typeof value !== "object" || seen.has(value)) return [...into];
-  seen.add(value);
-  if (ArrayBuffer.isView(value)) {
-    if (value.buffer instanceof ArrayBuffer) into.add(value.buffer);
-    return [...into];
-  }
-  if (value instanceof ArrayBuffer) {
-    into.add(value);
-    return [...into];
-  }
-  for (const v of Object.values(value)) buffersOf(v, into, seen);
-  return [...into];
-}
-
-/**
  * The read `job` made in a worker of its own: its result, or the reader's own error (the same message the page gives).
  * Rejects with OccWorkerNotStarted when no worker could start, so the caller reads on the page.
  */

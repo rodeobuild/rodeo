@@ -6,7 +6,8 @@ import { letGoOfIdleMemory } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { loadCsgWasm } from "./csgWasm.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
-import { buffersOf, meshReader, readMesh } from "./meshReaders.ts";
+import { meshReader, readMesh } from "./meshReaders.ts";
+import { buffersOf } from "./transfer.ts";
 
 export interface MeshReadRequest {
   readonly format: string;

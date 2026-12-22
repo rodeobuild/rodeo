@@ -7,7 +7,8 @@ import { parseSat } from "@rodeo.build/acis/satFile";
 import { readFcstd } from "@rodeo.build/fcstd";
 import { usePrepared, withWasm } from "./formatWasm.ts";
 import { occtLib, releaseOcct } from "./occtLib.ts";
-import { buffersOf, type OccReply, type OccRequest } from "./occtRead.ts";
+import type { OccReply, OccRequest } from "./occtRead.ts";
+import { buffersOf } from "./transfer.ts";
 
 const post = (m: OccReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
 
@@ -35,7 +36,7 @@ self.onmessage = async (e: MessageEvent<OccRequest>) => {
     } finally {
       releaseOcct();
     }
-    post({ type: "done", result }, buffersOf(result) as Transferable[]);
+    post({ type: "done", result }, buffersOf(result));
   } catch (err) {
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });
   }

@@ -57,10 +57,19 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   with missing, short and not-a-number places, repeated corners and -0). The home: 6.5 → 3.9 s, longest stretch 4.1 → 1.6 s.
   Tried and not kept: making the textures' previews with canvas.toBlob (Chromium encodes in the page's idle time: total
   +0.7 s for a tenth less held).
-- **Reading on the page** (`web/src/app/meshImport.ts`, readModel), logged 2026-12-22: IFC, Rhino, SketchUp, FBX, glTF, OBJ
-  and the CAD formats are read on the editor's main thread, so the page stands still for the read: about 0.7 s on the IFC
-  house's second open, seconds on a large STEP file. Archicad, Revit and the native CAD formats already have workers. The
-  STEP, IGES, BREP and FreeCAD reads are being moved first; the rest should follow the same way.
+- **Reading off the page** (`web/src/app/meshRead.ts`, `web/src/app/meshRead.worker.ts`, `web/src/app/meshReaders.ts`),
+  2026-12-22: a model file of 1 MB or more is read in a worker, by the readers the page uses (one table, 35 formats) with
+  the page's compiled modules; the model's buffers are transferred (the 34 MB home crosses in 9 ms, the IFC house in 4).
+  The worker is kept 30 s for the next file: ended at once, the IFC house's second open took 0.3 s longer. Held in all on a
+  first open, before and after: IFC 1,049 → 556 ms, SketchUp 381 → 193, Blender 360 → 77, 3MF 892 → 232, Sweet Home 3D
+  3,769 → 2,142, CityGML 177 → 0; totals level or lower. `web/scripts/mesh-read-check.ts` reads each file both ways in
+  Chromium and compares the models to the bit, whole and cut in half: 94 public files of 34 kinds, 0 differences, the same
+  errors. STEP, IGES, BREP, ACIS and FreeCAD have their own worker (`web/src/app/occtRead.ts`; see [formats](formats.md)).
+  Still read on the page: Rhino (its progress and rhino3dm), LAS, DXF, DWG and DGN. What holds the page now is placing.
+- **Workers built in pieces** (`web/vite.config.ts`, `worker.format`), 2026-12-22: Vite builds a worker as one file unless
+  told otherwise, so the converter's worker was 8.1 MB and fetched whole to read one file. As ES modules it starts with 2.1 MB
+  and fetches the reader it needs: a DWG converted to PDF fetches 2.6 MB of script in all (was 8.2), a SketchUp file 3.7
+  (was 9.0), each about 0.25 s sooner on localhost, more over a network.
 - **Mesh placement: op 925's memory** (`web/packages/format/src/wasm.ts`, `rust/src/wasm.rs`): the module's memory grows (its doubling policy and the take-the-rest step) past live data. On the rst .nwc sample the op calls took external memory from 1.4 GB to 5.2 GB, peak 4.4 to 5.9 GB; parts above 2^18 corner numbers went back to TypeScript for that, and peaks are now at the TypeScript's level. The bridge is format's: a bridge change would let big parts use the op.
 
 - **What each module call sends** (2026-12-22, every flow of flow-bench, plain and `--wide`, with each op's encoding timed against its work): two ops sent far more than they worked on, both fixed the same day (`growBoxParts`, vwx 1430, joined every corner of an import for a bounding box: TypeScript again; `printGroups`, rhino 73: op 74 takes a file in one call). Everything else is under 65 ms a file. Handed back after working: only tekla's reader (92 ms, one file).

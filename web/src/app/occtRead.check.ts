@@ -3,7 +3,8 @@
 // browser does when a worker can't start). The worker itself (occtRead.worker.ts) needs a browser: its models are
 // compared with the page's in Chromium (the hash run, docs/port/formats.md), not here.
 // Run from web/: npx tsx src/app/occtRead.check.ts
-import { buffersOf, readOcc } from "./occtRead.ts";
+import { readOcc } from "./occtRead.ts";
+import { buffersOf } from "./transfer.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -23,6 +24,7 @@ const found = buffersOf(model);
 check(found.length === 4, `buffersOf finds the four distinct buffers (${found.length})`);
 check(found.every((b) => b instanceof ArrayBuffer), "buffersOf gives ArrayBuffers only");
 check(new Set(found).size === found.length, "buffersOf gives each buffer once");
+check(buffersOf(new Map([["a", new Uint8Array(3)]])).length === 1, "buffersOf looks into a Map");
 check(buffersOf(null).length === 0 && buffersOf(5).length === 0 && buffersOf("text").length === 0, "buffersOf of a scalar is empty");
 
 // no Worker here: the read is made on the page, and its own error comes through with its message
