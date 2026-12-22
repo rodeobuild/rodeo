@@ -634,8 +634,33 @@ Where the time goes (`--top 12` profiles, the worst of each):
   read goes through `onDocChange` → `pruneSelection` → `doc.object` → the object index's `patch` (34 ms). The same edit in 2D
   stays under 100 ms. A node probe of the same deletes (no editor, no 3D view) costs 1 to 2 ms in all, so the extra time
   comes from what the editor does around the edit in 3D, not from the index alone. The line numbers the profiler gives for `objectIndex.ts` do not match the file, so the cause inside `patch`
-  is not pinned. Open: the next step is a profile with source maps on, or a counter inside `patchLayer`.
+  was not pinned here; it was found the same evening, see the next section.
 
 Fixes this pass: none committed. The one tried (the paste's format table) showed no gain and was reverted; each of the causes
 above is exact-or-nothing, and the two that would be big (the moved meshes' plan lines and geometry) need a shift that is
 not bit-exact, or a change to the 3D builder's keeping, which is the sh3d team's and the 3D view's area.
+
+## 2026-12-22: objects put in or taken out of a big group
+
+An imported drawing is one group, and `patchInside` only answered when each record had another in its place. A delete, copy,
+group, undo or redo changes how many there are, so the object index read the whole group again: all 66,054 objects of the DGN
+water mains for one line. (The Node probe above missed it because the drawing has no group until the editor imports it.)
+`patchHeld` (objectIndex.ts) reads what is new, drops what is gone, reads the groups round them again and keeps the rest. It
+hands back to the old way inside anything but plain groups, when the change could move which records are objects, and when
+something that draws in plan comes or goes beside a mesh.
+
+DGN water mains, `ops-bench.ts mains`, median of three, two runs each way, alternated, ms to the frame that shows it:
+
+| Command | 2D before | 2D now | 3D before | 3D now |
+|---|--:|--:|--:|--:|
+| duplicate one | 77, 105 | 47, 51 | 118, 133 | 99, 106 |
+| delete one | 73, 75 | 55, 56 | 120, 133 | 97, 107 |
+| undo | 68, 82 | 47, 54 | 119, 133 | 82, 83 |
+| redo | 66, 71 | 46, 47 | 118, 119 | 82, 82 |
+| group 20 | 86, 90 | 42, 57 | 119, 133 | 83, 83 |
+
+`objectIndexInside.check.ts` now also groups and ungroups, and fails if `patchHeld` never answers: 2,422 checks on made-up
+and public drawings, 0 failed. Planted faults in the runs after the change, in the groups' own bounds and in the mesh rule
+each fail it. Dropping three of the guards (`owned !== known`, `eb += next - ea`, a kept record whose parent changed) does
+not, so no case in the check reaches those. `ops-bench.ts --same`, 2D: 45 steps on the DGN and 46 on the sh3d home, 0
+differ. Left: about 80 ms of a 3D edit here is outside this.

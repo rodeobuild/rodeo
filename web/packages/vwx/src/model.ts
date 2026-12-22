@@ -2406,7 +2406,7 @@ export class Model implements VwxDocument {
     };
     // a worksheet is read by objects only where an image of one is placed
     const sheetsUnread = !findRecOfType(this.recList, WORKSHEET_IMAGE);
-    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames(sheetsUnread) }, sheetsUnread, fromModule: () => this.moduleLayers(layers) };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, idOf: guidOf, changed, visitor, names: { map: this.names, fixed: this.fixedNames(sheetsUnread) }, sheetsUnread, fromModule: () => this.moduleLayers(layers) };
   }
 
   /**

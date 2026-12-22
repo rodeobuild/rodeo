@@ -1,5 +1,5 @@
 // Checks that an edit to objects inside groups (an imported drawing is one group) leaves the object index as building it whole
-// makes it (objectIndex.ts's patchInside). Run from web/:
+// makes it (objectIndex.ts's patchInside, and patchHeld where whole objects come or go). Run from web/:
 //   npx tsx packages/vwx/src/objectIndexInside.check.ts [drawing.vwx ...]
 // A made-up drawing, and each drawing given, has its objects put in groups, some in groups of groups, then random edits: moves,
 // colours, classes, sizes, turns, order, shadows, copies, deletes, undo and redo. After each the index kept from edit to edit
@@ -32,6 +32,16 @@ proto.patchInside = function (...a: unknown[]): unknown {
   const n = used.get(step) ?? used.set(step, [0, 0]).get(step)!;
   n[out ? 0 : 1]++;
   if (out) inside++;
+  return out;
+};
+
+const usedHeld = new Map<string, [number, number]>();
+const held = ObjectIndex.prototype as unknown as { patchHeld(...a: unknown[]): unknown };
+const patchHeld = held.patchHeld;
+held.patchHeld = function (...a: unknown[]): unknown {
+  const out = patchHeld.apply(this, a);
+  const n = usedHeld.get(step) ?? usedHeld.set(step, [0, 0]).get(step)!;
+  n[out ? 0 : 1]++;
   return out;
 };
 
@@ -111,7 +121,7 @@ function run(name: string, bytes: Uint8Array | null, edits: number): void {
     const before = new Map(s.doc.objects(l).map((o) => [o.id, o]));
     const was = inside;
     const ids = pick(rnd() < 0.5 ? 1 : 5);
-    const what = ["move", "move", "move", "colour", "class", "turn", "order", "shadow", "copy", "delete", "undo", "undo", "redo", "name", "scale", "two moves", "hide a layer", "layer scale", "layer name"][int(19)];
+    const what = ["move", "move", "move", "copy", "delete", "delete", "undo", "group", "ungroup", "colour", "class", "turn", "order", "shadow", "copy", "delete", "undo", "undo", "redo", "name", "scale", "two moves", "hide a layer", "layer scale", "layer name"][int(25)];
     attempt(what, () => {
       if (what === "move") s.moveObjects(ids, int(20) - 10, int(20) - 10);
       else if (what === "colour") s.setAttributes(ids, { penFore: int(200) });
@@ -124,6 +134,8 @@ function run(name: string, bytes: Uint8Array | null, edits: number): void {
       else if (what === "shadow") s.setDropShadow(ids, { offset: 0.1, angle: 315, blur: 0.05, opacity: 50, color: 0 });
       else if (what === "copy") s.duplicateObjects(ids, 5, 5);
       else if (what === "delete") s.deleteObjects(ids.slice(0, 1));
+      else if (what === "group") s.groupObjects(ids);
+      else if (what === "ungroup") s.ungroupObjects(list.filter((o) => o.type === 11).slice(-1).map((o) => o.id));
       else if (what === "undo") s.undo();
       else if (what === "redo") s.redo();
       else if (what === "name") s.setObjectName(ids[0], `n${n}`);
@@ -168,6 +180,41 @@ for (const to of ["front", "back"] as const) {
   }
 }
 
+// a mesh in a group shows its own lines in plan only where nothing beside it draws: a line taken out of the group, put back and
+// copied changes the mesh, which no record of its own says (patchHeld must read it again)
+{
+  const s = openVwx(blankDrawing("mm"), "mesh.vwx");
+  const a = s.doc.layers()[0].id;
+  s.addMeshes(a, [[[0, 0, 0, 500, 0, 0, 500, 400, 0], [0, 0, 100, 500, 0, 100, 500, 400, 100]]], s.createClass("Meshes"));
+  const mesh = s.doc.objects(a).find((o) => o.type === 40)!.id;
+  const lines = s.addObjects(a, shapes(40));
+  s.groupObjects([mesh, lines[1]]);
+  const plan = (d: { object(id: string): ObjectInfo | null }): string => json(d.object(mesh)?.planLines ?? null);
+  const seen = new Set<string>();
+  const same = (what: string): void => {
+    checks++;
+    s.doc.objects(a);
+    const got = plan(s.doc);
+    seen.add(got);
+    if (got !== plan(openVwx(s.doc.toBytes(), "again.vwx").doc)) {
+      failures++;
+      console.log(`FAIL a mesh beside a line: ${what}: not as the file reopened`);
+    }
+  };
+  same("grouped");
+  s.deleteObjects([lines[1]]);
+  same("the line deleted");
+  s.undo();
+  same("the line back");
+  s.redo();
+  same("the line gone again");
+  checks++;
+  if (seen.size < 2) {
+    failures++;
+    console.log("FAIL a mesh beside a line: its plan never changed, so nothing was checked");
+  }
+}
+
 for (let k = 0; k < 6; k++) run(`made up ${k}`, null, 220);
 for (const f of process.argv.slice(2)) run(basename(f), new Uint8Array(readFileSync(f)), 60);
 for (const what of ["move", "colour", "class", "turn", "undo"]) {
@@ -177,6 +224,14 @@ for (const what of ["move", "colour", "class", "turn", "undo"]) {
     console.log(`FAIL patchInside never answered for: ${what}`);
   }
 }
+for (const what of ["copy", "delete", "group", "ungroup", "undo"]) {
+  checks++;
+  if (!usedHeld.get(what)?.[0]) {
+    failures++;
+    console.log(`FAIL patchHeld never answered for: ${what}`);
+  }
+}
+console.log(`objects put in or taken out: ${[...usedHeld].map(([k, [y, n]]) => `${k} ${y}/${y + n}`).join(", ")}`);
 console.log([...used].map(([k, [y, n]]) => `${k} ${y}/${y + n}`).join(", "));
 console.log(`${checks} checks, ${inside} edits patched inside their groups, ${failures} failed`);
 process.exit(failures ? 1 : 0);

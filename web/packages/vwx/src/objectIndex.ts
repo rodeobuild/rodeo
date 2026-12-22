@@ -11,7 +11,8 @@
 // long as every record between the layers that the changes reach is the same record as before.
 // Only the top-level objects the change touches are indexed again, and the lookups by id are
 // patched; where such an object is a group, only the objects in it that changed are, when the edit
-// put a record in the place of each (patchInside). Anything else is indexed whole, as before.
+// put a record in the place of each (patchInside) or put whole objects in it or took them out (patchHeld). Anything else is
+// indexed whole, as before.
 
 import type { Rec } from "./records.ts";
 import { changedSpan, type Span } from "./splice.ts";
@@ -72,10 +73,12 @@ export interface IndexSource {
    * and open viewport annotations after that, inside their sheet's records
    */
   readonly layers: readonly { readonly rec: Rec; readonly id: string; readonly counted: boolean }[];
-  /** the objects directly on a layer */
+  /** the objects directly on a layer (or in any record) */
   kids(layer: Rec): readonly Rec[];
   /** kids(layer) of those at the records [from, to); null unless which children are objects is settled before `stable` */
   kidsIn?(layer: Rec, from: number, to: number, stable: number): readonly Rec[] | null;
+  /** an object's id, from its record */
+  idOf?(rec: Rec): string;
   /**
    * Where `to` (these records) can differ from `from`: outside [s, eb) of `from` and [s, ea) of `to` the records are
    * the same and hang where they hung. Null when not known.
@@ -432,6 +435,8 @@ export class ObjectIndex {
         const kept = this.patchInside(prev, src, at, s, ea);
         if (kept) return kept;
       }
+      const held = this.patchHeld(prev, src, at, s, eb, ea);
+      if (held) return held;
       for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
       for (let i = s; i < ea; i++) {
         for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
@@ -565,6 +570,222 @@ export class ObjectIndex {
     const layers = prev.layers.slice();
     layers[at] = { ...p, list, shown };
     return { recs: src.recs, header: src.header, context: src.context, idx, layers };
+  }
+
+  /**
+   * The index after an edit that put whole objects into a plain group, took them out of it or put others in their place
+   * (one deleted, copied, grouped, or an undo of those). An imported drawing is one group, so patchLayer would read all of
+   * it again for one line deleted. In plain groups all the way up to the layer, the objects beside those neither read them
+   * nor are read by them, but that a mesh goes by whether anything beside it draws in plan (drawsPlan); and the groups they
+   * are in change only in their bounds. So what is new is read, what is gone is dropped, those groups are read again and
+   * every other object is kept. Null, having changed nothing, when the edit is any other.
+   */
+  private patchHeld(prev: Built, src: IndexSource, at: number, s: number, eb: number, ea: number): Built | null {
+    const p = prev.layers[at];
+    const l = src.layers[at];
+    const idOf = src.idOf;
+    if (!idOf) return null;
+    const { recs: before } = prev;
+    const { recs: after } = src;
+    const { objects, recs } = prev.idx;
+    const delta = ea - eb;
+    if (l.rec.index !== p.start || lastOf(l.rec) !== p.end + delta) return null;
+    // past the groups that changed only in their bounds, on the way to what changed: [s, eb) was there, [s, ea) is
+    const groups = new Set<Rec>();
+    for (; s < eb && s < ea; s++) {
+      const was = itemAt(before, s)!;
+      const now = itemAt(after, s)!;
+      if (was === now) continue;
+      if (now.type !== GROUP || !sameplace(was, now) || !sameBut(was.data, now.data, BOUNDS_AT, BOUNDS_END)) break;
+      groups.add(now);
+    }
+    // and without the same records at the end of both, none of them in what changed
+    const till = ea;
+    while (eb > s && ea > s && itemAt(before, eb - 1) === itemAt(after, ea - 1)) {
+      eb--;
+      ea--;
+    }
+    for (let i = ea; i < till; i++) {
+      const up = itemAt(after, i)!.parent;
+      if (!up || (up.index >= s && up.index < ea)) return null;
+    }
+    if (eb === s && ea === s) return null;
+    // the group they are in: found from a new record, else from an object taken out
+    let holder: Rec | null = null;
+    if (ea > s) {
+      const path: Rec[] = [];
+      for (let r: Rec | null = itemAt(after, s)!; r !== l.rec; r = r.parent) {
+        if (!r) return null;
+        path.unshift(r);
+      }
+      // the innermost of the plain groups from the layer down that start before them; an object in it that changed inside
+      // is read from its start
+      let k = 0;
+      while (k < path.length && path[k].type === GROUP && path[k].index < s) k++;
+      if (k === 0 || k === path.length) return null;
+      holder = path[k - 1];
+      s = path[k].index;
+    } else {
+      const was = objects.get(idOf(itemAt(before, s)!));
+      const up = was?.parentId ? recs.get(was.parentId) : undefined;
+      if (!up || up.type !== GROUP) return null;
+      const id = was!.parentId!;
+      holder = up;
+      for (const g of groups) if (idOf(g) === id) holder = g;
+    }
+    if (!holder || holder.index >= s || itemAt(after, holder.index) !== holder) return null;
+    const chain: Rec[] = [];
+    for (let r: Rec | null = holder; r !== l.rec; r = r.parent) {
+      if (!r || r.type !== GROUP) return null;
+      chain.unshift(r);
+    }
+    // a group elsewhere that changed
+    for (const g of groups) if (!chain.includes(g)) return null;
+    const holderId = idOf(holder);
+    // the objects there now, one after another with nothing between that is no object
+    // which of the group's children are objects goes by the first of them with none after it (auxCount): it is settled when
+    // that one is before the change, or is the terminator after it both before and now
+    const all = holder.children;
+    let end = 0;
+    while (end < all.length && all[end].hasNext) end++;
+    if (end === all.length || (all[end].index >= s && (all[end].type !== 0 || all[end].index < ea))) return null;
+    const ends = all[end].index >= s;
+    const kids = src.kids(holder).filter((c) => c.index >= s && c.index < ea);
+    if (ea > s && kids.length === 0) return null;
+    let next = s;
+    for (const c of kids) {
+      if (c.index !== next) return null;
+      next = lastOf(c) + 1;
+    }
+    if (next < ea) return null;
+    // the last one goes on into records the edit left alone
+    eb += next - ea;
+    ea = next;
+    // (many of them: reading the whole of it again costs no more)
+    if ((eb - s + (ea - s)) * 4 > p.list.length) return null;
+    // the objects that were there: a run of the list, all in this group or in one another
+    const list = p.list;
+    const gone = new Set<Rec>();
+    let known = 0;
+    for (let i = s; i < eb; i++) {
+      const r = itemAt(before, i)!;
+      if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+      gone.add(r);
+      if (recs.get(idOf(r)) === r) {
+        known++;
+        if (ends && !r.hasNext && objects.get(idOf(r))?.parentId === holderId) return null;
+      }
+      else if (i === s || (r.parent && idOf(r.parent) === holderId)) return null;
+    }
+    for (let i = s; i < ea; i++) {
+      const t = itemAt(after, i)!.type;
+      if (t === SYMBOL_DEF || t === WORKSHEET) return null;
+    }
+    let from: number;
+    if (eb > s) from = list.indexOf(objects.get(idOf(itemAt(before, s)!))!);
+    else {
+      // after the object the record before them is in, and what follows it from before them
+      let r: Rec | null = itemAt(after, s - 1)!;
+      while (r && r !== l.rec && (recs.get(idOf(r))?.index ?? -1) !== r.index) r = r.parent;
+      const beside = r && r !== l.rec ? objects.get(idOf(r)) : undefined;
+      from = beside ? list.indexOf(beside) : -1;
+      if (from >= 0) {
+        from++;
+        while (from < list.length && (derived(list[from].id) || (recs.get(list[from].id)?.index ?? Infinity) < s)) from++;
+      }
+    }
+    if (from < 0) return null;
+    const ids = new Set<string>([holderId]);
+    let to = from;
+    let owned = 0;
+    let draws = false;
+    const plan = (o: ObjectInfo): boolean => o.type !== MESH && o.type !== GROUP && o.shape !== null;
+    for (; to < list.length; to++) {
+      const o = list[to];
+      if (!derived(o.id)) {
+        if (!gone.has(recs.get(o.id)!)) break;
+        if (o.parentId === null || !ids.has(o.parentId)) return null;
+        ids.add(o.id);
+        owned++;
+      }
+      if (this.dupIds.has(o.id) || objects.get(o.id) !== o) return null;
+      draws ||= plan(o);
+    }
+    if (owned !== known) return null;
+    // read what is there now, the index left alone
+    type Added = Parameters<AddObject>;
+    const heads: Added[] = [];
+    const adds: Added[] = [];
+    const visit = src.visitor(l.rec, l.id, (...added) => void (heads.length < chain.length ? heads : adds).push(added));
+    visit(chain[0], { through: new Set(chain), targets: new Set(kids) });
+    if (heads.length !== chain.length || heads.some((h, k) => h[1] !== chain[k] || this.dupIds.has(h[0].id))) return null;
+    const were = new Set<ObjectInfo>();
+    for (let i = from; i < to; i++) were.add(list[i]);
+    const fresh = new Set<string>();
+    for (const [o] of adds) {
+      const had = objects.get(o.id);
+      if (this.dupIds.has(o.id) || fresh.has(o.id) || (had && !were.has(had)) || prev.layers.some((x) => x.id === o.id)) return null;
+      fresh.add(o.id);
+      draws ||= plan(o);
+    }
+    const places = chain.map((g) => {
+      const o = objects.get(idOf(g));
+      return o ? list.indexOf(o) : -1;
+    });
+    if (places.some((i) => i < 0 || i >= from)) return null;
+    // the run the top group has among the layer's objects
+    const start = p.start;
+    let run = 0;
+    let hi = p.runs.length / 3;
+    while (run < hi) {
+      const mid = (run + hi) >>> 1;
+      if (p.runs[3 * mid] + start < chain[0].index) run = mid + 1;
+      else hi = mid;
+    }
+    const count = p.runs.length / 3;
+    if (run >= count || p.runs[3 * run] + start !== chain[0].index || p.runs[3 * run + 1] + start + delta !== lastOf(chain[0])) return null;
+    // something that draws in plan came or went beside a mesh
+    if (draws) for (let i = p.runs[3 * run + 2], e = run + 1 < count ? p.runs[3 * run + 5] : list.length; i < e; i++) if (list[i].type === MESH) return null;
+    // the other layers, moved along when after it
+    const layers: Layer[] = [];
+    for (let k = 0; k < src.layers.length; k++) {
+      const q = prev.layers[k];
+      const now = src.layers[k];
+      if (k === at) {
+        layers.push(p);
+        continue;
+      }
+      const shift = q.start > p.end ? delta : 0;
+      if (now.id !== q.id || now.rec.index !== q.start + shift || lastOf(now.rec) !== q.end + shift) return null;
+      layers.push(shift ? { ...q, start: q.start + shift, end: q.end + shift } : q);
+    }
+    const idx: Index = { byLayer: new Map(prev.idx.byLayer), objects, recs, classCounts: prev.idx.classCounts };
+    const recheck = new Set<string>();
+    for (let i = from; i < to; i++) this.drop(list[i], idx, l.counted, recheck);
+    const made: ObjectInfo[] = [];
+    const add = this.adder(idx, made, l.counted, recheck);
+    for (const a of adds) add(...a);
+    const now = list.slice(0, from).concat(made, list.slice(to));
+    chain.forEach((g, k) => {
+      if (!groups.has(g)) return;
+      const one: ObjectInfo[] = [];
+      this.drop(list[places[k]], idx, l.counted, recheck);
+      this.adder(idx, one, l.counted, recheck)(...heads[k]);
+      now[places[k]] = one[0];
+    });
+    if (this.bail) return null;
+    const moved = made.length - (to - from);
+    const runs = p.runs.slice();
+    runs[3 * run + 1] += delta;
+    for (let k = run + 1; k < count; k++) {
+      runs[3 * k] += delta;
+      runs[3 * k + 1] += delta;
+      runs[3 * k + 2] += moved;
+    }
+    const shown = p.shown === list && !made.some((o) => this.unlisted.has(o)) ? now : this.shownOf(now);
+    idx.byLayer.set(l.id, shown);
+    layers[at] = { id: p.id, start, end: p.end + delta, list: now, shown, runs };
+    return { recs: after, header: src.header, context: src.context, idx, layers };
   }
 
   /**
