@@ -41,7 +41,7 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
   timelapse's opening and saved copies wrote the whole drawing on the main thread. A drawing of 4 MB of records or more is
   now written a slice at a time and compressed in the workers, as Save to a file already was. In Chromium
   (`scripts/view-bench.ts`, "copy out") the longest frame goes from 283 to 17 ms on a 54 MB drawing, 67 to 17 on two others,
-  and the copy is ready sooner. Same bytes, edits made meanwhile left out (`web/src/app/writeOut.check.ts`). Save to Cloud
+  and the copy is ready sooner. Same bytes, edits made meanwhile left out (`web/src/app/documentBytes.check.ts`). Save to Cloud
   notes edits from before the writing starts, not after it.
 - Frames a moving pointer asks for, 2026-12-22: every hover frame drew the grid, the document and the selection's outlines
   again whenever the document pass took under 30 ms (KEEP_MS). A page that took over 1.5 ms is copied once the view rests
