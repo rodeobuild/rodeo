@@ -2661,7 +2661,8 @@ function sameButShown(a: Rec, b: Rec, at: number): boolean {
  * Whether an edit left every object it didn't reach drawn as it was. What an object is drawn with besides its own records:
  * the layer it is on (its texture, whether it is a design layer), the classes, resources, symbols, colours and formats, and
  * of the names the plug-in formats' only. So a layer or a class shown or hidden, a whole layer come or gone, and any other
- * name leave the meshes be; `renamed` gives the names that differ.
+ * name leave the meshes be; `renamed` gives the names that differ. A symbol's definition is only drawn where it is placed,
+ * and an object says which it places (KeptObject.placed): keptAfter drops those.
  */
 function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet<number>): boolean {
   const both = change.both();
@@ -2697,17 +2698,29 @@ function drawnAsBefore(doc: Model, change: RecChange, renamed: () => ReadonlySet
     if (r.parent?.type === LAYER) return NOT_GEOMETRY.has(r.type) && !whole.has(r.parent);
     if (inLayers) return false;
     let top = r;
-    while (top.parent) top = top.parent;
-    return top.type !== LAYER;
+    while (top.parent && top.type !== SYMBOL_DEFINITION) top = top.parent;
+    return top.type !== LAYER && top.type !== SYMBOL_DEFINITION;
   };
   if (gone.some(other) || fresh.some(other)) return false;
+  if (!inLayers && placedBefore(doc, gone, fresh)) return false;
   if (names) for (const k of renamed()) if (doc.isFormat(k)) return false;
   return true;
 }
 
+/** Whether a definition that is new was placed already, by an instance that found none until now (and so doesn't say it places it). */
+function placedBefore(doc: Model, gone: readonly Rec[], fresh: readonly Rec[]): boolean {
+  const news = new Set<number>();
+  for (const r of fresh) if (r.type === SYMBOL_DEFINITION) news.add(r.nameIndex);
+  for (const r of gone) if (r.type === SYMBOL_DEFINITION) news.delete(r.nameIndex);
+  if (!news.size) return false;
+  const made = new Set(fresh);
+  for (const r of doc.recs) if (r.type === SYMBOL_INSTANCE && news.has(u16(r.data, 0x8e)) && !made.has(r)) return true;
+  return false;
+}
+
 /**
  * What is still good of `kept` after an edit: nothing unless the objects it didn't reach are drawn as they were
- * (drawnAsBefore), and then every object but the ones it reached.
+ * (drawnAsBefore), and then every object but the ones it reached, themselves or in a symbol they place.
  */
 export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange, renamed: () => ReadonlySet<number>): KeptModel | null {
   const reached = change.reached();
@@ -2721,6 +2734,11 @@ export function keptAfter(doc: Model, kept: KeptModel | null, change: RecChange,
     kept.objects.delete(r);
   }
   for (const r of reached) kept.members.delete(r);
+  if (change.reaches((r) => r.type === SYMBOL_DEFINITION)) {
+    for (const of of [kept.objects, kept.members] as Map<Rec, KeptObject>[]) {
+      for (const [r, { placed }] of of) if (placed) for (const def of placed.keys()) if (reached.has(def)) of.delete(r);
+    }
+  }
   if (change.changes((r) => r.type === SYMBOL_INSTANCE || r.type === SYMBOL_DEFINITION)) kept.placements = null;
   return kept;
 }

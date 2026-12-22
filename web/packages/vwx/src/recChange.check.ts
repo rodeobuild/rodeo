@@ -163,18 +163,28 @@ function keeps(what: string, edit: () => void, ids: readonly string[] = [], afte
   keeps("delete the layer", () => s.deleteLayer(third), doc.objects(third).map((o) => o.id));
   keeps("undo deleting it", () => s.undo());
   // a symbol of a mesh, placed: what it holds is drawn with every place it has
+  const before = new Set(tops(a).map((o) => o.id));
   const block = s.addMeshes(a, [slab(0, 12000)]);
-  step("a symbol of a mesh", () => s.createSymbol(block, "Kept check block"));
+  keeps("a symbol of a mesh", () => s.createSymbol(block, "Kept check block"), block);
   const blockDef = doc.symbolDefs().find((d) => d.name === "Kept check block")?.index;
   check(blockDef !== undefined, "a symbol of a mesh is made");
   if (blockDef !== undefined) {
     const at = (): string => json(doc.model3d().map((m) => [...m.triangles.slice(0, 9)]));
-    step("place it", () => s.insertSymbol(a, blockDef, { x: 9000, y: 0 }));
+    const placed: string[] = [];
+    const blockPlaces = tops(a).filter((o) => o.type === 15 && !before.has(o.id)).map((o) => o.id);
+    keeps("place it", () => placed.push(s.insertSymbol(a, blockDef, { x: 9000, y: 0 })), blockPlaces);
+    // and in another symbol, placed too: an edit in the first is seen there
+    let outer = "";
+    step("place one to go in another", () => (outer = s.insertSymbol(a, blockDef, { x: 15000, y: 0 })));
+    keeps("a symbol of a symbol", () => s.createSymbol([outer], "Kept check outer"), [...blockPlaces, ...placed, outer]);
+    const places = tops(a).filter((o) => o.type === 15 && !before.has(o.id)).map((o) => o.id);
+    check(places.length >= 3, `the symbol is placed three ways (${places.length})`);
+    const seen = (): number => new Set(doc.model3d().filter((m) => places.includes(m.objectId)).map((m) => m.color)).size;
     const was = at();
     step("move the mesh in it", () => {
       const open = doc.openSymbol(blockDef)!;
       try {
-        s.moveObjects([tops(open)[0]!.id], 500, 300);
+        s.moveObjects([tops(open).find((o) => o.type === 40)!.id], 500, 300);
       } finally {
         doc.openSymbol(null);
       }
@@ -183,14 +193,19 @@ function keeps(what: string, edit: () => void, ids: readonly string[] = [], afte
     // a colour changes no box, so no placed copy's own record: only the definition's
     const colours = (): string => json(doc.model3d().map((m) => m.color));
     const wasColours = colours();
-    step("recolour the mesh in it", () => {
+    check(seen() === 1, "the places are one colour");
+    keeps("recolour the mesh in it", () => {
       const open = doc.openSymbol(blockDef)!;
       try {
-        s.setAttributes([tops(open)[0]!.id], { fillFore: 90, fillBack: 91, fillPattern: 1 });
+        s.setAttributes([tops(open).find((o) => o.type === 40)!.id], { fillFore: 90, fillBack: 91, fillPattern: 1 });
       } finally {
         doc.openSymbol(null);
       }
-    });
+    }, places);
+    check(seen() === 1, "and stay one colour, in the symbol in a symbol too");
+    keeps("undo the recolour", () => s.undo(), places);
+    check(colours() === wasColours, "undone in the model too");
+    keeps("redo the recolour", () => s.redo(), places);
     check(colours() !== wasColours, "the mesh recoloured in its symbol is seen in the model");
     keeps("name one beside it", () => s.setObjectName(two!, "Kept check beside"), [two!]);
   }
