@@ -28,6 +28,7 @@ pub mod mode;
 pub mod mask;
 pub mod object;
 pub mod paint_basic;
+pub mod paint_stroke;
 pub mod paint_erase;
 pub mod paint_fill;
 pub mod paint_retouch;

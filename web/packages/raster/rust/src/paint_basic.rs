@@ -436,6 +436,10 @@ pub fn call(own: u32, mut input: Value) -> Result<Value, String> {
         3 => colour_replace(&mut input),
         4 => mixer(&mut input),
         5 | 6 => held_start::call(own, &mut input),
+        7 => crate::paint_stroke::hold(&mut input),
+        8 => crate::paint_stroke::drop_stroke(&input),
+        11 => crate::paint_stroke::dabs_op(&mut input, false),
+        12 => crate::paint_stroke::dabs_op(&mut input, true),
         _ => Err(format!("no operation {own} in paint_basic")),
     }
 }
