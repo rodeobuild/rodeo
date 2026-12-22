@@ -72,5 +72,5 @@ sh3d Loft 874 to 85 ms, a Revit project 202 to 87, ifc4 house 135 to 85. Checks:
 differ from a view made from nothing).
 
 The whole object index is built in TypeScript again, 58 ms sooner on an ifc4 house and 80 on a Revit project (formats.md, Object index).
-Still open: a new hatch, line type or text
-style still drops the 3D model as a worksheet did.
+A new line type or text style (and the font it adds) keeps the 3D model too. A new hatch, tile or gradient still drops it: those colour
+3D faces.

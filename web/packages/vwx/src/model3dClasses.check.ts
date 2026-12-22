@@ -70,6 +70,8 @@ for (const [n, file] of process.argv.slice(2).entries()) {
     sheetTest("undo of that", () => void s.undo());
     sheetTest("undo of the worksheet", () => void s.undo());
   }
+  sheetTest("a new line type", () => void s.createLineType("Check dashes", [0.1, 0.05], new Map()));
+  sheetTest("a new text style", () => void s.createTextStyle("Check text", { font: "Arial", points: 12, hAlign: 1, vAlign: 1 }, new Map()));
   for (const [i, c] of doc.classes().slice(0, 12).entries()) {
     test(`class ${i} filled anew`, () => s.setClassAttributes(c.index, { fillFore: 20 + i, fillPattern: 1 }));
     test(`class ${i} half clear`, () => s.setClassAttributes(c.index, { fillOpacity: 50 }));
