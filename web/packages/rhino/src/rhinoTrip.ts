@@ -12,7 +12,7 @@ import { meshPieces } from "@rodeo.build/vwx/edit";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
 import type { FlatObject, Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
-import { faceCount, facesOf, NO_WASM } from "@rodeo.build/format";
+import { faceCount, type FlatFaces, NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** What a Rhino file's top-level object was as it came in, in the drawing's millimetres, to know it by later. */
@@ -62,14 +62,14 @@ export interface RhinoPrints {
  */
 export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = {}): RhinoPrints {
   const mm = file.frame?.mm ?? 1;
-  // every group of faces (a part's, a symbol's) is cut into its pieces here, then printed in one call (printGroups)
-  const list: PieceGroups = { flat: [], lens: [], groups: [] };
+  // every group of faces (a part's, a symbol's) is held flat here, then cut into pieces and printed in one call (printFaces)
+  const list = new FaceGroups();
   // an object's faces wait for their group's print, and keep their place among the rest
   const objects: (RhinoPrint | FacesWait)[] = [];
   const walk = (n: MeshTreeNode): void => {
     for (const p of n.parts) {
       if (!p.source || !faceCount(p)) continue;
-      const group = addGroup(list, facesOf(p), mm);
+      const group = list.add([p]);
       objects.push({ group, id: p.source, color: p.color ? hexOf(p.color) : undefined, tag: p.tag });
     }
     // 2D shapes are in millimetres already
@@ -89,9 +89,9 @@ export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = 
   if (file.tree) walk(file.tree.top);
   const blocks = (file.tree?.symbols ?? []).map((s) => {
     const parts = s.content.parts.filter((p) => faceCount(p));
-    return { s, parts: parts.length, group: parts.length ? addGroup(list, parts.flatMap((p) => facesOf(p)), mm) : -1 };
+    return { s, parts: parts.length, group: parts.length ? list.add(parts) : -1 };
   });
-  const reach = printGroups(list);
+  const reach = printFaces(list, mm);
   const out: RhinoPrint[] = [];
   for (const o of objects) {
     if (!("group" in o)) {
@@ -127,30 +127,6 @@ export interface PieceGroups {
   readonly groups: number[];
 }
 
-/** Adds a group of faces (each cut into the pieces a mesh object keeps, as the import does) to `list`; its index. */
-function addGroup(list: PieceGroups, faces: readonly (readonly number[])[], mm: number): number {
-  let count = 0;
-  for (const f of faces) {
-    for (const piece of meshPieces(f.map((v) => v * mm))) {
-      for (const v of piece) list.flat.push(v);
-      list.lens.push(piece.length);
-      count++;
-    }
-  }
-  list.groups.push(count);
-  return list.groups.length - 1;
-}
-
-/**
- * Each group's reach and area, in one call (operation 73, rust/src/trip.rs's print_groups_value); printGroupsTs is the
- * TypeScript it is checked against, and the fallback when no module is in use.
- */
-function printGroups(list: PieceGroups): { box: number[]; area: number }[] {
-  const out = wasm.call(73, [list.flat, list.lens, list.groups]);
-  const rows = out === NO_WASM ? printGroupsTs(list) : (out as number[][]);
-  return rows.map((r) => ({ box: r.slice(0, 6), area: r[6]! }));
-}
-
 /**
  * printGroups in TypeScript: each group's pieces, each rounded to single precision (Math.fround), their reach and the
  * area of their fans, as seven numbers (the reach's six, then the area). Pieces are taken in order, group by group.
@@ -170,6 +146,93 @@ export function printGroupsTs(list: PieceGroups): number[][] {
     }
     return [...box, area];
   });
+}
+
+/**
+ * The import prints' faces, held flat for the one call that prints them: each group's faces (its parts' faces, or a
+ * symbol's, one after another) in one Float64Array of corners and one Uint32Array of where each face starts, and each
+ * group's face count. A group is a part's (or a block's) faces, as rhinoPrints adds them.
+ */
+class FaceGroups {
+  private xyz = new Float64Array(3 * 256);
+  private starts = new Uint32Array(64);
+  private len = 0;
+  private faces = 0;
+  /** each group's face count, in order */
+  readonly groups: number[] = [];
+
+  /** Adds a group made of these parts' faces, in order; its index. */
+  add(parts: readonly FlatFaces[]): number {
+    let count = 0;
+    for (const p of parts) count += faceCount(p);
+    let total = 0;
+    for (const p of parts) total += p.xyz.length;
+    if (this.len + total > this.xyz.length) this.grow(this.len + total);
+    if (this.faces + count > this.starts.length) {
+      const s = new Uint32Array(Math.max(this.starts.length * 2, this.faces + count));
+      s.set(this.starts.subarray(0, this.faces));
+      this.starts = s;
+    }
+    for (const p of parts) {
+      this.xyz.set(p.xyz, this.len);
+      for (let i = 0; i < faceCount(p); i++) this.starts[this.faces++] = this.len + p.starts[i]!;
+      this.len += p.xyz.length;
+    }
+    this.groups.push(count);
+    return this.groups.length - 1;
+  }
+
+  /** The corners (x y z each), every face's start and then the end, and the groups' face counts, for printFaces. */
+  view(): { xyz: Float64Array; starts: Uint32Array; groups: Uint32Array } {
+    const starts = new Uint32Array(this.faces + 1);
+    starts.set(this.starts.subarray(0, this.faces));
+    starts[this.faces] = this.len;
+    return { xyz: this.xyz.subarray(0, this.len), starts, groups: Uint32Array.from(this.groups) };
+  }
+
+  private grow(need: number): void {
+    let size = this.xyz.length * 2;
+    while (size < need) size *= 2;
+    const a = new Float64Array(size);
+    a.set(this.xyz.subarray(0, this.len));
+    this.xyz = a;
+  }
+}
+
+/**
+ * Each group's reach and area, in one call (operation 74, rust/src/mesh.rs's faces_print_value): each face scaled by
+ * `mm`, cut into the pieces a mesh object holds (meshPieces), each piece rounded to single precision, then its reach
+ * and the area of its fans. printFacesTs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function printFaces(list: FaceGroups, mm: number): { box: number[]; area: number }[] {
+  const v = list.view();
+  const out = wasm.call(74, [v.xyz, v.starts, v.groups, mm]);
+  const rows = out === NO_WASM ? printFacesTs(v, mm) : (out as number[][]);
+  return rows.map((r) => ({ box: r.slice(0, 6), area: r[6]! }));
+}
+
+/** printFaces in TypeScript (rows of six reach numbers and the area), the same values as the module gives. */
+export function printFacesTs(v: { xyz: ArrayLike<number>; starts: ArrayLike<number>; groups: ArrayLike<number> }, mm: number): number[][] {
+  let face = 0;
+  const rows: number[][] = [];
+  for (let g = 0; g < v.groups.length; g++) {
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let area = 0;
+    for (let k = 0; k < v.groups[g]!; k++) {
+      const s = v.starts[face]!;
+      const e = v.starts[face + 1]!;
+      face++;
+      const scaled: number[] = [];
+      for (let i = s; i < e; i++) scaled.push(v.xyz[i]! * mm);
+      for (const piece of meshPieces(scaled)) {
+        const c = piece.map(Math.fround);
+        for (let i = 0; i + 2 < c.length; i += 3) widen(box, c[i]!, c[i + 1]!, c[i + 2]!);
+        for (let i = 3; i + 5 < c.length; i += 3) area += triangleArea(c, 0, i, i + 3);
+      }
+    }
+    rows.push([...box, area]);
+  }
+  return rows;
 }
 
 /** Which of a drawing's objects are still the Rhino file's, and what of the file is gone. */

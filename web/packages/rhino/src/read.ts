@@ -27,13 +27,14 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { CLOUD_POINTS_MAX, cloudStride, NO_WASM, placementOf, type MeshCloud, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
+import { CLOUD_POINTS_MAX, cloudStride, NO_WASM, placementOf, type FlatFaces, type MeshCloud, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
+import { meshFacesFlat } from "./rhinoMeshFaces.ts";
 import { faceNormal, followObject, isDefaultChannel, isEvaluatedMapping, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
 import { fillFieldsAll, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
@@ -1298,10 +1299,71 @@ function readPoint(s: Scan, p: Point, item: Item): void {
   pushShape(s, { kind: "locus", at: plan(s, at) }, item);
 }
 
-/** Faces (each corner's x, y, z) and, where the part shows an image, each corner's (u, v) on it. */
+/**
+ * Faces held flat (FlatFaces: each corner's x, y, z, and where each face starts) and, where the part shows an image,
+ * each corner's (u, v) on it, in the corners' order.
+ */
 interface Faces {
+  faces: FlatFaces;
+  uvs: Float64Array | null;
+}
+
+/** Faces one array each, for the readers that build them face by face (a SubD, its places); flatArrFaces makes them flat. */
+interface FacesArr {
   faces: number[][];
   uvs: number[][] | null;
+}
+
+/** The flat form of faces given one array each (the corners, and the places one list a face). */
+function flatArrFaces(g: FacesArr): Faces {
+  return { faces: flatFaces(g.faces), uvs: g.uvs ? flatNumbers(g.uvs) : null };
+}
+
+/** Numbers of several lists, one after another, as one Float64Array. */
+function flatNumbers(lists: readonly ArrayLike<number>[]): Float64Array {
+  let total = 0;
+  for (const l of lists) total += l.length;
+  const out = new Float64Array(total);
+  let at = 0;
+  for (const l of lists) {
+    out.set(l, at);
+    at += l.length;
+  }
+  return out;
+}
+
+/** No faces, with places when the texture is on (the part is then waiting for its mesh). */
+function noFaces(uvw: unknown): Faces {
+  return { faces: flatFaces([]), uvs: uvw ? new Float64Array(0) : null };
+}
+
+/** The faces of several readers' pieces, one after another; the places only when every piece has them (and the texture is on). */
+function concatFaces(pieces: readonly Faces[], uvw: unknown): Faces {
+  let corners = 0;
+  let faces = 0;
+  for (const g of pieces) {
+    corners += g.faces.xyz.length;
+    faces += faceCount(g.faces);
+  }
+  const xyz = new Float64Array(corners);
+  const starts = new Uint32Array(faces + 1);
+  let at = 0;
+  let k = 0;
+  for (const g of pieces) {
+    xyz.set(g.faces.xyz, at);
+    for (let i = 0; i < faceCount(g.faces); i++) starts[k++] = at + g.faces.starts[i]!;
+    at += g.faces.xyz.length;
+  }
+  starts[faces] = corners;
+  const uvs = uvw && pieces.every((g) => g.uvs) ? flatNumbers(pieces.map((g) => g.uvs!)) : null;
+  return { faces: { xyz, starts }, uvs };
+}
+
+/** The corners of face k, one [x, y, z] each. */
+function cornersOf(f: FlatFaces, k: number): number[][] {
+  const out: number[][] = [];
+  for (let i = f.starts[k]!; i < f.starts[k + 1]!; i += 3) out.push([f.xyz[i]!, f.xyz[i + 1]!, f.xyz[i + 2]!]);
+  return out;
 }
 
 /** A mesh's faces (quads as four corners, triangles as three) as one part. */
@@ -1311,7 +1373,7 @@ function readMesh(s: Scan, mesh: Mesh, item: Item): void {
 
 /** A Brep's render mesh, face by face, as one part; the faces missing theirs wait for the mesher (see Unmeshed). */
 function readBrep(s: Scan, brep: Brep, item: Item): void {
-  const out: Faces = { faces: [], uvs: item.look.uvw ? [] : null };
+  const pieces: Faces[] = [];
   const bare: number[] = [];
   const list = brep.faces();
   try {
@@ -1323,10 +1385,7 @@ function readBrep(s: Scan, brep: Brep, item: Item): void {
           bare.push(i);
           continue;
         }
-        for (const f of got.faces) out.faces.push(f);
-        // a face without texture coordinates leaves the whole part without its image
-        if (out.uvs && got.uvs) for (const u of got.uvs) out.uvs.push(u);
-        else out.uvs = null;
+        pieces.push(got);
       } finally {
         free(face);
       }
@@ -1334,6 +1393,8 @@ function readBrep(s: Scan, brep: Brep, item: Item): void {
   } finally {
     free(list);
   }
+  // a face without texture coordinates leaves the whole part without its image
+  const out = concatFaces(pieces, item.look.uvw);
   if (bare.length) addUnmeshed(s, item, out, rhinoBody(brep, bare));
   else addPart(s, item, out);
 }
@@ -1344,7 +1405,7 @@ function readExtrusion(s: Scan, ext: Extrusion, item: Item): void {
   if (got) return addPart(s, item, got);
   const brep = ext.toBrep(true);
   try {
-    addUnmeshed(s, item, { faces: [], uvs: item.look.uvw ? [] : null }, brep ? rhinoBody(brep) : null);
+    addUnmeshed(s, item, noFaces(item.look.uvw), brep ? rhinoBody(brep) : null);
   } finally {
     free(brep);
   }
@@ -1354,7 +1415,7 @@ function readExtrusion(s: Scan, ext: Extrusion, item: Item): void {
 function readSurface(s: Scan, surface: Surface, item: Item): void {
   const brep = s.rhino.Brep.createFromSurface(surface);
   try {
-    addUnmeshed(s, item, { faces: [], uvs: item.look.uvw ? [] : null }, brep ? rhinoBody(brep) : null);
+    addUnmeshed(s, item, noFaces(item.look.uvw), brep ? rhinoBody(brep) : null);
   } finally {
     free(brep);
   }
@@ -1371,7 +1432,7 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const fine = subdivide(net, subdLevels(sides, net.faces.length));
   const { uvw, projection } = item.look;
   const mapped = uvw && !projection && item.mapping ? item.mapping : null;
-  const out: Faces = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
+  const out: FacesArr = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
   const mappedFaces: MappedFace[] = [];
   const projectedFaces: ProjectedFace[] = [];
   for (const f of fine.faces) {
@@ -1380,11 +1441,11 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
     const corners = item.mirror ? [...before].reverse() : before;
     out.faces.push(corners.flat());
     if (out.uvs && projection) projectedFaces.push(projectedFace(out.uvs, corners, projection === "wcsBox", uvw!));
-    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, before, mapped, uvw!, !!item.mirror));
+    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out.uvs, before, mapped, uvw!, !!item.mirror));
   }
   fillMappedUvs(mappedFaces);
   fillProjectedUvs(projectedFaces);
-  addPart(s, item, out);
+  addPart(s, item, flatArrFaces(out));
 }
 
 /** A SubD's parts as rhino3dm gives them at runtime (its typings leave them out). */
@@ -1828,53 +1889,78 @@ function arcShape(s: Scan, c: Curve): NewShape | null {
  * image (its texture coordinates through the texture's placement) when it shows one and the mesh has them.
  */
 function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
+  const { uvw, projection } = item.look;
   const verts = mesh.vertices();
   const faces = mesh.faces();
-  const { uvw, projection } = item.look;
   const coords = uvw && !projection ? mesh.textureCoordinates() : null;
   try {
     const n = verts.count;
-    const p: number[][] = [];
-    for (let i = 0; i < n; i++) p.push(verts.get(i));
-    let t: number[][] | null = null;
-    const mappedFaces: MappedFace[] = [];
-    const projectedFaces: ProjectedFace[] = [];
-    if (uvw && coords && coords.count === n) {
-      const raw: number[][] = [];
-      for (let i = 0; i < n; i++) raw.push(coords.get(i));
-      // coordinates Rhino cached from another mapping (the surface's own, say) are not the ones it draws the object's mapping with
-      if (!item.mapping || cachedFromMapping(p, raw, faces, item.mapping)) {
-        t = raw.map(([u, v]) => [uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
-      } else log(s, "object mapping applied over the mesh's cached texture coordinates (made by another mapping)");
+    // rhino3dm's single-precision buffers, copied out in one call (the same values as each vertex's get); a mesh with
+    // double-precision vertices, or whose buffers don't fit, is read a vertex at a time
+    const buffers = n > 0 && !verts.useDoublePrecisionVertices ? (mesh.toThreejsBuffers(false) as { position?: Float32Array; uv?: Float32Array }) : null;
+    const pos = buffers?.position && buffers.position.length === 3 * n ? buffers.position : vertexArray(verts, n);
+    // each face's four indices, a triangle's third repeated as its fourth (rhino3dm's own list, read in one pass)
+    const idx = new Int32Array(4 * faces.count);
+    for (let f = 0; f < faces.count; f++) {
+      const q = faces.get(f);
+      for (let j = 0; j < 4; j++) idx[4 * f + j] = q[j]!;
+    }
+    // the mesh's own (u, v) a vertex, when it has one for every vertex
+    const raw = coords && coords.count === n ? (buffers?.uv && buffers.uv.length === 2 * n ? buffers.uv : coordsArray(coords, n)) : null;
+    // coordinates Rhino cached from another mapping (the surface's own, say) are not the ones it draws the object's mapping with
+    let places: Float32Array | Float64Array | null = null;
+    if (uvw && raw) {
+      if (!item.mapping || cachedFromMapping(pos, raw!, { count: faces.count, get: (f) => [0, 1, 2, 3].map((j) => idx[4 * f + j]!) }, item.mapping)) places = raw;
+      else log(s, "object mapping applied over the mesh's cached texture coordinates (made by another mapping)");
     }
     const projected = uvw && projection ? { uvw, box: projection === "wcsBox" } : null;
     // a mapping the object has, where Rhino hasn't cached its coordinates in the mesh, or cached them from another mapping
-    const mapped = uvw && !projection && !t && item.mapping ? item.mapping : null;
-    const out: Faces = { faces: [], uvs: t || projected || mapped ? [] : null };
-    for (let f = 0; f < faces.count; f++) {
-      const q = faces.get(f);
-      // a triangle is a quad whose last two corners are the same
-      const idx = q[2] === q[3] ? [q[0], q[1], q[2]] : [q[0], q[1], q[2], q[3]];
-      if (idx.some((i) => !(i >= 0 && i < n)) || new Set(idx).size < 3) {
-        count(s, "bad face");
-        continue;
-      }
-      // the triangle's corners before a mirror turns them over: the mapping reads the object's own side (its normal, from these)
-      const before = mapped ? idx.map((i) => p[i]) : null;
-      if (item.mirror) idx.reverse();
-      out.faces.push(idx.flatMap((i) => p[i]));
-      if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
-      else if (projected) projectedFaces.push(projectedFace(out.uvs!, idx.map((i) => p[i]), projected.box, projected.uvw));
-      else if (mapped) mappedFaces.push(mappedFace(out, before!, mapped, uvw!, !!item.mirror));
+    const mapped = uvw && !projection && !places && item.mapping ? item.mapping : null;
+    const got = meshFacesFlat(pos, idx, !!item.mirror, places, places && uvw ? uvw : null);
+    if (got.bad) s.skipped["bad face"] = (s.skipped["bad face"] ?? 0) + got.bad;
+    if (!projected && !mapped) return { faces: got.faces, uvs: got.uvs };
+    // the places of a projection or a mapping are worked out face by face (rhinoMapping's functions), each into its slot
+    const f = got.faces;
+    const slots: number[][] = [];
+    const mappedFaces: MappedFace[] = [];
+    const projectedFaces: ProjectedFace[] = [];
+    for (let k = 0; k < faceCount(f); k++) {
+      const corners = cornersOf(f, k);
+      if (projected) projectedFaces.push(projectedFace(slots, corners, projected.box, projected.uvw));
+      // the corners before a mirror turns them over: a mapping reads the object's own side (its normal, from these)
+      else if (mapped) mappedFaces.push(mappedFace(slots, item.mirror ? [...corners].reverse() : corners, mapped, uvw!, !!item.mirror));
     }
     fillMappedUvs(mappedFaces);
     fillProjectedUvs(projectedFaces);
-    return out;
+    return { faces: f, uvs: flatNumbers(slots) };
   } finally {
     free(verts);
     free(faces);
     free(coords);
   }
+}
+
+/** A mesh's vertices, x, y, z a vertex, one Float64Array (rhino3dm's get for each vertex). */
+function vertexArray(verts: { get(i: number): number[] }, n: number): Float64Array {
+  const out = new Float64Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    const p = verts.get(i);
+    out[3 * i] = p[0]!;
+    out[3 * i + 1] = p[1]!;
+    out[3 * i + 2] = p[2]!;
+  }
+  return out;
+}
+
+/** A mesh's texture coordinates, u, v a vertex, one Float64Array (rhino3dm's get for each vertex). */
+function coordsArray(coords: { get(i: number): number[] }, n: number): Float64Array {
+  const out = new Float64Array(2 * n);
+  for (let i = 0; i < n; i++) {
+    const c = coords.get(i);
+    out[2 * i] = c[0]!;
+    out[2 * i + 1] = c[1]!;
+  }
+  return out;
 }
 
 /**
@@ -1885,8 +1971,9 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
  * at least half agree, each face up to a whole-number offset (a box side or a turn round a cylinder repeats). On the
  * public files whose cache was made by the mapping 97% of faces agree; a surface-parameter cache agrees on none.
  */
-function cachedFromMapping(p: readonly number[][], raw: readonly number[][], faces: ReturnType<Mesh["faces"]>, rec: TextureMappingRecord): boolean {
+function cachedFromMapping(pos: ArrayLike<number>, uv: ArrayLike<number>, faces: { readonly count: number; get(f: number): number[] }, rec: TextureMappingRecord): boolean {
   const total = faces.count;
+  const n = pos.length / 3;
   if (total === 0) return true;
   const step = Math.max(1, Math.floor(total / 256));
   let tried = 0;
@@ -1894,8 +1981,8 @@ function cachedFromMapping(p: readonly number[][], raw: readonly number[][], fac
   for (let f = 0; f < total; f += step) {
     const q = faces.get(f);
     const idx = q[2] === q[3] ? [q[0], q[1], q[2]] : [q[0], q[1], q[2], q[3]];
-    if (idx.some((i) => !(i >= 0 && i < p.length))) continue;
-    const corners = idx.map((i) => p[i]);
+    if (idx.some((i) => !(i >= 0 && i < n))) continue;
+    const corners = idx.map((i) => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!]);
     const normal = faceNormal(corners);
     if (normal.every((v) => v === 0)) continue;
     tried++;
@@ -1906,8 +1993,8 @@ function cachedFromMapping(p: readonly number[][], raw: readonly number[][], fac
       const c = mappingCoords(rec, corners[k], normal);
       if (!c) return true;
       const [u, v] = placeMapping(rec, c);
-      const du = raw[idx[k]][0] - u;
-      const dv = raw[idx[k]][1] - v;
+      const du = uv[2 * idx[k]!]! - u;
+      const dv = uv[2 * idx[k]! + 1]! - v;
       if (k === 0) {
         ou = Math.round(du);
         ov = Math.round(dv);
@@ -1958,9 +2045,9 @@ interface MappedFace {
 }
 
 /** A mapped face's place in its object's uvs: an empty list now, filled by fillMappedUvs once the object's faces are read. */
-function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], mirror: boolean): MappedFace {
+function mappedFace(list: number[][], corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], mirror: boolean): MappedFace {
   const slot: number[] = [];
-  out.uvs!.push(slot);
+  list.push(slot);
   return { corners, mirror, rec, uvw, slot };
 }
 
@@ -2279,7 +2366,7 @@ function rgbOf(c: unknown): Rgb | undefined {
  * looking as it renders: with its image where its faces have their places on it.
  */
 function addPart(s: Scan, item: Item, got: Faces): void {
-  if (got.faces.length === 0) return;
+  if (faceCount(got.faces) === 0) return;
   logPlotColour(s, item);
   const part = partOf(item, got);
   s.out.parts.push(part);
@@ -2290,14 +2377,13 @@ function addPart(s: Scan, item: Item, got: Faces): void {
 function partOf(item: Item, got: Faces): MeshPart {
   const { colour, opacity, texture } = item.look;
   const sets = setsOf(item);
-  const flat = flatFaces(got.faces);
   return {
     name: item.name,
-    ...flat,
+    ...got.faces,
     ...(item.tag ? { tag: item.tag } : {}),
     ...(colour ? { color: colour } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
-    ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, ...flatUvs(got.uvs!, flat.starts) } : {}),
+    ...(texture !== undefined && got.uvs ? { texture, uvs: got.uvs } : {}),
     ...(item.source ? { source: item.source } : {}),
     ...(sets ? { extras: sets } : {}),
   };
