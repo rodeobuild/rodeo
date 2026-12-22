@@ -522,6 +522,29 @@ if (dir) {
   console.log(`     ${rewritten} of ${files.length} written out again`);
 }
 
+// an object flattened to a line has nothing SketchUp takes: it is left out, on its own, in a group and as a symbol, and the rest
+// is written; a drawing with nothing else says so in words, or in 2025 (which takes an empty file) is empty
+{
+  // as near flat as a real roof tile was: exactly flat ones never reach the drawing
+  const line = flatFaces([[7615.969427114447, 197.10079416928323, 2973.3409511926875, 7672.778686892032, 197.1007915327536, 3001.718150187038, 7644.374057003239, 197.1007928510184, 2987.529550689863]]);
+  const flatten = (beside: boolean) => {
+    const t = openVwx(blankDrawing("mm"), "Flat.vwx");
+    const on = t.doc.layers()[0].id;
+    t.addMeshModel(on, { symbols: [{ name: "Squashed", content: { parts: [line] } }], top: { instances: [{ symbol: 0, matrix: at(0, 0, 0) }], groups: [{ name: "Tile", parts: [line] }, ...(beside ? [{ name: "Box", parts: [flatFaces(cube)] }] : [])] } });
+    return () => exportSkp(t.doc, new Set([on]), [], version);
+  };
+  const file = flatten(true)();
+  const cubeFaces = flatten(true)().faces;
+  check(file.bytes.length > 0 && cubeFaces === 6, `a flattened object is left out and the box beside it written (${cubeFaces} faces)`);
+  let said = "";
+  try {
+    flatten(false)();
+  } catch (err) {
+    said = err instanceof Error ? err.message : String(err);
+  }
+  check(said === (version === "2017" ? "there are no 3D objects on the design layers chosen" : ""), `flattened objects alone: ${said || "written"}`);
+}
+
 // then each other version, in a run of its own
 if (!process.env.SKP_VERSION) {
   for (const other of SKP_VERSIONS.filter((v) => v !== version)) {

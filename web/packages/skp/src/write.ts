@@ -456,7 +456,7 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
   // symbols come before any that place them, so one pass decides
   const draws = tree.symbols.map(() => false);
   const drawsAnything = (n: ModelTreeNode): boolean =>
-    n.pieces.some((p) => p.triangles.length >= 9 || (p.line && p.line.length >= 6)) || n.instances.some((i) => draws[i.symbol]) || n.groups.some(drawsAnything);
+    n.pieces.some((p) => hasArea(p.triangles) || (p.line && p.line.length >= 6)) || n.instances.some((i) => draws[i.symbol]) || n.groups.some(drawsAnything);
   tree.symbols.forEach((s, k) => (draws[k] = used.has(k) && drawsAnything(s.content)));
   const within = (n: ModelTreeNode): ModelTreeNode[] => [n, ...n.groups.flatMap(within)];
   const nodes = [...tree.symbols.filter((_, k) => draws[k]).map((s) => s.content), ...objects].flatMap(within);
@@ -532,6 +532,10 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     if (list) pushAll(list, chains);
     else byClass.set(cls, chains);
   }
+
+  // texts alone, or objects flattened to nothing: the 2017 writer takes no empty file, and its refusal is written for programmers
+  const loci = objects.flatMap(within).some((n) => n.pieces.some((p) => p.point)) || flat.some((f) => f.shape.kind === "locus" && f.shape.points[0]);
+  if (classic && !linework.size && !loci && !objects.some(drawsAnything)) throw new Error("there are no 3D objects on the design layers chosen");
 
   // the 2D loci's classes' tags too, before any definition is written (the 2017 writer adds a layer only before the
   // definitions); made here in the order the loci are, after the linework's, as the loci's own tags were made last
@@ -632,6 +636,24 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     skp.addConstructionPoint(at, tag === undefined ? undefined : { layer: tag });
   }
   return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size, lines, textsLeftOut };
+}
+
+/**
+ * Whether any of these triangles would be written: one with no area is left out (SLIVER, by the corners as they are welded), and
+ * SketchUp takes no component or group with nothing in it, so an object flattened to a line is left out whole.
+ */
+function hasArea(t: ArrayLike<number>): boolean {
+  const same = (a: number, b: number): boolean => [0, 1, 2].every((k) => Math.round(t[a + k]! * WELD) === Math.round(t[b + k]! * WELD));
+  for (let i = 0; i + 8 < t.length; i += 9) {
+    const ax = t[i + 3]! - t[i]!;
+    const ay = t[i + 4]! - t[i + 1]!;
+    const az = t[i + 5]! - t[i + 2]!;
+    const bx = t[i + 6]! - t[i]!;
+    const by = t[i + 7]! - t[i + 1]!;
+    const bz = t[i + 8]! - t[i + 2]!;
+    if (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) > SLIVER && !same(i, i + 3) && !same(i + 3, i + 6) && !same(i, i + 6)) return true;
+  }
+  return false;
 }
 
 /** list.push(...items) with no limit on how many: a call takes its arguments on the stack, which overflows past about 120,000. */
