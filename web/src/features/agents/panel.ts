@@ -615,7 +615,7 @@ function chatView(start: DrawingRef | null): Chat {
   function suggestionSet(): keyof typeof SUGGESTIONS {
     if (!bound?.isOpen()) return "blank";
     if (bound.selection().size) return "selection";
-    return bound.scene().drawnBounds(bound.activeLayerId()) ? "drawing" : "blank";
+    return bound.scene().anythingDrawn(bound.activeLayerId()) ? "drawing" : "blank";
   }
 
   let emptyKey = "";

@@ -441,6 +441,29 @@ export function composePlacement3(outer: Placement3, inner: Placement3): Placeme
   return out;
 }
 
+/**
+ * A mesh's plan lines (ObjectInfo.planLines) made the first time they are read, not when the index is built: a big import's
+ * index is built at once, and a mesh's lines are read only when the plan draws or picks it. Read as before, the lines
+ * are those meshPlan gives; a mesh with none reads as no planLines.
+ */
+function planLinesWhenRead(info: ObjectInfo, r: Rec): void {
+  let made: Float64Array | null | undefined;
+  Object.defineProperty(info, "planLines", {
+    enumerable: true,
+    configurable: true,
+    get(): Float64Array | undefined {
+      if (made === undefined) {
+        const lines = meshPlan(r);
+        made = lines?.length ? lines : null;
+      }
+      return made ?? undefined;
+    },
+    set(v: Float64Array | undefined) {
+      made = v ?? null;
+    },
+  });
+}
+
 const placedMeshPlans = new WeakMap<Uint8Array, Map<string, Float64Array | null>>();
 
 /**
@@ -2318,10 +2341,7 @@ export class Model implements VwxDocument {
           // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
           const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(c) : placedShape(c, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
-          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) {
-            const planLines = meshPlan(c);
-            if (planLines?.length) info.planLines = planLines;
-          }
+          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) planLinesWhenRead(info, c);
           if (clip) info.clip = clip;
           if (k !== 1) info.patternScale = k;
           if (outer.length > 0) info.inClasses = outer;

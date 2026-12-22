@@ -118,6 +118,15 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   (was 9.0), each about 0.25 s sooner on localhost, more over a network.
 - **Mesh placement: op 925's memory** (`web/packages/format/src/wasm.ts`, `rust/src/wasm.rs`): the module's memory grows (its doubling policy and the take-the-rest step) past live data. On the rst .nwc sample the op calls took external memory from 1.4 GB to 5.2 GB, peak 4.4 to 5.9 GB; parts above 2^18 corner numbers went back to TypeScript for that, and peaks are now at the TypeScript's level. The bridge is format's: a bridge change would let big parts use the op.
 
+- **Plan lines in the first draw, and the import's three rebuilds** (placing team, 2026-12-22, measured with the same
+  bench and a CPU profile of the first open, Chromium): on Sweet Home 3D the first index's plan lines are not on the
+  open's path any more, but the renderer's cull index (scene.ts cullIndex through rawBox, `planLinesBox`) reads every
+  mesh's lines when the plan is first drawn: 170 to 190 ms in the module (op 1118, one call a mesh). Lever: one module
+  call for a layer's meshes' lines, or a cull box that needs no lines (a superset is enough for the cull). Also: an
+  IFC import makes three changes that each rebuild the drawing (addMeshes, groupEach's groupAround, the property
+  attach): build 30 ms and rebuild 25 to 36 ms each on the IFC house. One plan for the meshes and their groups would
+  remove two. After the import, quickstart's `hasObjects` (features/quickstart/index.ts) builds the object index whole
+  (110 ms on Sweet Home 3D, outside importRead). Not changed yet.
 - **What each module call sends** (2026-12-22, every flow of flow-bench, plain and `--wide`, with each op's encoding timed against its work): two ops sent far more than they worked on, both fixed the same day (`growBoxParts`, vwx 1430, joined every corner of an import for a bounding box: TypeScript again; `printGroups`, rhino 73: op 74 takes a file in one call). Everything else is under 65 ms a file. Handed back after working: only tekla's reader (92 ms, one file).
 
 
@@ -131,6 +140,29 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 
 
 ## Resolved weak points
+
+- **Open holds the page: the first index and an import's property sets** (`web/packages/vwx/src/model.ts` planLinesWhenRead,
+  `web/packages/vwx/src/edit.ts` groupShell and addMeshGroups' `meshes`, `web/src/app/meshImport.ts` carryPropertiesOf and
+  attachSets, `web/src/app/scene.ts` anythingDrawn, `web/src/features/agents/panel.ts` suggestionSet; placing team,
+  2026-12-22). (1) A mesh's plan lines are made when first read, not when the object index is built (the same arrays
+  meshPlan gives; no mesh with none reads as planLines). (2) groupShell walks the drawing as objectWalk did, without the
+  generators, and passes a mesh over whole when none of its faces holds anything (a group is never among a mesh's
+  faces; the same template). (3) The property sets of an import's meshes are attached to the meshes the add gave, in
+  its order: no scan of the layer's objects (the index it forced was built and patched after each add). (4) The empty
+  agents chat asks scene.anythingDrawn (stops at the first thing drawn) instead of drawnBounds (every object's box).
+  Measured by `scripts/open-freeze-bench.ts`, two interleaved pairs, head then changed, first open (held | longest |
+  total, ms): IFC house 643 | 583 | 1,492 and 569 | 514 | 1,414 before; 464 | 464 | 1,364 and 486 | 429 | 1,321 after.
+  Clinic (IFC2X3, 18 MB): held 466 and 530 before, 500 and 529 after; total 1,900 and 1,983 before, 1,779 and 1,819
+  after. Sweet Home 3D (Loft, 34 MB): held 1,236 and 1,302 before, 1,294 and 1,247 after, total 3,160 and 3,258 before,
+  3,264 and 3,081 after (level, within the noise of this machine). The .vwx is the same bytes before and after
+  (seeded random and clock in Chromium, `documentBytes`): IFC house 15,214,407 bytes, Clinic 10,815,278, AC-20 Smiley
+  West 41,327, Loft 122,433,343. Checks: `web/packages/vwx/src/importPlace.check.ts` (2,167) and
+  `web/src/convert/importPlace.check.ts` (332) still pass; new: `web/packages/vwx/src/objectPlanLines.check.ts` (made-up
+  meshes and 53 public vwx meshes: the lines are meshPlanThrough's to the bit), `web/packages/vwx/src/addMeshIds.check.ts`
+  (60 drawings: the ids are the scan's, in order), `web/src/app/anythingDrawn.check.ts` (12 cases: equal to
+  drawnBounds !== null). Still held (Weak points): the cull index reads every mesh's plan lines on the first draw
+  (scene.ts cullIndex, rawBox), so Sweet Home's lines move, not go; and each import is three whole-drawing rebuilds
+  (addMeshes, groupAround, the property attach: 25 to 37 ms each on the IFC house, build plus rebuild).
 
 - A change for each record format, 2026-12-22: an IFC file's property sets each became a record format in a change of its own,
   with the building already placed. `createRecordFormats` makes them in one (`web/packages/vwx/src/importPlace.check.ts`,
