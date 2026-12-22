@@ -106,30 +106,25 @@ fn tone_is_identity(e: &Fx) -> bool {
         && sepia == 0.0
 }
 
-/// tone: the colour effects, pixel by pixel.
-fn tone(px: &mut [u8], e: &Fx) {
-    let gain = js::pow(2.0, (e.exposure / 100.0) * STOPS);
-    let k = contrast_slope(e.contrast);
-    let hi = (e.highlights / 100.0) * TONE;
-    let lo = (e.shadows / 100.0) * TONE;
-    let sat = 1.0 + e.saturation / 100.0;
-    let warm = (e.temperature / 100.0) * WARM;
-    let sepia = e.sepia / 100.0;
-    // p / 255 for each byte, the same division the TypeScript makes, looked up instead of divided
-    let unit: [f64; 256] = core::array::from_fn(|i| i as f64 / 255.0);
+/// The first stage of tone for one byte: its channel's unit value, inverted, then exposure and contrast about middle grey.
+/// It reads one channel only, so it is the same for any pixel with that byte, and the tables below are built from it.
+#[inline(always)]
+fn first_stage(p: u8, invert: bool, gain: f64, k: f64) -> f64 {
+    let mut r = p as f64 / 255.0;
+    if invert {
+        r = 1.0 - r;
+    }
+    (r * gain - 0.5) * k + 0.5
+}
+
+/// The colour effects with Highlights and Shadows (`LIGHT`), Saturation (`SAT`) and Sepia (`SEP`) each compiled in or out,
+/// so the pixel loop has no branch on them. `pre` holds each channel's first stage for every byte (see `first_stage`).
+fn tone_loop<const LIGHT: bool, const SAT: bool, const SEP: bool>(px: &mut [u8], pre: &[f64; 256], hi: f64, lo: f64, sat: f64, warm: f64, sepia: f64) {
     for p in px.chunks_exact_mut(4) {
-        let mut r = unit[p[0] as usize];
-        let mut g = unit[p[1] as usize];
-        let mut b = unit[p[2] as usize];
-        if e.invert {
-            r = 1.0 - r;
-            g = 1.0 - g;
-            b = 1.0 - b;
-        }
-        r = (r * gain - 0.5) * k + 0.5;
-        g = (g * gain - 0.5) * k + 0.5;
-        b = (b * gain - 0.5) * k + 0.5;
-        if truthy(hi) || truthy(lo) {
+        let mut r = pre[p[0] as usize];
+        let mut g = pre[p[1] as usize];
+        let mut b = pre[p[2] as usize];
+        if LIGHT {
             let l = 0.299 * r + 0.587 * g + 0.114 * b;
             // Highlights lifts (or lowers) the light parts; Shadows to the right darkens the dark ones
             let d = hi * smoothstep_half(0.5, l) - lo * (1.0 - smoothstep_half(0.0, l));
@@ -137,7 +132,7 @@ fn tone(px: &mut [u8], e: &Fx) {
             g += d;
             b += d;
         }
-        if sat != 1.0 {
+        if SAT {
             let l = 0.299 * r + 0.587 * g + 0.114 * b;
             r = l + (r - l) * sat;
             g = l + (g - l) * sat;
@@ -145,7 +140,7 @@ fn tone(px: &mut [u8], e: &Fx) {
         }
         r += warm;
         b -= warm;
-        if truthy(sepia) {
+        if SEP {
             let sr = 0.393 * r + 0.769 * g + 0.189 * b;
             let sg = 0.349 * r + 0.686 * g + 0.168 * b;
             let sb = 0.272 * r + 0.534 * g + 0.131 * b;
@@ -156,6 +151,52 @@ fn tone(px: &mut [u8], e: &Fx) {
         p[0] = clamp_u8(r * 255.0);
         p[1] = clamp_u8(g * 255.0);
         p[2] = clamp_u8(b * 255.0);
+    }
+}
+
+/// tone: the colour effects, pixel by pixel. Each channel's first stage is a 256-entry table, computed once per call with
+/// the same operations the pixel loop would do. When no step mixes the channels (no Highlights or Shadows, no Saturation,
+/// no Sepia), a channel's whole result is one more table: the picture is three lookups a pixel, the same bytes.
+fn tone(px: &mut [u8], e: &Fx) {
+    let gain = js::pow(2.0, (e.exposure / 100.0) * STOPS);
+    let k = contrast_slope(e.contrast);
+    let hi = (e.highlights / 100.0) * TONE;
+    let lo = (e.shadows / 100.0) * TONE;
+    let sat = 1.0 + e.saturation / 100.0;
+    let warm = (e.temperature / 100.0) * WARM;
+    let sepia = e.sepia / 100.0;
+    let light = truthy(hi) || truthy(lo);
+    let saturate = sat != 1.0;
+    let sepia_on = truthy(sepia);
+    let mut pre = [0.0f64; 256];
+    for v in 0..256 {
+        pre[v] = first_stage(v as u8, e.invert, gain, k);
+    }
+    if !light && !saturate && !sepia_on {
+        // r gets warm after its first stage, b loses it, g is untouched: each channel's final byte is one table
+        let mut lut = [[0u8; 256]; 3];
+        for v in 0..256 {
+            let f = pre[v];
+            lut[0][v] = clamp_u8((f + warm) * 255.0);
+            lut[1][v] = clamp_u8(f * 255.0);
+            lut[2][v] = clamp_u8((f - warm) * 255.0);
+        }
+        for p in px.chunks_exact_mut(4) {
+            p[0] = lut[0][p[0] as usize];
+            p[1] = lut[1][p[1] as usize];
+            p[2] = lut[2][p[2] as usize];
+        }
+        return;
+    }
+    match (light, saturate, sepia_on) {
+        (false, false, false) => unreachable!(),
+        (true, false, false) => tone_loop::<true, false, false>(px, &pre, hi, lo, sat, warm, sepia),
+        (false, true, false) => tone_loop::<false, true, false>(px, &pre, hi, lo, sat, warm, sepia),
+        (true, true, false) => tone_loop::<true, true, false>(px, &pre, hi, lo, sat, warm, sepia),
+        (false, false, true) => tone_loop::<false, false, true>(px, &pre, hi, lo, sat, warm, sepia),
+        (true, false, true) => tone_loop::<true, false, true>(px, &pre, hi, lo, sat, warm, sepia),
+        (false, true, true) => tone_loop::<false, true, true>(px, &pre, hi, lo, sat, warm, sepia),
+        (true, true, true) => tone_loop::<true, true, true>(px, &pre, hi, lo, sat, warm, sepia),
     }
 }
 

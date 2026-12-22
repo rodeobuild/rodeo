@@ -67,30 +67,6 @@ image effects and the quantiser (per-pixel), then the building helpers, then the
 
 ## Weak points
 
-- Image effects (psd op 11), 4096 × 4096, TypeScript against the module (`imageEffectsWasm.check.ts` timings, 0 differences in 360
-  pictures and the named cases; 2026-12-21). Node, median of three: colour set 692 against 686 ms (level; was 691 against 680),
-  blur 3,551 against 445 (was 3,475 against 2,671), every effect 4,108 against 1,237 (was 4,180 against 3,327); 512 × 512: colour
-  11.0 against 9.9, blur 26.5 against 8.4, every 38.2 against 21.3. Profile (Node, cpu-prof): the blur was a column walk, each
-  of the four channels striding a whole row between samples, which took 2.7 s of the 2.9 s; it now slides the window's sums
-  row by row (exact whole-number sums, so the same bytes), and an identity tone pass (every colour setting neutral) is skipped,
-  which was 40% of a sharpen-only call. The bridge is not the cost: a plain call with the picture in and out is 4 to 6 ms
-  (copy in, answer read, copy out), so the colour set's time is the Rust tone loop, about 40 ns a pixel. The answer now goes
-  straight into the picture (`into`), one copy fewer.
-  Open, Chromium 156 (`scripts/wasm-browser-bench`, best of three): colour set TypeScript 171 ms against 650 to 710 routed
-  (about 4 times slower; was 157 against 651); blur 3,339 against 474 to 545 (about 6 times faster); every effect 3,549 against
-  1,264 to 1,446. The tone loop's per-pixel cost in V8's wasm is the gap: its disassembly (arm64, TurboFan) loads every f64
-  constant as movz/movk/fmov (five instructions) and each comparison as a compare and a branch, about 250 instructions a pixel
-  where the JIT's TypeScript takes about 60. A table for p / 255, the smoothstep's `/ 0.5` as `× 2` (exact), the NaN test as
-  `!(x > 0)`, and float min/max made no difference in Chromium (710 to 768 ms), so they stay simple. Left: wasm SIMD (f64x2,
-  two pixels a step) is the next lever; it is not built.
-  Lead, 2026-12-21, measured again in Chromium 156 (`scripts/wasm-browser-bench`, five runs each on a fresh copy of a seeded
-  picture, 0 differences): the colour set is not 4 times slower. 2048²: TypeScript 39 to 41 ms against the module 43 to 44
-  (1.10); 4096²: 155 to 161 against 174 to 176 (1.09 to 1.13). With `CHROME_ARGS="--js-flags=--no-liftoff"` the module is the
-  same (43 to 44), with `--liftoff-only` 58, so the warm runs are on the optimised tier and the tier is not the gap. What is
-  left (about 18 ms on 4096²) is about the three 64 MB copies: the picture into the module, the answer encoded into the
-  module's out buffer (`Ok(Value::Bytes(px))` in image_effects.rs, a copy of the whole picture inside the module), and out
-  into the picture (`into`). Lever: let a lone byte-array answer leave without the encode's copy (format's answer path),
-  which would serve every picture-sized answer (raster, psd, codecs), not this op alone. Open by a hair (1.10 to 1.13).
 - Align by increment, incrementMoves over 200 objects (`alignIncrementWasm.check.ts`, 4,000 cases, 0 differences, and the kept-input path checked against the objects too). The caller writes each object's point and height into the input as it reads the object's box (`incrementInput`, `setIncrementRow`, `incrementMovesFromInput`): no row object is made, and the TypeScript body reads the same numbers (`incrementMovesNumbersTs`). 2026-12-21: the input is now the fast lane's buffer when the module has one (format's `fastBuffer`), so the 805 numbers are not copied in, and the moves are read in place (`fastRunIn`, then `fastBuffer(k)`), so the 600 are not copied out. Measured in Chromium 156 (a temporary bench of the whole caller for 200 boxes: the loop, the fill, the call and the moves read; best of nine of 3,000 calls): TypeScript 2.1 to 2.5 µs; module with the kept copies 2.7 to 2.8 µs, now 2.5 to 2.6 µs. Open: 0.2 to 0.4 µs once per command (not per move), above the 50 ns floor and above 1.1×. The module's Rust builds its answer in a Vec and the fast lane copies it again; not profiled further.
 
 ## Notes
@@ -104,6 +80,7 @@ and Radius lines).
 
 Weak points closed by the 2026-12-21 passes, with the numbers that closed them.
 
+- Image effects (psd op 11, colour set; psd rust/src/image_effects.rs), resolved 2026-12-22, Chromium 156 (`scripts/wasm-browser-bench`, 4096 by 4096, best of five, the picture copy in and out inside the timer, 0 byte differences in all five sets): colour set (exposure 20, contrast 15, highlights 10, shadows −10, saturation 25, temperature 10) TypeScript 155.4 ms against module 134.4 ms (0.86 times; was 157.0 against 176.5, 1.12 times); separable set (exposure, contrast, temperature only) 63.0 against 16.0 ms; sepia 101.6 against 86.2; blur 3,097 against 595 ms; every effect 3,393 against 964 ms. The tone pass's first stage (invert, exposure, contrast) is one 256-entry table, built with the pixel loop's own operations, so the bytes are the same; a set with no channel-mixing step (no highlights, shadows, saturation or sepia) is one table per channel, and the other sets run a loop specialised per step, with no branch on them. Node 22 check (`imageEffectsWasm.check.ts`, 0 differences, 128 new tone-path cases): colour 4096 TypeScript 700 against module 636 ms. The 650 to 710 ms routed figure in the old bullet was measured before this pass on an older build.
 - Rotate 3D, selectionBox (pointsBox, vwx op 1478 in a room; op 1470 kept as the message fallback), resolved 2026-12-21: the selection's Float32Arrays are written once into a `wasm.room` (pointsBoxRoom), the call reads them in place and the room is freed (one copy in, not the two of the message path). The module's fold became an integer-key fold with a NaN flag (points_box.rs, same answers: -0 sorts below +0, NaN sticks per axis). 20,000 triangles and 20,000 edges, best of 7 batches of 50 calls, three passes: Chromium 156 TypeScript 0.28 to 0.29 ms, room 0.24 ms (0.84x, was 0.60 ms on the message path, 2.1x); Node 22 TypeScript 0.42 to 0.45 ms, room 0.24 ms (0.57x), message path 0.55 to 0.59 ms. pointsBoxWasm.check.ts: 2,006 cases, 0 differences; 489 Float32 cases forced through the room (0 differences); 2,006 cases with wasm.room made to refuse (forced fallback, 0 differences).
 
 - Building write, per call (module 42), resolved 2026-12-21: areasOf over six faces of four corners 0.29 to 0.30 µs routed against 0.48 TypeScript (was 0.62 to 0.63 routed on the same run); boxUvsOf on the same body 0.41 to 0.43 µs routed against 0.83 to 0.88 TypeScript (was 0.73 to 0.76 routed on the same run). The input and answer buffers are kept by length (kept per length up to 4,096 numbers) instead of made per call, and the answer is read with a loop, not Array.from. writeShapesWasm.check.ts: 9,302 inputs, 0 differences; openingHoles over 200 openings 16.5 µs TypeScript against 15.9 µs (level, unchanged).

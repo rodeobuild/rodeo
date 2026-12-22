@@ -166,3 +166,46 @@ for (const [w, h] of [
 
 console.log(failures ? `imageEffects wasm: ${failures} failures` : "imageEffects wasm: all checks passed");
 if (failures) process.exit(1);
+
+// the tone paths: a table of each channel's bytes when no step mixes the channels (separable), and the pixel loop with
+// Highlights or Shadows, Saturation and Sepia each in or out (the mixed paths), with and without Invert, at extremes
+const pathSets: ImageEffects[] = [];
+for (const invert of [false, true])
+  for (const [exposure, contrast, temperature] of [
+    [0, 0, 0],
+    [100, -100, 100],
+    [-100, 100, -100],
+    [37, -62, 9],
+    [-1, 1, 1],
+  ])
+    pathSets.push({ ...NO_EFFECTS, exposure, contrast, temperature, invert }); // separable
+for (const invert of [false, true])
+  for (const [highlights, shadows, saturation, sepia] of [
+    [100, 0, 0, 0],
+    [0, -100, 0, 0],
+    [40, -30, 0, 0],
+    [0, 0, 100, 0],
+    [0, 0, -100, 0],
+    [0, 0, 0, 100],
+    [60, 0, 30, 0],
+    [0, -50, 0, 50],
+    [20, 20, -40, 70],
+    [0, 0, NaN, 0],
+    [1, 0, 1, 0],
+  ])
+    pathSets.push({ ...NO_EFFECTS, exposure: 15, contrast: -20, temperature: -15, highlights, shadows, saturation, sepia, invert });
+let pathDiffs = 0;
+let pathCases = 0;
+for (const e of pathSets)
+  for (let mode = 0; mode < 4; mode++) {
+    const w = 37;
+    const h = 29;
+    const base = picture(rng(pathCases * 13 + 5), w, h, mode);
+    const a = new Uint8ClampedArray(base);
+    const b = new Uint8ClampedArray(base);
+    applyEffects(a, w, h, e);
+    applyEffectsTs(b, w, h, e);
+    pathCases++;
+    if (same(a, b)) pathDiffs++;
+  }
+report(pathDiffs === 0, `${pathCases} tone-path cases (separable, and each mixed set), ${pathDiffs} differences`);
