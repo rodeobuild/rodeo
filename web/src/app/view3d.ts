@@ -18,6 +18,8 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, PlacedCloud, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { CloudLayer } from "./view3dClouds.ts";
+import { CornerShade, FRONT_LAYER, SHADED_LAYER, UNLINED_LAYER, type CutOut } from "./cornerShade.ts";
+import { SIDE_LIGHT, viewLight } from "./viewLight.ts";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
 import {
   cornersMatchKeyed,
@@ -240,8 +242,12 @@ const PAPER = 0xfbfaf6;
 const PENCIL = 0x34373d;
 const SKETCH_WOBBLE = [2.2, 1.6];
 const CLIP_COLOR = 0x2f6fdb;
+/** a sun of one's own shining straight at a face, in three.js's units (a light object's 100 %); the view's own light is in viewLight.ts */
 const SUN_INTENSITY = 2.6;
-const SKY_INTENSITY = 2.2;
+/** the sky's tints, bright side and dark, and the side light's: a little cool in the shade, a little warm in the light */
+const SKY_TINT = 0xfbfcff;
+const GROUND_TINT = 0xf1f3fa;
+const SIDE_TINT = 0xfffdf8;
 /** how long the view rests before the light objects nearest it are chosen again */
 const LAMP_SETTLE_MS = 250;
 /** what a light object at 100 % gives at 1 m, as candela (distances are mm): the sun's light, a quarter of it at 2 m */
@@ -376,13 +382,17 @@ const REST_MS = 200;
 /** how often a frame's fence is looked at (ms), and when it is given up on */
 const PROBE_MS = 4;
 const PROBE_GIVE_UP_MS = 3000;
-/** how the view is drawn while it moves, lighter step by step: `ratio` of the screen's pixels a point, `detail` share of each object's triangles */
-const MOVING: readonly { readonly ratio: number; readonly detail: number }[] = [
-  { ratio: 1, detail: 1 },
-  { ratio: 0.5, detail: 1 },
-  { ratio: 0.5, detail: 0.5 },
-  { ratio: 0.5, detail: 0.25 },
-  { ratio: 0.5, detail: 0.125 },
+/**
+ * how the view is drawn while it moves, lighter step by step: first without the shade where faces
+ * meet (`corners`), then `ratio` of the screen's pixels a point, then `detail` share of each object's triangles
+ */
+const MOVING: readonly { readonly corners: boolean; readonly ratio: number; readonly detail: number }[] = [
+  { corners: true, ratio: 1, detail: 1 },
+  { corners: false, ratio: 1, detail: 1 },
+  { corners: false, ratio: 0.5, detail: 1 },
+  { corners: false, ratio: 0.5, detail: 0.5 },
+  { corners: false, ratio: 0.5, detail: 0.25 },
+  { corners: false, ratio: 0.5, detail: 0.125 },
 ];
 /** the most detail a lighter step draws, which sizes each group's lighter index */
 const LIGHT_DETAIL_MOST = 0.5;
@@ -455,6 +465,8 @@ interface FaceBuild {
   readonly texture: number;
   readonly clamp: string;
   readonly imageSize: number;
+  /** any of its objects has edges of its own */
+  edged: boolean;
   tris: number;
   fill: number;
   positions: Float32Array;
@@ -516,7 +528,9 @@ export class View3D {
   private orthoHalf = 1000;
   private aspect = 1;
   private readonly sun = new THREE.DirectionalLight(0xffffff, SUN_INTENSITY);
-  private readonly sky = new THREE.HemisphereLight(0xffffff, 0x9ea4ae, SKY_INTENSITY);
+  /** the view's own light besides its sun (viewLight.ts): from above, and from the side */
+  private readonly sky = new THREE.HemisphereLight(SKY_TINT, GROUND_TINT);
+  private readonly side = new THREE.HemisphereLight(SIDE_TINT, 0x000000);
   /** the drawing's light objects, as the Visualization palette lets them light the model */
   private readonly lamps = new THREE.Group();
   /** the spots' beams in haze (Viz3D.haze) */
@@ -577,6 +591,8 @@ export class View3D {
   private retired: THREE.Material[] = [];
   private readonly loading = new Set<number>();
   private readonly faceByMesh = new Map<THREE.Object3D, FaceGroup>();
+  /** darkens where faces meet, once the model is drawn; made when first needed */
+  private corners: CornerShade | null = null;
   /** the point-cloud objects, as GL points */
   private readonly clouds = new CloudLayer();
   private resourceByIndex = new Map<number, ResourceInfo>();
@@ -680,7 +696,11 @@ export class View3D {
     this.clipHelper.visible = false;
     this.ground.receiveShadow = true;
     this.ground.visible = false;
-    this.scene.add(this.sky, this.sun, this.sun.target, this.lamps, this.beams, this.clipHelper, this.ground);
+    // the model's up is z
+    this.sky.position.set(0, 0, 1);
+    this.side.position.set(...SIDE_LIGHT);
+    this.lightSky();
+    this.scene.add(this.sky, this.side, this.sun, this.sun.target, this.lamps, this.beams, this.clipHelper, this.ground);
     // the selection's highlight: tint, then the faint edges, then the edges; never culled, as its geometry is swapped
     this.selectionTint.renderOrder = 0;
     this.selectionHidden.renderOrder = 1;
@@ -1259,6 +1279,7 @@ export class View3D {
     if (!(realistic && this.hook?.picture?.(renderer, this.camera))) {
       if (realistic) this.pictureWaits = true;
       renderer.render(this.scene, this.camera);
+      this.shadeCorners(renderer);
     }
     canvas.width = Math.round(w * scale);
     canvas.height = Math.round(h * scale);
@@ -1393,7 +1414,7 @@ export class View3D {
       this.requestRender();
     }
     if (lamps) this.applyLights();
-    this.sky.intensity = SKY_INTENSITY * v.ambient;
+    this.lightSky();
     this.sun.castShadow = v.shadows;
     if (v.shadows) for (const f of this.faces) this.giveNormals(f.mesh.geometry);
     if (look) {
@@ -1501,6 +1522,7 @@ export class View3D {
     this.selectionEdges.geometry.dispose();
     for (const m of [this.selectionFaces, this.selectionThrough, this.selectionLines]) m.dispose();
     this.clouds.dispose();
+    this.corners?.dispose();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer.forceContextLoss();
@@ -1725,6 +1747,7 @@ export class View3D {
       this.restSoon();
     } else {
       this.renderer.render(this.scene, this.camera);
+      this.shadeCorners(this.renderer);
     }
     this.freeRetired();
     if (selection) this.drawSelection(this.renderer);
@@ -1737,6 +1760,27 @@ export class View3D {
     for (const fn of this.afterRender) fn();
     // the drawing tool's preview follows the camera
     if (this.drawer) this.paintDrawer();
+  }
+
+  /**
+   * Darkens the picture just drawn where faces meet (cornerShade.ts), in the modes that shade the
+   * faces; a stage at night is left to its lights.
+   */
+  private shadeCorners(renderer: THREE.WebGLRenderer): void {
+    const lined = this.mode === "sketch" || this.mode === "hidden" || this.mode === "dashed" || this.mode === "wireframe";
+    if (lined || this.viz.sun === "off") return;
+    if (!this.corners) {
+      this.corners = new CornerShade();
+      this.corners.setClipping(this.clipHelper.visible ? this.clipPlanes : null);
+    }
+    const cutOuts = this.faces.flatMap((g): CutOut[] => (g.cutout && g.mesh.visible ? [{ mesh: g.mesh, mask: this.textureFor(this.masks, g.texture, g.clamp, "mask"), cut: CUTOUT_ALPHA }] : []));
+    this.corners.draw(
+      renderer,
+      this.scene,
+      this.camera,
+      { ratio: renderer.getPixelRatio(), lines: this.viz.shaded.edges, distance: this.camera.position.distanceTo(this.controls.target) },
+      cutOuts,
+    );
   }
 
   /** Whether the camera is moving: a drag that has moved it is under way, or it moved a moment ago. */
@@ -1752,7 +1796,7 @@ export class View3D {
     const pace = this.pace;
     const full = Math.min(pace.full[0], pace.full[1]);
     if (pace.step === 0 && full > SLOW_FRAME_MS) {
-      pace.step = full > 3 * SLOW_FRAME_MS ? 2 : 1;
+      pace.step = full > 3 * SLOW_FRAME_MS ? 3 : 1;
       pace.slow = pace.fast = 0;
       pace.skip = 1;
     }
@@ -1957,6 +2001,10 @@ export class View3D {
    */
   addContent(obj: THREE.Object3D, layer: string): void {
     this.content.set(obj, { layer, box: new THREE.Box3().setFromObject(obj) });
+    // solid faces take the shade where faces meet, as the model's do
+    obj.traverse((o) => {
+      if (o instanceof THREE.Mesh && [o.material].flat().every((m: THREE.Material) => !m.transparent)) o.layers.enable(SHADED_LAYER);
+    });
     this.scene.add(obj);
     this.updateClipping();
     this.applyVisibility();
@@ -2346,6 +2394,15 @@ export class View3D {
     this.frameView(dir);
   }
 
+  /** The light from above and from the side, as the Visualization palette's sun and ambient light have it (viewLight.ts). */
+  private lightSky(): void {
+    const l = viewLight(this.viz);
+    // a surface gives back a pi'th of what falls on it
+    this.sky.intensity = Math.PI * l.up;
+    this.sky.groundColor.set(GROUND_TINT).multiplyScalar(l.up > 0 ? l.down / l.up : 0);
+    this.side.intensity = Math.PI * l.side;
+  }
+
   /**
    * The sun on the camera side, so the faces the user looks at are lit, or where the Heliodon puts
    * it (no sun below the horizon). A shadow-casting sun's shadow camera takes in the visible model.
@@ -2363,7 +2420,7 @@ export class View3D {
       const place = sunPlace(this.viz);
       this.sun.position.set(place.dir.x, place.dir.y, place.dir.z).multiplyScalar(radius * 2).add(centre);
       this.sun.target.position.copy(centre);
-      this.sun.intensity = place.altitude > 0 ? SUN_INTENSITY : 0;
+      this.sun.intensity = place.altitude > 0 ? Math.PI * viewLight(this.viz).sun : 0;
     } else if (this.viz.sun === "off") {
       this.sun.position.copy(this.camera.position);
       this.sun.target.position.copy(this.controls.target);
@@ -2371,7 +2428,7 @@ export class View3D {
     } else {
       this.sun.position.copy(this.camera.position);
       this.sun.target.position.copy(this.controls.target);
-      this.sun.intensity = SUN_INTENSITY;
+      this.sun.intensity = Math.PI * viewLight(this.viz).sun;
     }
     if (!this.sun.castShadow) return;
     const reach = (radius + this.sun.target.position.distanceTo(centre)) * 1.1;
@@ -2762,7 +2819,7 @@ export class View3D {
     return out;
   }
 
-  /** The box round the faces of objects `ids` (empty when none is drawn). */
+  /** The box round the faces of objects `ids`, top-level ones or ones in a group (empty when none is drawn). */
   private objectsBox(ids: ReadonlySet<string>): THREE.Box3 {
     const box = new THREE.Box3();
     const p = new THREE.Vector3();
@@ -2770,7 +2827,7 @@ export class View3D {
     for (const g of this.faces) {
       const pos = g.mesh.geometry.getAttribute("position");
       // a triangle's first vertex is 3 x its number (see build)
-      for (const run of g.runs) if (ids.has(this.objectIds[run.obj])) for (let i = run.start * 3; i < run.end * 3; i++) box.expandByPoint(p.fromBufferAttribute(pos, i));
+      for (const run of g.runs) if (ids.has(this.objectIds[run.obj]) || (run.part >= 0 && ids.has(this.partIds[run.part]))) for (let i = run.start * 3; i < run.end * 3; i++) box.expandByPoint(p.fromBufferAttribute(pos, i));
     }
     box.union(this.clouds.box(undefined, ids));
     return box;
@@ -3084,6 +3141,7 @@ export class View3D {
       e.lines.geometry.dispose();
     }
     if (!replacing) this.dropTextures(() => true);
+    this.corners?.dropCutOuts();
     this.faces = [];
     this.edges = [];
     this.faceByMesh.clear();
@@ -3114,6 +3172,7 @@ export class View3D {
             texture,
             clamp,
             imageSize: this.imageSizeOf(texture) ?? DEFAULT_IMAGE_MM,
+            edged: false,
             tris: 0,
             fill: 0,
             positions: EMPTY,
@@ -3123,6 +3182,7 @@ export class View3D {
           faceBuilds.set(key, fb);
         }
         fb.tris += tris;
+        if (m.edges.length > 0) fb.edged = true;
       }
       const segs = Math.floor(m.edges.length / 6);
       if (segs > 0) {
@@ -3191,6 +3251,9 @@ export class View3D {
     mesh.castShadow = fb.opacity >= 0.95;
     mesh.receiveShadow = true;
     const cutout = textured !== null && this.resourceByIndex.get(fb.texture)?.mask !== undefined;
+    // glass takes no shade where faces meet, and what is seen through it keeps its own
+    if (cutout) mesh.layers.enable(FRONT_LAYER);
+    else if (fb.opacity >= 0.95) mesh.layers.enable(fb.edged ? SHADED_LAYER : UNLINED_LAYER);
     const runs = fb.runs;
     const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(mesh) }) };
     const group: FaceGroup = { mesh, index, runs, pick: this.pickBoxes(fb), held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
@@ -3429,6 +3492,7 @@ export class View3D {
     }
     this.clipHelper.visible = on;
     const planes = on ? this.clipPlanes : null;
+    this.corners?.setClipping(planes);
     for (const m of this.materials()) {
       if ((m.clippingPlanes ?? null) === planes) continue;
       m.clippingPlanes = planes;

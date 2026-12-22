@@ -3,13 +3,15 @@
 // A blank drawing gets objects on two layers, then a run of edits. After each, every layer's
 // objects and every lookup by id read the same as the saved file reopened (indexed whole), and
 // an edit to one layer's objects leaves the other layer's list, and its own objects the edit
-// did not touch, as the very same objects. Symbols are left out: a blank drawing has no
-// definition to make one from. Last, meshes: a mesh is one object, its faces its data. They are
-// not listed or found by id (a big model has several hundred thousand), and they count in their
-// classes with the mesh, through every edit as in the file reopened.
+// did not touch, as the very same objects. Then meshes: a mesh is one object, its faces its data.
+// They are not listed or found by id (a big model has several hundred thousand), and they count in
+// their classes with the mesh, through every edit as in the file reopened. Last, symbols, made from
+// the drawing's own objects: lights added and named one after another leave the definitions between
+// them alone and are patched in; a definition that changes among such edits is built whole.
 
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
+import type { Model } from "./model.ts";
 import { ObjectIndex } from "./objectIndex.ts";
 import type { NewShape, ObjectInfo, VwxDocument } from "./types.ts";
 
@@ -228,6 +230,76 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
   } finally {
     proto.whole = whole;
     proto.patch = patch;
+  }
+}
+
+// a drawing with symbols: their definitions lie between the name table and the layers, so naming an object and then adding
+// another (as an import places its lights) changes records on both sides of them. The definitions are the same records, so
+// the index is patched; a definition that did change among such edits is built whole, and its instances read as reopened
+{
+  const proto = ObjectIndex.prototype as unknown as Record<string, Function>;
+  let wholes = 0;
+  const whole = proto.whole;
+  proto.whole = function (...args: unknown[]) {
+    wholes++;
+    return whole.apply(this, args);
+  };
+  /** How many whole builds the edits and a read after each take. */
+  const builds = (edits: readonly (() => unknown)[], doc: VwxDocument, layer: string): number => {
+    doc.objects(layer);
+    wholes = 0;
+    for (const edit of edits) {
+      edit();
+      doc.objects(layer);
+    }
+    return wholes;
+  };
+  try {
+    const t = openVwx(blankDrawing("mm"), "symbols.vwx");
+    const layer = t.doc.layers()[0].id;
+    const other = t.createLayer("Second", "design", 50);
+    const ids = t.addObjects(layer, shapes(0, 24));
+    t.addObjects(other, shapes(0, 6));
+    const inst = t.createSymbol(ids.slice(0, 3), "Chair");
+    t.createSymbol(ids.slice(4, 6), "Table");
+    const { recs } = t.doc as unknown as Model;
+    const defs = recs.filter((r) => r.type === 16);
+    const names = recs.findIndex((r) => r.type === 55);
+    const first = Math.min(...recs.filter((r) => r.type === 31).map((r) => r.index));
+    check(defs.length >= 2 && defs.some((r) => r.index > names && r.index < first), `symbols: ${defs.length} definitions, between the name table and the layers`);
+    // a light added, set and named, then the next, on one layer and the other
+    let id = "";
+    const place = (on: string, k: number): (() => void)[] => [
+      () => {
+        if (id) t.setObjectName(id, `Lamp ${k}`);
+        id = t.addObject(on, { kind: "light", at: { x: 100 * k, y: 50 }, z: 2000, light: "point" });
+        t.setLight(id, { brightness: 40 + k });
+      },
+    ];
+    const took = builds([1, 2, 3, 4, 5, 6].flatMap((k) => place(k % 2 ? layer : other, k)), t.doc, layer);
+    check(took === 0, `symbols: six lights added and named one after another, the index patched, not built whole (${took})`);
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "symbols-again.vwx").doc), "symbols: six lights added and named one after another: reads as the file reopened");
+    // the definition changes too, with a name and an object, no read between
+    const symbol = t.doc.symbolDefs().find((x) => x.name === "Chair")!;
+    const table = t.doc.symbolDefs().find((x) => x.name === "Table")!;
+    const renamed = builds([() => {
+      t.setObjectName(id, "Last lamp");
+      t.renameResource(symbol.index, "Armchair");
+      id = t.addObject(layer, { kind: "locus", at: { x: 5, y: 5 } });
+    }], t.doc, layer);
+    check(renamed >= 1, `symbols: a definition renamed among the edits: the index built whole (${renamed})`);
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "symbols-renamed.vwx").doc), "symbols: a definition renamed among the edits: reads as the file reopened");
+    check(t.doc.object(inst) !== null, "symbols: the instance is still found");
+    // the definition's own geometry replaced, with a name and an object, no read between
+    const redefined = builds([() => {
+      t.setObjectName(id, "Mark");
+      t.redefineSymbol(symbol.index, t.copySymbol(table.index));
+      id = t.addObject(other, { kind: "locus", at: { x: 9, y: 9 } });
+    }], t.doc, layer);
+    check(redefined >= 1, `symbols: a definition redrawn among the edits: the index built whole (${redefined})`);
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "symbols-redrawn.vwx").doc), "symbols: a definition redrawn among the edits: reads as the file reopened");
+  } finally {
+    proto.whole = whole;
   }
 }
 

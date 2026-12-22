@@ -7,6 +7,7 @@
 
 import * as THREE from "three";
 import type { AppContext, DrawingRef } from "../../app/ext.ts";
+import { exploded } from "../../app/explode.ts";
 import { EASE, glide3d } from "../../app/glide.ts";
 import { prefs } from "../../app/prefs.ts";
 import { Renderer } from "../../app/renderer.ts";
@@ -16,6 +17,7 @@ import { View } from "../../app/view.ts";
 import type { RenderMode, View3D, ViewPreset } from "../../app/view3d.ts";
 import type { BBox, Vec3 } from "@rodeo.build/vwx";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
+import { explodeTo } from "../explode/travel.ts";
 import { boundsOfAll } from "../plugins/dispatch.ts";
 import { checkSolids } from "@rodeo.build/agent/check3d";
 
@@ -170,6 +172,8 @@ export interface ModelLook {
   readonly size?: number;
   /** each solid's holes filled magenta and their rims drawn magenta */
   readonly holes?: boolean;
+  /** the parts moved apart (View > Exploded View): 0 as they are, 1 all the way */
+  readonly exploded?: number;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms));
@@ -217,12 +221,26 @@ function holePatches(meshes: readonly Mesh3D[]): { layer: string; obj: THREE.Gro
   return out;
 }
 
-/** The 3D view, shown and pointed as `look` says, as a picture. The user sees it move. */
-export async function lookModel(ctx: AppContext, look: ModelLook): Promise<Picture> {
+/** Several looks at the model, a picture each. The user sees the view travel to the first and step through the rest. */
+export async function lookModels(ctx: AppContext, looks: readonly ModelLook[]): Promise<Picture[]> {
+  const out: Picture[] = [];
+  for (const look of looks) out.push(await lookModel(ctx, look, out.length > 0));
+  return out;
+}
+
+/** The 3D view, shown and pointed as `look` says, as a picture. The user sees it move, unless it is to `jump` there. */
+export async function lookModel(ctx: AppContext, look: ModelLook, jump = false): Promise<Picture> {
   const s = store.session;
   if (!s) throw new Error("no drawing is open");
   const view = await ctx.show3d();
   if (!view) throw new Error("the 3D view isn't available in this browser (no WebGL)");
+  const move = async (change: () => void): Promise<void> => (jump ? change() : moveView(view, change));
+  // the holes are drawn where the drawing has them
+  const apart = look.holes ? 0 : look.exploded;
+  if (apart !== undefined && apart !== exploded()) {
+    await explodeTo(apart);
+    if (!look.cameraId && !(look.eye && look.target) && !look.preset) await move(() => view.fit());
+  }
   if (look.mode && look.mode !== ctx.renderMode()) ctx.setRenderMode(look.mode);
   // the realistic engines draw only the model, without the patches
   if (look.holes && (ctx.renderMode() === "realistic" || ctx.renderMode() === "pathtraced")) ctx.setRenderMode("shaded");
@@ -233,13 +251,13 @@ export async function lookModel(ctx: AppContext, look: ModelLook): Promise<Pictu
   if (look.cameraId) {
     const cam = s.doc.cameras().find((c) => c.id === look.cameraId);
     if (!cam) throw new Error(`the drawing has no camera ${look.cameraId}`);
-    await moveView(view, () => view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect));
+    await move(() => view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect));
   } else if (look.eye && look.target) {
     const { eye, target } = look;
-    await moveView(view, () => view.lookFrom({ x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] }));
+    await move(() => view.lookFrom({ x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] }));
   } else if (look.preset) {
     const preset = look.preset;
-    await moveView(view, () => view.setView(preset));
+    await move(() => view.setView(preset));
   }
   await view.ensureTextures();
   // the realistic modes load their engine with their first frame, and the path tracer adds samples frame by frame
@@ -278,7 +296,7 @@ export function viewNote(ctx: AppContext, view: View3D): string {
   const cam = view.activeCamera;
   const target = view.orbitTarget;
   const v = (x: number, y: number, z: number): string => `[${round(x)}, ${round(y)}, ${round(z)}]`;
-  return `3D view (${ctx.renderMode()}, ${projectionNote()}), eye ${v(cam.position.x, cam.position.y, cam.position.z)} looking at ${v(target.x, target.y, target.z)} (world mm, z up).`;
+  return `3D view (${ctx.renderMode()}, ${projectionNote()}), eye ${v(cam.position.x, cam.position.y, cam.position.z)} looking at ${v(target.x, target.y, target.z)} (world mm, z up).${exploded() ? ` Exploded view, ${Math.round(exploded() * 100)}%: parts are shown moved apart, not where the drawing has them.` : ""}`;
 }
 
 /** an agent's moves take this many times as long as the user's own view changes: they are watched, not asked for */
@@ -308,6 +326,8 @@ export interface CameraMove {
   readonly seconds?: number;
   /** above 1 nearer, below 1 further */
   readonly zoom?: number;
+  /** the parts moved apart (View > Exploded View): 0 as they are, 1 all the way */
+  readonly exploded?: number;
 }
 
 /**
@@ -328,6 +348,10 @@ export async function moveCamera(ctx: AppContext, move: CameraMove): Promise<str
   const parts = move.ids?.length ? new Set([...move.ids, ...ctx.scene.expand(move.ids).map((e) => e.obj.id)]) : null;
   if (parts && !view.boundsOf(parts)) throw new Error("none of those objects is drawn in 3D (they may be flat, hidden or on a hidden layer)");
   const { eye, target, preset } = move;
+  if (move.exploded !== undefined && move.exploded !== exploded()) {
+    await explodeTo(move.exploded);
+    if (!cam && !(eye && target) && !preset && !parts) await moveView(view, () => view.fit());
+  }
   if (cam || (eye && target) || preset || parts) {
     await moveView(view, () => {
       if (cam) view.lookThrough(cam.eye, cam.target, cam.viewAngle, cam.aspect);

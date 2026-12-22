@@ -12,6 +12,7 @@ import { editInline, h } from "../../dom.ts";
 import { type Row, menuButton, openContextMenu } from "../../menu.ts";
 import { confirmDialog } from "../../menubar.ts";
 import { freeName } from "../../panels/common.ts";
+import { rowsActedOn, samePicks } from "../../rowSelection.ts";
 import { t } from "../../i18n.ts";
 import { store } from "../../state.ts";
 import { toast } from "../../toast.ts";
@@ -231,7 +232,7 @@ export function mountLayerTable(into: HTMLElement, spec: LayerTableSpec): () => 
   const rowHeight = ROW_HEIGHT[spec.style];
   const illustrator = spec.style === "illustrator";
   let filter = "";
-  // the rows picked in the table: one for the other looks; Rhino picks several, with Shift and ⌘ or Ctrl
+  // the rows picked in the table: several with Shift and ⌘ or Ctrl, as each of these applications does
   const picked = new Set<number>();
   // the row the last pick landed on: the class Change Object Layer and the other rhino commands use
   let anchor: number | null = null;
@@ -239,7 +240,7 @@ export function mountLayerTable(into: HTMLElement, spec: LayerTableSpec): () => 
   const collapsed = new Set<string>();
   let parents = new Set<string>();
   let filterMode: RhinoFilter = "all";
-  // Rhino: the class indexes of the rows on screen, in order, for Shift-click ranges
+  // the class indexes of the rows on screen, in order, for Shift-click ranges
   let shownIdx: number[] = [];
   // Rhino: the names of the textures classes use, by index, for the Material column
   let textureNames = new Map<number, string>();
@@ -354,7 +355,7 @@ export function mountLayerTable(into: HTMLElement, spec: LayerTableSpec): () => 
     anchor = index;
   };
 
-  /** Rhino's pick: Shift picks the rows from the last one to this, ⌘ or Ctrl toggles this one. */
+  /** A click's pick: Shift picks the rows from the last one to this, ⌘ or Ctrl toggles this one. */
   const pickWith = (index: number, e: MouseEvent): void => {
     if (e.shiftKey && anchor !== null) {
       const a = shownIdx.indexOf(anchor);
@@ -534,9 +535,16 @@ export function mountLayerTable(into: HTMLElement, spec: LayerTableSpec): () => 
     if (c) setActiveClass(c.index);
   };
 
-  /** Sets a class's visibility through the same command the Classes panel uses. */
+  /** Sets a class's visibility, or that of every row picked when it is one of several, as the Classes panel does. */
   const setVisibility = (c: ClassInfo, v: Visibility): void => {
-    attempt("Change visibility", (s) => s.setClassVisibility(c.index, v));
+    const doc = store.session?.doc;
+    const todo = rowsActedOn({ picked }, c.index).filter((i) => doc?.classes().find((k) => k.index === i)?.visibility !== v);
+    if (todo.length === 0) return;
+    attempt("Change visibility", (s) =>
+      s.batch(() => {
+        for (const i of todo) s.setClassVisibility(i, v);
+      }),
+    );
   };
 
   /** Folds a sublayer parent open or shut. */
@@ -662,9 +670,10 @@ export function mountLayerTable(into: HTMLElement, spec: LayerTableSpec): () => 
     row.addEventListener("click", (e) => {
       // a click on a row whose name is being edited belongs to the edit, not a new selection
       if (illustrator && row.querySelector("input")) return;
-      if (rhino) pickWith(c.index, e);
-      else pickOnly(c.index);
-      render();
+      const before = { picked: new Set(picked), anchor };
+      pickWith(c.index, e);
+      // the second click of a double-click changes nothing: its row stays, for the double-click to land on
+      if (!samePicks(before, { picked, anchor })) render();
     });
     if (rhino) {
       row.addEventListener("contextmenu", (e) => {

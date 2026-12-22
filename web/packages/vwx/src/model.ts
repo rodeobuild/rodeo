@@ -985,8 +985,9 @@ export function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBo
 }
 
 /**
- * What a viewport's drawing is cropped to: its box, narrowed to the outline of its crop object
- * (placed on the sheet by `sheet`) when it has one.
+ * What a viewport's drawing is cropped to: the outline of its crop object (placed on the sheet by
+ * `sheet`), or its box when it has none. The box takes in the crop and the annotations, so a box
+ * smaller than the crop (Rodeo wrote those until 2026-12-21) doesn't cut the crop.
  */
 export function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
   for (const g of objectChildren(r)) {
@@ -995,7 +996,7 @@ export function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
       const outline = placedShape(c, sheet)?.points ?? [];
       const b = outline.length >= 3 ? bboxOfPoints(outline) : null;
       if (!b) continue;
-      return { x0: Math.max(box.x0, b.x0), y0: Math.max(box.y0, b.y0), x1: Math.min(box.x1, b.x1), y1: Math.min(box.y1, b.y1), outline };
+      return { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, outline };
     }
   }
   return box;
@@ -2120,6 +2121,13 @@ export class Model implements VwxDocument {
     if (!vp || viewportScale(vp.data) === null) return null;
     const part = crop ? isViewportCrop : isViewportAnnotations;
     return vp.children.find((g) => g.type === 11 && part(g)) ?? null;
+  }
+
+  /** The attributes of a sheet viewport's crop object (its line is what Crop Visible draws), or null when it has none. */
+  viewportCropAttrs(viewportId: string): Attributes | null {
+    const group = this.partOf(viewportId, true);
+    const shape = group && objectChildren(group)[0];
+    return shape ? this.attrsOf(shape) : null;
   }
 
   className(index: number): string {

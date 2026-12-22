@@ -6,6 +6,11 @@
 // percent-encoded and prefixed "=", so a copy into another drawing keeps its meaning; a bare number is a
 // class index (the first form, read but no longer written). Colours are palette indices, the weight is in
 // mils and the opacity in percent. Every writer (the screen, PDF, SVG) reads them here.
+//
+// Crop Visible is kept in the same text, as a part of its own ("crop"): the viewport's crop outline then
+// draws on its sheet with the crop object's line. Which byte Vectorworks keeps it in for a sheet viewport
+// is not known yet either.
+import { bboxOfPoints } from "./geometry.ts";
 import type { Attributes, ObjectInfo, VwxDocument } from "./types.ts";
 
 /** What a viewport sets for one class; a setting left out (undefined) keeps the object's own. */
@@ -31,6 +36,11 @@ export const INTERNAL_RECORD_FORMATS: ReadonlySet<string> = new Set([VIEWPORT_GR
 
 const FIELD = "Classes";
 const NONE: Graphics = new Map();
+/** the part of the stored text that says the crop is visible */
+const CROP_PART = "crop";
+/** a polygon object */
+const POLYGON = 5;
+const VIEWPORT = 122;
 
 /** True when a record format is Rodeo's own storage (INTERNAL_RECORD_FORMATS). */
 export function isInternalRecord(name: string): boolean {
@@ -61,11 +71,11 @@ export interface StoredGraphic {
 }
 
 /**
- * The text a viewport's overrides are stored as, classes in index order by name. A class with nothing set,
- * or with no name in the drawing (`nameOf`), is left out.
+ * The text a viewport's overrides are stored as, classes in index order by name, after its Crop Visible when that is
+ * on. A class with nothing set, or with no name in the drawing (`nameOf`), is left out.
  */
-export function encodeGraphics(graphics: Graphics, nameOf: (index: number) => string | undefined): string {
-  const parts: string[] = [];
+export function encodeGraphics(graphics: Graphics, nameOf: (index: number) => string | undefined, cropVisible = false): string {
+  const parts: string[] = cropVisible ? [CROP_PART] : [];
   for (const cls of [...graphics.keys()].sort((a, b) => a - b)) {
     const g = graphics.get(cls)!;
     const name = nameOf(cls);
@@ -149,11 +159,65 @@ export function graphicsOf(doc: VwxDocument, id: string): Graphics {
   return g;
 }
 
-/** True when any sheet viewport of the drawing has class overrides (the drawing's writers then draw them themselves). */
+/** Whether viewport `id` draws its crop's outline on the sheet (Crop Visible). */
+export function cropVisible(doc: VwxDocument, id: string): boolean {
+  return (storedText(doc, id) ?? "").split(";").includes(CROP_PART);
+}
+
+const frames = new WeakMap<VwxDocument, { rev: number; byLayer: Map<string, readonly ObjectInfo[]> }>();
+
+/**
+ * The crop outlines a sheet draws: one unfilled polygon for each of its viewports with Crop Visible on and a crop, in
+ * sheet points, with the crop object's line. The writers draw them over the rest of the sheet; they are not objects of it.
+ */
+export function cropFrames(doc: VwxDocument, layerId: string): readonly ObjectInfo[] {
+  const rev = doc.revision();
+  let c = frames.get(doc);
+  if (!c || c.rev !== rev) {
+    c = { rev, byLayer: new Map() };
+    frames.set(doc, c);
+  }
+  let out = c.byLayer.get(layerId);
+  if (!out) {
+    out = doc.recordFormats().some((f) => f.name === VIEWPORT_GRAPHICS_FORMAT) ? framesOf(doc, layerId) : [];
+    c.byLayer.set(layerId, out);
+  }
+  return out;
+}
+
+function framesOf(doc: VwxDocument, layerId: string): ObjectInfo[] {
+  return doc.objects(layerId).flatMap((o): ObjectInfo[] => {
+    if (o.type !== VIEWPORT || o.parentId !== null || !cropVisible(doc, o.id)) return [];
+    const points = [...(doc.viewport(o.id)?.crop ?? [])];
+    const attrs = doc.viewportCropAttrs?.(o.id);
+    const bbox = bboxOfPoints(points);
+    if (!bbox || !attrs) return [];
+    return [
+      {
+        id: `${o.id}:crop`,
+        type: POLYGON,
+        typeName: "Polygon",
+        kind: "polygon",
+        layerId,
+        parentId: null,
+        classIndex: o.classIndex,
+        className: o.className,
+        shape: { kind: "polygon", points, closed: true, bbox },
+        attrs: { ...attrs, fillPattern: 0 },
+      },
+    ];
+  });
+}
+
+/**
+ * True when any sheet viewport of the drawing has class overrides or a visible crop (the drawing's writers then draw
+ * them themselves).
+ */
 export function hasViewportGraphics(doc: VwxDocument): boolean {
   if (!doc.recordFormats().some((f) => f.name === VIEWPORT_GRAPHICS_FORMAT)) return false;
   for (const layer of doc.layers()) {
     if (layer.kind !== "sheet") continue;
+    if (cropFrames(doc, layer.id).length > 0) return true;
     for (const vp of doc.viewports(layer.id)) if (graphicsOf(doc, vp.id).size > 0) return true;
   }
   return false;

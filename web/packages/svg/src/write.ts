@@ -6,7 +6,7 @@
 // Rust module (rust/src/write.rs) does the second step too, so the module and this file give the same text.
 
 import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
-import { graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
+import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
@@ -257,6 +257,33 @@ export function gatherSvg(doc: VwxDocument, layerIds: string[]): SvgGather {
           });
         }
       }
+    }
+    // the crops that are visible draw last, over what their viewports show
+    for (const obj of layer.kind === "sheet" ? cropFrames(doc, layer.id) : []) {
+      const cls = classes.get(obj.classIndex);
+      if (!obj.shape || cls?.visibility === "hidden") continue;
+      add({
+        classIndex: obj.classIndex,
+        className: cls?.name ?? obj.className,
+        classGrayed: cls?.visibility === "grayed",
+        shape: obj.shape,
+        scale: layer.scale,
+        lineStyle: obj.attrs?.lineStyle,
+        attrs: obj.attrs,
+        wireframe: false,
+        style: undefined,
+        hole: false,
+        nested: false,
+        holes: [],
+        fillMap: undefined,
+        hatchMap: undefined,
+        patternScale: undefined,
+        markers: undefined,
+        clip: undefined,
+        shadow: undefined,
+        fade: false,
+        own: true,
+      });
     }
     out.push(meshes.length ? { name: layer.name, title: layer.title, entries, meshes } : { name: layer.name, title: layer.title, entries });
   }

@@ -437,14 +437,12 @@ export class ObjectIndex {
         if (p.start <= q.end && q.start <= p.end) return null;
       }
     }
-    for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
-    for (let i = s; i < ea; i++) {
-      for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
-    }
-    // the records outside the layers that the span reaches unchanged, the very same records: a name, a class or any
-    // record between the layers is read by objects of every layer, so a change to one is built whole (as patch builds
-    // whole a change outside one layer)
-    if (!gapsKept(prev.layers, src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) })), before, after, s, eb, ea, newNames)) return null;
+    const now = src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) }));
+    // the records outside the layers that the span reaches unchanged, the very same records: a name, a class, a symbol's
+    // definition or any record between the layers is read by objects of every layer, so a change to one is built whole (as
+    // patch builds whole a change outside one layer). Definitions the span only passes over are no reason to: naming an
+    // object and then adding another spans them all, the name table being before them and the layers after
+    if (!gapsKept(prev.layers, now, before, after, s, eb, ea, newNames)) return null;
     const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
     const recheck = new Set<string>();
     const layers: Layer[] = [];
@@ -489,6 +487,11 @@ export class ObjectIndex {
     if (i === oldLen && oldLen === newLen) return start === p.start ? p : { ...p, start, end };
     let j = 0;
     while (j < n - i && itemAt(before, p.end - j)! === itemAt(after, end - j)!) j++;
+    // a change to a definition or a worksheet inside the layer is built whole, as in patch
+    for (let k = p.start + i; k <= p.end - j; k++) if (itemAt(before, k)!.type === SYMBOL_DEF || itemAt(before, k)!.type === WORKSHEET) return null;
+    for (let k = start + i; k <= end - j; k++) {
+      for (let r: Rec | null = itemAt(after, k)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+    }
     // the layer now as its records are: its runs are relative to its start, so moving the start moves nothing in them
     const moved: Layer = { ...p, start, end: p.end + (start - p.start) };
     return this.patchLayer(moved, l, src, idx, recheck, start + i, end - j + 1, newLen - oldLen, null);

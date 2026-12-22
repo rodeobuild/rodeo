@@ -33,6 +33,16 @@ export function clickPicks<K>(order: readonly K[], state: Picks<K>, clicked: K, 
   return { picked: new Set([clicked]), anchor: clicked };
 }
 
+/** Whether two states pick the same rows from the same anchor: a click that changes nothing needs no redraw. */
+export function samePicks<K>(a: Picks<K>, b: Picks<K>): boolean {
+  return a.anchor === b.anchor && a.picked.size === b.picked.size && [...a.picked].every((k) => b.picked.has(k));
+}
+
+/** The rows a control on `clicked`'s row acts on (its eye): every picked row when it is one of several, else it alone. */
+export function rowsActedOn<K>(state: Pick<Picks<K>, "picked">, clicked: K): K[] {
+  return state.picked.size > 1 && state.picked.has(clicked) ? [...state.picked] : [clicked];
+}
+
 /** The picks after a right-click on `clicked`: a row already picked keeps the others picked; any other row is picked alone. */
 export function contextPicks<K>(state: Picks<K>, clicked: K): Picks<K> {
   if (state.picked.has(clicked)) return { picked: state.picked, anchor: clicked };

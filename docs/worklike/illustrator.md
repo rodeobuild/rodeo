@@ -176,6 +176,7 @@ Transform and objects:
 
 Mouse moves, double-clicks, keys pressed twice or held, and the like.
 
+- [ ] 🟡 **Several layers at once in the Layers panel** — Ctrl-click or Shift-click rows — Rodeo: picks several, and a picked row's eye sets them all; whether Illustrator's eye does so is not checked
 - [x] ✅ **Space held for the Hand tool** — Space — Rodeo: Space holds the pan (the Revit page found the same; not pressed again here)
 - [x] ✅ **Shift-click adds to, and removes from, the selection** — Shift + click — Rodeo: Shift adds, and removes an object that is already selected (as the Revit page found; not pressed again here)
 - [ ] ➖ **Alt-drag lasso subtracts from a selection** — Alt-drag with Lasso — Rodeo: — — Alt makes the lasso select what it touches, not subtract

@@ -70,6 +70,11 @@ export function annotatableViewport(id: string | null): string | null {
   return doc.object(id)?.type === VIEWPORT && doc.viewport(id) ? id : null;
 }
 
+/** The one selected sheet viewport, when its crop can be opened; else null. */
+export function selectedViewport(): string | null {
+  return store.selection.size === 1 ? annotatableViewport([...store.selection][0]) : null;
+}
+
 /** Leaves the symbol or viewport annotations being edited, if there are some. */
 export function exitSymbol(): void {
   if (!store.symbolEdit) return;

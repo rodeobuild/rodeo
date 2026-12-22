@@ -84,6 +84,7 @@ import {
   bboxOfPoints,
   decodeShape,
   isOnSheetTagData,
+  isViewportAnnotations,
   isViewportCrop,
   onViewportSheet,
   staleRectBounds,
@@ -130,8 +131,7 @@ import {
   shapeOf,
   subtreeEnd,
   upsideDownText,
-  viewportRotation,
-} from "./model.ts";
+  viewportRotation, viewportBox } from "./model.ts";
 import { FONT_LIST, isNarrowFont, readFontList, withFont } from "./fonts.ts";
 import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
@@ -1639,6 +1639,7 @@ export class Session implements EditSession {
       if (next.subarray(0x68, 0xc4).every((v, i) => cur[0x68 + i] === v)) continue;
       p.set(g.index, next);
     }
+    for (const g of order) if (g.parent?.type === VIEWPORT) this.refitViewport(p, g.parent, g);
     // a symbol definition's bounds, and its instances', follow what it holds
     const defs = new Set<Rec>();
     const inDef = (r: Rec | null): void => {
@@ -1656,6 +1657,32 @@ export class Session implements EditSession {
       refitted.add(d);
       this.refitSymbol(p, d, added.get(d) ?? [], refitted);
     }
+  }
+
+  /**
+   * A cropped viewport's box takes in its crop and its annotations, as Vectorworks keeps it: fitted to both
+   * when its crop `g` changed, and only grown when its annotations did (a text's bounds here can be a little
+   * under Vectorworks'). A viewport with nothing in its crop object keeps its box, which is its crop.
+   */
+  private refitViewport(p: Plan, vp: Rec, g: Rec): void {
+    const scale = viewportScale(vp.data);
+    const crop = vp.children.find((c) => c.type === 11 && isViewportCrop(c));
+    if (scale === null || !crop || (g !== crop && !isViewportAnnotations(g))) return;
+    const onSheet = (r: Rec | undefined): BBox | null => {
+      const b = r ? readBBox(p.cur(r.index)) : null;
+      return b && { x0: b.x0 / scale, y0: b.y0 / scale, x1: b.x1 / scale, y1: b.y1 / scale };
+    };
+    const outline = onSheet(crop);
+    if (!outline) return;
+    const cur = p.cur(vp.index);
+    const notes = onSheet(vp.children.find((c) => c.type === 11 && isViewportAnnotations(c)));
+    const box = unionBox(g === crop ? outline : unionBox(viewportBox(cur), outline), notes);
+    if (!box || sameBox(viewportBox(cur), box)) return;
+    const d = p.mut(vp.index);
+    setF64(d, VIEWPORT_BOX, box.y1);
+    setF64(d, VIEWPORT_BOX + 8, box.x0);
+    setF64(d, VIEWPORT_BOX + 16, box.y0);
+    setF64(d, VIEWPORT_BOX + 24, box.x1);
   }
 
   /**
@@ -6781,8 +6808,12 @@ export class Session implements EditSession {
       if (!crop) throw new Error("this viewport has no crop object");
       try {
         const old = this.doc.objects(crop).map((o) => o.id);
+        // the crop that was there gives the new one its class and its line (what Crop Visible draws)
+        const last = old.pop();
+        if (last && shape) this.replaceObjects([last], [shape]);
+        else if (last) old.push(last);
+        else if (shape) this.addObject(crop, shape);
         if (old.length) this.deleteObjects(old);
-        if (shape) this.addObject(crop, shape);
       } finally {
         this.doc.openCrop(null);
       }

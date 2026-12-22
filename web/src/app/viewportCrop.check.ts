@@ -12,7 +12,11 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { f64 } from "@rodeo.build/vwx/bytes";
 import { openVwx } from "@rodeo.build/vwx";
-import { beginCropEdit, clipViewportCrop, finishCrop } from "./viewportCrop.ts";
+import { beginCropEdit, clipViewportCrop, cropRing, finishCrop, viewportDrawing } from "./viewportCrop.ts";
+import { dragGrip, gripsOf, withoutVertex } from "./viewportGrips.ts";
+import { cropFrames, cropVisible, graphicsOf, setCropVisible, setGraphics } from "./viewportOverrides.ts";
+import { hasViewportGraphics } from "@rodeo.build/vwx/viewportGraphics";
+import { exportSvg } from "@rodeo.build/svg";
 import { guidOf } from "@rodeo.build/vwx/model";
 import { readRodeoFile, rodeoBlob } from "./rodeoOut.ts";
 import type { Rec } from "@rodeo.build/vwx/records";
@@ -64,6 +68,13 @@ function drawing(name: string): { s: EditSession; vp: string } {
   });
   return { s, vp };
 }
+
+const count = (text: string, part: string): number => text.split(part).length - 1;
+const cropBox = (x: EditSession, vp: string): string => s2(x.doc.viewport(vp)!.box);
+const s2 = (b: { x0: number; y0: number; x1: number; y1: number }): string => `${tidy(b.x0)},${tidy(b.y0)} ${tidy(b.x1)},${tidy(b.y1)}`;
+const tidy = (v: number): number => Math.round(v * 1e6) / 1e6;
+/** a rectangle's outline */
+const CUT = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 
 const RECT: Pt[] = [
   { x: 110, y: 110 },
@@ -163,7 +174,8 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
   const redo = e.s.redoSteps().length;
   const dirty = e.s.dirty;
   const begin = beginCropEdit(e.s, e.vp);
-  check(begin.made === true && e.s.undoDepth === depth + 1, "entering a viewport with no crop makes an empty crop object (one step)");
+  check(begin.made !== null && e.s.undoDepth === depth + 1, "entering a viewport with no crop puts its box there to reshape (one step)");
+  check(corners(e.s.doc.viewport(e.vp)!.crop) === corners(CUT(100, 100, 200, 180)), "and that rectangle is the box the viewport was cropped to");
   const note = finishCrop(e.s, e.vp, begin);
   check(note === null, "leaving with nothing drawn gives no note");
   check(bytes(e.s) === before, "enter + leave with nothing drawn: the drawing's bytes are unchanged");
@@ -189,20 +201,25 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
 }
 
 {
-  // a draw then delete inside the edit: taken back as well, since nothing is in the crop when it leaves
-  const d = drawing("crop-drawn-deleted.vwx");
+  // the crop deleted inside the edit: the viewport is uncropped, and shows all of its drawing (4000 x 3000 at 1:50)
+  const d = drawing("crop-deleted.vwx");
   withoutCropObject(d.s, d.vp);
   const before = bytes(d.s);
   const depth = d.s.undoDepth;
+  d.s.setViewportCrop(d.vp, RECT);
   const begin = beginCropEdit(d.s, d.vp);
-  addInCrop(d.s, d.vp, { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10 });
-  const drawn = cropContents(d.s, d.vp).count;
-  check(drawn === 1, "a rectangle drawn in the empty crop is in the crop object");
+  check(begin.made === null, "a viewport with a crop opens on it");
   const crop2 = d.s.doc.openCrop(d.vp)!;
   d.s.deleteObjects(d.s.doc.objects(crop2).map((o) => o.id));
   d.s.doc.openCrop(null);
-  finishCrop(d.s, d.vp, begin);
-  check(bytes(d.s) === before && d.s.undoDepth === depth, "a shape drawn then deleted before leaving: the drawing is as it was");
+  const sheet = d.s.doc.object(d.vp)!.layerId;
+  finishCrop(d.s, d.vp, begin, () => viewportDrawing(d.s.doc, sheet, d.vp));
+  check(d.s.doc.viewport(d.vp)!.crop === null && cropBox(d.s, d.vp) === "110,110 190,170", `a crop deleted shows the whole drawing (${cropBox(d.s, d.vp)})`);
+  check(d.s.undoDepth === depth + 2, "in one step");
+  d.s.undo();
+  check(corners(d.s.doc.viewport(d.vp)!.crop) === corners(RECT) && cropBox(d.s, d.vp) === "110,110 150,150", "undo brings the crop and its box back");
+  d.s.undo();
+  check(bytes(d.s) === before, "and undo again the drawing as it was");
 }
 
 {
@@ -212,14 +229,14 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
   const before = bytes(c.s);
   const depth = c.s.undoDepth;
   const begin = beginCropEdit(c.s, c.vp);
-  check(begin.made === false, "a viewport that has a crop object is not given another");
+  check(begin.made === null, "a viewport that has a crop object is not given another");
   finishCrop(c.s, c.vp, begin);
   check(bytes(c.s) === before && c.s.undoDepth === depth, "enter + leave on a cropped viewport changes nothing");
   check(corners(c.s.doc.viewport(c.vp)!.crop) === corners(RECT), "and its crop is still the rectangle");
 }
 
 {
-  // a shape drawn and kept: the crop is that shape, and the enter and the draw are two steps (undo takes both)
+  // a shape drawn over the one Edit Crop put there: the crop is the drawn one, and the edit is one step
   const k = drawing("crop-kept.vwx");
   withoutCropObject(k.s, k.vp);
   const before = bytes(k.s);
@@ -228,9 +245,9 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
   const note = finishCrop(k.s, k.vp, begin);
   check(k.s.doc.viewport(k.vp)!.crop !== null, "a shape drawn stays as the crop");
   check(note === null, "one closed shape gives no note");
+  check(cropContents(k.s, k.vp).count === 1, "and is all the crop object holds");
   k.s.undo();
-  k.s.undo();
-  check(bytes(k.s) === before, "two undos take back the shape and then the empty crop object the edit made");
+  check(bytes(k.s) === before, "one undo takes the whole edit back");
 }
 
 {
@@ -248,9 +265,6 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
 // ---- clip (keep inside) on a viewport ---------------------------------------------------------
 
 // the Clip tool's cutter for a viewport: a rectangle; Inclusion keeps what is inside it (clipViewportCrop)
-const CUT = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-const cropBox = (x: EditSession, vp: string) => s2(x.doc.viewport(vp)!.box);
-const s2 = (b: { x0: number; y0: number; x1: number; y1: number }) => `${b.x0},${b.y0} ${b.x1},${b.y1}`;
 {
   // an uncropped viewport (box 100..200 x 100..180): the cutter 150..250 x 120..160 leaves 150..200 x 120..160
   const c = drawing("clip-uncropped.vwx");
@@ -260,7 +274,7 @@ const s2 = (b: { x0: number; y0: number; x1: number; y1: number }) => `${b.x0},$
   check(r.changed && r.note === null, "clip (keep inside) of an uncropped viewport changes it");
   check(corners(c.s.doc.viewport(c.vp)!.crop) === corners(CUT(150, 120, 200, 160)), `the crop is the box inside the cutter (${corners(c.s.doc.viewport(c.vp)!.crop)})`);
   check(c.s.undoDepth === depth + 1, "the clip is one undo step, the crop object's creation included");
-  check(c.s.doc.viewport(c.vp)!.box && cropBox(c.s, c.vp) === s2({ x0: 100, y0: 100, x1: 200, y1: 180 }), "the box is not changed by a clip");
+  check(cropBox(c.s, c.vp) === s2({ x0: 150, y0: 120, x1: 200, y1: 160 }), "the box goes with the crop");
   const saved = openVwx(c.s.doc.toBytes(), "clip-uncropped.vwx");
   check(corners(saved.doc.viewport(c.vp)!.crop) === corners(CUT(150, 120, 200, 160)), "the clipped crop survives a save as .vwx");
   const blob2 = await rodeoBlob(c.s);
@@ -303,6 +317,119 @@ const s2 = (b: { x0: number; y0: number; x1: number; y1: number }) => `${b.x0},$
   const back = openVwx(c.s.doc.toBytes(), "clip-saved.vwx");
   check(corners(back.doc.viewport(c.vp)!.crop) === corners(c.s.doc.viewport(c.vp)!.crop), "a clipped viewport reads the same after a save and reopen");
 }
+
+// ---- the crop taken further out than the box ---------------------------------------------------
+{
+  // the crop object reshaped in Edit Crop, as the Select tool does it: the viewport shows out to the new outline
+  const w = drawing("crop-wider.vwx");
+  const begin = beginCropEdit(w.s, w.vp);
+  w.s.doc.openCrop(w.vp);
+  w.s.setGeometry(begin.made!, { kind: "rect", x0: 80 * 50, y0: 90 * 50, x1: 230 * 50, y1: 200 * 50 });
+  check(finishCrop(w.s, w.vp, begin) === null, "a crop made bigger gives no note");
+  w.s.doc.openCrop(null);
+  const sheet = w.s.doc.object(w.vp)!.layerId;
+  const clip = w.s.doc.viewports(sheet)[0].clip;
+  check(s2(clip) === "80,90 230,200", `the viewport draws out to it (${s2(clip)})`);
+  check(cropBox(w.s, w.vp) === "80,90 230,200", "and its box is the crop's");
+  w.s.undo();
+  check(w.s.doc.viewport(w.vp)!.crop === null && cropBox(w.s, w.vp) === "100,100 200,180", "one undo takes it back, box and all");
+}
+
+{
+  // a file saved with a box smaller than its crop (Rodeo before 2026-12-21) draws all of the crop
+  const f = drawing("crop-small-box.vwx");
+  f.s.setViewportCrop(f.vp, RECT);
+  f.s.setViewportBox(f.vp, { x0: 120, y0: 120, x1: 130, y1: 130 });
+  const back = openVwx(f.s.doc.toBytes(), "crop-small-box.vwx");
+  const clip = back.doc.viewports(back.doc.object(f.vp)!.layerId)[0].clip;
+  check(s2(clip) === "110,110 150,150", `a box smaller than the crop doesn't cut it (${s2(clip)})`);
+}
+
+{
+  // an annotation outside the crop: the box takes it in, so it shows, and the crop stays
+  const n = drawing("crop-note.vwx");
+  n.s.setViewportCrop(n.vp, RECT);
+  const notes = n.s.doc.openAnnotations(n.vp)!;
+  n.s.addObject(notes, { kind: "rect", x0: 160 * 50, y0: 100 * 50, x1: 170 * 50, y1: 105 * 50 });
+  n.s.doc.openAnnotations(null);
+  check(cropBox(n.s, n.vp) === "110,100 170,150", `the box takes in an annotation drawn outside the crop (${cropBox(n.s, n.vp)})`);
+  check(corners(n.s.doc.viewport(n.vp)!.crop) === corners(RECT), "and the crop is as it was");
+  n.s.setViewportCrop(n.vp, TRIANGLE);
+  check(cropBox(n.s, n.vp) === "120,100 180,170", `a new crop's box keeps the annotation in (${cropBox(n.s, n.vp)})`);
+}
+
+{
+  // a circle drawn as the crop: its outline crops
+  const o = drawing("crop-circle.vwx");
+  const begin = beginCropEdit(o.s, o.vp);
+  addInCrop(o.s, o.vp, { kind: "arc", center: { x: 150 * 50, y: 140 * 50 }, radius: 20 * 50, startAngle: 0, sweepAngle: 360 });
+  finishCrop(o.s, o.vp, begin);
+  o.s.doc.openCrop(null);
+  const ring = o.s.doc.viewport(o.vp)!.crop ?? [];
+  check(ring.length > 40 && ring.every((p) => near(Math.hypot(p.x - 150, p.y - 140), 20)), `a circle crops to its outline (${ring.length} points)`);
+}
+
+{
+  // the rectangle Edit Crop put there undone, then a shape drawn: the shape is the crop (one step, as the rectangle was)
+  const u = drawing("crop-undone.vwx");
+  u.s.setViewportCrop(u.vp, RECT);
+  u.s.doc.openCrop(u.vp);
+  u.s.deleteObjects(u.s.doc.objects(u.s.doc.openCrop(u.vp)!).map((o) => o.id));
+  u.s.doc.openCrop(null);
+  const begin = beginCropEdit(u.s, u.vp);
+  u.s.undo();
+  addInCrop(u.s, u.vp, { kind: "polygon", points: TRIANGLE.map((p) => ({ x: p.x * 50, y: p.y * 50 })), closed: true });
+  finishCrop(u.s, u.vp, begin);
+  u.s.doc.openCrop(null);
+  check(corners(u.s.doc.viewport(u.vp)!.crop) === corners(TRIANGLE), "a shape drawn after undoing that rectangle is kept");
+}
+
+// ---- grips on the sheet ------------------------------------------------------------------------
+{
+  const g = drawing("crop-grips.vwx");
+  const ring = cropRing(g.s.doc.viewport(g.vp)!);
+  const grips = gripsOf(ring);
+  const at = (kind: string, x: number, y: number) => grips.find((q) => q.kind === kind && near(q.at.x, x) && near(q.at.y, y))!;
+  check(grips.length === 8, "an uncropped viewport's box has a grip on each corner and side");
+  check(corners(dragGrip(ring, at("corner", 200, 180), { x: 220, y: 150 })) === corners(CUT(100, 100, 220, 150)), "a corner drags with the one across from it held");
+  check(corners(dragGrip(ring, at("side", 150, 100), { x: 999, y: 120 })) === corners(CUT(100, 120, 200, 180)), "the bottom side moves up alone");
+  check(corners(dragGrip(ring, at("side", 200, 140), { x: 170, y: 999 })) === corners(CUT(100, 100, 170, 180)), "the right side moves across alone");
+  check(corners(dragGrip(ring, at("side", 150, 180), { x: 999, y: 190 })) === corners(CUT(100, 100, 200, 190)), "the top side moves up alone");
+  check(corners(dragGrip(ring, at("side", 100, 140), { x: 90, y: 999 })) === corners(CUT(90, 100, 200, 180)), "the left side moves out alone");
+  check(dragGrip(ring, at("side", 100, 140), { x: 200, y: 0 }) === null, "a side dragged onto the one across from it makes nothing");
+  const tri = gripsOf(TRIANGLE);
+  check(tri.length === 6 && dragGrip(TRIANGLE, tri[3], { x: 150, y: 90 })?.length === 4, "a polygon has a grip on each vertex and edge, and an edge's adds a vertex");
+  check(corners(dragGrip(TRIANGLE, tri[2], { x: 150, y: 200 })) === corners([TRIANGLE[0], TRIANGLE[1], { x: 150, y: 200 }]), "a vertex moves alone");
+  check(withoutVertex(TRIANGLE, tri[0]) === null, "a triangle keeps its three vertices");
+}
+
+// ---- Crop Visible ------------------------------------------------------------------------------
+{
+  const c = drawing("crop-visible.vwx");
+  const sheet = c.s.doc.object(c.vp)!.layerId;
+  check(!cropVisible(c.s.doc, c.vp) && cropFrames(c.s.doc, sheet).length === 0 && !hasViewportGraphics(c.s.doc), "a crop doesn't show until it is asked to");
+  const depth = c.s.undoDepth;
+  c.s.batch(() => setCropVisible(c.s, c.vp, true));
+  const frame = cropFrames(c.s.doc, sheet)[0];
+  check(cropVisible(c.s.doc, c.vp) && corners(frame?.shape?.points) === corners(CUT(100, 100, 200, 180)), "Crop Visible on a viewport with no crop draws its box");
+  check(frame?.attrs?.fillPattern === 0 && c.s.undoDepth === depth + 1, "with no fill, in one step");
+  const crop = c.s.doc.openCrop(c.vp)!;
+  c.s.setAttributes([c.s.doc.objects(crop)[0].id], { lineWeight: 40 });
+  c.s.doc.openCrop(null);
+  c.s.setViewportCrop(c.vp, RECT);
+  check(cropFrames(c.s.doc, sheet)[0]?.attrs?.lineWeight === 40, "a new crop keeps the line of the one it replaces");
+  const cls = c.s.doc.classes()[0].index;
+  c.s.batch(() => setGraphics(c.s, c.vp, new Map([[cls, { weight: 25 }]])));
+  check(cropVisible(c.s.doc, c.vp) && graphicsOf(c.s.doc, c.vp).get(cls)?.weight === 25, "a class override leaves Crop Visible on");
+  const back = openVwx(c.s.doc.toBytes(), "crop-visible.vwx").doc;
+  check(cropVisible(back, c.vp) && corners(cropFrames(back, sheet)[0]?.shape?.points) === corners(RECT), "and both survive a save as .vwx");
+  const withFrame = exportSvg(c.s.doc, [sheet]);
+  c.s.batch(() => setCropVisible(c.s, c.vp, false));
+  const without = exportSvg(c.s.doc, [sheet]);
+  check(count(withFrame, "<path") + count(withFrame, "<polygon") === count(without, "<path") + count(without, "<polygon") + 1, "the SVG writer draws it: one more shape than with it off");
+  check(!cropVisible(c.s.doc, c.vp) && graphicsOf(c.s.doc, c.vp).get(cls)?.weight === 25, "and turning it off leaves the class override");
+}
+
 const ROSETTA = process.env.ROSETTA_DIR;
 if (ROSETTA) {
   const file = join(ROSETTA, "ix.mech.viewport-crop-annotation-visibility", "ix.mech.viewport-crop-annotation-visibility.v2023.vwx");

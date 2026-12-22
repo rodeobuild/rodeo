@@ -19,7 +19,6 @@ import { copiedFrom, cutFrom } from "./copyPicture.ts";
 import { renumberCopies } from "./copyNumbers.ts";
 import { prepareGraphicsPaste } from "./viewportOverrides.ts";
 import { spaceSettings } from "./spaces.ts";
-import { relinkTexts } from "./textFields.ts";
 import { degToRad, unionBBox } from "@rodeo.build/geom/geom";
 import { glide, stopGlide } from "./glide.ts";
 import type { Scene } from "./scene.ts";
@@ -43,18 +42,7 @@ export function attempt<T>(label: string, fn: (s: EditSession) => T): { readonly
   if (!s) return null;
   try {
     const since = s.recordedSteps;
-    // a sheet's number or title, a page, or the drawing's layers changed: linked texts follow in the same step (textFields.ts)
-    let layers = false;
-    const off = s.onChange((e) => {
-      if (!e.origin && (e.kind === "layers" || e.kind === "all")) layers = true;
-    });
-    let value: T;
-    try {
-      value = fn(s);
-      if (layers) s.batch(() => relinkTexts(s));
-    } finally {
-      off();
-    }
+    const value = fn(s);
     // its steps carry its name, for the History palette
     s.nameSteps(since, label);
     // a door or window whose wall couldn't be wholly rebuilt in 3D: the edit stands, and says what it left

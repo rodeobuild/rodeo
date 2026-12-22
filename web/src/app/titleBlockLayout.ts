@@ -7,7 +7,7 @@
 // Kept free of the DOM so it runs under Node (titleBlockLayout.check.ts).
 
 import type { EditSession, NewShape, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
-import { DRAWING_STAMP, linkOf, setTextLink, titleBlockLinks } from "./textFields.ts";
+import { DRAWING_STAMP, linkName, linkOf, setTextLink, titleBlockLinks } from "./textFields.ts";
 import { formatNamed } from "./titleBlockData.ts";
 
 /** the definition the title block is drawn from, by this name in Resources */
@@ -51,7 +51,27 @@ export function makeLayout(s: EditSession, ids: readonly string[]): number {
   s.deleteObjects([inst]);
   const index = layoutIndex(s.doc);
   if (index === null) throw new Error("the title block layout was not made");
+  nameLinks(s, index);
   return index;
+}
+
+/**
+ * Sets each linked text of the layout to its parameter's name, so it can be seen and picked there: the
+ * layout is on no sheet, and a sheet's value there is blank. Returns how many it set. Run it inside a batch.
+ */
+export function nameLinks(s: EditSession, index: number): number {
+  const editing = s.doc.openSymbol(index);
+  if (!editing) return 0;
+  try {
+    const todo = s.doc.objects(editing).flatMap((o) => {
+      const key = o.shape?.kind === "text" ? linkOf(s.doc, o.id) : null;
+      return key && o.shape?.text !== linkName(key) ? [{ id: o.id, text: linkName(key) }] : [];
+    });
+    for (const t of todo) s.setText(t.id, t.text);
+    return todo.length;
+  } finally {
+    s.doc.openSymbol(null);
+  }
 }
 
 /** A layout object's shape moved and scaled onto a placement: paper points at `at`, paper sizes times `scale`. */

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession, type NewShape, type Pt } from "@rodeo.build/vwx";
-import { LAYOUT, layoutIndex, linkDrawnBlock, makeLayout, placeTitleBlock, rebuildTitleBlocks, titleBlockOf, TAG } from "./titleBlockLayout.ts";
+import { LAYOUT, layoutIndex, linkDrawnBlock, makeLayout, nameLinks, placeTitleBlock, rebuildTitleBlocks, titleBlockOf, TAG } from "./titleBlockLayout.ts";
 import { linkOf, relinkTexts, setTextLink, titleBlockLinks } from "./textFields.ts";
 import { setProjectData } from "./titleBlockData.ts";
 
@@ -75,13 +75,18 @@ assert.ok(texts(s, sheetA).includes("Test House"), "and it follows the value onc
 const editLayer = s.doc.openSymbol(made.index);
 assert.ok(editLayer, "the layout opens for editing");
 const inLayout = s.doc.objects(editLayer!);
+assert.deepEqual(
+  inLayout.flatMap((o) => (linkOf(s.doc, o.id) ? [o.shape?.text] : [])).sort(),
+  ["<Project Name>", "<Sheet Number>", "<Sheet Title>"],
+  "the layout's linked texts read as what they show",
+);
 const caption = inLayout.find((o) => o.shape?.text === "SHEET TITLE");
 const linkedName = inLayout.find((o) => linkOf(s.doc, o.id) === "Project Data.Project Name");
 assert.ok(caption && linkedName, "the layout's texts are there, the project name linked");
 s.batch(() => s.moveObjects([caption!.id], 0, -10));
 // a new text in the layout, linked to the project ID
 const added = s.batch(() => s.addObject(editLayer!, { kind: "text", at: { x: 2, y: 20 }, text: "x", height: 3 }, s.doc.classes()[0].index));
-s.batch(() => setTextLink(s, added, "Project Data.Project ID"));
+s.batch(() => setTextLink(s, added, "Project Data.Project ID", "definition"));
 s.doc.openSymbol(null);
 
 // the rebuild and the relink are one undo step
@@ -115,6 +120,16 @@ assert.ok(texts(again, reopenedA.id).includes("Ground Floor"), "its linked title
 const reopenedIndex = layoutIndex(again.doc)!;
 const redo = again.batch(() => rebuildTitleBlocks(again, reopenedIndex));
 assert.equal(redo, 2, "the reopened layout draws both blocks again");
+
+// a layout from before, its linked texts blank: naming them shows them again, once
+{
+  const editing = again.doc.openSymbol(reopenedIndex)!;
+  const title = again.doc.objects(editing).find((o) => linkOf(again.doc, o.id) === "Sheet Data.Sheet Title")!;
+  again.setText(title.id, " ");
+  again.doc.openSymbol(null);
+  assert.equal(again.batch(() => nameLinks(again, reopenedIndex)), 1);
+  assert.equal(again.batch(() => nameLinks(again, reopenedIndex)), 0);
+}
 
 // no such layout: nothing is drawn again
 const plain = openVwx(blankDrawing("mm"));

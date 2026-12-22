@@ -29,7 +29,7 @@ import "./panels/classTree.css";
 import { layerScaleDialog } from "./panels/layers.ts";
 import { savedViews } from "./panels/views.ts";
 import { ALL_SHEETS, pickSheetPage } from "./pageSetup.ts";
-import { clickPicks, type Picks } from "./rowSelection.ts";
+import { clickPicks, rowsActedOn, type Picks } from "./rowSelection.ts";
 import { store } from "./state.ts";
 import { levelsEditor, type LevelDraft } from "./storyLevels.ts";
 import { errorMessage } from "./toast.ts";
@@ -795,8 +795,10 @@ export async function organizationDialog(): Promise<void> {
         attrs: { type: "button", "aria-label": `${r.name}: ${visibilityLabel(v)}`, "aria-pressed": String(on) },
       });
       cell.addEventListener("click", () => {
-        r.visibility = v;
-        selectOnly(tab, r);
+        // on one of several rows picked it sets them all, as the Navigation panel's eye does
+        const rows = rowsActedOn(picks[tab], r);
+        for (const x of rows) x.visibility = v;
+        if (rows.length === 1) selectOnly(tab, r);
         render();
       });
       return cell;
@@ -897,6 +899,8 @@ export async function organizationDialog(): Promise<void> {
     const range = e.shiftKey;
     // a plain press on the one row already picked changes nothing
     if (!toggle && !range && picks[t].picked.size === 1 && picks[t].picked.has(r)) return;
+    // a visibility cell of one of several rows picked sets them all, so they stay picked
+    if (!toggle && !range && picks[t].picked.has(r) && e.target instanceof Element && e.target.closest(".vl-col")) return;
     picks[t] = clickPicks(shownRows, picks[t], r, { toggle, range });
     syncPicked();
   }

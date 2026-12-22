@@ -138,7 +138,7 @@ import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
 import { Snapper } from "./snap.ts";
 import { setViz, store, type ToolId } from "./state.ts";
 import { mountDesignBar, mountSymbolBar, registerSymbolEditor } from "./symbolEdit.ts";
-import { beginCropEdit, finishCrop } from "./viewportCrop.ts";
+import { beginCropEdit, finishCrop, viewportDrawing } from "./viewportCrop.ts";
 import { firstShownLayer, viewedVisibility, designRegion } from "./viewportDesign.ts";
 import { mountGroupBar } from "./exitGroup.ts";
 import { mountStatusBar } from "./statusbar.ts";
@@ -149,6 +149,7 @@ import { basicPalette, mountTopBar, setToolHelp, toolDisplayRows, toolSetsPalett
 import { toolSetsDialog } from "./toolSetsDialog.ts";
 import { PanTool, ToolController, type ToolEnv, type ToolOverlay } from "./tools.ts";
 import { SelectTool, forceSelect, forceSelectTarget, selectForMenu } from "./tools/select.ts";
+import { exploded, explodedMeshes, onExplode } from "./explode.ts";
 import { hiddenObjects, onHiddenChange, withoutHidden } from "./hiddenObjects.ts";
 import { isLockedObject } from "./lockedObjects.ts";
 import { mountUnhideButton } from "./objectVisibility.ts";
@@ -175,6 +176,7 @@ import { SpaceTool } from "./tools/space.ts";
 import { onColouringChange, spaceColours } from "./space/colour.ts";
 import "./space/driver.ts";
 import "./space/follow.ts";
+import "./textFollow.ts";
 import { QuarterArcTool } from "./tools/quarterArc.ts";
 import { RoadCurvedTool, RoadPolyTool, RoadStraightTool, RoadTeeTool } from "./tools/roads.ts";
 import { RopeStanchionTool, StageDeckTool, StagePlugTool, StageRampTool, StageStepsTool } from "./tools/stage.ts";
@@ -1275,6 +1277,11 @@ export class App {
       this.stale3d = true;
       if (this.seen3d) this.update3d();
     });
+    // View > Exploded View moves the parts in the 3D view alone
+    onExplode(() => {
+      this.stale3d = true;
+      if (this.seen3d) this.update3d();
+    });
     mountUnhideButton(byId("canvas-wrap"));
     // a new 3D conversion resolution builds the 3D again
     onPrefs(() => {
@@ -1431,7 +1438,13 @@ export class App {
     store.on(["session", "file", "selection", "layer", "class", "tool", "snap", "view", "display", "attrs"], () =>
       this.requestDraw(),
     );
-    store.on(["layer", "display"], () => this.view3d?.setVisibleLayers(this.layers3d()));
+    store.on(["layer", "display"], () => {
+      this.view3d?.setVisibleLayers(this.layers3d());
+      // the parts part by what is on show
+      if (!exploded()) return;
+      this.stale3d = true;
+      if (this.seen3d) this.update3d();
+    });
     // a rotated plan shows on design layers; a sheet layer or a symbol being edited shows unrotated
     store.on("layer", () => {
       if (!syncPlanRotation(this.view)) return;
@@ -1631,16 +1644,17 @@ export class App {
   }
 
   /**
-   * Edit Crop: a sheet viewport's crop as the active layer, at the viewport's scale, over the drawing the viewport
-   * shows, uncropped, so the part to keep can be drawn; the picture staying where it was on screen.
+   * Edit Crop: a sheet viewport's crop as the active layer, at the viewport's scale, over all the viewport can show
+   * (faint outside the crop), the picture staying where it was on screen. The crop is selected, its grips ready to
+   * drag; a viewport cropped to its box has that box to reshape (beginCropEdit).
    */
   private enterCrop(viewportId: string): void {
     const s = store.session;
     const vp = s?.doc.viewport(viewportId);
     const sheet = s && vp ? s.doc.object(viewportId)?.layerId : undefined;
     if (!s || !vp || !sheet || store.symbolEdit) return;
-    // a viewport with no crop object gets an empty one, so there is a layer to draw the crop in (see beginCropEdit)
-    const begin = beginCropEdit(s, viewportId);
+    const begin = attempt("Edit Crop", (e) => beginCropEdit(e, viewportId))?.value;
+    if (!begin) return;
     const id = s.doc.openCrop(viewportId);
     if (!id) {
       toast("That viewport has no crop object to open.", "info");
@@ -1658,6 +1672,10 @@ export class App {
       layer: { id, name, title: "", kind: "design", scale: k, visibility: "visible", objectCount: 0 },
     };
     this.switchedSymbol(id);
+    this.controller.setTool("select");
+    // a control left in focus would take Delete and the arrow keys from the crop
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    setSelection(s.doc.objects(id).filter((o) => o.parentId === null).map((o) => o.id));
     this.view.cx = from.cx * k;
     this.view.cy = from.cy * k;
     this.view.scale = from.scale / k;
@@ -1713,8 +1731,10 @@ export class App {
     this.camBeforeSymbol = null;
     // a crop being left becomes the viewport's crop while its crop object is still the layer
     if (e.part === "crop" && e.viewport && store.session) {
-      const note = finishCrop(store.session, e.viewport, e.begin);
-      if (note) toast(note, "info");
+      const { session } = store;
+      const [vp, sheet] = [e.viewport, e.from.layerId];
+      const left = attempt("Edit Crop", (s) => finishCrop(s, vp, e.begin, () => (sheet ? viewportDrawing(session.doc, sheet, vp) : null)));
+      if (left?.value) toast(left.value, "info");
     }
     store.session?.doc.openSymbol(null);
     store.session?.doc.openAnnotations(null);
@@ -1726,6 +1746,8 @@ export class App {
     this.view.cy = e.from.cy;
     this.view.scale = e.from.scale;
     store.emit("view");
+    // the viewport stays picked after its crop is edited, to see the crop and drag it further
+    if (e.part === "crop" && e.viewport && store.session?.doc.object(e.viewport)) setSelection([e.viewport]);
     // viewport annotations leave the 3D view as they were
     if (e.viewport) return;
     // the whole drawing comes back in 3D, from the camera it had before Edit Symbol
@@ -3323,7 +3345,7 @@ export class App {
   private update3d(): void {
     const session = store.session;
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
-    const meshes = this.shownMeshes(session);
+    const meshes = explodedMeshes(this.shownMeshes(session), this.layers3d());
     try {
       this.view3d.setModel(meshes, session.doc.resources(), this.shownClouds(session));
     } catch (err) {

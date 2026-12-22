@@ -31,6 +31,8 @@ import "./theatre/index.ts";
 import "./landmark/index.ts";
 import "./timelapse/index.ts";
 import "./render/index.ts";
+import "./explode/index.ts";
+import "./printcheck/index.ts";
 import "./photoshop/index.ts";
 import "./rhino/index.ts";
 import "./agents/index.ts";

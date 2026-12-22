@@ -40,13 +40,14 @@ import {
 } from "@rodeo.build/vwx";
 import { prefs } from "./prefs.ts";
 import { drawCloud } from "./planClouds.ts";
-import { graphicsOf, type Graphics, withGraphic } from "./viewportOverrides.ts";
+import { cropFrames, graphicsOf, type Graphics, withGraphic } from "./viewportOverrides.ts";
+import { selectedCropGrips } from "./viewportGrips.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { lockedVersion } from "./lockedObjects.ts";
 import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
-import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
+import type { CropPreview, FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { touchMask } from "@rodeo.build/geom/boundsIndex";
@@ -264,6 +265,9 @@ function tooSmall(shape: Shape, w: number, h: number, px: number): boolean {
   return (shape.anchor && size > 0 ? size * px : h) < MIN_TEXT_PX;
 }
 
+/** How a crop is drawn while it is edited: its line alone. */
+const CROP_STYLE: StyleOverride = { fillPattern: 0 };
+
 /** Narrows the clip to a viewport's crop: its box, then its crop object's outline when it has one. */
 function clipTo(ctx: CanvasRenderingContext2D, clip: Clip): void {
   ctx.beginPath();
@@ -417,6 +421,8 @@ export class Renderer {
   private cull: BBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
   /** the fill mapping a tool is dragging this frame */
   private fillDrag: FillPreview | null = null;
+  /** a viewport's crop being dragged, which the viewport is drawn cropped to (not on a slow drawing, whose drag shows the outline alone) */
+  private cropDrag: CropPreview | null = null;
   /** 8 x 8 tiles of the bitmap fill patterns in use, by bits and colours */
   private readonly bitmaps = new Map<string, HTMLCanvasElement>();
   /** milliseconds the last document pass took */
@@ -544,6 +550,7 @@ export class Renderer {
 
     const move = this.overlay.moveDelta();
     this.fillDrag = this.overlay.fillPreview();
+    this.cropDrag = this.docMs < KEEP_MS ? (this.overlay.cropPreview?.() ?? null) : null;
     const s = view.scale;
     this.px = s;
     this.cull = this.cullRect();
@@ -603,6 +610,7 @@ export class Renderer {
       prefs().showOthersEditing,
       move,
       this.fillDrag,
+      this.cropDrag,
       this.canvas.width,
       this.canvas.height,
       this.dpr,
@@ -831,7 +839,8 @@ export class Renderer {
     if (sheet?.kind === "sheet" && sheet.page) this.drawPage(sheet.page);
     // a viewport's annotations being edited: what the viewport shows, under them
     const annotating = store.symbolEdit;
-    if (annotating?.viewport) this.drawAnnotated(annotating.viewport, annotating.from.layerId, annotating.layer.scale, annotating.part === "crop");
+    const cropping = annotating?.part === "crop";
+    if (annotating?.viewport) this.drawAnnotated(annotating.viewport, annotating.from.layerId, annotating.layer.scale, cropping);
     for (const layer of layers) {
       const layerAlpha = scene.layerOpacity(layer, active);
       const layerScale = layer.kind === "design" ? layer.scale : 1;
@@ -909,7 +918,18 @@ export class Renderer {
           shadows.add(obj.shadow);
           this.drawShadow(objects, i, off, layerScale, styles);
         }
-        this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id), frames, pens[i]);
+        // a crop's fill never shows, so the drawing it crops isn't hidden while it is edited
+        this.drawObject(obj, shape, off, layerScale, cropping && layer.id === active ? CROP_STYLE : styles?.get(obj.id), frames, pens[i]);
+      }
+      // the crops that are visible, over what their viewports show
+      for (const frame of layer.kind === "sheet" && !othersHidden && scene.document ? cropFrames(scene.document, layer.id) : []) {
+        const vp = scene.document?.object(frame.id.slice(0, -":crop".length));
+        if (!frame.shape || !vp || this.cropDrag?.id === vp.id || scene.objectVisibility(vp) === "hidden") continue;
+        const off = lmove && scene.within(vp, lmove.ids) ? lmove : null;
+        if (split && off) continue;
+        setClip(undefined);
+        this.ctx.globalAlpha = layerAlpha * (scene.objectVisibility(vp) === "grayed" ? GHOST_ALPHA : 1);
+        this.drawObject(frame, frame.shape, off, layerScale);
       }
       if (laid) {
         setClip(undefined);
@@ -1272,7 +1292,8 @@ export class Renderer {
    * Under a viewport's open annotations, in their coordinates (the sheet's times the viewport's
    * scale `k`): what the viewport shows, its plan drawing live and what it caches, cropped as on
    * the sheet; and the rest of the sheet grayed when other objects show in editing modes. None of
-   * it is picked or edited.
+   * it is picked or edited. While its crop is edited (`cropping`) all the viewport can show is drawn,
+   * faint outside the crop, so the crop can be taken further out as well as in.
    */
   private drawAnnotated(viewportId: string, sheetId: string | null, k: number, cropping = false): void {
     const { ctx, scene } = this;
@@ -1287,10 +1308,10 @@ export class Renderer {
     const live = scene.viewports(sheetId).find((v) => v.id === viewportId);
     if (live) {
       const { a, b, c, d, e, f } = live.m;
-      // while its crop is edited, the viewport shows all of what its box holds, so the part to keep can be drawn
-      const box = cropping ? scene.document?.viewport(viewportId)?.box : undefined;
-      const clip = box ? { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } : live.clip;
-      this.drawViewport({ ...live, m: { a: a * k, b: b * k, c: c * k, d: d * k, e: e * k, f: f * k }, clip: scaled(clip) }, 1, null);
+      const drag = this.cropDrag?.id === viewportId ? this.cropDrag.clip : null;
+      const placed = { ...live, m: { a: a * k, b: b * k, c: c * k, d: d * k, e: e * k, f: f * k }, clip: scaled(drag ?? live.clip) };
+      if (cropping) this.drawViewport({ ...placed, clip: this.cull }, GHOST_ALPHA, null);
+      this.drawViewport(placed, 1, null);
     }
     // the sheet's objects, placed by k: the viewport's cached drawing, and the rest when it shows
     const others = prefs().showOthersEditing;
@@ -1311,6 +1332,16 @@ export class Renderer {
       clipTo(ctx, clip);
     };
     const own = new Set([viewportId]);
+    if (cropping) {
+      // what the viewport caches (a section's or elevation's drawing), faint, before it draws cropped below
+      for (const o of scene.index(sheetId).objects) {
+        if (!o.shape || !o.clip?.outline || !scene.within(o, own) || scene.objectVisibility(o) === "hidden") continue;
+        const b = scene.geometry(o)?.bbox;
+        if (b && !touches(b, 0, 0, cull)) continue;
+        ctx.globalAlpha = GHOST_ALPHA;
+        this.drawObject(o, o.shape, null, 1, undefined);
+      }
+    }
     const { objects, boxes, key } = scene.cullIndex(sheetId);
     const touching = touchMask(boxes, cull, key);
     for (let i = 0; i < objects.length; i++) {
@@ -1341,6 +1372,7 @@ export class Renderer {
    */
   private drawViewport(vp: ViewportView, alpha: number, move: MoveDelta | null): void {
     const { ctx, scene } = this;
+    if (this.cropDrag?.id === vp.id && !store.symbolEdit) vp = { ...vp, clip: this.cropDrag.clip };
     const obj = scene.document?.object(vp.id);
     const own = vp.uncropped && obj ? scene.objectVisibility(obj) : "visible";
     if (own === "hidden") return;
@@ -1813,7 +1845,7 @@ export class Renderer {
       const obj = doc.object(id);
       if (!obj || obj.shape) continue;
       const vp = doc.viewport(id);
-      if (!vp) continue;
+      if (!vp || this.cropDrag?.id === id) continue;
       const dx = move && move.ids.has(id) ? move.dx : 0;
       const dy = move && move.ids.has(id) ? move.dy : 0;
       if (!touches(vp.box, dx, dy, cull)) continue;
@@ -1840,7 +1872,6 @@ export class Renderer {
    * not draggable).
    */
   private drawHandles(selected: readonly { obj: ObjectInfo; top: string }[], move: MoveDelta | null): void {
-    if (selected.length === 0) return;
     const { ctx, view, scene } = this;
     const offset = (top: string) => (move && move.ids.has(top) ? move : { dx: 0, dy: 0 });
     const square = (p: { x: number; y: number }, dx: number, dy: number, size: number, hollow: boolean) => {
@@ -1854,6 +1885,22 @@ export class Renderer {
       }
     };
 
+    // a selected sheet viewport: the grips that crop it (viewportGrips.ts)
+    const grips = selectedCropGrips(scene, view.scale);
+    if (grips) {
+      const { dx, dy } = offset(grips.id);
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = ACCENT;
+      for (const g of grips.list) {
+        ctx.globalAlpha = g.kind === "edge" ? 0.6 : 1;
+        ctx.lineWidth = g.kind === "edge" ? 1 : 1.5;
+        square(g.at, dx, dy, g.kind === "edge" ? HANDLE_PX - 2 : HANDLE_PX, true);
+      }
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    if (selected.length === 0) return;
     const only = selected.length === 1 && store.selection.size === 1 ? selected[0] : null;
     if (only && only.obj.id === only.top) {
       const geom = scene.geometry(only.obj);

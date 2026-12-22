@@ -11,7 +11,8 @@
 // - a slot's fallback: NO_WASM with no module, an error passed through, a trap giving NO_WASM (and throwing in
 //   strict) and the module started again after it;
 // - renewal: a module past 64 MB that holds something (rodeo_held) is not started again, is once it has been idle for
-//   IDLE_RENEW_MS holding nothing, is at once past 1 GB, and a trap renews it at once; a burst of big calls keeps one
+//   IDLE_RENEW_MS holding nothing, is at once past 1 GB (once let go, where its caller comes back for what it holds:
+//   CallOptions.comesBack), and a trap renews it at once; a burst of big calls keeps one
 //   instance, a call inside the idle wait starts it over, and a call that leaves it holding cancels the wait.
 // Set WASM_CHECK_ROUNDS to try more random inputs (default 1).
 
@@ -670,6 +671,21 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   await settle();
   check(grown > CAP_PAGES, `memory past 1 GB (${grown} pages) with something held is started again at once`);
   check(heldNow() === 0 && pages() < KEEP_PAGES, "past the hard cap the module is started again, so what it held is gone");
+
+  // a caller coming back for what it left held (CallOptions.comesBack): kept past the cap, other calls between, until let go
+  held.strict(50, 1);
+  held.strict(53, 1100, { comesBack: true });
+  await settle();
+  check(heldNow() === 1 && pages() > CAP_PAGES, "memory past 1 GB is kept while the caller comes back for what is held");
+  await settle();
+  check(heldNow() === 1 && pages() > CAP_PAGES, "and still is after other calls");
+  held.strict(51, 1);
+  await settle();
+  check(heldNow() === 0 && pages() < KEEP_PAGES, "let go, the module past the cap is started again at once");
+  held.strict(50, 1);
+  held.strict(53, 1100);
+  await settle();
+  check(heldNow() === 0 && pages() < KEEP_PAGES, "the next hold, with no caller coming back, is lost past the cap as before");
 
   held.strict(50, 2);
   check(held.call(55, null) === NO_WASM && !held.inUse(), "a trap gives NO_WASM while the module holds something");

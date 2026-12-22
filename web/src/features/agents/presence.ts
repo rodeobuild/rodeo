@@ -23,7 +23,7 @@ const ICONS = {
 /** What the pill over the drawing says. */
 export type Pill =
   /** the agent at work: what it is doing now */
-  | { readonly kind: "working"; readonly text: string; readonly stop: () => void }
+  | { readonly kind: "working"; readonly text: string; /** in the model's own words, which aren't translated */ readonly own: boolean; readonly stop: () => void }
   /** the agent asks the user to point: `count` objects are selected so far (null for a place to click) */
   | { readonly kind: "asking"; readonly text: string; readonly count: number | null; readonly done: () => void; readonly skip: () => void }
   /** how its run ended, shown for a few seconds */
@@ -77,7 +77,7 @@ export function setPill(pill: Pill | null, open?: () => void): void {
     pill.kind === "working" || pill.kind === "asking"
       ? agentMark(14, pill.kind === "working" ? "work" : "ask")
       : h("span", { cls: "ag-pill-lead", html: pill.kind === "done" ? ICONS.check : ICONS.alert });
-  const text = h("button", { cls: "ag-pill-text", text: pill.text, attrs: { type: "button", translate: pill.kind === "working" ? "yes" : "no" } });
+  const text = h("button", { cls: "ag-pill-text", text: pill.text, attrs: { type: "button", translate: pill.kind === "working" && !pill.own ? "yes" : "no" } });
   if (open) text.addEventListener("click", open);
   const parts: HTMLElement[] = [lead, text];
   if (pill.kind === "working") {

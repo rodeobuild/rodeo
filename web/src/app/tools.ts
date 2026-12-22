@@ -2,7 +2,7 @@
 // events to the active tool. The controller also owns panning, the hover snap
 // marker and the status-bar hint.
 
-import type { FillMapping, ObjectInfo, Pt } from "@rodeo.build/vwx";
+import type { Clip, FillMapping, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { store, type ToolId } from "./state.ts";
 import type { Scene } from "./scene.ts";
 import { datumOffsetPoints, type Snapper, type SnapKind, type SnapResult } from "./snap.ts";
@@ -42,10 +42,18 @@ export interface FillPreview {
   readonly map: FillMapping;
 }
 
+/** A viewport's crop being dragged: the viewport is drawn cropped to this (sheet points) until the drag ends. */
+export interface CropPreview {
+  readonly id: string;
+  readonly clip: Clip;
+}
+
 /** What the renderer asks of the tool layer. */
 export interface ToolOverlay {
   moveDelta(): MoveDelta | null;
   fillPreview(): FillPreview | null;
+  /** a viewport's crop being dragged, drawn in place of its own */
+  cropPreview?(): CropPreview | null;
   drawOverlay(p: Painter): void;
 }
 
@@ -173,6 +181,8 @@ export interface Tool {
   moveDelta(): MoveDelta | null;
   /** a fill mapping being dragged, which the renderer draws in place of the object's own */
   fillPreview?(): FillPreview | null;
+  /** a viewport's crop being dragged, which the renderer draws in place of the viewport's own */
+  cropPreview?(): CropPreview | null;
   /** the modes the mode bar offers, for a tool that has them: one group, or several side by side */
   modes?(): ToolModes | readonly ToolModes[];
   /** chooses one of the modes by its id (ids are unique across a tool's groups) */
@@ -626,7 +636,7 @@ export class ToolController implements ToolOverlay {
     const last = this.lastInfo;
     // the loupe magnifies the plan: none over the 3D view
     if (!this.hovering || !last || !store.session || this.panAnchor || this.standIn || VIEW_TOOLS.has(this.active.id)) return false;
-    const overlay: ToolOverlay = { moveDelta: () => this.moveDelta(), fillPreview: () => this.fillPreview(), drawOverlay: (p) => this.paintOverlay(p) };
+    const overlay: ToolOverlay = { moveDelta: () => this.moveDelta(), fillPreview: () => this.fillPreview(), cropPreview: () => this.cropPreview(), drawOverlay: (p) => this.paintOverlay(p) };
     this.loupe ??= new SnapLoupe(this.canvas, this.view, this.env.scene, overlay);
     this.loupe.open(last.screen);
     // the pointer's point is now the one under it in the loupe
@@ -740,6 +750,10 @@ export class ToolController implements ToolOverlay {
 
   fillPreview(): FillPreview | null {
     return this.active.fillPreview?.() ?? null;
+  }
+
+  cropPreview(): CropPreview | null {
+    return this.active.cropPreview?.() ?? null;
   }
 
   drawOverlay(p: Painter): void {

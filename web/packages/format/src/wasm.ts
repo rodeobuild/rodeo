@@ -43,6 +43,8 @@ interface Running {
   dview: DataView | null;
   /** the pending idle renewal (armIdle), if any: cleared by each later call and by a swap */
   idle: unknown;
+  /** whether a caller is coming back for what it holds (CallOptions.comesBack): then HOLD_CAP_BYTES does not start it again */
+  awaited: boolean;
   /** whether its memory's pages have been touched (touchPages) */
   touched: boolean;
   /** the fast lane's buffer: its byte address and how many numbers it holds (0 until the first fast call) */
@@ -100,9 +102,9 @@ export interface WasmSlot {
    * the TypeScript, or a string in the input has an unpaired surrogate (which UTF-8, and so Rust, cannot hold). Throws
    * the reader's error.
    */
-  call(op: number, input: unknown, options?: DecodeOptions): unknown;
+  call(op: number, input: unknown, options?: CallOptions): unknown;
   /** As call, but where call gives NO_WASM it throws: for checks, so a crate that fails is not hidden by its TypeScript. */
-  strict(op: number, input: unknown, options?: DecodeOptions): unknown;
+  strict(op: number, input: unknown, options?: CallOptions): unknown;
   /**
    * The fast lane (2026-12-21): runs fast op `op` on `input`'s numbers and gives the answer's numbers (a new
    * Float64Array), with no message encoded or decoded and no allocation in the module. For small calls of a few sums,
@@ -280,7 +282,9 @@ const timers = globalThis as unknown as { setTimeout(run: () => void, ms: number
 /**
  * Past this, a module is started again even while it holds something (a file open in it), and what it held is lost, as
  * a trap loses it. 1 GB: wasm32 addresses run to 4 GB, but a module that size has little room left for its next call
- * and some engines fail to grow well short of that, so it is better to start afresh and let the caller reopen.
+ * and some engines fail to grow well short of that, so it is better to start afresh and let the caller reopen. A caller
+ * that comes back at once for what a call left held says so (CallOptions.comesBack): then the module is started again
+ * after it has been let go.
  */
 const HOLD_CAP_BYTES = 1024 * 1024 * 1024;
 
@@ -319,12 +323,12 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null, touched: false, fastAt: 0, fastCap: 0, f64: null };
+    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null, awaited: false, touched: false, fastAt: 0, fastCap: 0, f64: null };
   }
 
-  /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
+  /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES and no caller is coming back for what it holds. */
   function mayRenew(r: Running): boolean {
-    return heldBy(r) === 0 || r.exports.memory.buffer.byteLength > HOLD_CAP_BYTES;
+    return heldBy(r) === 0 || (!r.awaited && r.exports.memory.buffer.byteLength > HOLD_CAP_BYTES);
   }
 
   /** Drops a pending idle renewal of `r`, if there is one. */
@@ -371,7 +375,7 @@ export function wasmSlot(): WasmSlot {
     );
   }
 
-  function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean, into?: ArrayBufferView): unknown {
+  function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean, into?: ArrayBufferView, comesBack = false): unknown {
     const r = running;
     if (!r || r.broken) {
       if (strict) throw new Error("no WebAssembly module is in use");
@@ -441,7 +445,9 @@ export function wasmSlot(): WasmSlot {
             : new Error(`the module gave status ${status}`);
     }
     // past KEEP_BYTES with nothing held, the module is started again once it is idle (armIdle), so a burst of big calls
-    // keeps the instance it has; past HOLD_CAP_BYTES it is started again at once, holding or not, as before
+    // keeps the instance it has; past HOLD_CAP_BYTES it is started again at once, holding or not, unless the caller of
+    // this call or an earlier one is coming back for what is still held
+    if (comesBack || r.awaited) r.awaited = heldBy(r) > 0;
     const bytes = buffer.byteLength;
     if (bytes > KEEP_BYTES && mayRenew(r)) {
       if (bytes > HOLD_CAP_BYTES) {
@@ -653,8 +659,8 @@ export function wasmSlot(): WasmSlot {
         },
       };
     },
-    call: (op, input, options) => run(op, input, false, options?.oneBuffer === true, options?.into),
-    strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true, options?.into),
+    call: (op, input, options) => run(op, input, false, options?.oneBuffer === true, options?.into, options?.comesBack === true),
+    strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true, options?.into, options?.comesBack === true),
     warmWith(calls, here, ops) {
       warmUp = calls;
       warmUpHere = here ?? null;
@@ -1838,6 +1844,16 @@ export interface DecodeOptions {
    * Any other answer is decoded as without it. The caller tells the two apart by `answer === into`.
    */
   readonly into?: ArrayBufferView;
+}
+
+/** How a call is made: how its answer is decoded, and whether its caller comes back for what it leaves in the module. */
+export interface CallOptions extends DecodeOptions {
+  /**
+   * The next call finishes what this one leaves held in the module (a run that waits for pictures to be decoded), so past
+   * HOLD_CAP_BYTES the module is not started again, losing it, until nothing is held. For a hold of moments: one that
+   * stays (a file open in the module) leaves this out, and is reopened by its caller when the cap takes it.
+   */
+  readonly comesBack?: boolean;
 }
 
 /** Bytes per item of each typed array tag in an answer (8 bytes, 10 Float32, 11 Float64, 12 Uint16, 13 Uint32, 14 Int32). */

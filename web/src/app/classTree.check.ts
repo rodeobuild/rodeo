@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { classMenuItems, classRows, freeClassName, rollupVisibility, splitClassName } from "./classTree.ts";
-import { clickPicks, contextPicks } from "./rowSelection.ts";
+import { clickPicks, contextPicks, rowsActedOn, samePicks } from "./rowSelection.ts";
 
 // names split on hyphens, up to four levels; a fifth hyphen stays in the last level
 assert.deepEqual(splitClassName("Architecture-Walls-Exterior"), ["Architecture", "Walls", "Exterior"]);
@@ -134,6 +134,23 @@ assert.equal(freeClassName("Class", new Set(["Class 1"])), "Class 2");
   const state = { picked: new Set(["a", "b"]), anchor: "a" };
   assert.deepEqual([...contextPicks(state, "b").picked].sort(), ["a", "b"]);
   assert.deepEqual([...contextPicks(state, "c").picked], ["c"]);
+}
+
+// a row's own control (its eye) acts on every picked row when the row is one of several picked, else on it alone
+{
+  assert.deepEqual(rowsActedOn({ picked: new Set(["a", "c"]) }, "c"), ["a", "c"]);
+  assert.deepEqual(rowsActedOn({ picked: new Set(["a", "c"]) }, "b"), ["b"], "a row outside the picks acts alone");
+  assert.deepEqual(rowsActedOn({ picked: new Set(["a"]) }, "a"), ["a"]);
+  assert.deepEqual(rowsActedOn({ picked: new Set<string>() }, "a"), ["a"]);
+}
+
+// a double-click's second click changes no picks, so the lists leave the row it lands on in place
+{
+  const order = ["a", "b", "c"];
+  const once = clickPicks(order, { picked: new Set(["a", "b"]), anchor: "a" }, "b", { toggle: false, range: false });
+  assert.ok(!samePicks({ picked: new Set(["a", "b"]), anchor: "a" }, once));
+  assert.ok(samePicks(once, clickPicks(order, once, "b", { toggle: false, range: false })));
+  assert.ok(!samePicks(once, clickPicks(order, once, "b", { toggle: true, range: false })), "toggling the row off is a change");
 }
 
 // the same names in a drawing: a class's index is what the lists pick by

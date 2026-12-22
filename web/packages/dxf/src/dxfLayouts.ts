@@ -13,7 +13,7 @@ import { wasm } from "./wasm.ts";
 export interface PaperViewport {
   /** the viewport object's id */
   readonly id: string;
-  /** its box on the sheet, in millimetres from the sheet's centre (the sheet's centre is 0, 0) */
+  /** what it shows on the sheet, its crop's bounds or its box, in millimetres from the sheet's centre (the sheet's centre is 0, 0) */
   readonly box: BBox;
   /** drawing scale (48 for 1:48): model millimetres per sheet millimetre */
   readonly scale: number;
@@ -23,7 +23,7 @@ export interface PaperViewport {
   readonly layers: readonly { readonly id: string; readonly visibility: Visibility }[];
   /** the class visibility it sets, by class index (a class it does not list keeps its own) */
   readonly classes: ReadonlyMap<number, Visibility>;
-  /** true when it is cropped to a shape's outline: the file takes its box, as a plain rectangle */
+  /** true when it is cropped to a shape that isn't a level rectangle: the file takes its bounds, as a plain rectangle */
   readonly outline: boolean;
   /** true when it is turned on the sheet: the file takes it square-on */
   readonly turned: boolean;
@@ -39,9 +39,9 @@ export interface PaperViewports {
 export function paperViewportsOf(doc: Pick<DxfSource, "viewports" | "viewportIds" | "viewport">, sheetId: string): PaperViewports {
   const plans: PaperViewport[] = [];
   for (const v of doc.viewports(sheetId)) {
-    const info = doc.viewport(v.id);
-    if (!info) continue;
-    const box = info.box;
+    if (!doc.viewport(v.id)) continue;
+    const { x0, y0, x1, y1, outline } = v.clip;
+    const box = { x0, y0, x1, y1 };
     plans.push({
       id: v.id,
       box,
@@ -49,11 +49,19 @@ export function paperViewportsOf(doc: Pick<DxfSource, "viewports" | "viewportIds
       at: designPoint(v.m, { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }),
       layers: v.layers.map((l) => ({ id: l.id, visibility: l.visibility })),
       classes: v.classes,
-      outline: v.clip.outline !== undefined,
+      outline: outline !== undefined && !fills(outline, box),
       turned: v.m.b !== 0 || v.m.c !== 0,
     });
   }
   return { plans, notPlans: doc.viewportIds(sheetId).length - plans.length };
+}
+
+/** Whether `ring` is the level rectangle `b`: four points, each on one of its corners and no two on the same one. */
+function fills(ring: readonly Pt[], b: BBox): boolean {
+  const eps = 1e-6 * Math.max(b.x1 - b.x0, b.y1 - b.y0);
+  const corners = [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }];
+  const at = ring.map((p) => corners.findIndex((c) => Math.abs(p.x - c.x) <= eps && Math.abs(p.y - c.y) <= eps));
+  return ring.length === 4 && at.every((c, i) => c >= 0 && at.indexOf(c) === i && (at[(i + 1) % 4] - c) % 2 !== 0);
 }
 
 /** The design point a sheet point comes from under a viewport's transform m (sheet = m applied to design). */

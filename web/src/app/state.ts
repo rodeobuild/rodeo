@@ -638,14 +638,14 @@ export interface ViewportDesign {
   readonly classes: ReadonlyMap<number, Visibility>;
 }
 
-/** What Edit Crop began with, so leaving it with nothing drawn can put the drawing back as it was. */
+/** What Edit Crop began with, so leaving it with nothing changed can put the drawing back as it was. */
 export interface CropBegin {
   /** the undo depth before the edit */
   readonly depth: number;
   /** the redo steps before the edit */
   readonly redo: readonly unknown[];
-  /** whether the edit made the viewport's crop object (an empty one, when it had none) */
-  readonly made: boolean;
+  /** the rectangle the edit put in a crop object that held nothing, its viewport's box; null when it had a crop */
+  readonly made: string | null;
 }
 
 export interface SymbolEdit {

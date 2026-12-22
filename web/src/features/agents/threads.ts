@@ -2,7 +2,7 @@
 // visit alone where it is blocked). A conversation is its model messages, so it can go on where
 // it stopped; older pictures in it are dropped when it is saved, as the agent drops them.
 
-import { PLANNER_PICTURES, prunePictures } from "./history.ts";
+import { PLANNER_PICTURES, savedMessages } from "./history.ts";
 import type { ChatMessage } from "./llm.ts";
 
 export interface Thread {
@@ -15,6 +15,8 @@ export interface Thread {
   cost: number;
   /** the file name of the drawing it worked in, as its last message was sent */
   drawing?: string;
+  /** the messages before this one are sent shortened (history.ts): it went on after a break */
+  trimmed?: number;
   /** true when it was saved during a run (and the run has not ended): a reload or a lost connection cut it off */
   running?: boolean;
 }
@@ -70,7 +72,7 @@ export async function listThreads(): Promise<Thread[]> {
 
 export async function saveThread(t: Thread): Promise<void> {
   // pruned as the agent sends it, so the next message's first request reads the cache
-  const slim: Thread = { ...t, messages: prunePictures(t.messages, PLANNER_PICTURES) };
+  const slim: Thread = { ...t, messages: savedMessages(t.messages, t.trimmed ?? 0, PLANNER_PICTURES) };
   memory.set(t.id, slim);
   const db = await open();
   if (!db) return;

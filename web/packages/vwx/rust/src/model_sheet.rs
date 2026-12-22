@@ -168,14 +168,14 @@ pub fn viewport_placement(d: &[u8]) -> R<Option<Placement>> {
     }))
 }
 
-/// What a viewport's drawing is cropped to: its box, or that box narrowed to the outline of its crop object.
+/// What a viewport's drawing is cropped to: its box, or the outline of its crop object.
 pub enum Crop {
     Box(BBox),
     Outline { x0: f64, y0: f64, x1: f64, y1: f64, outline: Vec<Pt> },
 }
 
-/// viewportCrop: the box, narrowed to the outline of the first crop object (placed on the sheet by `sheet`) that has
-/// an outline of three points or more.
+/// viewportCrop: the outline of the first crop object (placed on the sheet by `sheet`) that has one of three points or
+/// more, else the box.
 pub fn viewport_crop(t: &Tree, i: usize, sheet: &Affine, bx: &BBox) -> R<Crop> {
     for g in object_children(t, i) {
         if !is_viewport_crop(&t.geo(g, 3, 1)) {
@@ -189,10 +189,10 @@ pub fn viewport_crop(t: &Tree, i: usize, sheet: &Affine, bx: &BBox) -> R<Crop> {
             let b = if outline.len() >= 3 { bbox_of_points(&outline) } else { None };
             let Some(b) = b else { continue };
             return Ok(Crop::Outline {
-                x0: js::max(bx.x0, b.x0),
-                y0: js::max(bx.y0, b.y0),
-                x1: js::min(bx.x1, b.x1),
-                y1: js::min(bx.y1, b.y1),
+                x0: b.x0,
+                y0: b.y0,
+                x1: b.x1,
+                y1: b.y1,
                 outline,
             });
         }

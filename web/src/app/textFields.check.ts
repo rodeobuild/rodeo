@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { DRAWING_STAMP, PARAMETERS, linkOf, relinkEdits, relinkTexts, resolve, setTextLink, titleBlockLinks } from "./textFields.ts";
+import { editMade } from "./ext.ts";
+import { DRAWING_STAMP, PARAMETERS, keepLinkedTexts, linkName, linkOf, relinkEdits, relinkTexts, resolve, setTextLink, titleBlockLinks } from "./textFields.ts";
+import "./textFollow.ts";
 import { projectData, setProjectData } from "./titleBlockData.ts";
 
 /** A text on `layer` reading `text`, made in a batch with the session's first class. */
@@ -48,7 +50,7 @@ const str = (s: EditSession, id: string): string => s.doc.object(id)?.shape?.tex
   assert.equal(str(s, title), "Ground Floor Plan", "the sheet's title is its title, the name the number");
   assert.equal(str(s, sheetNo), "A-101");
 
-  // the sheet's title changes: the text follows in the same call (relinkTexts is what attempt runs)
+  // the sheet's title changes: the text follows
   s.batch(() => s.renameLayer(sheet, "A-102", "Level 1 Plan"));
   assert.equal(relinkTexts(s), 2, "the title and the number changed; the project name didn't");
   assert.equal(str(s, title), "Level 1 Plan");
@@ -75,6 +77,51 @@ const str = (s: EditSession, id: string): string => s.doc.object(id)?.shape?.tex
   assert.ok(linked, "link kept when saved");
   assert.equal(linked.shape?.text, "Level 1 Plan");
   assert.deepEqual(relinkEdits(again.doc), [], "saved values are already resolved");
+}
+
+// after an edit made straight on the session (a dialog, a script), the texts follow in its undo step, and only when a value changed
+{
+  const s = openVwx(blankDrawing("mm"));
+  const sheet = s.createLayer("A-101", "sheet");
+  s.renameLayer(sheet, "A-101", "Ground Floor Plan");
+  const title = text(s, sheet, "title");
+  s.batch(() => setTextLink(s, title, "Sheet Data.Sheet Title"));
+  const off = s.onChange((e) => editMade(s, e, () => true));
+  const settled = (): Promise<void> => new Promise((r) => setTimeout(r));
+  const depth = s.undoDepth;
+  s.batch(() => {
+    s.renameLayer(sheet, "A-101", "Level 1 Plan");
+    s.setLayerVisibility(sheet, "grayed");
+  });
+  await settled();
+  assert.equal(str(s, title), "Level 1 Plan", "the text follows with no command around the edit");
+  assert.equal(s.undoDepth, depth + 1, "in the edit's own step");
+  s.undo();
+  await settled();
+  assert.equal(str(s, title), "Ground Floor Plan", "one undo turns both back");
+  assert.equal(s.doc.layers().find((l) => l.id === sheet)?.title, "Ground Floor Plan");
+  assert.ok(s.canRedo(), "and leaves the redo there");
+  s.redo();
+  await settled();
+  assert.equal(str(s, title), "Level 1 Plan");
+  off();
+
+  const steps = s.recordedSteps;
+  keepLinkedTexts(s);
+  assert.equal(s.recordedSteps, steps, "nothing changed: no step");
+}
+
+// in the title block layout, and in a viewport's annotations on a sheet
+{
+  const s = openVwx(blankDrawing("mm"));
+  const sheet = s.createLayer("A-101", "sheet");
+  s.renameLayer(sheet, "A-101", "Ground Floor Plan");
+  const t = text(s, sheet, "x");
+  s.batch(() => setTextLink(s, t, "Sheet Data.Sheet Title", "definition"));
+  assert.equal(str(s, t), "<Sheet Title>", "a definition is on no sheet: the parameter's name");
+  assert.equal(linkName(DRAWING_STAMP), "<Drawing Stamp>");
+  s.batch(() => setTextLink(s, t, "Sheet Data.Sheet Number", { sheet }));
+  assert.equal(str(s, t), "A-101");
 }
 
 // Page Number, Total Num Sheets, a design-layer text (no sheet) and a title block field (empty with none)

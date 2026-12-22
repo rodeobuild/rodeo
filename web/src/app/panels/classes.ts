@@ -1,7 +1,7 @@
 // Navigation > Classes: filterable class list, as a tree when the hierarchy is on (a name with
 // hyphens nests under its folders; a folder's visibility control sets every class under it), with
-// visibility cycling, inline rename, the active-class radio (used for new objects), Cmd/Ctrl and
-// Shift multi-select, a context menu (Edit Class… for every class picked), and create, duplicate
+// visibility cycling (of every class picked, from the eye of any of them), inline rename, the
+// active-class radio (used for new objects), Cmd/Ctrl and Shift multi-select, a context menu (Edit Class… for every class picked), and create, duplicate
 // and delete.
 
 import type { ClassInfo, Visibility } from "@rodeo.build/vwx";
@@ -12,7 +12,7 @@ import { editInline, h } from "../dom.ts";
 import { UI_ICON } from "../icons.ts";
 import { openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog } from "../menubar.ts";
-import { clickPicks, contextPicks, type Picks } from "../rowSelection.ts";
+import { clickPicks, contextPicks, rowsActedOn, samePicks, type Picks } from "../rowSelection.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { NEXT_VISIBILITY, visibilityButton, visibilityLabel } from "./common.ts";
@@ -30,6 +30,8 @@ export function mountClasses(root: HTMLElement): void {
   let picks: Picks<number> = { picked: new Set(), anchor: null };
   /** the classes in the order the list shows them, for a Shift range */
   let order: number[] = [];
+  /** the classes each class's eye sets: itself, and every class under it in the tree */
+  let below: ReadonlyMap<number, readonly number[]> = new Map();
 
   const search = h("input", {
     cls: "search",
@@ -53,7 +55,10 @@ export function mountClasses(root: HTMLElement): void {
   };
 
   const pick = (index: number, e: MouseEvent): void => {
-    picks = clickPicks(order, picks, index, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey });
+    const next = clickPicks(order, picks, index, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey });
+    // the second click of a double-click changes nothing: its row stays, for the double-click to land on
+    if (samePicks(next, picks)) return;
+    picks = next;
     render();
   };
 
@@ -92,8 +97,11 @@ export function mountClasses(root: HTMLElement): void {
     radio.addEventListener("change", () => setActiveClass(c.index));
 
     const twist = r.hasChildren ? twistButton(r) : gap();
-    // a parent class's control sets it and every class under it
-    const vis = visibilityButton(c.visibility, () => setVisibility(r.below, NEXT_VISIBILITY[c.visibility]));
+    // a parent class's control sets it and every class under it; one of several picked sets them all
+    const vis = visibilityButton(c.visibility, () => {
+      const indexes = new Set(rowsActedOn(picks, c.index).flatMap((i) => below.get(i) ?? [i]));
+      setVisibility([...indexes], NEXT_VISIBILITY[c.visibility]);
+    });
     const names = h("div", { cls: "names", title: "Double-click to rename" }, h("div", { cls: "name", text: r.label, attrs: { translate: "no" } }));
     const count = h("span", { cls: "count", text: String(c.objectCount), title: "Objects in this class" });
     const classes = ["row", "class-row"];
@@ -109,16 +117,7 @@ export function mountClasses(root: HTMLElement): void {
       render();
       openContextMenu(classMenu(pickedClasses()), e.clientX, e.clientY);
     });
-    names.addEventListener("dblclick", () => {
-      editInline(names, [c.name], (vals) => {
-        if (vals) {
-          const name = vals[0] ?? "";
-          if (!name) toast("A class needs a name.", "info");
-          else attempt("Rename class", (s) => s.renameClass(c.index, name));
-        }
-        render();
-      });
-    });
+    names.addEventListener("dblclick", () => rename(c.index));
     return row;
   };
 
@@ -178,11 +177,20 @@ export function mountClasses(root: HTMLElement): void {
     return (doc?.classes() ?? []).filter((c) => picks.picked.has(c.index));
   };
 
-  /** Starts renaming a class in its row, as a double-click on its name does. */
+  /** Starts renaming a class, in the row the list shows for it now. */
   const rename = (index: number): void => {
+    const c = store.session?.doc.classes().find((x) => x.index === index);
     const host = list.querySelector<HTMLElement>(`[data-index="${index}"] .names`);
-    host?.scrollIntoView({ block: "nearest" });
-    host?.dispatchEvent(new MouseEvent("dblclick"));
+    if (!c || !host) return;
+    host.scrollIntoView({ block: "nearest" });
+    editInline(host, [c.name], (vals) => {
+      if (vals) {
+        const name = vals[0] ?? "";
+        if (!name) toast("A class needs a name.", "info");
+        else attempt("Rename class", (s) => s.renameClass(index, name));
+      }
+      render();
+    });
   };
 
   /** Every name a class or layer has, so a new one gets a free one. */
@@ -284,6 +292,7 @@ export function mountClasses(root: HTMLElement): void {
     const shown = all.filter((c) => filter === "" || c.name.toLowerCase().includes(filter));
     const rows = classRows(shown, { tree, collapsed });
     order = rows.flatMap((r) => (r.index === null ? [] : [r.index]));
+    below = new Map(rows.flatMap((r) => (r.index === null ? [] : [[r.index, r.below] as const])));
     list.replaceChildren(...rows.map((r) => (r.index === null ? folderRow(r, byIndex) : classRow(r, byIndex.get(r.index)!))));
     if (rows.length === 0) {
       list.append(h("div", { cls: "empty", text: all.length > 0 ? "No matching classes" : "No classes" }));

@@ -274,6 +274,7 @@ Typed in the command line, with Enter or Space. The guide's HOT KEYS A–Z list 
 - [x] ✅ **Window and crossing selection by drag direction** — drag left to right for a window, right to left for a crossing — Rodeo: box select in tools/select.ts: left-to-right is a window, right-to-left a crossing
 - [x] ✅ **Middle-drag pans** — middle button drag — Rodeo: mouse middle is pan
 - [ ] ➖ **Double-click middle wheel zooms to extents** — middle button double-click — Rodeo: no code for it; the editor has no middle-button double-click zoom (checked by searching the source)
+- [x] ✅ **Several layers at once in Layer Properties** — Ctrl-click or Shift-click rows — Rodeo: picks several; a picked row's On icon sets them all, and Delete Layer deletes them all
 - [ ] 🟡 **Grips** — click an object, then a grip — Rodeo: handles on selected objects; AutoCAD's grip modes (stretch, move, rotate, scale, mirror, cycled with Enter and Space) not checked
 
 ## Open questions
