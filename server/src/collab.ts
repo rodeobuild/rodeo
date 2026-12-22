@@ -56,7 +56,7 @@ export interface CollabDeps {
 }
 
 export interface CollabHub {
-  /** The last change number of a drawing's room (0 before any). A plain save stores this as its version's collabSeq. */
+  /** The last change number of a drawing's room (0 before any). */
   currentSeq(fileId: string): number;
   /** Whether a save that doesn't come from the live session (no X-Collab-Seq) may go ahead: false while changes are unsaved. */
   canSavePlain(fileId: string): boolean;
@@ -64,7 +64,12 @@ export interface CollabHub {
   versionSaved(fileId: string, versionId: string, collabSeq: number): void;
   /** A save from the live session was refused for the owner's plan: none is asked for until one this size would fit. */
   saveRefused(fileId: string, size: number): void;
-  /** Runs the synchronous replacement and persistent log reset in one transaction, then reloads everyone. `replace` must not await or start a transaction. */
+  /**
+   * Replaces the drawing with a version that isn't the live session's: a restored or merged one, or one saved
+   * from outside it. The synchronous replacement and the persistent log reset are one transaction, then everyone
+   * reloads. It counts as a change: `replace` gets its seq, for the version to hold, so a save of the drawing as
+   * it was before is older than the head and is refused. `replace` must not await or start a transaction.
+   */
   reset<T>(fileId: string, replace: (seq: number) => T): T;
   broadcastComment(fileId: string, comment: Comment): void;
   broadcastCommentDeleted(fileId: string, id: string): void;
@@ -638,13 +643,11 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
     },
 
     reset(fileId, replace) {
-      const state = stateOf(fileId);
+      const seq = (stateOf(fileId)?.lastSeq ?? 0) + 1;
       const result = transaction(() => {
-        const saved = replace(state?.lastSeq ?? 0);
-        if (state) {
-          deleteAllOps.run(fileId);
-          upsertHeader.run(fileId, state.lastSeq, state.lastSeq, null);
-        }
+        const saved = replace(seq);
+        deleteAllOps.run(fileId);
+        upsertHeader.run(fileId, seq, seq, null);
         return saved;
       });
       // Nothing in memory or on the sockets changes until the replacement is committed.

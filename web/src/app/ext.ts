@@ -48,6 +48,8 @@ export interface OpenOptions {
   readonly source?: DocumentSource;
   /** in place of the drawing in front (the same drawing moved, as Save to Cloud does), not in a tab of its own */
   readonly replace?: boolean;
+  /** a newer copy of the drawing in front: the layer and the view, in 2D and 3D, stay as they are */
+  readonly keepPlace?: boolean;
 }
 
 /**

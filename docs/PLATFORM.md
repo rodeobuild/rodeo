@@ -190,7 +190,7 @@ anything must send the header `X-Requested-With: openvwx` (a CSRF guard).
 | `PATCH /files/:id` `{ name }` | `{ file }` |
 | `DELETE /files/:id` | owner only |
 | `GET /files/:id/content?version=` | bytes; headers `X-Version-Id`, `X-Collab-Seq` |
-| `PUT /files/:id/content` bytes | `{ file, version }`; headers `X-Base-Version` (409 `conflict` if the head moved on), `X-Version-Label`, `X-Collab-Seq` (a save from a live session: holds every change up to that seq), `X-Autosave` (`keep`: an autosave; `replace`: an autosave that also deletes the version before it when that was an unnamed autosave, if the save is checked against the head by `X-Base-Version` or `X-Collab-Seq`. The editor sends `replace` for drawings over 100 MB, which are autosaved every 15 minutes rather than every 2) |
+| `PUT /files/:id/content` bytes | `{ file, version }`; headers `X-Base-Version` (409 `conflict` if the head moved on), `X-Version-Label`, `X-Collab-Seq` (a save from a live session: holds every change up to that seq; without it the save comes from outside the session, see [Live collaboration](#live-collaboration)), `X-Autosave` (`keep`: an autosave; `replace`: an autosave that also deletes the version before it when that was an unnamed autosave, if the save is checked against the head by `X-Base-Version` or `X-Collab-Seq`. The editor sends `replace` for drawings over 100 MB, which are autosaved every 15 minutes rather than every 2) |
 | `GET /files/:id/versions` | `{ versions }`, newest first |
 | `POST /files/:id/versions/:vid/restore` | a new head version with that content |
 | `PATCH /files/:id/versions/:vid` `{ label }` | `{ version }` |
@@ -690,6 +690,15 @@ JSON, typed `ClientMessage` / `ServerMessage` in protocol.ts.
   it already has once. An editor the room has moved past (someone else saved a
   version while it was away) gets `reload`: its unsent changes can't be fitted
   to the new version, so its copy is kept for File > Recover Drawings… first.
+- A version that isn't the session's own replaces the drawing for everyone in it: one
+  restored, a merged branch, or one saved from outside (`PUT content` with no
+  `X-Collab-Seq`: an editor that isn't in the session, a script). It is refused with
+  409 while the session has changes no version holds. Once it is saved everyone gets
+  `reload` and opens it, on the layer and view they were on. It takes a seq of its
+  own, so a save still on its way from the session as it was is older than the head
+  and refused (409): it can't replace the new version, nor, as a big drawing's
+  autosave, delete it. An editor saving while it is still joining waits for that
+  (up to 10 s) and saves through the session, so its own save doesn't reload it.
 - The editor notes which of the server's copies each open cloud drawing holds
   exactly (`resumeOf` in `features/collab/engine.ts`), to join again when its tab
   comes back to the front. A drawing edited outside a live session holds none,

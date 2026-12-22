@@ -15,7 +15,7 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import { documentBytes } from "../../app/writeOut.ts";
 import { ApiError } from "../../platform/api.ts";
 import { isCloudSource } from "../../platform/cloudSource.ts";
-import { collab } from "../collab/engine.ts";
+import { collabToSave } from "../collab/engine.ts";
 import { BIG_DRAWING, SAVE_BIG_EVERY_MS, SAVE_EVERY_MS } from "../../platform/protocol.ts";
 import { lastSaveOf, saveCloud } from "./cloud.ts";
 
@@ -35,10 +35,11 @@ async function autosyncNow(): Promise<void> {
   const session = store.session;
   const source = documentSource();
   if (busy || !session || !isCloudSource(source) || source.readOnly || !session.dirty || tooLarge.has(source.id)) return;
-  if (navigator.onLine === false || collab() !== null) return;
+  if (navigator.onLine === false) return;
   if (Date.now() < (noRoom.get(source.id) ?? 0)) return;
   const last = lastSaveOf(source.id);
   if (last && last.size > BIG_DRAWING && Date.now() - last.at < SAVE_BIG_EVERY_MS) return;
+  if ((await collabToSave(source.id)) || busy || store.session !== session) return;
   busy = true;
   // an edit made while the copy uploads is not in it, so the drawing stays unsaved for the next round
   let edited = false;

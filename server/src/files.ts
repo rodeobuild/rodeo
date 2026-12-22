@@ -190,8 +190,7 @@ function assertBase(fileId: string, base: string | undefined): void {
  * already at the head (catch-up from there would need changes the room has dropped) nor newer
  * than the room's last change.
  */
-function assertSeq(fileId: string, seq: number | null, lastSeq: number): void {
-  if (seq === null) return;
+function assertSeq(fileId: string, seq: number, lastSeq: number): void {
   const head = get<{ collab_seq: number }>("SELECT v.collab_seq FROM files f JOIN versions v ON v.id = f.head_version_id WHERE f.id = ?", fileId);
   if (head && seq < head.collab_seq) fail(409, "A newer version was saved by the live session", "conflict");
   if (seq > lastSeq) fail(400, "X-Collab-Seq is ahead of the live session");
@@ -227,9 +226,9 @@ function autosaveOf(v: string | undefined): Autosave | undefined {
 const PINNED = "SELECT version_id FROM gallery_entries WHERE version_id IS NOT NULL AND unpublished_at IS NULL";
 
 /** Adds a version and checks limits inside the caller's transaction.
- * Restore also calls this from attachCollab's transaction(), which does not share db.ts's
- * tx() depth counter. Do not call tx() here or in a helper reached from here: it would
- * start a nested BEGIN during restore.
+ * A restore and a save from outside a live session also call this from attachCollab's transaction(),
+ * which does not share db.ts's tx() depth counter. Do not call tx() here or in a helper reached from
+ * here: it would start a nested BEGIN during either.
  */
 export function addVersionTx(v: NewVersion): { row: VersionRow; pruned: string[] } {
   const owner = ownerRow(v.fileId);
@@ -428,7 +427,8 @@ export function registerFiles(app: Hono): void {
     requireRole(fileId, user.id, CAN_EDIT, "Only the owner or an editor can save this drawing");
     const hub = getHub();
 
-    // A save from a live session carries its seq; a plain save waits until the room has none unsaved.
+    // A save from a live session carries its seq. A plain save comes from outside it (an editor that isn't in
+    // it, a script): it waits until the room has nothing unsaved, then everyone in the room reloads onto it.
     const seqHeader = c.req.header("x-collab-seq");
     const seq = seqHeader === undefined ? null : parseSeq(seqHeader);
     if (seq === null && !hub.canSavePlain(fileId)) fail(409, "A live session is editing this drawing", "conflict");
@@ -445,23 +445,23 @@ export function registerFiles(app: Hono): void {
     const blob = await commitBlob(received);
     let saved: { row: VersionRow; pruned: string[] };
     try {
-      saved = tx(() => {
-        assertBase(fileId, base);
-        if (seq === null && (!hub.canSavePlain(fileId) || hub.currentSeq(fileId) !== plainSeq)) {
-          fail(409, "The live session changed while this drawing was uploading. Reload it before saving.", "conflict");
-        }
-        assertSeq(fileId, seq, hub.currentSeq(fileId));
-        return addVersionTx({
-          fileId,
-          authorId: user.id,
-          blob,
-          size: received.size,
-          sha256: received.sha256,
-          label,
-          collabSeq: seq ?? plainSeq!,
-          autosave,
+      const add = (collabSeq: number): { row: VersionRow; pruned: string[] } =>
+        addVersionTx({ fileId, authorId: user.id, blob, size: received.size, sha256: received.sha256, label, collabSeq, autosave });
+      if (seq === null) {
+        saved = hub.reset(fileId, (next) => {
+          assertBase(fileId, base);
+          if (!hub.canSavePlain(fileId) || hub.currentSeq(fileId) !== plainSeq) {
+            fail(409, "The live session changed while this drawing was uploading. Reload it before saving.", "conflict");
+          }
+          return add(next);
         });
-      });
+      } else {
+        saved = tx(() => {
+          assertBase(fileId, base);
+          assertSeq(fileId, seq, hub.currentSeq(fileId));
+          return add(seq);
+        });
+      }
     } catch (e) {
       await releaseBlobs([blob]);
       if (seq !== null && e instanceof HttpError && e.code === "limit") hub.saveRefused(fileId, received.size);

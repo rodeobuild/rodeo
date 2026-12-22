@@ -1538,7 +1538,17 @@ export class App {
       snap: this.snap,
       canvas: this.canvas,
       requestDraw: () => this.requestDraw(),
-      openDocument: async (bytes, name, options) => void (await this.openDocument(bytes, name, null, options?.replace ?? false, options?.source ?? null)),
+      openDocument: async (bytes, name, options) => {
+        // a symbol being edited, or a viewport's design layer, is left by the open: its view means nothing after it
+        const layerId = options?.keepPlace && !store.symbolEdit && !store.viewportDesign ? store.activeLayerId : null;
+        const { cx, cy, scale } = this.view;
+        const camera = store.view3d ? this.view3d?.cameraState() : undefined;
+        const opened = await this.openDocument(bytes, name, null, options?.replace ?? false, options?.source ?? null);
+        // the newer copy may no longer have the layer: it opens fitted, as any drawing
+        if (opened !== "open" || !layerId || !this.scene.layer(layerId)) return;
+        this.putBack(layerId, { cx, cy, scale });
+        if (camera) this.view3d?.setCameraState(camera);
+      },
       openFile: (file) => this.openFile(file, Promise.resolve(null)),
       openAnyFile: (file, name, opts) => this.openAnyFile(file, name, opts),
       documentBytes: async () => (store.session ? documentBytes(store.session) : null),
@@ -2744,14 +2754,18 @@ export class App {
     const d = this.shown;
     if (!d) return null;
     this.untitled = c.untitled;
-    if (c.layerId && c.layerId !== store.activeLayerId && this.scene.layer(c.layerId)) setActiveLayer(c.layerId);
-    if (c.view) {
-      stopGlide();
-      this.view.setCenterAndScale(c.view.cx, c.view.cy, c.view.scale);
-      store.emit("view");
-      this.requestDraw();
-    }
+    this.putBack(c.layerId, c.view);
     return d;
+  }
+
+  /** Makes a layer active again and sets the plan view, in a drawing opened again. */
+  private putBack(layerId: string | null, view: CarriedDrawing["view"]): void {
+    if (layerId && layerId !== store.activeLayerId && this.scene.layer(layerId)) setActiveLayer(layerId);
+    if (!view) return;
+    stopGlide();
+    this.view.setCenterAndScale(view.cx, view.cy, view.scale);
+    store.emit("view");
+    this.requestDraw();
   }
 
   /**

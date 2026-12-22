@@ -95,6 +95,10 @@ export interface ServerCopy {
 let active: CollabSession | null = null;
 /** the live session being joined, until the server has welcomed this client */
 let joining: CollabSession | null = null;
+/** settles when the last join started has ended, however it went */
+let joinEnded: Promise<unknown> = Promise.resolve();
+/** the longest a save waits for that */
+const JOIN_WAIT_MS = 10_000;
 
 /**
  * Which copy of the server's each open cloud drawing holds exactly, by its edit session: the version it was
@@ -144,6 +148,20 @@ export function leaveCollab(): void {
   active?.leave();
 }
 
+/**
+ * A drawing's live session for a save to go through, once a join under way has ended; null when it has none.
+ * A save that went up on its own meanwhile would come from outside the session, and send this client, which
+ * has joined by then, back to the server's copy along with everyone else.
+ */
+export async function collabToSave(fileId: string): Promise<CollabSession | null> {
+  if (joining?.fileId === fileId) {
+    let timer = 0;
+    await Promise.race([joinEnded, new Promise((r) => (timer = window.setTimeout(r, JOIN_WAIT_MS)))]);
+    clearTimeout(timer);
+  }
+  return active?.fileId === fileId ? active : null;
+}
+
 /** Whether the drawing in front has changes its live session hasn't accepted, or that wait for it to be joined. */
 export function sendingChanges(): boolean {
   return (joining ?? active)?.settled() === false;
@@ -154,7 +172,7 @@ export function startCollab(fileId: string, session: EditSession, at: ServerCopy
   leaveCollab();
   const live = new Live(fileId, session, at);
   joining = live;
-  return live.connect().then(
+  const joined = live.connect().then(
     (welcomed) => {
       if (!welcomed) return null;
       joining = null;
@@ -166,6 +184,8 @@ export function startCollab(fileId: string, session: EditSession, at: ServerCopy
       throw err;
     },
   );
+  joinEnded = joined.catch(() => undefined);
+  return joined;
 }
 
 // ---- records on the wire --------------------------------------------------------
@@ -557,6 +577,7 @@ class Live implements CollabSession {
       this.session.markSaved();
       await ctx.openDocument(content.bytes, name, {
         source: { ...source, versionId: content.versionId, collabSeq: content.collabSeq } as typeof source,
+        keepPlace: true,
       });
     } catch (err) {
       console.warn("openvwx: could not reopen the drawing", err);

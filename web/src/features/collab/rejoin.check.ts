@@ -1,6 +1,7 @@
 // Checks how a cloud drawing leaves and joins its live session again (engine.ts), against the real
 // server socket (server/src/collab.ts) with its log in memory:
 //
+// - a save made while it is being joined waits for that, so that it goes through the session;
 // - left while still being joined, as when a reload for a new version opens every tab in turn and then
 //   brings back the front one, it joins again from where it was, with nothing said to be unsent;
 // - edited outside a live session, it doesn't join from where it left: that copy isn't the server's;
@@ -130,7 +131,7 @@ page.WebSocket = class extends WebSocket {
   }
 };
 
-const { collab, leaveCollab, openedFrom, resumeOf, sendingChanges, startCollab } = await import("./engine.ts");
+const { collab, collabToSave, leaveCollab, openedFrom, resumeOf, sendingChanges, startCollab } = await import("./engine.ts");
 
 const layerOf = (s: EditSession): string => s.doc.layers().find((l) => l.kind === "design")!.id;
 const count = (s: EditSession): number => s.doc.objects(layerOf(s)).length;
@@ -175,6 +176,18 @@ async function opened(): Promise<EditSession> {
   leaveCollab();
   draw(s, 3);
   check("edited outside a live session, it can't join from where it left", resumeOf(s) === null, JSON.stringify(resumeOf(s)));
+}
+{
+  const s = await opened();
+  check("a save goes up on its own when no session is being joined", (await collabToSave(FILE)) === null);
+  const joining = startCollab(FILE, s, resumeOf(s)!);
+  const saving = collabToSave(FILE);
+  check("…waits for the one being joined", (await saving) !== null && (await saving) === (await joining) && collab()?.status() === "live");
+  leaveCollab();
+  void startCollab(FILE, s, resumeOf(s)!);
+  const left = collabToSave(FILE);
+  leaveCollab();
+  check("…and goes up on its own if that is left first", (await left) === null);
 }
 {
   const s = await opened();

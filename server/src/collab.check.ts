@@ -5,13 +5,23 @@
 // turned away with 4003 "outdated", that a change sent again after a lost connection is taken once,
 // and that everyone hears of a version saved from the session, but not of one that isn't the head.
 //
+// Then, over the real routes of files.ts and a database in a temporary folder: that a save from outside
+// a live session (an editor that isn't in it, a script) sends everyone in it to the new version, that no
+// save made from the one before replaces it, and that both stay in the version history. The same for a
+// restored version.
+//
 // Run: cd server && node src/collab.check.ts
 
-import { createServer, type IncomingMessage } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
 import { WebSocket } from "ws";
-import { COLLAB_PROTOCOL, type ServerMessage, type WireOp } from "../../web/src/platform/protocol.ts";
+import { COLLAB_PROTOCOL, type CloudFile, type ServerMessage, type Version, type WireOp } from "../../web/src/platform/protocol.ts";
 import { attachCollab } from "./collab.ts";
 
 let failures = 0;
@@ -54,8 +64,12 @@ interface Editor {
 }
 
 /** An editor connected and greeted; `proto` null leaves it out of hello, as editors before it did. */
-async function join(user: string, proto: number | null = COLLAB_PROTOCOL, versionId = "v1"): Promise<Editor> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/collab/f1`, { headers: { cookie: `u=${user}` } });
+function join(user: string, proto: number | null = COLLAB_PROTOCOL, versionId = "v1"): Promise<Editor> {
+  return joinAt(`127.0.0.1:${port}/api/collab/f1`, `u=${user}`, versionId, proto);
+}
+
+async function joinAt(address: string, cookie: string, versionId: string, proto: number | null = COLLAB_PROTOCOL): Promise<Editor> {
+  const ws = new WebSocket(`ws://${address}`, { headers: { cookie } });
   const ed: Editor = { ws, got: [], closed: null };
   ws.on("message", (data) => ed.got.push(JSON.parse(data.toString()) as ServerMessage));
   ws.on("close", (code, reason) => (ed.closed = { code, reason: reason.toString() }));
@@ -130,5 +144,142 @@ b.ws.close();
 again.ws.close();
 back.ws.close();
 server.close();
+
+// ---- saves from outside a live session, over the real routes ----
+
+const dir = mkdtempSync(joinPath(tmpdir(), "collab-check-"));
+// read when config.ts loads, so the modules that use it load after
+process.env.DATA_DIR = dir;
+process.env.PUBLIC_URL = "http://127.0.0.1";
+process.env.NODE_ENV = "development";
+const { database, get, openDatabase, run: sql } = await import("./db.ts");
+const { inMs, nowIso, sha256Hex } = await import("./util.ts");
+const { onError } = await import("./http.ts");
+const { userFromRequest } = await import("./auth.ts");
+const { registerFiles, saveRefusal } = await import("./files.ts");
+const { setHub } = await import("./hub.ts");
+
+openDatabase();
+for (const who of ["ann", "ben"]) {
+  sql("INSERT INTO users (id, email, name, avatar_url, created_at, plan) VALUES (?, ?, ?, NULL, ?, 'free')", who, `${who}@example.com`, who, nowIso());
+  sql("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)", sha256Hex(who), who, nowIso(), inMs(3_600_000));
+}
+const app = new Hono();
+app.onError(onError);
+registerFiles(app);
+const files = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }) as Server;
+await until(() => files.listening);
+const site = `127.0.0.1:${(files.address() as AddressInfo).port}`;
+const headOf = (id: string): { versionId: string; collabSeq: number; size: number } | null =>
+  get<{ versionId: string; collabSeq: number; size: number }>("SELECT v.id AS versionId, v.collab_seq AS collabSeq, f.size FROM files f JOIN versions v ON v.id = f.head_version_id WHERE f.id = ?", id) ?? null;
+setHub(attachCollab(files, { db: database(), userFromRequest, roleOf: () => "editor", head: headOf, saveRefusal }));
+
+const as = (who: string): string => `ovx_session=${who}`;
+/**
+ * Saves `body` as a drawing's new version; with `seq` as its live session does, with `base` as an editor
+ * outside it. `replacing`: a big drawing's autosave, which takes the place of the autosave before it.
+ */
+function save(who: string, id: string, body: BodyInit, from: { seq?: number; base?: string; replacing?: boolean } = {}): Promise<Response> {
+  const headers: Record<string, string> = { cookie: as(who) };
+  if (from.seq !== undefined) headers["x-collab-seq"] = String(from.seq);
+  if (from.base !== undefined) headers["x-base-version"] = from.base;
+  if (from.replacing) headers["x-autosave"] = "replace";
+  return fetch(`http://${site}/api/files/${id}/content`, { method: "PUT", headers, body, duplex: "half" } as RequestInit);
+}
+const read = async (who: string, id: string, version = ""): Promise<string> => (await fetch(`http://${site}/api/files/${id}/content${version && `?version=${version}`}`, { headers: { cookie: as(who) } })).text();
+/** What each version of a drawing holds, newest first. */
+const history = async (id: string): Promise<string[]> => {
+  const res = await fetch(`http://${site}/api/files/${id}/versions`, { headers: { cookie: as("ann") } });
+  return Promise.all(((await res.json()) as { versions: Version[] }).versions.map((v) => read("ann", id, v.id)));
+};
+/** A new drawing of Ann's that Ben can edit. */
+const drawing = async (body: string): Promise<CloudFile> => {
+  const res = await fetch(`http://${site}/api/files`, { method: "POST", headers: { cookie: as("ann"), "x-file-name": "check.vwx" }, body });
+  const { file } = (await res.json()) as { file: CloudFile };
+  sql("INSERT INTO members (file_id, user_id, role, added_at) VALUES (?, 'ben', 'editor', ?)", file.id, nowIso());
+  return file;
+};
+const enter = async (who: string, id: string): Promise<Editor> => {
+  const ed = await joinAt(`${site}/api/collab/${id}`, as(who), headOf(id)!.versionId);
+  await until(() => !!last(ed, "welcome"));
+  return ed;
+};
+/** A body whose end is sent when asked, as an upload that takes its time. */
+function slowly(body: string): { readonly body: ReadableStream<Uint8Array>; finish(): void } {
+  const bytes = new TextEncoder().encode(body);
+  let out!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      out = c;
+      c.enqueue(bytes.slice(0, 1));
+    },
+  });
+  const finish = (): void => {
+    out.enqueue(bytes.slice(1));
+    out.close();
+  };
+  return { body: stream, finish };
+}
+
+try {
+  const f = await drawing("first");
+  const ben = await enter("ben", f.id);
+  ben.ws.send(JSON.stringify({ t: "op", id: 1, base: 0, op: op([run(10, 0, 1, "o")]) }));
+  await until(() => last(ben, "ack")?.id === 1);
+  expect("a save from outside is refused while the live session has changes no version holds", (await save("ann", f.id, "outside")).status === 409);
+  await save("ben", f.id, "bens", { seq: 1 });
+  await until(() => !!last(ben, "saved"));
+
+  // Ben sits idle; Ann, not in the session, saves
+  expect("…and taken once a version holds them", (await save("ann", f.id, "outside", { base: headOf(f.id)!.versionId })).status === 200);
+  expect("whoever is in the session is told to open the new version", await until(() => !!last(ben, "reload"), 500));
+  const late = await save("ben", f.id, "bens again", { seq: 1 });
+  let now = await read("ben", f.id);
+  expect("a save from the version before doesn't replace it", late.status === 409 && now === "outside", `${late.status}, the drawing is now "${now}"`);
+  const back = await enter("ben", f.id);
+  back.ws.send(JSON.stringify({ t: "op", id: 2, base: last(back, "welcome")?.seq ?? 0, op: op([run(20, 0, 1, "p")]) }));
+  await until(() => !!last(back, "ack"));
+  const next = await save("ben", f.id, "outside, then bens", { seq: last(back, "ack")?.seq });
+  now = await read("ann", f.id);
+  expect("…and one from the new version does", next.status === 200 && now === "outside, then bens", `${next.status}, the drawing is now "${now}"`);
+  const kept = await history(f.id);
+  expect("every version stays in the history", kept.join(" | ") === "outside, then bens | outside | bens | first", kept.join(" | "));
+
+  // a restored version is one from outside the session as well
+  const { versions } = (await (await fetch(`http://${site}/api/files/${f.id}/versions`, { headers: { cookie: as("ann") } })).json()) as { versions: Version[] };
+  await fetch(`http://${site}/api/files/${f.id}/versions/${versions.at(-1)!.id}/restore`, { method: "POST", headers: { cookie: as("ann") } });
+  const stale = await save("ben", f.id, "bens again", { seq: last(back, "ack")?.seq });
+  now = await read("ann", f.id);
+  expect("a restored version is opened and kept the same way", (await until(() => !!last(back, "reload"), 500)) && stale.status === 409 && now === "first", `${stale.status}, the drawing is now "${now}"`);
+  ben.ws.close();
+  back.ws.close();
+
+  // both autosaves of a big drawing, the live session's on its way up when the outside one lands. Nothing has
+  // been changed in the session yet
+  const g = await drawing("first");
+  const idle = await enter("ben", g.id);
+  const slow = slowly("bens");
+  const going = save("ben", g.id, slow.body, { seq: 0, replacing: true });
+  await sleep(50);
+  await save("ann", g.id, "outside", { base: g.headVersionId!, replacing: true });
+  slow.finish();
+  const landed = await going;
+  now = await read("ann", g.id);
+  expect("nor does one that was already on its way up", landed.status === 409 && now === "outside", `${landed.status}, the drawing is now "${now}"`);
+  const left = await history(g.id);
+  expect("…so an autosave from outside isn't taken for the one to replace", left.join(" | ") === "outside | first", left.join(" | "));
+  idle.ws.close();
+
+  // nobody to tell: the next to open it joins from the new version
+  const h = await drawing("first");
+  await save("ann", h.id, "outside", { base: h.headVersionId! });
+  const fresh = await enter("ben", h.id);
+  expect("saved with nobody in the session, it is joined from the new version", last(fresh, "welcome")?.seq === headOf(h.id)!.collabSeq, JSON.stringify(last(fresh, "welcome")));
+  fresh.ws.close();
+} finally {
+  files.close();
+  database().close();
+  rmSync(dir, { recursive: true, force: true });
+}
 console.log(failures ? `\n${failures} FAILED` : "\nall checks passed");
 process.exit(failures ? 1 : 0);
