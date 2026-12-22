@@ -285,7 +285,8 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   let placed = false;
   for (const c of r.children) {
     if (c.type === MESH_FACE) {
-      if (!placed) out.push(...newFaces);
+      // not a spread: a big mesh has more faces than a call can take
+      if (!placed) for (const f of newFaces) out.push(f);
       placed = true;
       continue;
     }

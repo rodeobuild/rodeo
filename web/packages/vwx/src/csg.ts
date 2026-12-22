@@ -233,14 +233,14 @@ class Node {
     while (stack.length) {
       const [node, list] = stack.pop()!;
       if (!node.plane) {
-        out.push(...list);
+        for (const p of list) out.push(p);
         continue;
       }
       const front: Poly[] = [];
       const back: Poly[] = [];
       for (const q of list) split(node.plane, q, this.eps, front, back, front, back);
       if (node.front) stack.push([node.front, front]);
-      else out.push(...front);
+      else for (const p of front) out.push(p);
       if (node.back) stack.push([node.back, back]);
     }
     return out;

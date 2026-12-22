@@ -28,7 +28,9 @@ export const RELEASES: readonly Release[] = [
     `The converter, the viewer in Claude and ChatGPT, and the command line now run on Rodeo's compiled code.
 - Vectorworks files save about twice as fast, and PDFs too.
 - DXFs of large buildings save in under half the time.
-- Previews of very large models are ready sooner.`,
+- Previews of very large models are ready sooner.
+- Rhino files with big meshes open in two thirds of the time, MicroStation files in half, and DXFs save twice as fast.
+- Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),
   release(
