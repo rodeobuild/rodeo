@@ -67,7 +67,9 @@ gap is read within one run). A gap under 10% is read as level.
   Blur and Sharpen: the 3 × 3 average was the next cost (9 reads and float adds a pixel). Done: whole-number sums, one
   divide (`paint_tone.rs` average_at, module 43): Blur 300 5.6 → 4.5, 800 39.2 → 30.5; Sharpen 300 6.6 → 5.4, 800 49.3 →
   39.9 (the machine was shared: the TypeScript moved 71 → 62 ms in the same runs). toneStrokeWasm.check.ts: 400 batches,
-  0 differences in bytes, coverage, carried colour and dirty box.
+  0 differences in bytes, coverage, carried colour and dirty box; plus a module restart after batch 4 of an 8-batch stroke
+  for all five stroked brushes (Blur and Sharpen send the start picture by key before and after, so the -1 and the hold
+  again run; 0 differences). A planted green-channel fault in average_at fails 62 comparisons, then is reverted.
   Open, not in this team's files: the hypot crossing. Exact fix is a batched hypot import in the bridge (format's
   wasm.ts), one call a dab instead of one a pixel: that is format's and the lead's to decide. Smudge also needs its exact
   weight (its carry is a float), so it can't skip the crossing even with a window-level trick.
