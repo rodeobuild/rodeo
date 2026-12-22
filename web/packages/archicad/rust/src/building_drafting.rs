@@ -42,7 +42,6 @@ fn view_name(kind: &str) -> &'static str {
         "section" => "Section",
         "elevation" => "Elevation",
         "interiorElevation" => "Interior Elevation",
-        "iesCommon" => "Elevation Dimensions",
         "detail" => "Detail",
         "worksheet" => "Worksheet",
         "layout" => "Layout",
@@ -205,10 +204,10 @@ impl Drawn {
 
 impl Sinks {
     /// sinkOf(p): the sink an element is drawn on, its view made at its first element; None for a hotlinked module's own copy
-    /// and for an element on no story.
+    /// or a schedule's, and for an element on no story.
     fn sink_of(&mut self, setup: &Setup, p: &Value) -> Option<Sink> {
         let kind = p.get("ownerKind");
-        if matches!(kind, Value::Str(s) if s == "hotlinkModule") {
+        if matches!(kind, Value::Str(s) if s == "hotlinkModule" || s == "iesCommon") {
             return None;
         }
         if truthy(kind) && !matches!(kind, Value::Str(s) if s == "floorPlan") && truthy(p.get("owner")) {
@@ -1123,7 +1122,7 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
 }
 
 /// The view kinds whose element drawings are drawn (building.ts's DRAWN_VIEW_KINDS).
-const DRAWN_VIEW_KINDS: [&str; 5] = ["section", "elevation", "interiorElevation", "iesCommon", "document3d"];
+const DRAWN_VIEW_KINDS: [&str; 4] = ["section", "elevation", "interiorElevation", "document3d"];
 
 /// The views Archicad's own drawings go in, by the view's GUID: its place in the sinks' views once a drawing is drawn there, None
 /// until then. Only the views of DRAWN_VIEW_KINDS are here (the last kind the file's databases give a view, as a JavaScript Map
@@ -1852,6 +1851,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
     draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
+    setup.skip("schedules", d.get("databases").entries().iter().filter(|(_, kind)| kind.as_str() == Some("iesCommon")).count() as f64);
     // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's, with no drawing
     // order, so they stay first when the view is sorted
     view_drawings(setup, &mut sinks, objects, d.get("databases"), attributes, input.get("palette"))?;

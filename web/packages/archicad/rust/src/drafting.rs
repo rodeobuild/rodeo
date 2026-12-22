@@ -546,7 +546,7 @@ fn placement_with(x: &Common, o: Obj) -> Obj {
 /// VIEW_NAME_AT (drafting.ts): the offset from the payload start of a view database's own name (a UTF-16 string), by kind.
 fn view_name_at(kind: &str) -> Option<i64> {
     match kind {
-        "section" | "elevation" | "worksheet" => Some(61),
+        "section" | "elevation" | "interiorElevation" | "worksheet" => Some(61),
         "layout" | "masterLayout" => Some(57),
         "document3d" => Some(53),
         _ => None,
@@ -560,14 +560,18 @@ const LAYOUT_CLASS: &str = "3cafac32b8269345926cf81a205550ba";
 /// The master layout's class (DATABASE_CLASSES' masterLayout).
 const MASTER_CLASS: &str = "dd231e04ca9f534a96338865f82a3a40";
 
-/// The views' own names by owner GUID (drafting.ts's viewNamesOf, VIEW_NAME_AT).
+/// The views' own names by owner GUID (drafting.ts's viewNamesOf, VIEW_NAME_AT), an interior elevation's its ID, then its name.
 fn view_names_of(objects: &Objects) -> Indexed<String> {
     let mut names: Indexed<String> = Indexed::new();
     for (cls, kind) in DATABASE_CLASSES {
         let Some(at) = view_name_at(kind) else { continue };
         for o in objects.get(cls) {
             if let Some(s) = utf16_at(o.data, at) {
-                let t = String::from_utf16_lossy(&s.text).trim().to_string();
+                let mut t = String::from_utf16_lossy(&s.text).trim().to_string();
+                if kind == "interiorElevation" {
+                    let id = utf16_at(o.data, s.end).map(|s| String::from_utf16_lossy(&s.text).trim().to_string()).unwrap_or_default();
+                    t = [id, t].into_iter().filter(|s| !s.is_empty()).collect::<Vec<String>>().join(" ");
+                }
                 if !t.is_empty() {
                     names.set(o.guid, t);
                 }

@@ -683,6 +683,13 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   const has77 = (list: readonly ViewDrawing[]) => drawnOf(list).some((i) => i.attrs?.fillBack === 77);
   check(!has77([other, ...drawings]) && drawnOf([other, ...drawings]).length === drawnOf(drawings).length, "a drawing its view doesn't show is left out");
   check(has77([other]), "a view that shows none of its drawings keeps them");
+  // a schedule's drawings are the pictures in its rows, and its lines what is drawn on them: neither is a view's
+  const listed = archicadBuilding({
+    ...read,
+    drafting: { ...drafting, databases: new Map([["sec", "section"], ["ies", "iesCommon"], ["ies2", "iesCommon"]]), lines: [...drafting.lines, { ...drafting.lines[1], guid: "row", owner: "ies", ownerKind: "iesCommon" }] } as Drafting,
+    geometry: { drawings: [...drawings, { ...drawnIn("p", [[8, 1, BACK_OWN, 200]]), view: "ies", viewKind: "schedule" }], byElement: new Map(), problems: {} },
+  } as ArchicadRead, "Schedules.pla", palette);
+  check(listed.views.length === 1 && listed.views[0].name === "Section 1" && listed.skipped.schedules === 2 && model.skipped.schedules === undefined, "a schedule's pictures of elements make no view, and the schedules are counted as left out");
   const over = all.findIndex((i) => i.shape.kind === "polyline");
   check(all[over - 1]?.attrs?.fillBack === 255 && all[over]?.attrs?.penFore === 0 && all[over].attrs?.fillPattern === 0 && all[over + 1]?.shape.kind === "polygon", "a hatch in a view is over its own background, in its pen");
   // hatches over a rectangle 1 m by 0.2 m, standing 3 m along and 0.3 m up: [fill, its pattern's flags, origin and vectors, or none]

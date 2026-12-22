@@ -3,7 +3,7 @@
 // What the file holds. Archicad does not save a 3D model of the project, nor the floor-plan symbols
 // it draws for scripted (GDL) elements: both are rebuilt from the elements and their library parts
 // when a project opens. What it does save is the drawing of each element in each section,
-// elevation, interior elevation and 3D document: one VirtSy object per element per view, holding
+// elevation, interior elevation, 3D document and schedule: one VirtSy object per element per view, holding
 // the element's hidden-line drawing there (lines, arcs, polylines, fills) and its 3D hotspots, in
 // the view's own plane. So doors, windows, objects and stairs have Archicad's own geometry only
 // in those views, as 2D, and only when some such view shows them. (Drawings placed on layouts are
@@ -69,15 +69,15 @@ import { objectsFor, wasm } from "./wasm.ts";
 
 export const VIRTSY_CLASS = "15b15de369db4e4dac7f88062efde491";
 
-export type ViewKind = "section" | "elevation" | "interiorElevation" | "document3d";
+export type ViewKind = "section" | "elevation" | "interiorElevation" | "document3d" | "schedule";
 
 /** The view classes a drawing can belong to, by class GUID. */
 const VIEW_CLASSES: Readonly<Record<string, ViewKind>> = {
   "509ae4f923d3a845bd880d6b82e6aa7a": "section", // VBES::Section
   "10b74ffbc8089546a420a4c142e04d33": "elevation", // VBES::Elevation
-  "623bfe0d0da5434fb05cc99ed9f5aeed": "interiorElevation", // VBES::IESCommonDrawing
+  "623bfe0d0da5434fb05cc99ed9f5aeed": "schedule", // VBES::IESCommonDrawing: the pictures of elements in an interactive schedule's rows
   c2bb4499e6c5e440a0a96ccc782f0e90: "document3d", // VBES::DocumentFrom3D
-  a577a69b48ab93468133e819cec8e262: "interiorElevation", // unnamed; only in the Archicad 27 sample, holds interior elevation drawings
+  a577a69b48ab93468133e819cec8e262: "interiorElevation", // unnamed
 };
 
 /** VirtSy, plus the view classes (read only to tell which kind of view each drawing is in). */
@@ -87,7 +87,7 @@ export const GEOMETRY_CLASSES: ReadonlySet<string> = new Set([VIRTSY_CLASS, ...O
 const ROLE_ELEMENT = "78f39898252c2e4686b95e6b7a9aa0e4";
 const ROLE_VIEW = "d1895284f49c9b4c9180744cbf6834f9";
 const ROLE_HOLDER = "107f08794bfd834c95165e790a7e4519";
-const ROLE_IE_HOLDER = "294db7dfcde461478bf6dd4a9c0452e8";
+const ROLE_IE_HOLDER = "294db7dfcde461478bf6dd4a9c0452e8"; // seen on schedules' pictures only
 const ROLE_GROUP = "80b955a819fd60458bc17a2b82c4f5aa";
 
 /**

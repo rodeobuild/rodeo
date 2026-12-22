@@ -276,7 +276,7 @@ function kindsOf(objects: ObjectsByClass): Map<string, ViewKind> {
   const classes: [string, ViewKind][] = [
     [SECTION_CLASS, "section"],
     ["10b74ffbc8089546a420a4c142e04d33", "elevation"],
-    ["623bfe0d0da5434fb05cc99ed9f5aeed", "interiorElevation"],
+    ["623bfe0d0da5434fb05cc99ed9f5aeed", "schedule"],
     ["c2bb4499e6c5e440a0a96ccc782f0e90", "document3d"],
     ["a577a69b48ab93468133e819cec8e262", "interiorElevation"],
   ];

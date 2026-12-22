@@ -198,7 +198,6 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
   section: "Section",
   elevation: "Elevation",
   interiorElevation: "Interior Elevation",
-  iesCommon: "Elevation Dimensions",
   detail: "Detail",
   worksheet: "Worksheet",
   layout: "Layout",
@@ -1986,10 +1985,11 @@ export function draftingSinks(setup: ArchicadSetup, draw: DraftDraw, order: { pe
   const viewCount = new Map<string, number>();
   const taken = new Set<string>();
   const planSinks = new Map<number, Sink>();
-  /** where a drafting item is drawn: its story's plan, or its view's layer; null for a hotlinked module's own copy */
+  /** where a drafting item is drawn: its story's plan, or its view's layer; null for a hotlinked module's own copy, and for a
+   *  schedule's (the dimensions on its pictures of elements, each about its own element: they have no place but its rows) */
   const sinkOf = (p: DraftPlacement): Sink | null => {
     const where = p.ownerKind;
-    if (where === "hotlinkModule") return null;
+    if (where === "hotlinkModule" || where === "iesCommon") return null;
     if (where && where !== "floorPlan" && p.owner) {
       let view = views.get(p.owner);
       if (!view) {
@@ -2180,8 +2180,11 @@ function strokesShapes(strokes: readonly [Pt, Pt][]): NewShape[] {
   return shapes;
 }
 
-/** The view kinds whose element drawings are drawn (a plan's and a layout's are not: their elements are drawn on the plan). */
-const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "iesCommon", "document3d"]);
+/**
+ * The view kinds whose element drawings are drawn. A plan's and a layout's are not (their elements are drawn on the plan), nor a
+ * schedule's: those are the pictures in its rows, one element each, all about one point, and the schedules aren't read.
+ */
+const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "document3d"]);
 
 /**
  * The look of a view drawing's fill, or null for one that shows nothing. A solid fill is its pen's colour (a gradient with no
@@ -2446,6 +2449,9 @@ export function archicadDrafting(
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
+  let schedules = 0;
+  for (const kind of d.databases?.values() ?? []) if (kind === "iesCommon") schedules++;
+  setup.skip("schedules", schedules);
   // Archicad's own drawings of the views: their items go first in each view, under the drafting's (the views keep their order)
   if (r.geometry && d.databases) {
     order.pending = null;

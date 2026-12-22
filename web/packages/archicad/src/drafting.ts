@@ -321,9 +321,9 @@ export const DATABASE_CLASSES: ReadonlyMap<string, DatabaseKind> = new Map<strin
   ["21e5a0f63b44da4eb20a7160cbe09115", "floorPlan"],
   ["509ae4f923d3a845bd880d6b82e6aa7a", "section"],
   ["10b74ffbc8089546a420a4c142e04d33", "elevation"],
-  // VBES::IESCommonDrawing: seen holding only dimensions (each with an IES::DimensionInfo), drawn in sections, elevations or interior elevations
+  // VBES::IESCommonDrawing: an interactive schedule's drawings (IES: interactive element schedule), the pictures of elements in its rows and their dimensions
   ["623bfe0d0da5434fb05cc99ed9f5aeed", "iesCommon"],
-  // unnamed in the files read; a section-like database with its own sight cache, seen only in an Archicad 27 file
+  // unnamed in the files read; a section-like database with its own sight cache (Archicad 27, 28 and 30 files)
   ["a577a69b48ab93468133e819cec8e262", "interiorElevation"],
   ["209204749ae31949b2ae5d371185ad03", "detail"],
   ["ca1c7648254da541a1c30fe97a74ebd8", "worksheet"],
@@ -336,10 +336,11 @@ export const DATABASE_CLASSES: ReadonlyMap<string, DatabaseKind> = new Map<strin
 /**
  * Where a view database's own name is: a UTF-16 string (01 00, a u32 count of units, the units) at this offset from the
  * payload start, the class GUID included. Measured on DEMO_26, CH03_25 and a private Archicad 23 sample (sections,
- * elevations, worksheets, layouts, master layouts and 3D documents). Interior elevations and details are not measured
- * (no sample has one). IES common drawings keep their name at +55 with the same prefix: not read (not a view's name here).
+ * elevations, worksheets, layouts, master layouts and 3D documents), interior elevations on an Archicad 28 and a 30 file: the
+ * elevations of one marker share its ID and are often named only 01, 02…, so they are called by both. The other views' IDs
+ * follow their names too, not read; nor are details' names (+61) and schedules' (their ID at +55, then their name).
  */
-export const VIEW_NAME_AT: Partial<Record<DatabaseKind, number>> = { section: 61, elevation: 61, worksheet: 61, layout: 57, masterLayout: 57, document3d: 53 };
+export const VIEW_NAME_AT: Partial<Record<DatabaseKind, number>> = { section: 61, elevation: 61, interiorElevation: 61, worksheet: 61, layout: 57, masterLayout: 57, document3d: 53 };
 
 /** The sheet record of a layout (one per layout): its number as a UTF-16 string at SHEET_NUMBER_AT, then its name, then its links (the layout's GUID among them). */
 export const SHEET_CLASS = "736fb13919c440468ceb682d7a0e8ff9";
@@ -681,14 +682,16 @@ export function sheetsOf(list: (cls: string) => readonly ArchicadObject[], names
   return sheets;
 }
 
-/** The views' own names by owner GUID (VIEW_NAME_AT). */
+/** The views' own names by owner GUID (VIEW_NAME_AT), an interior elevation's its ID, then its name. */
 function viewNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const [cls, kind] of DATABASE_CLASSES) {
     const at = VIEW_NAME_AT[kind];
     if (at === undefined) continue;
     for (const o of list(cls)) {
-      const s = utf16At(o.data, at)?.text.trim();
+      const own = utf16At(o.data, at);
+      const id = own && kind === "interiorElevation" ? utf16At(o.data, own.end)?.text.trim() : undefined;
+      const s = [id, own?.text.trim()].filter(Boolean).join(" ");
       if (s) names.set(o.guid, s);
     }
   }

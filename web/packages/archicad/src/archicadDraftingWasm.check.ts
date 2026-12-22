@@ -416,6 +416,13 @@ add(LABEL, payload(LABEL, 25, (o) => { const c = header(o, 25, 0, 4, 1); o.to(c)
 // ---- the made-up project as it is, then each payload cut short and changed -----------------------
 
 sameDrafting("made-up project", objects);
+{
+  // interior elevations' names: the name and the ID there, one of them empty, both, and the ID cut short
+  const INTERIOR = "a577a69b48ab93468133e819cec8e262";
+  const named = (name: string, id: string): number[] => new Out().guid(INTERIOR).to(61).str(name).str(id).bytes;
+  const list = [named("01", "IE-04 Hall"), named(" ", "IE-05"), named("Kitchen", ""), named("", ""), named("02", "IE-04 Hall").slice(0, 80), named("02", "").slice(0, 40)].map((b) => ({ guid: newGuid(), data: Uint8Array.from(b) }));
+  sameDrafting("interior elevations", new Map([[INTERIOR, list]]));
+}
 void [line26, line25own]; // read by the made-up payloads only through their links, not here
 {
   // what the made-up project decodes to, so the comparison above is known to reach every element kind

@@ -365,6 +365,14 @@ check(r.hotspots[0]?.pen === 9 && near(r.hotspots[0].point.y, 4), "a hotspot");
 check(r.groups[0]?.members.length === 2 && r.groups[0].parent === parentGroup, "a group's members and parent");
 check(r.labels[0]?.element === line29 && r.labels[0].text !== null, "a label's text and element");
 check(r.databases.get(section) === "section" && r.databases.size === 2, "the databases by kind");
+{
+  // interior elevations: a name at +61, then the ID one marker's elevations share
+  const INTERIOR = "a577a69b48ab93468133e819cec8e262";
+  const elevations = ([["01", "IE-04 Hall"], ["", "IE-05"], ["Kitchen", ""], ["", ""]] as const).map(([name, id]) => ({ guid: newGuid(), data: Uint8Array.from(new Out().guid(INTERIOR).to(61).str(name).str(id).bytes) }));
+  const own = readDrafting(new Map([[INTERIOR, elevations]]));
+  const names = elevations.map((e) => own.databaseNames.get(e.guid) ?? "none");
+  check(names.join("|") === "IE-04 Hall 01|IE-05|Kitchen|none", `an interior elevation is called by its ID and its name (${names.join(", ")})`);
+}
 
 // ---- the sample files --------------------------------------------------------------------------
 
