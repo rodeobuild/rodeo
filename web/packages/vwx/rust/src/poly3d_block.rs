@@ -8,6 +8,13 @@
 //! owner's data is long enough for its attributes. Each owner's faces (faces3d's facesOf) become records as poly3dRecord
 //! writes them, closed, in order: bytes is every record, ends the end of each record in it, counts the records each owner
 //! gives. A coordinate that is not finite is handed over (facesOf does the same).
+//!
+//!   927 meshBlock(head, face, tris, starts, likes, has, cls, like, plane) -> {bytes, ends}
+//!
+//! The mesh records of one object's faces (edit.ts convertToMeshes and cut3DSection) in one call: head and face: the mesh
+//! shell's; tris, starts, likes and has as in 926; cls and like: the mesh's class and the record it is drawn as; plane:
+//! null, or [a.x, a.y, ux, uy, side], the section's plane the triangles are cut at. The mesh, then its faces (the caller
+//! adds the term); edit_stand.rs mesh_of_triangles.
 
 use std::borrow::Cow;
 
@@ -16,6 +23,7 @@ use rodeo_format::{Obj, Value};
 
 use crate::dview::{set_f64, set_u16, set_u32, set_u64};
 use crate::encode::write_bbox;
+use crate::edit_stand::{mesh_of_triangles, Plane, TriangleParts};
 use crate::faces3d::faces_of;
 use crate::types::BBox;
 
@@ -145,9 +153,22 @@ fn poly3d_block(input: &Value) -> R<Value> {
         .into())
 }
 
+fn mesh_block(input: &Value) -> R<Value> {
+    let tris = f64s_of(input.at(2))?;
+    let starts = u32s_of(input.at(3))?;
+    let parts = TriangleParts { tris: &tris, starts: &starts, likes: bytes_of(input.at(4))?, like_len: ATTR_END, has: bytes_of(input.at(5))? };
+    let cls = input.at(6).as_f64().ok_or_else(|| to_typescript("a class that is not a number"))?;
+    let plane = match input.at(8).nums() {
+        Some(n) if n.len() == 5 => Some(Plane { a: (n[0], n[1]), ux: n[2], uy: n[3], side: n[4] }),
+        _ => None,
+    };
+    mesh_of_triangles(bytes_of(input.at(0))?, bytes_of(input.at(1))?, cls, bytes_of(input.at(7))?, &parts, plane.as_ref())
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         926 => poly3d_block(input),
+        927 => mesh_block(input),
         _ => Err(format!("no operation {op}")),
     }
 }

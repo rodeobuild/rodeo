@@ -8059,11 +8059,12 @@ export class Session implements EditSession {
     const head = this.poly3dHead();
     return this.batch(() => {
       const out: string[] = [];
-      // each step commits, so every object is looked up afresh by its id
-      for (const id of recs.map((r) => r.guid)) {
-        const rec = this.object(id);
+      // one commit for all of them: no object converted holds another (topmost), so each stays where it was until then
+      const p = this.plan();
+      const made3d: string[] = [];
+      for (const rec of recs) {
         if (rec.type === POLY3D) {
-          out.push(id);
+          out.push(rec.guid);
           continue;
         }
         const parts = objectTriangles(this.doc, rec);
@@ -8071,15 +8072,15 @@ export class Session implements EditSession {
         // a 2D object stays as it is
         if (!polys.length) continue;
         // in the object's place, in a group of its class when there are several
-        const p = this.plan();
         const made = this.grouped(polys, rec.owner, rec.classIndex);
         if (!rec.hasNext) setNext(made[0], false);
         p.remove(rec.index, subtreeEnd(rec));
         p.insert(rec.index, made);
         const top = recOfData(made[0]).guid;
-        this.commit(p, "objects", [top]);
+        made3d.push(top);
         out.push(top);
       }
+      if (made3d.length) this.commit(p, "objects", made3d, true);
       if (!out.length) throw new Error("none of these objects shows any 3D faces");
       return out;
     });
@@ -8172,13 +8173,9 @@ export class Session implements EditSession {
       const block: Uint8Array[] = [];
       const roots: Uint8Array[] = [];
       for (const r of recs) {
-        const faces = objectTriangles(this.doc, r).flatMap(({ owner, triangles }) =>
-          facesOf(keptPart(triangles, frame))
-            .flatMap(meshPieces)
-            .map((corners) => ({ like: owner.data, corners })),
-        );
-        if (!faces.length) continue;
-        const recsOut = this.instantiate(meshRecords(shell, r.classIndex, r.data, faces), this.slot(layer).owner);
+        const made3d = meshOfTriangles(shell, r.classIndex, r.data, objectTriangles(this.doc, r), frame);
+        if (!made3d) continue;
+        const recsOut = this.instantiate(made3d, this.slot(layer).owner, true);
         for (const r of recsOut) block.push(r);
         roots.push(recsOut[0]);
         const dict = textureDict(r);
@@ -8206,40 +8203,43 @@ export class Session implements EditSession {
     const shell = this.meshShell();
     return this.batch(() => {
       const out: string[] = [];
-      // each step commits, so every object is looked up afresh by its id
+      // the objects are converted in one commit: none holds another (topmost), so each stays where it was until then. One
+      // whose texture goes on its mesh commits with those before it, and those after it are looked up afresh
+      let p = this.plan();
+      let made3d: string[] = [];
+      const commit = (): void => {
+        if (made3d.length) this.commit(p, "objects", made3d, true);
+        p = this.plan();
+        made3d = [];
+      };
       for (const id of recs.map((r) => r.guid)) {
         const rec = this.object(id);
         if (rec.type === MESH) {
           out.push(id);
           continue;
         }
-        const faces = objectTriangles(this.doc, rec).flatMap(({ owner, triangles }) => facesOf(triangles).flatMap(meshPieces).map((corners) => ({ owner, corners })));
+        const mesh = meshOfTriangles(shell, rec.classIndex, rec.data, objectTriangles(this.doc, rec), null);
         // a 2D object stays as it is
-        if (!faces.length) continue;
+        if (!mesh) continue;
         const dict = textureDict(rec);
         const whole = dict ? readTextureParts(dict.data, rec.type).find((t) => t.part === OVERALL) : undefined;
-        const p = this.plan();
-        const made = this.instantiate(
-          meshRecords(
-            shell,
-            rec.classIndex,
-            rec.data,
-            faces.map(({ owner, corners }) => ({ like: owner.data, corners })),
-          ),
-          rec.owner,
-        );
+        const made = this.instantiate(mesh, rec.owner, true);
         if (!rec.hasNext) setNext(made[0], false);
         p.remove(rec.index, subtreeEnd(rec));
         p.insert(rec.index, made);
         const top = recOfData(made[0]).guid;
-        this.commit(p, "objects", [top]);
+        made3d.push(top);
         // the object's texture on the whole mesh, mapped as the drawing's meshes mostly are
         if (whole) {
+          commit();
           const { texture, offsetU, offsetV, scale, rotation } = whole;
           this.setObjectTexture(top, OVERALL, scale ? { texture, offsetU, offsetV, scale, rotation } : { texture });
+          // the next plan is of the drawing with the texture on
+          p = this.plan();
         }
         out.push(top);
       }
+      commit();
       if (!out.length) throw new Error("none of these objects shows any 3D faces");
       return out;
     });
@@ -9937,11 +9937,48 @@ export function poly3dRecord(head: Uint8Array, face: readonly number[], like: { 
  */
 export function poly3dBlock(head: Uint8Array, parts: readonly { owner: Rec; triangles: Float64Array }[]): Uint8Array[] | null {
   if (!parts.length) return [];
+  const { tris, starts, likes, has } = triangleParts(parts);
+  const classes = new Float64Array(parts.map((p) => p.owner.classIndex));
+  const out = wasm.call(926, [head, tris, starts, classes, likes, has]);
+  return out === NO_WASM ? null : recordViews(out as { bytes: Uint8Array; ends: Uint32Array });
+}
+
+/**
+ * The mesh of an object's parts (objectTriangles' owners, in order): the faces of each part's triangles, cut at the plane of
+ * `section` first when it is given (keptPart), as the pieces a mesh holds, each drawn as its owner. Null when there are none.
+ * In one vwx op (927), the records views of its one buffer; without the module from meshRecords, the same to the byte. The
+ * records are new either way.
+ */
+export function meshOfTriangles(shell: MeshShell, cls: number, like: Uint8Array, parts: readonly { owner: Rec; triangles: Float64Array }[], section: SectionFrame | null): Template | null {
+  if (parts.length && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
+    const { tris, starts, likes, has } = triangleParts(parts);
+    const plane = section && [section.a.x, section.a.y, section.ux, section.uy, section.side];
+    const out = wasm.call(927, [shell.head, shell.face, tris, starts, likes, has, cls, like, plane]);
+    if (out !== NO_WASM) {
+      const recs = recordViews(out as { bytes: Uint8Array; ends: Uint32Array });
+      if (!recs.length) return null;
+      const parent = new Array<number>(recs.length + 1).fill(0);
+      parent[0] = -1;
+      recs.push(shell.term.slice());
+      return { recs, parent };
+    }
+  }
+  const faces = parts.flatMap(({ owner, triangles }) =>
+    facesOf(section ? keptPart(triangles, section) : triangles)
+      .flatMap(meshPieces)
+      .map((corners) => ({ like: owner.data, corners })),
+  );
+  if (!faces.length) return null;
+  const t = meshRecords(shell, cls, like, faces);
+  return { ...t, recs: [...t.recs.slice(0, -1), shell.term.slice()] };
+}
+
+/** An object's parts as ops 926 and 927 take them: the triangles one part after another, and what each owner is drawn as. */
+function triangleParts(parts: readonly { owner: Rec; triangles: Float64Array }[]): { tris: Float64Array; starts: Uint32Array; likes: Uint8Array; has: Uint8Array } {
   // one owner's triangles are passed as they are; several are joined into one array
   const tris = parts.length === 1 ? parts[0].triangles : joinTriangles(parts.map((p) => p.triangles));
   const starts = new Uint32Array(parts.length + 1);
   parts.forEach((p, k) => (starts[k + 1] = starts[k] + p.triangles.length));
-  const classes = new Float64Array(parts.map((p) => p.owner.classIndex));
   const likes = new Uint8Array(ATTR_END * parts.length);
   const has = new Uint8Array(parts.length);
   parts.forEach(({ owner }, k) => {
@@ -9950,14 +9987,16 @@ export function poly3dBlock(head: Uint8Array, parts: readonly { owner: Rec; tria
       has[k] = 1;
     }
   });
-  const out = wasm.call(926, [head, tris, starts, classes, likes, has]);
-  if (out === NO_WASM) return null;
-  const made = out as { bytes: Uint8Array; ends: Uint32Array; counts: Uint32Array };
-  const recs: Uint8Array[] = new Array(made.ends.length);
+  return { tris, starts, likes, has };
+}
+
+/** The records laid end to end in `bytes`, each up to its end. */
+function recordViews({ bytes, ends }: { bytes: Uint8Array; ends: Uint32Array }): Uint8Array[] {
+  const recs: Uint8Array[] = new Array(ends.length);
   let at = 0;
-  for (let i = 0; i < made.ends.length; i++) {
-    recs[i] = made.bytes.subarray(at, made.ends[i]);
-    at = made.ends[i];
+  for (let i = 0; i < ends.length; i++) {
+    recs[i] = bytes.subarray(at, ends[i]);
+    at = ends[i];
   }
   return recs;
 }
