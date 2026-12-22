@@ -19,7 +19,8 @@ import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
 import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, warmLayersPage, type DrawnPage } from "@rodeo.build/pdf/write";
 import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
-import { exportIfcParts, type IfcVersion } from "@rodeo.build/ifc/write";
+import type { IfcVersion } from "@rodeo.build/ifc/write";
+import { writeIfcFile } from "./ifcWrite.ts";
 import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportObjFile, exportObjParts } from "@rodeo.build/obj";
 import { exportGlb } from "@rodeo.build/gltf";
@@ -28,7 +29,8 @@ import { partsBlob } from "@rodeo.build/codecs";
 import { export3ds } from "@rodeo.build/3ds";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
-import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
+import { write3dmFile } from "./rhinoWrite.ts";
+import { writeModelFile } from "./modelWrite.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
@@ -4459,7 +4461,8 @@ export class App {
       }
       else if (format === "ifc") {
         await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
-        await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
+        // a big drawing is written in a worker (ifcWrite.ts); the rest on the page as before
+        await out(`${name}.ifc`, await writeIfcFile(doc, layers, store.fileName, version as IfcVersion | undefined));
       }
       else if (format === "3ds") {
         await withWasm(import("@rodeo.build/3ds"), "3ds");
@@ -4467,24 +4470,22 @@ export class App {
       }
       else if (format === "3dm") {
         // rhino.wasm runs the writer's quad pairing and the prisms and flats (the converter loads it too; without it they are TypeScript)
-        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
+        const [{ rhinoTexturesOf }, { rhinoOver }] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
-        try {
-          // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
-          const over = await rhinoOver(session, doc, layers);
-          // a new file takes the textures' pictures as render materials and the views saved in 3D as named views
-          const model = { ...modelOf(doc, layers, true), textures: rhinoTexturesOf(doc), views: savedViews()?.views3d() ?? [] };
-          await out(`${name}.3dm`, new Blob([export3dm(model, flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
-        } finally {
-          releaseRhino();
-        }
+        // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
+        const over = await rhinoOver(session, doc, layers);
+        // a new file takes the textures' pictures as render materials and the views saved in 3D as named views
+        const model = { ...modelOf(doc, layers, true), textures: rhinoTexturesOf(doc), views: savedViews()?.views3d() ?? [] };
+        // written in a worker (rhinoWrite.ts) when it can start; on the page otherwise
+        await out(`${name}.3dm`, await write3dmFile({ model, flat, names, version: version as RhinoVersion | undefined, over }));
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
         const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { colladaModelOf, exportColladaParts } = await withWasm(import("@rodeo.build/collada"), "collada");
-        await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
+        const { colladaModelOf } = await withWasm(import("@rodeo.build/collada"), "collada");
+        // the COLLADA text is written in a worker when one can start (modelWrite.ts)
+        await out(`${name}.dae`, await writeModelFile({ kind: "dae", model: colladaModelOf(modelOf(doc, layers, true), doc), version: version as ColladaVersion | undefined }));
       } else if (format === "ply") {
         const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers, false, true), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
@@ -4492,9 +4493,10 @@ export class App {
         const { exportLas } = await import("@rodeo.build/las");
         await out(`${name}.las`, new Blob([exportLas(modelOf(doc, layers, false, true))], { type: "application/vnd.las" }));
       } else if (format === "3mf") {
-        const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
-        const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
-        await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
+        await withWasm(import("@rodeo.build/3mf"), "3mf");
+        const textures = doc.resources().flatMap((r) => (r.kind === "texture" && r.image ? [[r.index, r.image] as const] : []));
+        // written in a worker when one can start (modelWrite.ts)
+        await out(`${name}.3mf`, await writeModelFile({ kind: "3mf", model: modelOf(doc, layers, true), textures }));
       } else if (format === "skp") {
         const { exportSkp } = await import("@rodeo.build/skp");
         const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);
