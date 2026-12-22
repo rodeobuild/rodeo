@@ -49,7 +49,7 @@ function extent(objects: readonly ObjectInfo[]): { x: number; y0: number; y1: nu
     if (!o.shape) continue;
     const b = shapeBBox(o.shape);
     if (!b) continue;
-    [x0, x1, y0, y1] = [Math.min(x0, b.minX), Math.max(x1, b.maxX), Math.min(y0, b.minY), Math.max(y1, b.maxY)];
+    [x0, x1, y0, y1] = [Math.min(x0, b.x0), Math.max(x1, b.x1), Math.min(y0, b.y0), Math.max(y1, b.y1)];
   }
   return x0 <= x1 ? { x: (x0 + x1) / 2, y0, y1 } : null;
 }

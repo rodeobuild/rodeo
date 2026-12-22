@@ -12,6 +12,7 @@
 //!   12 mappingCoords [record, p, n]   13 placeMapping [record, coords]
 //!   14 faceNormal [corners]     15 sphereUv [record, p]
 //!   16 uuidAt [bytes, at]       17 componentAttributes [bytes, at]
+//!   74 faces_print [corners, starts, groups, mm] (trip prints of faces, mesh.rs)   80 mesh_faces [vertices, faces, mirror, uv, uvw]
 
 pub mod annotation;
 pub mod fields;
@@ -19,6 +20,7 @@ pub mod flat;
 pub mod hatch;
 pub mod hatch_fill;
 pub mod linetype;
+pub mod mesh;
 pub mod mapping;
 pub mod pages;
 pub mod prism;
@@ -187,6 +189,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         71 => Ok(mapping::projected_uvs_value(input.at(0))),
         72 => Ok(prism::prisms_value(input.at(0), input.at(1))),
         73 => Ok(trip::print_groups_value(input.at(0), input.at(1), input.at(2))),
+        // rhinoTrip.ts's printFaces (the import prints' faces, cut into pieces and printed in one call; mesh.rs)
+        74 => Ok(mesh::faces_print_value(&input)),
+        // read.ts's meshFaces (rhinoMeshFaces.ts's meshFacesFlat): a mesh's faces held flat, looked up in one call (mesh.rs)
+        80 => Ok(mesh::mesh_faces_value(&input)),
         // rhinoTrip.ts's matchRhino (the round trip's match of a drawing to a file's prints): one call per export
         66 => Ok(trip::match_rhino(&input)),
         62..=65 => small::call(op, &input),
