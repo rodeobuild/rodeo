@@ -117,6 +117,21 @@ a 3D build opens (`Model.restMirror`), the 3D groups and the plan's boxes in geo
 in 3D after a rest about 20 ms more. A module holding nothing is started again small, so 330 to 500 MB goes back.
 Still open: the 3D view's positions are held twice in the page (the model's meshes and three's merged ones, 107 MB each on the home).
 
+**An edit seen in 3D** (2026-12-22, one object moved with the 3D view shown, until the new model is drawn; median of five). Keeping the
+unchanged merged groups was the plan, but merging them again takes 1 to 8 ms on most models and 35 ms on the Sweet Home one: the
+time was a fixed 400 ms wait for a pause in the edits. The wait is now three times what the last rebuild took, from 50 to
+400 ms (`rebuild3dMs`, app.ts).
+
+| Model | before | after |
+| --- | --- | --- |
+| Rhino wheel | 480 | 114 |
+| Revit 2018 structure | 453 | 89 |
+| floor plan .vwx | 431 | 81 |
+| Sweet Home model | 732 | 732 |
+
+- Open: moving everything in the Sweet Home model takes 1.6 s, of which reading its meshes again (`model3d`) is 0.55 s and the edit
+  itself 0.45 s.
+
 **Over many edits** (2026-12-22, 3D shown, five objects nudged or pasted 300 times, MB as above). A mesh keeps its vertices in world
 places, so a nudge of an import rewrites them: 5.3 MB on the IFC house, 75 MB on the Sweet Home model (457 vertex lists), and a step
 held those and two lists of every record between its first change and its last (346,000 and 1.27 million references). The

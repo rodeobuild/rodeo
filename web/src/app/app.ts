@@ -379,8 +379,13 @@ function drawingYear(doc: VwxDocument): number | null {
   return fileYear(doc.header);
 }
 
-/** quiet time after an edit before the 3D model is rebuilt */
-const REBUILD_3D_DELAY_MS = 400;
+/**
+ * quiet time after an edit before the 3D model is rebuilt: REBUILD_3D_WAITS times what the last rebuild took, so a small model
+ * follows the edit and a big one isn't rebuilt at each step of a held arrow key (its repeats come about 35 ms apart)
+ */
+const REBUILD_3D_LEAST_MS = 50;
+const REBUILD_3D_MOST_MS = 400;
+const REBUILD_3D_WAITS = 3;
 /** how long the panes' pictures wait for a pause in changes before they are drawn again */
 const PICTURE_DELAY_MS = 120;
 /** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
@@ -559,6 +564,8 @@ export class App {
   /** set while saving writes the active layer's view, which needs no new 3D model */
   private savingView = false;
   private rebuild3dTimer = 0;
+  /** what the last 3D rebuild took (ms) */
+  private rebuild3dMs = 0;
   /** the open drawing came from a template and has not been saved: Save As offers its untitled name */
   private untitled = false;
   /** numbers the untitled drawings of this window, as Vectorworks does */
@@ -3374,6 +3381,7 @@ export class App {
   private update3d(): void {
     const session = store.session;
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
+    const began = performance.now();
     const meshes = explodedMeshes(this.shownMeshes(session), this.layers3d());
     try {
       this.view3d.setModel(meshes, session.doc.resources(), this.shownClouds(session));
@@ -3395,6 +3403,7 @@ export class App {
     if (floating3d()) redrawFloating("3d");
     // the solids this build left with their edges' faces go to the worker for their Parasolid ones
     decodeWaitingXt(this.redraw3dFaces);
+    this.rebuild3dMs = performance.now() - began;
   }
 
   /**
@@ -3890,7 +3899,7 @@ export class App {
     // rebuilding a big model takes a moment: wait for a pause in the edits
     if (this.seen3d) {
       clearTimeout(this.rebuild3dTimer);
-      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), REBUILD_3D_DELAY_MS);
+      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), Math.min(REBUILD_3D_MOST_MS, Math.max(REBUILD_3D_LEAST_MS, REBUILD_3D_WAITS * this.rebuild3dMs)));
     }
     store.emit("session");
     const session = store.session;
