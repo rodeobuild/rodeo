@@ -64,6 +64,8 @@ struct View {
     name: String,
     sheet: bool,
     items: Vec<Value>,
+    /// how many of `items`, its first, are pictures behind the building: they go under `drawn`
+    behind: usize,
     /// Archicad's own drawings of its elements, packed: the view's first items, under `items`
     drawn: Drawn,
     /// the owning database's GUID (hex) and its kind (the database's kind, as the file's databases give it)
@@ -253,7 +255,7 @@ impl Sinks {
         self.taken.insert(name.clone());
         let sheet = kind == "layout" || kind == "masterLayout";
         let scale = if sheet { None } else { self.scales.get(owner).copied() };
-        self.views.push(View { name, sheet, items: Vec::new(), drawn: Drawn::default(), owner: owner.to_string(), kind: kind.to_string(), scale, drawings: Vec::new(), table: None, files: Vec::new() });
+        self.views.push(View { name, sheet, items: Vec::new(), behind: 0, drawn: Drawn::default(), owner: owner.to_string(), kind: kind.to_string(), scale, drawings: Vec::new(), table: None, files: Vec::new() });
         let i = self.views.len() - 1;
         self.by_owner.insert(owner.to_string(), i);
         i
@@ -325,11 +327,17 @@ impl Sinks {
             .map(|v| {
                 let mut view = Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet));
                 if packed {
+                    if v.behind > 0 && !v.drawn.kinds.is_empty() {
+                        view = view.set("behind", v.behind as f64);
+                    }
                     let drawn = if v.drawn.kinds.is_empty() { Value::Undefined } else { v.drawn.packed() };
                     view = view.set("items", Value::Arr(v.items)).set("drawn", drawn);
                 } else {
-                    let mut items = v.drawn.values(&styles, &category);
-                    items.extend(v.items);
+                    let mut own = v.items;
+                    let front = own.split_off(v.behind);
+                    let mut items = own;
+                    items.extend(v.drawn.values(&styles, &category));
+                    items.extend(front);
                     view = view.set("items", Value::Arr(items));
                 }
                 if let Some(s) = v.scale {
@@ -882,10 +890,20 @@ fn put_shape(sinks: &mut Sinks, sink: &Sink, category: &Value, shape: Value, att
 
 /// building.ts's draftingPictures (pictures.ts): each placed picture on the sink its owner is drawn on, in its drawing order, as an
 /// image shape stretched over its box (the corners through draft_point); a picture without its image is not drawn.
+///
+/// Those behind the building Archicad draws in their view (behind_building) come after the others, by level and sequence, and go first in
+/// the view's items with no order, so they stay first when it is sorted.
 fn draft_pictures(setup: &mut Setup, sinks: &mut Sinks, pictures: &Value) -> Result<(), String> {
-    for p in arr(pictures.get("placed")) {
+    let (mut under, over): (Vec<&Value>, Vec<&Value>) = arr(pictures.get("placed")).iter().partition(|p| behind_building(p));
+    under.sort_by(|p, q| {
+        let key = |p: &Value| (fnum(p.get("order")), fnum(p.get("sequence")));
+        key(p).partial_cmp(&key(q)).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let last = over.len();
+    for (i, p) in over.into_iter().chain(under).enumerate() {
+        let behind = i >= last;
         let sink = sinks.sink_of(setup, p);
-        let order = order_of(p);
+        let order = if behind { Value::Null } else { order_of(p) };
         let Some(sink) = sink else { continue };
         let image = p.get("image");
         if !truthy(image) {
@@ -908,8 +926,23 @@ fn draft_pictures(setup: &mut Setup, sinks: &mut Sinks, pictures: &Value) -> Res
                 .0,
         );
         put_shape(sinks, &sink, &category, shape, Value::Undefined, &order);
+        if let (true, Sink::View(i)) = (behind, &sink) {
+            let view = &mut sinks.views[*i];
+            if let Some(item) = view.items.pop() {
+                view.items.insert(view.behind, item);
+                view.behind += 1;
+            }
+        }
     }
     Ok(())
+}
+
+/// The stacking level Archicad gives the building's own elements (a picture's is 5 until someone moves it).
+const BUILDING_LEVEL: f64 = 7.0;
+
+/// building.ts's behindBuilding: whether a picture lies behind the building Archicad draws in its view.
+fn behind_building(p: &Value) -> bool {
+    fnum(p.get("order")) < BUILDING_LEVEL && p.get("ownerKind").as_str().is_some_and(|kind| DRAWN_VIEW_KINDS.contains(&kind))
 }
 
 /// archicadDrafting's zones (building.ts): each zone's contours, then its stamp's plan symbol (its run's plan, through objectFrame and
@@ -1657,7 +1690,7 @@ fn title_blocks(sinks: &mut Sinks, d: &Value, project: &HashMap<String, String>,
     for (layout, _, _, master) in &sheets {
         let Some(name) = names.get(layout) else { continue };
         if master.is_some() && !sinks.by_owner.contains_key(layout) {
-            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: layout.clone(), kind: "layout".to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
+            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), behind: 0, drawn: Drawn::default(), owner: layout.clone(), kind: "layout".to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
             sinks.by_owner.insert(layout.clone(), sinks.views.len() - 1);
         }
     }
@@ -1896,7 +1929,7 @@ fn placed_on_layouts(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes
                 _ => "",
             };
             let name = sinks.names.get(owner).cloned().unwrap_or_else(|| view_name(kind).to_string());
-            sinks.views.push(View { name, sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: owner.clone(), kind: kind.to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
+            sinks.views.push(View { name, sheet: true, items: Vec::new(), behind: 0, drawn: Drawn::default(), owner: owner.clone(), kind: kind.to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
             sinks.by_owner.insert(owner.clone(), sinks.views.len() - 1);
         }
     }

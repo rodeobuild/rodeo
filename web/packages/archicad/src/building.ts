@@ -2213,6 +2213,12 @@ function strokesShapes(strokes: readonly [Pt, Pt][]): NewShape[] {
  */
 const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "document3d"]);
 
+/** The stacking level Archicad gives the building's own elements (a picture's is 5 until someone moves it). */
+const BUILDING_LEVEL = 7;
+
+/** Whether a picture lies behind the building Archicad draws in its view: a sky pasted behind an elevation. */
+const behindBuilding = (p: PlacedPicture): boolean => p.order < BUILDING_LEVEL && DRAWN_VIEW_KINDS.has(p.ownerKind ?? "");
+
 /**
  * The look of a view drawing's fill, or null for one that shows nothing. A solid fill is its pen's colour (a gradient with no
  * background too, as the drafting's are), any other its background's: a pen's colour, the window's (white), or the colour the
@@ -2438,10 +2444,10 @@ export function archicadPlacedPictures(pictures: DrawnPictures, lineTypes: Archi
  * stretched over its box (the box's corners in the owner's units, drawn as the drafting's points are). A picture without its
  * image (its data record not found, or not a PNG or JPEG) is not drawn.
  */
-export function draftingPictures(placed: readonly PlacedPicture[], setup: ArchicadSetup, sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }): void {
+export function draftingPictures(placed: readonly PlacedPicture[], setup: ArchicadSetup, sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }, keyed = true): void {
   for (const p of placed) {
     const out = sinkOf(p);
-    order.pending = draftOrder(p);
+    order.pending = keyed ? draftOrder(p) : null;
     if (!out || !p.image) continue;
     const a = draftPoint(p.x0, p.y0);
     const b = draftPoint(p.x1, p.y1);
@@ -2540,21 +2546,24 @@ export function archicadDrafting(
   const { views, viewFor, sinkOf } = draftingSinks(setup, draw, order, names, scales);
   draftingLines(d, setup, sinkOf, order);
   draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
-  draftingPictures(r.pictures?.placed ?? [], setup, sinkOf, order);
+  const pictures = r.pictures?.placed ?? [];
+  draftingPictures(pictures.filter((p) => !behindBuilding(p)), setup, sinkOf, order);
   let schedules = 0;
   for (const kind of d.databases?.values() ?? []) if (kind === "iesCommon") schedules++;
   setup.skip("schedules", schedules - (r.drawingPictures?.drawings.filter((s) => s.kind === "IESV").length ?? 0));
-  // Archicad's own drawings of the views: their items go first in each view, under the drafting's (the views keep their order)
+  // the pictures behind the building, then Archicad's own drawings of the views: these go first in each view, under the drafting's
+  // (the views keep their order), with no drawing order, so they stay first when the view is sorted
+  const before = new Map([...views].map(([guid, v]) => [guid, v.items.length]));
+  draftingPictures(pictures.filter(behindBuilding).sort((p, q) => p.order - q.order || p.sequence - q.sequence), setup, sinkOf, order, false);
   if (r.geometry && d.databases) {
     order.pending = null;
-    const before = new Map([...views].map(([guid, v]) => [guid, v.items.length]));
     archicadViewDrawings(r.geometry, d.databases, sinkOf, setup, a, palette);
-    for (const [guid, v] of views) {
-      const n = before.get(guid) ?? 0;
-      if (v.items.length <= n) continue;
-      // the drafting's own go behind, item by item: a view can hold hundreds of thousands, too many to spread as arguments
-      for (const it of v.items.splice(0, n)) v.items.push(it);
-    }
+  }
+  for (const [guid, v] of views) {
+    const n = before.get(guid) ?? 0;
+    if (v.items.length <= n) continue;
+    // the drafting's own go behind, item by item: a view can hold hundreds of thousands, too many to spread as arguments
+    for (const it of v.items.splice(0, n)) v.items.push(it);
   }
   for (const z of d.zones) {
     const out = sinkOf(z);

@@ -88,13 +88,14 @@ interface DrawnItems {
 }
 
 /**
- * A view's items: the packed drawings as archicadViewDrawings makes them, then the view's `own`. The items of one pen share its
- * attributes, as the TypeScript's lines do (penOf).
+ * A view's items: the first `behind` of its `own` (the pictures behind the building), the packed drawings as archicadViewDrawings
+ * makes them, then the rest of its own. The items of one pen share its attributes, as the TypeScript's lines do (penOf).
  */
-function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], category: number, own: readonly ViewItem[]): ViewItem[] {
+function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], category: number, own: readonly ViewItem[], behind: number): ViewItem[] {
   const { kinds, styles: styleOf, counts, numbers: n } = drawn;
   const made = kinds.length;
   const items = new Array<ViewItem>(made + own.length);
+  for (let i = 0; i < behind; i++) items[i] = own[i]!;
   let at = 0;
   let polygon = 0;
   for (let i = 0; i < made; i++) {
@@ -123,9 +124,9 @@ function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], cate
       for (let k = 0; k < count; k++, at += 2) points[k] = { x: n[at]!, y: n[at + 1]! };
       shape = { kind: "polygon", points, closed: kind === 4 };
     }
-    items[i] = { category, shape, attrs: styles[styleOf[i]!] };
+    items[behind + i] = { category, shape, attrs: styles[styleOf[i]!] };
   }
-  for (let i = 0; i < own.length; i++) items[made + i] = own[i]!;
+  for (let i = behind; i < own.length; i++) items[made + i] = own[i]!;
   return items;
 }
 
@@ -164,10 +165,10 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
   const textures: TextureImage[] = d.textures;
   const drawing: ArchicadDrawingItem[] = [...m.drawing, ...ordered(d.drawing, m.drawingOrders)];
   // each view's own items take their drawing order; Archicad's own drawings of its elements, which have none, go under them
-  const views: ArchicadView[] = (d.views as (ArchicadView & { drawn?: DrawnItems })[]).map((v, i) => {
+  const views: ArchicadView[] = (d.views as (ArchicadView & { drawn?: DrawnItems; behind?: number })[]).map((v, i) => {
     const own = ordered(v.items, m.viewOrders[i]);
-    const { drawn, ...view } = v;
-    return { ...view, items: drawn ? viewItems(drawn, d.drawnStyles, d.drawnCategory, own) : own };
+    const { drawn, behind = 0, ...view } = v;
+    return { ...view, items: drawn ? viewItems(drawn, d.drawnStyles, d.drawnCategory, own, behind) : own };
   });
   const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured);
   sortByDrawOrder(drawing);

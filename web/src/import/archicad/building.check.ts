@@ -680,6 +680,11 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   check(looks[3] === "128" && looks[4] === "255", "a solid fill in a view is its pen's colour, a hatch its background pen's");
   check(looks[5] === "0 at 25 %" && looks[6] === "150", "a 25 % fill in a view is see-through over a transparent background, and mixed with one that shows");
   check(items.slice(0, 7).every((i) => i.shape.kind === "polygon") && items.slice(7).every((i) => i.shape.kind === "line"), "every drawing's fills are under every drawing's lines");
+  // pictures pasted in the view: a sky at a picture's own level or lower is behind the building, one brought to the front over it
+  const pasted = (order: number, sequence: number) => ({ guid: `p${sequence}`, owner: "sec", ownerKind: "section", order, layer: 1, story: null, floor: null, group: null, sequence, x0: 0, y0: 0, x1: 4, y1: 3, data: "d", image: { mime: "image/png", bytes: Uint8Array.of(sequence), width: 4, height: 3 } });
+  const skies = archicadBuilding({ ...read, pictures: { placed: [pasted(14, 1), pasted(5, 3), pasted(5, 2), pasted(1, 4)], problems: 0 }, geometry: { drawings, byElement: new Map(), problems: {} } } as unknown as ArchicadRead, "Skies.pla", palette).views.find((v) => v.name === "Section 1")!.items;
+  const stack = skies.map((i) => (i.shape.kind === "image" ? i.shape.bytes[0] : "-")).join("");
+  check(/^423-+1-*$/.test(stack), `pictures behind the building go under Archicad's drawing of it, by level and sequence, one in front over it (${stack})`);
   const other = drawnIn("c", [[8, 1, BACK_OWN, 77]], true);
   const has77 = (list: readonly ViewDrawing[]) => drawnOf(list).some((i) => i.attrs?.fillBack === 77);
   check(!has77([other, ...drawings]) && drawnOf([other, ...drawings]).length === drawnOf(drawings).length, "a drawing its view doesn't show is left out");
