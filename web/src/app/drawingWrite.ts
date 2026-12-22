@@ -4,6 +4,8 @@
 // has no copy of those), or a page with no worker, runs the job on the page. A worker that fails before it is ready has not
 // started: the page runs the job then.
 
+import { currentTurnSteps } from "@rodeo.build/vwx/model3d";
+import { xtAnswers } from "@rodeo.build/vwx/parasolid";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { exportAside, writeResultInWorker } from "./exportAside.ts";
 import { preparedModules } from "./formatWasm.ts";
@@ -12,12 +14,11 @@ import { runDrawingJob } from "./drawingRun.ts";
 import type { DrawingRequest } from "./drawingWrite.worker.ts";
 
 /**
- * A drawing with this many records or more is written in a worker. Measured on the public samples: at 21,000 records the page held
- * 17 to 50 ms for SketchUp, DXF, EPS and OBJ (a worker added 50 to 80 ms of wall time), and at 180,000 it held 100 ms (OBJ), 300 ms
- * (DXF), 650 ms (EPS) and 2 s (SketchUp) against 17 ms in a worker (which added 120 to 150 ms). 100,000 sits between the two; it
- * is not measured itself.
+ * A drawing with this many records or more is written in a worker. What the page was held for on public samples, by records:
+ * SketchUp 0.5 s at 18,000, 1.5 s at 187,000 and 34 s at 1.3 million; EPS 650 ms, DXF 150 and OBJ 50 at 187,000, all three under
+ * 20 at 22,000. A worker holds it for one or two frames and adds 50 to 150 ms in all.
  */
-export const DRAWING_FROM_RECORDS = 100_000;
+export const DRAWING_FROM_RECORDS: Readonly<Record<DrawingJob["format"], number>> = { skp: 10_000, dxf: 50_000, eps: 50_000, obj: 100_000 };
 
 /** What a drawing's job takes besides the job: the objects hidden in the open drawing. */
 export interface DrawingCall {
@@ -43,7 +44,7 @@ export function drawingFile(doc: VwxDocument, call: DrawingCall): Promise<Drawin
   const parts = doc as unknown as DrawingParts;
   const onPage = () => runDrawingJob(doc, call.hidden, call.job, seed);
   const n = parts.datas.length;
-  if (!exportAside.on || typeof Worker !== "function" || parts.holdsParts() || n < (exportAside.minTriangles ?? DRAWING_FROM_RECORDS)) return onPage();
+  if (!exportAside.on || typeof Worker !== "function" || parts.holdsParts() || n < (exportAside.minTriangles ?? DRAWING_FROM_RECORDS[call.job.format])) return onPage();
   return writeResultInWorker(
     () => new Worker(new URL("./drawingWrite.worker.ts", import.meta.url), { type: "module" }),
     (worker) => {
@@ -52,6 +53,9 @@ export function drawingFile(doc: VwxDocument, call: DrawingCall): Promise<Drawin
         meta: { createdWith: parts.info.createdWith, savedWith: parts.info.savedWith, build: parts.info.build, units: parts.info.units, converted: parts.info.converted },
         fileName: parts.info.fileName,
         records: [...parts.datas],
+        // what the 3D is made with that isn't in the records: Preferences' resolution, and the solids decoded so far
+        turnSteps: currentTurnSteps(),
+        solids: xtAnswers(parts.datas),
         hidden: [...call.hidden],
         job: call.job,
         modules: preparedModules(["vwx", call.job.format]),

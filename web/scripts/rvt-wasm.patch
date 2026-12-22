@@ -4526,10 +4526,10 @@ index 0000000..22ca847
 +}
 diff --git a/src/research/native_rails.rs b/src/research/native_rails.rs
 new file mode 100644
-index 0000000..4a0bb5d
+index 0000000..3a57f05
 --- /dev/null
 +++ b/src/research/native_rails.rs
-@@ -0,0 +1,920 @@
+@@ -0,0 +1,924 @@
 +//! A railing's continuous rails, swept from their native records, and the
 +//! height its highest part reaches.
 +//!
@@ -4642,6 +4642,10 @@ index 0000000..4a0bb5d
 +        selected_ids: ids.clone(),
 +        // Every release whose saved graphics the saved-mesh pass reads.
 +        releases: crate::native_document::NATIVE_RELEASES,
++        // The saved-mesh pass let the partitions' inflated copies go and left
++        // an index of these records: only the groups that hold one of `ids`
++        // are inflated again.
++        uncached_partitions: !rf.recording_value_sources(),
 +        ..Options::default()
 +    };
 +    extract_graphs(rf, &options, |record| {
@@ -6426,7 +6430,7 @@ index dce4449..471f6fe 100644
      let a = [m[0][0], m[1][0], m[2][0]];
      let b = [m[0][1], m[1][1], m[2][1]];
 diff --git a/src/research/native_saved_scene.rs b/src/research/native_saved_scene.rs
-index 87bc6bc..82f4695 100644
+index 87bc6bc..a2108fa 100644
 --- a/src/research/native_saved_scene.rs
 +++ b/src/research/native_saved_scene.rs
 @@ -3,6 +3,7 @@ use crate::{
@@ -6553,7 +6557,18 @@ index 87bc6bc..82f4695 100644
      opts.graph_fields = Some(saved_graphics_fields);
      // The pass walks the partitions once for each batch it reads. It inflates
      // them as it walks and the handle keeps no copy of them, which at this
-@@ -739,6 +765,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -665,6 +691,10 @@ pub(crate) fn extract_in_batches_with_recovery(
+         index_only.selected_classes = BTreeSet::from([String::new()]);
+         index_only.graph_classes = Some(BTreeSet::new());
+         let indexed = native_document::extract_graphs(file, &index_only, |_| Ok(()));
++        // The rails' records too (native_rails), read after the copies are gone.
++        // A file it can't be made for has them read as without one.
++        index_only.channels = Options::default().channels;
++        let _ = native_document::extract_graphs(file, &index_only, |_| Ok(()));
+         opts.uncached_partitions = true;
+         file.release_inflated_partitions();
+         // A file the read refuses is refused by the pass, with the copies let
+@@ -739,6 +769,7 @@ pub(crate) fn extract_in_batches_with_recovery(
          include_filtered: false,
          pre2023: file.layout_release()? < 2023,
          recovery,
@@ -6561,7 +6576,7 @@ index 87bc6bc..82f4695 100644
          control,
          done: &done,
          total,
-@@ -851,16 +878,29 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -851,16 +882,29 @@ pub(crate) fn extract_in_batches_with_recovery(
                  &mut wanted,
              );
          }
@@ -6761,3 +6776,140 @@ index 38512e8..aee2d9c 100644
                  declared_ids,
                  &marker,
                  4,
+diff --git a/src/research/partition_room_parameters.rs b/src/research/partition_room_parameters.rs
+index 788ce33..e886630 100644
+--- a/src/research/partition_room_parameters.rs
++++ b/src/research/partition_room_parameters.rs
+@@ -180,7 +180,13 @@ pub fn find_room_parameters(
+     // Most offsets hold no room id; the range test settles them before
+     // the set lookup.
+     let (low, high) = (u64::from(low), u64::from(high));
+-    for owner_at in 0..=(buf.len() - 8) {
++    // Rodeo: an id is under 2^32 and not 0, so the offsets to try are those
++    // whose low four bytes are not all zero and whose next four are.
++    let mut slots = Slots::new(buf);
++    while let Some(owner_at) = slots.next(|nz| any4(nz) & !any4(nz >> 4)) {
++        if owner_at > buf.len() - 8 {
++            break;
++        }
+         let Some(raw) = le_bytes::u64_at(buf, owner_at) else {
+             continue;
+         };
+@@ -372,6 +378,13 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
+     let mut out = Vec::new();
+     let mut p = 0;
+     while p + DATA_OBJECT_HEADER <= buf.len() {
++        // Rodeo: a header's second word is zero, so where it is not the next
++        // header can start only after its last byte that is not.
++        let word = u32_at(p + 4);
++        if word != 0 {
++            p += 4 - word.leading_zeros() as usize / 8;
++            continue;
++        }
+         let size = u32_at(p + 12) as usize;
+         // On a 32-bit target a size read from arbitrary bytes can carry the
+         // end past `usize::MAX` (#836); such an object cannot be in `buf`.
+@@ -401,6 +414,103 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
+     out
+ }
+ 
++/// Whether any of the four bytes from each offset is not zero, a bit an
++/// offset, from which bytes are not (`nz`).
++fn any4(nz: u64) -> u64 {
++    let pairs = nz | nz >> 1;
++    pairs | pairs >> 2
++}
++
++/// The offsets of a buffer that pass a test of which of the bytes after them
++/// are zero, in order, found 32 offsets at a time (Rodeo).
++struct Slots<'a> {
++    buf: &'a [u8],
++    /// the offset of `nz`'s first bit
++    base: usize,
++    /// the 64 bytes from `base` that are not zero, a bit each; past the end counts as not zero
++    nz: u64,
++    /// the offsets from `base` on that passed and are still to be given; None before the first test
++    left: Option<u32>,
++}
++
++impl<'a> Slots<'a> {
++    fn new(buf: &'a [u8]) -> Self {
++        let nz = u64::from(nonzero32(buf, 0)) | u64::from(nonzero32(buf, 32)) << 32;
++        Self {
++            buf,
++            base: 0,
++            nz,
++            left: None,
++        }
++    }
++
++    /// The next offset `test` passes: bit `i` of its answer is for the offset
++    /// whose bytes start at bit `i` of what it is given, which it may look 32
++    /// bytes on from.
++    fn next(&mut self, test: impl Fn(u64) -> u64) -> Option<usize> {
++        loop {
++            let left = match self.left {
++                Some(left) => left,
++                None if self.base >= self.buf.len() => return None,
++                None => test(self.nz) as u32,
++            };
++            if left != 0 {
++                self.left = Some(left & (left - 1));
++                return Some(self.base + left.trailing_zeros() as usize);
++            }
++            self.left = None;
++            self.base += 32;
++            self.nz = self.nz >> 32 | u64::from(nonzero32(self.buf, self.base + 32)) << 32;
++        }
++    }
++}
++
++/// Which of the 32 bytes from `at` are not zero, a bit each; one past the end counts as not zero.
++fn nonzero32(buf: &[u8], at: usize) -> u32 {
++    let Some(bytes) = buf.get(at..at.saturating_add(32)) else {
++        return (0..32).fold(0, |bits, i| {
++            let zero = at.checked_add(i).and_then(|at| buf.get(at)) == Some(&0);
++            bits | u32::from(!zero) << i
++        });
++    };
++    let (low, high) = bytes.split_at(16);
++    u32::from(nonzero16(low)) | u32::from(nonzero16(high)) << 16
++}
++
++/// Which of 16 bytes are not zero, a bit each.
++fn nonzero16(bytes: &[u8]) -> u16 {
++    let mut lanes = [0u8; 16];
++    lanes.copy_from_slice(bytes);
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    {
++        use core::arch::wasm32::{u8x16_bitmask, u8x16_ne, u8x16_splat};
++        let all: core::arch::wasm32::v128 = u8x16_of(lanes);
++        u8x16_bitmask(u8x16_ne(all, u8x16_splat(0)))
++    }
++    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    {
++        (0..16).fold(0, |bits, i| bits | u16::from(lanes[i] != 0) << i)
++    }
++}
++
++/// Sixteen bytes as one vector.
++#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++fn u8x16_of(b: [u8; 16]) -> core::arch::wasm32::v128 {
++    let half = |at: usize| {
++        u64::from_le_bytes([
++            b[at],
++            b[at + 1],
++            b[at + 2],
++            b[at + 3],
++            b[at + 4],
++            b[at + 5],
++            b[at + 6],
++            b[at + 7],
++        ])
++    };
++    core::arch::wasm32::u64x2(half(0), half(8))
++}
++
+ /// Adler-32's modulus.
+ const ADLER_MOD: u64 = 65_521;
+ /// Bytes between the sums [`RangeAdler`] keeps.

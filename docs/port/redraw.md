@@ -432,12 +432,14 @@ Big exports no longer hold the page: the writer runs in a worker of its own (`if
 with the shared `writeInWorker` in `exportAside.ts`), and a model under 50,000 triangles stays on the page (the worker's start
 costs more than the page is held for). A drawing export that reads the drawing itself (SketchUp, DXF, EPS, OBJ) goes to
 `drawingWrite.worker.ts`: the page sends the drawing's records in one message and the worker makes the drawing from them and
-runs the same job (`drawingRun.ts`) as the page would; a drawing under 100,000 records, or one with parts still in its file,
-stays on the page. The bytes are the same on both routes: `web/scripts/export-check.ts` writes each
+runs the same job (`drawingRun.ts`) as the page would; a drawing under 10,000 records for SketchUp, 50,000 for DXF and EPS
+or 100,000 for OBJ, or one with parts still in its file, stays on the page. The page's 3D resolution and the Parasolid solids
+it has decoded go too, as neither is in the records. The bytes are the same on both routes: `web/scripts/export-check.ts` writes each
 drawing both ways on the dev server and compares SHA-256 digests, with the clock and the random numbers seeded
 (`exportAside.ts`, compiled out of a production build; the production JavaScript has no trace of it). Latest run: 37 of 37
 pairs the same over 10 public files (IFC, 3DM, 3MF, COLLADA), the worker route ran for 17 of them. Drawing exports, 2026-12-22:
-39 of 39 pairs the same over the same 10 files (SketchUp, DXF, EPS, OBJ), the worker route ran for all 39. A planted one-byte
+44 of 44 pairs the same over 11 files (SketchUp, DXF, EPS, OBJ), the worker route ran for all 44, with a resolution that isn't
+the default and 31 decoded solids in one file (leaving either out of the message was caught). A planted one-byte
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
@@ -460,8 +462,8 @@ worker that fails mid-write rejects with its message.
 - Gate, drawing exports, 2026-12-22 (page and worker forced; worst frame, total): Sweet Home 3D Example2, 21,242 records:
   SketchUp page 17 ms worst (288 total), worker 17 (325); DXF 17 (31), worker 17 (110); EPS 50 (85), worker 17 (138); OBJ
   17 (22), worker 17 (92). Example3, 180,177 records: SketchUp page 2,033 (2,166), worker 17 (2,429); DXF 300 (308), worker 17
-  (440); EPS 650 (761), worker 17 (878); OBJ 100 (142), worker 17 (288). The gate is 100,000 records, between the two; 100,000
-  itself is not measured.
+  (440); EPS 650 (761), worker 17 (878); OBJ 100 (142), worker 17 (288). SketchUp holds the page 533 ms for a drawing of 18,240 records of
+  solids, so its gate is 10,000.
 - Checks, drawing exports: `export-check.ts skp dxf eps obj` over 10 public files (IFC x5, SH3D, DXF, SKP, 3DM, VWX): 39 of 39
   pairs the same (SketchUp 566,749,473 bytes, DXF 280,980,347, EPS 60,986,696, OBJ 102,222,609 on the Loft). A planted fault
   (the worker drops one record from the middle of the Loft) was reported DIFFERENT (the file came out 123 bytes shorter); the

@@ -31,6 +31,8 @@ const FILES: readonly string[] = [
   "skp/SU2025/openskp_Untitled.skp",
   "3dm/rhino3dm-tests/sphereDecals.3dm",
   "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx",
+  // 31 solids whose faces the page's Parasolid decoder gives
+  "vwx/found-2026-12-08/bedlam-bedlam-v2/bedlam-v2.vwx",
 ];
 /** DUMP=<folder>: the two routes' bytes are kept there (small files only: a debugging aid) */
 const DUMP = process.env.DUMP;
@@ -87,6 +89,8 @@ const browser = await chromium.launch({ headless: true, args: ["--use-angle=meta
 
 let failures = 0;
 let written = 0;
+/** solids the page had decoded when a file of them was written */
+let solids = 0;
 /** files whose worker route ran (a drawing under the module's gate stays on the page, and is compared as such) */
 let workerRuns = 0;
 console.log(`formats ${formats.join(", ")}; ${files.length} files`);
@@ -112,8 +116,26 @@ for (const format of formats) {
       window.__app.fit(false);
     })()`);
     await page.evaluate("new Promise((r) => setTimeout(r, 2000))");
+    // what the 3D is made with that isn't in the records goes to the worker too: a resolution that isn't the default, and the
+    // Parasolid solids the page has decoded (asked for by its 3D, and waited for)
+    await page.evaluate(`(async () => {
+      const at = (name) => performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.includes(name));
+      (await import(at("/packages/vwx/src/model3d.ts"))).setTurnSteps(20);
+      const xt = await import(at("/packages/vwx/src/parasolid.ts"));
+      const { decodeWaitingXt } = await import(at("/src/app/parasolidDecode.ts"));
+      window.__app.frontDrawing().session.doc.model3d();
+      const n = xt.xtAnswered() + xt.waitingXt();
+      decodeWaitingXt(() => {});
+      const until = performance.now() + 60000;
+      while (xt.xtAnswered() < n && performance.now() < until) await new Promise((r) => setTimeout(r, 200));
+      window.__solids = xt.xtAnswered();
+    })()`);
     // one move, so the drawing is written rather than handed back as it was opened
-    await page.evaluate(`(() => { const d = window.__app.frontDrawing(); const doc = d.session.doc; const o = doc.layers().flatMap((l) => doc.objects(l.id)).find((x) => !x.id.includes("/")); if (o) d.session.moveObjects([o.id], 10, 0); })()`);
+    await page.evaluate(`(() => { const d = window.__app.frontDrawing(); const doc = d.session.doc; const o = doc.layers().flatMap((l) => doc.objects(l.id)).find((x) => !x.id.includes("/")); if (o) d.session.moveObjects([o.id], 10, 0);
+      // and a cylinder, whose sides are as many as the resolution says
+      const layer = doc.layers().find((l) => l.kind === "design");
+      if (layer) d.session.extrudeObjects([d.session.addObject(layer.id, { kind: "arc", center: { x: 0, y: 0 }, radius: 450, startAngle: 0, sweepAngle: 360 })], 500); })()`);
+    solids += (await page.evaluate("window.__solids")) as number;
     const routes: Record<string, { digest: string; size: number; worker: boolean; worst: number; bytes?: string | null }> = {};
     // the routes in order: ROUTES=false,false,true (page, page again, worker) checks that a page's writes repeat
     const order = (process.env.ROUTES ?? "true,false").split(",").map((x) => x.trim() === "true");
@@ -166,5 +188,5 @@ await browser.close();
 await server.close();
 if (written < 8) console.log(`only ${written} files gave an export to compare: at least 8 are needed`);
 if (workerRuns < 3) console.log(`the worker route ran for ${workerRuns} files: at least 3 are needed for the check to mean anything`);
-console.log(failures ? `${failures} failed` : `all ${written} the same; the worker route ran for ${workerRuns}`);
+console.log(failures ? `${failures} failed` : `all ${written} the same; the worker route ran for ${workerRuns}; ${solids} solids decoded on the page`);
 process.exit(failures || written < 8 || workerRuns < 3 ? 1 : 0);

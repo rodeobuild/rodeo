@@ -5,6 +5,8 @@
 
 import type { OpenedContainer } from "@rodeo.build/vwx/container";
 import { Model } from "@rodeo.build/vwx/model";
+import { setTurnSteps } from "@rodeo.build/vwx/model3d";
+import { giveXt, type xtAnswers } from "@rodeo.build/vwx/parasolid";
 import type { DocumentInfo } from "@rodeo.build/vwx/types";
 import { type DrawingAnswer, type DrawingJob, runDrawingJob } from "./drawingRun.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
@@ -16,6 +18,10 @@ export interface DrawingRequest {
   readonly fileName: string;
   /** every record, in one message (structured clone copies each buffer once) */
   readonly records: Uint8Array[];
+  /** the page's 3D conversion resolution (setTurnSteps) */
+  readonly turnSteps: number;
+  /** the Parasolid bodies the page has decoded, by record (parasolid.ts, xtAnswers) */
+  readonly solids: ReturnType<typeof xtAnswers>;
   readonly hidden: readonly string[];
   readonly job: DrawingJob;
   readonly modules: Readonly<Record<string, WebAssembly.Module>>;
@@ -31,6 +37,8 @@ scope.onmessage = async ({ data }) => {
     usePrepared(data.modules);
     // the drawing's helpers run in vwx.wasm, as on the page (the values are the same either way)
     await withWasm(import("@rodeo.build/vwx/wasm"), "vwx");
+    setTurnSteps(data.turnSteps);
+    giveXt(data.records, data.solids);
     const doc = new Model({ ...data.meta, header: data.header, records: data.records, held: null } as unknown as OpenedContainer, data.fileName);
     const answer = await runDrawingJob(doc, data.hidden, data.job, data.seed);
     scope.postMessage({ type: "done", ...answer });
