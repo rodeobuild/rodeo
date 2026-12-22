@@ -7399,6 +7399,8 @@ export class Session implements EditSession {
       byParent.set(r.parent, set);
     }
     const p = this.plan();
+    // each list put in its new order, by where it starts: its last record, its objects in order, the marker each place has
+    const lists = new Map<number, { end: number; order: Rec[]; flags: bigint[] }>();
     for (const [parent, sel] of byParent) {
       const kids = objectChildren(parent);
       for (let i = 1; i < kids.length; i++) {
@@ -7415,8 +7417,11 @@ export class Session implements EditSession {
       }
       if (order.every((r, i) => r === kids[i])) continue;
       // the list end marker (next=0) belongs to the position, not the object
-      const flags = kids.map((k) => u64(k.data, 0x08));
-      const block: Uint8Array[] = [];
+      lists.set(kids[0].index, { end: subtreeEnd(kids[kids.length - 1]), order, flags: kids.map((k) => u64(k.data, 0x08)) });
+    }
+    // a list inside an object of another (one object picked in a group and one beside it) goes in with that object, once
+    const write = (at: number, block: Uint8Array[]): number => {
+      const { end, order, flags } = lists.get(at)!;
       order.forEach((r, i) => {
         let root = p.cur(r.index);
         if (u64(root, 0x08) !== flags[i]) {
@@ -7424,11 +7429,21 @@ export class Session implements EditSession {
           setU64(root, 0x08, flags[i]);
         }
         block.push(root);
-        for (let j = r.index + 1; j <= subtreeEnd(r); j++) block.push(p.cur(j));
+        const last = subtreeEnd(r);
+        for (let j = r.index + 1; j <= last; j++) {
+          if (lists.has(j)) j = write(j, block);
+          else block.push(p.cur(j));
+        }
       });
-      const end = subtreeEnd(kids[kids.length - 1]);
-      p.remove(kids[0].index, end);
-      p.insert(end + 1, block);
+      return end;
+    };
+    let done = -1;
+    for (const at of [...lists.keys()].sort((a, b) => a - b)) {
+      if (at <= done) continue;
+      const block: Uint8Array[] = [];
+      done = write(at, block);
+      p.remove(at, done);
+      p.insert(done + 1, block);
     }
     this.commit(p, "objects", ids);
   }
