@@ -10,8 +10,13 @@ use crate::surfaces::{mesh_surface, read_bspline_surface, surface_chain_end};
 use crate::symbology::{components_of, level_symbology_of, level_symbology_on, symbology_of_word, LevelSymbology};
 use crate::tcb::{mesh_views_of, showable_view, tcb_views_of, view_names_of, ViewFrame};
 use crate::views::{byte, scan, u16, vax32, vax_double, Element};
-use rodeo_format::{js, Obj, Value};
+use rodeo_dxf::flat::entities_flat;
+use rodeo_dxf::geom::Pt;
+use rodeo_dxf::text::{Ids, Placed};
+use rodeo_dxf::xclip::DxfShape;
+use rodeo_format::{js, Key, Obj, Value};
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 /// A small multiplicative hasher for the reader's maps (keys are byte offsets and names; no crates, no randomness).
 #[derive(Default)]
@@ -210,9 +215,59 @@ struct Ctx {
 
 /// One drawing's output: the entities, meshes and skipped counts, in read.ts's order.
 struct Drawer {
-    entities: Vec<Value>,
+    entities: Vec<Placed<Value>>,
     meshes: Vec<Value>,
     skipped: Vec<(String, f64)>,
+    names: Names,
+    /// each entity's line style (1 to 7 for a dashed line, 0 for none), in the entities' order
+    line_styles: Vec<u8>,
+}
+
+/// One flag per byte offset of the file, as bits (a Vec<bool> is a byte an offset).
+struct Flags(Vec<u64>);
+
+impl Flags {
+    fn new(n: usize) -> Flags {
+        Flags(vec![0; n / 64 + 1])
+    }
+
+    fn set(&mut self, i: usize) {
+        self.0[i >> 6] |= 1 << (i & 63);
+    }
+
+    fn get(&self, i: usize) -> bool {
+        (self.0[i >> 6] >> (i & 63)) & 1 == 1
+    }
+}
+
+/// The entity type and layer names, shared: one allocation per distinct name, not one per entity.
+#[derive(Default)]
+struct Names {
+    kinds: Vec<(&'static str, Rc<str>)>,
+    levels: Vec<Option<Rc<str>>>,
+}
+
+impl Names {
+    fn kind(&mut self, ty: &'static str) -> Rc<str> {
+        // a type's name is the same literal each time, so the pointer usually answers; the text decides otherwise
+        if let Some((_, r)) = self.kinds.iter().find(|(s, _)| s.len() == ty.len() && (s.as_ptr() == ty.as_ptr() || *s == ty)) {
+            return r.clone();
+        }
+        let r: Rc<str> = Rc::from(ty);
+        self.kinds.push((ty, r.clone()));
+        r
+    }
+
+    fn level(&mut self, level: u32) -> Rc<str> {
+        let i = level as usize;
+        if i >= 1 << 16 {
+            return Rc::from(format!("Level {level}"));
+        }
+        if self.levels.len() <= i {
+            self.levels.resize(i + 1, None);
+        }
+        self.levels[i].get_or_insert_with(|| Rc::from(format!("Level {level}"))).clone()
+    }
 }
 
 impl Drawer {
@@ -232,7 +287,8 @@ impl Drawer {
     }
 }
 
-fn style_of(ctx: &Ctx, b: &[u8], el: &Element) -> Value {
+/// An element's style as read.ts gives it: its colour index, weight bits and line style (0 to 7), level symbology applied.
+fn style_parts(ctx: &Ctx, b: &[u8], el: &Element) -> (usize, u32, u32) {
     let mut color_index = byte(b, el.at + 35) as usize;
     let mut weight_bits = byte(b, el.at + 34) >> 3;
     let mut style_bits = byte(b, el.at + 34) & 7;
@@ -255,6 +311,12 @@ fn style_of(ctx: &Ctx, b: &[u8], el: &Element) -> Value {
             }
         }
     }
+    (color_index, weight_bits, style_bits)
+}
+
+/// The style read.ts gives an element, with its line type (a dash pattern) as an object.
+fn style_of(ctx: &Ctx, b: &[u8], el: &Element) -> Value {
+    let (color_index, weight_bits, style_bits) = style_parts(ctx, b, el);
     let dashes = STYLE_DASHES[style_bits as usize];
     let line_type = if dashes.is_empty() {
         Value::Null
@@ -267,6 +329,20 @@ fn style_of(ctx: &Ctx, b: &[u8], el: &Element) -> Value {
             .set("weight", (weight_bits as f64 + 1.0) * 0.15)
             .set("lineType", line_type),
     )
+}
+
+/// The style of a flat entity: as style_of, but its lineType is null (the flat form has none), and the line style (0 when
+/// the line is solid) goes beside the entities, so the TypeScript puts the dash pattern back (index.ts).
+fn flat_style_of(ctx: &Ctx, b: &[u8], el: &Element) -> (Value, u8) {
+    let (color_index, weight_bits, style_bits) = style_parts(ctx, b, el);
+    // the keys in the order style_of gives them, built as pairs (no key search per put)
+    let style = Value::Obj(vec![
+        (Key::Static("color"), Value::Num(ctx.colors[color_index] as f64)),
+        (Key::Static("weight"), Value::Num((weight_bits as f64 + 1.0) * 0.15)),
+        (Key::Static("lineType"), Value::Null),
+    ]);
+    let dash = if STYLE_DASHES[style_bits as usize].is_empty() { 0 } else { style_bits as u8 };
+    (style, dash)
 }
 
 /// A point in UORs to master units: each cell frame (innermost first), then the TCB's scale and origin (read.ts master).
@@ -303,24 +379,24 @@ fn angle(frame: &[Frame], degrees: f64) -> f64 {
     a
 }
 
-fn xy(p: Pt3) -> Value {
-    Value::from(Obj::new().set("x", p[0]).set("y", p[1]))
+/// A point's x and y (the z is dropped, as the shapes read.ts draws take it).
+fn pt(p: Pt3) -> Pt {
+    Pt { x: p[0], y: p[1] }
 }
 
-/// The drawer's output for one element: the entity read.ts's push makes.
-fn push(ctx: &Ctx, b: &[u8], out: &mut Drawer, el: &Element, shape: Value, ty: &str) {
-    let entity = Obj::new()
-        .set("type", ty)
-        .set("layer", format!("Level {}", el.level))
-        .set("shape", shape)
-        .set("style", style_of(ctx, b, el));
-    out.entities.push(Value::from(entity));
+/// The drawer's output for one element: the entity read.ts's push makes (its type, layer, shape and style, in that order).
+fn push(ctx: &Ctx, b: &[u8], out: &mut Drawer, el: &Element, shape: DxfShape, ty: &'static str) {
+    let kind = out.names.kind(ty);
+    let layer = out.names.level(el.level);
+    let (style, dash) = flat_style_of(ctx, b, el);
+    out.entities.push(Placed { kind, layer, shape, style, ids: Ids::default(), attribute: None });
+    out.line_styles.push(dash);
 }
 
 /// readPoints: the points of `count` records from `first`, cut where the element ends.
 fn read_points(b: &[u8], el: &Element, first: usize, count: usize, dimension: u32) -> Vec<Pt3> {
     let size = dimension as usize * 4;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let o = el.at + first + i * size;
         if o + size > el.end {
@@ -389,16 +465,17 @@ fn draw_text(ctx: &Ctx, frame: &[Frame], out: &mut Drawer, b: &[u8], el: &Elemen
         if three_d { vax32(b, el.at + origin_at + 8) as f64 } else { 0.0 },
     );
     let height = length(ctx, frame, (height_uor * 6.0) / 1000.0);
-    let shape = Value::from(
-        Obj::new()
-            .set("kind", "text")
-            .set("at", xy([origin[0], origin[1], 0.0]))
-            .set("text", text)
-            .set("height", height.abs())
-            .set("rotation", angle(frame, rotation))
-            .set("hAlign", 1.0)
-            .set("vAlign", 5.0),
-    );
+    let shape = DxfShape::Text {
+        at: pt(origin),
+        text,
+        height: height.abs(),
+        rotation: angle(frame, rotation),
+        h_align: 1.0,
+        v_align: 5.0,
+        font: None,
+        width_factor: None,
+        oblique: None,
+    };
     push(ctx, b, out, el, shape, "TEXT");
 }
 
@@ -414,7 +491,7 @@ fn draw_element(ctx: &Ctx, out: &mut Drawer, b: &[u8], el: &Element, frame: &[Fr
             }
             apply_deltas(b, el, &mut pts, delta_area(b, el));
             let w = through(&pts);
-            let shape = Value::from(Obj::new().set("kind", "line").set("a", xy(w[0])).set("b", xy(w[1])));
+            let shape = DxfShape::Line { a: pt(w[0]), b: pt(w[1]), z: None };
             push(ctx, b, out, el, shape, "LINE");
         }
         4 | 6 | 11 | 21 | 22 => {
@@ -435,7 +512,7 @@ fn draw_element(ctx: &Ctx, out: &mut Drawer, b: &[u8], el: &Element, frame: &[Fr
             };
             if el.ty == 22 {
                 for p in &world {
-                    let shape = Value::from(Obj::new().set("kind", "point").set("at", xy(*p)));
+                    let shape = DxfShape::Point { at: pt(*p), z: None };
                     push(ctx, b, out, el, shape, "POINT STRING");
                 }
                 return;
@@ -454,12 +531,7 @@ fn draw_element(ctx: &Ctx, out: &mut Drawer, b: &[u8], el: &Element, frame: &[Fr
                     return;
                 }
             }
-            let shape = Value::from(
-                Obj::new()
-                    .set("kind", "polyline")
-                    .set("points", Value::Arr(world.iter().map(|p| xy(*p)).collect()))
-                    .set("closed", el.ty == 6),
-            );
+            let shape = DxfShape::Polyline { points: world.iter().map(|p| pt(*p)).collect(), closed: el.ty == 6, z: None };
             push(ctx, b, out, el, shape, name);
         }
         15 | 16 => {
@@ -504,20 +576,21 @@ fn draw_element(ctx: &Ctx, out: &mut Drawer, b: &[u8], el: &Element, frame: &[Fr
                 let r_y = ry_u / ctx.tcb.uor_per_master;
                 let sweep = if sweep_deg < 0.0 { -sweep_deg } else { sweep_deg };
                 let start = if sweep_deg < 0.0 { start_deg + sweep_deg } else { start_deg };
-                let mut shape = Obj::new().set("kind", "arc").set("center", xy(c)).set("radius", r);
-                if (r_y - r).abs() > 1e-12 {
-                    shape = shape.set("radiusY", r_y);
-                }
-                let shape = shape
-                    .set("startAngle", js::rem(js::rem(start, 360.0) + 360.0, 360.0))
-                    .set("sweepAngle", sweep);
-                push(ctx, b, out, el, Value::from(shape), if is_arc { "ARC" } else { "ELLIPSE" });
+                let radius_y = if (r_y - r).abs() > 1e-12 { Some(r_y) } else { None };
+                let shape = DxfShape::Arc {
+                    center: pt(c),
+                    radius: r,
+                    radius_y,
+                    start_angle: js::rem(js::rem(start, 360.0) + 360.0, 360.0),
+                    sweep_angle: sweep,
+                };
+                push(ctx, b, out, el, shape, if is_arc { "ARC" } else { "ELLIPSE" });
                 return;
             }
             let turns = sweep_deg.abs() / 360.0;
             let steps = js::max(8.0, (turns * SEGMENTS_PER_TURN).ceil()) as usize;
             let rot = (planar.unwrap_or(0.0) * std::f64::consts::PI) / 180.0;
-            let mut pts: Vec<Value> = Vec::new();
+            let mut pts: Vec<Pt> = Vec::new();
             for i in 0..=steps {
                 let t = ((start_deg + (sweep_deg * i as f64) / steps as f64) * std::f64::consts::PI) / 180.0;
                 let ex = rx_u * js::cos(t);
@@ -535,12 +608,12 @@ fn draw_element(ctx: &Ctx, out: &mut Drawer, b: &[u8], el: &Element, frame: &[Fr
                     ),
                 };
                 let p = master(ctx, frame, x, y, z);
-                pts.push(xy([p[0], p[1], 0.0]));
+                pts.push(pt(p));
             }
             if !is_arc {
                 pts.pop();
             }
-            let shape = Value::from(Obj::new().set("kind", "polyline").set("points", Value::Arr(pts)).set("closed", !is_arc));
+            let shape = DxfShape::Polyline { points: pts, closed: !is_arc, z: None };
             push(ctx, b, out, el, shape, if is_arc { "ARC" } else { "ELLIPSE" });
         }
         17 => {
@@ -571,8 +644,8 @@ struct Reader<'a> {
     b: &'a [u8],
     dimension: u32,
     ctx: Ctx,
-    chained: Vec<bool>,
-    owned: Vec<bool>,
+    chained: Flags,
+    owned: Flags,
     curve_kids: FastMap<usize, CurveKids>,
     surface_kids: FastMap<usize, Vec<Element>>,
     shared_defs: FastMap<String, Vec<Element>>,
@@ -589,10 +662,10 @@ impl<'a> Reader<'a> {
                 continue;
             }
             cells.retain(|c| c.end > el.at as f64);
-            if self.chained[el.at] {
+            if self.chained.get(el.at) {
                 continue;
             }
-            if top && self.owned[el.at] {
+            if top && self.owned.get(el.at) {
                 continue;
             }
             if el.ty == 34 {
@@ -692,12 +765,7 @@ impl<'a> Reader<'a> {
                     .iter()
                     .map(|r| master(&self.ctx, &cells, r[0], r[1], r.get(2).copied().unwrap_or(0.0)))
                     .collect();
-                let shape = Value::from(
-                    Obj::new()
-                        .set("kind", "polyline")
-                        .set("points", Value::Arr(world.iter().map(|p| xy([p[0], p[1], 0.0])).collect()))
-                        .set("closed", curve.closed),
-                );
+                let shape = DxfShape::Polyline { points: world.iter().map(|p| pt(*p)).collect(), closed: curve.closed, z: None };
                 push(&self.ctx, b, &mut self.out, el, shape, "B-SPLINE CURVE");
                 continue;
             }
@@ -757,7 +825,7 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
     let symbology = if level_symbology_on(&shown_flags) { level_symbology_of(b, &elements) } else { None };
 
     let mut curve_kids: FastMap<usize, CurveKids> = FastMap::default();
-    let mut chained = vec![false; b.len() + 1];
+    let mut chained = Flags::new(b.len() + 1);
     let n = elements.len();
     for i in 0..n {
         let header = elements[i];
@@ -786,7 +854,7 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
         let Some(pole) = pole else { continue };
         curve_kids.insert(header.at, CurveKids { pole, knot, weight });
         for m in &members {
-            chained[m.at] = true;
+            chained.set(m.at);
         }
     }
     let mut surface_kids: FastMap<usize, Vec<Element>> = FastMap::default();
@@ -800,13 +868,13 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
         let mut j = i + 1;
         while j < n && elements[j].at < end {
             kids.push(elements[j]);
-            chained[elements[j].at] = true;
+            chained.set(elements[j].at);
             j += 1;
         }
         surface_kids.insert(header.at, kids);
     }
     let mut shared_defs: FastMap<String, Vec<Element>> = FastMap::default();
-    let mut owned = vec![false; b.len() + 1];
+    let mut owned = Flags::new(b.len() + 1);
     for i in 0..n {
         let el = elements[i];
         if el.ty != 34 || el.deleted {
@@ -817,7 +885,7 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
         let mut j = i + 1;
         while j < n && elements[j].at < end {
             kids.push(elements[j]);
-            owned[elements[j].at] = true;
+            owned.set(elements[j].at);
             j += 1;
         }
         let name = shared_name(b, &el);
@@ -839,7 +907,7 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
         curve_kids,
         surface_kids,
         shared_defs,
-        out: Drawer { entities: Vec::new(), meshes: Vec::new(), skipped: Vec::new() },
+        out: Drawer { entities: Vec::new(), meshes: Vec::new(), skipped: Vec::new(), names: Names::default(), line_styles: Vec::new() },
     };
     reader.draw_sequence(&elements, &[], 0, true);
     // reference attachments are counted, not made xrefs (read.ts)
@@ -865,7 +933,8 @@ pub fn parse_dgn(b: &[u8]) -> Result<Value, String> {
     let skipped = skipped_value(&reader.out.skipped);
     Ok(Value::from(
         Obj::new()
-            .set("entities", Value::Arr(reader.out.entities))
+            .set("entities", entities_flat(reader.out.entities))
+            .set("lineStyles", Value::Bytes(reader.out.line_styles))
             .set("meshes", Value::Arr(reader.out.meshes))
             .set("solids", Value::Arr(Vec::new()))
             .set("skipped", skipped)
