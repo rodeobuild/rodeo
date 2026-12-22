@@ -7,8 +7,9 @@
 
 import { baseOf } from "./saveFormats.ts";
 import { exportSvg as toSvg } from "@rodeo.build/svg/write";
-import { encodeBmp, encodeTiff, recolor, type ImageColor } from "@rodeo.build/codecs";
-import { canvasBlob, MAX_PNG_SIDE, pngPixelSize, svgPaperMm, svgToCanvas, svgToPng, svgViewing, type PaperSize } from "../export/png.ts";
+import { recolor, type ImageColor } from "@rodeo.build/codecs";
+import { bandedBmp, bandedTiff, bandRows } from "../export/imageBands.ts";
+import { canvasBlob, canvasDrawable, CanvasTooLarge, MAX_PNG_SIDE, pngPixelSize, svgPaperMm, svgToCanvas, svgToPng, svgViewing, type PaperSize } from "../export/png.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
@@ -81,7 +82,14 @@ export async function exportImageFile(scene: Scene, view: View): Promise<void> {
     if (s === null) return;
     const px = pngPixelSize(paperOf(s.area), s.dpi);
     const alpha = s.alpha && canAlpha(s.type, s.color);
-    const canvas = await svgToCanvas(s.area === "view" && shown ? svgViewing(svg, shown) : svg, px.width, px.height, alpha ? "" : "#ffffff");
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await svgToCanvas(s.area === "view" && shown ? svgViewing(svg, shown) : svg, px.width, px.height, alpha ? "" : "#ffffff");
+    } catch (err) {
+      if (!(err instanceof CanvasTooLarge)) throw err;
+      toast(tooLargeMessage(paperOf(s.area), s.dpi));
+      return;
+    }
     const blob = await encode(canvas, s, alpha);
     const ext = TYPES.find(([t]) => t === s.type)![2];
     downloadBlob(`${baseName(store.fileName)}.${ext}`, blob);
@@ -90,19 +98,48 @@ export async function exportImageFile(scene: Scene, view: View): Promise<void> {
   }
 }
 
+/** The most dpi a picture of `paper` can be drawn at here, from the asked one down: the browser's limit on a canvas is not known up front. */
+function tooLargeMessage(paper: PaperSize, asked: number): string {
+  for (let dpi = Math.floor(asked * 0.9); dpi >= MIN_DPI; dpi = Math.floor(dpi * 0.9)) {
+    const px = pngPixelSize(paper, dpi);
+    if (canvasDrawable(px.width, px.height)) return `This browser cannot draw the picture at ${asked} dpi. ${dpi} dpi is the most it can draw here.`;
+  }
+  return `This browser cannot draw the picture at ${asked} dpi, nor at ${MIN_DPI} dpi. Try a smaller drawing area.`;
+}
+
 /** Only PNG and TIFF keep transparency, and only in full colour. */
 function canAlpha(type: ImageType, color: ImageColor): boolean {
   return (type === "png" || type === "tiff") && color === "full";
 }
 
+/**
+ * The canvas as the chosen file. Only TIFF and BMP, and a colour change, read pixels: those go a band of
+ * rows at a time, so the whole picture is never read into memory at once. Full colour PNG and JPEG are
+ * the canvas as it is (toBlob reads it).
+ */
 async function encode(canvas: HTMLCanvasElement, s: Settings, alpha: boolean): Promise<Blob> {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("the browser has no 2D canvas");
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  recolor(pixels.data, s.color);
-  if (s.type === "tiff") return new Blob([encodeTiff(pixels, { alpha, gray: s.color !== "full", dpi: s.dpi })], { type: "image/tiff" });
-  if (s.type === "bmp") return new Blob([encodeBmp(pixels, s.dpi)], { type: "image/bmp" });
-  if (s.color !== "full") ctx.putImageData(pixels, 0, 0);
+  const { width, height } = canvas;
+  const rows = bandRows(width);
+  const recoloured = s.color !== "full";
+  if (s.type === "tiff" || s.type === "bmp") {
+    const source = (y0: number, n: number) => {
+      const px = ctx.getImageData(0, y0, width, n);
+      recolor(px.data, s.color);
+      return { width, height: n, data: px.data };
+    };
+    const parts = s.type === "tiff" ? bandedTiff(width, height, { alpha, gray: recoloured, dpi: s.dpi }, source, rows) : bandedBmp(width, height, s.dpi, source, rows);
+    return new Blob(parts, { type: s.type === "tiff" ? "image/tiff" : "image/bmp" });
+  }
+  if (recoloured) {
+    for (let y0 = 0; y0 < height; y0 += rows) {
+      const n = Math.min(rows, height - y0);
+      const px = ctx.getImageData(0, y0, width, n);
+      recolor(px.data, s.color);
+      ctx.putImageData(px, 0, y0);
+    }
+  }
   return s.type === "jpeg" ? canvasBlob(canvas, "image/jpeg", s.quality) : canvasBlob(canvas, "image/png");
 }
 

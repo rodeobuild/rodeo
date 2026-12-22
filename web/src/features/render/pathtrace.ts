@@ -17,6 +17,8 @@ import type { MotionFrame, TraceEngine } from "./traceEngine.ts";
 
 /** The moving view's picture, as a share of the output's size on each side. */
 const LOW_RES = 0.25;
+/** the rows of the resting picture a black check reads, spread down it (sampleBlack) */
+const PROBE_ROWS = 9;
 /** The denoiser works on pictures with fewer samples than this, and eases off as they gain them. */
 const DENOISE_SAMPLES = 2000;
 const DENOISE_SIGMA = 5;
@@ -547,6 +549,24 @@ export class PathEngine implements TraceEngine {
       samples = this.low.samples;
     }
     this.finisher.render(this.renderer, picture.texture, picture.width, picture.height, samples, true, scene, camera, settings, target, w, h);
+  }
+
+  /**
+   * Whether the full-resolution picture so far is black: none of PROBE_ROWS rows spread down it has a
+   * lit (finite, above zero) channel. Null until a sample is in.
+   */
+  sampleBlack(): boolean | null {
+    if (!this.built || this.full.samples < 1) return null;
+    const target = this.full.target;
+    const row = new Float32Array(target.width * 4);
+    for (let i = 0; i < PROBE_ROWS; i++) {
+      const y = Math.min(target.height - 1, Math.floor(((i + 0.5) * target.height) / PROBE_ROWS));
+      this.renderer.readRenderTargetPixels(target, 0, y, target.width, 1, row);
+      for (let k = 0; k < row.length; k += 4) {
+        if (row[k] > 0 || row[k + 1] > 0 || row[k + 2] > 0) return false;
+      }
+    }
+    return true;
   }
 
   dispose(): void {

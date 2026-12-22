@@ -665,6 +665,8 @@ export async function makePictures(plan: Plan, job: Job, box: StillBox, results:
   const sceneOf = (): Promise<Uint8Array> => (glb ??= sceneGlb(view));
   // one scene for every picture of the job: it is built once, from the first picture that fits
   let scene: RenderScene | null = null;
+  // the path tracer's failure is reported once for the job, however many pictures fell back
+  let reported = false;
   try {
     for (const [i, target] of plan.shots.entries()) {
       if (job.cancelled || (results.length > 0 && job.finishNow)) return;
@@ -687,8 +689,15 @@ export async function makePictures(plan: Plan, job: Job, box: StillBox, results:
       const shot = shotFor(view, target, plan.width, plan.height);
       const still = await renderStill(scene, shot, drawn, settings, job, box, { prefix, laterShots: plan.shots.length - i - 1 });
       if (!still) return;
+      if (still.fallback && !reported) {
+        reported = true;
+        if (still.fallback.error) reportFailure("render", still.fallback.error, { ...planDetails(plan), fallback: "realistic" });
+      }
       if (!via) {
-        results.push({ ...still, width: drawn.width, height: drawn.height, name: target.label, engine: plan.engine === "realistic" ? "Fast" : "Photoreal" });
+        // a Photoreal picture the path tracer could not draw is Realistic, and says so
+        const label = still.fallback ? "Realistic" : plan.engine === "realistic" ? "Fast" : "Photoreal";
+        const note = still.fallback ? "The path tracer could not draw this here, so it is Realistic." : undefined;
+        results.push({ ...still, width: drawn.width, height: drawn.height, name: target.label, engine: label, ...(note ? { note } : {}) });
         continue;
       }
       if (job.cancelled) return;

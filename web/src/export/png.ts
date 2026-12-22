@@ -37,7 +37,48 @@ export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: nu
   );
 }
 
-/** Draws an SVG document on a new canvas of widthPx by heightPx, over `background` ("" leaves it transparent). */
+/**
+ * A canvas of width × height px is larger than this browser can draw: it refuses it, and what is drawn on
+ * it is lost without a word. `width` and `height` are the picture's, so the caller can offer a smaller one.
+ */
+export class CanvasTooLarge extends Error {
+  constructor(
+    readonly width: number,
+    readonly height: number,
+  ) {
+    super(`the picture is too large for this browser (${width} × ${height} px)`);
+    this.name = "CanvasTooLarge";
+  }
+}
+
+/**
+ * Whether the browser draws a width × height px canvas: a pixel in its far corner is painted and read back.
+ * Costs a canvas of that size while it asks, so it is for when a size is in doubt.
+ */
+export function canvasDrawable(width: number, height: number): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    return ctx !== null && paintedCorner(ctx, width, height);
+  } catch {
+    return false;
+  }
+}
+
+/** Paints one pixel in the far corner of `ctx` and reads it back: false when the canvas is too large to draw on. */
+function paintedCorner(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  const x = width - 1;
+  const y = height - 1;
+  ctx.fillStyle = "rgb(1, 2, 3)";
+  ctx.fillRect(x, y, 1, 1);
+  const p = ctx.getImageData(x, y, 1, 1).data;
+  ctx.clearRect(x, y, 1, 1);
+  return p[0] === 1 && p[1] === 2 && p[2] === 3;
+}
+
+/** Draws an SVG document on a new canvas of widthPx by heightPx, over `background` ("" leaves it transparent). Throws CanvasTooLarge before drawing when the browser cannot draw that size. */
 export function svgToCanvas(svgText: string, widthPx: number, heightPx: number, background = "#ffffff"): Promise<HTMLCanvasElement> {
   const width = Math.max(1, Math.round(widthPx));
   const height = Math.max(1, Math.round(heightPx));
@@ -57,6 +98,7 @@ export function svgToCanvas(svgText: string, widthPx: number, heightPx: number, 
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("the browser has no 2D canvas");
+        if (!paintedCorner(ctx, width, height)) throw new CanvasTooLarge(width, height);
         if (background) {
           ctx.fillStyle = background;
           ctx.fillRect(0, 0, width, height);

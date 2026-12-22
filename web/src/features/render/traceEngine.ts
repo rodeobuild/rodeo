@@ -54,6 +54,11 @@ export interface TraceEngine {
    * picture over.
    */
   motionFrame(settings: RenderSettings, scale: number, width: number, height: number): MotionFrame | null;
+  /**
+   * Whether the picture so far is black: no lit pixel in the rows read from it (NaN counts as none). Null
+   * when no sample is in or the engine cannot tell (the stills' black check then does not run).
+   */
+  sampleBlack?(): boolean | null;
   /** One more sample (one tile of one, when tiled) without showing it, waiting for the GPU (stills). */
   accumulate(settings: RenderSettings, target?: THREE.WebGLRenderTarget | null): void | Promise<void>;
   /** Shows the picture as it stands, finished, to `target` (null: the canvas). */
