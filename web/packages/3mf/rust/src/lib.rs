@@ -5,6 +5,7 @@
 //! Rust programs.
 
 pub mod geom;
+mod fx;
 pub mod lattice;
 pub mod model;
 pub mod read;
