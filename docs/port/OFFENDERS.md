@@ -169,6 +169,7 @@ rule rules out. Cal's call.
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
 - **Branch writeDocument** (media.md): 153 against 87 ms on 9.9 MB. Snappy compression takes 92 ms in the module; the lever is a faster, bit-identical compressor.
+  Done 2026-12-22 for vwx's Snappy (`web/packages/vwx/rust/src/snappy.rs`, compress_into): each table entry holds the four bytes beside the position, so a candidate is compared in the table and the input is read only where a copy runs. Every .vwx save, and the vwx writes of other formats, pay for it. Median of five, fresh processes, old against new module: the 54 MB .vwx write 293 to 149 ms (open 83 both, peak 641 to 643 MB); a 388 KB .vwx 5 to 5 ms; a 25 MB RVM file's write 192 to 189 ms. The gain is on incompressible blocks: a native bench gives 230 to 100 ms on the 54 MB .vwx and 36 to 37 ms on the compressible 25 MB file. Same bytes: 145 public samples as raw blocks, and 12 .vwx files written through the flow, all with the same output hash.
 - **Physical sky** (render.md): resolved, 10.8 against 17 ms in Chromium (it was the engine measured, above).
 - **Colour modes diffusion and HSB** (raster.md): `js::max`/`js::min` calls and a Float32 round on every store.
 - **Patch wizard, Compare Cable List, DMX patch** (theatre.md): the time is in TypeScript-side sorting (`localeCompare`), Maps and Sets around a cheap module call.
