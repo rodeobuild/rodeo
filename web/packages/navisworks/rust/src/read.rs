@@ -6,7 +6,9 @@
 use crate::jsx::{adler32, iso_from_ms};
 use rodeo_codecs::flate::inflate;
 use rodeo_format::js;
-use rodeo_format::Value;
+use rodeo_format::value::Writer;
+use rodeo_format::{wasm, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -1514,9 +1516,9 @@ fn map_vertices(positions: &[f64], map: Option<&[i32]>, p1: i64) -> Vec<f64> {
     }
 }
 
-/// read.ts's geometryRecords: the records cut by the TOC's record lengths from the chunks' inflated bytes, as one block
-/// and the range of each record in it.
-fn geometry_records(data: &[u8], chunks: &[Vec<u8>]) -> R<(Vec<u8>, Vec<(usize, usize)>)> {
+/// read.ts's geometryRecords: the records cut by the TOC's record lengths from the chunks' inflated bytes, as the range
+/// each record takes in the chunks' concatenation. The chunks stay where they are: nothing joins them into one block.
+fn geometry_records(data: &[u8], chunks: &[Vec<u8>]) -> R<Vec<(usize, usize)>> {
     if data.len() < 4 {
         return Err(js::DATAVIEW_OUTSIDE.into());
     }
@@ -1532,7 +1534,7 @@ fn geometry_records(data: &[u8], chunks: &[Vec<u8>]) -> R<(Vec<u8>, Vec<(usize, 
     if count < 0 || data.len() as i64 != ((body + 7) / 8) * 8 {
         return Err("the geometry TOC's length is not 8 + 4ch + 4N rounded up to 8".into());
     }
-    let mut lengths: Vec<usize> = Vec::new();
+    let mut lengths: Vec<usize> = Vec::with_capacity(count as usize);
     for k in 0..count {
         let len = le_i32(data, (8 + 4 * ch + 4 * k) as usize) as i64;
         if len <= 0 || len % 8 != 0 {
@@ -1541,10 +1543,6 @@ fn geometry_records(data: &[u8], chunks: &[Vec<u8>]) -> R<(Vec<u8>, Vec<(usize, 
         lengths.push(len as usize);
     }
     let total: usize = chunks.iter().map(|c| c.len()).sum();
-    let mut block = Vec::with_capacity(total);
-    for c in chunks {
-        block.extend_from_slice(c);
-    }
     let sum: f64 = lengths.iter().map(|&l| l as f64).sum();
     if sum != total as f64 {
         return Err("the geometry record lengths do not sum to the chunks' inflated length".into());
@@ -1555,8 +1553,30 @@ fn geometry_records(data: &[u8], chunks: &[Vec<u8>]) -> R<(Vec<u8>, Vec<(usize, 
         ranges.push((off, off + len));
         off += len;
     }
-    Ok((block, ranges))
+    Ok(ranges)
 }
+
+/// The bytes [a, b) of the chunks' concatenation: borrowed when they lie in one chunk, copied when they cross chunks.
+/// `starts` is each chunk's offset in the concatenation.
+fn record_bytes<'c>(chunks: &'c [Vec<u8>], starts: &[usize], a: usize, b: usize) -> Cow<'c, [u8]> {
+    let i = starts.partition_point(|&s| s <= a) - 1;
+    let lo = a - starts[i];
+    if lo + (b - a) <= chunks[i].len() {
+        return Cow::Borrowed(&chunks[i][lo..lo + (b - a)]);
+    }
+    let mut out = Vec::with_capacity(b - a);
+    let mut j = i;
+    while out.len() < b - a && j < chunks.len() {
+        let s = starts[j];
+        let e = s + chunks[j].len();
+        let from = a.max(s) - s;
+        let to = b.min(e).max(s) - s;
+        out.extend_from_slice(&chunks[j][from..to]);
+        j += 1;
+    }
+    Cow::Owned(out)
+}
+
 
 // ---------------------------------------------------------------------------------------------------------------
 // The model: parts from fragments, placed, named by the tree and coloured by each fragment's look.
@@ -1641,30 +1661,6 @@ fn norm(x: f64) -> u64 {
     (x + 0.0).to_bits()
 }
 
-pub struct Part {
-    pub name: String,
-    /// nine numbers a face: its corners' x, y, z
-    pub faces: Vec<f64>,
-    pub color: [f64; 3],
-    pub group: Option<String>,
-    pub tag: Option<String>,
-    pub opacity: Option<f64>,
-    /// the leaf's property sets, by tab name, in order (extras.ifc.psets)
-    pub psets: Option<Vec<(String, Vec<Prop>)>>,
-}
-
-pub struct Skipped {
-    pub kind: String,
-    pub count: f64,
-}
-
-pub struct Model {
-    pub parts: Vec<Part>,
-    pub skipped: Vec<Skipped>,
-    pub warnings: Vec<String>,
-    pub mm: f64,
-}
-
 #[derive(Default)]
 pub struct Stats {
     pub chunks: usize,
@@ -1674,6 +1670,46 @@ pub struct Stats {
     pub primitives: f64,
     pub triangles: f64,
     pub fragment_mismatches: f64,
+}
+
+/// A geometry record as the fragments read it: its triangle count and class, and for a triangle record a fragment places,
+/// its render vertices (x y z; the f32 the record stores, which is exact as f64) and its triangle corners. Records no
+/// fragment places keep neither, so only what is placed is held.
+struct Parsed {
+    cls: i32,
+    tris: usize,
+    vertices: Vec<f32>,
+    corners: Vec<i32>,
+}
+
+/// A part before its faces are made: its name, colour and tree fields, and the fragments that make its faces, in the
+/// order they make them.
+struct PartPlan {
+    name: String,
+    color: [f64; 3],
+    group: Option<String>,
+    tag: Option<String>,
+    opacity: Option<f64>,
+    psets: Option<Vec<(String, Vec<Prop>)>>,
+    fragments: Vec<usize>,
+    tris: usize,
+}
+
+pub struct Skipped {
+    pub kind: String,
+    pub count: f64,
+}
+
+/// The model parse reads: its parts' plans and the records they place. A part's faces are made only as the answer is
+/// written (write_model), one part at a time, so the faces of all the parts are never held together.
+struct Built {
+    plans: Vec<PartPlan>,
+    fragments: Vec<Frag>,
+    parsed: Vec<Option<Parsed>>,
+    skipped: Vec<Skipped>,
+    warnings: Vec<String>,
+    mm: f64,
+    stats: Stats,
 }
 
 fn psets_of(tabs: &[Rc<Tab>]) -> Vec<(String, Vec<Prop>)> {
@@ -1694,8 +1730,8 @@ fn skip(skipped: &mut Vec<Skipped>, kind: &str) {
     }
 }
 
-/// read.ts's parseNavisworks: the model and the counts a check reads.
-pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
+/// read.ts's parseNavisworks: the model and the counts a check reads, as far as the parts' plans (their faces come later).
+fn parse(bytes: &[u8], name: &str) -> R<Built> {
     let secs = sections(bytes);
     if secs.is_empty() || !bytes[..bytes.len().min(10)].starts_with(SECTION) {
         return Err(format!("{name} is not a Navisworks file: it has no #LcUStream header"));
@@ -1731,23 +1767,46 @@ pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
     let Some(chunks) = geo_chunks else {
         return Err(format!("{name}: the geometry segment has no chunks"));
     };
-    let (block, ranges) = geometry_records(&geo_data, &chunks)?;
+    let ranges = geometry_records(&geo_data, &chunks)?;
+    drop(geo_data);
+    let mut starts = Vec::with_capacity(chunks.len());
+    let mut at = 0usize;
+    for c in &chunks {
+        starts.push(at);
+        at += c.len();
+    }
 
+    // Which records a fragment names: only these keep their vertices and corners.
+    let mut used = vec![false; ranges.len()];
+    for f in &fragments {
+        let r = f.record as i64 - 1;
+        if r >= 0 && (r as usize) < used.len() {
+            used[r as usize] = true;
+        }
+    }
     // Records parse with B = 16 (.nwc) or 8 (.nwd); a record that parses at neither is skipped and counted.
-    let parsed: Vec<Option<Record>> = ranges
+    let parsed: Vec<Option<Parsed>> = ranges
         .iter()
-        .map(|&(a, b)| {
-            let rec = &block[a..b];
-            parse_record(rec, 16).or_else(|_| parse_record(rec, 8)).ok()
+        .enumerate()
+        .map(|(r, &(a, b))| {
+            let rec_bytes = record_bytes(&chunks, &starts, a, b);
+            let rec = parse_record(&rec_bytes, 16).or_else(|_| parse_record(&rec_bytes, 8)).ok()?;
+            let tris = rec.triangles.len() / 3;
+            if used[r] && rec.cls == 94 {
+                Some(Parsed { cls: rec.cls, tris, vertices: rec.vertices.iter().map(|&v| v as f32).collect(), corners: rec.triangles })
+            } else {
+                Some(Parsed { cls: rec.cls, tris, vertices: Vec::new(), corners: Vec::new() })
+            }
         })
         .collect();
+    drop(chunks);
     let unit = loader_unit(bytes, &secs);
     if unit.is_none() {
         warnings.push("the file does not name its length unit, so its coordinates are taken as metres".into());
     }
 
     let mut stats = Stats {
-        chunks: chunks.len(),
+        chunks: starts.len(),
         fragments: fragments.len(),
         records: ranges.len(),
         records_parsed: parsed.iter().filter(|r| r.is_some()).count(),
@@ -1756,7 +1815,7 @@ pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
         fragment_mismatches: 0.0,
     };
 
-    let mut parts: Vec<Part> = Vec::new();
+    let mut plans: Vec<PartPlan> = Vec::new();
     let mut index: HashMap<(u8, i64, i64, [u64; 4]), usize> = HashMap::new();
     for (k, frag) in fragments.iter().enumerate() {
         let rec_index = frag.record as i64 - 1;
@@ -1765,7 +1824,7 @@ pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
             skip(&mut skipped, "record");
             continue;
         };
-        let tri_count = (rec.triangles.len() / 3) as f64;
+        let tri_count = rec.tris as f64;
         if rec.cls == 94 && tri_count != frag.primitives as f64 {
             stats.fragment_mismatches += 1.0;
         }
@@ -1783,14 +1842,7 @@ pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
             skip(&mut skipped, "unlinked fragment");
             continue;
         }
-        let place = Placer::new(&frag.pose);
-        let flip = mirrors(&frag.pose);
-        let bits = [
-            norm(frag.look.r),
-            norm(frag.look.g),
-            norm(frag.look.b),
-            norm(frag.look.transparency),
-        ];
+        let bits = [norm(frag.look.r), norm(frag.look.g), norm(frag.look.b), norm(frag.look.transparency)];
         let key = match leaf {
             Some(_) => (0u8, frag.seq as i64, 0i64, bits),
             None => (1u8, frag.seq as i64, k as i64, bits),
@@ -1815,47 +1867,63 @@ pub fn parse(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
                     Some(l) if !l.tabs.is_empty() => Some(psets_of(&l.tabs)),
                     _ => None,
                 };
-                parts.push(Part {
+                plans.push(PartPlan {
                     name: name_of,
-                    faces: Vec::new(),
                     color: [frag.look.r, frag.look.g, frag.look.b],
                     group,
                     tag,
                     opacity,
                     psets,
+                    fragments: Vec::new(),
+                    tris: 0,
                 });
-                index.insert(key, parts.len() - 1);
-                parts.len() - 1
+                index.insert(key, plans.len() - 1);
+                plans.len() - 1
             }
         };
-        let part = &mut parts[slot];
-        let v = &rec.vertices;
-        let mut placed = vec![0.0f64; v.len()];
-        let mut i = 0;
-        while i < v.len() {
-            let p = place.apply(v[i], v[i + 1], v[i + 2]);
-            placed[i] = p[0];
-            placed[i + 1] = p[1];
-            placed[i + 2] = p[2];
-            i += 3;
+        plans[slot].fragments.push(k);
+        plans[slot].tris += rec.tris;
+    }
+
+    // A part with no triangle has no faces, so it is not in the model (read.ts's retain).
+    plans.retain(|p| p.tris > 0);
+    let mm = unit.unwrap_or(1000.0);
+    Ok(Built { plans, fragments, parsed, skipped, warnings, mm, stats })
+}
+
+/// The faces of one part: each fragment's record placed by its pose, its triangles in the order they are read (mirrored
+/// placements reverse their winding), nine numbers a triangle.
+fn part_faces(b: &Built, plan: &PartPlan) -> Vec<f64> {
+    let mut faces: Vec<f64> = Vec::with_capacity(9 * plan.tris);
+    let mut placed: Vec<f64> = Vec::new();
+    for &k in &plan.fragments {
+        let frag = &b.fragments[k];
+        let Some(rec) = b.parsed[(frag.record as i64 - 1) as usize].as_ref() else {
+            continue;
+        };
+        let place = Placer::new(&frag.pose);
+        let flip = mirrors(&frag.pose);
+        placed.clear();
+        placed.resize(rec.vertices.len(), 0.0);
+        for (i, v) in rec.vertices.chunks_exact(3).enumerate() {
+            let p = place.apply(v[0] as f64, v[1] as f64, v[2] as f64);
+            placed[3 * i..3 * i + 3].copy_from_slice(&p);
         }
-        let t = &rec.triangles;
+        let t = &rec.corners;
         let mut i = 0;
         while i < t.len() {
             let a = t[i] as usize;
-            let b = if flip { t[i + 2] } else { t[i + 1] } as usize;
-            let c = if flip { t[i + 1] } else { t[i + 2] } as usize;
-            for corner in [a, b, c] {
-                part.faces.extend_from_slice(&placed[3 * corner..3 * corner + 3]);
+            let q = (if flip { t[i + 2] } else { t[i + 1] }) as usize;
+            let r2 = (if flip { t[i + 1] } else { t[i + 2] }) as usize;
+            for corner in [a, q, r2] {
+                faces.extend_from_slice(&placed[3 * corner..3 * corner + 3]);
             }
             i += 3;
         }
     }
-
-    parts.retain(|p| !p.faces.is_empty());
-    let mm = unit.unwrap_or(1000.0);
-    Ok((Model { parts, skipped, warnings, mm }, stats))
+    faces
 }
+
 
 /// read.ts's readNwf: the model names a .nwf's scene set and path map hold, as stored, with doubled backslashes made single.
 pub fn read_nwf(bytes: &[u8]) -> R<Vec<String>> {
@@ -1926,7 +1994,7 @@ fn unescape_nwf(m: &str) -> String {
 }
 
 /// read.ts's navisworksModel: a federation is refused with the models it names; anything else is parsed.
-pub fn model(bytes: &[u8], name: &str) -> R<(Model, Stats)> {
+fn model(bytes: &[u8], name: &str) -> R<Built> {
     let header = bytes[..bytes.len().min(10)].starts_with(SECTION);
     let entries = if header { directory(bytes)? } else { None };
     let federation = match &entries {
@@ -2008,66 +2076,73 @@ pub fn directory_value(bytes: &[u8]) -> R<Value> {
     })
 }
 
-fn prop_value(p: Prop) -> Value {
-    Value::Obj(vec![
-        ("name".into(), Value::Str(p.name)),
-        ("kind".into(), Value::Str(p.kind.into())),
-        (
-            "value".into(),
-            match p.value {
-                PVal::Num(n) => Value::Num(n),
-                PVal::Text(s) => Value::Str(s),
-            },
-        ),
-    ])
+/// The model's value written as the answer is made (value.rs's Writer): the same bytes to_bytes gives for the value, with
+/// each part's faces made and dropped one part at a time.
+fn write_model(w: &mut Writer, b: &Built) {
+    w.obj(&["parts", "skipped", "warnings", "frame"]);
+    w.arr(b.plans.len());
+    for plan in &b.plans {
+        let faces = part_faces(b, plan);
+        write_part(w, plan, &faces);
+    }
+    let skipped: Vec<(rodeo_format::Key, Value)> = b.skipped.iter().map(|s| (s.kind.clone().into(), Value::Num(s.count))).collect();
+    w.value(&Value::Obj(skipped));
+    w.value(&Value::Arr(b.warnings.iter().cloned().map(Value::Str).collect()));
+    w.value(&Value::Obj(vec![("mm".into(), Value::Num(b.mm)), ("yUp".into(), Value::Bool(false))]));
 }
 
-fn model_to_value(m: Model) -> Value {
-    let parts = m
-        .parts
-        .into_iter()
-        .map(|p| {
-            // each face is nine numbers, its three corners, so the faces' starts are 0, 9, 18, ... (flat xyz and starts)
-            let starts: Vec<u32> = (0..=p.faces.len() / 9).map(|i| (9 * i) as u32).collect();
-            let mut o: Vec<(rodeo_format::Key, Value)> = vec![
-                ("name".into(), Value::Str(p.name)),
-                ("xyz".into(), Value::F64s(p.faces)),
-                ("starts".into(), Value::U32s(starts)),
-                (
-                    "color".into(),
-                    Value::Obj(vec![
-                        ("r".into(), Value::Num(p.color[0])),
-                        ("g".into(), Value::Num(p.color[1])),
-                        ("b".into(), Value::Num(p.color[2])),
-                    ]),
-                ),
-            ];
-            if let Some(g) = p.group {
-                o.push(("group".into(), Value::Str(g)));
+/// One part, in the key order read.ts gives: name, xyz, starts, color, then the optional fields it has.
+fn write_part(w: &mut Writer, plan: &PartPlan, faces: &[f64]) {
+    // each face is nine numbers, its three corners, so the faces' starts are 0, 9, 18, ... (flat xyz and starts)
+    let starts: Vec<u32> = (0..=faces.len() / 9).map(|i| (9 * i) as u32).collect();
+    let mut keys: Vec<&str> = vec!["name", "xyz", "starts", "color"];
+    if plan.group.is_some() {
+        keys.push("group");
+    }
+    if plan.tag.is_some() {
+        keys.push("tag");
+    }
+    if plan.opacity.is_some() {
+        keys.push("opacity");
+    }
+    if plan.psets.is_some() {
+        keys.push("extras");
+    }
+    w.obj(&keys);
+    w.str(&plan.name);
+    w.f64s(faces);
+    w.u32s(&starts);
+    w.obj(&["r", "g", "b"]);
+    w.num(plan.color[0]);
+    w.num(plan.color[1]);
+    w.num(plan.color[2]);
+    if let Some(g) = &plan.group {
+        w.str(g);
+    }
+    if let Some(t) = &plan.tag {
+        w.str(t);
+    }
+    if let Some(op) = plan.opacity {
+        w.num(op);
+    }
+    if let Some(sets) = &plan.psets {
+        w.obj(&["ifc"]);
+        w.obj(&["psets"]);
+        let names: Vec<&str> = sets.iter().map(|(n, _)| n.as_str()).collect();
+        w.obj(&names);
+        for (_, props) in sets {
+            w.arr(props.len());
+            for p in props {
+                w.obj(&["name", "kind", "value"]);
+                w.str(&p.name);
+                w.str(p.kind);
+                match &p.value {
+                    PVal::Num(n) => w.num(*n),
+                    PVal::Text(s) => w.str(s),
+                }
             }
-            if let Some(t) = p.tag {
-                o.push(("tag".into(), Value::Str(t)));
-            }
-            if let Some(op) = p.opacity {
-                o.push(("opacity".into(), Value::Num(op)));
-            }
-            if let Some(sets) = p.psets {
-                let psets: Vec<(rodeo_format::Key, Value)> = sets
-                    .into_iter()
-                    .map(|(n, props)| (n.into(), Value::Arr(props.into_iter().map(prop_value).collect())))
-                    .collect();
-                o.push(("extras".into(), Value::Obj(vec![("ifc".into(), Value::Obj(vec![("psets".into(), Value::Obj(psets))]))])));
-            }
-            Value::Obj(o)
-        })
-        .collect();
-    let skipped = m.skipped.into_iter().map(|s| (s.kind.into(), Value::Num(s.count))).collect();
-    Value::Obj(vec![
-        ("parts".into(), Value::Arr(parts)),
-        ("skipped".into(), Value::Obj(skipped)),
-        ("warnings".into(), Value::Arr(m.warnings.into_iter().map(Value::Str).collect())),
-        ("frame".into(), Value::Obj(vec![("mm".into(), Value::Num(m.mm)), ("yUp".into(), Value::Bool(false))])),
-    ])
+        }
+    }
 }
 
 fn stats_value(s: &Stats) -> Value {
@@ -2082,9 +2157,20 @@ fn stats_value(s: &Stats) -> Value {
     ])
 }
 
+/// The bytes an answer of this model takes, to size its writer once: 72 a triangle, 4 a start, and the names and keys.
+fn answer_room(b: &Built) -> usize {
+    let tris: usize = b.plans.iter().map(|p| p.tris).sum();
+    let names: usize = b.plans.iter().map(|p| p.name.len() + 256).sum();
+    72 * tris + 4 * tris + names + 4096
+}
+
 pub fn parse_value(bytes: &[u8], name: &str) -> R<Value> {
-    let (model, stats) = parse(bytes, name)?;
-    Ok(Value::Obj(vec![("model".into(), model_to_value(model)), ("stats".into(), stats_value(&stats))]))
+    let b = parse(bytes, name)?;
+    let mut w = Writer::with_capacity(answer_room(&b));
+    w.obj(&["model", "stats"]);
+    write_model(&mut w, &b);
+    w.value(&stats_value(&b.stats));
+    Ok(wasm::encoded(w.finish()))
 }
 
 pub fn read_nwf_value(bytes: &[u8]) -> R<Value> {
@@ -2092,5 +2178,8 @@ pub fn read_nwf_value(bytes: &[u8]) -> R<Value> {
 }
 
 pub fn model_value(bytes: &[u8], name: &str) -> R<Value> {
-    Ok(model_to_value(model(bytes, name)?.0))
+    let b = model(bytes, name)?;
+    let mut w = Writer::with_capacity(answer_room(&b));
+    write_model(&mut w, &b);
+    Ok(wasm::encoded(w.finish()))
 }

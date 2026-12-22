@@ -26,6 +26,44 @@ const FACE_COUNT = 0xcc;
 const FACE_CORNERS = 0xce;
 const FACE_UNBOXED = 0x8d;
 const MAX_FACE_CORNERS = 10;
+/** The edge lengths of the face being read (meshPlace's convexity test), kept from face to face. */
+let edges = new Float64Array(16);
+
+/**
+ * Math.hypot(x, y, z) as V8 computes it (max-normalised, Kahan-summed, then sqrt times the max), without the array V8
+ * makes for each call of Math.hypot: a face's convexity test made some 10 million of them, a garbage array apiece. Equal
+ * to Math.hypot on 5 million random triples of every magnitude and on 9,261 with 0, -0, NaN, infinities and subnormals
+ * (2026-12-22, Node).
+ */
+function hypot3(x: number, y: number, z: number): number {
+  if (x !== x || y !== y || z !== z) return Math.abs(x) === Infinity || Math.abs(y) === Infinity || Math.abs(z) === Infinity ? Infinity : NaN;
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  let max = ax;
+  if (ay > max) max = ay;
+  if (az > max) max = az;
+  if (max === Infinity) return Infinity;
+  if (max === 0) return 0;
+  let sum = 0;
+  let comp = 0;
+  let n = ax / max;
+  let s = n * n - comp;
+  let p = sum + s;
+  comp = p - sum - s;
+  sum = p;
+  n = ay / max;
+  s = n * n - comp;
+  p = sum + s;
+  comp = p - sum - s;
+  sum = p;
+  n = az / max;
+  s = n * n - comp;
+  p = sum + s;
+  comp = p - sum - s;
+  sum = p;
+  return Math.sqrt(sum) * max;
+}
 /** liftRecord leaves a 3D box this far out as it is (encode.ts's NO_BOUNDS) */
 const NO_BOUNDS = 1e300;
 
@@ -110,15 +148,23 @@ class Vertices {
   private mask: number;
 
   constructor(corners: number) {
-    this.pts = new Float64Array(3 * Math.max(16, Math.min(corners, 1 << 20)));
+    // room for a few thousand vertices to start, and the table doubles as they come (rehash): a mesh has about a fifth
+    // as many vertices as corners, so sizing both for the corners made them four times too big for a big mesh
+    this.pts = new Float64Array(3 * Math.max(16, Math.min(corners, 1 << 12)));
     let size = 64;
-    while (size < 2 * Math.min(corners, 1 << 22)) size *= 2;
+    while (size < 2 * Math.min(corners, 1 << 13)) size *= 2;
     this.table = new Int32Array(size);
     this.mask = size - 1;
   }
 
-  /** The number (from 1) of the vertex at (x, y, z), made when it is new. */
-  number(x: number, y: number, z: number): number {
+  /**
+   * The number (from 1) of the vertex at src[o], src[o + 1], src[o + 2], made when it is new. The corner is read here, not
+   * passed as three numbers: a call that takes three doubles boxes each one (a heap number apiece, 7 million corners).
+   */
+  numberAt(src: ArrayLike<number>, o: number): number {
+    const x = src[o];
+    const y = src[o + 1];
+    const z = src[o + 2];
     // -0 + 0 is 0: 0 and -0, one vertex, hash alike, as every NaN does
     F64[0] = x === x ? x + 0 : NaN;
     let h = Math.imul(U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0x27d4eb2d), 0x9e3779b1);
@@ -214,6 +260,7 @@ export function plainMeshRecords(
   let corners = 0;
   for (let fi = 0; fi < nFaces; fi++) corners += ((starts[fi + 1] - starts[fi]) / 3) | 0;
   const verts = new Vertices(corners);
+  const room = new RecordRoom();
   const recs: Uint8Array[] = [new Uint8Array(0)];
 
   /**
@@ -221,15 +268,15 @@ export function plainMeshRecords(
    * `src`'s numbers start at `at` (a face of the part: its start in xyz; a piece: 0).
    */
   const face = (src: ArrayLike<number>, at: number, n: number, first: number, from: number): void => {
-    const d = new Uint8Array(FACE_CORNERS + 4 * n);
+    const d = room.take(FACE_CORNERS + 4 * n);
     d.set(head);
     putLength(d);
     setU16(d, FACE_COUNT, n);
     let o = at + 3 * first;
-    putU32(d, FACE_CORNERS, verts.number(src[o], src[o + 1], src[o + 2]));
+    putU32(d, FACE_CORNERS, verts.numberAt(src, o));
     for (let i = 1; i < n; i++) {
       o = at + 3 * (from + i - 1);
-      putU32(d, FACE_CORNERS + 4 * i, verts.number(src[o], src[o + 1], src[o + 2]));
+      putU32(d, FACE_CORNERS + 4 * i, verts.numberAt(src, o));
     }
     recs.push(d);
   };
@@ -261,8 +308,16 @@ export function plainMeshRecords(
       n1 += (xyz[a + 2] - xyz[b + 2]) * (xyz[a] + xyz[b]);
       n2 += (xyz[a] - xyz[b]) * (xyz[a + 1] + xyz[b + 1]);
     }
-    const size = Math.hypot(n0, n1, n2);
+    const size = hypot3(n0, n1, n2);
     let convex = size > 0;
+    // each edge's length, found once (the test of a corner reads its edge and the next one): the same numbers the
+    // edge's own arithmetic gives, so the same lengths as finding each again for each corner
+    if (edges.length < n) edges = new Float64Array(2 * n);
+    for (let k = 0; k < n && convex; k++) {
+      const a = at + 3 * k;
+      const b = at + 3 * ((k + 1) % n);
+      edges[k] = hypot3(xyz[b] - xyz[a], xyz[b + 1] - xyz[a + 1], xyz[b + 2] - xyz[a + 2]);
+    }
     for (let i = 0; i < n && convex; i++) {
       const a = at + 3 * (i % n);
       const b = at + 3 * ((i + 1) % n);
@@ -274,11 +329,11 @@ export function plainMeshRecords(
       const v1 = xyz[c + 1] - xyz[b + 1];
       const v2 = xyz[c + 2] - xyz[b + 2];
       const t = (u1 * v2 - u2 * v1) * n0 + (u2 * v0 - u0 * v2) * n1 + (u0 * v1 - u1 * v0) * n2;
-      convex = t / (Math.hypot(n0, n1, n2) * Math.max(Math.hypot(u0, u1, u2) * Math.hypot(v0, v1, v2), 1e-300)) >= -1e-9;
+      convex = t / (size * Math.max(edges[i] * edges[(i + 1) % n], 1e-300)) >= -1e-9;
     }
     if (!convex) {
       // no area, or not convex: meshPieces's own cutting
-      for (const piece of pieces(Array.from(xyz.subarray(at, at + len)))) face(piece, 0, piece.length / 3, 0, 1);
+      for (const piece of pieces(Array.from(xyz.subarray(at, at + len)))) face(Float64Array.from(piece), 0, piece.length / 3, 0, 1);
       continue;
     }
     // itself, or fans from its first corner
@@ -337,6 +392,29 @@ export function plainMeshRecords(
   const parent = new Array<number>(recs.length).fill(0);
   parent[0] = -1;
   return { recs, parent };
+}
+
+/** Face records are cut from chunks of this many bytes, one buffer for many records, not one buffer each. */
+const RECORD_CHUNK = 1 << 20;
+
+/**
+ * The room the face records of one part are cut from: each take is a zeroed view on the current chunk (a new chunk when
+ * the next record does not fit). A record is then a view, not a buffer of its own: no array buffer and no backing store
+ * is made for each of the 2.4 million triangles of a big mesh. The bytes are the same.
+ */
+class RecordRoom {
+  private buf = new Uint8Array(0);
+  private at = 0;
+
+  take(len: number): Uint8Array {
+    if (this.at + len > this.buf.length) {
+      this.buf = new Uint8Array(Math.max(RECORD_CHUNK, len));
+      this.at = 0;
+    }
+    const view = this.buf.subarray(this.at, this.at + len);
+    this.at += len;
+    return view;
+  }
 }
 
 /** setNext(d, true): NEXT_MARK at 0x08. */
