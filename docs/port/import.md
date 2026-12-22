@@ -213,3 +213,10 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
   flagged even when level; now the clip's box and fills, as paperViewportsOf) took dxfHeldExport.check.ts from 6 failures to 0.
 - treeFaces and treeLines (sh3d ops 4 and 5) are slower routed: 500 trees, TypeScript 0.73 ms (2.4 ms on the bench's larger trees) against module 9.85 ms warm (25.7 ms on the same larger trees, 2026-12-21). Measured 2026-12-21: an empty tree already costs 6 to 8 µs a call (the object's header and keys in format's wasm.ts encoder, the bridge, not the tree), against 0.85 µs for a number argument; the count itself is about 5 µs a tree in TypeScript. So any route must cross the object graph, which costs more than the walk. Not resolved: the lever is in format's bridge (an object's header written once per shape, not per call), which the lead owns.
   Resolved 2026-12-21 (lead): a count reads one length per part and node of a tree that lives in JavaScript, and the module needs the whole tree crossed first, every part's corners with it, so no bridge change can make it cheaper than the reads. The routed counts are now the TypeScript's (equal to it by construction); the module's ops 4 and 5 stay, checked to the bit by treeCountWasm.check.ts. The general lesson is in OFFENDERS.md ("Sums of what JavaScript already holds").
+- **One rebuild per model import: looked at, not done (2026-12-22).** Placing a public IFC house rebuilds the record tree
+  three times (meshes 32 ms, their groups 41 to 49, their property records 30 to 45) and builds the object index twice on
+  the way (28 and 25 ms), as each step looks up by id what the one before made. Putting the rebuild off until it is read
+  gives the same number of them. Fewer needs either one plan that adds the meshes, groups and records without reading back
+  (allocating in the same order, or the bytes change), or an id-to-record map kept through a rebuild; the second is the
+  smaller. Having the start screen's hint ask `hasObjects` rather than the index only moved the build to the layers panel
+  (523 against 571 ms held, noise), so it was left.

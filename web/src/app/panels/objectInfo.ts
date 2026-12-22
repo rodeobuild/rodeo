@@ -143,19 +143,20 @@ export function mountAttributes(root: HTMLElement): void {
 
 /**
  * The selected objects, kept while the selection and the drawing are unchanged: the Shape and the Attributes panels both
- * paint on each selection change, and read the same list (store.selection is replaced, never changed in place).
+ * paint on each selection change, and read the same list (store.selection is replaced, never changed in place). Held by the
+ * drawing, so a closed one is let go.
  */
-let picked: { readonly doc: VwxDocument; readonly rev: number; readonly sel: ReadonlySet<string>; readonly objs: ObjectInfo[] } | null = null;
+const picked = new WeakMap<VwxDocument, { readonly rev: number; readonly sel: ReadonlySet<string>; readonly objs: ObjectInfo[] }>();
 
 function selectedObjects(doc: VwxDocument): ObjectInfo[] {
-  const p = picked;
-  if (p && p.doc === doc && p.rev === doc.revision() && p.sel === store.selection) return p.objs;
+  const p = picked.get(doc);
+  if (p && p.rev === doc.revision() && p.sel === store.selection) return p.objs;
   const objs: ObjectInfo[] = [];
   for (const id of store.selection) {
     const o = doc.object(id);
     if (o) objs.push(o);
   }
-  picked = { doc, rev: doc.revision(), sel: store.selection, objs };
+  picked.set(doc, { rev: doc.revision(), sel: store.selection, objs });
   return objs;
 }
 
