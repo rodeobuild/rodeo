@@ -51,6 +51,8 @@ doesn't apply.
 
 - [x] ✅ **3MF writer: numbers and coordinates without a String each (2026-12-22)** — `web/packages/3mf/rust/src/write.rs` (num_into writes number text into a reused buffer; the coordinate key is one reused String; vertex and coordinate maps use the Fx hasher, `fx.rs`) — 3mf op 1, same op. Checks: `3mfWriteWasm.check.ts` (1,000,000 triangles and 60 models, same as the TypeScript), `write.check.ts`, `3mfWasm.check.ts`, all pass. Public samples hash the same as before (IFC house, Loft, Walt, bike, Rhino wheel, STEP, SketchUp theatre, STL, GLB). Median of five, Node, old 3mf.wasm (0f0880eb1) then new: IFC house 859 to 797 ms (peak 973 to 1,005 MB); Rhino wheel 1,267 to 1,191 ms (peak 1,141 to 1,192 MB). Peak memory rose, time fell about 7%.
 
+- [ ] ⬜ **USDZ writer: profile only (2026-12-22)** — no change made. Hashes match the baselines (IFC house 43807674 6957aa4b5b82, wheel 73943972 d8ff25d8835c). Profile with `usd.wasm` built with symbols, no SAME=1, export stage only: IFC house 515 ms: `write::mesh_of` 15%, `push_digits` 15%, `str::from_utf8` 7%, `crc32_update` 6%, `memcmp` 5%, `push_num` 5%. Wheel 780 ms over three runs: `mesh_of` 19 / 21 / 23% (median 21%), `push_digits` 16-17%, `crc32_update` 7%, `from_utf8` 7%, `memcmp` 4-7%, `push_num` 4-5%. `mesh_of` is over 20% only on the wheel; not changed, because the IFC house is 15%. Lever: the per-corner text is formatted for every triangle and keyed by String in the dedupe map; a key by rounded value would need to match the text dedupe exactly. Not done.
+
 ## Weak points
 
 - **The command line on STEP and CAD files ends about 0.85 s after its work does** (2026-12-22): Node waits at exit for the
