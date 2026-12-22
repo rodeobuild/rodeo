@@ -203,19 +203,14 @@ export function planPoints(c: PackedCloud, how: CloudColour, max = PLAN_POINTS):
   const key = `${how} ${max}`;
   const known = byKey.get(key);
   if (known) return known;
-  const colours = coloursOf(c, how);
   const stride = Math.max(1, Math.ceil(c.count / max));
+  // the whole cloud's colours only when every point is drawn; past the cap, just the kept points' (the same bytes)
+  const rgb = stride === 1 ? coloursOf(c, how) : cloudColours(c, how, undefined, stride);
   const n = Math.ceil(c.count / stride);
   const xy = new Float32Array(n * 2);
-  const rgb = stride === 1 ? colours : new Uint8Array(n * 3);
   for (let i = 0, k = 0; i < c.count; i += stride, k++) {
     xy[k * 2] = c.xyz[i * 3];
     xy[k * 2 + 1] = c.xyz[i * 3 + 1];
-    if (stride > 1) {
-      rgb[k * 3] = colours[i * 3];
-      rgb[k * 3 + 1] = colours[i * 3 + 1];
-      rgb[k * 3 + 2] = colours[i * 3 + 2];
-    }
   }
   const out = { xy, rgb };
   byKey.set(key, out);
@@ -237,35 +232,47 @@ export function coloursOf(c: PackedCloud, how: CloudColour): Uint8Array {
 /**
  * Each point's colour as `how` colours it, three bytes a point: the scan's own colour (grey where it has none), the
  * intensity as grey, the height through a blue-green-red ramp over the cloud's box, or the LAS class's colour.
- * `pen` (0..255 each) stands in where the scan has no colour or class.
+ * `pen` (0..255 each) stands in where the scan has no colour or class. With a `stride` above 1 only every stride-th
+ * point is coloured (point 0, stride, 2 × stride, ...), each as it would be in the whole; the intensity's top is still
+ * the cloud's whole top.
  */
-export function cloudColours(c: PackedCloud, how: CloudColour, pen: readonly [number, number, number] = [128, 128, 128]): Uint8Array {
-  if (how === "Scan" && c.rgb) return c.rgb;
-  const out = new Uint8Array(c.count * 3);
+export function cloudColours(c: PackedCloud, how: CloudColour, pen: readonly [number, number, number] = [128, 128, 128], stride = 1): Uint8Array {
+  const n = Math.ceil(c.count / stride);
+  if (how === "Scan" && c.rgb) {
+    if (stride === 1) return c.rgb;
+    const out = new Uint8Array(n * 3);
+    for (let k = 0; k < n; k++) out.set(c.rgb.subarray(k * stride * 3, k * stride * 3 + 3), k * 3);
+    return out;
+  }
+  const out = new Uint8Array(n * 3);
   if (how === "Intensity" && c.intensity) {
     let top = 0;
     for (let i = 0; i < c.count; i++) if (c.intensity[i] > top) top = c.intensity[i];
     const k = top > 0 ? 255 / top : 0;
-    for (let i = 0; i < c.count; i++) out.fill(Math.round(c.intensity[i] * k), i * 3, i * 3 + 3);
+    for (let j = 0; j < n; j++) {
+      const i = j * stride;
+      out.fill(Math.round(c.intensity[i] * k), j * 3, j * 3 + 3);
+    }
     return out;
   }
   if (how === "Height") {
     const z0 = c.box[2];
     const dz = c.box[5] - c.box[2] || 1;
-    for (let i = 0; i < c.count; i++) {
+    for (let j = 0; j < n; j++) {
+      const i = j * stride;
       const t = Math.min(1, Math.max(0, (c.xyz[i * 3 + 2] - z0) / dz));
       const [r, g, b] = ramp(t);
-      out[i * 3] = r;
-      out[i * 3 + 1] = g;
-      out[i * 3 + 2] = b;
+      out[j * 3] = r;
+      out[j * 3 + 1] = g;
+      out[j * 3 + 2] = b;
     }
     return out;
   }
   if (how === "Class" && c.classification) {
-    for (let i = 0; i < c.count; i++) out.set(CLASS_COLOURS[c.classification[i]] ?? pen, i * 3);
+    for (let j = 0; j < n; j++) out.set(CLASS_COLOURS[c.classification[j * stride]] ?? pen, j * 3);
     return out;
   }
-  for (let i = 0; i < c.count; i++) out.set(pen, i * 3);
+  for (let j = 0; j < n; j++) out.set(pen, j * 3);
   return out;
 }
 
