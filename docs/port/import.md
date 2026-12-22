@@ -380,3 +380,39 @@ raw blocks and 12 .vwx files written through the flow, all by hash. OFFENDERS.md
 
 **Not touched.** web/packages/skp, archicad source, format and codecs (other teams' or the bridge's), and the vendored
 readers (cadmpeg, OpenCascade, rvt-rs, web-ifc, rhino3dm), which are most of the top twenty and are noted above.
+
+## DGN, DXF and DWG placing: what allocates (2026-12-22, team dgn)
+
+Not a port: the TypeScript placing (`web/src/convert/place.ts` placeDxf, `addObjectGroups` in `packages/vwx/src/edit.ts`)
+measured with `--cpu-prof` over 30 opens in one process, through an esbuild bundle (see the tsx note below).
+
+- **Done.** `writeGeometry` takes `own`: a record the caller made for the call (addObjectGroups's instantiated copy) is
+  written in place, not copied again (line, rect, roundrect, arc, locus and light: one copy fewer per object). `encodeText`
+  makes its record once: the head, the new advances and the text in UTF-16 go straight into it, where `concat` copied them
+  (two copies and the text's own array fewer per text; a text is 36% of the 1264t file's 29,564 entities). Same bytes:
+  12,976 made-up texts and shapes compared old against new (encodeText, writeGeometry with alignment and angle, every
+  simple kind, own and not own), 0 differences. `vwxEncodeWasm.check.ts` 4,537,331 comparisons, 0 failures.
+- **Measured.** 1264t (5.3 MB DGN V7), warm in one process, 8 alternating pairs: wall 116 to 110 ms, CPU 176 to 167 ms, peak
+  1,528 to 1,516 MB. Fresh processes (`flow-bench --one`, alternating, median of 5): open 252 to 241 ms, peak 348 to 347 MB;
+  the vwx write 37 to 38 ms. 2056t (1.8 MB) 152 and 155 ms, and the V8 Water main (3.8 MB, cadkit) 1,478 and 1,478 ms: within
+  noise. Output hash identical on 107 public DGN, 29 DXF and 24 DWG (the rest refused the same way on both sides);
+  `routedReaders.check.ts` 677 files, 0 differences; `importPlace.check.ts` 2,167 and 332 passed.
+- **Where the time is** (1264t, bundled, 30 opens): 85% of the open is `placeDxf`, 70 ms of 110 in `addObjects`: `writeGeometry`
+  40 ms (`encodeText` 15 ms of it), `instantiateQuickly` 12 ms, `commit`/`rebuild` 6 ms, `splicedRecs` 3 ms. The reader is about
+  15 ms (the wasm parse and `entitiesOf`). GC is 28% of CPU: about 18 scavenges an open, each freeing ~11 MB, so most of what
+  is allocated survives (the records are live). The hottest source lines are typed arrays made per record: the per-record
+  `slice()` in `instantiateQuickly` (edit.ts, about 16% of ticks) and the new arrays of polylines and texts.
+- **Left, and why.** The per-record copy is the lever for DGN, DXF and DWG alike, and it is the other team's
+  (`instantiateQuickly`, `splicedRecs`, `meshBlock`): a placement that copied the template once per object and set its owner
+  and address in place would remove one of the two copies every object gets (`instantiate`'s and the writer's). Not done here.
+  Smaller, not done: `readTextFrame` and `textCorners` are run again on each text with an alignment (about 4 ms an open: an
+  exact replay of the frame's read-back is needed); `recOfData(d).guid` per object (about 1 ms: the caller needs the ids);
+  `whitePng` is computed for each blank drawing (about 1 ms an open, `builtins.ts`; cacheable, not changed); `placeDxf` keeps
+  a colour key per object as a string (`nearestColor`; not measured, dropped).
+- **Fresh process.** A DGN open in a fresh process is about 250 ms against about 110 ms warm: `drawingModules` waits for the
+  vwx, geom, csg and codecs modules (`web/src/convert/modules.ts`), which is most of the difference. That is loading, not the
+  reader; it is the first open of each process only.
+- **Bench trap.** tsx keeps function names (`keepNames`), so every closure made in a hot function calls `__name` (a
+  `defineProperty`); in a tsx profile that is about a third of `addObjectGroups`' own time (`__name` 280 ms of 6.5 s), and
+  it is not in the app's build. Profile an esbuild bundle of the harness (`esbuild --bundle --platform=node --sourcemap`,
+  placed two folders below `web/` so the modules resolve) and map its positions back with the source map.
