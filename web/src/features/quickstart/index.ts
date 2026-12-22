@@ -41,9 +41,12 @@ const tiles = new Map<string, HTMLElement>();
 /** the kind of work whose tools the chips are */
 let shown: Discipline | null = null;
 
-/** Whether a drawing has any object on any of its layers. */
+/**
+ * Whether a drawing has any object on any of its layers: Model.hasObjects, which stops at the first object and doesn't
+ * build the whole object index (layers() does, a 110 ms wait after an import of a big home model).
+ */
 function hasObjects(session: EditSession): boolean {
-  return session.doc.layers().some((l) => l.objectCount > 0);
+  return session.doc.hasObjects?.() ?? session.doc.layers().some((l) => l.objectCount > 0);
 }
 
 /** Shows the row when it should be: a drawing open and empty, not dismissed, 2D, Rodeo's layout, wide enough, nothing loading. */
