@@ -351,7 +351,7 @@ const [arc, circle, ellipse] = of("arc");
 check(of("arc").length === 3 && arc?.reflected === true && circle?.arc[5] === circle?.arc[6] && ellipse?.reflected === false && near(ellipse?.arc[3], 0.5), "an arc that runs clockwise, a circle, and an ellipse whose second radius is half its first");
 check(of("path")[0]?.line === "Dashed" && of("path")[0]?.pen.color.b === 255 && of("path")[1]?.line === null && near(of("path")[1]?.pen.weight, 0.13), "the element's lines are in its own pens, its dashed line type by name; the table's in the table's");
 const words = of("text");
-check(words.length === 8 && !words.some((w) => w.text === "speck") && near(words[0]?.size, 1.8 * 1.371) && near(words[1]?.size, 3 * 1.371), "a text's size, in metres in an element's picture and in mm in the table; a speck is left out");
+check(words.length === 8 && !words.some((w) => w.text === "speck") && near(words[0]?.size, (1.8 * 48) / 35) && near(words[1]?.size, (3 * 48) / 35), "a text's size, in metres in an element's picture and in mm in the table; a speck is left out");
 check(words[1]?.justify === "center" && words[3]?.justify === "right" && words[2]?.lines.join("|") === "ID and|mark" && words[4]?.color.r === 200, "a text's side, its lines and its colour");
 
 // a list in two parts: its second starts with an element like its first's, which stays; and a turned table, its title along its lines
@@ -421,7 +421,7 @@ const [sheet] = named.get("plan.pdf")!.marks;
 check(sheet?.kind === "pdf" && [...sheet.box].join() === "-0.2,-0.1,0.2,0.1" && String(sheet.bytes) === String(PDF), "a PDF is its page, in its box");
 const [arched, label, ...rest] = named.get("site.dwg")!.marks;
 check(arched?.kind === "curve" && arched.pen.weight === 0.35 && arched.pen.color.r === 200 && arched.shape.points.length === 4, "a line with an arc in it keeps the arc, in its pen");
-check(label?.kind === "text" && near(label.size, 200 * 1.371) && !rest.length, `at 1:100 a text is a hundred times its size on paper, and a speck is one by its size there (${label?.kind === "text" ? label.size : "none"})`);
+check(label?.kind === "text" && near(label.size, (200 * 48) / 35) && !rest.length, `at 1:100 a text is a hundred times its size on paper, and a speck is one by its size there (${label?.kind === "text" ? label.size : "none"})`);
 check(named.get("Turned")?.marks.length === 0, "a picture placed in a way not known yet isn't drawn");
 
 // ---- samples ------------------------------------------------------------------------------------

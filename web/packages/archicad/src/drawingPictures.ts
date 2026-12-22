@@ -56,7 +56,7 @@
 
 import { inflate } from "@rodeo.build/codecs";
 import { JUSTIFY, polygonAt, View, type Justify, type Polygon } from "./drafting.ts";
-import { BACK_NONE, BACK_OWN, BACK_WINDOW } from "./geometry.ts";
+import { BACK_NONE, BACK_OWN, BACK_WINDOW, FONT_SIZE } from "./geometry.ts";
 import { i32, OBJECT_DATA, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 import { DRAWING_PICTURE_CLASSES, type PlacedDrawing } from "./placedDrawings.ts";
 import { tableOf, type ScheduleTable } from "./schedules.ts";
@@ -135,8 +135,6 @@ const BLACK: PictureColor = { r: 0, g: 0, b: 0 };
 const WHITE: PictureColor = { r: 255, g: 255, b: 255 };
 const NO_PEN: PicturePen = { color: BLACK, weight: 0 };
 
-/** A text's size is about its capitals' height; its font's is this many times it (Arial, by the boxes that are as wide as their texts). */
-const FONT_SIZE = 1.371;
 /** Letters under this size (mm of paper) are left out: the notes of an element drawn thousands of times smaller, a speck on paper. */
 const LEAST_TEXT = 0.2;
 

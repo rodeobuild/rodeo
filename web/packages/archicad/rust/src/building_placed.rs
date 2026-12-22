@@ -17,6 +17,7 @@ use crate::building_setup::{arr, entries_get, key_eq, strict_eq, text_row, Setup
 use crate::building_walls::{footprint, length_row};
 use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
+use crate::geometry::FONT_SIZE;
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::record_of;
 use crate::libparts_read::{materialized_record, units_of, PartTable};
@@ -31,8 +32,8 @@ type R<T> = Result<T, String>;
 /// building.ts's M (millimetres in a metre) and PLAN_SCALE (100).
 const M: f64 = 1000.0;
 const PLAN_SCALE: f64 = 100.0;
-/// archicadObjects' planLook text height: 2 * PLAN_SCALE.
-const TEXT_HEIGHT: f64 = 2.0 * PLAN_SCALE;
+/// archicadObjects' planLook text height: 2 * PLAN_SCALE * FONT_SIZE.
+const TEXT_HEIGHT: f64 = 2.0 * PLAN_SCALE * FONT_SIZE;
 /// The subtypes building.ts compares (upper case).
 const STORY_MARKER: &str = "7A407B90";
 const OPENING_SYMBOL: &str = "1069F1B5";

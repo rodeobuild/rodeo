@@ -14,7 +14,7 @@ use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup, MILS};
 use crate::building_walls::{nearest_rgb, walls_from_file_chain};
 use crate::drafting::read_drafting;
-use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, VIRTSY_CLASS};
+use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, FONT_SIZE, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, VIRTSY_CLASS};
 use crate::image_colors::image_file_key;
 use crate::objects::{guid_text, hex_of, parse_guid, Guid, Objects};
 use crate::placed_drawings::{read_placed_drawings, PlacedDrawing};
@@ -751,6 +751,8 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
             Some(r) if !nullish(r.get("size")) => fnum(r.get("size")),
             _ => 2.5,
         };
+        // a size of the drawing's own is in metres there, whatever its scale
+        let unit = if run.is_some() && !truthy(t.get("onPaper")) { M } else { sinks.scale(&sink) };
         let point = t.get("point");
         let hal = match justify.as_str() {
             Some("center") => 2.0,
@@ -765,7 +767,7 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
             .set("kind", "text")
             .set("at", pt_value(draft_point(field(point, "x"), field(point, "y"))))
             .set("text", content)
-            .set("height", js::max(1.0, size * sinks.scale(&sink)))
+            .set("height", js::max(1.0, size * unit * FONT_SIZE))
             .set("angle", deg(fnum(t.get("angle"))))
             .set("hAlign", hal);
         sinks.put_all(&sink, vec![record(&category, Value::from(shape), attrs, Value::Undefined, Value::Undefined)], &order);
@@ -824,7 +826,7 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
                 .set("kind", "text")
                 .set("at", pt_value(at))
                 .set("text", js::num_to_string(js::round(value)))
-                .set("height", 2.0 * scale)
+                .set("height", 2.0 * scale * FONT_SIZE)
                 .set("hAlign", 2.0)
                 .set("angle", upright_deg(js::atan2(u.y, u.x)));
             sinks.put_all(&sink, vec![record(&category, Value::from(shape), Value::Undefined, Value::Undefined, Value::Undefined)], &order);
@@ -849,7 +851,7 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
         let category = setup.category_of(lv.get("layer"))?;
         let scale = sinks.scale(&sink);
         let text = format!("{}{}", if n >= 0.0 { "+" } else { "" }, js::to_fixed(n, 2));
-        let shape = Obj::new().set("kind", "text").set("at", pt_value(P { x: at.x + scale, y: at.y + scale })).set("text", text).set("height", 2.0 * scale);
+        let shape = Obj::new().set("kind", "text").set("at", pt_value(P { x: at.x + scale, y: at.y + scale })).set("text", text).set("height", 2.0 * scale * FONT_SIZE);
         sinks.put_all(&sink, vec![record(&category, Value::from(shape), Value::Undefined, Value::Undefined, Value::Undefined)], &order);
     }
     // ---- hotspots: a locus at the point
@@ -993,7 +995,7 @@ fn draft_zones(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks, d
         let m2 = (area2(&contours[0]).abs() - holes) / 2.0 / 1e6;
         let text = format!("{}{}{} m²", label, if label.is_empty() { "" } else { "\r" }, js::to_fixed(m2, 2));
         let scale = sinks.scale(&sink);
-        let shape = Obj::new().set("kind", "text").set("at", pt_value(c0)).set("text", text).set("height", 2.5 * scale).set("hAlign", 2.0);
+        let shape = Obj::new().set("kind", "text").set("at", pt_value(c0)).set("text", text).set("height", 2.5 * scale * FONT_SIZE).set("hAlign", 2.0);
         put_shape(sinks, &sink, &category, Value::from(shape), Value::Undefined, &order);
     }
     Ok(())

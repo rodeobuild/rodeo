@@ -5,6 +5,7 @@
 //! indices into `dimPoints` and their on-line points into `derived`, which drafting.ts's `draftingFrom` rebuilds so that
 //! one point is one object in both places, as the TypeScript shares them. Probes 240 (frameOf) and 241 (linksOf).
 
+use crate::geometry::axis_ratio;
 use crate::objects::{self, chain_layout, guid_at, hex_of, i32, u16, u32, utf16_at, byte, Guid, Object, Objects, OBJECT_DATA};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
@@ -666,7 +667,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
         let (pen, lt) = x.pen_and_type()?;
         let center = w.pt(g)?;
         let axis_angle = w.c(g + 0x18)?;
-        let ratio = w.c(g + 0x20)?;
+        let ratio = axis_ratio(w.c(g + 0x20)?);
         let begin_angle = w.c(g + 0x28)?;
         let end_angle = w.c(g + 0x30)?;
         Ok(placement_with(
@@ -808,6 +809,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
             x,
             Obj::new()
                 .set("content", js::string_from_utf16(&content.text))
+                .set("onPaper", byte(d, c + 0x1e) != 0)
                 .set("paragraphs", Value::Arr(paragraphs))
                 .set("runs", Value::Arr(runs))
                 .set("point", point)

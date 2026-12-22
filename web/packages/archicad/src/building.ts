@@ -46,7 +46,7 @@ import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shel
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
-import { BACK_OWN, BACK_WINDOW, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
+import { BACK_OWN, BACK_WINDOW, FONT_SIZE, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
 import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
@@ -1507,7 +1507,7 @@ export function archicadDoorsStage(
       const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
       return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
     },
-    textHeight: 2 * PLAN_SCALE,
+    textHeight: 2 * PLAN_SCALE * FONT_SIZE,
   };
   const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
     const props = params.map(gdlProperty).filter((p) => p !== null);
@@ -1849,7 +1849,7 @@ export function archicadObjects(
       const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
       return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
     },
-    textHeight: 2 * PLAN_SCALE,
+    textHeight: 2 * PLAN_SCALE * FONT_SIZE,
   };
   const gridMarker = (o: PlacedObject, scale: number) => gridMarkerShapes(o, scale, penOf);
   const sectionMarks = (group: readonly PlacedObject[], scale: number) => sectionMarkShapes(group, scale, penOf);
@@ -1930,7 +1930,7 @@ export function gridMarkerShapes(o: PlacedObject, scale: number, penOf: (pen: nu
   const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [{ shape: { kind: "line", a: start, b: end }, attrs: penOf(num("AC_LinePen", 1)) }];
   const r = (num("AC_MarkerSize", 6) * scale) / 2;
   const label = String(param("AC_MarkerText_1") ?? "");
-  const text = num("AC_TextSize_1", 2.5) * scale;
+  const text = num("AC_TextSize_1", 2.5) * scale * FONT_SIZE;
   for (const [at, away, wanted] of [
     [start, -1, param("AC_MarkerStart")],
     [end, 1, param("AC_MarkerEnd")],
@@ -1957,7 +1957,7 @@ export function sectionMarkShapes(group: readonly PlacedObject[], scale: number,
     const r = (num(o, "AC_MarkerSize", 6) * scale) / 2;
     out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num(o, "AC_MarkerPen", 1)), fillPattern: 0 } });
     const label = String(param(o, "AC_MarkerText_1") ?? "");
-    if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
+    if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale * FONT_SIZE, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
   };
   const sections = group.filter((o) => /section/i.test(o.libPart?.name ?? ""));
   const elevations = group.filter((o) => !/section/i.test(o.libPart?.name ?? ""));
@@ -2136,9 +2136,11 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
     if (!out || !t.content.trim()) continue;
     const run = t.runs[0];
     const justify = t.paragraphs[0]?.justify;
+    // a size of the drawing's own is in metres there, whatever its scale
+    const unit = run && !t.onPaper ? M : out.scale;
     out.put(
       categoryOf(t.layer),
-      { kind: "text", at: draftPoint(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * out.scale), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
+      { kind: "text", at: draftPoint(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * unit * FONT_SIZE), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
       run ? penOf(run.pen) : undefined,
     );
   }
@@ -2169,7 +2171,7 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
         kind: "text",
         at: { x: (p.x + q.x) / 2 - u.y * tick * 0.4, y: (p.y + q.y) / 2 + u.x * tick * 0.4 },
         text: String(Math.round(value)),
-        height: 2 * out.scale,
+        height: 2 * out.scale * FONT_SIZE,
         hAlign: 2,
         angle: uprightDeg(Math.atan2(u.y, u.x)),
       });
@@ -2182,7 +2184,7 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
     if (!out) continue;
     const at = draftPoint(lv.point.x, lv.point.y);
     out.put(categoryOf(lv.layer), { kind: "locus", at });
-    if (lv.level !== null) out.put(categoryOf(lv.layer), { kind: "text", at: { x: at.x + out.scale, y: at.y + out.scale }, text: `${lv.level >= 0 ? "+" : ""}${lv.level.toFixed(2)}`, height: 2 * out.scale });
+    if (lv.level !== null) out.put(categoryOf(lv.layer), { kind: "text", at: { x: at.x + out.scale, y: at.y + out.scale }, text: `${lv.level >= 0 ? "+" : ""}${lv.level.toFixed(2)}`, height: 2 * out.scale * FONT_SIZE });
   }
   for (const h of d.hotspots) {
     const out = sinkOf(h);
@@ -2582,7 +2584,7 @@ export function archicadDrafting(
     const c0 = centroid(contours[0]);
     const label = [z.name.trim(), z.number.trim()].filter(Boolean).join("\r");
     const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;
-    out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale, hAlign: 2 });
+    out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale * FONT_SIZE, hAlign: 2 });
   }
   order.pending = null;
   // objects in a view: their plan symbol there, or their footprint
