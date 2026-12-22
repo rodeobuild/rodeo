@@ -25,6 +25,24 @@ export interface Win {
   readonly h: number;
 }
 
+/** The window bytes a stroke's window-path moves have cut so far (from runBatch), the traffic that decides when it is worth holding. */
+const cutOfStroke = new WeakMap<PaintStroke, number>();
+
+/** Counts `bytes` of window-path cut for this stroke (heldStroke.ts holds the stroke once its count reaches the picture's bytes). */
+export function noteWindowCut(s: PaintStroke, bytes: number): void {
+  cutOfStroke.set(s, (cutOfStroke.get(s) ?? 0) + bytes);
+}
+
+/** The window bytes cut so far for this stroke. */
+export function windowCutOf(s: PaintStroke): number {
+  return cutOfStroke.get(s) ?? 0;
+}
+
+/** Forgets a stroke's window-path count (the stroke ended). */
+export function forgetWindowCut(s: PaintStroke): void {
+  cutOfStroke.delete(s);
+}
+
 /** What the module answers for a batch: the window's raster and cover, the mode's state, and the dirty box ([] when none). */
 export interface BatchOut {
   readonly raster: Uint8Array;
@@ -174,6 +192,7 @@ export function putOf(a: { [n: number]: number }, bpp: number, picW: number, win
  */
 export function runBatch(op: number, s: PaintStroke, win: Win, pts: Float64Array, cover: Float32Array | null, state: Float64Array, numbers: readonly number[], tail?: Uint8Array, readsBefore = true): BatchOut | null {
   if (!wasm.inUse()) return null;
+  noteWindowCut(s, win.w * win.h * 4);
   const W = s.raster.width;
   const send = (before: Uint8Array | Float64Array) =>
     wasm.call(op, [

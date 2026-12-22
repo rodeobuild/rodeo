@@ -4,6 +4,7 @@
 
 import type { BlendMode } from "@rodeo.build/raster/blend";
 import { brushDabs, colourReplaceDabs, mixerDabs, pencilDabs, type BrushOpts, type MixerState } from "@rodeo.build/raster/paint/basicStroke";
+import { heldStrokeEnd } from "@rodeo.build/raster/paint/heldStroke";
 import { ERASE_MODES } from "./basicErase.ts";
 import { FILL_MODES } from "./basicFill.ts";
 import { blendOf, blendSetting, flagOpt, numOpt, percent, pickOpt, pickSetting, pixelIn, sizeSetting, toggle, type Rgba } from "./basicCommon.ts";
@@ -39,6 +40,9 @@ function colourReplaceDabsOf(ctx: StrokeCtx, pts: number[]): void {
 const BRUSH: PaintMode = {
   id: "brush",
   label: "Brush Tool",
+  end(ctx) {
+    heldStrokeEnd(ctx);
+  },
   key: "B",
   kind: "stroke",
   settings: [sizeSetting(30), percent("hardness", "Hardness", 0), percent("opacity", "Opacity", 100), percent("flow", "Flow", 100), blendSetting(), percent("spacing", "Spacing", 25, 1, 1000)],
@@ -54,6 +58,9 @@ const BRUSH: PaintMode = {
 const PENCIL: PaintMode = {
   id: "pencil",
   label: "Pencil Tool",
+  end(ctx) {
+    heldStrokeEnd(ctx);
+  },
   key: "B",
   kind: "stroke",
   settings: [sizeSetting(1), percent("opacity", "Opacity", 100), blendSetting(), toggle("autoErase", "Auto Erase", false)],

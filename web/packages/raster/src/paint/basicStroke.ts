@@ -7,6 +7,7 @@ import { blendColor, blendPixel, BLEND_MODES, type BlendMode } from "../blend.ts
 import { near } from "../flood.ts";
 import type { Rgb } from "../types.ts";
 import { blendIndexOf, buildUpS, coverOfS, dabsFinite, forDabTs, putBatch, runBatch, windowOfDabs, type PaintStroke } from "./paintBatch.ts";
+import { BRUSH_OP, closeHeldStroke, heldStrokeDabs, PENCIL_OP } from "./heldStroke.ts";
 
 /** Photoshop's Mixer Brush's load used up by each dab. */
 const LOAD_USE = 0.02;
@@ -40,6 +41,7 @@ export interface BrushOpts {
 export function brushDabs(s: PaintStroke, pts: ArrayLike<number>, o: BrushOpts): void {
   if (o.mode !== "dissolve" && dabsFinite(pts)) {
     const P = dabsOf(pts);
+    if (heldStrokeDabs(BRUSH_OP, s, P, [o.size, o.hardness, o.opacity, o.flow, blendIndexOf(BLEND_MODES, o.mode), o.fg.r, o.fg.g, o.fg.b])) return;
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
     const cover = coverOfS(s);
@@ -49,6 +51,7 @@ export function brushDabs(s: PaintStroke, pts: ArrayLike<number>, o: BrushOpts):
       return;
     }
   }
+  closeHeldStroke(s);
   brushDabsTs(s, pts, o);
 }
 
@@ -83,6 +86,7 @@ export interface PencilOpts {
 export function pencilDabs(s: PaintStroke, pts: ArrayLike<number>, o: PencilOpts): void {
   if (o.mode !== "dissolve" && dabsFinite(pts)) {
     const P = dabsOf(pts);
+    if (heldStrokeDabs(PENCIL_OP, s, P, [o.size, o.opacity, blendIndexOf(BLEND_MODES, o.mode), o.colour.r, o.colour.g, o.colour.b])) return;
     const win = windowOfDabs(s.raster, P, padOf(o.size));
     if (!win) return;
     const cover = coverOfS(s);
@@ -92,6 +96,7 @@ export function pencilDabs(s: PaintStroke, pts: ArrayLike<number>, o: PencilOpts
       return;
     }
   }
+  closeHeldStroke(s);
   pencilDabsTs(s, pts, o);
 }
 

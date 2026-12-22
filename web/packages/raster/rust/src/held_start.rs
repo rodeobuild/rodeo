@@ -25,8 +25,13 @@ thread_local! {
     static HELD: RefCell<HashMap<u64, Held>> = RefCell::new(HashMap::new());
 }
 
+/// Runs `f` on the start picture kept under `key` (its width, height and bytes), or gives None when it is not kept.
+pub(crate) fn with_held<R>(key: u64, f: impl FnOnce(usize, usize, &[u8]) -> R) -> Option<R> {
+    HELD.with(|h| h.borrow().get(&key).map(|g| f(g.w, g.h, &g.bytes)))
+}
+
 /// A key: a whole, non-negative number.
-fn key_of(v: f64) -> Result<u64, String> {
+pub(crate) fn key_of(v: f64) -> Result<u64, String> {
     if v >= 0.0 && v.fract() == 0.0 && v < 9.0e15 {
         Ok(v as u64)
     } else {
