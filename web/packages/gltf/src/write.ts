@@ -288,7 +288,7 @@ export function glbFlat(scene: GlbScene): [string, Float64Array, Float32Array | 
  * against 11 module (gltfWriteWasm.check.ts).
  */
 export const MODULE_GLB_CLOUD_MIN_POINTS = 10_000;
-/** The most a module write of a scene with clouds may hold, its input and estimated output together. */
+/** The most a module write of a scene with clouds may hold: its input and twice its estimated output (10 million points peak at 1.15 GB in the module against 0.64 GB in TypeScript). */
 export const MODULE_GLB_SAFE_BYTES = 1_500_000_000;
 
 /** The points of a scene's clouds. */
@@ -473,7 +473,7 @@ export function writeGlb(scene: GlbScene): Uint8Array<ArrayBuffer> {
       // input (the triangles and the clouds' positions and colours) and the output's estimate (the binary chunk: eight a
       // mesh float, twenty a point)
       const { floats } = glbSceneSize(scene);
-      if (4 * floats + 15 * points + 8 * floats + 20 * points <= MODULE_GLB_SAFE_BYTES) {
+      if (4 * floats + 15 * points + 2 * (8 * floats + 20 * points) <= MODULE_GLB_SAFE_BYTES) {
         const flat = glbCloudsFlat(scene);
         const out = flat ? wasm.call(7, flat) : NO_WASM;
         if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;

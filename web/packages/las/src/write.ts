@@ -34,7 +34,11 @@ export function cloudsOf(model: Model3D): ModelPoints[] {
  * size (lasWriteWasm.check.ts: 1,000 points 0.02 against 0.48 ms). The floor sits between the two measured fresh sizes.
  */
 export const MODULE_LAS_MIN_POINTS = 10_000;
-/** The most a module write may hold, counting its input and its output: past it the TypeScript writes (wasm32 is 4 GB). */
+/**
+ * The most a module write may hold: its input, and its output twice (the module's copy of the file and the copy the answer
+ * is decoded into). Measured at 10 million points: the process peaks at 1.37 GB in the module against 0.53 GB in TypeScript
+ * (/usr/bin/time -l, 2026-12-22), so past this the TypeScript writes (wasm32 is 4 GB).
+ */
 export const MODULE_LAS_SAFE_BYTES = 1_500_000_000;
 
 /**
@@ -66,7 +70,7 @@ export function lasFlat(clouds: readonly ModelPoints[], coloured: boolean, origi
   }
   if (n < minPoints || n === 0) return null;
   const size = coloured ? FORMAT_2 : FORMAT_0;
-  if (input + HEADER + n * size > MODULE_LAS_SAFE_BYTES) return null;
+  if (input + 2 * (HEADER + n * size) > MODULE_LAS_SAFE_BYTES) return null;
   const today = new Date();
   const start = Date.UTC(today.getUTCFullYear(), 0, 1);
   const header = Float64Array.of(today.getUTCFullYear(), Math.floor((today.getTime() - start) / 86_400_000) + 1);

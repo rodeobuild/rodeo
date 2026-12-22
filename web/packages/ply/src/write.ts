@@ -57,7 +57,7 @@ export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;
  * (plyWriteWasm.check.ts).
  */
 export const MODULE_CLOUD_MIN_POINTS = 10_000;
-/** The most a module write of clouds may hold, its input and estimated output together (the 32-bit address space). */
+/** The most a module write of clouds may hold: its input and twice its estimated output (the module's copy and the answer's), in the 32-bit address space (10 million points peak at 0.93 GB in the module against 0.39 GB in TypeScript). */
 export const MODULE_PLY_SAFE_BYTES = 1_500_000_000;
 
 /** The numbers (floats) of the pieces' triangles. */
@@ -141,7 +141,7 @@ export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Ui
         const vertices = numbers / 3 + points;
         const input = 8 * numbers + 16 * points;
         const output = ascii ? 90 * vertices + 36 * (numbers / 9) : 15 * vertices + 13 * (numbers / 9);
-        if (input + output <= MODULE_PLY_SAFE_BYTES) {
+        if (input + 2 * output <= MODULE_PLY_SAFE_BYTES) {
           const out = wasm.call(3, [...plyFlat(pieces), version, flat[0], flat[1], flat[2]]);
           if (out !== NO_WASM) return out as Uint8Array;
         }
