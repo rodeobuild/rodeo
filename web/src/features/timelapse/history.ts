@@ -3,8 +3,8 @@
 // the replay and check.ts.
 
 import type { ChangeEvent, ChangeKind, SpliceOp } from "@rodeo.build/vwx";
-import { deltaOf, DELTA_FROM, withDelta } from "@rodeo.build/vwx/recordDelta";
-import { changedRuns } from "@rodeo.build/vwx/splice";
+import { DELTA_FROM, sharedDelta, withDelta } from "@rodeo.build/vwx/recordDelta";
+import { sharedRuns } from "@rodeo.build/vwx/splice";
 
 /** Records [start, start + del) of a record list replaced by `add`. */
 export interface HistoryRun {
@@ -41,7 +41,7 @@ const RUNS_FROM = 1024;
 
 export function historyOp(op: SpliceOp, t: number): HistoryOp {
   const header = op.header && { at: op.header.at, bytes: op.header.bytes };
-  const runs = op.removed && op.del + op.add.length >= RUNS_FROM ? changedRuns(op.start, op.removed, op.add) : null;
+  const runs = op.removed && op.del + op.add.length >= RUNS_FROM ? sharedRuns(op.start, op.removed, op.add) : null;
   if (!runs?.length) return { t, start: op.start, del: op.del, add: op.add, kind: op.kind, ids: op.ids, header };
   const [first, ...more] = runs;
   return { t, ...first, kind: op.kind, ids: op.ids, header, ...(more.length ? { more } : {}) };
@@ -71,7 +71,7 @@ export function* packedOp(op: HistoryOp, was: readonly (readonly Uint8Array[])[]
     const diff: number[] = [];
     for (let k = 0; k < add.length && k < was[n]!.length; k++) {
       if (add[k]!.length < DELTA_FROM) continue;
-      const d = deltaOf(was[n]![k]!, add[k]!);
+      const d = sharedDelta(was[n]![k]!, add[k]!);
       if (d) {
         add[k] = d;
         diff.push(k);

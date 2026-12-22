@@ -7,8 +7,8 @@
 // difference are new arrays.
 
 import type { Chunked } from "./chunked.ts";
-import { deltaOf, DELTA_FROM, withDelta } from "./recordDelta.ts";
-import { changedRuns } from "./spliceTs.ts";
+import { DELTA_FROM, sharedDelta, withDelta } from "./recordDelta.ts";
+import { sharedRuns } from "./spliceTs.ts";
 
 /** A record's difference, in the same place of a run's `del` and `add`. */
 class Delta {
@@ -53,7 +53,7 @@ export function stepRecords(start: number, removed: Uint8Array[], added: Uint8Ar
 function cutDown(s: StepRecords): void {
   const { removed, added } = s.whole!;
   // (null: every record changed)
-  const found = changedRuns(0, removed, added) ?? [{ start: 0, del: removed.length, add: added }];
+  const found = sharedRuns(0, removed, added) ?? [{ start: 0, del: removed.length, add: added }];
   let shift = 0;
   let bytes = 0;
   s.runs = found.map((r) => {
@@ -104,7 +104,7 @@ function pack(s: StepRecords, late: () => boolean): boolean {
       const b = r.add[k];
       if (b instanceof Uint8Array && a.length === b.length && a.length >= DELTA_FROM) {
         if (late()) return false;
-        const d = deltaOf(a, b);
+        const d = sharedDelta(a, b);
         if (d) {
           r.del[k] = r.add[k] = new Delta(d);
           bytes += d.length;

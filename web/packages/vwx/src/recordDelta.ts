@@ -56,6 +56,18 @@ export function deltaOf(a: Uint8Array, b: Uint8Array): Uint8Array | null {
   return p > most ? null : out.slice(0, p);
 }
 
+/** the last difference made to each record, while the record lives: undo's steps and the timelapse's history ask for the same ones */
+const made = new WeakMap<Uint8Array, { readonly from: WeakRef<Uint8Array>; readonly delta: Uint8Array | null }>();
+
+/** deltaOf, made once for whoever asks while `b` lives: the same bytes, never to be written into. */
+export function sharedDelta(a: Uint8Array, b: Uint8Array): Uint8Array | null {
+  const known = made.get(b);
+  if (known && known.from.deref() === a) return known.delta;
+  const delta = deltaOf(a, b);
+  made.set(b, { from: new WeakRef(a), delta });
+  return delta;
+}
+
 /** The record on the other side of `delta` from `a`: new bytes, `a` left as it is. */
 export function withDelta(a: Uint8Array, delta: Uint8Array): Uint8Array {
   const out = new Uint8Array(a);

@@ -304,3 +304,9 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
   1.27M-record home, 468 MB is the drawing's own record bytes, held once. Only packing runs of mesh-face records goes
   lower, and every reader of records would have to know the packed form. Separately, about 107 MB is 3D positions held
   twice (the model's and the view's); sharing them must keep the copies that worker posts transfer away.
+- **Undo, the timelapse and a shared drawing work an edit out once between them (2026-12-22).** Each compared the same two
+  record lists (changedRuns), and undo and the timelapse each packed the same big records as differences (deltaOf) and
+  kept a copy. They now share one answer, held weakly by the list or record it is about (sharedRuns, sharedDelta). A move
+  in a public 1.27M-record home: changedRuns 127 to 69 ms, deltaOf 71 to 44 ms. `undoSteps.check.ts` compares shared
+  answers with fresh ones; 19,851 checks over ten public drawings, 0 failed. What a move of that home still costs is its
+  size: it is one object, so every mesh is moved, redrawn and hung again.

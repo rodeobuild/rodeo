@@ -14,7 +14,8 @@ import { basename } from "node:path";
 import { flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx, type SpliceOp } from "./index.ts";
-import { DELTA_FROM, deltaOf, withDelta } from "./recordDelta.ts";
+import { DELTA_FROM, deltaOf, sharedDelta, withDelta } from "./recordDelta.ts";
+import { changedRuns, sharedRuns } from "./spliceTs.ts";
 import { stepRecords, type StepRecords, stepsOver, tidySteps } from "./undoSteps.ts";
 
 let failures = 0;
@@ -60,6 +61,27 @@ for (let i = 0; i < 4000; i++) {
   expect(`difference ${i}: a from b`, same(withDelta(b, d), a));
   expect(`difference ${i}: a left as it was`, same(a, was));
   expect(`difference ${i}: smaller`, d.length <= size * 0.75);
+}
+// what is shared between those who ask about one edit is what each would have found itself, and never another edit's
+for (let i = 0; i < 400; i++) {
+  const recs = (n: number): Uint8Array[] => Array.from({ length: n }, () => new Uint8Array(8));
+  const removed = recs(int(60));
+  const added = removed.flatMap((r) => (int(6) === 0 ? recs(int(3)) : [r]));
+  const other = removed.slice(int(4));
+  const start = int(50);
+  const alike = (x: unknown, y: unknown): boolean => JSON.stringify(x) === JSON.stringify(y);
+  expect(`runs ${i}: first asked`, alike(sharedRuns(start, removed, added), changedRuns(start, removed, added)));
+  expect(`runs ${i}: again, from 0`, alike(sharedRuns(0, removed, added), changedRuns(0, removed, added)));
+  expect(`runs ${i}: another removed list`, alike(sharedRuns(start, other, added), changedRuns(start, other, added)));
+  expect(`runs ${i}: the first pair again`, alike(sharedRuns(3, removed, added), changedRuns(3, removed, added)));
+}
+{
+  const a = new Uint8Array(4000);
+  const c = new Uint8Array(4000).fill(7, 0, 90);
+  const b = new Uint8Array(4000).fill(9, 50, 300);
+  const d = sharedDelta(a, b)!;
+  expect("a shared difference is the one made before", sharedDelta(a, b) === d && same(d, deltaOf(a, b)!));
+  expect("a difference from another record is its own", same(withDelta(c, sharedDelta(c, b)!), b) && same(withDelta(a, sharedDelta(a, b)!), b));
 }
 expect("records of two lengths have none", deltaOf(new Uint8Array(4000), new Uint8Array(4001)) === null);
 

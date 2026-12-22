@@ -252,6 +252,22 @@ export function changedRuns<T>(start: number, removed: readonly T[], added: read
   return kept < added.length ? runs : null;
 }
 
+/** the runs found for each `added` list, while the list lives: undo, the timelapse and a shared drawing ask about the same edit */
+const found = new WeakMap<object, { readonly removed: WeakRef<object>; readonly start: number; readonly runs: readonly Run<unknown>[] | null }>();
+
+/** changedRuns, found once for whoever asks about the same two lists: neither they nor the runs may be written into. */
+export function sharedRuns<T>(start: number, removed: readonly T[], added: readonly T[]): readonly Run<T>[] | null {
+  const known = found.get(added);
+  if (known && known.removed.deref() === removed) {
+    const runs = known.runs as readonly Run<T>[] | null;
+    const by = start - known.start;
+    return by && runs ? runs.map((r) => ({ start: r.start + by, del: r.del, add: r.add })) : runs;
+  }
+  const runs = changedRuns(start, removed, added);
+  found.set(added, { removed: new WeakRef(removed), start, runs });
+  return runs;
+}
+
 /** how far ahead changedRuns looks for the two lists to line up before it indexes them */
 const LINE_UP = 64;
 

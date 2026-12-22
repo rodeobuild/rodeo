@@ -14,7 +14,7 @@
 // top of theirs, the table merged entry by entry (rebase.ts), and sent anew.
 
 import type { EditSession, HeaderPatch, SpliceOp, SpliceRun } from "@rodeo.build/vwx";
-import { based, changedRuns, invertRuns, joinRuns, sequenced, transformRuns, type Run, type Splice } from "@rodeo.build/vwx/splice";
+import { based, invertRuns, joinRuns, sequenced, sharedRuns, transformRuns, type Run, type Splice } from "@rodeo.build/vwx/splice";
 import { classAt, hasClass, isNamesRun, isNameTable, isolateNames, mergeNames, namesOf, renumbered, renumberRecords, topName, withNames } from "./rebase.ts";
 
 /** A change of this replica's that the server hasn't confirmed. */
@@ -107,7 +107,7 @@ export class Replica {
   private local(op: SpliceOp): void {
     // the session reports a step as one span from its first changed record to its last: cut to the runs it changed
     const removed = op.removed ?? [];
-    const runs: readonly Run<Uint8Array>[] = (op.removed && changedRuns(op.start, removed, op.add)) || [op];
+    const runs: readonly Run<Uint8Array>[] = (op.removed && sharedRuns(op.start, removed, op.add)) || [op];
     // what each run took out: its records where it stands before any of them applied
     let net = 0;
     const taken = runs.map((r) => {
