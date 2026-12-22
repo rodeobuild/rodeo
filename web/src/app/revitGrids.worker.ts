@@ -6,22 +6,26 @@
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { withRetries } from "./rvtBrowser.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
-import { revitGrids } from "./revitImport.ts";
+import { revitCensus, revitGrids } from "./revitImport.ts";
+import type { RecordClassIds } from "@rodeo.build/rvt/rvtClassIds";
 import type { GridFile } from "@rodeo.build/rvt/rvtRecordGrids";
 
 export type GridsRequest = { bytes: Uint8Array; modules?: Record<string, WebAssembly.Module> };
-export type GridsReply = { type: "grids"; grids: GridFile | undefined };
+export type GridsReply = { type: "grids"; grids: GridFile | undefined; census?: RecordClassIds };
 
 self.onmessage = async (e: MessageEvent<GridsRequest>) => {
   let grids: GridFile | undefined;
+  let census: RecordClassIds | undefined;
   try {
     usePrepared(e.data.modules);
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     await Promise.all([withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined), withWasm(import("@rodeo.build/rvt/wasm"), "rvt").catch(() => undefined)]);
-    grids = revitGrids(rvt, e.data.bytes);
+    // the census of the Grid and Level records is read once, for the grids here and the levels in the model's worker
+    census = revitCensus(rvt, e.data.bytes);
+    grids = revitGrids(rvt, e.data.bytes, undefined, census);
   } catch {
     // the drawing is made without grids, as when they can't be read
     grids = undefined;
   }
-  self.postMessage({ type: "grids", grids } satisfies GridsReply);
+  self.postMessage({ type: "grids", grids, census } satisfies GridsReply);
 };

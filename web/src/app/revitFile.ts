@@ -79,7 +79,7 @@ export function revitModelDrawing(
           grids = g;
           g.onmessage = (m: MessageEvent<GridsReply>) => {
             stopGrids();
-            w.postMessage({ type: "grids", grids: m.data.grids } satisfies RevitGridsMessage);
+            w.postMessage({ type: "grids", grids: m.data.grids, census: m.data.census } satisfies RevitGridsMessage);
           };
           g.onerror = () => {
             stopGrids();
