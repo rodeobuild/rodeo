@@ -216,6 +216,10 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
   notes are still fetched on each first visit (110 KB compressed), only no longer ahead of the editor; the library's
   120 KB is not fetched until used. Checked in Chromium: scripts, Vectorscript, a stop during the fetch, two runs
   started together (the second says Busy), and What's new with its file blocked.
+- **The PDF reader stays in the start-up code (2026-12-22).** It is the largest reader there (about 300 of 10,160 KB, in
+  the chunk Vite names csgWasm). Its two callers are asynchronous already, so it could be fetched with the first PDF, but
+  a PDF would then fail to open offline, or in a tab kept open across a deploy, for 3% less script. SVG, EMF, IFC, DGN
+  and DWF readers are 30 to 60 KB each: the same answer.
 - **Start CPU (CDP profile, 200 us sampling, before the welcome).** Script self time 140 ms: the menubar chunk 63
   (dock placeShelf and fit, the menu rows), main 35 (module bodies about 12 ms), viewPanes chips and apply 13, `h()` 9,
   renderer.resize 7.6 (its self time is the layout forced by `clientWidth`), toolbar fitSlots 6, viewbar fit 5, dock fit
