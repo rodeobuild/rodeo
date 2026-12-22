@@ -3,6 +3,7 @@
 // toasts. Commands act on store.selection; the ones that need the geometry of
 // the selection take the scene, and the ones that need the window take the view.
 
+import { jsonInSlices, nextTask } from "./clipboardText.ts";
 import type {
   Affine,
   Arrange,
@@ -332,6 +333,12 @@ export function canPaste(): boolean {
   }
 }
 
+/**
+ * The copies this window is still giving the system clipboard (publishCopy). While one is, a paste takes this window's copy:
+ * the system clipboard may still hold the copy before it, and a write the browser has not answered is not waited for.
+ */
+let publishing = 0;
+
 function rememberCopy(data: ClipboardData): void {
   clipboard = data;
   clipboardText = "";
@@ -340,27 +347,41 @@ function rememberCopy(data: ClipboardData): void {
   } catch {
     // storage blocked: only this window knows of its copy
   }
-  // the system clipboard carries the copy to other windows; a denied write is not an error
+  // the system clipboard carries the copy to other windows; its text is made after this copy's own frame, in slices
+  publishing++;
+  void publishCopy(data).finally(() => publishing--);
+}
+
+/**
+ * The copy's text for the system clipboard, written in tasks after the copy's (a copy of many objects takes long to make
+ * its text, and the frame that copies should not wait for it). A denied write is not an error, and an older copy is not
+ * written over a newer one.
+ */
+async function publishCopy(data: ClipboardData): Promise<void> {
+  await nextTask();
+  if (clipboard !== data) return;
   try {
     if (!clipboardHolds(data)) {
-      navigator.clipboard.writeText(JSON.stringify(data)).catch(() => undefined);
+      const text = await jsonInSlices(data);
+      if (clipboard !== data) return;
+      await navigator.clipboard.writeText(text);
       return;
     }
     // parts of a big drawing left in its file (packages/vwx/src/held.ts) are put back for other windows, which can't read them
-    void expandClipboard(data)
-      .then((full) => {
-        if (clipboard !== data) return;
-        clipboardText = JSON.stringify(full);
-        return navigator.clipboard.writeText(clipboardText);
-      })
-      .catch(() => undefined);
+    const full = await expandClipboard(data);
+    if (clipboard !== data) return;
+    clipboardText = await jsonInSlices(full);
+    if (clipboard !== data) return;
+    await navigator.clipboard.writeText(clipboardText);
   } catch {
-    // no clipboard API here (insecure context): the in-editor clipboard still works
+    // no clipboard API here (insecure context), or the write was denied: the in-editor clipboard still works
   }
 }
 
 /** Copied objects read back from the system clipboard; null when it holds anything else. */
 async function readSystemCopy(): Promise<ClipboardData | null> {
+  // this window's own copy is the one a paste takes while its text is being given to the system clipboard
+  if (publishing > 0 && clipboard) return clipboard;
   try {
     const text = await navigator.clipboard.readText();
     // this window's own copy holding parts left in a file: they stay there
