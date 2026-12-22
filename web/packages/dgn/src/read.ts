@@ -69,7 +69,7 @@ const MASTER_MM: Readonly<Record<string, number>> = {
 };
 
 /** MicroStation's line styles 0 to 7 as dash patterns, in master units (approximate; see the ledger). */
-const STYLE_DASHES: readonly (readonly number[])[] = [
+export const STYLE_DASHES: readonly (readonly number[])[] = [
   [],
   [0, -0.1],
   [0.5, -0.25],

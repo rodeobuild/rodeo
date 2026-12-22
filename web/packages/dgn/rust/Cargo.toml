@@ -18,3 +18,5 @@ module = []
 [dependencies]
 rodeo-format = { path = "../../format/rust" }
 rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+# the flat entity encoder (dxf/rust/src/flat.rs, operation 7's and 150's), which dgn's entities cross in
+rodeo-dxf = { path = "../../dxf/rust", default-features = false }

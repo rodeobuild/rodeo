@@ -10,6 +10,7 @@ import { isDgnV8, readDgnV8 } from "./dgnV8.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { inspectDgn as inspectDgnTs, parseDgn as parseDgnTs, type DgnInfo } from "./read.ts";
 import { wasm } from "./wasm.ts";
+import { drawingOf, type WasmDrawing } from "./dgnFlat.ts";
 
 export { dgnSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
@@ -19,9 +20,8 @@ type Drawing = ReturnType<typeof parseDgnTs>;
 
 /** read.ts's parseDgn, in dgn.wasm once a program hands it the module: the same drawing to the bit. */
 export function parseDgn(bytes: Uint8Array): Drawing {
-  const r = wasm.call(0, bytes) as Omit<Drawing, "hiddenLayers" | "xrefs"> | typeof NO_WASM;
-  if (r === NO_WASM) return parseDgnTs(bytes);
-  return { entities: r.entities, meshes: r.meshes, solids: r.solids, skipped: r.skipped, mmPerUnit: r.mmPerUnit, hiddenLayers: new Set<string>(), xrefs: [], views: r.views };
+  const r = wasm.call(0, bytes) as WasmDrawing | typeof NO_WASM;
+  return r === NO_WASM ? parseDgnTs(bytes) : drawingOf(r);
 }
 
 /** read.ts's inspectDgn, in dgn.wasm once a program hands it the module. */
