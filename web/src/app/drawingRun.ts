@@ -4,6 +4,7 @@
 // name) comes in the job; nothing else is read from the page.
 
 import type { DxfVersion } from "@rodeo.build/dxf/write";
+import type { PdfOptions } from "@rodeo.build/pdf/write";
 import type { SkpVersion } from "@rodeo.build/skp";
 import type { FlatObject } from "@rodeo.build/vwx/scene3d";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
@@ -18,6 +19,9 @@ export type DrawingJob =
   | { readonly format: "dxf"; readonly version: string | undefined }
   | { readonly format: "eps"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
   | { readonly format: "obj"; readonly layers: readonly string[]; readonly name: string; readonly zip: boolean }
+  | { readonly format: "emf"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
+  | { readonly format: "3ds"; readonly layers: readonly string[] }
+  | { readonly format: "pdf"; readonly options: Omit<PdfOptions, "notes"> };
 
 /** What a job answers: the file, and the counts and names the page's messages need. */
 export interface DrawingAnswer {
@@ -29,7 +33,9 @@ export interface DrawingAnswer {
   readonly textsLeftOut?: number;
   /** dxf: the lights left out, by lights.ts's keys */
   readonly report?: Record<string, number>;
-  /** eps: pictures and characters left out; `empty` when nothing is drawn on the layers */
+  /** pdf: what an older version changed, as sentences */
+  readonly notes?: readonly string[];
+  /** eps and emf: pictures and characters left out; `empty` when nothing is drawn on the layers */
   readonly imagesLeftOut?: number;
   readonly charactersLeftOut?: number;
   readonly empty?: boolean;
@@ -67,6 +73,27 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
       const { partsBlob } = await import("@rodeo.build/codecs");
       const eps = pageEps(page, job.name);
       return { blob: partsBlob(eps.parts, "application/postscript"), imagesLeftOut: eps.imagesLeftOut, charactersLeftOut: eps.charactersLeftOut };
+    }
+    case "emf": {
+      const { layersPage } = await import("@rodeo.build/pdf/write");
+      const page = layersPage(d, job.ids, job.scale);
+      if (!page) return { blob: new Blob([]), empty: true };
+      // written in emf.wasm (about 3 times faster), fetched the first time, or by the TypeScript if it doesn't start
+      await withWasm(import("@rodeo.build/emf"), "emf");
+      const { pageEmf } = await import("@rodeo.build/emf/write");
+      const emf = pageEmf(page, job.name);
+      return { blob: new Blob([emf.bytes], { type: "image/emf" }), imagesLeftOut: emf.imagesLeftOut };
+    }
+    case "3ds": {
+      const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
+      return { blob: new Blob([export3ds(d, new Set(job.layers)) as BlobPart], { type: "application/x-3ds" }) };
+    }
+    case "pdf": {
+      const { exportPdf } = await import("@rodeo.build/pdf/write");
+      if (seed !== null) seedRandom(seed);
+      const notes: string[] = [];
+      const bytes = await withHeldImages(d, () => exportPdf(d, { ...job.options, notes }));
+      return { blob: new Blob([bytes as BlobPart], { type: "application/pdf" }), notes };
     }
     case "obj": {
       await withWasm(import("@rodeo.build/obj"), "obj");

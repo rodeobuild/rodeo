@@ -160,8 +160,8 @@ export function askPdfOptions(doc: VwxDocument, spec: PdfDialogSpec): Promise<Pd
  * Prints a PDF from a hidden frame: once the frame has loaded the PDF, the frame's window prints
  * it. When that fails, or the PDF does not load in time, the PDF opens in a new tab to print there.
  */
-export function printPdf(bytes: Uint8Array): void {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+export function printPdf(pdf: Blob): void {
+  const url = URL.createObjectURL(pdf);
   const frame = h("iframe", { cls: "print-frame", attrs: { src: url, title: "PDF to print" } });
   const release = (): void => {
     window.setTimeout(() => {

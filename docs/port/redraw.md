@@ -443,6 +443,10 @@ the default and 31 decoded solids in one file (leaving either out of the message
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
+- EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
+  held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
+  the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
+  not run by the check.
 - SketchUp export by the Rust writer in the worker, 2026-12-22: skp's writer takes its module only once warm, a page warms it
   while the export asks its version, and nothing did in a worker, so there (and for a Save As that asks nothing) the whole file
   went through openskp's TypeScript. `formatWasm.ts` now warms a module as a worker starts it (the codecs' XML reader, gated the
@@ -518,9 +522,8 @@ worker that fails mid-write rejects with its message.
 - Other exports on the Loft sample (page held, worst frame, median wall, from `scripts/.export-bench-scratch.ts`, not kept
   in the repo, 2026-12-22 before the drawing exports above): SketchUp 38,815 ms (38,893), EPS 2,767 (3,382), 3MF and 3DM and
   IFC and COLLADA as above, DXF 1,350 (1,388), 3DS 733 (775), OBJ 767 (821), EMF 1,100 (1,717), PDF 583 (637), FBX 183 (235),
-  SVG 283 (304), PLY 83 (131), GLB 117 (158). Not worth a worker: GLB, PLY, SVG and FBX (under 300 ms held). Still on the page
-  and over 200 ms held: 3DS (733 ms), EMF (1,100 ms) and PDF (583 ms), the next to move, in that order; SketchUp, DXF, EPS and
-  OBJ are done (above).
+  SVG 283 (304), PLY 83 (131), GLB 117 (158). Not worth a worker: GLB, PLY, SVG and FBX (under 300 ms held). SketchUp, DXF, EPS, OBJ, EMF, 3DS
+  and PDF are done (above): no export holds the page over 300 ms now.
 
 ## Notes
 - **Memory still held by a big open drawing (measured 2026-12-22, not started).** Of about 1 GB of buffers behind a public

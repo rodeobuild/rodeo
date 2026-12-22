@@ -43,7 +43,7 @@ export const RELEASES: readonly Release[] = [
 - Undo and redo in big drawings are up to six times faster, and deleting, hiding layers, reordering and adding classes two to three times.
 - Edits to Revit projects show in under half the time.
 - In 3D, moving, recolouring, hiding, undoing and deleting on big models take a fraction of the time, and drawing in plan no longer restarts a Path Traced picture.
-- Big SketchUp, DXF, EPS, OBJ, IFC, Rhino, 3MF and COLLADA exports are written in the background, so you can keep drawing meanwhile.
+- Big exports (SketchUp, DXF, IFC, Rhino, PDF and most others) are written in the background, so you can keep drawing meanwhile.
 - Undo takes far less memory after moving big models.
 - Changing a class's colour or texture updates a big 3D model up to ten times faster.
 - A layer with a very big model on it can be duplicated, and Purge finds what to remove up to ten times faster.

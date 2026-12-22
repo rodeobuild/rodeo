@@ -14,8 +14,7 @@ import { exportForAnyYear, noteSummary } from "@rodeo.build/vwx/oldYearExport";
 import { fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
 import { withWasm } from "./formatWasm.ts";
-import { pageEmf } from "@rodeo.build/emf/write";
-import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, warmLayersPage, type DrawnPage } from "@rodeo.build/pdf/write";
+import { paperScale, warmExportPdf, warmLayersPage, type PdfOptions } from "@rodeo.build/pdf/write";
 import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
 import type { IfcVersion } from "@rodeo.build/ifc/write";
 import { writeIfcFile } from "./ifcWrite.ts";
@@ -23,7 +22,6 @@ import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportGlb } from "@rodeo.build/gltf";
 import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
-import { export3ds } from "@rodeo.build/3ds";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { write3dmFile } from "./rhinoWrite.ts";
@@ -151,6 +149,7 @@ import { SelectTool, forceSelect, forceSelectTarget, selectForMenu } from "./too
 import { exploded, explodedMeshes, onExplode } from "./explode.ts";
 import { hiddenObjects, onHiddenChange, withoutHidden } from "./hiddenObjects.ts";
 import { drawingFile } from "./drawingWrite.ts";
+import type { DrawingAnswer } from "./drawingRun.ts";
 import { isLockedObject } from "./lockedObjects.ts";
 import { mountUnhideButton } from "./objectVisibility.ts";
 import { decodeWaitingXt, stopDecodingXt } from "./parasolidDecode.ts";
@@ -4357,20 +4356,6 @@ export class App {
     }
   }
 
-  /**
-   * The page Export EPSF and Export Metafile write: the layers the drawing shows together at the
-   * active layer's scale. Null, said in a message, when nothing is drawn on them.
-   */
-  private exportPage(): DrawnPage | null {
-    const session = store.session;
-    if (!session) return null;
-    const drawn = this.scene.drawnLayers(store.activeLayerId);
-    const active = drawn.find((l) => l.id === store.activeLayerId) ?? drawn[0];
-    const page = active ? layersPage(withoutHidden(session.doc), drawn.map((l) => l.id), paperScale(active)) : null;
-    if (!page) toast("Nothing is drawn on the layers shown.", "info");
-    return page;
-  }
-
   /** The toast of an export with nothing drawn on the layers shown: false, for the caller to return. */
   private nothingDrawn(): false {
     toast("Nothing is drawn on the layers shown.", "info");
@@ -4415,14 +4400,16 @@ export class App {
   /** File > Export > Export Metafile: the same page as Export EPSF, as a Windows enhanced metafile (EMF), handed to `out` (a download unless given). Resolves true once written. */
   async exportEmf(out: FileOut = download): Promise<boolean> {
     try {
-      const page = this.exportPage();
-      if (!page) return false;
+      const session = store.session;
+      if (!session) return false;
+      const drawn = this.scene.drawnLayers(store.activeLayerId);
+      const active = drawn.find((l) => l.id === store.activeLayerId) ?? drawn[0];
+      if (!active) return this.nothingDrawn();
       const name = baseOf(store.fileName);
-      // written in emf.wasm (about 3 times faster), fetched the first time, or by the TypeScript if it doesn't start
-      await withWasm(import("@rodeo.build/emf"), "emf");
-      const emf = pageEmf(page, name);
-      await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
-      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "progressive JPEGs and very large pictures aren't written");
+      const emf = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "emf", ids: drawn.map((l) => l.id), scale: paperScale(active), name } });
+      if (emf.empty) return this.nothingDrawn();
+      await out(`${name}.emf`, emf.blob);
+      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut ?? 0, "progressive JPEGs and very large pictures aren't written");
       return true;
     } catch (err) {
       toast(`Metafile export failed: ${errorMessage(err)}`);
@@ -4472,8 +4459,7 @@ export class App {
         await out(`${name}.ifc`, await writeIfcFile(doc, layers, store.fileName, version as IfcVersion | undefined));
       }
       else if (format === "3ds") {
-        await withWasm(import("@rodeo.build/3ds"), "3ds");
-        await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+        await out(`${name}.3ds`, (await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "3ds", layers: [...layers] } })).blob);
       }
       else if (format === "3dm") {
         // rhino.wasm runs the writer's quad pairing and the prisms and flats (the converter loads it too; without it they are TypeScript)
@@ -4540,15 +4526,19 @@ export class App {
     if (!options) return false;
     try {
       // what an older PDF version can't hold comes back as notes
-      const notes: string[] = [];
-      const bytes = await withHeldImages(session.doc, () => toPdf(withoutHidden(session.doc), { ...options, notes }));
-      await out(`${baseOf(store.fileName)}.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+      const { blob, notes = [] } = await this.pdfFile(session, options);
+      await out(`${baseOf(store.fileName)}.pdf`, blob);
       if (notes.length) toast(`${notes.join(". ")}.`, "info");
       return true;
     } catch (err) {
       toast(`PDF export failed: ${errorMessage(err)}`);
       return false;
     }
+  }
+
+  /** The drawing without its hidden objects as a PDF, made in a worker when it is big (drawingWrite.ts). */
+  private pdfFile(session: EditSession, options: PdfOptions): Promise<DrawingAnswer> {
+    return drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "pdf", options } });
   }
 
   /** File > Print…: the same dialog with a Print button; the PDF then goes to the print dialog. */
@@ -4564,14 +4554,14 @@ export class App {
     });
     if (!options) return;
     try {
-      const bytes = await withHeldImages(session.doc, () => toPdf(withoutHidden(session.doc), options));
+      const { blob } = await this.pdfFile(session, options);
       // the desktop app has no second window for the print dialog: its PDF is saved, to be opened and printed
       if (inShell()) {
-        downloadBlob(`${baseName(store.fileName)}.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+        downloadBlob(`${baseName(store.fileName)}.pdf`, blob);
         toast("Saved as a PDF: open it to print", "info");
         return;
       }
-      printPdf(bytes);
+      printPdf(blob);
     } catch (err) {
       toast(`Print failed: ${errorMessage(err)}`);
     }

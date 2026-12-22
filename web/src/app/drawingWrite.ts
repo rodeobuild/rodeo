@@ -16,9 +16,9 @@ import type { DrawingRequest } from "./drawingWrite.worker.ts";
 /**
  * A drawing with this many records or more is written in a worker. What the page was held for on public samples, by records:
  * SketchUp 0.5 s at 18,000, 1.5 s at 187,000 and 34 s at 1.3 million; EPS 650 ms, DXF 150 and OBJ 50 at 187,000, all three under
- * 20 at 22,000. A worker holds it for one or two frames and adds 50 to 150 ms in all.
+ * 20 at 22,000; EMF 280 ms, PDF and 3DS 50 at 187,000, and 1.5 s, 0.5 and 0.85 at 1.3 million. A worker holds it for one or two frames and adds 50 to 150 ms in all.
  */
-export const DRAWING_FROM_RECORDS: Readonly<Record<DrawingJob["format"], number>> = { skp: 10_000, dxf: 50_000, eps: 50_000, obj: 100_000 };
+export const DRAWING_FROM_RECORDS: Readonly<Record<DrawingJob["format"], number>> = { skp: 10_000, dxf: 50_000, eps: 50_000, obj: 100_000, emf: 100_000, "3ds": 300_000, pdf: 500_000 };
 
 /** What a drawing's job takes besides the job: the objects hidden in the open drawing. */
 export interface DrawingCall {

@@ -38,7 +38,7 @@ const FILES: readonly string[] = [
 const DUMP = process.env.DUMP;
 const dumpBytes = DUMP ? "await (async () => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); })()" : "null";
 /** The formats whose export is checked: each has a worker route. */
-const FORMATS: readonly string[] = ["ifc", "3dm", "3mf", "dae", "skp", "dxf", "eps", "obj"];
+const FORMATS: readonly string[] = ["ifc", "3dm", "3mf", "dae", "skp", "dxf", "eps", "obj", "emf", "3ds", "pdf"];
 
 const args = process.argv.slice(2);
 const formats = FORMATS.filter((f) => !args.length || args.some((a) => f.includes(a)));
@@ -150,6 +150,13 @@ for (const format of formats) {
         const fmt = window.__fmt.SAVE_FORMATS.find((f) => f.id === ${JSON.stringify(format)});
         try {
           let got = false;
+          // Export PDF always asks its options: the first ones, once the dialog is up
+          if (fmt.id === "pdf") {
+            const press = setInterval(() => {
+              const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Export" && x.offsetParent);
+              if (b) { clearInterval(press); b.click(); }
+            }, 20);
+          }
           const ok = await window.__app.writeDrawingAs(fmt, async (n, b) => {
             const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join("");
             got = { size: b.size, digest, bytes: ${dumpBytes} };
