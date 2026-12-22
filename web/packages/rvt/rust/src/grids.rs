@@ -187,6 +187,12 @@ fn frame_at(dv: &[u8], at: i64) -> bool {
     if at < 0 || at + 48 > dv.len() as i64 {
         return false;
     }
+    // the same test in bytes first, which fails most positions without a read of the doubles: y2 is 1 (its top byte, at
+    // + 47, is 0x3F), and the X axis has a horizontal length of 1, so one of its two components is at least 0.707 (its top
+    // byte, at + 7 or at + 15, is 0x3F or more, sign aside). Each is a necessary condition, so the answer is the same.
+    if dv[(at + 47) as usize] != 0x3f || !((dv[(at + 7) as usize] & 0x7f) >= 0x3f || (dv[(at + 15) as usize] & 0x7f) >= 0x3f) {
+        return false;
+    }
     let x0 = f64le(dv, at);
     let x1 = f64le(dv, at + 8);
     let x2 = f64le(dv, at + 16);
@@ -219,6 +225,11 @@ fn copy_agrees(dv: &[u8], frame: i64) -> bool {
 /// The name at `p` (its first character), or None when the bytes there are not a short ASCII name.
 fn name_at(dv: &[u8], p: i64) -> Option<String> {
     if p < 4 || p + 2 > dv.len() as i64 {
+        return None;
+    }
+    // the count is 1 to 3: its first byte says so when the three above it are zero (the count is one u32 little-endian)
+    let k = (p - 4) as usize;
+    if dv[k + 1] | dv[k + 2] | dv[k + 3] != 0 || !(1..=3).contains(&dv[k]) {
         return None;
     }
     let count = u32le(dv, p - 4) as i64;

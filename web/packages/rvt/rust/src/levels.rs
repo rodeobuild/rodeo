@@ -2,7 +2,7 @@
 //! and from its record body (layouts A, B and C), and levelsOfPartitions, step for step.
 
 use crate::bytes::{f64le, u16le, u32le};
-use crate::grids::places_of;
+use crate::grids::{self, places_of};
 use crate::ids::Ids;
 use rodeo_format::{js, Obj, Value};
 use std::collections::{HashMap, HashSet};
@@ -90,6 +90,18 @@ fn horizontal_frame_at(dv: &[u8], q: i64) -> bool {
     if q < 24 || q + 48 > dv.len() as i64 {
         return false;
     }
+    // the same tests in bytes first, each a necessary condition: the two z components are under 1e-9 in size (their top
+    // bytes, sign aside, are at most 0x3E), and each horizontal axis is a unit vector with its z at 0, so one of its two
+    // components is at least 0.707 (a top byte of 0x3F or more)
+    let top = |at: i64| (dv[at as usize] & 0x7f) as u32;
+    // the X axis first: most positions fail there (a zero-filled run never passes it)
+    if !(top(q + 7) >= 0x3f || top(q + 15) >= 0x3f)
+        || !(top(q + 31) >= 0x3f || top(q + 39) >= 0x3f)
+        || top(q + 23) > 0x3e
+        || top(q + 47) > 0x3e
+    {
+        return false;
+    }
     // the two z components first: most positions fail there, and every test is a pure read, so the order gives the same answer
     if !(f64le(dv, q + 16).abs() < 1e-9 && f64le(dv, q + 40).abs() < 1e-9) {
         return false;
@@ -160,11 +172,14 @@ pub fn read_level_frame(part: &[u8], name_start: i64) -> Option<(String, f64, i6
 }
 
 /// Every position in `part` that reads as a counted name (frame_name_at), ascending: found in one pass over the bytes.
-fn names_of(part: &[u8]) -> Vec<i64> {
+pub fn names_of(part: &[u8]) -> Vec<i64> {
     let mut out = Vec::new();
     let mut p: i64 = 4;
     while p + 2 <= part.len() as i64 {
-        if frame_name_at(part, p).is_some() {
+        // the count (3 to 60) is one u32 little-endian four bytes before the name: its three high bytes are zero, so the
+        // first byte says whether frame_name_at can pass
+        let k = (p - 4) as usize;
+        if part[k + 1] | part[k + 2] | part[k + 3] == 0 && (FRAME_NAME_MIN as u8..=FRAME_NAME_MAX as u8).contains(&part[k]) && frame_name_at(part, p).is_some() {
             out.push(p);
         }
         p += 1;
@@ -187,12 +202,11 @@ fn frames_of(part: &[u8]) -> Vec<i64> {
 
 /// Every level in `part` found from the census ids (findLevelFrames): the candidates, the distance most ids give, and
 /// each id's first candidate at that distance, sorted by elevation, then id.
-pub fn find_level_frames(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usize>>) -> Vec<LevelFrame> {
+pub fn find_level_frames(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usize>>, names: &[i64]) -> Vec<LevelFrame> {
     let mut candidates: Vec<LevelFrame> = Vec::new();
     // The names are listed once (names_of), and each id's places walk them in step: a place's names sit NAME_AFTER_ID_MIN to
     // NAME_AFTER_ID_MAX after it, and a place list is ascending, so the walk only moves forward. The frame a name reads is the
     // first position FRAME_MIN to FRAME_MAX after it that starts a frame with its copy: those positions are listed once too.
-    let names = names_of(part);
     let mut frames: Option<Vec<i64>> = None;
     for &id in &ids.list {
         let Some(at_list) = places.get(&id) else { continue };
@@ -306,13 +320,12 @@ pub fn find_level_records(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usiz
 
 /// Layout C's levels in one partition (findLevelsNamedBefore): a counted name with an id 150 to 170 bytes after it,
 /// and a nonzero whole-millimetre double 247 bytes before the name. Each id once, at its first place.
-pub fn find_levels_named_before(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usize>>) -> Vec<LevelRecord> {
+pub fn find_levels_named_before(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usize>>, names: &[i64]) -> Vec<LevelRecord> {
     let mut found: HashMap<u32, LevelRecord> = HashMap::new();
     let mut sorted: Vec<u32> = ids.list.clone();
     sorted.sort();
     // the counted names, found once: a name the body below reads is one of them (the same count and characters), and each
     // place's names 150 to 170 bytes before it are walked nearest first, as the loop over the distance did
-    let names = names_of(part);
     for &id in &sorted {
         let Some(at_list) = places.get(&id) else { continue };
         let mut first = 0usize;
@@ -373,21 +386,52 @@ pub fn find_levels_named_before(part: &[u8], ids: &Ids, places: &HashMap<u32, Ve
 /// The levels of a whole file from its inflated partitions (levelsOfPartitions): a datum frame first, then layout C,
 /// then the records of layouts B and A, each for an id the earlier ones do not read. Sorted by elevation, then id.
 pub fn levels_of_partitions(parts: &[&[u8]], level_ids: &Ids) -> Vec<LevelRecord> {
-    let places: Vec<HashMap<u32, Vec<usize>>> = parts.iter().map(|p| places_of(p, level_ids)).collect();
+    combine(parts.iter().map(|p| part_levels(p, level_ids)).collect())
+}
+
+/// The levels of a whole compound file (levelsOfFile in rvtRecordLevels.ts): each Partitions stream is inflated and searched in
+/// turn, so one inflated partition is held at a time (not all of them, and not copied out to the caller and back in).
+pub fn levels_of_file(file: &[u8], level_ids: &Ids) -> Result<Vec<LevelRecord>, String> {
+    let compound = rodeo_codecs::cfb::read_compound_file(file)?;
+    let mut parts = Vec::new();
+    for i in 0..compound.len() {
+        if !compound.name(i).starts_with("Partitions/") {
+            continue;
+        }
+        let stream = compound.read_at(i)?;
+        let inflated = grids::inflate_partition(&stream).bytes;
+        drop(stream);
+        parts.push(part_levels(&inflated, level_ids));
+    }
+    Ok(combine(parts))
+}
+
+/// What the three readers find in one partition, each list in its own order: the datum frames, layout C, and the records of
+/// layouts B and A (combine takes them pass by pass, partition by partition).
+struct PartLevels {
+    passes: [Vec<LevelRecord>; 3],
+}
+
+fn part_levels(part: &[u8], level_ids: &Ids) -> PartLevels {
+    let places = places_of(part, level_ids);
+    // the counted names are listed once for the two passes that walk them
+    let names = names_of(part);
+    let frames = find_level_frames(part, level_ids, &places, &names)
+        .into_iter()
+        .map(|f| LevelRecord { id: f.id, name: f.name, elevation_feet: f.elevation_feet, offset: f.offset, layout: "frame" })
+        .collect();
+    PartLevels { passes: [frames, find_levels_named_before(part, level_ids, &places, &names), find_level_records(part, level_ids, &places)] }
+}
+
+/// The first answer for each id, taking the frames of every partition first, then layout C, then the records, each in the
+/// partitions' order; sorted by elevation, then id.
+fn combine(mut parts: Vec<PartLevels>) -> Vec<LevelRecord> {
     let mut by_id: HashMap<u32, LevelRecord> = HashMap::new();
-    for (k, part) in parts.iter().enumerate() {
-        for f in find_level_frames(part, level_ids, &places[k]) {
-            by_id.entry(f.id).or_insert(LevelRecord { id: f.id, name: f.name, elevation_feet: f.elevation_feet, offset: f.offset, layout: "frame" });
-        }
-    }
-    for (k, part) in parts.iter().enumerate() {
-        for rec in find_levels_named_before(part, level_ids, &places[k]) {
-            by_id.entry(rec.id).or_insert(rec);
-        }
-    }
-    for (k, part) in parts.iter().enumerate() {
-        for rec in find_level_records(part, level_ids, &places[k]) {
-            by_id.entry(rec.id).or_insert(rec);
+    for pass in 0..3 {
+        for part in parts.iter_mut() {
+            for rec in std::mem::take(&mut part.passes[pass]) {
+                by_id.entry(rec.id).or_insert(rec);
+            }
         }
     }
     let mut out: Vec<LevelRecord> = by_id.into_values().collect();
