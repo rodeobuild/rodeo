@@ -398,9 +398,9 @@ their first use waiting. The PDF reader (about 300 KB) stays at start by the dec
 
 Measurement notes: the start page's HTML is visible before any script runs, so "welcome" is not a working screen; the
 first real answer is the menu. First paint is not captured in the cold runs (reads 0). The page's script parse is the
-Debugger's scriptParsed (it counts wasm too); workers are not counted. One thing not explained: on the slow warm load the
-start page shows at 1,085 to 1,260 ms against 144 ms cold, which the service worker's path for the HTML or the styles may
-explain; not looked into here.
+Debugger's scriptParsed (it counts wasm too); workers are not counted. The slow warm load's 1,085 to 1,260 ms
+"welcome" is the measurement, not the page: first contentful paint in the same runs is 156 to 260 ms. The scripts come
+from the service worker's cache and keep the page busy, so the test gets its turn to look only once they are done.
 
 ## Resolved weak points
 
@@ -763,8 +763,7 @@ Where the time goes now (one profile, `--top 40`): after the call (about 220 of 
 - `buildModel3d` 105 ms in all with `walkChildren`; `setModel` 18 ms; `bufferData` 2.6 ms.
 
 Inside the call (about 79 ms): `moveObjects` → `translate` 19 ms (`translateRecord`, `planBounds` 9 ms self), `commit` 56 ms
-(`onDocChange`: quickstart's `hasObjects` → `index` → `objectIndex.update` 42 ms, of which `patch` 19, and `replaceInfo`'s
-`indexOf` per moved object; the timelapse's `pack` → `movedOf` 12 ms).
+(`onDocChange`: quickstart's `hasObjects` → `index` → `objectIndex.update` 42 ms, of which `patch` 19; the timelapse's `pack` → `movedOf` 12 ms).
 
 Tried, in this order (median of three per row, alternated where two were run):
 
@@ -783,6 +782,5 @@ Not tried, and why: shifting the old plan lines for a moved mesh (not bit-exact,
 remade meshes into one wasm call (the variant above shows the per-mesh boundary cost; a batch would need the whole walk
 inside the module, which op 941 already does for big drawings, and the sh3d home is below its threshold); group 20's rebuild
 (`rehangSpliced`, `hold`, `splicedRecs`, 51 ms: already walks only the records the splice reached, so no whole-list walk was
-found to remove; not profiled further). Open for a next session: `objectIndex.replaceInfo` looks each moved object up
-with `indexOf` in its layer's list (a map from object to position would drop it: about 0.5 ms here, more on a layer of
-thousands); the timelapse's `movedOf` (12 ms per move) could run after the frame, if its inputs are kept.
+found to remove; not profiled further). Moved objects are not looked up with `indexOf`: `patchInside` has a map of places, and
+`replaceInfo` runs only for an object renamed. Open for a next session: the timelapse's `movedOf` (12 ms per move) could run after the frame, if its inputs are kept.
