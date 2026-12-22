@@ -1358,6 +1358,10 @@ export class Model implements VwxDocument {
   recAt(i: number): Rec | undefined {
     return this.recList.get(i);
   }
+  /** A reader of the records by index, quickest going up (Chunked.monotone). */
+  recReader(): (i: number) => Rec | undefined {
+    return this.recList.monotone();
+  }
   roots: Rec[] = [];
   /**
    * The Recs a container was split into (the constructor), for the first rebuild to hang; null after it.

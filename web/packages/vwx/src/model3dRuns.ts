@@ -71,19 +71,45 @@ function isShell(c: Rec): boolean {
   return c.children.length === 0 && (NOT_GEOMETRY.has(c.type) || PLAN_ONLY.has(c.type) || c.type === AUX || c.kind === 0);
 }
 
-/** The bytes of a record and everything it holds. */
-function subtreeBytes(r: Rec): number {
-  let n = r.data.length;
-  for (const c of r.children) n += subtreeBytes(c);
-  return n;
+/** The record after the last one `r` holds, or after `r` itself: a record and everything it holds stand together in the file's order. */
+function endOf(r: Rec): number {
+  let last = r;
+  while (last.children.length) last = last.children[last.children.length - 1]!;
+  return last.index + 1;
 }
 
-/** Adds a record and everything it holds to `into`, and to `added` the ones that were not there. */
-function addSubtree(r: Rec, into: Set<Rec>, added?: Rec[]): void {
-  if (into.has(r)) return;
-  into.add(r);
-  added?.push(r);
-  for (const c of r.children) addSubtree(c, into, added);
+/** What a record and everything it holds take, for any record of `doc`: the difference of two running totals. */
+function subtreeSizes(doc: Model): (r: Rec) => number {
+  const upTo = new Float64Array(doc.dataList.length + 1);
+  let i = 0;
+  let total = 0;
+  for (const d of doc.dataList) upTo[++i] = total += d.length;
+  return (r) => upTo[endOf(r)]! - upTo[r.index]!;
+}
+
+/** Records by their places in the drawing, as [start, end) pairs, each place once. */
+class Places {
+  readonly pairs: number[] = [];
+  private readonly has: Uint8Array;
+
+  constructor(records: number, from?: Places) {
+    this.has = new Uint8Array(records);
+    if (from) for (let k = 0; k < from.pairs.length; k += 2) this.add(from.pairs[k]!, from.pairs[k + 1]!);
+  }
+
+  /** Adds the records of [start, end), whose first holds the rest; nothing when that one is in already. */
+  add(start: number, end: number): void {
+    if (this.has[start]) return;
+    this.has.fill(1, start, end);
+    this.pairs.push(start, end);
+  }
+
+  /** Calls `each` with every place, in order. */
+  inOrder(each: (i: number) => void): void {
+    const starts = Array.from({ length: this.pairs.length / 2 }, (_, k) => 2 * k).sort((a, b) => this.pairs[a]! - this.pairs[b]!);
+    let at = 0;
+    for (const k of starts) for (at = Math.max(at, this.pairs[k]!); at < this.pairs[k + 1]!; at++) each(at);
+  }
 }
 
 /**
@@ -106,7 +132,7 @@ const planned = new WeakMap<Model, { at: unknown; cap: number; whole: number; pl
 /** The runs and what every run shares (see planRuns). */
 interface Plan {
   readonly runs: Unit[][];
-  readonly globals: Rec[];
+  readonly globals: Places;
   readonly defs: ReadonlyMap<number, Rec>;
   readonly placements: ReadonlyMap<Rec, number>;
 }
@@ -119,7 +145,8 @@ export function checkRunCap(doc: Model): number {
   let total = 0;
   for (const d of doc.dataList) total += d.length;
   let design = 0;
-  for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) design += subtreeBytes(l);
+  const bytesOf = subtreeSizes(doc);
+  for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) design += bytesOf(l);
   return Math.max(4096, Math.floor(total / 6) + 2 * (total - design));
 }
 
@@ -131,8 +158,9 @@ export let planRefusal = "";
 
 function makePlan(doc: Model, cap: number, whole: number): Plan | null {
   planRefusal = "";
+  const bytesOf = subtreeSizes(doc);
   let total = 0;
-  for (const r of doc.roots) total += subtreeBytes(r);
+  for (const r of doc.roots) total += bytesOf(r);
   if (total <= whole) {
     planRefusal = "within the whole-drawing size";
     return null;
@@ -140,7 +168,7 @@ function makePlan(doc: Model, cap: number, whole: number): Plan | null {
   const design = new Set(doc.layerRecs.filter((l) => l.data[layerKindAt(l.data)] === 1));
   const units: Unit[] = [];
   const planNode = (n: Rec, ancestors: readonly Rec[]): boolean => {
-    const bytes = subtreeBytes(n);
+    const bytes = bytesOf(n);
     if (bytes <= cap) {
       units.push({ rec: n, ancestors, bytes });
       return true;
@@ -159,16 +187,20 @@ function makePlan(doc: Model, cap: number, whole: number): Plan | null {
   }
   // the drawing's other records: every top-level record but the design layers, whole (names, classes, formats, resources,
   // the symbols on top), and the other layers as shells of themselves
-  const globalSet = new Set<Rec>();
+  const globals = new Places(doc.dataList.length);
+  let globalBytes = 0;
+  const share = (r: Rec): void => {
+    globals.add(r.index, endOf(r));
+    globalBytes += bytesOf(r);
+  };
   for (const r of doc.roots) {
     if (design.has(r)) continue;
     if (r.type === LAYER) {
-      globalSet.add(r);
-      for (const c of r.children) if (isShell(c)) addSubtree(c, globalSet);
-    } else addSubtree(r, globalSet);
+      globals.add(r.index, r.index + 1);
+      globalBytes += r.data.length;
+      for (const c of r.children) if (isShell(c)) share(c);
+    } else share(r);
   }
-  let globalBytes = 0;
-  for (const r of globalSet) globalBytes += r.data.length;
   if (globalBytes * 2 > cap) {
     planRefusal = "the drawing's tables are over half a run";
     return null;
@@ -180,7 +212,7 @@ function makePlan(doc: Model, cap: number, whole: number): Plan | null {
   let size = globalBytes;
   const costOf = (u: Unit): number => {
     let n = u.bytes;
-    for (const a of u.ancestors) if (!seen.has(a)) n += a.data.length + a.children.filter(isShell).reduce((s, c) => s + subtreeBytes(c), 0);
+    for (const a of u.ancestors) if (!seen.has(a)) n += a.data.length + a.children.filter(isShell).reduce((s, c) => s + bytesOf(c), 0);
     return n;
   };
   for (const u of units) {
@@ -195,43 +227,44 @@ function makePlan(doc: Model, cap: number, whole: number): Plan | null {
     cur.push(u);
   }
   if (cur.length) runs.push(cur);
-  return { runs, globals: Array.from(globalSet), defs: doc.symbols, placements: placementsOf(doc) };
+  return { runs, globals, defs: doc.symbols, placements: placementsOf(doc) };
 }
 
 /**
  * The records of one run, in file order, and the placements of the definitions among them.
  */
-function runOf(units: readonly Unit[], globals: readonly Rec[], defs: ReadonlyMap<number, Rec>, placements: ReadonlyMap<Rec, number>): Run {
-  const set = new Set<Rec>(globals);
-  // the records added since the last look at them: each is scanned for the symbol definitions it places
-  const fresh: Rec[] = [];
+function runOf(doc: Model, units: readonly Unit[], plan: Plan): Run {
+  const places = new Places(doc.dataList.length, plan.globals);
+  const shared = places.pairs.length;
   const ancestors = new Set<Rec>();
   for (const u of units) {
     for (const a of u.ancestors) {
       if (ancestors.has(a)) continue;
       ancestors.add(a);
       // the ancestor itself and its shells: its other members are the other runs'
-      if (!set.has(a)) {
-        set.add(a);
-        fresh.push(a);
-      }
-      for (const c of a.children) if (isShell(c)) addSubtree(c, set, fresh);
+      places.add(a.index, a.index + 1);
+      for (const c of a.children) if (isShell(c)) places.add(c.index, endOf(c));
     }
-    addSubtree(u.rec, set, fresh);
+    places.add(u.rec.index, endOf(u.rec));
   }
   // the symbol definitions the run's instances place, and the ones they place, until none is new
-  for (let k = 0; k < fresh.length; k++) {
-    const r = fresh[k]!;
-    if (r.type !== SYMBOL_INSTANCE) continue;
-    const def = defs.get(u16(r.data, 0x8e));
-    if (def) addSubtree(def, set, fresh);
+  for (let k = shared; k < places.pairs.length; k += 2) {
+    const at = doc.recReader();
+    for (let i = places.pairs[k]!; i < places.pairs[k + 1]!; i++) {
+      const r = at(i)!;
+      if (r.type !== SYMBOL_INSTANCE) continue;
+      const def = plan.defs.get(u16(r.data, 0x8e));
+      if (def) places.add(def.index, endOf(def));
+    }
   }
-  const recs = [...set].sort((a, b) => a.index - b.index);
+  const at = doc.recReader();
+  const recs: Rec[] = [];
   const placed: number[] = [];
-  recs.forEach((r, i) => {
-    if (r.type !== SYMBOL_DEFINITION) return;
-    const n = placements.get(r);
-    if (n !== undefined) placed.push(i, n);
+  places.inOrder((i) => {
+    const r = at(i)!;
+    const n = r.type === SYMBOL_DEFINITION ? plan.placements.get(r) : undefined;
+    if (n !== undefined) placed.push(recs.length, n);
+    recs.push(r);
   });
   return { recs, placed };
 }
@@ -312,7 +345,7 @@ export function model3dByRuns(doc: Model, cap = RUN_BYTES, whole = MIRROR_MAX_BY
   const steps = currentTurnSteps();
   const max = csgLimit();
   for (const units of plan.runs) {
-    const run = runOf(units, plan.globals, plan.defs, plan.placements);
+    const run = runOf(doc, units, plan);
     const held = openRun(run);
     if (!held) return refuse("a run could not be held");
     try {
@@ -364,7 +397,7 @@ export function modelTreeByRuns(doc: Model, cap = RUN_BYTES, whole = MIRROR_MAX_
   const objects: ModelTree["objects"] = [];
   const byId = new Map<string, ModelTree["objects"][number]>();
   for (const units of plan.runs) {
-    const run = runOf(units, plan.globals, plan.defs, plan.placements);
+    const run = runOf(doc, units, plan);
     const held = openRun(run);
     if (!held) return refuse("a run could not be held");
     try {
