@@ -174,6 +174,13 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     copies in the drawing (the same list on 32 public drawings). Duplicating a layer of over 64 MB failed ("clipboard data is
     too large", the limit for a paste from outside): it takes up to 1 GB now, and big copies hold the drawing's own records
     rather than two copies of them, 6.7 to 3.7 s for all 463 MB of the home.
+  - A class's changed colour or texture threw every 3D mesh away and made them all again. Now only what is in the class, or
+    places a symbol with something in it, is made again (`inClasses`, `web/packages/vwx/src/model3d.ts`): 1,501 to 135 ms on the
+    home, 775 to 102 on the IFC house. `model3dClasses.check.ts`: 776 class edits on 32 public drawings equal to a build from
+    nothing, 87% of meshes kept, two planted faults caught.
+  - Big 2D drawings (2026-12-22, a DGN of 66,054 objects, one of 29,565 and a DXF of 33,336): every everyday command is shown
+    within 95 ms, most within 50; past 150 only a layer duplicated (699), deleted (235) or raised (219) and 20 objects grouped
+    and ungrouped (170), all on the biggest. `ops-bench.ts` has the three.
   - Left, measured: duplicating the 200 biggest objects 1,070 ms (some 200 MB of new records), a layer's elevation 770 (every
     mesh's plan lines are made again for a change of height), turning or resizing 200 165. Colouring all of an imported house
     copied four times 1.5 s: every face carries its mesh's colour.
@@ -274,7 +281,8 @@ timelapse's recorder held the new records again, for as long as the drawing was 
 - **Timelapse** (`web/src/features/timelapse/record.ts`): big records kept and stored as differences too; past 64 MB, changes
   already in the browser's storage are let go of and read back when a timelapse is made.
 - 60 nudges of the Sweet Home model add 0.4 GB; the vertex lists alone were 4.5 GB, more than a tab has.
-- Open: a turn or a move along two axes still keeps about half its bytes; a nudge could be kept as its arithmetic.
+- A move is kept as its arithmetic since 2026-12-22 (`movedOf`, above): about 4% of a mesh's bytes along any axes. Open: a turn still
+  keeps about half.
 
 What is left open is the format's own: the Sweet Home drawing is 1.28 million records, 463 MB of bytes in buffers with
 5 MB to spare, 282 MB of it mesh faces at 221 bytes each, of which 206 are the same head on every face of a mesh; and
@@ -422,13 +430,63 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
 
 Big exports no longer hold the page: the writer runs in a worker of its own (`ifcWrite.ts`, `rhinoWrite.ts`, `modelWrite.ts`,
 with the shared `writeInWorker` in `exportAside.ts`), and a model under 50,000 triangles stays on the page (the worker's start
-costs more than the page is held for). The bytes are the same on both routes: `web/scripts/export-check.ts` writes each
+costs more than the page is held for). A drawing export that reads the drawing itself (SketchUp, DXF, EPS, OBJ) goes to
+`drawingWrite.worker.ts`: the page sends the drawing's records in one message and the worker makes the drawing from them and
+runs the same job (`drawingRun.ts`) as the page would; a drawing under 10,000 records for SketchUp, 50,000 for DXF and EPS
+or 100,000 for OBJ, or one with parts still in its file, stays on the page. The page's 3D resolution and the Parasolid solids
+it has decoded go too, as neither is in the records. The bytes are the same on both routes: `web/scripts/export-check.ts` writes each
 drawing both ways on the dev server and compares SHA-256 digests, with the clock and the random numbers seeded
 (`exportAside.ts`, compiled out of a production build; the production JavaScript has no trace of it). Latest run: 37 of 37
-pairs the same over 10 public files (IFC, 3DM, 3MF, COLLADA), the worker route ran for 17 of them. A planted one-byte
+pairs the same over 10 public files (IFC, 3DM, 3MF, COLLADA), the worker route ran for 17 of them. Drawing exports, 2026-12-22:
+44 of 44 pairs the same over 11 files (SketchUp, DXF, EPS, OBJ), the worker route ran for all 44, with a resolution that isn't
+the default and 31 decoded solids in one file (leaving either out of the message was caught). A planted one-byte
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
+- EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
+  held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
+  the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
+  not run by the check.
+- SketchUp export by the Rust writer in the worker, 2026-12-22: skp's writer takes its module only once warm, a page warms it
+  while the export asks its version, and nothing did in a worker, so there (and for a Save As that asks nothing) the whole file
+  went through openskp's TypeScript. `formatWasm.ts` now warms a module as a worker starts it (the codecs' XML reader, gated the
+  same way, gets it in the import workers too). The Loft (567 MB) then ran the module out of its 4 GB: the stream was copied
+  before it was read, the file was held up to three times, and each edge and textured face had a list or a map of its own. Now
+  the stream is taken, the file is written once as the answer, sections grow by a quarter, and the maps hash cheaply
+  (`packages/skp/rust/src/fast.rs`). In all, worker against the TypeScript on the page (the same bytes): Loft 13.3 s against 33.6,
+  344,000-record IFC 1.6 against 3.0, 187,000-record one 0.95 against 1.5. The module's memory: over 4 GB (it failed) to 2.56 GB,
+  most of it one 162 MB object's faces. In Node 10.2 to 7.9 s. Left: the recorder's TypeScript, 1.5 s of that.
+- Drawing exports in a worker, 2026-12-22 (`drawingWrite.ts`, `drawingRun.ts`, `drawingWrite.worker.ts`). Sweet Home 3D Loft,
+  1,276,192 records, 463 MB of record bytes; one structured clone of them takes 334 ms on the page (the worker route's worst
+  frame). Dev server, one run each, shared Mac (other teams' jobs ran alongside, so totals move by about 5 to 10%):
+
+  | Export (output) | Page before: total / worst frame | Page now: total / worst frame | Worker forced: total / worst frame | Gate (worker): total / worst frame |
+  |---|---|---|---|---|
+  | SketchUp (567 MB) | 35,446 / 34,965 ms | 37,823 / 37,265 ms | 36,954 / 217 ms | 33,971 / 183 ms |
+  | DXF (281 MB) | 1,520 / 1,517 ms | 1,513 / 1,483 ms | 2,497 / 200 ms | 2,565 / 200 ms |
+  | EPS (61 MB) | 3,850 / 3,217 ms | 3,892 / 3,217 ms | 4,195 / 217 ms | 4,182 / 150 ms |
+  | OBJ (102 MB) | 810 / 783 ms | 819 / 783 ms | 1,764 / 167 ms | 1,784 / 183 ms |
+
+  Peak JS heap of the page: SketchUp 3,724 MB on the page against 968 MB with the worker (the worker's own heap is not
+  measured). The worker costs wall time (DXF +0.9 to +1.0 s, OBJ +0.9 s, EPS +0.3 s, SketchUp about +0 to +3 s in noise): the
+  clone and the worker's own build of the drawing (its index and meshes, which the page had already). The worker is
+  worth it where the page is held: the SketchUp page hold is the writer's whole time, DXF, EPS and OBJ are held 0.8 to 3 s
+  on the Loft and 17 to 100 ms on a 21,000-record drawing (under the gate, the page keeps them).
+- Gate, drawing exports, 2026-12-22 (page and worker forced; worst frame, total): Sweet Home 3D Example2, 21,242 records:
+  SketchUp page 17 ms worst (288 total), worker 17 (325); DXF 17 (31), worker 17 (110); EPS 50 (85), worker 17 (138); OBJ
+  17 (22), worker 17 (92). Example3, 180,177 records: SketchUp page 2,033 (2,166), worker 17 (2,429); DXF 300 (308), worker 17
+  (440); EPS 650 (761), worker 17 (878); OBJ 100 (142), worker 17 (288). SketchUp holds the page 533 ms for a drawing of 18,240 records of
+  solids, so its gate is 10,000.
+- Checks, drawing exports: `export-check.ts skp dxf eps obj` over 10 public files (IFC x5, SH3D, DXF, SKP, 3DM, VWX): 39 of 39
+  pairs the same (SketchUp 566,749,473 bytes, DXF 280,980,347, EPS 60,986,696, OBJ 102,222,609 on the Loft). A planted fault
+  (the worker drops one record from the middle of the Loft) was reported DIFFERENT (the file came out 123 bytes shorter); the
+  plant was removed. Production build (`vite build`, main chunk 3,718,709 bytes before, 3,721,823 after: +3.1 KB raw, +1.2 KB
+  gzip; `drawingWrite.worker` 361 KB, its own asset): Loft dropped on the window, File > Export > Export SketchUp, the download
+  566,749,473 bytes (the dev server's size), `drawingWrite.worker` fetched, 36.5 s to the download.
+- Not moved: glTF (worst frame 100 ms) and FBX (worst 200 to 233 ms). A FBX worker held the page 400 ms on the Loft (the clone),
+  so it would have held longer than the page does.
+- Open: the OBJ text of the same drawing differs from one page load to the next (Loft and AC20-FZK-Haus, same size, different
+  order), on the page route alone, so the check's comparison holds within a page only. Not investigated here.
 - IFC export in a worker, 2026-12-22: clinic (279 MB output) page held 3,833 to 3,967 ms worst, a worker with the input
   sent in pieces about 100 ms worst, median wall 3,635 ms against 3,900 (-7%). Sweet Home 3D Loft (196 MB): page 2,300 to
   2,717 ms worst, worker 17 ms steady (417 to 667 ms on the first, cold, export).
@@ -462,10 +520,10 @@ worker that fails mid-write rejects with its message.
 - Mid-write failure, 2026-12-22: a throw in the 3DM worker's `try` reached the user as the toast "Rhino 3DM export failed:
   planted: worker failed mid-write" (dev server, Playwright). The plant was removed afterwards.
 - Other exports on the Loft sample (page held, worst frame, median wall, from `scripts/.export-bench-scratch.ts`, not kept
-  in the repo): SketchUp 38,815 ms (38,893), EPS 2,767 (3,382), 3MF and 3DM and IFC and COLLADA as above, DXF 1,350
-  (1,388), 3DS 733 (775), OBJ 767 (821), EMF 1,100 (1,717), PDF 583 (637), FBX 183 (235), SVG 283 (304), PLY 83 (131),
-  GLB 117 (158). Not worth a worker: GLB, PLY, SVG and FBX (under 300 ms held). Worth one next, in order: SketchUp
-  (38.8 s), EPS (2.8 s), DXF (1.35 s), OBJ and 3DS (0.7 to 0.8 s), EMF (1.1 s), PDF (0.6 s, marginal).
+  in the repo, 2026-12-22 before the drawing exports above): SketchUp 38,815 ms (38,893), EPS 2,767 (3,382), 3MF and 3DM and
+  IFC and COLLADA as above, DXF 1,350 (1,388), 3DS 733 (775), OBJ 767 (821), EMF 1,100 (1,717), PDF 583 (637), FBX 183 (235),
+  SVG 283 (304), PLY 83 (131), GLB 117 (158). Not worth a worker: GLB, PLY, SVG and FBX (under 300 ms held). SketchUp, DXF, EPS, OBJ, EMF, 3DS
+  and PDF are done (above): no export holds the page over 300 ms now.
 
 ## Notes
 - **Memory still held by a big open drawing (measured 2026-12-22, not started).** Of about 1 GB of buffers behind a public

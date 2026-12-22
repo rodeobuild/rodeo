@@ -18,11 +18,63 @@
 //! pin being corner, u, v), `lines` (Nums: each polyline, its count then its corners).
 
 use rodeo_format::{js, Obj, Value};
-use std::collections::{HashMap, HashSet};
+use crate::fast::{take_nums, FxMap, FxSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 type V3 = [f64; 3];
-type Uv = HashMap<u32, [f64; 2]>;
+
+/** Corners a face's (u, v) are kept for in a list; past it, in a map too */
+const UV_LIST: usize = 12;
+
+/** The (u, v) of a face's corners: a list for the few most faces have (a map each took hundreds of MB on a big mesh) */
+#[derive(Clone, Default)]
+struct Uv {
+    list: Vec<(u32, [f64; 2])>,
+    /** where each corner is in the list, once it is long */
+    at: Option<FxMap<u32, u32>>,
+}
+
+impl Uv {
+    fn find(&self, k: &u32) -> Option<usize> {
+        match &self.at {
+            Some(at) => at.get(k).map(|&i| i as usize),
+            None => self.list.iter().position(|(c, _)| c == k),
+        }
+    }
+    fn get(&self, k: &u32) -> Option<&[f64; 2]> {
+        self.find(k).map(|i| &self.list[i].1)
+    }
+    fn insert(&mut self, k: u32, w: [f64; 2]) {
+        if let Some(i) = self.find(&k) {
+            self.list[i].1 = w;
+            return;
+        }
+        if let Some(at) = &mut self.at {
+            at.insert(k, self.list.len() as u32);
+        }
+        self.list.push((k, w));
+        if self.at.is_none() && self.list.len() > UV_LIST {
+            self.at = Some(self.list.iter().enumerate().map(|(i, (c, _))| (*c, i as u32)).collect());
+        }
+    }
+}
+
+/** What an edge is in: how many times, and the first two (the only ones asked for, when there are just two) */
+#[derive(Clone, Copy, Default)]
+struct Two {
+    count: u32,
+    first: [u32; 2],
+}
+
+impl Two {
+    fn push(&mut self, i: usize) {
+        if let Some(slot) = self.first.get_mut(self.count as usize) {
+            *slot = i as u32;
+        }
+        self.count += 1;
+    }
+}
 
 /** millimetres in an inch (write.ts's MM_PER_INCH) */
 const MM_PER_INCH: f64 = 25.4;
@@ -65,12 +117,12 @@ fn key_bits(v: f64) -> u64 {
 /** One node's corners, welded: their place in mm, numbered in the order the TypeScript numbers them. */
 struct Corners {
     at: Vec<V3>,
-    index: HashMap<[u64; 3], u32>,
+    index: FxMap<[u64; 3], u32>,
 }
 
 impl Corners {
     fn new() -> Corners {
-        Corners { at: Vec::new(), index: HashMap::new() }
+        Corners { at: Vec::new(), index: FxMap::default() }
     }
 
     fn id(&mut self, x: f64, y: f64, z: f64) -> u32 {
@@ -192,14 +244,14 @@ fn plane_map(c: &Corners, t: [u32; 3], uv: &Uv, normal: V3) -> Option<PlaneMap> 
 fn affine(c: &Corners, ks: &[u32], uv: &Uv, normal: V3) -> bool {
     match plane_map(c, [ks[0], ks[1], ks[2]], uv, normal) {
         None => false,
-        Some(map) => ks.iter().all(|&k| near(map.apply(c.at[k as usize]), uv[&k])),
+        Some(map) => ks.iter().all(|&k| near(map.apply(c.at[k as usize]), *uv.get(&k).unwrap_or(&[f64::NAN; 2]))),
     }
 }
 
 /** A mesh's face as a face, or its fan of triangles where its corners don't lie flat or its image isn't laid flat on it. */
 fn mesh_face(c: &mut Corners, piece: usize, corners: &[f64], uvs: Option<&[f64]>, textured: bool) -> Vec<Face> {
     let mut ks: Vec<u32> = Vec::new();
-    let mut uv: Uv = HashMap::new();
+    let mut uv = Uv::default();
     let mut i = 0;
     while i + 2 < corners.len() {
         let k = c.id(corners[i], corners[i + 1], corners[i + 2]);
@@ -256,7 +308,7 @@ fn mesh_face(c: &mut Corners, piece: usize, corners: &[f64], uvs: Option<&[f64]>
 
 /** Triangles split where a corner of another lies along one of their edges, so neighbours share whole edges. */
 fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
-    let mut uses: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut uses: FxMap<(u32, u32), u32> = FxMap::default();
     for t in tris {
         for q in 0..3 {
             *uses.entry(edge(t.k[q], t.k[(q + 1) % 3])).or_insert(0) += 1;
@@ -264,7 +316,7 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
     }
     // the lone corners, in the order a Set takes them
     let mut lone: Vec<u32> = Vec::new();
-    let mut lone_set: HashSet<u32> = HashSet::new();
+    let mut lone_set: FxSet<u32> = FxSet::default();
     for t in tris {
         for q in 0..3 {
             if uses[&edge(t.k[q], t.k[(q + 1) % 3])] == 1 {
@@ -369,14 +421,14 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
 
 /** The loops round a run of triangles: its outside first, then its holes; None when its edge touches itself. */
 fn outline(c: &Corners, triangles: &[[u32; 3]], normal: V3) -> Option<Vec<Vec<u32>>> {
-    let mut inside: HashSet<(u32, u32)> = HashSet::new();
+    let mut inside: FxSet<(u32, u32)> = FxSet::default();
     for t in triangles {
         for q in 0..3 {
             inside.insert((t[q], t[(q + 1) % 3]));
         }
     }
     // next, in the order its keys were first set (a Map's)
-    let mut next: HashMap<u32, u32> = HashMap::new();
+    let mut next: FxMap<u32, u32> = FxMap::default();
     let mut order: Vec<u32> = Vec::new();
     for t in triangles {
         for q in 0..3 {
@@ -394,7 +446,7 @@ fn outline(c: &Corners, triangles: &[[u32; 3]], normal: V3) -> Option<Vec<Vec<u3
         }
     }
     let mut loops: Vec<Vec<u32>> = Vec::new();
-    let mut done: HashSet<u32> = HashSet::new();
+    let mut done: FxSet<u32> = FxSet::default();
     for &start in &order {
         if done.contains(&start) {
             continue;
@@ -458,7 +510,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
         }
     }
     // the triangles round each edge, in the order they come
-    let mut at: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    let mut at: FxMap<(u32, u32), Two> = FxMap::default();
     for (i, (tri, _)) in tris.iter().enumerate() {
         for q in 0..3 {
             at.entry(edge(tri.k[q], tri.k[(q + 1) % 3])).or_default().push(i);
@@ -473,7 +525,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
         taken[s] = true;
         let (seed, normal) = tris[s];
         let d = dot(normal, c.at[seed.k[0] as usize]);
-        let mut map_uv: Option<Uv> = if uv.is_some() { Some(HashMap::new()) } else { None };
+        let mut map_uv: Option<Uv> = if uv.is_some() { Some(Uv::default()) } else { None };
         if let (Some(m), Some(w)) = (map_uv.as_mut(), seed.uv) {
             for q in 0..3 {
                 m.insert(seed.k[q], w[q]);
@@ -491,10 +543,10 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
                 let a = cur.k[q];
                 let b = cur.k[(q + 1) % 3];
                 let list = &at[&edge(a, b)];
-                if list.len() != 2 {
+                if list.count != 2 {
                     continue;
                 }
-                let o = if list[0] == run[r] { list[1] } else { list[0] };
+                let o = if list.first[0] as usize == run[r] { list.first[1] } else { list.first[0] } as usize;
                 if taken[o] {
                     continue;
                 }
@@ -513,7 +565,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
                     let Some(ow) = other.uv else { continue };
                     let bad = (0..3).any(|i| {
                         let k = other.k[i];
-                        !near(map.apply(c.at[k as usize]), ow[i]) || (m.contains_key(&k) && !near(m[&k], ow[i]))
+                        !near(map.apply(c.at[k as usize]), ow[i]) || m.get(&k).is_some_and(|w| !near(*w, ow[i]))
                     });
                     if bad {
                         continue;
@@ -546,7 +598,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
 
 /** Each face's corners that lie in a line between their neighbours and belong to no other face, taken out. */
 fn simplify(c: &Corners, list: &mut [Face]) {
-    let mut uses: HashMap<u32, u32> = HashMap::new();
+    let mut uses: FxMap<u32, u32> = FxMap::default();
     for f in list.iter() {
         for lp in &f.loops {
             for &k in lp {
@@ -628,9 +680,11 @@ fn list(v: &Value) -> &[f64] {
 }
 
 /** write.ts's writeNode geometry for one node, as the output described in this file's header. */
-pub fn write_node(input: &Value) -> Value {
+pub fn write_node(mut input: Value) -> Value {
+    // let go of once the faces are made: the most of a big node's input
+    let tri = take_nums(&mut input, "tri").unwrap_or_default();
+    let input = &input;
     let meta = list(input.get("pieces"));
-    let tri = list(input.get("tri"));
     let uvs = list(input.get("uv"));
     let faces = list(input.get("faces"));
     let face_uv = list(input.get("faceUv"));
@@ -677,19 +731,20 @@ pub fn write_node(input: &Value) -> Value {
             list_faces.extend(joined(&mut c, p, &tri[to..to + tl], uv_of));
         }
     }
+    drop(tri);
     simplify(&c, &mut list_faces);
 
     // the edges: ids in the order their faces meet them; the faces each loop edge is in
-    let mut eids: HashMap<(u32, u32), u32> = HashMap::new();
-    let mut by: Vec<Vec<usize>> = Vec::new();
-    let mut eid = |a: u32, b: u32, by: &mut Vec<Vec<usize>>| -> u32 {
+    let mut eids: FxMap<(u32, u32), u32> = FxMap::default();
+    let mut by: Vec<Two> = Vec::new();
+    let mut eid = |a: u32, b: u32, by: &mut Vec<Two>| -> u32 {
         let key = edge(a, b);
         if let Some(&e) = eids.get(&key) {
             return e;
         }
         let e = eids.len() as u32;
         eids.insert(key, e);
-        by.push(Vec::new());
+        by.push(Two::default());
         e
     };
     for (fi, f) in list_faces.iter().enumerate() {
@@ -700,7 +755,7 @@ pub fn write_node(input: &Value) -> Value {
             }
         }
     }
-    let in_by: Vec<bool> = by.iter().map(|v| !v.is_empty()).collect();
+    let in_by: Vec<bool> = by.iter().map(|v| v.count > 0).collect();
     // every triangle's edges get ids too (the ones a refused face falls back to)
     for f in &list_faces {
         for t in &f.triangles {
@@ -717,10 +772,10 @@ pub fn write_node(input: &Value) -> Value {
     let mut soft = vec![0.0; total];
     for e in 0..total {
         let at = &by[e];
-        if at.len() != 2 {
+        if at.count != 2 {
             continue;
         }
-        let (a, b) = (&list_faces[at[0]], &list_faces[at[1]]);
+        let (a, b) = (&list_faces[at.first[0] as usize], &list_faces[at.first[1] as usize]);
         let cos = dot(a.normal, b.normal);
         let other_look = mat[a.piece] != mat[b.piece];
         if cos > soft_cos && !(cos > 1.0 - 1e-9 && other_look) {
@@ -729,7 +784,12 @@ pub fn write_node(input: &Value) -> Value {
     }
 
     // the faces as written: each loop's corners and edges, the triangles' and, for a textured piece, the pins
-    let mut out_faces: Vec<f64> = Vec::new();
+    // (its length first, so a big node's numbers don't move as they grow)
+    let numbers: usize = list_faces
+        .iter()
+        .map(|f| 3 + f.loops.iter().map(|lp| 1 + 2 * lp.len()).sum::<usize>() + f.triangles.len() * 6 + if textured_of[f.piece] { 9 + 9 * f.triangles.len() } else { 0 })
+        .sum();
+    let mut out_faces: Vec<f64> = Vec::with_capacity(numbers);
     for f in &list_faces {
         out_faces.push(f.piece as f64);
         out_faces.push(f.loops.len() as f64);

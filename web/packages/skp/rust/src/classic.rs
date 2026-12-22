@@ -30,11 +30,22 @@
 //! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
 
-use rodeo_format::{wasm::to_typescript, Value};
+use rodeo_format::{
+    wasm::{encoded, to_typescript},
+    Value,
+};
+use crate::fast::{take_nums, FxMap};
 use std::collections::{HashMap, HashSet};
 
 type V3 = [f64; 3];
 type VKey = [u64; 3];
+
+/** value.rs's Bytes as an answer: its tag, then the length in four bytes */
+const ANSWER_BYTES: u8 = 8;
+const ANSWER_HEAD: usize = 5;
+/** make_room's: from this many bytes, and how much stays free ahead */
+const ROOM_FROM: usize = 64 << 20;
+const ROOM_AHEAD: usize = 1 << 20;
 
 const MATERIAL_SCHEMA: u16 = 12;
 const DEFINITION_SCHEMA: u16 = 11;
@@ -247,8 +258,8 @@ pub struct ArcParams {
 /** One definition's (or the root's) vertexSlots and edgeRegistry */
 #[derive(Default)]
 pub struct Maps {
-    vertex: HashMap<VKey, i64>,
-    edges: HashMap<(i64, i64), (i64, i64)>,
+    vertex: FxMap<VKey, i64>,
+    edges: FxMap<(i64, i64), (i64, i64)>,
 }
 
 /** The soft and smooth flags a face's new edges take, in the order they are declared (openskp's edgeFlags hook) */
@@ -680,7 +691,7 @@ impl Arch {
         let mut spec: Vec<Option<Spec>> = (0..pair_count).map(|_| None).collect();
         if curve.is_some() || poly_edges.is_some() {
             // openskp's simulation of which segments are new, as runs, each run one curve
-            let mut temp: HashMap<VKey, i64> = HashMap::new();
+            let mut temp: FxMap<VKey, i64> = FxMap::default();
             let mut next_temp: i64 = -1;
             let mut added: HashSet<(i64, i64)> = HashSet::new();
             let mut seg_new = vec![false; pair_count];
@@ -772,7 +783,7 @@ impl Arch {
         let mut edge_slots = Vec::new();
         let mut senses = Vec::new();
         let mut new_entities = 0i64;
-        let mut run_curve: HashMap<usize, i64> = HashMap::new();
+        let mut run_curve: FxMap<usize, i64> = FxMap::default();
         for i in 0..pair_count {
             let p1 = pts[i];
             let p2 = pts[(i + 1) % n];
@@ -1284,7 +1295,20 @@ impl Builder {
         self.layers.get((h - 1) as usize).copied().ok_or_else(|| err("no such layer handle"))
     }
 
-    /** openskp's SkpBuilder toBytes (and ComponentDefinitionBuilder's counts): the template with each section written in */
+    /** Keeps room ahead in a big section, a quarter of it at a time: a Vec's own doubling holds up to three times its bytes
+     *  while it moves, which past 1 GB the module's memory can't give */
+    fn make_room(&mut self) {
+        let w = if self.open.is_some() { self.def_writer.as_mut() } else { self.geometry.as_mut() };
+        if let Some(w) = w {
+            let len = w.bytes.len();
+            if len > ROOM_FROM && w.bytes.capacity() - len < ROOM_AHEAD {
+                w.bytes.reserve_exact((len / 4).max(ROOM_AHEAD));
+            }
+        }
+    }
+
+    /** openskp's SkpBuilder toBytes (and ComponentDefinitionBuilder's counts): the template with each section written in, as
+     *  the module's answer (value.rs's Bytes: its tag, its length, the bytes), so the file is not copied into one after */
     fn to_bytes(&mut self) -> Result<Vec<u8>, String> {
         if !self.pending.is_empty() {
             return Err(err("pending groups were not written into the root"));
@@ -1304,6 +1328,11 @@ impl Builder {
         let new_root = self.h.orig_root_count + self.root_new;
         let tpl = &self.tpl;
         let h = &self.h;
+        let mut out: Vec<u8> = Vec::new();
+        let sections = self.material_writer.bytes.len() + self.layer_writer.as_ref().map_or(0, |l| l.bytes.len()) + self.def_writer.as_ref().map_or(0, |d| d.bytes.len()) + geometry.bytes.len();
+        // (each shifted reference may grow by a few bytes)
+        out.reserve_exact(ANSWER_HEAD + tpl.len() + sections + 16 * (self.tail_refs.len() + 1));
+        out.extend_from_slice(&[ANSWER_BYTES, 0, 0, 0, 0]);
         let mut prefix = tpl[..h.material_count_pos].to_vec();
         if let Some(g) = &self.model_guid {
             prefix[h.model_guid_offset..h.model_guid_offset + 16].copy_from_slice(g);
@@ -1312,7 +1341,7 @@ impl Builder {
         // openskp's writeU64At: the low and the high 32 bits
         prefix[h.pid_counter_offset..h.pid_counter_offset + 4].copy_from_slice(&((pid_now & 0xffff_ffff) as u32).to_le_bytes());
         prefix[h.pid_counter_offset + 4..h.pid_counter_offset + 8].copy_from_slice(&((pid_now >> 32) as u32).to_le_bytes());
-        let mut out = prefix;
+        out.extend_from_slice(&prefix);
         out.extend_from_slice(&(self.material_count as u32).to_le_bytes());
         out.extend_from_slice(&self.material_writer.bytes);
         let mut middle1 = tpl[h.material_insert_pos..h.layer_insert_pos].to_vec();
@@ -1343,6 +1372,8 @@ impl Builder {
             growth += shift_ref(&mut tail, pos + growth, total)?;
         }
         out.extend_from_slice(&tail);
+        let len = u32::try_from(out.len() - ANSWER_HEAD).map_err(|_| err("the file is past 4 GB"))?;
+        out[1..ANSWER_HEAD].copy_from_slice(&len.to_le_bytes());
         Ok(out)
     }
 }
@@ -1400,7 +1431,11 @@ impl Cursor {
 /** Reads the stream and writes the file. Input: `tpl` (the blank template's bytes), `head` (Nums: the template's fields,
  *  see Head), `tailRefs` (Nums), `scNames` and `scSlots` (the scaffold's class slots), `guid` (the document's 16
  *  bytes), `ops` (Nums), `fl` (Float64s), `names` (strings). Returns the file's bytes as Bytes. */
-pub fn write(input: &Value) -> Result<Value, String> {
+pub fn write(mut input: Value) -> Result<Value, String> {
+    // the stream is most of the input: taken out, not copied (hundreds of MB on a big drawing)
+    let ops = take_nums(&mut input, "ops").ok_or_else(|| err("no ops"))?;
+    let fl = take_nums(&mut input, "fl").unwrap_or_default();
+    let input = &input;
     let tpl = input.get("tpl").as_bytes().ok_or_else(|| err("no template"))?.to_vec();
     let head = input.get("head").nums().ok_or_else(|| err("no template fields"))?;
     let hv = |i: usize| -> Result<i64, String> { head.get(i).map(|v| *v as i64).ok_or_else(|| err("short template fields")) };
@@ -1451,14 +1486,13 @@ pub fn write(input: &Value) -> Result<Value, String> {
     };
     let names_v = input.get("names").as_arr().unwrap_or(&[]);
     let names: Vec<Vec<u16>> = names_v.iter().map(|v| units(v.as_str().unwrap_or(""))).collect();
-    let ops = input.get("ops").nums().ok_or_else(|| err("no ops"))?;
-    let fl = input.get("fl").nums().unwrap_or_default();
     // the texture images, back to back (the TEXTURE ops give each one's offset and length)
     let images = input.get("img").as_bytes().unwrap_or(&[]);
     let mut c = Cursor { ops, fl, o: 0, f: 0 };
     let mut b = Builder::new(tpl, h, tail_refs, scaffold, model_guid);
     let name_at = |i: i64| -> Result<Vec<u16>, String> { names.get(i as usize).cloned().ok_or_else(|| err("no such name")) };
     while c.o < c.ops.len() {
+        b.make_room();
         let code = c.int()?;
         match code {
             // MATERIAL: name, r, g, b, a, hasOpacity (then the opacity as a float)
@@ -1718,6 +1752,6 @@ pub fn write(input: &Value) -> Result<Value, String> {
             _ => return Err(err("an unknown stream op")),
         }
     }
-    let bytes = b.to_bytes()?;
-    Ok(Value::Bytes(bytes))
+    drop(c);
+    Ok(encoded(b.to_bytes()?))
 }

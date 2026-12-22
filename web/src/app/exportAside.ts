@@ -77,7 +77,7 @@ export function trianglesOf(model: { readonly layers: readonly HasObjects[]; rea
 /** What a writer worker posts back: `ready` once its code has loaded, then `done` with the file or `error`. */
 export type WriteReply =
   | { readonly type: "ready" }
-  | { readonly type: "done"; readonly blob: Blob }
+  | { readonly type: "done"; readonly blob: Blob; readonly [extra: string]: unknown }
   | { readonly type: "error"; readonly name: string; readonly message: string; readonly stack?: string };
 
 /**
@@ -88,13 +88,21 @@ export type WriteReply =
  * is used at once.
  */
 export function writeInWorker(start: () => Worker, send: (worker: Worker) => void | Promise<void>, onPage: () => Blob | Promise<Blob>): Promise<Blob> {
+  return writeResultInWorker<{ blob: Blob }>(start, send, async () => ({ blob: await onPage() })).then((r) => r.blob);
+}
+
+/**
+ * As writeInWorker, for a writer that answers more than its file: the worker's `done` message carries `blob` and the rest of
+ * `T` (its counts, say), and `onPage` gives the same `T` when the page writes it. Resolves with the `done` message's fields.
+ */
+export function writeResultInWorker<T extends { blob: Blob }>(start: () => Worker, send: (worker: Worker) => void | Promise<void>, onPage: () => T | Promise<T>): Promise<T> {
   let worker: Worker;
   try {
     worker = start();
   } catch {
     return Promise.resolve().then(onPage);
   }
-  return new Promise<Blob>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     let ready = false;
     let settled = false;
     const end = (): void => {
@@ -112,7 +120,7 @@ export function writeInWorker(start: () => Worker, send: (worker: Worker) => voi
         ready = true;
       } else if (m.type === "done") {
         end();
-        resolve(m.blob);
+        resolve(m as unknown as T);
       } else {
         end();
         const err = new Error(m.message);

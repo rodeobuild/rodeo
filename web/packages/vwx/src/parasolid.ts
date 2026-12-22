@@ -124,6 +124,28 @@ export function xtFaces(data: Uint8Array): Float64Array | null | undefined {
   return faces.get(data);
 }
 
+/** The bodies among `records` the decoder has answered, by their place in the list, for another thread's copy of the drawing (giveXt). */
+export function xtAnswers(records: readonly Uint8Array[]): (readonly [number, Float64Array | null])[] {
+  const out: (readonly [number, Float64Array | null])[] = [];
+  if (answered) {
+    for (let i = 0; i < records.length; i++) {
+      const f = faces.get(records[i]!);
+      if (f !== undefined) out.push([i, f]);
+    }
+  }
+  return out;
+}
+
+/** Takes another thread's answers (xtAnswers) for the same drawing's records here. */
+export function giveXt(records: readonly Uint8Array[], answers: readonly (readonly [number, Float64Array | null])[]): void {
+  if (!answers.length) return;
+  for (const [i, f] of answers) {
+    faces.set(records[i]!, f);
+    answered++;
+  }
+  generation++;
+}
+
 /** Puts a body in line for decoding, unless it is waiting, in flight or decoded already. */
 export function queueXt(data: Uint8Array, xt: Uint8Array, box: Box, area: number, owner: object): void {
   if (queued.has(data) || faces.has(data)) return;
