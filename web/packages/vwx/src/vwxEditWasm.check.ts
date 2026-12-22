@@ -759,6 +759,29 @@ for (let i = 0; i < 1000 * ROUNDS; i++) {
   check("fromBase64", 888, [s], () => fromBase64(s), (v) => (v instanceof Uint8Array ? Array.from(v) : v));
 }
 
+// toBase64 as btoa gives it (the text a copy has always held), at every length to 700 and past a 32 KB chunk: the TypeScript
+// writes its characters as codes, so this is the check that it still matches
+{
+  const btoaOf = (d: Uint8Array): string => {
+    let s = "";
+    for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  for (let len = 0; len <= 700; len++) {
+    const d = Uint8Array.from({ length: len }, () => Math.floor(rnd() * 256));
+    compared++;
+    if (toBase64(d) !== btoaOf(d)) {
+      failures++;
+      if (shown.length < 20) shown.push(`toBase64 of ${len} bytes differs from btoa`);
+    }
+  }
+  for (const len of [40000, 65537, 200001]) {
+    const d = Uint8Array.from({ length: len }, () => Math.floor(rnd() * 256));
+    compared++;
+    if (toBase64(d) !== btoaOf(d)) failures++;
+  }
+}
+
 // unionBox: two boxes, or a missing one
 for (let i = 0; i < 1000 * ROUNDS; i++) {
   const box = () => (rnd() < 0.15 ? null : [num(), num(), num(), num()]);
