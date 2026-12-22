@@ -364,6 +364,8 @@ pub const PATTERN_WIDTH: u32 = 16;
 pub const PATTERN_HEIGHT: u32 = 32;
 pub const PATTERN_PROPORTION: u32 = 64;
 
+/// A font's size over the text size Archicad stores, its capitals' height (geometry.ts FONT_SIZE).
+pub const FONT_SIZE: f64 = 48.0 / 35.0;
 /// A fill's background when it is no pen (geometry.ts): none, a transparent one; the window's own background; and the colour
 /// the fill stores.
 pub const BACK_NONE: u16 = 0;

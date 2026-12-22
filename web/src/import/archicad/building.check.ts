@@ -20,7 +20,7 @@ import { memberSection } from "@rodeo.build/archicad/bodies";
 import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
-import type { DraftFill, DraftLine, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
+import type { DraftFill, DraftLine, DraftText, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
 import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
 import { BACK_NONE, BACK_OWN, BACK_WINDOW, type ViewDrawing } from "@rodeo.build/archicad/geometry";
 import type { PlacedDrawing } from "@rodeo.build/archicad/placedDrawings";
@@ -652,6 +652,21 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(ys.length === 2 && near(ys[0], 1000) && near(ys[1], 2000), "lines with equal level and sequence keep the list's order");
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+{
+  // Archicad's text sizes are its capitals' height, and an Arial capital is 35 pixels tall in a font of 48: each text's font is 48/35 of its size
+  const word = (guid: string, size: number, onPaper: boolean, on: object): DraftText =>
+    ({ ...where, guid, content: guid, onPaper, paragraphs: [{ from: 0, count: guid.length, justify: "left", spacing: -1 }], runs: [{ from: 0, count: guid.length, font: "Arial", size, pen: 5, style: 0 }], point: { x: 1, y: 1 }, angle: 0, width: 1, height: 1, ...on }) as DraftText;
+  const layout = { owner: "lay", ownerKind: "layout", floor: null, story: null };
+  const texts = [word("plan", 2.5, true, {}), word("model", 0.25, false, {}), word("sheet", 3, true, layout), word("title", 0.002, false, layout)];
+  const dimension = { ...where, guid: "dim", linePoint: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, points: [0, 2].map((x) => ({ guid: `p${x}`, point: { x, y: 0 }, onLine: { x, y: 0 }, element: null })) };
+  const level = { ...where, guid: "level", point: { x: 0, y: 0 }, level: 1.5, levelFloor: null, element: null };
+  const m = archicadBuilding({ ...read, drafting: { ...drafting, databases: new Map([...drafting.databases, ["lay", "layout"]]), texts, dimensions: [dimension], levelDimensions: [level] } as unknown as Drafting } as ArchicadRead, "Texts.pla", palette);
+  const sized = new Map([...m.drawing, ...m.views.flatMap((v) => v.items)].flatMap((d) => (d.shape.kind === "text" ? [[d.shape.text, d.shape.height] as const] : [])));
+  const is = (text: string, mm: number): boolean => near(sized.get(text), (mm * 48) / 35);
+  check(is("plan", 250) && is("sheet", 3), `a text's font is 48/35 of its size on paper, at its drawing's scale (${sized.get("plan")}, ${sized.get("sheet")})`);
+  check(is("model", 250) && is("title", 2), `a text sized in metres of its drawing is that size there, whatever its scale (${sized.get("model")}, ${sized.get("title")})`);
+  check(is("2000", 200) && is("+1.50", 200) && is("B", 250) && is("A-A", 250), `dimensions', levels' and markers' texts are sized alike (${["2000", "+1.50", "B", "A-A"].map((k) => sized.get(k)).join()})`);
+}
 {
   // Archicad's own drawings in a view (geometry.ts): each fill's colour, the palette here being a colour's red. Fill 8 is empty, 9 is 25 % solid
   const kinds = [...attributes.fills, { ...attributes.fills[0], index: 8, name: "Empty", kind: "empty" as const, percent: 0 }, { ...attributes.fills[0], index: 9, name: "25 %", percent: 0.25 }];

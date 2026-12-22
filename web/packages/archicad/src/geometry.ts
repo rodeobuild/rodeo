@@ -112,6 +112,13 @@ export interface Fills {
   readonly patterns: Float64Array;
 }
 
+/**
+ * A font's size over the text size Archicad stores, which is its capitals' height: an Arial capital is 35 pixels tall in a
+ * font of 48. Archicad's own pictures of texts and the boxes it stores for them have it (docs/formats/pln.md). Other fonts
+ * have their own (Meiryo 48/36, Helvetica 48/34), but Rodeo draws the texts in Arial, so this keeps their capitals' height.
+ */
+export const FONT_SIZE = 48 / 35;
+
 /** A fill's background when it is no pen: transparent, the window's own background, and the colour the fill stores (its surface's). */
 export const BACK_NONE = 0;
 export const BACK_WINDOW = 0xffff;

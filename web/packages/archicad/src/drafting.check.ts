@@ -246,22 +246,24 @@ add(HATCH, payload(HATCH, 25, (o) => {
   o.u8(11, 0).u16(0xfffe).u16(1).u32(5).u8(1, 0).u16(1).u32(3).u8(12, 0).u16(0xfffe).u16(0xffff).to(t + 61);
 }, onPlan));
 
-// a text: one paragraph, centred, one run (Archicad 25)
+// a text: one paragraph, centred, one run (Archicad 25); and one sized in metres of its drawing, as a layout's can be
 const content = "Ab\rCd";
-add(WORD, payload(WORD, 25, (o) => {
+const word = (onPaper: boolean, size: number, box: readonly number[]): string => add(WORD, payload(WORD, 25, (o) => {
   const c = header(o, 25, 0, 4, 1);
   o.u8(1, 3);
   const lAt = o.at;
-  o.u32(0).f64(Math.PI / 6, 1, 1).u8(0).u32(11).str(content).u32(1);
+  o.u32(0).f64(Math.PI / 6, 1, 1).u8(onPaper ? 1 : 0).u32(11).str(content).u32(1);
   const par = new Out();
   par.u32(0).u32(content.length).u32(1).zeros(24).f64(-1).u32(1).u32(content.length - 1).u32(1);
-  par.u16(1).u32(0).u32(content.length).u16(1).u32(0x10).u16(1).u32(0).str("Font").str("").str("Font").u32(0).u16(1).u32(1).u32(11).f64(2.5).u32(14);
+  par.u16(1).u32(0).u32(content.length).u16(1).u32(0x10).u16(1).u32(0).str("Font").str("").str("Font").u32(0).u16(1).u32(1).u32(11).f64(size).u32(14);
   par.u32(0).u32(1).f64(3);
   o.u8(1, 1).u32(par.at).u8(...par.bytes);
   o.f64(1);
   o.patch32(lAt, o.at - (c + 6));
-  o.f64(5, 6, 3, 1.5).zeros(24);
+  o.f64(5, 6, ...box).zeros(24);
 }, onPlan));
+word(true, 2.5, [3, 1.5]);
+word(false, 0.002, [0.003, 0.0063]);
 
 // a dimension of two points (Archicad 25): one free point, one following an element
 const derivedA = add(DIM_ELEM_DERIVED, payload(DIM_ELEM_DERIVED, 25, (o) => o.zeros(16).f64(1, 3).zeros(80)));
@@ -349,6 +351,7 @@ const text = r.texts[0];
 check(!!text && text.content === content && text.paragraphs[0]?.justify === "center" && text.runs[0]?.font === "Font" && near(text.runs[0].size, 2.5) && text.runs[0].pen === 14 && text.runs[0].style === 0x10, "a text's content, paragraph and run");
 check(!!text && near(text.point.x, 5) && near(text.width, 3) && near(text.height, 1.5) && near(text.angle, Math.PI / 6), "a text's place, size and angle");
 check(!!text && text.paragraphs[0]?.spacing === -1 && text.paragraphs.length === 1, "a text's paragraph line spacing (f64 after its 24 zero bytes)");
+check(r.texts.length === 2 && !!text?.onPaper && r.texts[1]?.onPaper === false && near(r.texts[1].runs[0]?.size ?? 0, 0.002), "a text sized in millimetres of paper, and one in metres of its drawing");
 const d = r.dimensions[0];
 check(!!d && d.points.length === 2 && d.points[0].guid === elemB && d.points[0].element === line25 && near(d.points[1].point.x, 1) && near(d.points[0].onLine?.x ?? 0, 4) && near(d.linePoint.y, 3) && near(d.direction.x, 1), "a dimension's points in order, projected onto its line");
 const lv = r.levelDimensions[0];
@@ -448,6 +451,9 @@ if (folder) {
     const sizes = r.texts.filter((x) => x.runs.every((run) => run.size > 0 && run.size < 1000 && run.font.length > 0)).length;
     console.log(`  texts: ${runsCover}/${r.texts.length} with runs covering the text, ${sizes}/${r.texts.length} with sane sizes and fonts`);
     check(sizes === r.texts.length, `file ${i + 1}: text sizes and fonts are sane`);
+    // millimetres of paper are 0.2 and more in the public samples, metres of a layout 0.0015 to 0.004
+    const units = r.texts.filter((x) => x.runs.every((run) => (x.onPaper ? run.size >= 0.1 : run.size < 0.1))).length;
+    check(units === r.texts.length, `file ${i + 1}: texts sized in metres of their drawing are told from those in millimetres of paper (${units}/${r.texts.length}, ${r.texts.filter((x) => !x.onPaper).length} in metres)`);
     // the text records: justification, line spacing and run styles by value, the labels and the area texts
     const tally = (xs: readonly string[]): string => {
       const m = new Map<string, number>();

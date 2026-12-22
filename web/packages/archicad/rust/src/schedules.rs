@@ -3,7 +3,7 @@
 //! The drafting stage (building_drafting.rs, draw_schedules) reads them straight from the file's objects.
 
 use crate::drafting::{justify_of, polygon_at, View};
-use crate::geometry::{BACK_NONE, BACK_OWN, BACK_WINDOW};
+use crate::geometry::{BACK_NONE, BACK_OWN, BACK_WINDOW, FONT_SIZE};
 use crate::objects::{self, byte, hex_of, i32, u16, u32, utf16_at, Guid, Object, Objects, OBJECT_DATA};
 use crate::placed_drawings::{read_placed_drawings, PlacedDrawing, DRAWING_PICTURE_CLASSES};
 use rodeo_format::{js, Obj, Value};
@@ -68,7 +68,6 @@ const ELEMENT_START: [u8; 8] = [0x98, 0x1c, 0xaa, 0xd1, 0xd7, 0x8c, 0x60, 0x59];
 
 const NO_PEN: Pen = Pen { color: [0; 3], weight: 0.0 };
 
-const FONT_SIZE: f64 = 1.371;
 const LEAST_TEXT: f64 = 0.2;
 
 /// A picture that doesn't read: its schedule is left out.

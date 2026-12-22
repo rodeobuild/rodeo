@@ -9,6 +9,7 @@
 use crate::bodies::P;
 use crate::libparts_read::PartTable;
 use crate::building_geom::{pt_value, truthy, M};
+use crate::geometry::FONT_SIZE;
 use rodeo_format::{js, wasm::to_typescript, Obj, Value};
 
 type R<T> = Result<T, String>;
@@ -196,7 +197,7 @@ pub fn grid_marker(o: &Value, table: &PartTable, scale: f64, pen: &dyn Fn(f64) -
     let mut out = vec![shape_item(Obj::new().set("kind", "line").set("a", pt_value(start)).set("b", pt_value(end)), pen_plain(pen, num_ci(o, table, "AC_LinePen", 1.0)?)?)];
     let r = (num_ci(o, table, "AC_MarkerSize", 6.0)? * scale) / 2.0;
     let label = string_of(&*param_ci(o, table, "AC_MarkerText_1")?)?;
-    let text = num_ci(o, table, "AC_TextSize_1", 2.5)? * scale;
+    let text = num_ci(o, table, "AC_TextSize_1", 2.5)? * scale * FONT_SIZE;
     for (at, away, wanted) in [(start, -1.0, param_ci(o, table, "AC_MarkerStart")?), (end, 1.0, param_ci(o, table, "AC_MarkerEnd")?)] {
         if matches!(&*wanted, Value::Bool(false)) || matches!(&*wanted, Value::Num(n) if *n == 0.0) {
             continue;
@@ -222,7 +223,7 @@ pub fn section_marks(group: &[Value], table: &PartTable, scale: f64, pen: &dyn F
         out.push(shape_item(arc(c, r), pen_fill0(pen, num_exact(o, table, "AC_MarkerPen", 1.0)?)?));
         let label = string_of(&*param_exact(o, table, "AC_MarkerText_1")?)?;
         if !label.is_empty() {
-            out.push(shape_item(text_shape(c, &label, num_exact(o, table, "AC_TextSize_1", 2.5)? * scale, 2.0, 3.0), pen(num_exact(o, table, "AC_TextPen_1", 1.0)?)?));
+            out.push(shape_item(text_shape(c, &label, num_exact(o, table, "AC_TextSize_1", 2.5)? * scale * FONT_SIZE, 2.0, 3.0), pen(num_exact(o, table, "AC_TextPen_1", 1.0)?)?));
         }
         Ok(())
     };

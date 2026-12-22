@@ -47,13 +47,14 @@
 //   line type at E-55, shown at E-51, fill at E-47, foreground pen at E-43, background at E-39).
 // - Spline in Archicad 23: the drawn part is 2 bytes earlier than 25's (g = c+0x16), and the point block
 //   ends the payload: no vertex-ID list after the handles (n points, 3n handles, then E).
-// - Word (text): c+2 u32 length to the location block, c+6 angle, c+0x23 the text (\r between
+// - Word (text): c+2 u32 length to the location block, c+6 angle, c+0x1e u8 1 when its sizes are paper
+//   millimetres, 0 when they are metres of the drawing (as its box is then), c+0x23 the text (\r between
 //   paragraphs), then the paragraphs (01 01, u32 length, then: u32 from, u32 count, i32
 //   justification as the old Mac text engine had it (0 left, 1 centre, -1 right, 20 full), 24 zero
 //   bytes, an f64 line spacing (-1 in most paragraphs, -1.27 and -14/11 in others; the meaning is not
 //   checked), u32 lines and their ends, u32 runs; a run is 01 00, u32 from, u32 count, 01 00 and
 //   u32 style bits, 01 00 and a u32, three strings (the first the font), u32 0, 01 00 and a u32
-//   list, f64 size in paper millimetres, u32 pen). Then the location: x, y, width, height.
+//   list, f64 size (the capitals' height, geometry.ts FONT_SIZE), u32 pen). Then the location: x, y, width, height.
 // - Dim: c+1 a point on the dimension line, c+0x11 its direction; its DimElems in order through a
 //   multi-link. DimElem: c+0 its point (0, 0 when associated to an element, which is linked); its
 //   DimElemDerivedData holds the point projected onto the dimension line at D+0x10 (D+0x1c in 29).
@@ -190,7 +191,7 @@ export interface TextRun {
   readonly from: number;
   readonly count: number;
   readonly font: string;
-  /** paper millimetres */
+  /** its capitals' height: paper millimetres, or metres of the drawing when its text isn't `onPaper` */
   readonly size: number;
   readonly pen: number;
   /** style bits as stored (which bit is bold, italic, underline isn't decoded) */
@@ -199,6 +200,8 @@ export interface TextRun {
 export interface DraftText extends Placement {
   /** paragraphs separated by \r (the runs cover the paragraphs, not the separators) */
   readonly content: string;
+  /** its runs' sizes are paper millimetres; else, like its box, metres of the drawing, so it scales with it (a layout's 0.002 is 2 mm) */
+  readonly onPaper: boolean;
   readonly paragraphs: readonly TextParagraph[];
   readonly runs: readonly TextRun[];
   /** the anchor point (which corner it is isn't decoded) */
@@ -883,7 +886,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
     need(p === loc - 8);
     const width = w.c(loc + 16);
     const height = w.c(loc + 24);
-    return { ...x.placement, content: content!.text, paragraphs, runs, point: w.pt(loc), angle: w.c(c + 6), width, height };
+    return { ...x.placement, content: content!.text, onPaper: d[c + 0x1e] !== 0, paragraphs, runs, point: w.pt(loc), angle: w.c(c + 6), width, height };
   });
 
   const derivedPoints = new Map<string, Point>();

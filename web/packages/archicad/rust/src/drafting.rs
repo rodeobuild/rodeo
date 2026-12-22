@@ -808,6 +808,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
             x,
             Obj::new()
                 .set("content", js::string_from_utf16(&content.text))
+                .set("onPaper", byte(d, c + 0x1e) != 0)
                 .set("paragraphs", Value::Arr(paragraphs))
                 .set("runs", Value::Arr(runs))
                 .set("point", point)
