@@ -777,6 +777,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   const alone = !!store.session && drawingIsEmpty(store.session);
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
   const placing = await placingCard(c, file, faces, model.parts.length + shapes.length);
+  // read once, before the drawing changes: in the middle of it, asking the layer has every object indexed
+  const scale = layerScale(layerId);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -827,9 +829,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         const shapeIds = addAll(
           s,
           layerId,
-          shapeAt.map((i) => {
-            return shapeOnLayer(shapes[i], layerScale(layerId));
-          }),
+          shapeAt.map((i) => shapeOnLayer(shapes[i], scale)),
           shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf, printedStyleOf)),
           // each 2D object on the class its tag names (an IFC grid's, an annotation's type), as the parts are
           shapeAt.map((i) => classOf(shapes[i].tag)),
@@ -934,6 +934,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
   const objects = meshParts + loose.lines + loose.points + loose.shapes + scans.clouds;
   const placing = await placingCard(c, file, faces, objects);
+  // read once, before the drawing changes: in the middle of it, asking the layer has every object indexed
+  const scale = layerScale(layerId);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -964,7 +966,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         clouds: (n.clouds ?? []).map((q) => cloudNode(q, mm, classOf(q.tag), file.name, model.moved)),
         // 2D objects are in millimetres already; a text sized in points, or a mark at paper size, takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
-          shape: shapeOnLayer(sh, layerScale(layerId)),
+          shape: shapeOnLayer(sh, scale),
           attrs: shapeAttrs(drawAttrs, colorOf, sh, styleOf, printedStyleOf),
           ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}),
         })),
