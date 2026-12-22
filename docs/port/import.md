@@ -6,10 +6,10 @@ Crates: the format packages (reading and writing), vwx (pictureFit, pictureRaste
 
 ## Brief
 
-The format readers and writers are Rust (see [formats](formats.md)); what's left is the editor's placement of what they
-read: DXF's placeDrawing (~290 lines), the converter's hole-joining ring maths, PDF fills, mesh import's texture pixel
-loops, Rhino layout pages, shapefile export features, and the file health scan. All run once per import or export, on
-big files. Start with DXF placeDrawing and the converter's ring maths, then mesh import's pixel loops.
+Every line here that can run in Rust does (2026-12-22) but one, Mesh placement (🟡: its very large parts stay TypeScript, and
+why is in [redraw](redraw.md), "Placing one very large part"); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

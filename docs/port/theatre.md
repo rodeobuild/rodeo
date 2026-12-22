@@ -6,11 +6,9 @@ Crates: stage (modules 3 coverage image, 15 circuits, 17 cable ways, 49 photomet
 
 ## Brief
 
-Most theatre maths already runs in stage.wasm. What's left is per-pointer-move hit tests and placement in ConnectCAD
-(equipment, devices), the patch wizard's conflict and universe maps (every wizard change), and one-off report and
-export builders. Start with ConnectCAD equipment placement and the schematic's device hit test, then the patch
-wizard, then the label sheet and checks; reports and MVR/USITT exports last. Some stage modules the editor calls have
-no Rust yet (listShapes, fixture, gels, markerShapes, stageFrame and others): porting their functions moves lines here.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

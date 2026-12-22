@@ -6,10 +6,9 @@ Crates: site (30 draw kit, 31–39 study kinds; the astro-backed helpers in the 
 
 ## Brief
 
-Each study kind draws its diagram from astro maths (already Rust) and its own geometry (being moved, one kind per site
-module; nine kinds are in site modules 31–39). Next: tide forces, tide levels, tide chart and shadow plan, then the
-kinds whose astro helpers are routed but whose own drawing is still TypeScript (moon cycle, moon year, soil profile,
-sun chart, sun path). A frame rarely gets faster: the time is in astro.wasm and drawLayer's hatching (Weak points).
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

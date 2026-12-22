@@ -6,11 +6,9 @@ Crates: geom (21 Make 2D, 24 calculators, loft and Power Pack), building (roofs,
 
 ## Brief
 
-The menu commands under web/src/app that no other section owns. Most of the big ones route their shapes through
-building, geom and site. Left: per-pixel image effects (every slider change), the PNG quantiser, the engineering
-calculators (beam statics, section properties, conductors, conduits), align and distribute, and the building
-package helpers still in TypeScript (roof solid faces, space drawing, massing rings, adjacency scores). Start with the
-image effects and the quantiser (per-pixel), then the building helpers, then the dialogs' maths.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

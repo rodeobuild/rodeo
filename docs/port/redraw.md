@@ -6,11 +6,9 @@ Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 h
 
 ## Brief
 
-The hottest code in the editor: every redraw, pointer move and 3D frame. The big pieces are routed; what's left runs
-per object per frame (the renderer's culls and hatch frames, the snap's candidate packing, hit tests), so it's worth
-porting whole, ideally as one call per redraw rather than per object. Start with the annotation markers (540 lines of
-pure geometry in stage's markerShapes.ts with no Rust, every section redraw), then the snap candidates, then the
-renderer's per-object pass. The redraw's whole scene walk in one call is the end goal (a queued team, "redraw-whole").
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

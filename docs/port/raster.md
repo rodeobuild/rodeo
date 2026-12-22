@@ -7,10 +7,9 @@ Filters (blur, noise, pixelate, stylize, distort, other) taken by the port-ledge
 
 ## Brief
 
-The Modify › Bitmap filters and tools still do their pixel loops in the editor: they import only the raster package's
-types. Each filter is a per-pixel pass over the whole picture, run on Apply and on every preview step, so these are
-heavy and plain: typed arrays in and out, no session. Start with the filters (blur, noise, pixelate, stylize,
-distort, other), then the selection and retouch tools.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

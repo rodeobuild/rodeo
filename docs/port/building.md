@@ -6,10 +6,9 @@ Crates: building (each kind's geometry module; 31 curved joins and doors, 32 dor
 
 ## Brief
 
-Most kinds build their geometry in building.wasm. Five kinds still build solids in TypeScript on every redraw, all on
-the building kit's helpers (`web/packages/building/src/kit.ts`, 389 lines, no Rust): sanitary, column, chimney, beam,
-slab. Port the kit first (prism, sloped prism, swept, turned, volume, bounds, rings), then each kind as one call;
-roofs' buildRoof composition after.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

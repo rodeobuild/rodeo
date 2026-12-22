@@ -6,9 +6,9 @@ Crates: geom (30 solid tools, solids3d, solidOps, loft, chain extrude, extract, 
 
 ## Brief
 
-Push/Pull and Solid Edit run in geom module 30 (ops 3003–3007). Left: attribute mapping on solids (attrmap3dMath, 224 lines, planned for geom module 29), the deform and
-analysis tools' remaining TypeScript, chain extrude's plan preview, and the loft tool's curve pick. Start with
-attrmap3d, then chain extrude.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

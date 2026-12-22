@@ -6,10 +6,9 @@ Crates: geom (25 dimension layout, 2501–2511), building (exterior dims).
 
 ## Brief
 
-Nearly done. The exterior wall chains are in building 33 (op 3301: wall join, building chains, the three chain kinds);
-the TypeScript buildingChains and wallPolysTs are only the body that runs without building.wasm. Left in geom: the
-selection's measure totals still asking measureShape one shape at a time where the batch call exists, and the
-associated dimensions' small sums.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

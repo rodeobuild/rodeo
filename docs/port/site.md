@@ -6,11 +6,9 @@ Crates: site (siteModelShapes 1–4, terrain chain 2801, site model parts 50, si
 
 ## Brief
 
-Terrain, contours and the site model's parts run in site.wasm (the 200 × 200 redraw went from 2.4 s to 0.86 s). Left in
-the site package's TypeScript: the site model's 3D face builders, flow arrows, cut and fill, draped and clipped
-surfaces (every model redraw and edit), grading profiles, grade helpers, and site context's ground faces and OSM
-parsing. Start with the 3D face builders in siteModelShapes.ts (facesByBand, skirtFaces, bandPieces, terracedFaces,
-gridCells, columnFaces) and flowArrows.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

@@ -6,11 +6,9 @@ Crates: geom (appShapes, cutting, 26 tool hits, trim plan, custom shape), buildi
 
 ## Brief
 
-Almost every object tool draws through a routed shapes module. What's left runs on every pointer move of the basic
-drawing tools: the polyline outline with fillets (vwx geometry flattenPolyline, used by polygon, polyline, freehand,
-cables and the reshape previews), the revision cloud, grip reshape, double lines, and the marker drawings (stage
-markerShapes, shared with [redraw](redraw.md)). Start with flattenPolyline and the cloud outline, then reshape and the
-marker tools.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 

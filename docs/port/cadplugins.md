@@ -6,9 +6,9 @@ Crates: geom (20 LISP curves, 28 LISP commands, 61 LISP selection, 62 LISP point
 
 ## Brief
 
-The LISP curve and command geometry is in Rust. Left: the VLA object model's solid meshing and transform
-decomposition, the selection tests (window, crossing, fence), the STRETCH and mesh face loops in the extra commands,
-and the guest document's bulge vertices. Start with selection (every pick) and the VLA meshing.
+Every line here that can run in Rust does (2026-12-22); the ➖ lines say why the rest stays TypeScript. What is worth doing now
+is speed and memory: the notes under the items say what was measured, tried and left, and [SPEED.md](SPEED.md) and
+[OFFENDERS.md](OFFENDERS.md) say where the time goes. Measure before changing anything.
 
 ## Items
 
