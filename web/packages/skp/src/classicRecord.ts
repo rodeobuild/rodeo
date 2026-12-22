@@ -91,13 +91,37 @@ function faceAccepted(points: readonly Vec[], holes: readonly (readonly Vec[])[]
   nx /= length;
   ny /= length;
   nz /= length;
-  const cx = points.reduce((s, p) => s + p[0], 0) / n;
-  const cy = points.reduce((s, p) => s + p[1], 0) / n;
-  const cz = points.reduce((s, p) => s + p[2], 0) / n;
+  // the sums in the order the points are (each a plain loop: the same values as a reduce, with no array made)
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const p = points[i];
+    sx += p[0];
+    sy += p[1];
+    sz += p[2];
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxY = Math.max(maxY, p[1]);
+    minZ = Math.min(minZ, p[2]);
+    maxZ = Math.max(maxZ, p[2]);
+  }
+  const cx = sx / n;
+  const cy = sy / n;
+  const cz = sz / n;
   const d = nx * cx + ny * cy + nz * cz;
-  const span = Math.max(...[0, 1, 2].map((i) => Math.max(...points.map((p) => p[i])) - Math.min(...points.map((p) => p[i]))));
+  // the largest of the three extents (NaN where a coordinate is, as Math.max over the coordinates gives)
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
   const tol = Math.max(span, 1) * 1e-6;
-  for (const p of points) {
+  for (let i = 0; i < n; i++) {
+    const p = points[i];
     if (Math.abs(nx * p[0] + ny * p[1] + nz * p[2] - d) > tol) return false;
   }
   for (const hole of holes) {
