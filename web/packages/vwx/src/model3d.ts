@@ -978,6 +978,32 @@ interface FaceTexture {
   part: number;
 }
 
+/** A list of numbers that grows as triangles' corners are copied in. */
+class Growing {
+  private list = new Float64Array(288);
+  length = 0;
+
+  /** Adds the `size` numbers of each of three points of `from`. */
+  take(from: Float64Array, size: number, a: number, b: number, c: number): void {
+    if (this.length + 3 * size > this.list.length) {
+      const more = new Float64Array(2 * this.list.length);
+      more.set(this.list);
+      this.list = more;
+    }
+    const { list } = this;
+    let at = this.length;
+    for (let k = size * a, end = k + size; k < end; k++) list[at++] = from[k]!;
+    for (let k = size * b, end = k + size; k < end; k++) list[at++] = from[k]!;
+    for (let k = size * c, end = k + size; k < end; k++) list[at++] = from[k]!;
+    this.length = at;
+  }
+
+  /** The numbers, as an array of their own length. */
+  all(): Float64Array {
+    return this.list.slice(0, this.length);
+  }
+}
+
 /**
  * A mesh's faces as triangles, one geometry per run of faces drawn alike (keyed by the first face of
  * each look); with `uvs` (u, v per vertex), each corner's texture coordinates too; with `keepFaces`,
@@ -991,7 +1017,15 @@ export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64
   const n = u32(d, MESH_COUNT);
   if (MESH_VERTS + MESH_VERT_SIZE * n > d.length) return out;
   const mapped = uvs !== null && uvs.length === 2 * n;
-  const looks = new Map<string, { owner: Rec; texture: number; part: number | undefined; tris: number[]; uvs: number[]; faces: { corners: number[]; uvs?: number[] }[] }>();
+  // each vertex read once: a face corner's is copied from here (six faces share one in most meshes)
+  const verts = new Float64Array(3 * n);
+  const view = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  for (let v = 0, at = MESH_VERTS; v < n; v++, at += MESH_VERT_SIZE) {
+    verts[3 * v] = view.getFloat64(at, true);
+    verts[3 * v + 1] = view.getFloat64(at + 8, true);
+    verts[3 * v + 2] = view.getFloat64(at + 16, true);
+  }
+  const looks = new Map<string, { owner: Rec; texture: number; part: number | undefined; tris: Growing; uvs: Growing; faces: { corners: number[]; uvs?: number[] }[] }>();
   let faceNo = -1;
   for (const f of r.children) {
     if (f.type !== MESH_FACE) continue;
@@ -1008,7 +1042,7 @@ export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64
     const key = `${a?.fillPattern ?? 0}/${a?.fillBack ?? 0}/${a?.fillOpacity ?? 100}/${texture}/${part ?? ""}`;
     let look = looks.get(key);
     if (!look) {
-      look = { owner: f, texture, part, tris: [], uvs: [], faces: [] };
+      look = { owner: f, texture, part, tris: new Growing(), uvs: new Growing(), faces: [] };
       looks.set(key, look);
     }
     const corner = (i: number): number => {
@@ -1022,8 +1056,7 @@ export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64
       for (let i = 0; i < k; i++) {
         const v = corner(i);
         if (v < 0) continue;
-        const at = MESH_VERTS + MESH_VERT_SIZE * v;
-        face.corners.push(f64(d, at), f64(d, at + 8), f64(d, at + 16));
+        face.corners.push(verts[3 * v]!, verts[3 * v + 1]!, verts[3 * v + 2]!);
         face.uvs?.push(uvs![2 * v], uvs![2 * v + 1]);
       }
       if (face.corners.length >= 9) look.faces.push(face);
@@ -1033,19 +1066,16 @@ export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64
       const b = corner(i);
       const c = corner(i + 1);
       if (b < 0 || c < 0) continue;
-      for (const v of [first, b, c]) {
-        const at = MESH_VERTS + MESH_VERT_SIZE * v;
-        look.tris.push(f64(d, at), f64(d, at + 8), f64(d, at + 16));
-        if (mapped) look.uvs.push(uvs[2 * v], uvs[2 * v + 1]);
-      }
+      look.tris.take(verts, 3, first, b, c);
+      if (mapped) look.uvs.take(uvs, 2, first, b, c);
     }
   }
   for (const { owner, texture, part, tris, uvs: lookUvs, faces } of looks.values()) {
     if (!tris.length) continue;
     out.set(owner, {
-      triangles: Float64Array.from(tris),
+      triangles: tris.all(),
       edges: new Float64Array(0),
-      ...(mapped ? { uvs: Float64Array.from(lookUvs) } : {}),
+      ...(mapped ? { uvs: lookUvs.all() } : {}),
       ...(mapped && clamp ? { textureClamp: clamp } : {}),
       ...(keepFaces ? { faces } : {}),
       ...(faceTextures ? { texture } : {}),

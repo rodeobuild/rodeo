@@ -46,7 +46,7 @@ export const RELEASES: readonly Release[] = [
 - IFC buildings open in the editor about 15% sooner.
 - The editor stays usable while a big Rhino file or a laser scan is read.
 - Autosaving a big drawing no longer makes it pause.
-- An edit shows in the 3D view about four times sooner in most drawings.
+- An edit shows in the 3D view about four times sooner in most drawings, and big meshes are redrawn faster.
 - Moving big imported models again and again no longer fills the browser’s memory.
 - Closing a drawing gives its memory back, up to 1 GB for a big model in 3D, and an open one left alone uses up to 500 MB less.
 - Copying and pasting many objects of a big model takes a third of the time.

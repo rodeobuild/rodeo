@@ -129,8 +129,17 @@ time was a fixed 400 ms wait for a pause in the edits. The wait is now three tim
 | floor plan .vwx | 431 | 81 |
 | Sweet Home model | 732 | 732 |
 
-- Open: moving everything in the Sweet Home model takes 1.6 s, of which reading its meshes again (`model3d`) is 0.55 s and the edit
-  itself 0.45 s.
+Moving every mesh of a model (the 3D meshes are read again from their records): each vertex is now read once, not at each of
+the six or so corners that share it (`meshGeometry`, model3d.ts), and the shared float reader joins two words where it copied
+eight bytes (`f64`, web/packages/codecs/src/bytes.ts: 11.4 to 7.7 ns; 1.2 million offsets the same to the bit).
+
+| | reading the meshes, before | after | the whole edit, before | after |
+| --- | --- | --- | --- | --- |
+| Sweet Home model | 561 to 575 | 378 | 1,556 | 1,343 |
+| Rhino wheel | 135 | 65 | 686 | 410 |
+
+- Open: the rest of the whole-home move is spread thin: finding the changed runs 107 ms, hanging the records 75, keeping the
+  undo step 67, UV maps 56.
 
 **Over many edits** (2026-12-22, 3D shown, five objects nudged or pasted 300 times, MB as above). A mesh keeps its vertices in world
 places, so a nudge of an import rewrites them: 5.3 MB on the IFC house, 75 MB on the Sweet Home model (457 vertex lists), and a step
