@@ -340,7 +340,7 @@ class Plan {
   insert(at: number, recs: Uint8Array[]): void {
     const list = this.inserts.get(at) ?? [];
     // one at a time: a spread of an import's records can be too many arguments
-    for (const d of recs) list.push(d);
+    for (let k = 0; k < recs.length; k++) list.push(recs[k]);
     this.inserts.set(at, list);
   }
 
@@ -364,7 +364,7 @@ class Plan {
       let del = 0;
       const add: Uint8Array[] = [];
       const ins = this.inserts.get(p);
-      if (ins) for (const d of ins) add.push(d);
+      if (ins) for (let k = 0; k < ins.length; k++) add.push(ins[k]);
       if (p < n && !this.removed.has(p)) {
         const d = this.replaced.get(p) ?? datas.get(p)!;
         if (d !== datas.get(p)) {
@@ -1507,24 +1507,32 @@ export class Session implements EditSession {
     const recs = t.recs;
     const ownerBytes = u64Bytes(owner);
     const addr = new Map<number, Uint8Array>();
-    return recs.map((src, i) => {
-      const d = own ? src : src.slice();
-      const p = t.parent[i];
+    // the last parent's address, found once: most records of a part share their parent, and a Map read for each was a
+    // lookup per record (the same address as the map gives: it is made once per parent)
+    let lastParent = -2;
+    let lastAddr: Uint8Array | undefined;
+    const out: Uint8Array[] = [];
+    for (let i = 0; i < recs.length; i++) {
+      const d = own ? recs[i]! : recs[i]!.slice();
+      const p = t.parent[i]!;
       if (p < 0) {
         putU64(d, 0x26, ownerBytes, owner);
         setNext(d, true);
       } else {
-        let a = addr.get(p);
+        let a = p === lastParent ? lastAddr : addr.get(p);
         if (a === undefined) {
           a = u64Bytes(this.freshAddr());
           addr.set(p, a);
         }
+        lastParent = p;
+        lastAddr = a;
         putU64(d, 0x26, a);
       }
       if (d.length >= 0x18 ? d[0x10] | d[0x11] | d[0x12] | d[0x13] | d[0x14] | d[0x15] | d[0x16] | d[0x17] : u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
       if (hasGuid(d)) setNewGuid(d);
-      return d;
-    });
+      out.push(d);
+    }
+    return out;
   }
 
   // ---- templates for new objects ----------------------------------------------------
@@ -8516,8 +8524,8 @@ export class Session implements EditSession {
         const partNames = n.names;
         const made = this.meshBlock(shell, n.classes ?? cls, owner, n.parts, n.attrs, elevation, n, partNames && ((i) => nameOf(partNames[i] ?? "")), plain?.get(n)?.get(elevation));
         // not a spread: a big mesh has more records than a call can take
-        for (const r of made.block) recs.push(r);
-        for (const r of made.roots) roots.push(r);
+        for (let k = 0; k < made.block.length; k++) recs.push(made.block[k]);
+        for (let k = 0; k < made.roots.length; k++) roots.push(made.roots[k]);
         meshes += made.roots.length;
         // the TypeScript loop: op 1430 needs every part's corners joined into a copy, 2x slower than this loop (measured 2026-12-22)
         box = growBoxPartsTs(box, n.parts);
@@ -8559,7 +8567,7 @@ export class Session implements EditSession {
         setU32(d, 0x20, q.classIndex ?? cls);
         if (q.attrs) writeAttrs(d, q.attrs);
         made[0] = d;
-        for (const r of made) recs.push(r);
+        for (let k = 0; k < made.length; k++) recs.push(made[k]);
         roots.push(d);
         flat++;
         // flat in plan, at the node's height
@@ -8593,7 +8601,7 @@ export class Session implements EditSession {
         // its plan bounds: its definition's 3D box, placed
         const placed = placeBox3(boxes[i.symbol], i.matrix);
         if (placed) writeBBox(d, { x0: placed[0], y0: placed[1], x1: placed[3], y1: placed[4] });
-        for (const r of made) recs.push(r);
+        for (let k = 0; k < made.length; k++) recs.push(made[k]);
         roots.push(d);
         instances++;
         box = unionBox3(box, placed);
@@ -8917,7 +8925,7 @@ export class Session implements EditSession {
         if (!t) continue;
         const made = this.instantiate(t, owner, true);
         if (nameOf) setU16(made[0], 0x1a, nameOf(i));
-        for (const rec of made) block.push(rec);
+        for (let k = 0; k < made.length; k++) block.push(made[k]);
         roots.push(made[0]);
         continue;
       }
@@ -8947,7 +8955,7 @@ export class Session implements EditSession {
       liftRecord(made[0], MESH, elevation);
       if (nameOf) setU16(made[0], 0x1a, nameOf(i));
       // not a spread: a big mesh has more records than a call can take
-      for (const rec of made) block.push(rec);
+      for (let k = 0; k < made.length; k++) block.push(made[k]);
       roots.push(made[0]);
     }
     return { block, roots };
