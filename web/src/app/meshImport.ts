@@ -51,7 +51,7 @@ import { learnedSpeed, learnSpeed, openMs, placeMs, readSpeed, SPEED } from "./i
 import { showLoading, type Loading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
 import { reportFailure, note } from "./reports.ts";
-import { previewPngs } from "./resourcePreview.ts";
+import { textureSpecs } from "./textureAside.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { mmPerPt } from "./textMenu.ts";
@@ -64,7 +64,6 @@ import { warmFormat } from "./formatWarm.ts";
 import { meshReader } from "./meshReaders.ts";
 import { readMeshAside } from "./meshRead.ts";
 import { classRefsOf } from "./classRefs.ts";
-import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
 import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
@@ -1144,107 +1143,10 @@ function treeNodes(tree: MeshTree): MeshTreeNode[] {
   return out;
 }
 
-/** the squares a texture's previews are drawn in */
-const TEXTURE_PREVIEWS = [
-  { width: 256, height: 256 },
-  { width: 64, height: 64 },
-];
-
 /** An image (PNG or JPEG bytes) as addImageTexture takes it, `mm` wide; null when the browser can't open it. */
 export async function imageTextureSpec(image: Uint8Array, mime: "image/png" | "image/jpeg", mm: number): Promise<ImageTextureSpec | null> {
   const [spec] = await textureSpecs([{ name: "", image, mime, size: 1 }], mm);
   return spec;
-}
-
-/** Each image as addImageTexture takes it, its width in millimetres, recoloured where it is colorized; null for one the browser can't open. */
-async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promise<(ImageTextureSpec | null)[]> {
-  return Promise.all(
-    textures.map(async (t) => {
-      try {
-        let bitmap = await createImageBitmap(new Blob([t.image as BlobPart], { type: t.mime }));
-        let image = t.image;
-        // a texture its alpha cuts out takes a mask of that alpha (none when the image is opaque throughout)
-        const mask = t.cutout ? await alphaMask(bitmap, t.cutoff) : undefined;
-        // a drawing keeps PNG and JPEG: a WebP, GIF or BMP comes in as a PNG
-        const mime = t.mime === "image/jpeg" ? "image/jpeg" : "image/png";
-        if (t.mime !== mime) image = await encoded(bitmap, mime);
-        if (t.colorize) {
-          image = await colorized(bitmap, mime, t.colorize);
-          bitmap.close();
-          bitmap = await createImageBitmap(new Blob([image as BlobPart], { type: mime }));
-        }
-        const { width, height } = bitmap;
-        // the whole image fitted in each square, as the Resources tiles show a texture
-        const pngs = previewPngs(TEXTURE_PREVIEWS, (c, w, h) => {
-          const g = c.getContext("2d")!;
-          g.clearRect(0, 0, w, h);
-          const k = Math.min(w / width, h / height);
-          g.drawImage(bitmap, (w - width * k) / 2, (h - height * k) / 2, width * k, height * k);
-        });
-        const color = averageColor(bitmap);
-        bitmap.close();
-        return { image, mime, width, height, size: t.size * mm, color, previews: { large: pngs.get(256)!, small: pngs.get(64)! }, ...(mask ? { mask } : {}) };
-      } catch {
-        return null;
-      }
-    }),
-  );
-}
-
-/**
- * An image's alpha as a texture's mask: a PNG its size, white where the image is solid, black where it is clear and
- * grey between; with a `cutoff` (0 to 1), white where the alpha reaches it and black below, so the mask cuts where the
- * file says. Undefined when no pixel is cut (every one opaque, or at or above the cutoff), or the browser can't encode it.
- */
-async function alphaMask(bitmap: ImageBitmap, cutoff?: number): Promise<ImageTextureSpec["mask"] | undefined> {
-  const { width, height } = bitmap;
-  const c = h("canvas", { attrs: { width: String(width), height: String(height) } });
-  const g = c.getContext("2d", { willReadFrequently: true });
-  if (!g) return undefined;
-  g.drawImage(bitmap, 0, 0);
-  const px = g.getImageData(0, 0, width, height);
-  const mask = alphaMaskPixels(px.data, cutoff);
-  if (!mask) return undefined;
-  px.data.set(mask);
-  g.putImageData(px, 0, 0);
-  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
-  return blob ? { image: new Uint8Array(await blob.arrayBuffer()), mime: "image/png", width, height } : undefined;
-}
-
-/** An image encoded as a PNG or JPEG. */
-async function encoded(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"]): Promise<Uint8Array> {
-  const c = h("canvas", { attrs: { width: String(bitmap.width), height: String(bitmap.height) } });
-  c.getContext("2d")!.drawImage(bitmap, 0, 0);
-  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, mime, 0.92));
-  if (!blob) throw new Error("the texture couldn't be encoded");
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
-/**
- * An image recoloured as SketchUp colorizes a texture, encoded as it was: each pixel's hue, lightness
- * and saturation moved by the difference between the colour's and the image's average ("shift"), or
- * its hue and saturation the colour's and its lightness moved so ("tint").
- */
-async function colorized(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"], how: NonNullable<MeshTexture["colorize"]>): Promise<Uint8Array> {
-  const { width, height } = bitmap;
-  const c = h("canvas", { attrs: { width: String(width), height: String(height) } });
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  g.drawImage(bitmap, 0, 0);
-  const data = g.getImageData(0, 0, width, height);
-  data.data.set(colorizePixels(data.data, how, averageColor(bitmap)));
-  g.putImageData(data, 0, 0);
-  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, mime, 0.92));
-  if (!blob) throw new Error("the recoloured texture couldn't be encoded");
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
-/** An image's average colour, from it drawn 16 pixels across (averageOf), its see-through pixels counting for less. */
-function averageColor(bitmap: ImageBitmap): [number, number, number] {
-  const c = h("canvas", { attrs: { width: "16", height: "16" } });
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  g.imageSmoothingQuality = "high";
-  g.drawImage(bitmap, 0, 0, 16, 16);
-  return averageOf(g.getImageData(0, 0, 16, 16).data);
 }
 
 /**

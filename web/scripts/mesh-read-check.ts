@@ -1,6 +1,8 @@
 // The reading worker (src/app/meshRead.ts) against the page, in a real browser: each file read both ways, and the two
 // models compared to the bit (NaN and -0 told apart, missing keys too); then the same with the file's second half gone,
-// where both must give the same model or the same error.
+// where both must give the same model or the same error. A model's pictures are made ready both ways too
+// (src/app/textureAside.ts): the same picture, mask, size and colour, and previews within 2 of 255 a channel (the page's
+// canvas may be the GPU's).
 //
 //   npx tsx scripts/mesh-read-check.ts <file>...      (from web/; the files' folder-mates are offered as beside them)
 //
@@ -62,10 +64,27 @@ const compare = (i: number, format: string, name: string, beside: string[]): str
     const say = (e) => ({ failed: e.name + ": " + e.message });
     const aside = await readMeshAside(${JSON.stringify(format)}, reader, asked(bytes), siblings).catch(say);
     const here = await readMesh(reader, new File([bytes], "x"), ${JSON.stringify(name)}, siblings).catch(say);
-    return { d: differ(here, aside, "model"), failed: here.failed };
+    return { d: differ(here, aside, "model"), failed: here.failed, pictures: here.textures ?? [] };
   };
   const a = await one(whole), b = await one(whole.slice(0, whole.length >> 1));
-  return (a.d || b.d ? "DIFFERENT " + a.d + " | " + b.d : "same") + (a.failed ? "  whole fails: " + a.failed.slice(0, 70) : "") + "  half: " + (b.failed ?? "opens").slice(0, 70);
+  let pictures = "", worst = 0;
+  if (a.pictures.length) {
+    const { textureSpec } = await import("/src/app/textureSpecs.ts");
+    const { textureSpecs } = await import("/src/app/textureAside.ts");
+    // enough of them for the workers
+    const list = [...a.pictures.slice(0, 60)]; while (list.length < 6) list.push(list[0]);
+    const aside = await textureSpecs(list, 1000);
+    const pixels = async (png) => { const m = await createImageBitmap(new Blob([png])); const c = new OffscreenCanvas(m.width, m.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(m, 0, 0); return g.getImageData(0, 0, m.width, m.height).data; };
+    for (const [k, t] of list.entries()) {
+      const here = await textureSpec(t, 1000);
+      const bare = (x) => x && { ...x, previews: undefined };
+      pictures ||= differ(bare(here), bare(aside[k]), "picture " + k);
+      if (here && aside[k]) for (const size of ["large", "small"]) { const p = await pixels(here.previews[size]), q = await pixels(aside[k].previews[size]); for (let n = 0; n < p.length; n++) worst = Math.max(worst, Math.abs(p[n] - q[n])); if (p.length !== q.length) worst = 999; }
+    }
+    if (worst > 2) pictures ||= "previews " + worst + " apart";
+  }
+  if (pictures) a.d ||= pictures;
+  return (a.d || b.d ? "DIFFERENT " + a.d + " | " + b.d : "same") + (a.failed ? "  whole fails: " + a.failed.slice(0, 70) : "") + (a.pictures.length ? "  " + a.pictures.length + " pictures, previews within " + worst : "") + "  half: " + (b.failed ?? "opens").slice(0, 70);
 })()`;
 
 let bad = 0;

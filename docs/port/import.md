@@ -58,14 +58,18 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   Tried and not kept: making the textures' previews with canvas.toBlob (Chromium encodes in the page's idle time: total
   +0.7 s for a tenth less held).
 - **Reading off the page** (`web/src/app/meshRead.ts`, `web/src/app/meshRead.worker.ts`, `web/src/app/meshReaders.ts`),
-  2026-12-22: a model file of 1 MB or more is read in a worker, by the readers the page uses (one table, 35 formats) with
+  2026-12-22: a model file of 1 MB or more is read in a worker, by the readers the page uses (one table, 40 formats) with
   the page's compiled modules; the model's buffers are transferred (the 34 MB home crosses in 9 ms, the IFC house in 4).
   The worker is kept 30 s for the next file: ended at once, the IFC house's second open took 0.3 s longer. Held in all on a
   first open, before and after: IFC 1,049 → 556 ms, SketchUp 381 → 193, Blender 360 → 77, 3MF 892 → 232, Sweet Home 3D
   3,769 → 2,142, CityGML 177 → 0; totals level or lower. `web/scripts/mesh-read-check.ts` reads each file both ways in
-  Chromium and compares the models to the bit, whole and cut in half: 94 public files of 34 kinds, 0 differences, the same
+  Chromium and compares the models to the bit, whole and cut in half: 94 public files of 33 kinds, 0 differences, the same
   errors. STEP, IGES, BREP, ACIS and FreeCAD have their own worker (`web/src/app/occtRead.ts`; see [formats](formats.md)).
   Still read on the page: Rhino (its progress and rhino3dm), LAS, DXF, DWG and DGN. What holds the page now is placing.
+- **A model's pictures off the page** (`web/src/app/textureAside.ts`, `web/src/app/texture.worker.ts`,
+  `web/src/app/textureSpecs.ts`), 2026-12-22: opening, recolouring, masking and previewing a model's pictures held the page 0.5 s
+  on the home's 128; up to four workers share them (six pictures or 2 MB on). The home's held time 2,142 → 1,473 ms, its
+  total 3,862 → 3,463. mesh-read-check compares both ways: the same pictures, masks and colours, previews 0 of 255 apart.
 - **Workers built in pieces** (`web/vite.config.ts`, `worker.format`), 2026-12-22: Vite builds a worker as one file unless
   told otherwise, so the converter's worker was 8.1 MB and fetched whole to read one file. As ES modules it starts with 2.1 MB
   and fetches the reader it needs: a DWG converted to PDF fetches 2.6 MB of script in all (was 8.2), a SketchUp file 3.7
