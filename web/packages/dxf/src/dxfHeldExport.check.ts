@@ -9,8 +9,10 @@
 // another made a symbol and placed). Then drawings whose layer, class and symbol names are in many scripts and differ only
 // in case (the taken set's lower case). Then the Vectorworks samples under ~/Desktop/openvwx-scratch/version-samples (vwx
 // and vwx-rosetta, every DXF_HELD_STRIDE-th file, default 1); one with a site model must route. A difference
-// is a failure; a hand-over (the TypeScript writes it: symbol definitions, 3D, lights, or an index the module doesn't
-// hold ready) is counted, and every hand-over is listed by its reason (with DXF_HELD_WHO set, the drawings of each). Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
+// is a failure; a hand-over (the TypeScript writes it: the reasons dxf_held.rs gives, such as a lighting device with a light,
+// or a name whose lower case the module can't give) is counted, and every hand-over is listed by its reason (with
+// DXF_HELD_WHO set, the drawings of each). The DXF of every public drawing the converter opens, read by readAny, is compared
+// the same way in src/convert/dxfHeldPublic.check.ts. Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
 // object index built, as the editor's is) and its first call on a fresh document, the module's first call right after
 // warmExportDxf (the dialog open), and the module warm.
 

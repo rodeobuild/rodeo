@@ -3064,6 +3064,9 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return null;
     const units = this.info.units;
     if (typeof units !== "string") return null;
+    // no copy open, no index in the module for warmOnly to find: the copy is not opened for it (as exportPdfHeld does), so a
+    // drawing the export will write in the TypeScript isn't copied into the module first
+    if (warmOnly && !this.mirror) return null;
     const held = this.heldMirror();
     if (!held) return null;
     // lightPlugins: the plug-ins whose parameters make a light here (registered by the editor), which the module gates on

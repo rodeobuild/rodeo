@@ -25,6 +25,8 @@ const DRAWINGS: readonly (readonly [string, string])[] = [
   ["dgn plan", "dgn/V7/tika-dgn7/1264t.dgn"],
   ["dwg blocks", "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg"],
   ["ifc house", "ifc/IFC4/ifc4rac_basic_sample_project.ifc"],
+  ["rhino wheel", "3dm/V4/v4_Wheel_PG.3dm"],
+  ["skp theatre", "skp/SU2017/skpwright_theater-2017.skp"],
   ["rvt house", "rvt/2014/rac_basic_sample_project.rvt"],
 ];
 const ROUNDS = 5;
@@ -72,8 +74,10 @@ for (const [name, file] of wanted) {
     doc.layers();
     doc.objects(layer.id);
   };
-  const one = ids[ids.length >> 1]!;
+  const one = ids[ids.length >> 1] ?? doc.objects(layer.id).find((o) => !o.id.includes("/"))!.id;
   const many = ids.slice(0, 2000);
+  // the 3D commands take the objects of that layer that draw nothing in plan by themselves, meshes and solids among them
+  const solids = doc.objects(layer.id).filter((o) => !o.shape && !o.id.includes("/")).map((o) => o.id).slice(0, 2000);
   const undone = (run: () => void) => (): void => {
     const before = doc.revision();
     try {
@@ -98,12 +102,12 @@ for (const [name, file] of wanted) {
     // the heavier commands, each undone so the next round starts from the same drawing
     ["cut a 3D section", undone(() => {
       const box = extent(doc.objects(layer.id));
-      if (box) session.cut3DSection(many, { x: box.x, y: box.y0 }, { x: box.x, y: box.y1 }, true, layer.id);
+      if (box) session.cut3DSection(solids, { x: box.x, y: box.y0 }, { x: box.x, y: box.y1 }, true, layer.id);
     })],
-    ["to meshes", undone(() => void session.convertToMeshes(many))],
-    ["simplify meshes", undone(() => void session.simplifyMeshes(many, 0.5))],
-    ["to 3D polygons", undone(() => void session.convertTo3DPolygons(many))],
-    ["to groups", undone(() => void session.convertToGroups(many))],
+    ["to meshes", undone(() => void session.convertToMeshes(solids))],
+    ["simplify meshes", undone(() => void session.simplifyMeshes(solids, 0.5))],
+    ["to 3D polygons", undone(() => void session.convertTo3DPolygons(solids))],
+    ["to groups", undone(() => void session.convertToGroups(solids))],
     ["group and ungroup", undone(() => void session.ungroupObjects([session.groupObjects(many)]))],
     ["delete ten", () => session.deleteObjects(session.doc.objects(layer.id).filter((o) => o.shape && !o.id.includes("/")).slice(-10).map((o) => o.id))],
   ];

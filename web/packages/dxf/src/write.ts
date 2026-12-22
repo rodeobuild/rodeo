@@ -92,9 +92,10 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
-  // the module's own copy of the drawing first (vwx's dxf_held.rs): no size gate, only a drawing whose object index the
-  // module holds ready (warmExportDxf) or can patch goes there, and what it hands over is written here
-  const held = exportDxfHeld(doc, opts);
+  // the module's own copy of the drawing first (vwx's dxf_held.rs): it writes the file whole, building the object index in
+  // the call when the dialog's warm-up hasn't (measured cheaper than the TypeScript gather on every public sample it was
+  // timed on, 2026-12-22), and what it hands over (the reasons dxf_held.rs gives) is written here, once
+  const held = exportDxfHeld(doc, opts, true);
   if (held) {
     if (opts.report) for (const [why, n] of held.notes) opts.report[why] = (opts.report[why] ?? 0) + n;
     return held.parts;
@@ -194,9 +195,11 @@ interface HoldsDxf {
 /**
  * exportDxfParts made in one call by vwx.wasm from its own copy of the drawing (vwx's dxf_held.rs, then the writer
  * dxf_write, the one dxf.wasm runs): the same parts and report. `always` sends it whatever the object index's state
- * (the checks); by default only a drawing whose index is built or patchable goes there. Null when the TypeScript writes
- * it: a document that isn't a Model, a version the writer doesn't write (gatherDxf throws), or anything the module hands
- * over (symbol definitions, 3D, lights).
+ * (exportDxfParts asks so, and the checks); without it only a drawing whose index is built or patchable goes there (the
+ * dialog's warm-up's gate), and the copy isn't opened for one that isn't. Null when the TypeScript writes it: a document
+ * that isn't a Model, a version the writer doesn't write (gatherDxf throws), or anything the module hands over (the
+ * reasons dxf_held.rs gives: a lighting device or light plug-in, a Parasolid body the editor hasn't answered, a name
+ * whose lower case the module can't give, an object it hands over).
  */
 export function exportDxfHeld(doc: VwxDocument, opts: DxfOptions = {}, always = false): { parts: string[]; notes: [string, number][] } | null {
   const holds = doc as unknown as Partial<HoldsDxf>;

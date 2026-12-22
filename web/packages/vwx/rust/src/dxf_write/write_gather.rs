@@ -208,7 +208,10 @@ pub struct ViewLayer {
 pub struct View {
     pub id: String,
     pub m: Affine,
-    pub outline: bool,
+    /// the clip's bounds (x0, y0, x1, y1): the box the file takes the viewport as, cropped or not
+    pub clip: (f64, f64, f64, f64),
+    /// the clip's outline ring when the view is cropped to a shape (ViewportView.clip.outline), None when it is a box
+    pub outline: Option<Vec<Pt>>,
     pub scale: f64,
     pub layers: Vec<ViewLayer>,
     pub classes: Vec<(f64, String)>,
@@ -611,10 +614,16 @@ pub fn gather_of_lists(l: GatherLists<'_>) -> R<Gather<'_>> {
             for (k, val) in view_classes(field(view, "classes")) {
                 classes.push((k, val));
             }
+            let clip = field(view, "clip");
+            let outline = match field(clip, "outline") {
+                Value::Arr(ring) => Some(ring.iter().map(Pt::from_value).collect()),
+                _ => None,
+            };
             views.push(View {
                 id: text(field(view, "id"))?,
                 m: Affine::from_value(field(view, "m")),
-                outline: !matches!(field(field(view, "clip"), "outline"), Value::Undefined),
+                clip: (vnum(field(clip, "x0")), vnum(field(clip, "y0")), vnum(field(clip, "x1")), vnum(field(clip, "y1"))),
+                outline,
                 scale: vnum(field(view, "scale")),
                 layers,
                 classes,

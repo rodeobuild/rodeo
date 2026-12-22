@@ -45,7 +45,10 @@ The Vectorworks and Archicad decoders move slice by slice in [docs/formats/vwx.m
 ## Resolved weak points
 
 - Export PDF and DXF: the first export on a fresh page waits for the dialog's warm-up (the held copy and object index,
-  70 to 112 ms on a 50 MB drawing). 2026-12-21: the warm-up already starts when the export's dialog opens, after the paint
+  70 to 112 ms on a 50 MB drawing). DXF (2026-12-22): exportDxfParts now asks the module first whatever the warm-up did,
+  and the module builds the index in the call when the dialog hasn't; a drawing the module hands back is written in the
+  TypeScript without its copy being opened first. The warm-up still makes a DXF export's first call faster, but nothing
+  waits for it for correctness or for the hand-back. PDF as below. 2026-12-21: the warm-up already starts when the export's dialog opens, after the paint
   (app.ts warmWhileAsking, warmExportPdf and warmExportDxf), so the export itself waits only when the user answers the
   dialog faster than the warm-up runs. The 70 to 112 ms is the module's copy of the drawing and its object index built on a
   50 MB drawing, a one-time cost per drawing, not a per-call cost: open, not resolved by a Rust change. A lever is to start
