@@ -178,6 +178,9 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     places a symbol with something in it, is made again (`inClasses`, `web/packages/vwx/src/model3d.ts`): 1,501 to 135 ms on the
     home, 775 to 102 on the IFC house. `model3dClasses.check.ts`: 776 class edits on 32 public drawings equal to a build from
     nothing, 87% of meshes kept, two planted faults caught.
+  - Big 2D drawings (2026-12-22, a DGN of 66,054 objects, one of 29,565 and a DXF of 33,336): every everyday command is shown
+    within 95 ms, most within 50; past 150 only a layer duplicated (699), deleted (235) or raised (219) and 20 objects grouped
+    and ungrouped (170), all on the biggest. `ops-bench.ts` has the three.
   - Left, measured: duplicating the 200 biggest objects 1,070 ms (some 200 MB of new records), a layer's elevation 770 (every
     mesh's plan lines are made again for a change of height), turning or resizing 200 165. Colouring all of an imported house
     copied four times 1.5 s: every face carries its mesh's colour.

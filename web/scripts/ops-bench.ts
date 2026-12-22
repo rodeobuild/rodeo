@@ -25,6 +25,9 @@ const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
   { name: "vwx 2018, many records", file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx" },
   { name: "dwg 2018 blocks", file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg" },
   { name: "ifc4 house", file: "ifc/IFC4/ifc4rac_basic_sample_project.ifc" },
+  { name: "dxf blocks, 2D", file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dxf" },
+  { name: "dgn plan, 2D", file: "dgn/V7/tika-dgn7/1264t.dgn" },
+  { name: "dgn water mains, 2D", file: "dgn/V8/Water_distribution_mains.dgn" },
   { name: "sh3d home", file: "sh3d/gallery_Loft_Apartment-compressed.sh3d" },
   { name: "rvt omar", file: "rvt/found-2026-12-07b/omar-studio-34.rvt" },
 ];
