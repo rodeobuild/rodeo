@@ -286,6 +286,39 @@ for (let k = 0; k < 1500 * rounds; k++) compareText(madeUpLayer(), `made-up laye
 check(!firstDiff, `${(1500 * rounds).toLocaleString("en")} made-up text layers, whole, cut and scrambled, read the same${firstDiff ? `: ${firstDiff}` : ""}`);
 firstDiff = "";
 
+// ---- odd tokens ---------------------------------------------------------------------------------------------------
+
+// The module reads a text of plain ASCII with no backslash where it lies, any other as UTF-16 units (layer.rs, tokenize_plain
+// and tokenize16). Pieces that start, end or break tokens are put into layers anywhere; each is read as it is, and again
+// with a comment at its end that has a backslash or a letter past ASCII in it, which changes nothing but the way it is read.
+{
+  const ODD = [
+    '"', "'", '"""', "'''", '""', "@", "@@@", "@@", "<", ">", "#", "# a 'comment' \"\n", "+", "-", ".", "..", "-.", "+.5", "5.", "1.2.3", "1e", "1e+", "1E-3", "-inf", "+INF", "-Inf",
+    "-nan", "nan", "+n", "-i", "-I2", "infinity", "-infinity", "1".repeat(63), "1".repeat(64), "1".repeat(65), `0.${"3".repeat(70)}`, `${"9".repeat(62)}e1`, "\t", "\r\n", "\n", ";", "&", "a:b.c:d", "_x", "9a", "\u0000", "\u007f",
+    '"""a "quoted" \'word\'"""', "'a\"b'", "@./a b.png@", "@@@a@b@@@", "</A/B.c>", "< >", "(", ")", "[", "]", "{", "}", "=", ",",
+  ];
+  let different = 0;
+  let same = 0;
+  const count = 6000 * rounds;
+  for (let k = 0; k < count; k++) {
+    let text = madeUpLayer();
+    for (let n = 1 + int(3); n > 0; n--) {
+      const at = 9 + int(text.length - 9);
+      text = text.slice(0, at) + pick(["", " "]) + pick(ODD) + pick(["", " "]) + text.slice(at + (rand() < 0.3 ? int(4) : 0));
+    }
+    if (rand() < 0.2) text += pick(ODD);
+    compareText(text, `odd tokens ${k}: ${text}`);
+    const units = `${text}\n${pick(["# \\", "# \u00e9"])}`;
+    // (a quote left open takes the comment into its string, so the TypeScript says which should read alike)
+    if (differ(run(() => parseUsdaTs(`${text}\n`)), run(() => parseUsdaTs(units)))) continue;
+    same++;
+    if (differ(run(() => wasm.strict(1, [`${text}\n`])), run(() => wasm.strict(1, [units])))) different++;
+  }
+  check(!firstDiff, `${count.toLocaleString("en")} layers with odd tokens read the same${firstDiff ? `: ${firstDiff}` : ""}`);
+  check(different === 0 && same > count / 2, `${same.toLocaleString("en")} of them the same read where they lie and as UTF-16 units (${different} differ)`);
+  firstDiff = "";
+}
+
 // ---- binary layers, cut and scrambled ----------------------------------------------------------------------------
 
 const SAMPLE_ROOT = process.env.USD_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples`;

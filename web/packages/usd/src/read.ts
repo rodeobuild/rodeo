@@ -1284,12 +1284,16 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         let at = 0;
         for (const c of counts) {
           const f: number[] = [];
-          for (let k = 0; k < c; k++) {
+          let whole = c >= 3;
+          // a face with a point missing is left out: a damaged count of billions ends at its first, not at the longest array there is
+          for (let k = 0; whole && k < c; k++) {
             const v = idx[at + k];
-            f.push(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]);
+            const [x, y, z] = [pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]];
+            whole = Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
+            f.push(x, y, z);
           }
           at += c;
-          polys.push(c >= 3 && f.every(Number.isFinite) ? f : []);
+          polys.push(whole ? f : []);
         }
         // a skinned mesh's points are at its bind pose, which its geomBindTransform takes to the skeleton's space
         const geomBind = nums(body.attrs.get("primvars:skel:geomBindTransform"));
