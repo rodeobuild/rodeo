@@ -197,6 +197,9 @@ export default defineConfig({
   },
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
   server: { port: 5173, strictPort: true, proxy: { "/api": { target: serverUrl, ws: true }, [SERVER_PAGES]: { target: serverUrl }, "/sitemap-forum.xml": { target: serverUrl } } },
+  // Every worker is a module worker, built in pieces as the pages are: as Vite's default (one file each) the converter's
+  // worker was 8.1 MB and the model reading worker 5.1 MB, every format's reader in them, all fetched to read one file.
+  worker: { format: "es" },
   build: {
     target: "es2022",
     sourcemap: true,
