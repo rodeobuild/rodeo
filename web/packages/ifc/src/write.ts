@@ -324,13 +324,39 @@ export const MODULE_WARM_OBJECTS = 50;
  * case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
-  if (wasm.inUse() && moduleWritesIfc(ifcMeshFloats(doc, layerIds), ifcLayerObjects(doc, layerIds))) {
-    const input = gatherIfcSlim(doc, layerIds, fileName, now, version);
-    input.guidPool = guidPoolFor(input);
-    const out = wasm.call(100, input);
-    if (out !== NO_WASM) return out as string[];
+  const input = gatherIfcForModule(doc, layerIds, fileName, now, version);
+  if (input) {
+    const out = writeIfcModule(input);
+    if (out !== NO_WASM) return out;
   }
   return exportIfcPartsTs(doc, layerIds, fileName, now, version);
+}
+
+/**
+ * What ifc.wasm writes for a drawing, gathered on the page as plain data (gatherIfcSlim, with its GUID pool), or null when
+ * the module will not write it (ifc.wasm not in use here, or the drawing is under the route's gate). The gathered input
+ * is a copy of what the writer reads, so a worker can write it while the drawing goes on being edited (writeIfcModule).
+ */
+export function gatherIfcForModule(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now: Date, version: IfcVersion): IfcInput | null {
+  if (!wasm.inUse() || !moduleWritesIfc(ifcMeshFloats(doc, layerIds), ifcLayerObjects(doc, layerIds))) return null;
+  const input = gatherIfcSlim(doc, layerIds, fileName, now, version);
+  input.guidPool = guidPoolFor(input);
+  return input;
+}
+
+/** The file in pieces, as ifc.wasm writes a gathered input (gatherIfcForModule); NO_WASM when the module hands the case back. */
+export function writeIfcModule(input: IfcInput): string[] | typeof NO_WASM {
+  const out = wasm.call(100, input);
+  return out === NO_WASM ? NO_WASM : (out as string[]);
+}
+
+/**
+ * The file in pieces from a gathered input, wherever it is written: ifc.wasm when it is in use there, else the TypeScript
+ * writer, which gives the same text from the gathered input (gatherIfcSlim's note; ifcWriteWasm.check.ts).
+ */
+export function writeGathered(input: IfcInput): string[] {
+  const out = writeIfcModule(input);
+  return out === NO_WASM ? writeIfc(input) : out;
 }
 
 /** What the route's gate reads: the numbers in the meshes on the layers (nine a triangle). */

@@ -318,6 +318,40 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
 
 - Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 
+## Exports
+
+Big exports no longer hold the page: the writer runs in a worker of its own (`ifcWrite.ts`, `rhinoWrite.ts`, `modelWrite.ts`,
+with the shared `writeInWorker` in `exportAside.ts`), and a model under 50,000 triangles stays on the page (the worker's start
+costs more than the page is held for). The bytes are the same on both routes: `web/scripts/export-check.ts` writes each
+drawing both ways on the dev server and compares SHA-256 digests, with the clock and the random numbers seeded
+(`exportAside.ts`, compiled out of a production build; the production JavaScript has no trace of it). Latest run: 37 of 37
+pairs the same over 10 public files (IFC, 3DM, 3MF, COLLADA), the worker route ran for 17 of them. A planted one-byte
+fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
+worker that fails mid-write rejects with its message.
+
+- IFC export in a worker, 2026-12-22: clinic (279 MB output) page held 3,833 to 3,967 ms worst, a worker with the input
+  sent in pieces about 100 ms worst, median wall 3,635 ms against 3,900 (-7%). Sweet Home 3D Loft (196 MB): page 2,300 to
+  2,717 ms worst, worker 17 ms steady (417 to 667 ms on the first, cold, export).
+- 3DM export in a worker, 2026-12-22: Loft (56 MB): page held 20,216 to 20,566 ms worst, worker 17 ms steady (383 to 600
+  ms on the first export); wall 21,044 against 20,457 ms (+3%). Peak renderer memory 2.7 GB against 3.7 GB.
+- 3MF in a worker, 2026-12-22: Loft (46.6 MB): page 5,000 to 6,683 ms worst, worker 17 ms; wall 5,106 against 5,096 ms.
+- COLLADA in a worker, 2026-12-22: Loft (112 MB): page 833 to 900 ms worst, worker 17 ms steady (400 ms first export);
+  wall 958 against 880 ms (+9%, the worker's own start).
+- Small drawings stay on the page: Two-Building IFC sample (AP14, 10 to 60 KB output) page held 7 to 33 ms; a worker
+  took 36 ms against 12 for 3MF, 25 against 20 for COLLADA and 146 against 39 for 3DM (median wall).
+- Not kept, 2026-12-22: a single structured-clone of the whole IFC input to the worker (worst 600 ms, wall +13%; the
+  pieces of about 100,000 objects replaced it); the IFC module's encode on the page (one synchronous wasm call, about 0.9 s
+  of encode plus about 2.4 s of module, so it cannot be sliced); a 30-second keep-alive worker for COLLADA (the cold start
+  is the same either way, so it was dropped).
+- Open trade-off: sphereDecals 3DM (0.76 MB output) is under the gate and its page held 433 ms in the check's run; the
+  worker was not used there. The 50,000-triangle threshold is set from the two measured sizes (Two-Building, Loft), not
+  from a sample in between.
+- Other exports on the Loft sample (page held, worst frame, median wall, from `scripts/.export-bench-scratch.ts`, not kept
+  in the repo): SketchUp 38,815 ms (38,893), EPS 2,767 (3,382), 3MF and 3DM and IFC and COLLADA as above, DXF 1,350
+  (1,388), 3DS 733 (775), OBJ 767 (821), EMF 1,100 (1,717), PDF 583 (637), FBX 183 (235), SVG 283 (304), PLY 83 (131),
+  GLB 117 (158). Not worth a worker: GLB, PLY, SVG and FBX (under 300 ms held). Worth one next, in order: SketchUp
+  (38.8 s), EPS (2.8 s), DXF (1.35 s), OBJ and 3DS (0.7 to 0.8 s), EMF (1.1 s), PDF (0.6 s, marginal).
+
 ## Notes
 - **Memory still held by a big open drawing (measured 2026-12-22, not started).** Of about 1 GB of buffers behind a public
   1.27M-record home, 468 MB is the drawing's own record bytes, held once. Only packing runs of mesh-face records goes
