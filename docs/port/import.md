@@ -221,3 +221,9 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
   (allocating in the same order, or the bytes change), or an id-to-record map kept through a rebuild; the second is the
   smaller. Having the start screen's hint ask `hasObjects` rather than the index only moved the build to the layers panel
   (523 against 571 ms held, noise), so it was left.
+
+## IFC property lines in one pass (ifc, 2026-12-22)
+
+- Clinic_A (IFC2X3, 18 MB), flow-bench open, median of three alternating pairs: 1,504 ms before, 1,378 ms after; peak 692 to 703 MB.
+- IFC4 house (25 MB, 1,302 property lines): the pass costs 60 to 80 ms and saves less, so open is about 80 to 100 ms slower there (1,004 to 1,100 ms in the single runs). Not fixed yet.
+- Property pass alone: 71.7 ms on Clinic's 70,711 lines, 61.6 ms on the house's 1,302.
