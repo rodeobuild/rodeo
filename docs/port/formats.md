@@ -50,6 +50,7 @@ doesn't apply.
 - [x] ✅ **IGES writer: one buffer, bytes out (2026-12-22)** — `web/packages/step/rust/src/write_iges.rs`, `web/packages/step/src/igesWrite.ts` — step op 51 (same op; the answer is the file's bytes behind three counts) — `web/packages/step/src/igesWrite.check.ts`, `igesExportRoute.check.ts` (every output the same to the bit), `igesWasm.check.ts`; the public files below hash the same before and after. The file is built as bytes in one buffer that has room for about 2,200 bytes a triangle (no copy when it grows), with no String per token, number or line; the answer's bytes are the file (`IgesExport.bytes`), `parts` and `text` are views made on demand. Measured in Node, `ifc4rac_basic_sample_project.ifc` (617 MB file, the same hash 616939497 35aacd84bc97): 3,249 to 2,289 ms; peak 4,598 to 2,756 MB. `v4_Wheel_PG.3dm` (1,047,701,385 bytes): 5,420 to 3,976 ms; 7,192 to 4,287 MB. Walt head (35,362,008 bytes): 214 to 160 ms, 476 to 355 MB; bike (226,517,715 bytes): 1,233 to 880 ms, 1,819 to 1,160 MB; STEP nist_ftc_09 (135 MB): 747 to 535 ms; SketchUp theatre (109 MB): 639 to 463 ms; every hash unchanged. The Loft and the new samples are below. Not done: `sh3d/gallery_Loft_Apartment-compressed.sh3d` (about 2.2 million triangles, about 4.4 GB of IGES) fails before and after, in the module (4 GB limit) and in the TypeScript (JS heap); the file has to be written in pieces over several calls (ledger: iges.md, Next 10).
 
 - [x] ✅ **3MF writer: numbers and coordinates without a String each (2026-12-22)** — `web/packages/3mf/rust/src/write.rs` (num_into writes number text into a reused buffer; the coordinate key is one reused String; vertex and coordinate maps use the Fx hasher, `fx.rs`) — 3mf op 1, same op. Checks: `3mfWriteWasm.check.ts` (1,000,000 triangles and 60 models, same as the TypeScript), `write.check.ts`, `3mfWasm.check.ts`, all pass. Public samples hash the same as before (IFC house, Loft, Walt, bike, Rhino wheel, STEP, SketchUp theatre, STL, GLB). Median of five, Node, old 3mf.wasm (0f0880eb1) then new: IFC house 859 to 797 ms (peak 973 to 1,005 MB); Rhino wheel 1,267 to 1,191 ms (peak 1,141 to 1,192 MB). Peak memory rose, time fell about 7%.
+- [x] ✅ **SketchUp writer: streams as bytes, node geometry typed (2026-12-22)** — `web/packages/skp/rust/src/classic.rs`, `web/packages/skp/rust/src/geometry.rs`, `web/packages/skp/rust/src/fast.rs` (take_stream, take_f64s), `web/packages/skp/src/classicRecord.ts`, `web/packages/skp/src/write.ts` (routeNode, emitRouted) — skp op 5 and op 6, same ops — `web/packages/skp/src/write.check.ts`, `web/packages/skp/src/skpWriteWasm.check.ts` (the routed 2017 and 2025 files equal the TypeScript and openskp to the bit, 13 of 13 each), `skp.check.ts`, `skpWasm.check.ts`, `skpVff.check.ts`, `skpGeo.check.ts`, `deflateWasm.check.ts`, `writeBig.check.ts`; the public files below hash the same before and after. Gallery Loft to SketchUp 2017, median of five alternating fresh processes: 6.96 s to 6.06 s; peak 4.91 GB to 4.92 GB (memory is not down; see the section below). Detail and what remains: the SketchUp section at the end of this page.
 
 - [ ] ⬜ **USDZ writer: profile only (2026-12-22)** — no change made. Hashes match the baselines (IFC house 43807674 6957aa4b5b82, wheel 73943972 d8ff25d8835c). Profile with `usd.wasm` built with symbols, no SAME=1, export stage only: IFC house 515 ms: `write::mesh_of` 15%, `push_digits` 15%, `str::from_utf8` 7%, `crc32_update` 6%, `memcmp` 5%, `push_num` 5%. Wheel 780 ms over three runs: `mesh_of` 19 / 21 / 23% (median 21%), `push_digits` 16-17%, `crc32_update` 7%, `from_utf8` 7%, `memcmp` 4-7%, `push_num` 4-5%. `mesh_of` is over 20% only on the wheel; not changed, because the IFC house is 15%. Lever: the per-corner text is formatted for every triangle and keyed by String in the dedupe map; a key by rounded value would need to match the text dedupe exactly. Not done.
 
@@ -244,3 +245,41 @@ read and written as a Vectorworks file, hashed before and after: 0 differences (
 - Peak memory 4.9 GB is the module's and the recorder's: the op and float streams (JavaScript arrays) are copied into the
   module, the module holds the 378 MB file while it writes it, and the file is copied out again. Not split.
 - skp.wasm embeds rodeo-codecs (inflate), so it needs rebuilding with the codecs commit (the lead's list, see import.md).
+
+## SketchUp write, second pass (2026-12-22, team skp)
+
+- Done (one commit, the Items line above): the recorder's op and float streams are Float64Arrays that grow by half, handed
+  to the module as byte views (holes: one copy into the module, no JavaScript array and no scratch copy kept for the
+  session); classic.rs reads them in place (`take_stream`). The node geometry goes over as byte views too, and its answer
+  comes back as Float64Arrays, not plain number arrays; emitRouted reads the face list in place, a corner's point is made
+  once per node, and the recorder's face() makes no copy of its points. In classic.rs: pid_bytes writes into the arena
+  (no Vec per call), span_of is one pass, the class-name and edge-chain sets use Fx (no SipHash, and the maps' order never
+  reaches the output), a curved chain's segment table is made only for a curve or a polyline, a chain's corner slots are
+  looked up once, and the root's vertex and edge maps are freed before the file is written. In geometry.rs: a triangle's
+  (u, v) is an index into the piece's pool (Tri is 20 bytes, was 72), a healed input is not copied when nothing heals, and
+  the input triangles are freed once healed.
+- Hashes (SAME=1, the 2017 writer, sha1 prefix of the file): identical before and after on Gallery Loft (634d8e225c63,
+  377,921,790 bytes), SweetHome3D Example2 and Example3, the Walt head OBJ, the DGN 1264t, the STEP nist_ftc_09 AP242,
+  the SketchUp theatre, the 3DM pose visualization, the IFC2X3 clinic, the vwx floor plan and the 3ds Max BatakHouse. The
+  ply fragment has no 3D objects (no file either way); the 2018 DXF blocks refuse in openskp the same way before and after.
+  Times on the single runs of the others: IFC clinic 731 to 586 ms, STEP 425 to 338, 3DM 519 to 445, DGN 448 to 376, Walt 164
+  to 135, BatakHouse 155 to 131, Example3 808 to 651.
+- Measured, Gallery Loft (median of five alternating): 6,961 ms to 6,056 ms; peak 4,906 MB to 4,919 MB (no change). The
+  routed 2017 writer's routing is the same as before (23 drawings routed, 26 left, the same reasons: checked with the
+  baseline module and its TypeScript).
+- Where the memory is (RSS probes on the Loft, 2017): before the first node, 1.67 GB; after the first node's write_node
+  (383 pieces, about 2.2 million triangles in one node), 3.9 GB, the module's linear memory is 1.96 GB and stays there; the
+  recorder's streams are about 0.5 GB with growth slack; the open drawing is about 1.5 GB of JavaScript objects, which the
+  package does not hold; the file is 378 MB, copied out of the module once. Per triangle, write_node holds roughly 800 bytes
+  at its peak: the corner index map (FxMap<[u64; 3], u32>) and the corner list, the edge ids map (eids) and the per-edge
+  list (by), the Face list with a Vec of loops and a Vec of triangles per face, the healed triangles and the piece's
+  edge map, and the output numbers (the Loft's first node answers 29.9 million doubles, 239 MB, in `faces`, plus 3 million
+  doubles each for pts, soft and inby; soft and inby could be bytes).
+- Remaining, in order of what they would save: (1) write_node's structure, flat loops and triangles in one Vec each with
+  offsets, the edge ids taken from the first pass (the output's lookups of eids are a second map probe per edge), and the
+  corner map sized from the input; (2) edge_chain's map probes per edge (about 0.55 s on the Loft: the vertex map keyed by
+  three u64, the edge map), and new_of_known's class-name lookup per record (about 0.13 s: the slots of CEdge, CVertex,
+  CEdgeUse, CLoop and CFace could be kept beside the class map); (3) the JavaScript garbage (about 0.9 s on the Loft:
+  per loop and per corner arrays in emitRouted's put, the flag tuples for the flagger, the points openskp's addFace takes);
+  (4) the recorder's streams have no count before the call, so they grow by half (about 0.25 GB of slack on the Loft).
+
