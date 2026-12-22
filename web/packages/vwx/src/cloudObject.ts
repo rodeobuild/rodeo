@@ -241,7 +241,11 @@ export function cloudColours(c: PackedCloud, how: CloudColour, pen: readonly [nu
   if (how === "Scan" && c.rgb) {
     if (stride === 1) return c.rgb;
     const out = new Uint8Array(n * 3);
-    for (let k = 0; k < n; k++) out.set(c.rgb.subarray(k * stride * 3, k * stride * 3 + 3), k * 3);
+    for (let k = 0, from = 0; k < n * 3; k += 3, from += stride * 3) {
+      out[k] = c.rgb[from];
+      out[k + 1] = c.rgb[from + 1];
+      out[k + 2] = c.rgb[from + 2];
+    }
     return out;
   }
   const out = new Uint8Array(n * 3);

@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:03:00Z",
+    "faster-converting",
+    "Faster converting",
+    `The converter, the viewer in Claude and ChatGPT, and the command line now run on Rodeo's compiled code.
+- Vectorworks files save about twice as fast, and PDFs too.
+- DXFs of large buildings save in under half the time.
+- Previews of very large models are ready sooner.`,
+    "speed",
+  ),
+  release(
     "2026-12-22T12:02:00Z",
     "archicad-schedule-pictures",
     "Lighter Archicad projects",

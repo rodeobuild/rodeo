@@ -97,6 +97,23 @@ const before = moduleAnswers;
 runCases("(3) second pass, after collection");
 if (moduleAnswers <= before) throw new Error("the second pass was answered by TypeScript only");
 
+// (3b) the drop itself: a cloud held, dropped by its key, answers -1 once and is held again, with the same answers
+const kept = cloud(5000);
+const ask = (): boolean => planCloudHit(kept, 1, 0, 0, 1, 0, 0, kept.xy[8000], kept.xy[8001], 0.5);
+if (!ask()) throw new Error("a point of the cloud is not hit");
+let lost = 0;
+for (let key = 1; key < 200; key++) realCall(1445, [key] as never);
+const counted = wasm.call;
+(wasm as { call: typeof wasm.call }).call = ((op: number, input: unknown) => {
+  const out = counted(op, input as never);
+  if (op === 1443 && out === -1) lost++;
+  return out;
+}) as typeof wasm.call;
+if (!ask() || !ask()) throw new Error("a dropped cloud is not hit once it is held again");
+if (lost !== 1) throw new Error(`a dropped cloud should be held again once, not ${lost} times`);
+(wasm as { call: typeof wasm.call }).call = counted;
+console.log("(3b) dropped, held again once, same answers");
+
 // (4) timings: 1,000,000 points, best of five
 const big = cloud(1_000_000);
 const best = (f: () => unknown): number => {
