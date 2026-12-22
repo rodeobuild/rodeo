@@ -44,6 +44,10 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 
 ## Weak points
 
+- **Reading on the page** (`web/src/app/meshImport.ts`, readModel), logged 2026-12-22: IFC, Rhino, SketchUp, FBX, glTF, OBJ
+  and the CAD formats are read on the editor's main thread, so the page stands still for the read: about 0.7 s on the IFC
+  house's second open, seconds on a large STEP file. Archicad, Revit and the native CAD formats already have workers. The
+  STEP, IGES, BREP and FreeCAD reads are being moved first; the rest should follow the same way.
 - **Mesh placement: op 925's memory** (`web/packages/format/src/wasm.ts`, `rust/src/wasm.rs`): the module's memory grows (its doubling policy and the take-the-rest step) past live data. On the rst .nwc sample the op calls took external memory from 1.4 GB to 5.2 GB, peak 4.4 to 5.9 GB; parts above 2^18 corner numbers went back to TypeScript for that, and peaks are now at the TypeScript's level. The bridge is format's: a bridge change would let big parts use the op.
 
 - **What each module call sends** (2026-12-22, every flow of flow-bench, plain and `--wide`, with each op's encoding timed against its work): two ops sent far more than they worked on, both fixed the same day (`growBoxParts`, vwx 1430, joined every corner of an import for a bounding box: TypeScript again; `printGroups`, rhino 73: op 74 takes a file in one call). Everything else is under 65 ms a file. Handed back after working: only tekla's reader (92 ms, one file).
@@ -60,6 +64,9 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 
 ## Resolved weak points
 
+- A change for each record format, 2026-12-22: an IFC file's property sets each became a record format in a change of its own,
+  with the building already placed. `createRecordFormats` makes them in one (`web/packages/vwx/src/importPlace.check.ts`,
+  1,366). The IFC house opens in 1,410 ms and a second time in 899.
 - The drawing rebuilt between an import's groups, 2026-12-22: the inner groups, the group round them and its name were three
   changes, each with a rebuild of every record. `groupEach` takes the outer group (`around`), and `addMeshGroups` and
   `addMeshModel` the top group's `name`, so each is one change with the same records (`web/packages/vwx/src/importPlace.check.ts`,
