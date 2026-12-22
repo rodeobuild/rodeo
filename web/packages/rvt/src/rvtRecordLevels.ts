@@ -223,6 +223,9 @@ export function levelsOfFile(
 ): LevelFile {
   const levelIds = new Set<number>((census ?? classIdsOfFile(rvt, bytes, ["Level"], maxId)).Level ?? []);
   if (!levelIds.size) return { records: 0, levels: [] };
+  // the module inflates and searches the whole file in one call (op 6), so no partition is copied out and back in
+  const whole = wasm.call(6, [bytes, [...levelIds]]);
+  if (whole !== NO_WASM) return { records: levelIds.size, levels: whole as LevelRecord[] };
   const parts: Uint8Array[] = [];
   for (const [name, read] of readStreams(bytes)) if (/^Partitions\//.test(name)) parts.push(inflatePartition(read()).bytes);
   return { records: levelIds.size, levels: levelsOfPartitions(parts, levelIds) };
