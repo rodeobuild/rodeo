@@ -5,6 +5,8 @@
 //   npx tsx scripts/ops-bench.ts dwg ifc        the drawings whose name has one of these words
 //   npx tsx scripts/ops-bench.ts --top 12 --op "delete one" dwg     with the functions that took the most time in that command
 //   npx tsx scripts/ops-bench.ts --3d           each command with the drawing in 3D, to the frame after its model is made again
+//   npx tsx scripts/ops-bench.ts --more sh3d    the commands used less often
+//   (--op <command> times one, --after <command> once that one has run, --top <n> profiles it)
 //   npx tsx scripts/ops-bench.ts --same sh3d    each command in 3D: the view, which carries over what an edit left alone, against
 //                                               one made from nothing: its picture, what is picked where, boxes and geometry count
 //                                               (MODES=shaded,textured,dashed; pictures that differ go to the folder OUT)
@@ -56,6 +58,29 @@ const OPS: readonly [string, string][] = [
   ["rename a class", "s.renameClass(doc.classes().at(-1).index, 'Bench renamed ' + n)"],
   ["make a symbol", "s.createSymbol([ids[40 + n]], 'Bench symbol ' + n)"],
   ["bytes to save", "doc.toBytes()"],
+];
+
+/** Commands used less often (--more), timed in place of OPS. */
+const RARER: readonly [string, string][] = [
+  ["turn 200", "s.transformObjects(ids.slice(0, 200), { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 })"],
+  ["resize one", "s.transformObjects([ids[ids.length >> 1]], { a: 1.1, b: 0, c: 0, d: 1.1, e: 0, f: 0 })"],
+  ["resize 200", "s.transformObjects(ids.slice(0, 200), { a: 1.1, b: 0, c: 0, d: 1.1, e: 0, f: 0 })"],
+  ["raise one", "s.moveObjects3D([ids[ids.length >> 1]], 0, 0, 100)"],
+  ["turn one in 3D", "s.rotateObjects3D([ids[ids.length >> 1]], [1, 0, 0], 15, [0, 0, 0])"],
+  ["duplicate 200", "s.duplicateObjects(ids.slice(0, 200), 50, 50)"],
+  ["delete 100", "s.deleteObjects(ids.slice(100 * n, 100 * n + 100))"],
+  ["undo it", "s.undo()"],
+  ["colour 200", "s.setAttributes(ids.slice(0, 200), { penFore: 5 + n })"],
+  ["class of 200", "s.setObjectClass(ids.slice(0, 200), n % 2 ? doc.classes()[0].index : doc.classes().at(-1).index)"],
+  ["group, ungroup", "s.ungroupObjects([].concat(s.groupObjects(ids.slice(20 * n, 20 * n + 20)) ?? []))"],
+  ["class attributes", "s.setClassAttributes(doc.classes().at(-1).index, { penFore: 3 + n })"],
+  ["duplicate a layer", "window.__layer = s.duplicateLayer(layer, 'Bench copy ' + n)"],
+  ["delete a layer", "s.deleteLayer(doc.layers().filter((l) => l.kind === 'design' && l.id !== layer).at(-1).id)"],
+  ["rename a layer", "s.renameLayer(layer, 'Bench ' + n)"],
+  ["layer elevation", "s.setLayerElevation(layer, 100 * n)"],
+  ["layer scale", "s.setLayerScale(layer, n % 2 ? 50 : 100)"],
+  ["name 100", "s.setObjectNames(ids.slice(0, 100).map((id, i) => ({ id, name: 'Bench ' + n + ' ' + i })))"],
+  ["what to purge", "s.purgeable()"],
 ];
 
 /** After those, what else can change what the 3D view shows (--same). */
@@ -156,8 +181,10 @@ const take = (flag: string): string | null => {
 };
 const top = Number(take("--top") ?? 0);
 const only = take("--op");
+const after = take("--after");
 const flag = (name: string): boolean => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
 const same = flag("--same");
+const more = flag("--more");
 const in3d = flag("--3d") || same;
 const req = createRequire(join(execSync("npm root -g", { encoding: "utf8" }).trim(), "x.js"));
 const { chromium } = req("playwright");
@@ -238,10 +265,10 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
   }
-  for (const [op, body] of OPS) {
+  for (const [op, body] of more ? RARER : OPS) {
     // what draws nothing in 3D
     if (in3d && /select|copy|paste|bytes|name|new class/.test(op)) continue;
-    if (only && op !== only && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
+    if (only && op !== only && op !== after && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
     const profiled = top > 0 && (!only || op === only);
     const self = new Map<string, number>();
     const incl = new Map<string, number>();

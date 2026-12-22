@@ -543,17 +543,37 @@ export function contentHash(rec: Rec): number {
 
 /** True when `a` and `b` are the same object byte for byte, apart from ids, addresses and names. */
 export function sameContent(a: Rec, b: Rec): boolean {
-  const x = [...a.walk()];
-  const y = [...b.walk()];
-  if (x.length !== y.length) return false;
-  return x.every((r, i) => {
+  const y = b.walk()[Symbol.iterator]();
+  for (const r of a.walk()) {
+    const { done, value: other } = y.next();
+    if (done || r.type !== other.type) return false;
     const d = r.data;
-    const e = y[i].data;
-    if (r.type !== y[i].type || d.length !== e.length) return false;
-    if (CONTENT_HEAD.some((o) => d[o] !== e[o])) return false;
-    for (let k = 0x50; k < d.length; k++) if (d[k] !== e[k]) return false;
-    return true;
-  });
+    const e = other.data;
+    if (d === e) continue;
+    if (d.length !== e.length) return false;
+    for (const o of CONTENT_HEAD) if (d[o] !== e[o]) return false;
+    let k = 0x50;
+    // four bytes at a time in a long record
+    if (d.length >= 1024 && (d.byteOffset - e.byteOffset) % 4 === 0) {
+      while ((d.byteOffset + k) % 4) if (d[k] !== e[k++]) return false;
+      const n = (d.length - k) >> 2;
+      const v = new Uint32Array(d.buffer, d.byteOffset + k, n);
+      const w = new Uint32Array(e.buffer, e.byteOffset + k, n);
+      for (let i = 0; i < n; i++) if (v[i] !== w[i]) return false;
+      k += 4 * n;
+    }
+    for (; k < d.length; k++) if (d[k] !== e[k]) return false;
+  }
+  return y.next().done === true;
+}
+
+/** What two objects of the same content (sameContent) have alike, quick to ask: their size and a few of their own record's bytes. */
+function contentKey(rec: Rec): string {
+  const d = rec.data;
+  let h = 0x811c9dc5;
+  const step = Math.max(1, d.length >> 9);
+  for (let i = 0x50; i < d.length; i += step) h = Math.imul(h ^ d[i]!, 0x01000193);
+  return `${rec.type} ${subtreeEnd(rec) - rec.index} ${d.length} ${h}`;
 }
 
 /** Resources that may hold a class's index in their body: styles and materials. */
@@ -5422,16 +5442,17 @@ export class Session implements EditSession {
   private coincidentDuplicates(): string[] {
     const out: string[] = [];
     const visit = (container: Rec): void => {
-      const seen = new Map<number, Rec[]>();
+      const seen = new Map<string, Rec[]>();
       for (const c of objectChildren(container)) {
         if (c.nameIndex === 0 && MOVABLE.has(c.type)) {
-          const h = contentHash(c);
-          const earlier = seen.get(h) ?? [];
-          if (earlier.some((e) => sameContent(e, c))) {
+          const key = contentKey(c);
+          const earlier = seen.get(key);
+          if (earlier?.some((e) => sameContent(e, c))) {
             out.push(c.guid);
             continue;
           }
-          seen.set(h, [...earlier, c]);
+          if (earlier) earlier.push(c);
+          else seen.set(key, [c]);
         }
         if (c.type === 11) visit(c);
       }
@@ -7696,6 +7717,9 @@ export class Session implements EditSession {
     const materials = new Set(this.doc.resources().flatMap((x) => (x.kind === "material" ? [x.index] : [])));
     const records: ClipboardRecord[] = [];
     let box: BBox | null = null;
+    let left = SHARED_COPY_BYTES;
+    for (const r of recs) for (let i = r.index; i <= subtreeEnd(r) && left > 0; i++) left -= this.doc.dataList.get(i)!.length;
+    const big = left <= 0;
     for (const r of recs) {
       const objects = new Set(objectWalk(r));
       const moved = new Set(movedWalk(r));
@@ -7707,9 +7731,13 @@ export class Session implements EditSession {
       const base = records.length;
       let i = 0;
       for (const src of r.walk()) {
-        // each record's first 8 bytes are its length, as saving writes them
-        const d = t.recs[i].slice();
-        setU64(d, 0, BigInt(d.length));
+        // each record's first 8 bytes are its length, as saving writes them. The records of a big copy are the drawing's own,
+        // which nothing writes into (an edit makes new ones); a small one's are copied, not to hold a closed drawing's
+        let d = t.recs[i]!;
+        if (!big || u64(d, 0) !== BigInt(d.length)) {
+          d = d.slice();
+          setU64(d, 0, BigInt(d.length));
+        }
         // the text is made when it is read (the system clipboard's copy, sliced, see commands.ts); a paste in this window
         // reads the bytes kept here
         let text: string | null = null;
@@ -9759,6 +9787,10 @@ export class Session implements EditSession {
 const CLIPBOARD_FORMAT = "openvwx-objects-1";
 /** Most clipboard bytes accepted on paste. */
 const MAX_CLIPBOARD_BYTES = 64 << 20;
+/** From this many bytes a copy made in this page holds the drawing's records as they are (clipboardOf). */
+const SHARED_COPY_BYTES = 16 << 20;
+/** Most a copy made in this page may hold: a tab has room for little more. */
+const MAX_COPIED_BYTES = 1 << 30;
 
 type ClipboardRecord = { -readonly [K in keyof ClipboardData["records"][number]]: ClipboardData["records"][number][K] };
 
@@ -9988,7 +10020,8 @@ export function readClipboard(data: ClipboardData, drawing: string): PasteItem[]
     }
     const d = recordBytes(r);
     total += d.length;
-    if (total > MAX_CLIPBOARD_BYTES) throw new Error("clipboard data is too large");
+    // (what was copied in this page is held already, a layer being duplicated among it)
+    if (total > (copiedBytes.has(r) ? MAX_COPIED_BYTES : MAX_CLIPBOARD_BYTES)) throw new Error("clipboard data is too large");
     if (d.length < 0x50 || u64(d, 0) !== BigInt(d.length)) throw new Error("clipboard data is damaged");
     while (stack.length && stack[stack.length - 1] !== r.parent) stack.pop();
     if (r.parent !== -1 && !stack.length) throw new Error("clipboard data is damaged");
@@ -11009,10 +11042,9 @@ const ASCII = new TextDecoder();
  */
 const copiedBytes = new WeakMap<object, Uint8Array>();
 
-/** The record's bytes, as fromBase64(r.data) gives them: a copy of the bytes kept by clipboardOf when they are its own. */
+/** The record's bytes, as fromBase64(r.data) gives them: those kept by clipboardOf when it is its own, never to be written into. */
 function recordBytes(r: { readonly data: string }): Uint8Array {
-  const kept = copiedBytes.get(r);
-  return kept ? kept.slice() : fromBase64(r.data);
+  return copiedBytes.get(r) ?? fromBase64(r.data);
 }
 
 /**

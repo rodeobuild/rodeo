@@ -169,6 +169,16 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   - An edit that puts in over 16 MB of records lets the module's copy of the drawing go; the next read opens it again
     (`SYNC_MAX_BYTES`, heldModel.ts). A call reserves four times its input in memory that never goes back: copying the IFC4
     house, one 70 MB group, took the module to 787 MB in two copies; it now stays at 340.
+  - The commands used less often (`ops-bench.ts --more`, 2026-12-22), on the home. Purge looked for exact copies by hashing every
+    byte of every object; it now compares only objects alike in size and in a few of their bytes: 3,911 to 381 ms with 800
+    copies in the drawing (the same list on 32 public drawings). Duplicating a layer of over 64 MB failed ("clipboard data is
+    too large", the limit for a paste from outside): it takes up to 1 GB now, and big copies hold the drawing's own records
+    rather than two copies of them, 6.7 to 3.7 s for all 463 MB of the home.
+  - Left, measured: duplicating the 200 biggest objects 1,070 ms (some 200 MB of new records), a layer's elevation 770 (every
+    mesh's plan lines are made again for a change of height), turning or resizing 200 165. Colouring all of an imported house
+    copied four times 1.5 s: every face carries its mesh's colour.
+  - What a drawing shown in 3D holds, on the home (830 MB of buffers): 463 MB is the drawing's records (1.27 million faces, 282
+    MB), with 5 MB of slack; 130 the card's lists, 105 the 3D model's. Less needs records kept in another shape.
   - Not done: a new or deleted layer has the object index built whole (60 ms on the Revit project), as the layers are then not
     the same number; making one is rare.
 

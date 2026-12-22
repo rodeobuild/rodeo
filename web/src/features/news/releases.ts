@@ -45,6 +45,7 @@ export const RELEASES: readonly Release[] = [
 - In 3D, moving, recolouring, hiding, undoing and deleting on big models take a fraction of the time, and drawing in plan no longer restarts a Path Traced picture.
 - Big IFC, Rhino, 3MF and COLLADA exports are written in the background, so you can keep drawing meanwhile.
 - Undo takes far less memory after moving big models.
+- A layer with a very big model on it can be duplicated, and Purge finds what to remove up to ten times faster.
 - Bring to Front with objects inside and outside a group no longer doubles what the group holds.
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
 - Moving the pointer over a busy drawing no longer redraws all of it.

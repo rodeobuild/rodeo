@@ -4,6 +4,8 @@
 // a copy of all of them; each record's bytes, parent, class and names compared hex for hex. Run from web/:
 //   npx tsx packages/vwx/src/clipboardKept.check.ts
 
+import { createHash } from "node:crypto";
+import { flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import { mayHold, readClipboard } from "./edit.ts";
@@ -53,6 +55,46 @@ const records = edited.records.map((r) => ({ ...r }));
 records[0] = { ...records[0]!, data: again.records[0]!.data };
 const changed = { ...edited, records } as ClipboardData;
 check(shown(readClipboard(changed, edited.drawing ?? "")) === shown(readClipboard(again, edited.drawing ?? "")), "a record with new text is read from the new text");
+
+// a copy too big to copy twice holds the drawing's own records: pasting it, into its drawing and another, moved, mirrored and
+// recoloured after, a layer duplicated and an undo leave them as they were, and each paste is what the text of it pastes
+{
+  const from = openVwx(blankDrawing("mm"));
+  const at = from.doc.layers()[0]!.id;
+  const pts = Array.from({ length: 9 * 100_000 }, (_, i) => (i * 7919) % 10_007);
+  const made = from.addMeshes(at, [flatFaces(Array.from({ length: 100_000 }, (_, i) => pts.slice(9 * i, 9 * i + 9)))]);
+  from.addObject(at, { kind: "rect", x0: 0, y0: 0, x1: 900, y1: 400 });
+  const digest = (d: readonly Uint8Array[]): string => {
+    const h = createHash("sha1");
+    for (const x of d) h.update(x);
+    return h.digest("hex");
+  };
+  const was = [...from.records()];
+  const before = digest(was);
+  const copy = from.copyObjects(from.doc.objects(at).filter((o) => o.parentId === null).map((o) => o.id));
+  const shared = new Set(was);
+  check(made.length > 0 && readClipboard(copy, copy.drawing ?? "").filter((x) => shared.has(x.data)).length > 100_000, `a big copy holds the drawing's ${copy.records.length} records themselves`);
+  // what a paste makes, but for its ids and addresses
+  const madeBy = (data: ClipboardData, own: boolean): string => {
+    const into = own ? from : openVwx(blankDrawing("mm"));
+    const ids = into.pasteObjects(into.doc.layers()[0]!.id, data, 30, 40);
+    const text = ids.map((id) => JSON.stringify(into.doc.object(id)?.bounds)).join() + digest([...into.records()].slice(-120_000).map((d) => d.subarray(0x50)));
+    into.moveObjects(ids, 5, 5);
+    into.setAttributes(ids, { penFore: 7 });
+    into.transformObjects(ids, { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+    if (own) while (into.canUndo() && digest([...into.records()]) !== before) into.undo();
+    return text;
+  };
+  const text = JSON.parse(JSON.stringify(copy)) as ClipboardData;
+  check(madeBy(copy, false) === madeBy(text, false), "pasted into another drawing, it is what its text pastes");
+  madeBy(copy, true);
+  from.duplicateLayer(at, "Copy");
+  const layers = from.doc.layers().filter((l) => l.kind === "design");
+  const inside = (id: string): number => from.doc.objects(id).length;
+  check(inside(layers[0]!.id) === inside(layers.find((l) => l.name === "Copy")!.id), "a layer of over 16 MB is duplicated");
+  from.undo();
+  check(digest(was) === before, "the drawing's records are as they were");
+}
 
 if (failures) {
   console.log(`${failures} failed`);
