@@ -5,6 +5,7 @@
 
 import type { EditSession } from "@rodeo.build/vwx";
 import { onFileIn } from "../../app/ext.ts";
+import { isOpenedEmpty } from "../../app/readerFailure.ts";
 import { store } from "../../app/state.ts";
 import { fileKind } from "../../platform/failures.ts";
 
@@ -22,7 +23,8 @@ const bySession = new WeakMap<EditSession, Brought>();
 const listeners: ((b: Brought) => void)[] = [];
 
 onFileIn(({ file, name, error }) => {
-  const session = error ? null : store.session;
+  // a model that came in empty is told as a failure, but it did open a drawing
+  const session = error && !isOpenedEmpty(error) ? null : store.session;
   const b: Brought = { file, name, size: file instanceof Blob ? file.size : file.length, error, session };
   if (session) bySession.set(session, b);
   for (const fn of listeners) fn(b);

@@ -31,6 +31,8 @@ import { meshSolids } from "@rodeo.build/acis/solids";
 import type { UsdFile } from "@rodeo.build/usd";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
+import { cameInEmpty } from "../app/readerFailure.ts";
+import type { BuildingWritten } from "../app/buildingWrite.ts";
 import { sniffPackaged } from "./packages.ts";
 import { placeDxf, placeMesh, placePage } from "./place.ts";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
@@ -187,6 +189,11 @@ function refuse(name: string): never {
   throw new Error(`Rodeo doesn't read ${kind} (it reads ${list})`);
 }
 
+/** A building model's notes, said first when nothing of the building came in (cameInEmpty). */
+function emptyNote(written: BuildingWritten, notes: readonly string[], drawings = false): string[] {
+  return cameInEmpty(written, drawings) ? ["no walls, floors or other elements came in", ...notes] : [...notes];
+}
+
 /** A Revit project, read through rvt-rs and built into a drawing as the editor builds one (revitImport.ts). */
 async function revit(bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a Revit file");
@@ -216,7 +223,7 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
   }
   ifc = releaseBodies(read, ifc);
   const d = revitDrawing(read, name, progress, grids, levels, ifc);
-  return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
+  return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: emptyNote(d.written, d.notes) };
 }
 
 /**
@@ -249,7 +256,7 @@ async function archicad(bytes: Uint8Array, name: string, progress: Progress): Pr
   // the drafting is read with archicad.wasm when it starts, as the editor's import worker reads it
   await withWasm(import("@rodeo.build/archicad"), "archicad");
   const d = await archicadDrawing((offset, length) => Promise.resolve(bytes.subarray(offset, offset + length)), bytes.length, name, progress);
-  return { session: openVwx(d.bytes, name), name, from: "pln", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
+  return { session: openVwx(d.bytes, name), name, from: "pln", skipped: withFailed(d.skipped, d.written.failed), notes: emptyNote(d.written, d.notes, true) };
 }
 
 /** A DWG or DXF drawing: its objects placed on a blank drawing, in millimetres or feet and inches. */

@@ -26,6 +26,8 @@ const CASES: readonly [string, Reason][] = [
   ["a symbol dictionary has too many symbols", "toobig"],
   ["an object of 99999 bytes is too large for a DWG object", "toobig"],
   ["the result would be 9000 × 9000 px: over the limit of 8000 px a side", "toobig"],
+  // a model that opened with nothing of the building in it
+  ["… opened with no walls, floors or other elements.", "empty"],
   // an old or a newer version
   ["saved by Vectorworks 2010, which Rodeo can't read yet", "oldversion"],
   ["not an Archicad 17 or later file", "oldversion"],

@@ -46,6 +46,7 @@ const REASON_LABEL: Record<FailReason, string> = {
   oldversion: "Older version",
   newversion: "Newer version",
   notsupported: "Not supported yet",
+  empty: "Came in empty",
   damaged: "Damaged",
   network: "Download cut short",
   locked: "Locked",

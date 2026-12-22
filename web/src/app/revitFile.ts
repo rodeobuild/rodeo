@@ -133,10 +133,11 @@ export function revitSummary(d: RevitDrawing): string {
   const n = (count: number, one: string, many = `${one}s`): string => `${count.toLocaleString()} ${count === 1 ? one : many}`;
   const brought = [
     n(w.layers.length, "level"),
-    n(w.walls, "wall"),
-    n(w.slabs, "floor"),
-    n(w.openings, "door or window", "doors and windows"),
-    n(w.objects, "other element"),
+    // only what came in: a count of 0 reads as if the kind had been looked for in vain
+    ...(w.walls ? [n(w.walls, "wall")] : []),
+    ...(w.slabs ? [n(w.slabs, "floor")] : []),
+    ...(w.openings ? [n(w.openings, "door or window", "doors and windows")] : []),
+    ...(w.objects ? [n(w.objects, "other element")] : []),
   ];
   const left = Object.entries(d.skipped).map(([kind, count]) => `${kind} (${count.toLocaleString()})`);
   const failed = Object.entries(w.failed).map(([kind, count]) => `${kind} (${count.toLocaleString()})`);

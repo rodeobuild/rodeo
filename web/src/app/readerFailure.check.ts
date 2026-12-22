@@ -3,8 +3,8 @@
 // The Revit import's worker itself (revitImport.worker.ts, started by revitFile.ts) needs a browser,
 // so it is not run here: this checks the logic the worker's replies are fed into.
 // Run from web/: npx tsx src/app/readerFailure.check.ts
-import { climbReads, extensionOf, NEAR_FOUR_GB_MB, openedWithLessNote, readerError, readerOutOfMemoryMessage, ReaderTrap, reportSize } from "./readerFailure.ts";
-import { failureReason } from "../platform/failures.ts";
+import { cameInEmpty, climbReads, extensionOf, isOpenedEmpty, NEAR_FOUR_GB_MB, openedEmptyMessage, openedWithLessNote, readerError, readerOutOfMemoryMessage, ReaderTrap, reportSize } from "./readerFailure.ts";
+import { failureGroup, failureReason, withoutName } from "../platform/failures.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -107,6 +107,21 @@ check(extensionOf("Project Name.RVT") === "rvt" && extensionOf("noext") === "" &
 {
   const e = readerError("Revit", "unreachable", { mb: 1, kind: "rvt", memoryMb: 3900 }) as Error & { details?: Record<string, unknown> };
   check(!JSON.stringify(e.details).includes("Project"), "details carry no file name (none was given)");
+}
+
+// a model that opens with nothing of the building in it: told as a failure, one group for every such file
+{
+  const none = { walls: 0, slabs: 0, openings: 0, objects: 0, symbols: 0, lights: 0, drawing: 0 };
+  check(cameInEmpty(none), "a model with no elements came in empty");
+  check(cameInEmpty({ ...none, drawing: 25 }), "grids alone are no building");
+  check(!cameInEmpty({ ...none, drawing: 25 }, true), "2D drawings alone are something in an Archicad project");
+  for (const kind of ["walls", "slabs", "openings", "objects", "symbols", "lights"] as const) check(!cameInEmpty({ ...none, [kind]: 1 }), `one of ${kind} is not empty`);
+  const said = openedEmptyMessage("house.rvt");
+  check(isOpenedEmpty(said), "its message is known by its words");
+  check(!isOpenedEmpty("Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…"), "a reader's stop is not empty");
+  check(failureReason(said) === "empty", "it is counted as empty");
+  const group = (name: string): string => failureGroup("RVT", withoutName(openedEmptyMessage(name), name));
+  check(group("house 2.rvt") === group("Main St 1420.rvt"), "two files that came in empty are one group");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

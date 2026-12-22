@@ -71,7 +71,7 @@ import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, 
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "@rodeo.build/rvt/rvt";
-import { extensionOf, reportSize } from "./readerFailure.ts";
+import { cameInEmpty, extensionOf, openedEmptyMessage, reportSize } from "./readerFailure.ts";
 import { chiefPlanRefusal } from "@rodeo.build/plan";
 import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
@@ -2099,10 +2099,17 @@ export class App {
       made = drawing;
       return { data: drawing.bytes, name: fileName, handle: null };
     }, false, null, bytes.length);
-    tellFileIn(bytes, fileName, opened);
-    if (store.session === before || !made) return;
+    // a model with nothing of the building in it is no success: it is said plainly, its card asks for the file, and the
+    // report carries what the reader says of its own read
+    const drawn = made as RevitDrawing | null;
+    const empty = opened === "open" && drawn !== null && cameInEmpty(drawn.written);
+    tellFileIn(bytes, fileName, empty ? { error: openedEmptyMessage(fileName) } : opened);
+    if (drawn && opened === "open") note(`Revit read: ${Object.entries(drawn.reader).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+    if (empty && drawn) reportFailure("open", new Error(openedEmptyMessage("A Revit file")), { mb: reportSize(bytes.length), kind: extensionOf(fileName), ...drawn.reader });
+    if (store.session === before || !drawn) return;
     this.untitled = true;
-    toast(revitSummary(made), "info");
+    if (empty) toast(openedEmptyMessage(fileName));
+    else toast(revitSummary(drawn), "info");
     made = null;
     const early = detail as { drawing: RevitDrawing; count: number } | null;
     detail = null;
@@ -2168,11 +2175,16 @@ export class App {
       made = drawing;
       return { data: drawing.bytes, name: fileName, handle: null };
     });
-    tellFileIn(file, fileName, opened);
-    if (store.session === before || !made) return;
+    const drawn = made as ArchicadDrawing | null;
+    // as openRevitModel: a project with nothing drawn in it is no success (one of 2D drawings alone is)
+    const empty = opened === "open" && drawn !== null && cameInEmpty(drawn.written, true);
+    tellFileIn(file, fileName, empty ? { error: openedEmptyMessage(fileName) } : opened);
+    if (empty) reportFailure("open", new Error(openedEmptyMessage("An Archicad file")), { mb: reportSize(file.size), kind: extensionOf(fileName) });
+    if (store.session === before || !drawn) return;
     this.untitled = true;
-    addArchicadCameras((made as ArchicadDrawing).cameras, savedViews());
-    toast(archicadSummary(made), "info");
+    addArchicadCameras(drawn.cameras, savedViews());
+    if (empty) toast(openedEmptyMessage(fileName));
+    else toast(archicadSummary(drawn), "info");
   }
 
   /**

@@ -714,7 +714,7 @@ export type ConvertStep = (typeof CONVERT_STEPS)[number];
  * Why a file didn't open, in the groups the admin page counts (web/src/platform/failures.ts works
  * out which one a failure message is). "stopped": a reader's WebAssembly trapped on the file.
  */
-export const FAIL_REASONS = ["stopped", "memory", "toobig", "oldversion", "newversion", "notsupported", "damaged", "network", "locked", "other"] as const;
+export const FAIL_REASONS = ["stopped", "memory", "toobig", "oldversion", "newversion", "notsupported", "damaged", "network", "locked", "empty", "other"] as const;
 export type FailReason = (typeof FAIL_REASONS)[number];
 
 /** A label and how many: a row of a breakdown (referrers, countries...). */

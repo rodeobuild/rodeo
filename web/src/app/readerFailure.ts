@@ -4,6 +4,8 @@
 // sentence that asks for the file to be sent with Help > Report a Bug…, and leave every other message
 // as the reader gave it.
 
+import type { BuildingWritten } from "./buildingWrite.ts";
+
 /** The messages a WebAssembly trap or a worker's crash gives, not a reader's own. */
 const TRAP = /\bunreachable\b|RuntimeError|memory access out of bounds|table index is out of bounds|function signature mismatch|^Aborted\(/i;
 
@@ -20,6 +22,28 @@ export function readerStoppedMessage(reader: string): string {
 /** The message to show for a failure `message` of `reader`: the plain sentence for a trap, the reader's own message otherwise. */
 export function readerMessage(reader: string, message: string): string {
   return isReaderStop(message) ? readerStoppedMessage(reader) : message;
+}
+
+/**
+ * What is said of a building model that opened with nothing of the building in it, whatever levels and
+ * grids came with it. It is no reader's error, so the file's card (features/feedback/check.ts) knows it
+ * by its words (isOpenedEmpty) and asks for the file rather than whether the drawing looks right.
+ */
+export function openedEmptyMessage(name: string): string {
+  return `${name} opened with no walls, floors or other elements.`;
+}
+
+/**
+ * Whether nothing of the building came in: no element of any kind, whatever levels, grids and rooms did.
+ * `drawings` counts 2D objects as something, for a format whose files can be drawings alone (Archicad).
+ */
+export function cameInEmpty(w: Pick<BuildingWritten, "walls" | "slabs" | "openings" | "objects" | "symbols" | "lights" | "drawing">, drawings = false): boolean {
+  return w.walls + w.slabs + w.openings + w.objects + w.symbols + w.lights + (drawings ? w.drawing : 0) === 0;
+}
+
+/** True for openedEmptyMessage's words. */
+export function isOpenedEmpty(message: string): boolean {
+  return /opened with no walls, floors or other elements/.test(message);
 }
 
 /** What a failed read knows of itself, for its error report: reportFailure (reports.ts) reads it off the error. */

@@ -48,6 +48,7 @@ export function failureGroup(kind: string, error: string): string {
  * "newer" or "update Rodeo". Messages that name no version are told apart by their words only.
  */
 const RULES: readonly (readonly [Reason, RegExp])[] = [
+  ["empty", /opened with no walls, floors or other elements/i],
   ["memory", /out of memory|allocation failed|cannot enlarge memory|invalid (typed )?array (buffer )?length/i],
   ["stopped", /reader stopped on this file|\bunreachable\b|RuntimeError|memory access out of bounds|table index is out of bounds|function signature mismatch|^Aborted\(/i],
   ["locked", /password|encrypted|protected with|\blocked\b/i],

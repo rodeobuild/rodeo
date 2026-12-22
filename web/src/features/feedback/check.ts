@@ -17,6 +17,7 @@
 import { h } from "../../app/dom.ts";
 import { onDocument } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
+import { isOpenedEmpty } from "../../app/readerFailure.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { countCheck } from "../../app/visits.ts";
 import { currentUser, feedback } from "../../platform/api.ts";
@@ -191,6 +192,8 @@ function askForCopy(b: Brought): void {
 
 /** Why a file didn't open, in a line, from what the reader said; the toast has the whole of it. */
 export function shortReason(error: string): string {
+  // a project can hold only levels, and only its owner knows which this is
+  if (isOpenedEmpty(error)) return "If there should be more, send it and we'll find out why.";
   const year = /saved by Vectorworks (\d{4}), which Rodeo can't read yet/.exec(error)?.[1];
   if (year) return `Rodeo can't read Vectorworks ${year} files yet.`;
   const reader = /Rodeo's (.+?) reader stopped on this file/.exec(error)?.[1];
@@ -215,11 +218,12 @@ function startScreenUp(): boolean {
 function showFailed(stage: HTMLElement, b: Brought, error: string): void {
   const maxBytes = config()?.maxUploadBytes ?? Infinity;
   const withFile = b.size > 0 && b.size <= maxBytes;
-  const title = `${b.name} didn't open`;
+  const empty = isOpenedEmpty(error);
+  const title = empty ? `Is ${b.name} missing its model?` : `${b.name} didn't open`;
   const close = h("button", { cls: "icon-btn fb-check-close", text: "×", title: "Close", attrs: { type: "button", "aria-label": "Close" } });
   const email = h("input", {
     cls: "acct-input fb-check-email",
-    attrs: { type: "email", inputmode: "email", autocomplete: "email", maxlength: "254", placeholder: "you@example.com", "aria-label": "Email me when it opens" },
+    attrs: { type: "email", inputmode: "email", autocomplete: "email", maxlength: "254", placeholder: "you@example.com", "aria-label": empty ? "Email me when it's fixed" : "Email me when it opens" },
   });
   email.value = currentUser()?.email ?? "";
   const send = h("button", { cls: "btn small primary", text: withFile ? "Send file" : "Tell me", attrs: { type: "button" } });
@@ -229,7 +233,7 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
     "div",
     { cls: "fb-check-body" },
     h("p", { cls: "fb-check-text", text: shortReason(error) }),
-    h("label", { cls: "fb-check-label" }, h("span", { text: "Email me when it opens" }), email),
+    h("label", { cls: "fb-check-label" }, h("span", { text: empty ? "Email me when it's fixed" : "Email me when it opens" }), email),
     note,
     h("div", { cls: "fb-check-actions" }, send, later),
     h("p", { cls: "fb-check-fine", text: withFile ? "Only the Rodeo team sees the file. It's deleted after 90 days." : "The file is too large to send, but we'll still tell you." }),
@@ -248,8 +252,9 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
   });
   sync();
 
+  const toldThanks = empty ? "Thanks. We'll email you when it's fixed." : "Thanks. We'll email you when it opens.";
   const thanks = (told: boolean, refused: string | null = null): void => {
-    const done = h("p", { cls: "fb-check-text", text: told ? "Thanks. We'll email you when it opens." : "Thanks, it's with us." });
+    const done = h("p", { cls: "fb-check-text", text: told ? toldThanks : "Thanks, it's with us." });
     // the report is kept but not the file: larger than the server takes (the app signed out can't know how large that is)
     body.replaceChildren(done, ...(refused ? [h("p", { cls: "fb-check-fine", text: `${refused}.` })] : []));
     window.setTimeout(() => {
@@ -273,7 +278,7 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
     try {
       const sent = await feedback.send({
         kind: "bug",
-        message: `Didn't open: ${b.name}\n\n${error}`,
+        message: `${empty ? "Came in empty" : "Didn't open"}: ${b.name}\n\n${error}`,
         email: address || null,
         context: feedbackContext(b),
         diagnostics: feedbackDiagnostics(),
@@ -284,7 +289,7 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
       saved = true;
       if (withFile && sent.token && !sent.fileRefused) {
         // the card goes; the file shows itself go at the foot of the window until it is in, and thanks then
-        sendFile({ sent, name: b.name, bytes: b.file, thanks: address ? "Thanks. We'll email you when it opens." : "Thanks, it's with us." });
+        sendFile({ sent, name: b.name, bytes: b.file, thanks: address ? toldThanks : "Thanks, it's with us." });
         if (showing === b) hide();
         return;
       }

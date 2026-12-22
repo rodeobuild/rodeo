@@ -24,6 +24,39 @@ export interface RevitDrawing {
   skipped: Record<string, number>;
   /** what was approximated */
   notes: string[];
+  /** what the reader says of its own read, for a report (readerFacts) */
+  reader: ReaderFacts;
+}
+
+/** Counts and codes a report can carry: never a name or a text from the model. */
+export type ReaderFacts = Readonly<Record<string, string | number>>;
+
+/**
+ * What rvt-rs says of its own read of a file: the release, how far it supports it, and how many of the file's element
+ * records reached each stage. When a file opens with nothing but levels, these say where its elements were lost without
+ * the file having to be sent. Only numbers and rvt-rs's own codes: the diagnostics' sample names are the model's.
+ */
+export function readerFacts(read: RvtRead): ReaderFacts {
+  type Counts = Record<string, unknown>;
+  const d = read.diagnostics as { input?: Counts; decoded?: Counts; skipped?: { reason: string; count: number }[] } | undefined;
+  const stages = d?.decoded?.element_record_stages as (Counts & { total?: Counts }) | undefined;
+  const support = d?.input?.release_support as Counts | undefined;
+  const facts: Record<string, string | number> = {};
+  const put = (name: string, value: unknown): void => {
+    if (typeof value === "number" && value !== 0) facts[name] = value;
+    else if (typeof value === "string" && /^[\w.()+-]{1,60}$/.test(value)) facts[name] = value;
+  };
+  put("revit", d?.input?.revit_version);
+  put("build", d?.input?.build);
+  put("support", support?.status);
+  put("streams", d?.input?.stream_count);
+  put("layout", stages?.layout_release);
+  for (const [name, value] of Object.entries(stages?.total ?? {})) put(name, value);
+  put("stoppedAt", stages?.stopped_at);
+  for (const s of (d?.skipped ?? []).slice(0, 6)) put(`skipped ${s.reason}`.replace(/ /g, "."), s.count);
+  put("entities", read.model.entities.length);
+  put("storeys", read.model.building_storeys.length);
+  return facts;
 }
 
 /**
@@ -54,7 +87,7 @@ export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: 
   const s = openVwx(blankDrawing(model.units));
   const written = writeBuilding(s, model, progress);
   progress?.("Saving the drawing");
-  return { bytes: s.doc.toBytes(), name: model.name, units: model.units, written, skipped: model.skipped, notes: model.notes };
+  return { bytes: s.doc.toBytes(), name: model.name, units: model.units, written, skipped: model.skipped, notes: model.notes, reader: readerFacts(read) };
 }
 
 /**
