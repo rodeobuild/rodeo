@@ -72,6 +72,9 @@ None open (2026-12-21).
     nothing writes to are not resident. What costs is the message, its decoded copy and the kept copy, 36 MB each. So a smaller
     reserve in `rodeo_format` (all 79 modules rebuilt) would save next to nothing: not done.
   - Tried and dropped: taking the decoded arrays into the kept group instead of cloning them (20 groups 120.8 MB against 107.1): the allocator, not a copy, moved the numbers.
+- Simplify Mesh checked again by the lead, old and new modules in turn, fresh processes, 3 runs each, same digest: a million
+  triangles 2,030 to 2,027 ms (level), 80,000 plain 88 to 78, 80,000 with texture coordinates 57 to 46, 2,000 bodies of 512
+  894 to 838; process peak 742 to 670 MB.
 
 ## Simplify Mesh and Marionette, measured 2026-12-22 (team memory, round 2)
 
