@@ -3892,7 +3892,8 @@ export class Model implements VwxDocument {
     // whole in the module (model_reads.rs's op 1182, the walk's memo shared with the 3D build's) on the held copy
     // (whether or not the module's copy is read since the last edit: reading it, 2 to 7 ms on the largest public drawings, is
     // far less than the walk's gain)
-    const held = this.mirror;
+    // a copy not open yet is opened where the first 3D build would open it (an imported house: 494 ms here, 131 there)
+    const held = this.mirror ?? (wasm.inUse() && model3dRouted(this) ? this.heldMirror() : null);
     if (held && this.builtFrom === this.dataList) {
       const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
       if (tree !== undefined) return tree as ModelTree;
