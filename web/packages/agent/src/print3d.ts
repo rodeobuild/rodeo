@@ -10,7 +10,9 @@
 // solids share, so a very small one can be missed; what is reported is measured, not estimated,
 // but for an overlap's volume.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { closureOf } from "./check3d.ts";
+import { wasm } from "./wasm.ts";
 
 type V3 = [number, number, number];
 
@@ -651,8 +653,82 @@ function touching(pieces: readonly PrintSolid[]): PrintSolid[][] {
   return [...sets.values()];
 }
 
-/** Checks `solids` for 3D printing: thin walls, overhangs and solids that run into each other. */
+const UPS: readonly Up[] = ["x", "-x", "y", "-y", "z", "-z"];
+
+/** What the module answers (print3d.rs print_check): flat numbers and strings, read back by fromWire. */
+interface PrintWire {
+  readonly solids: number;
+  readonly thinIds: readonly string[];
+  readonly thin: ArrayLike<number>;
+  readonly overhangIds: readonly string[];
+  readonly overhang: ArrayLike<number>;
+  readonly overhangLens: ArrayLike<number>;
+  readonly overhangTris: ArrayLike<number>;
+  readonly clashIds: readonly string[];
+  readonly clash: ArrayLike<number>;
+  readonly open: readonly string[];
+  readonly pairsLeft: number;
+}
+
+/**
+ * Checks `solids` for 3D printing: thin walls, overhangs and solids that run into each other. The module (op 404,
+ * print3d.rs) does the work when it is in use, to the bit; printCheckTs is the TypeScript, and does it when it is not,
+ * or when the module hands the solids back (a coordinate that is not finite, or numbers that are not whole triangles).
+ */
 export function printCheck(solids: readonly PrintSolid[], limits: PrintLimits = {}): PrintCheck {
+  const wall = limits.wall !== undefined && limits.wall > 0 ? limits.wall : PRINT_WALL;
+  const overhang = limits.overhang !== undefined && limits.overhang >= 0 && limits.overhang < 90 ? limits.overhang : PRINT_OVERHANG;
+  const code = UPS.indexOf(limits.up ?? "z");
+  const all = solids.filter((s) => s.triangles.length >= 9);
+  if (code >= 0 && all.every((s) => s.triangles.length % 9 === 0)) {
+    const tris = new Float32Array(all.reduce((n, s) => n + s.triangles.length, 0));
+    let at = 0;
+    for (const s of all) {
+      tris.set(s.triangles, at);
+      at += s.triangles.length;
+    }
+    const out = wasm.call(404, [
+      tris,
+      all.map((s) => s.triangles.length),
+      all.map((s) => s.id),
+      all.map((s) => s.group ?? ""),
+      all.map((s) => (s.group === undefined ? 0 : 1)),
+      wall,
+      overhang,
+      code,
+    ]);
+    if (out !== NO_WASM) return fromWire(out as PrintWire);
+  }
+  return printCheckTs(solids, limits);
+}
+
+/** printCheck's answer from the module's flat one, in the same objects and key order as printCheckTs makes. */
+function fromWire(w: PrintWire): PrintCheck {
+  const thin: ThinWall[] = w.thinIds.map((id, i) => {
+    const o = i * 7;
+    const at: V3 = [w.thin[o], w.thin[o + 1], w.thin[o + 2]];
+    const to: V3 = [w.thin[o + 3], w.thin[o + 4], w.thin[o + 5]];
+    return { id, at, to, thickness: w.thin[o + 6] };
+  });
+  let start = 0;
+  const overhangs: Overhang[] = w.overhangIds.map((id, i) => {
+    const o = i * 7;
+    const len = w.overhangLens[i];
+    const triangles = Float32Array.from(Array.from(w.overhangTris).slice(start, start + len));
+    start += len;
+    const at: V3 = [w.overhang[o], w.overhang[o + 1], w.overhang[o + 2]];
+    return { id, at, area: w.overhang[o + 3], size: [w.overhang[o + 4], w.overhang[o + 5]] as [number, number], angle: w.overhang[o + 6], triangles };
+  });
+  const clashes: Clash[] = Array.from({ length: w.clashIds.length / 2 }, (_, i) => {
+    const o = i * 4;
+    const at: V3 = [w.clash[o], w.clash[o + 1], w.clash[o + 2]];
+    return { a: w.clashIds[2 * i], b: w.clashIds[2 * i + 1], at, volume: w.clash[o + 3] };
+  });
+  return { solids: w.solids, thin, overhangs, clashes, open: [...w.open], pairsLeft: w.pairsLeft };
+}
+
+/** printCheck's TypeScript (the module's op 404 answers to the bit, and falls back to this). */
+export function printCheckTs(solids: readonly PrintSolid[], limits: PrintLimits = {}): PrintCheck {
   const wall = limits.wall !== undefined && limits.wall > 0 ? limits.wall : PRINT_WALL;
   const overhang = limits.overhang !== undefined && limits.overhang >= 0 && limits.overhang < 90 ? limits.overhang : PRINT_OVERHANG;
   const open: string[] = [];
