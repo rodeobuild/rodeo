@@ -842,6 +842,38 @@ export function joinRecordChunks(chunks: readonly (readonly Rec[])[]): Uint8Arra
   return out;
 }
 
+/**
+ * `new Rec(d).guid = newGuid()` without the text: the same 16 random bytes from crypto (newGuid's draw), the version and
+ * variant bits, and the record's group order (swapGuidGroups), written at 0x38. The text made and parsed back is these bytes.
+ */
+const guidRandom = new Uint8Array(65536);
+let guidRandomTaken = guidRandom.length;
+
+export function setNewGuidBytes(d: Uint8Array): void {
+  if (d.length < 0x48) throw new RangeError("a record too short for a GUID");
+  // 16 bytes at a time from one block of random bytes (one getRandomValues call for many GUIDs): the bytes are the
+  // ones 16 single calls would draw, in the same order
+  if (guidRandomTaken + 16 > guidRandom.length) {
+    crypto.getRandomValues(guidRandom);
+    guidRandomTaken = 0;
+  }
+  const o = guidRandomTaken;
+  guidRandomTaken += 16;
+  const b = guidRandom;
+  b[o + 6] = (b[o + 6] & 0x0f) | 0x40;
+  b[o + 8] = (b[o + 8] & 0x3f) | 0x80;
+  // the record's group order (swapGuidGroups): 3 2 1 0 5 4 7 6, then 8 to 15 as they are
+  d[0x38] = b[o + 3];
+  d[0x39] = b[o + 2];
+  d[0x3a] = b[o + 1];
+  d[0x3b] = b[o];
+  d[0x3c] = b[o + 5];
+  d[0x3d] = b[o + 4];
+  d[0x3e] = b[o + 7];
+  d[0x3f] = b[o + 6];
+  for (let k = 8; k < 16; k++) d[0x38 + k] = b[o + k];
+}
+
 /** Random version-4 GUID in the same string format as Rec.guid. */
 export function newGuid(): string {
   const b = new Uint8Array(16);
