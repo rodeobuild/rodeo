@@ -80,3 +80,45 @@ pub fn take_f64s(input: &mut Value, key: &str) -> Vec<f64> {
         None => Vec::new(),
     }
 }
+
+/// A list of doubles taken out of an object, read where it lies: a byte view's bytes (little-endian doubles, as the
+/// TypeScript sends a typed array of them), or a plain list, so a node's arrays are held once and not converted
+pub enum Vals {
+    Bytes(Vec<u8>),
+    Plain(Vec<f64>),
+}
+
+impl Vals {
+    pub fn len(&self) -> usize {
+        match self {
+            Vals::Bytes(b) => b.len() / 8,
+            Vals::Plain(v) => v.len(),
+        }
+    }
+
+    #[inline]
+    pub fn at(&self, i: usize) -> f64 {
+        match self {
+            Vals::Bytes(b) => {
+                let o = i * 8;
+                f64::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7]])
+            }
+            Vals::Plain(v) => v[i],
+        }
+    }
+}
+
+/// The doubles at `key` of an object, taken out of it as they are (see Vals); empty where there is none
+pub fn take_vals(input: &mut Value, key: &str) -> Vals {
+    if let Value::Obj(kv) = input {
+        if let Some((_, v)) = kv.iter_mut().find(|(k, _)| k.as_str() == key) {
+            if matches!(v, Value::Bytes(_)) {
+                return match v.take() {
+                    Value::Bytes(b) => Vals::Bytes(b),
+                    _ => Vals::Plain(Vec::new()),
+                };
+            }
+        }
+    }
+    Vals::Plain(take_nums(input, key).unwrap_or_default())
+}

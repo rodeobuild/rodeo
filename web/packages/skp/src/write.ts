@@ -656,13 +656,17 @@ function instanceOptions(i: ModelTreeInstance, layer: number | undefined) {
 /** write.rs's operation 5: a node's geometry (writeNode's faces and lines) flat. */
 const NODE_OP = 5;
 
-/** A node's geometry as write.rs gives it: corners in inches (3 each), each edge's softened and used-by-a-loop flags, faces and lines flat. */
+/**
+ * A node's geometry as write.rs gives it: corners in inches (3 each), each edge's softened and used-by-a-loop flags (bytes),
+ * faces and lines flat as corner numbers (u32), and the (u, v) of the textured faces' pins (doubles, 6 a pin set).
+ */
 interface RoutedGeometry {
   pts: Float64Array;
-  soft: Float64Array;
-  inby: Float64Array;
-  faces: Float64Array;
-  lines: Float64Array;
+  soft: Uint8Array;
+  inby: Uint8Array;
+  faces: Uint32Array;
+  pins: Float64Array;
+  lines: Uint32Array;
 }
 
 /** Numbers growing in one Float64Array, which goes to the module as its bytes (no plain array of them is made). */
@@ -798,12 +802,15 @@ wasm.warmWith(() => [
   [ZIP_OP, zipWarmInput()],
 ]);
 
-/** The UV pins of three corners laid out as write.rs gives them: corner, u, v, three times over, from `at`. */
-function pinsAt(pts: Float64Array, a: Float64Array, at: number): UvPair[] {
+/**
+ * The UV pins of three corners as write.rs gives them: the corners (three numbers from `at` in `corners`) and their (u, v)
+ * (six doubles from `uat` in `uvs`).
+ */
+function pinsAt(pts: Float64Array, corners: Uint32Array, at: number, uvs: Float64Array, uat: number): UvPair[] {
   const out: UvPair[] = [];
   for (let i = 0; i < 3; i++) {
-    const k = a[at + 3 * i]!;
-    out.push([[pts[3 * k]!, pts[3 * k + 1]!, pts[3 * k + 2]!], [a[at + 3 * i + 1]!, a[at + 3 * i + 2]!]]);
+    const k = corners[at + i]!;
+    out.push([[pts[3 * k]!, pts[3 * k + 1]!, pts[3 * k + 2]!], [uvs[uat + 2 * i]!, uvs[uat + 2 * i + 1]!]]);
   }
   return out;
 }
@@ -815,7 +822,7 @@ function pinsAt(pts: Float64Array, a: Float64Array, at: number): UvPair[] {
  * `faces` at its offset (its corners, then the ids of its edges), so no array is made for a loop or a triangle.
  */
 function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<D>): number {
-  const { pts, soft, inby, faces, lines } = r.geo;
+  const { pts, soft, inby, faces, pins, lines } = r.geo;
   // a corner's point, made once: the points are only read (by the recorder, or by openskp), so a corner shared by its faces is one array
   const made: (Point3 | undefined)[] = new Array(pts.length / 3);
   const pt = (k: number): Point3 => {
@@ -873,7 +880,9 @@ function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<
     count++;
     return true;
   };
+  // `at` walks the faces (and each textured face's pin corners), `pv` the pins' (u, v)
   let at = 0;
+  let pv = 0;
   while (at < faces.length) {
     const piece = faces[at++]!;
     const loopCount = faces[at++]!;
@@ -893,15 +902,17 @@ function emitRouted<D extends Into<D>>(target: D, r: RoutedNode, flags: Flagger<
     at += 6 * triCount;
     let facePins: UvPair[] | undefined;
     const pinAt = at;
+    const pinUv = pv;
     if (r.textured[piece]) {
-      facePins = pinsAt(pts, faces, at);
-      at += 9 + 9 * triCount;
+      facePins = pinsAt(pts, faces, at, pins, pv);
+      at += 3 + 3 * triCount;
+      pv += 6 + 6 * triCount;
     }
     if (put(corner, len, edge, softOf, facePins, piece)) continue;
     // refused (a corner off its plane by openskp's measure): its triangles, soft between themselves
     for (let t = 0; t < triCount; t++) {
       const tc = triAt + 6 * t;
-      put([tc], [3], [tc + 3], triSoftOf, r.textured[piece] ? pinsAt(pts, faces, pinAt + 9 + 9 * t) : undefined, piece);
+      put([tc], [3], [tc + 3], triSoftOf, r.textured[piece] ? pinsAt(pts, faces, pinAt + 3 + 3 * t, pins, pinUv + 6 + 6 * t) : undefined, piece);
     }
   }
   at = 0;
