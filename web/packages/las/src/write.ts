@@ -28,83 +28,37 @@ export function cloudsOf(model: Model3D): ModelPoints[] {
 }
 
 /**
- * The gate: a model of this many points or more goes to las.wasm (operation 4) once the module is in use. Measured in fresh
- * Node processes (the first call, median of three, 2026-12-22): 1,000 points, TypeScript 0.80 ms against the module's
- * 1.5 (a compile on its first call); 20,000, 8.5 against 2.0; 100,000, 15.3 against 4.6. Warm, the module wins at every
- * size (lasWriteWasm.check.ts: 1,000 points 0.02 against 0.48 ms). The floor sits between the two measured fresh sizes.
+ * The gate: a model of this many points or more is written in las.wasm, block by block (write.rs), once the module is in
+ * use. Measured in fresh Node processes (the first call, median of three, 2026-12-22): 1,000 points, TypeScript 0.80 ms
+ * against the module's 1.5 (a compile on its first call); 20,000, 8.5 against 2.0; 100,000, 15.3 against 4.6. Warm, the
+ * module wins at every size (lasWriteWasm.check.ts). The floor sits between the two measured fresh sizes.
  */
 export const MODULE_LAS_MIN_POINTS = 10_000;
-/**
- * The most a module write may hold: its input, and its output twice (the module's copy of the file and the copy the answer
- * is decoded into). Measured at 10 million points: the process peaks at 1.37 GB in the module against 0.53 GB in TypeScript
- * (/usr/bin/time -l, 2026-12-22), so past this the TypeScript writes (wasm32 is 4 GB).
- */
-export const MODULE_LAS_SAFE_BYTES = 1_500_000_000;
+/** The points a module call writes: a block of records, so nothing whole is in the module. */
+export const LAS_BLOCK_POINTS = 32_768;
 
-/**
- * The clouds as operation 4 takes them (write.rs), or null when the module should not write them: too few points, a
- * cloud whose arrays don't match its points, or input and output together past MODULE_LAS_SAFE_BYTES.
- */
-export function lasFlat(clouds: readonly ModelPoints[], coloured: boolean, origins: readonly [number, number, number][], minPoints = MODULE_LAS_MIN_POINTS): [Float64Array, Float32Array[], Uint8Array[], Uint16Array[], Uint8Array[], Float64Array] | null {
-  const meta = new Float64Array(7 * clouds.length);
-  const xyz: Float32Array[] = [];
-  const rgb: Uint8Array[] = [];
-  const intensity: Uint16Array[] = [];
-  const classes: Uint8Array[] = [];
-  let n = 0;
-  let input = 0;
-  for (const [k, c] of clouds.entries()) {
-    if (!(c.xyz instanceof Float32Array)) return null;
-    const points = Math.floor(c.xyz.length / 3);
-    if (c.rgb && !(c.rgb instanceof Uint8Array && c.rgb.length === 3 * points)) return null;
-    if (c.intensity && !(c.intensity instanceof Uint16Array && c.intensity.length === points)) return null;
-    if (c.classification && !(c.classification instanceof Uint8Array && c.classification.length === points)) return null;
-    n += points;
-    input += 4 * c.xyz.length + (c.rgb ? c.rgb.length : 0) + (c.intensity ? 2 * points : 0) + (c.classification ? points : 0);
-    const [ox, oy, oz] = origins[k]!;
-    meta.set([points, ox, oy, oz, c.rgb ? 1 : 0, c.intensity ? 1 : 0, c.classification ? 1 : 0], 7 * k);
-    xyz.push(c.xyz);
-    rgb.push(c.rgb ?? new Uint8Array(0));
-    intensity.push(c.intensity ?? new Uint16Array(0));
-    classes.push(c.classification ?? new Uint8Array(0));
-  }
-  if (n < minPoints || n === 0) return null;
-  const size = coloured ? FORMAT_2 : FORMAT_0;
-  if (input + 2 * (HEADER + n * size) > MODULE_LAS_SAFE_BYTES) return null;
-  const today = new Date();
-  const start = Date.UTC(today.getUTCFullYear(), 0, 1);
-  const header = Float64Array.of(today.getUTCFullYear(), Math.floor((today.getTime() - start) / 86_400_000) + 1);
-  return [meta, xyz, rgb, intensity, classes, header];
+/** A cloud's origin in mm, its import's move added back. */
+function originOf(c: ModelPoints): [number, number, number] {
+  return [c.origin[0] + (c.moved?.[0] ?? 0) * 1000, c.origin[1] + (c.moved?.[1] ?? 0) * 1000, c.origin[2]];
 }
 
-/** A LAS 1.2 file of the model's point clouds, written in las.wasm (write.rs) when the module is in use and lasFlat says so, else in TypeScript (exportLasTs). The same bytes either way. Throws when the model has no points. */
-export function exportLas(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
-  if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
-  const clouds = cloudsOf(model);
-  if (wasm.inUse() && clouds.length) {
-    // each cloud's origin in mm, its import's move added back (originOf in exportLasTs)
-    const origins = clouds.map((c): [number, number, number] => [c.origin[0] + (c.moved?.[0] ?? 0) * 1000, c.origin[1] + (c.moved?.[1] ?? 0) * 1000, c.origin[2]]);
-    const coloured = clouds.some((c) => c.rgb);
-    const flat = lasFlat(clouds, coloured, origins);
-    if (flat) {
-      const out = wasm.call(4, flat);
-      if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
-    }
-  }
-  return exportLasTs(model, version);
+/** The file's layout: its point count and record size, its colours, its offset (metres) and the bounds of its points. */
+export interface LasLayout {
+  n: number;
+  coloured: boolean;
+  size: number;
+  offset: [number, number, number];
+  min: number[];
+  max: number[];
 }
 
-/** exportLas in TypeScript (the module's fallback). */
-export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
-  if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
-  const clouds = cloudsOf(model);
+/** The first pass over the clouds (the bounds, the count, the colours) and its refusals, the same as the whole body's. */
+export function layoutOf(clouds: readonly ModelPoints[]): LasLayout {
   let n = 0;
   let coloured = false;
   // the points' box in metres, for the header and the offset
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
-  // each cloud's origin in mm, its import's move added back
-  const originOf = (c: ModelPoints): [number, number, number] => [c.origin[0] + (c.moved?.[0] ?? 0) * 1000, c.origin[1] + (c.moved?.[1] ?? 0) * 1000, c.origin[2]];
   for (const c of clouds) {
     if (c.rgb) coloured = true;
     const origin = originOf(c);
@@ -120,12 +74,16 @@ export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): U
   }
   if (n === 0) throw new Error("there are no point clouds to write");
   if (n > MAX_POINTS) throw new Error(`a LAS 1.2 file holds at most ${MAX_POINTS.toLocaleString("en")} points`);
-  const offset = min.map((v) => (Number.isFinite(v) ? Math.floor(v) : 0));
+  const offset = min.map((v) => (Number.isFinite(v) ? Math.floor(v) : 0)) as [number, number, number];
   // a 32-bit count of millimetres from the offset reaches 2,147 km
   for (let k = 0; k < 3; k++) if (Number.isFinite(max[k]!) && max[k]! - offset[k]! > 2_147_483) throw new Error("the points spread too far for LAS's millimetres (over 2,147 km)");
-  const size = coloured ? FORMAT_2 : FORMAT_0;
-  const out = new Uint8Array(HEADER + n * size);
-  const dv = new DataView(out.buffer);
+  return { n, coloured, size: coloured ? FORMAT_2 : FORMAT_0, offset, min, max };
+}
+
+/** The header (227 bytes, LAS 1.2) of a file with `layout`, written at the start of `out`, with today's date. */
+function writeHeader(out: Uint8Array, layout: LasLayout, today: Date): void {
+  const { n, coloured, size, offset, min, max } = layout;
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const text = (at: number, s: string, length: number): void => {
     for (let i = 0; i < Math.min(s.length, length); i++) out[at + i] = s.charCodeAt(i) & 0x7f;
   };
@@ -134,7 +92,6 @@ export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): U
   out[25] = 2;
   text(26, "OTHER", 32);
   text(58, "Rodeo", 32);
-  const today = new Date();
   const start = Date.UTC(today.getUTCFullYear(), 0, 1);
   dv.setUint16(90, Math.floor((today.getTime() - start) / 86_400_000) + 1, true);
   dv.setUint16(92, today.getUTCFullYear(), true);
@@ -152,11 +109,78 @@ export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): U
     dv.setFloat64(179 + 16 * k, Number.isFinite(max[k]!) ? max[k]! : 0, true);
     dv.setFloat64(187 + 16 * k, Number.isFinite(min[k]!) ? min[k]! : 0, true);
   }
+}
+
+/**
+ * A LAS 1.2 file of the model's point clouds. From MODULE_LAS_MIN_POINTS points, with las.wasm in use, the records are
+ * written a block at a time in the module (exportLasBlocks); else, or if the module hands a block back, by exportLasTs.
+ * The same bytes either way. Throws when the model has no points.
+ */
+export function exportLas(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
+  if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
+  const clouds = cloudsOf(model);
+  if (wasm.inUse()) {
+    const layout = layoutOf(clouds);
+    if (layout.n >= MODULE_LAS_MIN_POINTS) {
+      const out = exportLasBlocks(clouds, layout, new Date());
+      if (out) return out;
+    }
+  }
+  return exportLasTs(model, version);
+}
+
+/**
+ * The file written in blocks: allocated once at its final size, its header written, then each cloud's records from
+ * operation 4 of las.wasm, a block of LAS_BLOCK_POINTS at a time, copied into the file at their place. Null when the module
+ * hands a block back (the caller then writes the whole file in TypeScript).
+ */
+export function exportLasBlocks(clouds: readonly ModelPoints[], layout: LasLayout, today: Date): Uint8Array<ArrayBuffer> | null {
+  const out = new Uint8Array(HEADER + layout.n * layout.size);
+  writeHeader(out, layout, today);
+  let at = HEADER;
+  const none = new Uint8Array(0);
+  const noIntensity = new Uint16Array(0);
+  for (const c of clouds) {
+    const points = Math.floor(c.xyz.length / 3);
+    const [ox, oy, oz] = originOf(c);
+    // the base each point is measured from: the origin less the file's offset, in mm
+    const base = [ox - layout.offset[0] * 1000, oy - layout.offset[1] * 1000, oz - layout.offset[2] * 1000];
+    for (let i0 = 0; i0 < points; i0 += LAS_BLOCK_POINTS) {
+      const i1 = Math.min(points, i0 + LAS_BLOCK_POINTS);
+      const params = Float64Array.of(i1 - i0, base[0]!, base[1]!, base[2]!, layout.size, layout.coloured ? 1 : 0, c.rgb ? 1 : 0, c.intensity ? 1 : 0, c.classification ? 1 : 0);
+      // the records go straight into the file: `into` is the file's slice for this block, of its exact size
+      const size_ = (i1 - i0) * layout.size;
+      const dst = out.subarray(at, at + size_);
+      const got = wasm.call(4, [
+        c.xyz.subarray(3 * i0, 3 * i1),
+        c.rgb ? c.rgb.subarray(3 * i0, 3 * i1) : none,
+        c.intensity ? c.intensity.subarray(i0, i1) : noIntensity,
+        c.classification ? c.classification.subarray(i0, i1) : none,
+        params,
+      ], { into: dst });
+      if (got === NO_WASM) return null;
+      if (got !== dst) dst.set(got as Uint8Array);
+      at += size_;
+    }
+  }
+  return out;
+}
+
+/** exportLas in TypeScript: the same bytes, the module's fallback and the reference. */
+export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
+  if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
+  const clouds = cloudsOf(model);
+  const layout = layoutOf(clouds);
+  const out = new Uint8Array(HEADER + layout.n * layout.size);
+  writeHeader(out, layout, new Date());
+  const size = layout.size;
+  const offset = layout.offset;
+  const dv = new DataView(out.buffer);
   let at = HEADER;
   for (const c of clouds) {
     // millimetres from the offset: the cloud's origin from it once, then each point
     const origin = originOf(c);
-    const base = [origin[0] - offset[0]! * 1000, origin[1] - offset[1]! * 1000, origin[2] - offset[2]! * 1000];
+    const base = [origin[0] - offset[0] * 1000, origin[1] - offset[1] * 1000, origin[2] - offset[2] * 1000];
     for (let i = 0; i + 2 < c.xyz.length; i += 3, at += size) {
       for (let k = 0; k < 3; k++) {
         const v = Math.round(base[k]! + c.xyz[i + k]!);
@@ -166,7 +190,7 @@ export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): U
       // return 1 of 1
       out[at + 14] = 0b001_001;
       out[at + 15] = c.classification ? c.classification[i / 3]! & 0x1f : 1;
-      if (coloured) {
+      if (layout.coloured) {
         dv.setUint16(at + 20, c.rgb ? c.rgb[i]! * 257 : 65535, true);
         dv.setUint16(at + 22, c.rgb ? c.rgb[i + 1]! * 257 : 65535, true);
         dv.setUint16(at + 24, c.rgb ? c.rgb[i + 2]! * 257 : 65535, true);

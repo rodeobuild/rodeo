@@ -15,7 +15,7 @@ pub use read::parse_las;
 use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 parses [bytes], 1 isLaz [bytes], 2 laszipOf [bytes],
-/// 3 laszipInfo [data], 4 writes the LAS file of the clouds [meta, xyz, rgb, intensity, classes, header] (write.rs).
+/// 3 laszipInfo [data], 4 writes one block of a cloud's point records [xyz, rgb, intensity, classes, params] (write.rs).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => parse_las(input.at(0).as_bytes().unwrap_or(&[])),
@@ -24,7 +24,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Some(bytes) => laz::laszip_of(bytes),
             None => Err(rodeo_format::wasm::to_typescript("bytes the module does not carry")),
         },
-        4 => write::write_las(&input),
+        4 => write::write_block(&input),
         3 => match input.at(0).as_bytes() {
             Some(data) => Ok(laz::laszip_info(data)),
             None => Err(rodeo_format::wasm::to_typescript("data the module does not carry")),
