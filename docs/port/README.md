@@ -52,16 +52,16 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 353 lines: 262 ✅, 0 🟡, 0 🟠, 6 ⬜, 85 ➖. **98% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 4 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 353 lines: 263 ✅, 1 🟡, 0 🟠, 4 ⬜, 85 ➖. **98% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 1 heavy files under a section with no line yet, and 1 under no section. **Weak points**: 4 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 9 | 3 | 0 | 0 | 1 | 5 | 75% |  |  |  |
 | [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Editing commands and calculators](commands.md) | 50 | 40 | 0 | 0 | 1 | 9 | 98% | 2 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Editing commands and calculators](commands.md) | 50 | 40 | 0 | 0 | 1 | 9 | 98% | 2 | 1 | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [File formats (readers and writers)](formats.md) | 16 | 12 | 0 | 0 | 3 | 1 | 80% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [File formats (readers and writers)](formats.md) | 16 | 13 | 1 | 0 | 1 | 1 | 87% |  |  | writers (team writers, worktree agent-ad7ee9a6e03f8b55a, 2026-12-22: the LAS writer and the point clouds in PLY and glTF) |
 | [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |

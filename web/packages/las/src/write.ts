@@ -8,7 +8,8 @@
 // (ModelPoints.moved) goes back to where it was, so a survey keeps its coordinates. The objects' faces are left out: LAS
 // holds only points.
 
-import type { Model3D, ModelPoints } from "@rodeo.build/format";
+import { NO_WASM, type Model3D, type ModelPoints } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The LAS versions exportLas writes. */
 export const LAS_WRITE_VERSIONS = ["1.2"] as const;
@@ -26,8 +27,71 @@ export function cloudsOf(model: Model3D): ModelPoints[] {
   return model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
 }
 
-/** A LAS 1.2 file of the model's point clouds. Throws when the model has no points. */
+/**
+ * The gate: a model of this many points or more goes to las.wasm (operation 4) once the module is in use. Measured in fresh
+ * Node processes (the first call, median of three, 2026-12-22): 1,000 points, TypeScript 0.80 ms against the module's
+ * 1.5 (a compile on its first call); 20,000, 8.5 against 2.0; 100,000, 15.3 against 4.6. Warm, the module wins at every
+ * size (lasWriteWasm.check.ts: 1,000 points 0.02 against 0.48 ms). The floor sits between the two measured fresh sizes.
+ */
+export const MODULE_LAS_MIN_POINTS = 10_000;
+/** The most a module write may hold, counting its input and its output: past it the TypeScript writes (wasm32 is 4 GB). */
+export const MODULE_LAS_SAFE_BYTES = 1_500_000_000;
+
+/**
+ * The clouds as operation 4 takes them (write.rs), or null when the module should not write them: too few points, a
+ * cloud whose arrays don't match its points, or input and output together past MODULE_LAS_SAFE_BYTES.
+ */
+export function lasFlat(clouds: readonly ModelPoints[], coloured: boolean, origins: readonly [number, number, number][], minPoints = MODULE_LAS_MIN_POINTS): [Float64Array, Float32Array[], Uint8Array[], Uint16Array[], Uint8Array[], Float64Array] | null {
+  const meta = new Float64Array(7 * clouds.length);
+  const xyz: Float32Array[] = [];
+  const rgb: Uint8Array[] = [];
+  const intensity: Uint16Array[] = [];
+  const classes: Uint8Array[] = [];
+  let n = 0;
+  let input = 0;
+  for (const [k, c] of clouds.entries()) {
+    if (!(c.xyz instanceof Float32Array)) return null;
+    const points = Math.floor(c.xyz.length / 3);
+    if (c.rgb && !(c.rgb instanceof Uint8Array && c.rgb.length === 3 * points)) return null;
+    if (c.intensity && !(c.intensity instanceof Uint16Array && c.intensity.length === points)) return null;
+    if (c.classification && !(c.classification instanceof Uint8Array && c.classification.length === points)) return null;
+    n += points;
+    input += 4 * c.xyz.length + (c.rgb ? c.rgb.length : 0) + (c.intensity ? 2 * points : 0) + (c.classification ? points : 0);
+    const [ox, oy, oz] = origins[k]!;
+    meta.set([points, ox, oy, oz, c.rgb ? 1 : 0, c.intensity ? 1 : 0, c.classification ? 1 : 0], 7 * k);
+    xyz.push(c.xyz);
+    rgb.push(c.rgb ?? new Uint8Array(0));
+    intensity.push(c.intensity ?? new Uint16Array(0));
+    classes.push(c.classification ?? new Uint8Array(0));
+  }
+  if (n < minPoints || n === 0) return null;
+  const size = coloured ? FORMAT_2 : FORMAT_0;
+  if (input + HEADER + n * size > MODULE_LAS_SAFE_BYTES) return null;
+  const today = new Date();
+  const start = Date.UTC(today.getUTCFullYear(), 0, 1);
+  const header = Float64Array.of(today.getUTCFullYear(), Math.floor((today.getTime() - start) / 86_400_000) + 1);
+  return [meta, xyz, rgb, intensity, classes, header];
+}
+
+/** A LAS 1.2 file of the model's point clouds, written in las.wasm (write.rs) when the module is in use and lasFlat says so, else in TypeScript (exportLasTs). The same bytes either way. Throws when the model has no points. */
 export function exportLas(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
+  if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
+  const clouds = cloudsOf(model);
+  if (wasm.inUse() && clouds.length) {
+    // each cloud's origin in mm, its import's move added back (originOf in exportLasTs)
+    const origins = clouds.map((c): [number, number, number] => [c.origin[0] + (c.moved?.[0] ?? 0) * 1000, c.origin[1] + (c.moved?.[1] ?? 0) * 1000, c.origin[2]]);
+    const coloured = clouds.some((c) => c.rgb);
+    const flat = lasFlat(clouds, coloured, origins);
+    if (flat) {
+      const out = wasm.call(4, flat);
+      if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+    }
+  }
+  return exportLasTs(model, version);
+}
+
+/** exportLas in TypeScript (the module's fallback). */
+export function exportLasTs(model: Model3D, version: LasWriteVersion = "1.2"): Uint8Array<ArrayBuffer> {
   if (!LAS_WRITE_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write LAS ${String(version)} (it writes ${LAS_WRITE_VERSIONS.join(", ")})`);
   const clouds = cloudsOf(model);
   let n = 0;
