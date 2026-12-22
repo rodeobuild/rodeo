@@ -625,6 +625,11 @@ export interface PlainPart {
   readonly like: Uint8Array;
   readonly xyz: Float64Array;
   readonly starts: Uint32Array;
+  /**
+   * the texture the part shows, and its (u, v): plainMeshRecords's `map`. Its two aux records come after its mesh with their
+   * first 0x50 bytes 0, for the caller to write.
+   */
+  readonly map?: FlatUvs & { readonly texture: number };
 }
 
 /**
@@ -675,7 +680,42 @@ export function flattenPartsTs(parts: readonly PlainPart[], headLength: number):
 /** The op's input for a call's parts, as plainMeshRecordsCall sends it (also the warm-up's). */
 export function plainCallInput(shell: MeshShellBytes, parts: readonly PlainPart[], dz: number): unknown[] {
   const { likes, classes, counts, starts, corners } = flattenParts(parts, shell.head.length);
-  return [shell.head, shell.face, shell.term, likes, classes, dz, counts, starts, corners];
+  const input: unknown[] = [shell.head, shell.face, shell.term, likes, classes, dz, counts, starts, corners];
+  if (parts.some((p) => p.map)) {
+    let numbers = 0;
+    let places = 0;
+    for (const { map, starts: st } of parts) {
+      if (!map) continue;
+      numbers += map.uvs.length;
+      places += st.length;
+    }
+    const textures = new Float64Array(parts.length);
+    const uvs = new Float64Array(numbers);
+    const uvStarts = new Uint32Array(places);
+    let u = 0;
+    let s = 0;
+    parts.forEach(({ map, starts: st }, k) => {
+      if (!map) return;
+      textures[k] = map.texture;
+      uvs.set(map.uvs, u);
+      u += map.uvs.length;
+      if (map.uvStarts) uvStarts.set(map.uvStarts, s);
+      else for (let i = 0; i < st.length; i++) uvStarts[s + i] = (st[i]! / 3) * 2;
+      s += st.length;
+    });
+    input.push(textures, uvs, uvStarts);
+  }
+  return input;
+}
+
+/** Whether a part's (u, v) can go to the op: each face's within them, in order (every reader's and flatUvs's are). */
+export function mapFits(map: FlatUvs, starts: Uint32Array): boolean {
+  const n = starts.length;
+  if (starts[0] !== 0) return false;
+  const st = map.uvStarts;
+  if (st) return st.length === n && st[0] === 0 && st[n - 1] === map.uvs.length;
+  for (let i = 0; i < n; i++) if (starts[i]! % 3 !== 0) return false;
+  return (starts[n - 1]! / 3) * 2 === map.uvs.length;
 }
 
 /**

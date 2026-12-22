@@ -272,7 +272,7 @@ import type {
   WallTemplate,
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
-import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
+import { mapFits, plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
 import { NO_WASM, flatFaces, type FlatFaces, flatUvs, type FlatUvs, uvsOf } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
@@ -9041,10 +9041,17 @@ export class Session implements EditSession {
         roots.push(made[0]);
         continue;
       }
-      const flat = quick && uvs && !faces.nested ? flatPlaces(uvs, faces.starts) : null;
-      if (flat) {
+      const mapped = quick && uvs ? sentAll?.[i] : undefined;
+      const flat = quick && uvs && !faces.nested && mapped === undefined ? flatPlaces(uvs, faces.starts) : null;
+      if (flat || mapped !== undefined) {
         // a part with a texture, the same way
-        const t = plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation, {
+        if (mapped) {
+          // the op leaves its aux records' headers to the drawing
+          for (const k of [1, 2]) this.auxHeaderInto(AUX_RECORD, mapped.recs[k]!);
+          setNext(mapped.recs[1]!, true);
+          setNext(mapped.recs[2]!, false);
+        }
+        const t = mapped !== undefined || !flat ? mapped : plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation, {
           ...flat,
           aux: (normals, at, n) => {
             const aux = [this.newAux(AUX_RECORD, newUvMapDict(normals, at, n)), this.newAux(AUX_RECORD, newUvTextureDict(texture!))];
@@ -10979,37 +10986,30 @@ export function setQuickPlacing(on: boolean): void {
 
 /**
  * The plain parts of one addMeshElements call, made in one vwx op (925) before any record is: each element's parts that
- * meshBlock makes the quick way (no texture, faces the op reads), as plainMeshRecords would make them, by part: the
+ * meshBlock makes the quick way (faces the op reads), as plainMeshRecords would make them, by part: the
  * template, null when it makes no records. A part the op isn't sent is left undefined (meshBlock makes it itself). Null
  * when vwx.wasm is not in use, or the call has under PLAIN_CALL_MIN_FACES faces: the op's own cost per call is then more
  * than the TypeScript's (measured in Node: 16 faces a call is the crossover, 50 faces a part is 2x faster).
  */
 const PLAIN_CALL_MIN_FACES = 32;
 function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number, flat: ReadonlyMap<MeshElement, readonly PartFaces[]>): Map<MeshElement, (Template | null | undefined)[]> | null {
-  const list: { cls: number; like: Uint8Array; faces: PartFaces }[] = [];
+  const parts: PlainPart[] = [];
   const where: [MeshElement, number][] = [];
   let faceCount = 0;
   for (const e of elements) {
     if ("symbol" in e) continue;
     const cls = e.classIndex ?? none;
     for (const [i, faces] of flat.get(e)!.entries()) {
-      const texture = e.textures?.[i];
-      const uvs = texture !== undefined && texture > 0 ? e.uvs?.[i] : undefined;
       // a part with a hole, or a value that is not a number, is left to meshBlock as it always was
-      if (uvs || faces.nested) continue;
-      // the part's like, as meshBlock makes it
-      const like = shell.head.slice();
-      const a = Array.isArray(e.attrs) ? (e.attrs as readonly (Partial<Attributes> | undefined)[])[i] : (e.attrs as Partial<Attributes> | undefined);
-      if (a) writeAttrs(like, a);
-      list.push({ cls, like, faces });
+      const part = quickPart(shell, cls, i, faces, e.attrs, e);
+      if (!part) continue;
+      parts.push(part);
       where.push([e, i]);
       faceCount += faces.starts.length - 1;
     }
   }
   if (faceCount < PLAIN_CALL_MIN_FACES) return null;
-  // each part's faces, already flat, as the op takes them (after the threshold, so a small call makes none)
-  const parts: PlainPart[] = list.map(({ cls, like, faces }) => ({ cls, like, xyz: faces.xyz, starts: faces.starts }));
-  const out = plainMeshRecordsCall(shell, parts, elevation);
+  const out = plainCalls(shell, parts, elevation);
   if (!out) return null;
   const made = new Map<MeshElement, (Template | null | undefined)[]>();
   where.forEach(([e, i], k) => {
@@ -11027,7 +11027,7 @@ function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none
  */
 const PLAIN_CALL_NUMBERS = 1 << 18;
 /** A part with more corner numbers than this is left to the TypeScript (see quickPart). */
-const PLAIN_PART_NUMBERS = 1 << 18;
+const PLAIN_PART_NUMBERS = 1 << 19;
 function plainCalls(shell: MeshShell, parts: readonly PlainPart[], dz: number): (Template | null)[] | null {
   const out: (Template | null)[] = [];
   for (let i = 0; i < parts.length; ) {
@@ -11045,7 +11045,7 @@ function plainCalls(shell: MeshShell, parts: readonly PlainPart[], dz: number): 
 /**
  * The plain parts of every node of a model that has parts (its symbols' contents at elevation 0, its top at the layer's),
  * made in one vwx op per elevation (925) before any record is drawn: by node and elevation, each part's Template, null
- * when it makes no records, undefined for a part meshBlock makes itself (a textured one). Null when vwx.wasm is not in
+ * when it makes no records, undefined for a part meshBlock makes itself. Null when vwx.wasm is not in
  * use or the model has under PLAIN_CALL_MIN_FACES faces. The records are instantiated in build's order, so the GUIDs
  * drawn are the same (the op draws none).
  */
@@ -11087,7 +11087,7 @@ function plainModelParts(shell: MeshShell, cls: number, tops: readonly { node: M
 
 /**
  * One part of a node as the quick way makes it (meshBlock's test): its like (the shell's head with the part's attributes
- * over it), its class and its faces, as a PlainPart; null for a part meshBlock makes itself, a textured one or one with a
+ * over it), its class and its faces, as a PlainPart, with its texture's places when it shows one; null for a part meshBlock makes itself, one with a
  * hole. `cls`, `attrs` and `maps` are the node's, as meshBlock reads them.
  */
 function quickPart(
@@ -11100,13 +11100,15 @@ function quickPart(
 ): PlainPart | null {
   const texture = maps?.textures?.[i];
   const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
-  if (uvs || faces.nested) return null;
+  if (faces.nested) return null;
+  const places = uvs ? flatPlaces(uvs, faces.starts) : null;
+  if (uvs && !(places && mapFits(places, faces.starts))) return null;
   // a part too big for the op: its output (about three times its corners in records) and the module's copies of it grow the module's memory past what the TypeScript needs
   if (faces.xyz.length > PLAIN_PART_NUMBERS) return null;
   const like = shell.head.slice();
   const a = Array.isArray(attrs) ? (attrs as readonly (Partial<Attributes> | undefined)[])[i] : (attrs as Partial<Attributes> | undefined);
   if (a) writeAttrs(like, a);
-  return { cls: typeof cls === "number" ? cls : cls[i], like, xyz: faces.xyz, starts: faces.starts };
+  return { cls: typeof cls === "number" ? cls : cls[i], like, xyz: faces.xyz, starts: faces.starts, ...(places ? { map: { ...places, texture: texture! } } : {}) };
 }
 
 /**

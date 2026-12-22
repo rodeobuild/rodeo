@@ -80,7 +80,8 @@
 //! 780 to 839: model.ts's helpers (slice 11a), see model_probe.rs
 //! 910 to 922: edit.ts's last free functions (slice 12c), see edit_free.rs (910 to 916 now, 917 to 922 for the rest)
 //! 920 to 925: edit.ts's record builders and readers over their records as data (slice 12d), see edit_stand.rs:
-//!   925  plainMeshRecords for a whole call (meshPlace.ts) -> {bytes, ends, counts}, the parts' records in one buffer
+//!   925  plainMeshRecords for a whole call (meshPlace.ts) -> {bytes, ends, counts}, the parts' records in one buffer; with
+//!        textures, uvs and uvStarts, each textured part's two aux records too, their headers left to the caller
 //!   920  standExtrude(made, r, box, height, low)       edit.ts  -> made (the records, bytes)
 //!   921  standSweep(made, r, box, arc)                 edit.ts  -> made
 //!   922  meshRecords(shell, cls, like, faces, map)     edit.ts  -> {mesh, faces, term, bodies} (the aux bodies, unwrapped)

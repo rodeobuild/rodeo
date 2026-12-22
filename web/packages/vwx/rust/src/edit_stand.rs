@@ -50,6 +50,8 @@ const MESH_VERT_SIZE: usize = 28;
 const MESH_VERT_FLAGS: [u8; 4] = [0, 1, 0, 0];
 /// plainMeshRecords's NO_BOUNDS (encode.ts): a 3D box this far out is left as it is
 const NO_BOUNDS: f64 = 1e300;
+/// an aux record's bytes before its body, which edit.ts's auxHeaderInto writes
+const AUX_HEAD: usize = 0x50;
 /// meshPlace.ts's MAX_FACE_CORNERS: a convex face is fans of this many corners
 const MAX_FACE_CORNERS: usize = 10;
 
@@ -373,6 +375,139 @@ impl PartVerts {
     }
 }
 
+/// Math.hypot(x, y, z) as V8 computes it: meshPlace.ts's hypot3, operation for operation.
+fn hypot3(x: f64, y: f64, z: f64) -> f64 {
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    if ax == f64::INFINITY || ay == f64::INFINITY || az == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    let mut max = ax;
+    if ay > max {
+        max = ay;
+    }
+    if az > max {
+        max = az;
+    }
+    if max == 0.0 && ay == 0.0 && az == 0.0 {
+        return max;
+    }
+    let mut sum = 0.0f64;
+    let mut comp = 0.0f64;
+    for a in [ax, ay, az] {
+        let n = a / max;
+        let s = n * n - comp;
+        let p = sum + s;
+        comp = p - sum - s;
+        sum = p;
+    }
+    sum.sqrt() * max
+}
+
+/// meshPlace.ts's sixPlaces: a whole number for toFixed(6) of a part of a unit normal, alike for two exactly when their
+/// texts are. toFixed rounds the exact number, a tie away from 0: past the product's own rounding, which mul_add gives.
+fn six_places(x: f64) -> i32 {
+    if x.is_nan() {
+        return i32::MAX;
+    }
+    let a = x.abs();
+    let m = a * 1e6;
+    let mut n = m.floor();
+    let rest = m - n - 0.5;
+    if rest > 1e-6 || (rest > -1e-6 && rest + a.mul_add(1e6, -m) >= 0.0) {
+        n += 1.0;
+    }
+    if x < 0.0 {
+        -(n as i32) - 1
+    } else {
+        n as i32
+    }
+}
+
+/// The vertices of a part with a texture (meshPlace.ts's MappedVertices): two corners are one when their numbers, their
+/// (u, v) and their faces' normals to six places are alike; the vertex keeps the first's.
+#[derive(Default)]
+struct MappedVerts {
+    keys: Vec<([u64; 5], [i32; 3])>,
+    pts: Vec<f64>,
+    uvs: Vec<f64>,
+    normals: Vec<f64>,
+    table: Vec<u32>,
+    mask: usize,
+    /// the normal of the face being read, and to six places
+    normal: [f64; 3],
+    places: [i32; 3],
+}
+
+impl MappedVerts {
+    fn clear(&mut self, corners: usize) {
+        self.keys.clear();
+        self.pts.clear();
+        self.uvs.clear();
+        self.normals.clear();
+        let size = (2 * corners.max(8)).next_power_of_two();
+        self.table.clear();
+        self.table.resize(size, 0);
+        self.mask = size - 1;
+    }
+
+    /// The face to come has this normal (Newell's sums), of length 1 from here on; [0, 0, 1] for one with no area.
+    fn face(&mut self, n: [f64; 3]) {
+        let len = hypot3(n[0], n[1], n[2]);
+        self.normal = if len > 0.0 { [n[0] / len, n[1] / len, n[2] / len] } else { [0.0, 0.0, 1.0] };
+        self.places = [six_places(self.normal[0]), six_places(self.normal[1]), six_places(self.normal[2])];
+    }
+
+    fn number(&mut self, p: [f64; 3], uv: [f64; 2]) -> u32 {
+        let key = ([canon(p[0]), canon(p[1]), canon(p[2]), canon(uv[0]), canon(uv[1])], self.places);
+        let mut h = 0u64;
+        for k in key.0 {
+            h = (h.rotate_left(23) ^ k).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+        for k in key.1 {
+            h = (h.rotate_left(23) ^ k as u32 as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f);
+        }
+        h ^= h >> 32;
+        let mut i = h as usize & self.mask;
+        loop {
+            let v = self.table[i];
+            if v == 0 {
+                self.keys.push(key);
+                self.pts.extend_from_slice(&p);
+                self.uvs.extend_from_slice(&uv);
+                self.normals.extend_from_slice(&self.normal);
+                let n = self.keys.len() as u32;
+                self.table[i] = n;
+                return n;
+            }
+            if self.keys[v as usize - 1] == key {
+                return v;
+            }
+            i = (i + 1) & self.mask;
+        }
+    }
+}
+
+/// The face a piece is of, for a part with a texture: its corners, and its (u, v) at each when it gives them all.
+#[derive(Clone, Copy)]
+struct OfFace<'a> {
+    corners: &'a [f64],
+    uvs: Option<&'a [f64]>,
+}
+
+impl OfFace<'_> {
+    /// cornerUvs: the (u, v) of the face's first corner at `p`, 0, 0 when it gives none.
+    fn at(&self, p: [f64; 3]) -> [f64; 2] {
+        if let Some(uvs) = self.uvs {
+            for (k, c) in self.corners.chunks_exact(3).enumerate() {
+                if c[0] == p[0] && c[1] == p[1] && c[2] == p[2] {
+                    return [uvs[2 * k], uvs[2 * k + 1]];
+                }
+            }
+        }
+        [0.0, 0.0]
+    }
+}
+
 /// One whole call's plain parts, built into one buffer: each part's records (its mesh, its faces, its term) in order.
 #[derive(Default)]
 struct PlainOut {
@@ -387,6 +522,9 @@ struct PlainOut {
 struct FaceSink {
     head: Vec<u8>,
     verts: PartVerts,
+    /// the vertices of a part with a texture (`mapped`), instead of `verts`
+    mapped_verts: MappedVerts,
+    mapped: bool,
     bytes: Vec<u8>,
     ends: Vec<usize>,
 }
@@ -394,13 +532,36 @@ struct FaceSink {
 impl FaceSink {
     /// plainMeshRecords's face(src, n, first, from): a face record of `n` corners, the first from `src`'s corner `first`,
     /// then `src`'s corners from `from` on (a fan's, or a piece's).
-    fn face(&mut self, src: &[f64], n: usize, first: usize, from: usize) -> Result<(), String> {
+    fn face(&mut self, src: &[f64], n: usize, first: usize, from: usize, of: OfFace) -> Result<(), String> {
         let start = self.bytes.len();
         self.bytes.extend_from_slice(&self.head);
         self.bytes.resize(start + FACE_CORNERS + 4 * n, 0);
         let d = &mut self.bytes[start..];
         set_u64(d, 0, (FACE_CORNERS + 4 * n) as u64)?;
         set_u16(d, FACE_COUNT, n as u16)?;
+        if self.mapped {
+            let corner = |i: usize| -> Result<[f64; 3], String> {
+                let o = 3 * if i == 0 { first } else { from + i - 1 };
+                Ok([sample(src, o)?, sample(src, o + 1)?, sample(src, o + 2)?])
+            };
+            // the piece's own normal (faceNormal)
+            let mut nrm = [0.0f64; 3];
+            for i in 0..n {
+                let a = corner(i)?;
+                let b = corner((i + 1) % n)?;
+                nrm[0] += (a[1] - b[1]) * (a[2] + b[2]);
+                nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
+                nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
+            }
+            self.mapped_verts.face(nrm);
+            for i in 0..n {
+                let p = corner(i)?;
+                let v = self.mapped_verts.number(p, of.at(p));
+                set_u32(d, FACE_CORNERS + 4 * i, v)?;
+            }
+            self.ends.push(self.bytes.len());
+            return Ok(());
+        }
         let o = 3 * first;
         let v = self.verts.number(sample(src, o)?, sample(src, o + 1)?, sample(src, o + 2)?);
         set_u32(d, FACE_CORNERS, v)?;
@@ -429,7 +590,9 @@ impl FaceSink {
     }
 
     /// The records of one face of whole corners, every number finite: meshPieces of it, each a face record.
-    fn add(&mut self, f: &[f64], edge_len: &mut Vec<f64>) -> Result<(), String> {
+    /// `uvs` its (u, v) at each corner, for a part with a texture.
+    fn add(&mut self, f: &[f64], uvs: Option<&[f64]>, edge_len: &mut Vec<f64>) -> Result<(), String> {
+        let of = OfFace { corners: f, uvs };
         let n = f.len() / 3;
         if n < 3 {
             return Ok(());
@@ -455,7 +618,7 @@ impl FaceSink {
                 if piece.len() < 9 {
                     return Err(to_typescript("a piece with fewer than three corners"));
                 }
-                self.face(&piece, piece.len() / 3, 0, 1)?;
+                self.face(&piece, piece.len() / 3, 0, 1, of)?;
             }
             return Ok(());
         }
@@ -463,7 +626,7 @@ impl FaceSink {
         let mut s = 1;
         while s < n - 1 {
             let e = (s + MAX_FACE_CORNERS - 2).min(n - 1);
-            self.face(f, e - s + 2, 0, s)?;
+            self.face(f, e - s + 2, 0, s, of)?;
             s = e;
         }
         Ok(())
@@ -534,7 +697,7 @@ pub fn mesh_of_triangles(head: &[u8], face_shell: &[u8], cls: f64, like: &[u8], 
     if !parts.tris.iter().all(|x| x.is_finite()) {
         return Err(to_typescript("a coordinate that is not finite"));
     }
-    let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), bytes: Vec::new(), ends: Vec::new() };
+    let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), mapped_verts: MappedVerts::default(), mapped: false, bytes: Vec::new(), ends: Vec::new() };
     let mut edge_len: Vec<f64> = Vec::new();
     let mut faces: Vec<(usize, Vec<Vec<f64>>)> = Vec::with_capacity(owners);
     let mut corners = 0;
@@ -553,7 +716,7 @@ pub fn mesh_of_triangles(head: &[u8], face_shell: &[u8], cls: f64, like: &[u8], 
         let from: &[u8] = if parts.has[*k] == 1 { &parts.likes[k * parts.like_len..(k + 1) * parts.like_len] } else { &[] };
         sink.start(face_shell, cls, from)?;
         for f in of {
-            sink.add(f, &mut edge_len)?;
+            sink.add(f, None, &mut edge_len)?;
         }
     }
     let mut bytes: Vec<u8> = Vec::new();
@@ -671,6 +834,9 @@ fn u32s_of(v: &Value) -> Option<Cow<'_, [u32]>> {
 /// each part's corners' numbers, one part after another. Gives {bytes, ends, counts}: the records in `bytes` (each part's mesh, faces, term),
 /// `ends` their ends, `counts` the records of each part (0 for none). Faces that don't read as whole, or are not
 /// convex, are as plainMeshRecords cuts them (mesh_pieces for the latter).
+/// For parts with a texture, three more: `textures`, each part's texture (0 for none); `uvs`, those parts' (u, v), one part
+/// after another; `uvStarts`, their faces' places in their part's `uvs` (counts + 1 numbers a part). Such a part has two
+/// aux records after its mesh, the UV map and the texture settings, whose first AUX_HEAD bytes are left 0 for the caller.
 pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
     let arg = |i: usize| input.at(i);
     let head = bytes_of(arg(0))?;
@@ -683,11 +849,25 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
     let counts = f64s_of(arg(6)).ok_or_else(|| to_typescript("counts that are not numbers"))?;
     let starts = u32s_of(arg(7)).ok_or_else(|| to_typescript("starts that are not whole numbers"))?;
     let corners = f64s_of(arg(8)).ok_or_else(|| to_typescript("corners that are not numbers"))?;
+    let textures = match arg(9) {
+        Value::Undefined | Value::Null => Cow::Borrowed(&[][..]),
+        v => f64s_of(v).ok_or_else(|| to_typescript("textures that are not numbers"))?,
+    };
+    let (uvs, uv_starts) = if textures.is_empty() {
+        (Cow::Borrowed(&[][..]), Cow::Borrowed(&[][..]))
+    } else {
+        (
+            f64s_of(arg(10)).ok_or_else(|| to_typescript("uvs that are not numbers"))?,
+            u32s_of(arg(11)).ok_or_else(|| to_typescript("uv starts that are not whole numbers"))?,
+        )
+    };
+    let mut uv_start_at = 0usize;
+    let mut uv_at = 0usize;
     if face_shell.len() != FACE_CORNERS || head.len() != MESH_VERTS || likes.len() != head.len() * cls.len() || counts.len() != cls.len() {
         return Err(to_typescript("a shell or parts of another shape"));
     }
     let mut out = PlainOut::default();
-    let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), bytes: Vec::new(), ends: Vec::new() };
+    let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), mapped_verts: MappedVerts::default(), mapped: false, bytes: Vec::new(), ends: Vec::new() };
     let mut start_at = 0usize;
     let mut corner_at = 0usize;
     let mut edge_len: Vec<f64> = Vec::new();
@@ -702,8 +882,24 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
         let part_numbers = (st[faces] - first) as usize;
         let part = corners.get(corner_at..corner_at + part_numbers).ok_or_else(|| to_typescript("corners past the list"))?;
         corner_at += part_numbers;
+        // a part with a texture: its (u, v) and its faces' places in them
+        let texture = textures.get(p).copied().unwrap_or(0.0);
+        sink.mapped = texture != 0.0;
+        let (part_uvs, part_uv_starts): (&[f64], &[u32]) = if sink.mapped {
+            let st = uv_starts.get(uv_start_at..uv_start_at + faces + 1).ok_or_else(|| to_typescript("uv starts past the list"))?;
+            uv_start_at += faces + 1;
+            let own = uvs.get(uv_at..uv_at + st[faces] as usize).ok_or_else(|| to_typescript("uvs past the list"))?;
+            uv_at += st[faces] as usize;
+            (own, st)
+        } else {
+            (&[], &[])
+        };
         // a part's vertices are at most its corners: the table is sized from its faces' numbers
-        sink.verts.clear(part_numbers / 3 + 1);
+        if sink.mapped {
+            sink.mapped_verts.clear(part_numbers / 3 + 1);
+        } else {
+            sink.verts.clear(part_numbers / 3 + 1);
+        }
         sink.bytes.clear();
         sink.ends.clear();
         for i in 0..faces {
@@ -714,15 +910,29 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
             if len % 3 != 0 || !f.iter().all(|x| x.is_finite()) {
                 continue;
             }
-            sink.add(f, &mut edge_len)?;
+            let face_uvs = if sink.mapped {
+                part_uvs.get(part_uv_starts[i] as usize..part_uv_starts[i + 1] as usize).filter(|t| 3 * t.len() == 2 * len && t.iter().all(|x| x.is_finite()))
+            } else {
+                None
+            };
+            sink.add(f, face_uvs, &mut edge_len)?;
         }
         if sink.ends.is_empty() {
             out.counts.push(0);
             continue;
         }
         // the mesh first
-        put_mesh(&mut out.bytes, head, c, like, &sink.verts.pts, Some(dz))?;
+        let mesh_at = out.bytes.len();
+        put_mesh(&mut out.bytes, head, c, like, if sink.mapped { &sink.mapped_verts.pts } else { &sink.verts.pts }, Some(dz))?;
         out.ends.push(out.bytes.len() as u32);
+        if sink.mapped {
+            set_u64(&mut out.bytes[mesh_at..], 0x10, 1)?;
+            for body in [new_uv_map_dict(&sink.mapped_verts.normals, &sink.mapped_verts.uvs, sink.ends.len() as f64)?, new_uv_texture_dict(texture)?] {
+                out.bytes.resize(out.bytes.len() + AUX_HEAD, 0);
+                out.bytes.extend_from_slice(&body);
+                out.ends.push(out.bytes.len() as u32);
+            }
+        }
         // the faces, then the term (a copy of the shell's)
         let base = out.bytes.len();
         out.bytes.extend_from_slice(&sink.bytes);
@@ -731,7 +941,7 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
         }
         out.bytes.extend_from_slice(term);
         out.ends.push(out.bytes.len() as u32);
-        out.counts.push((sink.ends.len() + 2) as u32);
+        out.counts.push((sink.ends.len() + if sink.mapped { 4 } else { 2 }) as u32);
     }
     Ok(Obj::new()
         .set("bytes", Value::Bytes(out.bytes))

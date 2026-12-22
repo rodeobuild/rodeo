@@ -14,7 +14,8 @@ import { blankDrawing } from "./blank.ts";
 import { setQuickPlacing, meshPieces, meshRecords, flatParts } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
 import { flatFaces, flatUvs } from "@rodeo.build/format";
-import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, sixPlaces, type PlainPart } from "./meshPlace.ts";
+import { mapFits, plainFacesOk, plainMeshRecords, plainMeshRecordsCall, sixPlaces, type PlainPart } from "./meshPlace.ts";
+import { newUvMapDict, newUvTextureDict } from "./texmap.ts";
 import { wasm } from "./wasm.ts";
 import type { Template } from "./builtins.ts";
 import { f64, u16, u32 } from "./bytes.ts";
@@ -304,6 +305,7 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
   const shell = { head: new Uint8Array(0xd4).fill(3), face: new Uint8Array(0xce).fill(5), term: new Uint8Array(0x30).fill(9) };
   let sent = 0;
   let calls = 0;
+  let mapped = 0;
   for (let batch = 0; batch < 8; batch++) {
     const dz = [0, -0, 123.5, 1e301, -7, 40, 0, 2.5][batch];
     const list: PlainPart[] = [];
@@ -315,8 +317,20 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       for (let i = 0; i < like.length; i++) like[i] = Math.floor(r() * 256);
       const cls = 3 + (t % 4);
       if (!plainFacesOk(faces)) continue;
-      list.push({ cls, like, ...flatFaces(faces) });
-      wants.push(plainMeshRecords(shell, cls, like, flatFaces(faces), meshPieces, dz));
+      const flat = flatFaces(faces);
+      if (t % 2) {
+        // a texture: places a corner (round numbers and -0, so some are alike), in half with a face's too few or not a number
+        const uvs = faces.map((f, k) => Array.from({ length: Math.floor((2 * f.length) / 3) - (t % 4 === 1 && k % 5 === 2 ? 1 : 0) }, () => (t % 4 === 1 && r() < 0.01 ? NaN : r() < 0.1 ? -0 : Math.round(r() * 4) / 4)));
+        const map = flatUvs(uvs, flat.starts);
+        check(mapFits(map, flat.starts) || flat.starts.some((x) => x % 3 !== 0), `batch ${batch} part ${t}: its places fit`);
+        if (!mapFits(map, flat.starts)) continue;
+        list.push({ cls, like, ...flat, map: { ...map, texture: 200 + t } });
+        wants.push(plainMeshRecords(shell, cls, like, flat, meshPieces, dz, { ...map, aux: (n, at, k) => [newUvMapDict(n, at, k), newUvTextureDict(200 + t)].map((b) => { const d = new Uint8Array(0x50 + b.length); d.set(b, 0x50); return d; }) }));
+        mapped++;
+        continue;
+      }
+      list.push({ cls, like, ...flat });
+      wants.push(plainMeshRecords(shell, cls, like, flat, meshPieces, dz));
     }
     const got = plainMeshRecordsCall(shell, list, dz);
     if (!got) {
@@ -332,7 +346,7 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       check(d === null && JSON.stringify(w?.parent) === JSON.stringify(g?.parent), `plainMeshRecordsCall, batch ${batch} part ${k}: ${d}`);
     }
   }
-  console.log(`ok   plainMeshRecordsCall (vwx.wasm 925) against plainMeshRecords: ${sent} parts in ${calls} calls`);
+  console.log(`ok   plainMeshRecordsCall (vwx.wasm 925) against plainMeshRecords: ${sent} parts (${mapped} with a texture) in ${calls} calls`);
 }
 
 // ---- placings -----------------------------------------------------------------------------------------------------
