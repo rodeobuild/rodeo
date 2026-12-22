@@ -115,8 +115,14 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     Rodeo building object too (46 ms an edit on the Revit project). `buildingsIn` goes by the plug-in's name, once a change.
   - The lights list looked through every mesh face for a light after each edit (13 ms on the home).
 
-  Left: moving 200 meshes of the home (its records are 1.27 million: the plan lines and the rebuild), grouping (125 ms),
-  an object added or deleted inside an imported group (40 ms on the DWG: its layer's list is read again).
+  - Bring to Front and its three like it wrote every object from the first of the list again; only the objects picked are
+    taken out and put back. The home 409 to 116 ms, the IFC4 house 75 to 18; the bytes are the same as before on 458 random orders of 14 public
+    drawings.
+
+  Left, each with what it is: moving 200 meshes of the home (170 ms: the meshes' plan lines read again at their new place,
+  and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), copying and pasting 20 meshes of the IFC4
+  house (100 and 180 ms: an entry for each face), an object added or deleted inside an imported group (40 ms on the DWG: its
+  layer's list is read again, where a change in place is not; patchInside, objectIndex.ts).
 - The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.
   Not started in this pass.
 

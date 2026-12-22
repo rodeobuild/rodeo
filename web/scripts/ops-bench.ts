@@ -1,5 +1,5 @@
 // Times the editor's everyday commands in a real Chromium, from the call to the frame that shows it: moves, colours, deletes,
-// undo, groups, classes and new objects on big drawings. view-bench.ts times the views, edit-bench.ts the edits without an editor.
+// undo, groups, classes, layers, paste and new objects on big drawings. view-bench.ts times the views, edit-bench.ts the edits without an editor.
 //
 //   npx tsx scripts/ops-bench.ts                every drawing, a line a command
 //   npx tsx scripts/ops-bench.ts dwg ifc        the drawings whose name has one of these words
@@ -41,6 +41,17 @@ const OPS: readonly [string, string][] = [
   ["new class", "s.createClass('Bench ' + n)"],
   ["hide a class", "s.setClassVisibility(doc.classes()[0].index, n % 2 ? 'visible' : 'hidden')"],
   ["hide a layer", "s.setLayerVisibility(layer, n % 2 ? 'visible' : 'hidden')"],
+  ["turn one", "s.transformObjects([ids[ids.length >> 1]], { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 })"],
+  ["shadow one", "s.setDropShadow([ids[ids.length >> 1]], { offset: 0.1, angle: 315, blur: 0.05, opacity: 50, color: 0 })"],
+  ["to the front", "s.arrangeObjects([ids[(ids.length >> 1) + n]], 'front')"],
+  ["name one", "s.setObjectName(ids[ids.length >> 1], 'Bench name ' + n)"],
+  ["copy 20", "window.__copied = s.copyObjects(ids.slice(0, 20))"],
+  ["paste 20", "s.pasteObjects(layer, window.__copied, 100 * n, 100)"],
+  ["to a layer", "s.setObjectLayer([ids[20 + n]], (doc.layers().find((l) => l.id !== layer) ?? { id: s.createLayer('Bench other', 'design', 50) }).id)"],
+  ["new layer", "s.createLayer('Bench layer ' + n, 'design', 50)"],
+  ["rename a class", "s.renameClass(doc.classes().at(-1).index, 'Bench renamed ' + n)"],
+  ["make a symbol", "s.createSymbol([ids[40 + n]], 'Bench symbol ' + n)"],
+  ["bytes to save", "doc.toBytes()"],
 ];
 
 const args = process.argv.slice(2);
@@ -114,7 +125,7 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
   }
   for (const [op, body] of OPS) {
-    if (only && op !== only && op !== "delete one") continue;
+    if (only && op !== only && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
     const profiled = top > 0 && (!only || op === only);
     const self = new Map<string, number>();
     const incl = new Map<string, number>();

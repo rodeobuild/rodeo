@@ -7425,9 +7425,9 @@ export class Session implements EditSession {
       byParent.set(r.parent, set);
     }
     const p = this.plan();
-    // each list put in its new order, by where it starts: its last record, its objects in order, the marker each place has
-    const lists = new Map<number, { end: number; order: Rec[]; flags: bigint[] }>();
-    for (const [parent, sel] of byParent) {
+    // only the objects picked are taken out and put back: the others, and their records, stay. A list inside an object of
+    // another goes first: where both end at one record, its objects come before the other's
+    for (const [parent, sel] of [...byParent].sort((a, b) => b[0].index - a[0].index)) {
       const kids = objectChildren(parent);
       for (let i = 1; i < kids.length; i++) {
         if (subtreeEnd(kids[i - 1]) + 1 !== kids[i].index) throw new Error(`can't reorder the contents of this ${parent.typeName}`);
@@ -7441,35 +7441,22 @@ export class Session implements EditSession {
       } else {
         for (let i = 1; i < order.length; i++) if (sel.has(order[i]) && !sel.has(order[i - 1])) swap(i, i - 1);
       }
-      if (order.every((r, i) => r === kids[i])) continue;
-      // the list end marker (next=0) belongs to the position, not the object
-      lists.set(kids[0].index, { end: subtreeEnd(kids[kids.length - 1]), order, flags: kids.map((k) => u64(k.data, 0x08)) });
-    }
-    // a list inside an object of another (one object picked in a group and one beside it) goes in with that object, once
-    const write = (at: number, block: Uint8Array[]): number => {
-      const { end, order, flags } = lists.get(at)!;
+      // where the next object picked goes in: after the last one that stays
+      let at = kids[0].index;
       order.forEach((r, i) => {
-        let root = p.cur(r.index);
-        if (u64(root, 0x08) !== flags[i]) {
-          root = root.slice();
-          setU64(root, 0x08, flags[i]);
-        }
-        block.push(root);
+        // the list end marker (next=0) belongs to the position, not the object
+        const next = u64(kids[i].data, 0x08);
+        if (u64(r.data, 0x08) !== next) setU64(p.mut(r.index), 0x08, next);
         const last = subtreeEnd(r);
-        for (let j = r.index + 1; j <= last; j++) {
-          if (lists.has(j)) j = write(j, block);
-          else block.push(p.cur(j));
+        if (!sel.has(r) || r === kids[i]) {
+          at = last + 1;
+          return;
         }
+        const block: Uint8Array[] = [];
+        for (let j = r.index; j <= last; j++) block.push(p.cur(j));
+        p.remove(r.index, last);
+        p.insert(at, block);
       });
-      return end;
-    };
-    let done = -1;
-    for (const at of [...lists.keys()].sort((a, b) => a - b)) {
-      if (at <= done) continue;
-      const block: Uint8Array[] = [];
-      done = write(at, block);
-      p.remove(at, done);
-      p.insert(done + 1, block);
     }
     this.commit(p, "objects", ids);
   }
