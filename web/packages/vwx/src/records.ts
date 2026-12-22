@@ -276,6 +276,7 @@ export class Rec {
    * The owner's two 32-bit halves and the type, as the tree walks read them: on the record, not
    * from its bytes, which an import's thousand rebuilds of up to a million records would read
    * again each time. Read again should `data` be another array (`keyed` is the one they are of).
+   * The halves are signed (`| 0`), as they are only compared: unsigned, one past 2^31 is a boxed number on each record.
    */
   ownerLo: number;
   ownerHi: number;
@@ -286,8 +287,8 @@ export class Rec {
     this.data = data;
     this.pos = index;
     this.keyed = data;
-    this.ownerLo = u32(data, 0x26);
-    this.ownerHi = u32(data, 0x2a);
+    this.ownerLo = u32(data, 0x26) | 0;
+    this.ownerHi = u32(data, 0x2a) | 0;
     this.kind = data[0x19];
   }
 
@@ -295,8 +296,8 @@ export class Rec {
   rekey(): void {
     const d = this.data;
     this.keyed = d;
-    this.ownerLo = u32(d, 0x26);
-    this.ownerHi = u32(d, 0x2a);
+    this.ownerLo = u32(d, 0x26) | 0;
+    this.ownerHi = u32(d, 0x2a) | 0;
     const kind = d[0x19];
     if (kind !== this.kind) kindRevision++;
     this.kind = kind;

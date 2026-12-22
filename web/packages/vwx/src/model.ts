@@ -390,7 +390,7 @@ export function inSolid(r: Rec): boolean {
 // ---- per-buffer caches ----------------------------------------------------
 
 // Caches here hold what a record's bytes say. Where a record sits (its Rec: index, parent and
-// children) belongs to one Model: see Model.recByData.
+// children) belongs to one Model: see Model.firstRecs.
 const guidCache = new WeakMap<Uint8Array, string>();
 const shapeCache = new WeakMap<Uint8Array, Shape | null>();
 
@@ -1332,20 +1332,17 @@ export class Model implements VwxDocument {
   }
   roots: Rec[] = [];
   /**
-   * This drawing's Rec for the bytes of each record in recList, kept across rebuilds (a record an edit takes out leaves it,
-   * and gets a new Rec should an undo bring it back). A Map: a WeakMap took four times as long to fill with an import of
-   * 2.4 million records, the garbage collector going through it again and again. Not shared with other
+   * The Recs a container was split into (the constructor), for the first rebuild to hang; null after it.
+   *
+   * A Rec is made for its record here and belongs to this drawing alone. Not shared with other
    * Models: the bytes are (a timelapse replays the live drawing's own records into a second Model
    * in the same page), but rebuild writes where each Rec sits in this drawing's tree, and a shared
    * Rec would leave the live drawing reading and editing at the other drawing's positions.
+   * A record keeps its Rec while the drawing holds it, moved or not (rebuild finds a moved one among those an edit took
+   * out), and gets a new one should an undo bring it back. No map from bytes to Rec is kept: one entry a record cost 0.3 s
+   * and 100 MB for the 2.4 million records of a big import, and was filled again at the first edit after opening.
    */
-  private recByData = new Map<Uint8Array, Rec>();
-  /**
-   * Whether recByData holds the Recs of recList. A first build makes its Recs without it (there is nothing to find in
-   * it yet, and a drawing of 600,000 records paid 50 ms to fill it): byData() fills it from recList the first time a
-   * later rebuild wants it, which is the same map, since recList is then still the list the first build made.
-   */
-  private recByDataSeeded = false;
+  private firstRecs: readonly Rec[] | null = null;
   layerRecs: Rec[] = [];
   names = new Map<number, string>();
   private lineTypeList: LineType[] | null = null;
@@ -1466,8 +1463,7 @@ export class Model implements VwxDocument {
       // a container read here from the file's bytes is this drawing's alone, so its records are views of its stream
       const views = file instanceof Uint8Array;
       const recs = splitRecords(c.raw, views);
-      for (const r of recs) this.recByData.set(r.data, r);
-      this.recByDataSeeded = true;
+      this.firstRecs = recs;
       this.datas = recs.map((r) => r.data);
       // (cut by their size fields, back to back: one run)
       if (views && recs.length) noteRuns(this.dataList.chunkArrays(), [0]);
@@ -1485,31 +1481,6 @@ export class Model implements VwxDocument {
    */
   beforeChange(fn: () => void): void {
     this.beforeChanges.push(fn);
-  }
-
-  /**
-   * recByData, filled (once) with the Recs of recList when it was not yet: called only where recList is still the list
-   * the Recs were made for (the start of a rebuild, before it is replaced).
-   */
-  private byData(): Map<Uint8Array, Rec> {
-    if (!this.recByDataSeeded) {
-      this.recByDataSeeded = true;
-      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) this.recByData.set(r.data, r);
-    }
-    return this.recByData;
-  }
-
-  /**
-   * Takes the Recs of `gone` out of recByData, but those a rebuild put back somewhere (marked `placed`). When more left
-   * than stay (`left`), the whole map is let go, and byData() fills it again when the next rebuild asks.
-   */
-  private forget(gone: readonly Rec[], placed: number, left: number): void {
-    if (gone.length > left) {
-      this.recByData = new Map();
-      this.recByDataSeeded = false;
-      return;
-    }
-    for (const r of gone) if (r.mark !== placed && this.recByData.get(r.data) === r) this.recByData.delete(r.data);
   }
 
   /**
@@ -1544,8 +1515,8 @@ export class Model implements VwxDocument {
     const roots = this.roots;
     const classKids = this.classList?.children;
     const datas = this.dataList;
-    // null for a first build (see recByDataSeeded): it makes its Recs and finds none
-    const byData = before.length > 0 || this.recByDataSeeded ? this.byData() : null;
+    const first = this.firstRecs;
+    this.firstRecs = null;
     let stamp = (rebuildStamp += 2);
     // The Recs in order: a record still in its place is kept, one that left it is gone, one that
     // took a place is fresh (a record moved is both). An import commits a thousand times to a
@@ -1569,38 +1540,58 @@ export class Model implements VwxDocument {
       // the old list and the new walked in step (mapped, not filled in: a long `new Array(n)` is
       // a slower kind of array)
       countFlat(datas.length);
-      let i = 0;
       const walked: Rec[] = [];
-      // the old records in order, read by a cursor (it walks the old chunks forward)
-      const was = before.monotone();
-      // (chunk by chunk: a Chunked list's iterator goes item by item through a generator)
-      for (const chunk of datas.chunkArrays()) for (const d of chunk) {
+      const keep = (r: Rec): void => {
+        if (r.mark >= stamp) local = false;
+        r.mark = stamp;
+        walked.push(r);
+      };
+      // the records the lists start with alike, and those they end with alike: all where they were. Cursors walk them forward
+      const n = datas.length;
+      const m = before.length;
+      const least = Math.min(m, n);
+      let was = before.monotone();
+      let at = datas.monotone();
+      let head = 0;
+      while (head < least && was(head)!.data === at(head)) head++;
+      let tail = 0;
+      while (tail < least - head && before.get(m - 1 - tail)!.data === datas.get(n - 1 - tail)) tail++;
+      was = before.monotone();
+      at = datas.monotone();
+      for (let k = 0; k < head; k++) keep(was(k)!);
+      // between them, a record that isn't the next old one is found by its bytes among the old ones there
+      const byData = m > 0 ? new Map<Uint8Array, Rec>() : null;
+      if (byData) {
+        const old = before.monotone();
+        for (let k = head; k < m - tail; k++) byData.set(old(k)!.data, old(k)!);
+      }
+      let i = head;
+      for (let k = head; k < n - tail; k++) {
+        const d = at(k)!;
         let r: Rec | undefined;
-        const b = i < before.length ? was(i) : undefined;
+        const b = i < m - tail ? was(i) : undefined;
         if (b && b.data === d) {
           r = b;
           i++;
         } else {
           r = byData?.get(d);
           if (!r) {
-            r = new Rec(d);
+            r = first && first[k]?.data === d ? first[k]! : new Rec(d);
             byData?.set(d, r);
             fresh.push(r);
-          } else if (r.index > i && r.index < before.length && before.get(r.index) === r && r.mark < stamp) {
+          } else if (r.index > i && r.index < m && before.get(r.index) === r && r.mark < stamp) {
             // kept, after records that are gone
             while (i < r.index) gone.push(was(i++)!);
             i++;
           } else fresh.push(r);
         }
-        if (r.mark >= stamp) local = false;
-        r.mark = stamp;
-        walked.push(r);
+        keep(r);
       }
+      while (i < m - tail) gone.push(was(i++)!);
+      for (; i < m; i++) keep(was(i)!);
       walkedFlat = walked;
       recs = Chunked.of(walked);
-      while (i < before.length) gone.push(was(i++)!);
     }
-    this.forget(gone, bySplices ? stamp + 1 : stamp, recs.length);
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
@@ -1764,11 +1755,12 @@ export class Model implements VwxDocument {
   /**
    * The Recs of `datas` after `splices` of the records `before`: those the splices take out are
    * gone, those they put in fresh (marked as rehang wants them). Null should the splices not fit
-   * the records, or a record come twice.
+   * the records, or one they take out be put back twice.
    */
   private splicedRecs(before: Chunked<Rec>, splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Chunked<Rec> | null {
     const datas = this.dataList;
-    const byData = this.byData();
+    // the records taken out, by their bytes: one put back is moved, and keeps its Rec
+    const taken = new Map<Uint8Array, Rec>();
     const n = before.length;
     const was = before.monotone();
     let net = 0;
@@ -1780,6 +1772,7 @@ export class Model implements VwxDocument {
         const r = was(k)!;
         r.mark = stamp;
         gone.push(r);
+        taken.set(r.data, r);
       }
       net += s.add - s.del;
     }
@@ -1790,14 +1783,9 @@ export class Model implements VwxDocument {
       const got = datas.slice(s.start + net, s.start + net + s.add);
       for (let k = 0; k < s.add; k++) {
         const d = got[k]!;
-        let r = byData.get(d);
-        if (!r) {
-          r = new Rec(d);
-          byData.set(d, r);
-        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before.get(r.index) === r)) {
-          // placed twice, or kept where it was as well
-          return null;
-        }
+        let r = taken.size ? taken.get(d) : undefined;
+        if (!r) r = new Rec(d);
+        else if (r.mark === stamp + 1) return null; // put back twice
         r.mark = stamp + 1;
         fresh.push(r);
       }

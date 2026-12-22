@@ -225,7 +225,7 @@ step("redo all", () => {
 step("move after redoing", () => s.moveObjects([some(a, 2)], 2, 2), a, [some(a, 2)]);
 
 // another drawing holding the same records (a timelapse replay's) hangs Recs of its own
-// (Model.recByData): this drawing's stay where it has them, and what an edit changed is found
+// (Model.firstRecs): this drawing's stay where it has them, and what an edit changed is found
 const model = doc as Model;
 const before = [...model.recs];
 const twin = new Model(doc.toBytes(), "twin.vwx");
