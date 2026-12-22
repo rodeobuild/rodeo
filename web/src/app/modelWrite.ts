@@ -3,7 +3,7 @@
 
 import type { ColladaModel, ColladaVersion } from "@rodeo.build/collada";
 import type { Model3D } from "@rodeo.build/format";
-import { exportAside, seedRandom, trianglesOf, WORKER_FROM_TRIANGLES, writeInWorker } from "./exportAside.ts";
+import { exportAside, seedRandom, trianglesOf, workerWorthIt, writeInWorker } from "./exportAside.ts";
 import { preparedModules, withWasm } from "./formatWasm.ts";
 import type { ModelWriteRequest } from "./modelWrite.worker.ts";
 
@@ -11,6 +11,13 @@ import type { ModelWriteRequest } from "./modelWrite.worker.ts";
 export type ModelWriteJob =
   | { readonly kind: "3mf"; readonly model: Model3D; readonly textures: readonly (readonly [number, Uint8Array])[] }
   | { readonly kind: "dae"; readonly model: ColladaModel; readonly version: ColladaVersion | undefined };
+
+/**
+ * The triangles from which a 3MF or COLLADA is written in a worker, per format (measured, redraw.md). 3MF: 22,000 triangles held the
+ * page 17 ms and the worker adds 50 to 80% wall time; at 342,000 the page held 450 ms. COLLADA: 22,000 held it 11 to 17 ms, and at
+ * 342,000 it held 67 ms while the worker added 30% wall time.
+ */
+export const MODEL_FROM_TRIANGLES = { "3mf": 50_000, dae: 300_000 } as const;
 
 /** The file of a job as a Blob: written in a worker when one can start, else on the page. */
 export async function writeModelFile(job: ModelWriteJob): Promise<Blob> {
@@ -27,9 +34,9 @@ export async function writeModelFile(job: ModelWriteJob): Promise<Blob> {
     return new Blob(exportColladaParts(job.model, undefined, job.version) as BlobPart[], { type: "model/vnd.collada+xml" });
   };
   // a small model is written on the page: the worker's start costs more than the page is held for
-  if (!exportAside.on || typeof Worker !== "function" || trianglesOf(job.model) < WORKER_FROM_TRIANGLES) return onPage();
+  if (!workerWorthIt(trianglesOf(job.model), MODEL_FROM_TRIANGLES[job.kind])) return onPage();
   return writeInWorker(
-    new URL("./modelWrite.worker.ts", import.meta.url),
+    () => new Worker(new URL("./modelWrite.worker.ts", import.meta.url), { type: "module" }),
     (worker) => {
       const request: ModelWriteRequest =
         job.kind === "3mf"

@@ -2,12 +2,12 @@
 // the page gathers what the writer reads (gatherIfcForModule, the same copy the page's own write would use) and sends it to the
 // worker in pieces, a few thousand entries at a time with a yield between, so no copy holds the page for long. A drawing under the
 // module's gate, or a page with no worker, is written on the page as before. The worker ends after the write.
+// The writer's code is imported when an export runs, not with the editor's start-up script.
 
-import { exportIfcParts, gatherIfcForModule, IFC_DEFAULT, writeGathered, type IfcEntryInput, type IfcInput, type IfcVersion } from "@rodeo.build/ifc/write";
-import { partsBlob } from "@rodeo.build/codecs";
+import type { IfcEntryInput, IfcInput, IfcVersion } from "@rodeo.build/ifc/write";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
-import { preparedModules } from "./formatWasm.ts";
 import { exportAside, seedRandom, writeInWorker } from "./exportAside.ts";
+import { preparedModules } from "./formatWasm.ts";
 import type { IfcWriteRequest } from "./ifcWrite.worker.ts";
 
 const TYPE = "application/x-step";
@@ -19,14 +19,20 @@ const OBJECTS_PER_PIECE = 100_000;
  * the page (exportIfcParts). The drawing is gathered when this is called, so edits made afterwards are not in the file.
  */
 export async function writeIfcFile(doc: VwxDocument, layers: ReadonlySet<string>, fileName: string, version: IfcVersion | undefined): Promise<Blob> {
+  const ifc = await import("@rodeo.build/ifc/write");
+  const { partsBlob } = await import("@rodeo.build/codecs");
   const seed = exportAside.seed;
   if (seed !== null) seedRandom(seed);
-  const onPage = (): Blob => partsBlob(exportIfcParts(doc, layers, fileName, undefined, version), TYPE);
+  const onPage = (): Blob => partsBlob(ifc.exportIfcParts(doc, layers, fileName, undefined, version), TYPE);
   if (!exportAside.on || typeof Worker !== "function") return onPage();
-  const input = gatherIfcForModule(doc, layers, fileName, new Date(), version ?? IFC_DEFAULT);
+  const input = ifc.gatherIfcForModule(doc, layers, fileName, new Date(), version ?? ifc.IFC_DEFAULT);
   // the TypeScript writer's drawings (and any the module is not warm for) stay on the page
   if (!input) return onPage();
-  return writeInWorker(new URL("./ifcWrite.worker.ts", import.meta.url), (worker) => send(worker, input), () => partsBlob(writeGathered(input), TYPE));
+  return writeInWorker(
+    () => new Worker(new URL("./ifcWrite.worker.ts", import.meta.url), { type: "module" }),
+    (worker) => send(worker, input),
+    () => partsBlob(ifc.writeGathered(input), TYPE),
+  );
 }
 
 /** Sends the gathered input to the worker: the head, then the entries in pieces with a yield between, then the end. */

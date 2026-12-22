@@ -119,7 +119,8 @@ for (const format of formats) {
     const order = (process.env.ROUTES ?? "true,false").split(",").map((x) => x.trim() === "true");
     for (const aside of order) {
       // the writers' random numbers are fixed (seed 1 before each write, on the page and in the worker alike)
-      await page.evaluate(`(window.__aside.exportAside.on = ${aside}, window.__aside.exportAside.seed = 1)`);
+      // the worker route forces the worker for every size (minTriangles 0); the page route switches the workers off
+      await page.evaluate(`(window.__aside.exportAside.on = ${aside}, window.__aside.exportAside.minTriangles = ${aside ? 0 : "null"}, window.__aside.exportAside.seed = 1)`);
       const before = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite)\\.worker/.test(e.name)).length`);
       await page.evaluate("Object.assign(window.__frames, { worst: 0, last: performance.now(), on: true })");
       const out = await page.evaluate(`(async () => {

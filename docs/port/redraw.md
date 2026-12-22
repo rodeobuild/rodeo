@@ -343,9 +343,24 @@ worker that fails mid-write rejects with its message.
   pieces of about 100,000 objects replaced it); the IFC module's encode on the page (one synchronous wasm call, about 0.9 s
   of encode plus about 2.4 s of module, so it cannot be sliced); a 30-second keep-alive worker for COLLADA (the cold start
   is the same either way, so it was dropped).
-- Open trade-off: sphereDecals 3DM (0.76 MB output) is under the gate and its page held 433 ms in the check's run; the
-  worker was not used there. The 50,000-triangle threshold is set from the two measured sizes (Two-Building, Loft), not
-  from a sample in between.
+- Gates per format, 2026-12-22 (dev server, page and worker forced, `exportAside.minTriangles`; median wall and worst frame):
+  3DM 15,000 triangles. Sphere Decals (18,752 triangles) held the page 450 to 480 ms, the SketchUp sample (18,792) 83 to 133 ms,
+  AC20-FZK-Haus (21,842) 117 to 150 ms, Building-Architecture (1,170) 17 to 33 ms; the worker costs 80 to 100 ms of wall time
+  at 18,000 triangles (AC20 160 against 281 ms, SketchUp 123 against 227 ms, Sphere Decals 477 against 573 ms), so below
+  that size the page is kept. Between 1,170 and 18,000 triangles is not measured.
+  3MF 50,000: at 18,752 to 21,842 triangles the page held 17 ms and the worker added 50 to 80% wall time; at 342,426 (ifc4rac)
+  the page held 450 ms and the worker 487 against 536 ms.
+  COLLADA 300,000: at 18,752 to 21,842 the page held 11 to 17 ms and the worker doubled the wall time (20 to 23 against 45
+  to 52 ms); at 342,426 the page held 67 ms and the worker was 30% slower in wall time (107 against 138 ms). Between 21,842 and
+  342,426 is not measured.
+- Production build, 2026-12-22: `vite build` (main chunk 3,715,320 bytes before, 3,718,676 after, +1.2 KB gzip; the three writer
+  workers are bundled as their own assets) and `vite preview`, the Loft sample dropped on the window and each export run from the
+  File menu in Playwright: IFC 195,982,877 bytes, 3DM 56,435,584, 3MF 46,590,260, COLLADA 112,198,610, each with its worker
+  started (`ifcWrite`, `rhinoWrite`, `modelWrite`), worst frame 400 to 417 ms on the first export in a fresh page (the
+  first export's own warm-up; the same export on the dev server is 17 ms once warm). Not measured: a second export in the
+  same page on the production build.
+- Mid-write failure, 2026-12-22: a throw in the 3DM worker's `try` reached the user as the toast "Rhino 3DM export failed:
+  planted: worker failed mid-write" (dev server, Playwright). The plant was removed afterwards.
 - Other exports on the Loft sample (page held, worst frame, median wall, from `scripts/.export-bench-scratch.ts`, not kept
   in the repo): SketchUp 38,815 ms (38,893), EPS 2,767 (3,382), 3MF and 3DM and IFC and COLLADA as above, DXF 1,350
   (1,388), 3DS 733 (775), OBJ 767 (821), EMF 1,100 (1,717), PDF 583 (637), FBX 183 (235), SVG 283 (304), PLY 83 (131),

@@ -3,7 +3,11 @@
 // the bytes, and set a seed, so the writers' random numbers (GUIDs, ids) and the clock are the same in both writes. The seeding is
 // compiled out of a production build (import.meta.env.DEV is false there).
 
-export const exportAside = { on: true, seed: null as number | null };
+/**
+ * `minTriangles` overrides every format's gate (a check sets 0 to force the worker, Infinity to force the page); `lastTriangles`
+ * is the size of the last model the gate looked at (the check reads it to pick sizes).
+ */
+export const exportAside = { on: true, seed: null as number | null, minTriangles: null as number | null, lastTriangles: 0 };
 
 /** The time the checks' writes see: `new Date()` and Date.now() give it in a seeded realm (the page or a worker). */
 export const SEEDED_TIME = 1797933600000;
@@ -51,6 +55,12 @@ export function seedRandom(seed: number): void {
  */
 export const WORKER_FROM_TRIANGLES = 50_000;
 
+/** Whether a model of `n` triangles is written in a worker (the gate of every format, unless exportAside.minTriangles overrides it). */
+export function workerWorthIt(n: number, from: number = WORKER_FROM_TRIANGLES): boolean {
+  exportAside.lastTriangles = n;
+  return exportAside.on && typeof Worker === "function" && n >= (exportAside.minTriangles ?? from);
+}
+
 interface HasObjects {
   readonly objects: readonly { readonly pieces: readonly { readonly triangles: ArrayLike<number> }[] }[];
 }
@@ -71,14 +81,16 @@ export type WriteReply =
   | { readonly type: "error"; readonly name: string; readonly message: string; readonly stack?: string };
 
 /**
- * Writes a file in a worker of its own. `send` posts the worker its job (it may post in pieces, and may be async). A worker that
- * fails before `ready` has not started: `onPage` writes the file on the page. After `ready`, a failure rejects with the worker's
- * message. Without a worker (none can be made) `onPage` is used at once.
+ * Writes a file in a worker of its own. `start` makes the worker: it must be written inline in the caller as
+ * `new Worker(new URL("./x.worker.ts", import.meta.url), { type: "module" })`, or the build does not bundle the worker. `send`
+ * posts the worker its job (it may post in pieces, and may be async). A worker that fails before `ready` has not started:
+ * `onPage` writes the file on the page. After `ready`, a failure rejects with the worker's message. If `start` throws, `onPage`
+ * is used at once.
  */
-export function writeInWorker(url: URL, send: (worker: Worker) => void | Promise<void>, onPage: () => Blob | Promise<Blob>): Promise<Blob> {
+export function writeInWorker(start: () => Worker, send: (worker: Worker) => void | Promise<void>, onPage: () => Blob | Promise<Blob>): Promise<Blob> {
   let worker: Worker;
   try {
-    worker = new Worker(url, { type: "module" });
+    worker = start();
   } catch {
     return Promise.resolve().then(onPage);
   }
