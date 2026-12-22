@@ -3,13 +3,14 @@
 //! their parts are read back out of those Values here.
 
 use crate::cut::{self, arc_centre, cut_wall_faces, footprint_meets_arc, half_of, hole_of, is_rectangle, mm, Csg, Hole, HoleOf, Opening, StraightWall, V};
-use crate::jsx::{self, keyword_arg, split_lines, word_and_rest};
+use crate::jsx::{self, keyword_arg, split_lines};
 use crate::model::{self, image_mime, model_kind, model_of, y_up, ModelFile, ModelPart, Rgb};
 use crate::outline::{path_outlines, Pt};
 use rodeo_codecs::{unzip::{unzip, Zip}, xml::{attr, children_named, parse_xml, XmlNode}};
 use rodeo_format::{js, text::{base_key, decode_text}, Obj, Value};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 type R<T> = Result<T, String>;
 
@@ -288,9 +289,13 @@ pub struct Home<'z> {
     deferred: Vec<(usize, usize)>,
     skipped: Vec<(String, f64)>,
     warnings: Vec<String>,
-    dir_cache: HashMap<String, Rc<Sibs>>,
-    /// each entry inflated once, by its index (a model and its folder's files share the bytes)
-    inflated: Vec<Option<Rc<Vec<u8>>>>,
+    /// a folder's files as they were last read, while a reader holds them (a Weak: the bytes go when the last reader is done)
+    dir_cache: HashMap<String, Weak<Sibs>>,
+    /// the folders asked for again after their bytes went (several models in one folder), held from then on: a folder is
+    /// inflated twice at most, however many models it has
+    dirs_kept: Vec<Rc<Sibs>>,
+    /// each entry inflated once while its bytes are held, by its index (a model and its folder's files share the bytes)
+    inflated: Vec<Option<Weak<Vec<u8>>>>,
     parsed: HashMap<String, Parsed>,
     front_outlines: HashMap<String, Option<Vec<Vec<Pt>>>>,
     openings: Vec<Opening>,
@@ -371,21 +376,22 @@ impl<'z> Home<'z> {
         }
     }
 
-    /// The bytes of the archive's entry i, inflated once (a later read gives the same bytes from here).
+    /// The bytes of the archive's entry i, inflated once while a reader holds them (a later read gives the same bytes
+    /// from here, and the bytes go when the last reader is done).
     fn entry(&mut self, i: usize) -> R<Rc<Vec<u8>>> {
-        if let Some(b) = &self.inflated[i] {
-            return Ok(b.clone());
+        if let Some(b) = self.inflated[i].as_ref().and_then(Weak::upgrade) {
+            return Ok(b);
         }
         let b = Rc::new(self.zip.read_at(i)?);
-        self.inflated[i] = Some(b.clone());
+        self.inflated[i] = Some(Rc::downgrade(&b));
         Ok(b)
     }
 
     /// siblingsOf: the files of an entry's folder, read, in the archive's order.
     fn siblings_of(&mut self, path: &str) -> R<Rc<Sibs>> {
         let dir = dir_of(path).to_string();
-        if let Some(found) = self.dir_cache.get(&dir) {
-            return Ok(found.clone());
+        if let Some(found) = self.dir_cache.get(&dir).and_then(Weak::upgrade) {
+            return Ok(found);
         }
         let mut found: Sibs = Vec::new();
         if !dir.is_empty() {
@@ -396,7 +402,9 @@ impl<'z> Home<'z> {
             }
         }
         let rc = Rc::new(found);
-        self.dir_cache.insert(dir, rc.clone());
+        if self.dir_cache.insert(dir, Rc::downgrade(&rc)).is_some() {
+            self.dirs_kept.push(rc.clone());
+        }
         Ok(rc)
     }
 
@@ -438,7 +446,7 @@ impl<'z> Home<'z> {
                 Ok(Some(y_up(f)))
             }
             Some("obj") => {
-                let text = decode_text(bytes);
+                let text = text_of(bytes);
                 let obj_nm = model::obj_name(path);
                 *declared = Some(declared_materials(&text, siblings, &obj_nm));
                 let v = rodeo_obj::parse_obj(&text, &files, Some(obj_nm.as_str()));
@@ -670,7 +678,7 @@ impl<'z> Home<'z> {
             // the whole of it is read in the try block (a read or a folder that fails is no split)
             let attempt = (|| -> R<(ModelFile, Vec<Value>, HashMap<String, String>)> {
                 let bytes = self.entry(i)?;
-                let by_material = objby_material(&decode_text(bytes.as_slice()));
+                let by_material = objby_material(&text_of(bytes.as_slice()));
                 let siblings = self.siblings_of(&m.path)?;
                 let files: Vec<(&str, &[u8])> = siblings.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
                 let obj_nm = model::obj_name(&m.path);
@@ -1021,6 +1029,18 @@ fn generated_uvs(p: &ModelPart, spec: &TextureSpec, rotate: &dyn Fn([f64; 3]) ->
         .collect()
 }
 
+/// decodeText(bytes), borrowed from the bytes when they are UTF-8 as they are (no byte order mark, all valid): the same text
+/// with no copy of it.
+fn text_of(bytes: &[u8]) -> Cow<'_, str> {
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        return Cow::Owned(decode_text(bytes));
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => Cow::Borrowed(s),
+        Err(_) => Cow::Owned(decode_text(bytes)),
+    }
+}
+
 /// declaredMaterials: the material names an OBJ's libraries declare (newmtl).
 fn declared_materials(text: &str, files: &Sibs, obj_name: &str) -> HashSet<String> {
     let mut by_base: HashMap<String, usize> = HashMap::new();
@@ -1029,7 +1049,7 @@ fn declared_materials(text: &str, files: &Sibs, obj_name: &str) -> HashSet<Strin
     }
     let mut names: HashSet<String> = HashSet::new();
     let read_lib = |names: &mut HashSet<String>, bytes: &[u8]| {
-        for line in split_lines(&decode_text(bytes)) {
+        for line in split_lines(&text_of(bytes)) {
             if let Some(n) = keyword_arg(line, "newmtl") {
                 names.insert(n);
             }
@@ -1058,36 +1078,60 @@ fn declared_materials(text: &str, files: &Sibs, obj_name: &str) -> HashSet<Strin
 }
 
 /// objByMaterial: the OBJ text with each run of faces of one group and one material put in a group of its own (m0, m1…),
-/// and the material each name stands for.
+/// and the material each name stands for. The lines are written to one buffer, joined with "\n" as the lines were before.
 fn objby_material(text: &str) -> (String, HashMap<String, String>) {
     let mut names: HashMap<String, String> = HashMap::new();
     let mut material_of: HashMap<String, String> = HashMap::new();
     let mut group = String::new();
     let mut material = String::new();
-    let mut out: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut first = true;
     for line in split_lines(text) {
-        let (head, rest) = match word_and_rest(line) {
-            Some((h, r)) => (h, r),
-            None => (String::new(), String::new()),
-        };
+        // a line's head and rest (word_and_rest's), borrowed; a line that gives none is an ordinary one
+        let (head, rest) = head_and_rest(line).unwrap_or(("", ""));
+        if !first {
+            out.push('\n');
+        }
+        first = false;
         if head == "o" || head == "g" {
             // a new group keeps the material in use, as OBJ's state does
-            group = rest;
+            group = rest.to_string();
             if !material.is_empty() {
                 let nm = name_of(&mut names, &mut material_of, &group, &material);
-                out.push(format!("{line}\ng {nm}"));
+                out.push_str(line);
+                out.push_str("\ng ");
+                out.push_str(&nm);
             } else {
-                out.push(line.to_string());
+                out.push_str(line);
             }
         } else if head == "usemtl" {
-            material = rest;
+            material = rest.to_string();
             let nm = name_of(&mut names, &mut material_of, &group, &material);
-            out.push(format!("g {nm}\n{line}"));
+            out.push_str("g ");
+            out.push_str(&nm);
+            out.push('\n');
+            out.push_str(line);
         } else {
-            out.push(line.to_string());
+            out.push_str(line);
         }
     }
-    (out.join("\n"), material_of)
+    (out, material_of)
+}
+
+/// word_and_rest on a borrowed line: the first word and the rest with its spaces at both ends taken off; None where
+/// word_and_rest gives none.
+fn head_and_rest(line: &str) -> Option<(&str, &str)> {
+    let t = line.trim_start_matches(jsx::is_ws);
+    if t.is_empty() {
+        return None;
+    }
+    let word_end = t.find(jsx::is_ws).unwrap_or(t.len());
+    let after = t[word_end..].trim_start_matches(jsx::is_ws);
+    let rest = after.trim_end_matches(jsx::is_ws);
+    if rest.chars().any(jsx::is_term) {
+        return None;
+    }
+    Some((&t[..word_end], rest))
 }
 
 fn name_of(names: &mut HashMap<String, String>, material_of: &mut HashMap<String, String>, group: &str, material: &str) -> String {
@@ -1171,6 +1215,7 @@ pub fn read_home(bytes: &[u8], name: &str, csg: Csg) -> R<Read> {
         skipped: Vec::new(),
         warnings: Vec::new(),
         dir_cache: HashMap::new(),
+        dirs_kept: Vec::new(),
         inflated: vec![None; entries],
         parsed: HashMap::new(),
         front_outlines: HashMap::new(),

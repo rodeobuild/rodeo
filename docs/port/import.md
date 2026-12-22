@@ -473,3 +473,46 @@ Nothing in the code changed: both ideas were measured and dropped. The numbers a
   `sharedRuns`), which is a change to undo, not to placing: left for an ops-bench case that shows it.
 - **Not run.** ops-bench and the undo, timelapse and collab checks (no change to measure). Hashes checked only on the six
   files above, not 60.
+
+## Sweet Home 3D and OBJ open: the OBJ reader and the zip cache (sh3dobj, 2026-12-22)
+
+What changed (`web/packages/obj/rust/src/read.rs`, `fast.rs`; `web/packages/sh3d/rust/src/home.rs`; obj.wasm and sh3d.wasm rebuilt).
+The OBJ reader reads each line in one pass when the line is ASCII: its comment cut, trim, head, rest and words come from the
+same scan (`ascii_line`; a line with any other character goes the way it did, so no Unicode space is read differently). The
+corner and place buffers of a face are the reader's own, kept from face to face. A word that is an optional sign and up to
+15 digits is read as its integer (`small_int`), and the face index is taken from that, with the same range test. The
+reader's bucket lookup and the material's texture are found once per group, material or usemtl, not per face. In
+sh3d: the zip cache holds each inflated entry and each folder's files as weak references, so an entry's bytes go when the
+last reader is done (before, all of them stayed until the read ended: about 110 MB on the Loft); an OBJ's text is borrowed
+from its bytes when they are UTF-8 with no byte order mark (no copy); objByMaterial writes one buffer (no line strings).
+
+Measured. Native reader alone (`rodeo-obj`'s read_obj over the Loft's 94 OBJ, 99.7 MB, median of 7, the sweet harness):
+412 ms before, about 290 ms after (282 to 316 over four runs on the same machine). The 95 public OBJ files: 55 to 35 ms. The
+Loft's open in flow-bench (fresh processes, five alternating pairs, medians): 2,403 to 2,170 ms, peak 1,519 to 1,436 MB;
+AlpsHotel 1,618 to 1,549 ms (peak 1,493 both); Modern Flat 1,851 to 1,626 ms (peak 1,283 to 1,271). The named profile of the
+Loft after the change: the reader's run 324 ms of a 1,965 ms open, codecs' inflate 312 ms, JavaScript's garbage collector 229
+ms, sh3d's add_piece 56 ms, the reader's index and number parse 41 + 41 ms, split_model 31 ms.
+
+Same output. The 12 public homes give the same vwx and glb hashes before and after (flow-bench, SAME=1); the 95 public OBJ
+files give the same output per file (read_obj's whole Value, textures, UVs, materials, warnings, hashed); 3,100 made-up OBJ
+texts (odd whitespace, CRLF and CR endings, U+2028 and U+3000, comments, bad and negative indexes, mtllib and usemtl, bad
+UTF-8) give the same output per file. The integer path: `small_int` and the old index logic agree on 60 million random
+words of every shape (0 differences). Checks passed: objWasm (6,413), objWriteWasm (397), obj, objWrite, surfaces; sh3dWasm
+(5,060 inputs, 0 handed to read.ts), sh3d, yUpWasm (6,108 files), unfoldWasm, treeCountWasm.
+
+Left, in order of size (none done here):
+- The statement scan and the faces: about 320 ms of the Loft's open is the reader's per-byte work. The line scan, the word
+  split, slash_parts and the index parse are four passes over each word; one pass that reads a face's words as they come
+  would cut it further (the number parse, plain, is about 40 ms).
+- inflate (codecs, 312 ms on the Loft) and the zip copy in codecs: not this team's (codecs and format are not changed here).
+- JavaScript's garbage collector (229 ms) and the output: the homes' parts cross as JavaScript objects (format's wasm.ts
+  rCopy, rTyped), and the output Value is built whole and then serialised (format's wasm.rs). Peak 1.44 GB is mostly those
+  copies: the model's file kept per model, the output Value, its bytes, and the JavaScript copy. Streaming the output from
+  the model would remove one, but that is format's bridge.
+- mtllib is searched twice per OBJ: obj's read_obj (match_indices over the text, about 30 ms of the open) and sh3d's
+  declared_materials (mtllib_names, about 25 ms). They use different rules (sh3d reads a keyword line; obj reads the joined
+  text), so one search is not a drop-in: a single scan that gives both would need the two rules made the same first.
+- A folder shared by several models is inflated twice at most: the second time it is asked for, it is held (`dirs_kept` in home.rs).
+  Without that, a made-up home with 38 models in one folder opened in 560 ms against 330.
+- The split path (a piece with material children) reads its OBJ again through objByMaterial: about 31 ms of the Loft's open
+  is still spent in it.
