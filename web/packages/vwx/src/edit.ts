@@ -4616,7 +4616,8 @@ export class Session implements EditSession {
       const ids: string[] = [];
       for (const [i, shape] of shapes.entries()) {
         const recs = this.instantiate(this.template(TYPE_OF_KIND[shape.kind]), slot.owner);
-        const d = writeGeometry(recs[0], shape);
+        // recs[0] is this call's own copy, so it is written in place
+        const d = writeGeometry(recs[0], shape, true);
         // a light's height is above the layer (2D shapes have none)
         liftRecord(d, TYPE_OF_KIND[shape.kind], elevation);
         setU16(d, 0x1a, 0);

@@ -4,7 +4,7 @@
 // bottom, right) with y up, arc angles in QuickDraw degrees. Every function
 // here either mutates a buffer the caller owns or returns a new buffer.
 
-import { concat, encodeUtf16, f64, readUtf16, setF64, setI32, setU16, setU64, u16, u32, setU32 } from "./bytes.ts";
+import { f64, readUtf16, setF64, setI32, setU16, setU64, u16, u32, setU32 } from "./bytes.ts";
 import {
   LIGHT,
   LIGHT_AT,
@@ -1303,13 +1303,16 @@ function isCubicAt(d: Uint8Array, off: number): boolean {
   return Number.isFinite(x) && Number.isFinite(y) && (x !== 0 || y !== 0);
 }
 
-/** Re-encode geometry into a copy of `d` (a record of the matching type). */
-export function writeGeometry(d: Uint8Array, s: NewShape): Uint8Array {
+/**
+ * Re-encode geometry into a copy of `d` (a record of the matching type). `own`: `d` is the caller's own
+ * record, made for this call and not kept, so it is changed in place rather than copied first (the same bytes).
+ */
+export function writeGeometry(d: Uint8Array, s: NewShape, own = false): Uint8Array {
   switch (s.kind) {
     case "locus": {
       checkPts([s.at], 1);
       if (d.length < LOCUS_LENGTH) throw new Error("not a locus record");
-      const out = d.slice();
+      const out = own ? d : d.slice();
       writePt(out, 0x68, s.at);
       return out;
     }
@@ -1321,7 +1324,7 @@ export function writeGeometry(d: Uint8Array, s: NewShape): Uint8Array {
       const aim = s.direction ?? [0, 0, -1];
       const length = Math.hypot(...aim);
       if (!Number.isFinite(s.z) || !aim.every(Number.isFinite) || !(length > 0)) throw new Error("a light's height and direction are finite numbers");
-      const out = d.slice();
+      const out = own ? d : d.slice();
       // the copied light's plan box goes with it, as a move takes it
       translateRecord(out, LIGHT, s.at.x - f64(out, LIGHT_AT), s.at.y - f64(out, LIGHT_AT + 8));
       setF64(out, LIGHT_AT + 16, s.z);
@@ -1332,7 +1335,7 @@ export function writeGeometry(d: Uint8Array, s: NewShape): Uint8Array {
     }
     case "line": {
       checkPts([s.a, s.b], 2);
-      const out = d.slice();
+      const out = own ? d : d.slice();
       writePt(out, 0x68, s.a);
       writePt(out, 0x78, s.b);
       return out;
@@ -1346,7 +1349,7 @@ export function writeGeometry(d: Uint8Array, s: NewShape): Uint8Array {
         y1: Math.max(s.y0, s.y1),
       };
       checkPts([{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y1 }], 2);
-      const out = d.slice();
+      const out = own ? d : d.slice();
       writeBBox(out, b);
       setU32(out, 0x88, 0);
       writePt(out, 0x8c, { x: b.x0, y: b.y0 });
@@ -1410,7 +1413,7 @@ export function writeGeometry(d: Uint8Array, s: NewShape): Uint8Array {
         throw new Error("radius must be positive");
       }
       checkPts([s.center], 1);
-      const out = d.slice();
+      const out = own ? d : d.slice();
       const c = s.center;
       // the bbox is the whole ellipse's, so its half-sizes are the radii; QuickDraw angles are
       // relative to that box (45° points at its corner), which is the parametric angle
@@ -1582,7 +1585,12 @@ export function encodeText(d: Uint8Array, text: string, at?: Pt, size?: number):
   if (t.length === 0) throw new Error("text cannot be empty");
   if (t.length > 0xffff) throw new Error("text is too long");
   const nOld = u16(d, TEXT_COUNT);
-  const head = d.slice(0, d.length - 10 * nOld);
+  // the record is made once, as its head (the template's bytes less its advances), the new advances and the text in
+  // UTF-16: each where concat would have put it, with no copy of the head, the advances or the text on the way
+  const headLen = Math.max(0, d.length - 10 * nOld);
+  const out = new Uint8Array(headLen + 10 * t.length);
+  out.set(d.subarray(0, headLen));
+  const head = out.subarray(0, headLen);
   const oldText = readUtf16(d, d.length - 2 * nOld, 2 * nOld);
   const frame = readTextFrame(d, oldText);
   let oldAdvance = 0;
@@ -1596,11 +1604,10 @@ export function encodeText(d: Uint8Array, text: string, at?: Pt, size?: number):
   const est = [...oldText].reduce((s, ch) => s + charWidth(ch), 0) * oldSize;
   if (oldAdvance > 0 && est > 0) k = Math.min(2, Math.max(0.5, oldAdvance / est));
 
-  const adv = new Uint8Array(8 * t.length);
   const widths: number[] = [0];
   for (let i = 0; i < t.length; i++) {
     const w = k * fs * charWidth(t[i]);
-    setF64(adv, 8 * i, w);
+    setF64(out, headLen + 8 * i, w);
     if (t[i] === "\r") widths.push(0);
     else widths[widths.length - 1] += w;
   }
@@ -1620,7 +1627,12 @@ export function encodeText(d: Uint8Array, text: string, at?: Pt, size?: number):
       if (u16(head, off) === nOld) setU16(head, off, t.length);
     }
   }
-  const out = concat([head, adv, encodeUtf16(t)]);
+  const text16 = headLen + 8 * t.length;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    out[text16 + 2 * i] = c & 0xff;
+    out[text16 + 2 * i + 1] = c >>> 8;
+  }
   setU64(out, 0, BigInt(out.length));
   return out;
 }
