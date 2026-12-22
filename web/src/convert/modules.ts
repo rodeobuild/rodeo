@@ -3,6 +3,7 @@
 // records, its saves and its reads, and the solids' cuts) as soon as a file comes, and a writer's as it is asked for.
 // Until a module is in, and if it never comes, the package's TypeScript does the work, to the same bytes.
 
+import { letGoOfIdleMemory } from "@rodeo.build/format";
 import { loadCsgWasm } from "../app/csgWasm.ts";
 import { withWasm } from "../app/formatWasm.ts";
 
@@ -30,8 +31,10 @@ export function readingModules(): Promise<unknown> {
 /**
  * Waits for the modules every flow runs on. Under Node they are beside the program, a few milliseconds away. In a browser
  * they come over the network, so a small file on a slow line doesn't wait for them: its TypeScript is done sooner.
+ * A reader that has given its answer gives its memory back here too, before the drawing takes its own.
  */
 export async function drawingModules(bytes: number): Promise<void> {
+  await letGoOfIdleMemory();
   const start = startDrawingModules();
   if (started) return;
   if (typeof (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node === "string") await start;

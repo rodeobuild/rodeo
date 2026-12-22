@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
+import { decodeText as objText, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -823,6 +823,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   try {
     await nextPaint();
     model = await readModel(format, file.name, new Uint8Array(await file.arrayBuffer()), c, siblings);
+    // the reader is done: its memory goes back before the placing takes its own
+    await letGoOfIdleMemory();
     // what a converter could not convert: kept with the error reports, not drawn
     for (const w of model.warnings ?? []) note(`${file.name}: ${w}`);
   } catch (err) {

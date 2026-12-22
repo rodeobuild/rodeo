@@ -35,7 +35,7 @@ interface Exports {
 interface Running {
   readonly module: WebAssembly.Module;
   readonly exports: Exports;
-  renewing: boolean;
+  renewing: Promise<void> | null;
   broken: boolean;
   /** the module's whole memory as bytes, made once and kept while the memory does not grow (viewOf) */
   view: Uint8Array | null;
@@ -295,6 +295,18 @@ function heldBy(r: Running): number {
   return typeof r.exports.rodeo_held === "function" ? r.exports.rodeo_held() >>> 0 : 0;
 }
 
+/** Each slot's part of letGoOfIdleMemory. */
+const LET_GO = new Set<() => Promise<void> | null>();
+
+/**
+ * Starts every module again that holds nothing and is past KEEP_BYTES, now rather than once it has been idle, and waits for
+ * it: for a flow about to do something heavy with what a reader gave it. A reader's module otherwise kept its memory all
+ * through the placing of its model (1 GB for a 15 MB Navisworks file), as a flow that doesn't stop is never idle.
+ */
+export async function letGoOfIdleMemory(): Promise<void> {
+  await Promise.all([...LET_GO].map((letGo) => letGo()));
+}
+
 /** A new slot, empty until `use`. */
 export function wasmSlot(): WasmSlot {
   let running: Running | null = null;
@@ -323,7 +335,7 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null, awaited: false, touched: false, fastAt: 0, fastCap: 0, f64: null };
+    return { module, exports, renewing: null, broken: false, view: null, dview: null, idle: null, awaited: false, touched: false, fastAt: 0, fastCap: 0, f64: null };
   }
 
   /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES and no caller is coming back for what it holds. */
@@ -354,12 +366,10 @@ export function wasmSlot(): WasmSlot {
     r.idle = timer;
   }
 
-  function renew(old: Running): void {
-    if (old.renewing) return;
-    old.renewing = true;
-    start(old.module).then(
+  function renew(old: Running): Promise<void> {
+    return (old.renewing ??= start(old.module).then(
       (fresh) => {
-        old.renewing = false;
+        old.renewing = null;
         // a module that started to hold something in the gap before the swap is kept (the next call past KEEP_BYTES
         // that leaves it holding nothing renews it again); a trapped one is always replaced
         if (running === old && (old.broken || mayRenew(old))) {
@@ -370,10 +380,17 @@ export function wasmSlot(): WasmSlot {
         }
       },
       () => {
+        old.renewing = null;
         if (running === old && old.broken) running = null;
       },
-    );
+    ));
   }
+
+  LET_GO.add(() => {
+    const r = running;
+    if (!r || r.broken || r.awaited || heldBy(r) > 0 || r.exports.memory.buffer.byteLength <= KEEP_BYTES) return null;
+    return renew(r);
+  });
 
   function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean, into?: ArrayBufferView, comesBack = false): unknown {
     const r = running;

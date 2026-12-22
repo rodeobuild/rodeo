@@ -14,6 +14,39 @@ Newest first.
 
 <!-- runs -->
 
+### 2026-12-22 03:18 UTC: Rhino, DGN and DXF passes, a reader's memory given back before placing, the records' index a Map
+
+25.6 s in all, highest peak 2,270 MB.
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 87 · vwx 312 · pdf 38 · dxf 50 · svg 9 | 64% / 32% / 4% / 0% | 645 |
+| vwx 2018 plug-ins | open 138 · vwx 113 · pdf 28 · dxf 92 | 42% / 47% / 11% / 0% | 773 |
+| vwx house, 3D | open 66 · vwx 100 · pdf 41 · dxf 53 · svg 30 · ifc 174 · glb 31 · skp 224 · obj 9 · fbx 11 · dae 10 | 31% / 54% / 15% / 0% | 553 |
+| ifc4 house | open 1,075 · vwx 130 · pdf 196 · dxf 476 · glb 167 | 39% / 43% / 9% / 8% | 1,344 |
+| ifc2x3 clinic | open 1,586 · vwx 83 · ifc 339 | 34% / 31% / 9% / 26% | 877 |
+| dwg 2018 blocks | open 291 · vwx 21 · pdf 98 · dxf 171 | 31% / 58% / 11% / 0% | 519 |
+| dxf 2018 blocks | open 428 · vwx 20 · dxf 110 | 34% / 52% / 15% / 0% | 474 |
+| dgn v7 | open 304 · vwx 45 · pdf 114 | 7% / 73% / 19% / 0% | 479 |
+| rhino wheel | open 1,933 · vwx 115 · glb 328 | 38% / 37% / 15% / 9% | 1,199 |
+| rhino scene | open 710 · vwx 37 · 3dm 1,097 | 49% / 34% / 7% / 11% | 725 |
+| sketchup theatre | open 368 · vwx 14 · skp 260 | 12% / 39% / 9% / 40% | 421 |
+| revit house | open 999 · vwx 5 · pdf 27 | 72% / 19% / 4% / 5% | 731 |
+| archicad 28 sample | open 262 · vwx 6 · pdf 34 | 30% / 66% / 4% / 1% | 348 |
+| pdf pages | open 70 · vwx 1 | 51% / 43% / 5% / 0% | 241 |
+| step part | open 2,048 · vwx 40 · step 365 | 79% / 9% / 1% / 12% | 1,123 |
+| sweet home flat | open 4,426 · vwx 504 · glb 1,613 | 78% / 16% / 7% / 0% | 2,270 |
+| gbxml office | open 328 · vwx 7 | 73% / 23% / 4% / 0% | 362 |
+| ply scan | open 81 · vwx 19 · ply 12 | 49% / 46% / 5% / 0% | 283 |
+| obj head | open 83 · vwx 10 · obj 47 · stl 4 · 3mf 58 | 41% / 50% / 9% / 0% | 269 |
+| las survey | open 62 · vwx 18 · las 18 · ply 6 | 21% / 68% / 12% / 0% | 278 |
+| e57 scan | open 168 · vwx 14 · las 18 | 73% / 23% / 4% / 0% | 358 |
+| blender bike | open 284 · vwx 23 | 71% / 26% / 3% / 0% | 408 |
+| max house | open 77 · vwx 11 · fbx 51 | 23% / 67% / 10% / 0% | 267 |
+| usdz bike | open 1,235 · vwx 56 · usdz 240 | 87% / 9% / 4% / 0% | 870 |
+| dwfx plans | open 162 · vwx 3 · pdf 21 | 48% / 35% / 17% / 0% | 422 |
+
+
 ### 2026-12-22 02:13 UTC: the converter, chat viewer, CLI and MCP start the Rust modules
 
 28.1 s in all, highest peak 2,904 MB.

@@ -25,7 +25,7 @@ import { triangulate, type Point3 } from "./geometry.ts";
 import { det3, placementOf, treeTop } from "./tree.ts";
 import type { MeshPart, MeshTreeInstance } from "./mesh.ts";
 import { baseKey, decodeLatin1, decodeText } from "./text.ts";
-import { decodeValue, differ, encodeValue, HandedToTypeScript, IDLE_RENEW_MS, NO_WASM, wasmSlot } from "./wasm.ts";
+import { decodeValue, differ, encodeValue, HandedToTypeScript, IDLE_RENEW_MS, letGoOfIdleMemory, NO_WASM, wasmSlot } from "./wasm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -691,6 +691,23 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(held.call(55, null) === NO_WASM && !held.inUse(), "a trap gives NO_WASM while the module holds something");
   await settle();
   check(held.inUse() && heldNow() === 0, "a trap renews the module at once, even while it held something");
+}
+
+// ---- letGoOfIdleMemory: a flow that says its readers are done has their memory back at once ------------------------------
+{
+  const [done, busy] = [wasmSlot(), wasmSlot()];
+  await done.use(bytes);
+  await busy.use(bytes);
+  const pages = (s: typeof done): number => s.strict(54, null) as number;
+  done.strict(53, 80);
+  busy.strict(50, 1);
+  busy.strict(53, 80);
+  check(pages(done) > 1024 && pages(busy) > 1024, "both modules are past 64 MB");
+  await letGoOfIdleMemory();
+  check(done.renewals() === 1 && pages(done) < 1024, "the one that holds nothing is started again, and waited for");
+  check(busy.renewals() === 0 && pages(busy) > 1024 && busy.held() === 1, "the one that holds something is kept, and what it holds");
+  await letGoOfIdleMemory();
+  check(done.renewals() === 1, "a small module is left alone");
 }
 
 // ---- idle renewal: a burst of big calls keeps one instance; past the idle delay it is started again -------------------

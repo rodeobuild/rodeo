@@ -26,6 +26,7 @@ const DRAWINGS: readonly (readonly [string, string])[] = [
   ["dwg blocks", "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg"],
   ["ifc house", "ifc/IFC4/ifc4rac_basic_sample_project.ifc"],
   ["rhino wheel", "3dm/V4/v4_Wheel_PG.3dm"],
+  ["sweet home flat", "sh3d/gallery_Loft_Apartment-compressed.sh3d"],
   ["skp theatre", "skp/SU2017/skpwright_theater-2017.skp"],
   ["rvt house", "rvt/2014/rac_basic_sample_project.rvt"],
 ];

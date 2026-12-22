@@ -13,6 +13,7 @@
 
 import type { Attributes, NewShape } from "@rodeo.build/vwx";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { letGoOfIdleMemory } from "@rodeo.build/format";
 import { parseDgn } from "@rodeo.build/dgn";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { parseSvgFile } from "@rodeo.build/svg";
@@ -333,6 +334,8 @@ async function whileShown<T>(name: string, bytes: number, work: () => T): Promis
   if (bytes < SLOW_BYTES) return work();
   const done = showLoading(`Reading ${name}…`);
   try {
+    // what an earlier step read with has its memory back first (a big file's reader keeps hundreds of MB)
+    await letGoOfIdleMemory();
     await nextPaint();
     return work();
   } finally {
