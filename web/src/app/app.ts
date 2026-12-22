@@ -36,7 +36,7 @@ import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, typ
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
 import { isRodeoName, looksLikeRodeo } from "@rodeo.build/vwx/rodeoFile";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
-import { formatOfName } from "../convert/formats.ts";
+import { FORMATS, formatOfName } from "../convert/formats.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
@@ -65,6 +65,7 @@ import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
 import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
 import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
+import { bytesRefusal, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
 import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
@@ -420,6 +421,51 @@ function tellFileIn(file: Blob | Uint8Array, name: string, opened: Opened): void
  * Refuses a file too small to be read (empty, or a drawing shorter than its header) before any reader
  * runs: an info line in place of the reader's error, and no error report. True when it refused.
  */
+/** The file as it can be read now, or null after a plain "changed or moved" refusal is shown. */
+async function readableOrToast(file: File, name: string, handle: FileSystemFileHandle | null): Promise<File | null> {
+  const ok = await readableFile(file, handle);
+  if (ok) return ok instanceof File ? ok : new File([ok], name, { type: ok.type });
+  const why = unreadableMessage(name);
+  toast(why, "info");
+  tellFileIn(file, name, { error: why });
+  return null;
+}
+
+/** The first bytes a name-and-bytes check looks at (a format's signature is in them, and a sniffer reads what it needs). */
+const SNIFF_BYTES = 256 * 1024;
+
+/**
+ * A file whose name promises no format its bytes have (a .vwx or .sta, no extension, or one nothing reads) but whose
+ * bytes are another format Rodeo reads: renamed for that format, to be opened as it; or refused in a plain sentence
+ * when the bytes are zeros, a ZIP, a web page, or nothing Rodeo reads. Null when the name stands (or the bytes are a
+ * Vectorworks drawing, a MiniCAD file, a Rodeo file, a picture or Photoshop, which have their own routes).
+ */
+async function misnamedGate(file: Blob, name: string): Promise<{ readonly rename: string; readonly file: File; readonly label: string } | { readonly refuse: string } | null> {
+  const promises = /\.(vwx|sta)$/i.test(name);
+  if (!promises && formatOfName(name) !== null) return null;
+  const sample = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
+  if (looksLikeVectorworks(sample) || looksLikeMcd(sample) || looksLikeRodeo(sample) || pictureKindOf(sample) || isPsdHead(sample)) return null;
+  const { sniff } = await import("../convert/read.ts");
+  const id = sniff(sample);
+  const row = id ? FORMATS.find((f) => f.id === id) : undefined;
+  if (row && row.readExtensions.length > 0) {
+    const newName = renamedWith(name, row.readExtensions[0]);
+    return { rename: newName, file: new File([file], newName, { type: file.type }), label: row.name };
+  }
+  const why = bytesRefusal(sample, name);
+  if (why) return { refuse: why };
+  if (promises) return { refuse: `${name} doesn't start the way a Vectorworks drawing does, and Rodeo doesn't recognise it as another format.` };
+  return null;
+}
+
+/** The sentence for a reader error about a Vectorworks header (the reader's own message is kept in the report), or null. */
+async function headerSentence(message: string, data: Uint8Array | Blob, name: string, size: number): Promise<string | null> {
+  let declared: number | null = null;
+  if (data instanceof Uint8Array) declared = u32beAt(data, 0x54);
+  else declared = u32beAt(new Uint8Array(await data.slice(0x54, 0x58).arrayBuffer()), 0);
+  return headerRefusal(message, name, size, declared);
+}
+
 function refuseTooSmall(file: Blob, name: string): boolean {
   const why = tooSmallRefusal(name, file.size);
   if (!why) return false;
@@ -1924,13 +1970,25 @@ export class App {
    * (Revert). Resolves true when a drawing opened.
    */
   private async openNamed(file: Blob, name: string, handle: FileSystemFileHandle | null, source: DocumentSource | null, siblings: readonly File[], inPlace = false): Promise<boolean> {
-    const f = file instanceof File ? file : new File([file], name, { type: file.type });
-    if (refuseTooSmall(f, name)) return false;
+    const raw = file instanceof File ? file : new File([file], name, { type: file.type });
+    if (refuseTooSmall(raw, name)) return false;
+    const f = await readableOrToast(raw, name, handle);
+    if (!f) return false;
     // the file's format is known from its name, before any of its bytes are read: its reader warms now (formatWarm.ts),
     // so the read below runs warm if the warm-up has finished, and the cold route if not
     warmFormatOf(name);
     noteFormatOpened(name);
     const head = await headOf(f);
+    const gate = await misnamedGate(f, name);
+    if (gate && "refuse" in gate) {
+      toast(gate.refuse);
+      tellFileIn(f, name, { error: gate.refuse });
+      return false;
+    }
+    if (gate && "rename" in gate) {
+      toast(misnamedToast(gate.label, name), "info");
+      return this.openNamed(gate.file, gate.rename, null, null, siblings, inPlace);
+    }
     if (looksLikeVectorworks(head) || looksLikeMcd(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
       const opened = await this.openDocument(f, name, handle, inPlace, source);
       tellFileIn(f, name, opened);
@@ -2198,8 +2256,21 @@ export class App {
    */
   private async openTemplate(picked: PickedFile): Promise<void> {
     const { name } = picked;
-    const file = picked.file instanceof File ? picked.file : new File([picked.file], name);
-    if (refuseTooSmall(file, name)) return;
+    const raw = picked.file instanceof File ? picked.file : new File([picked.file], name);
+    if (refuseTooSmall(raw, name)) return;
+    const file = await readableOrToast(raw, name, picked.handle);
+    if (!file) return;
+    const gate = await misnamedGate(file, name);
+    if (gate && "refuse" in gate) {
+      toast(gate.refuse);
+      tellFileIn(file, name, { error: gate.refuse });
+      return;
+    }
+    if (gate && "rename" in gate) {
+      toast(misnamedToast(gate.label, name), "info");
+      await this.openTemplate({ name: gate.rename, file: gate.file, handle: null });
+      return;
+    }
     const head = await headOf(file);
     if (looksLikeVectorworks(head)) {
       tellFileIn(file, name, await this.openUntitled(file, name));
@@ -2224,6 +2295,21 @@ export class App {
   /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .stpz, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .par, .psm, .catpart, .ics, .ad_prt, .ad_smp, .eprt, .pvz, .fbx, .dae, .kmz, .blend, .ply, .3mf, .gdtf, .skp, .ndw) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
   private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = []): Promise<void> {
     if (refuseTooSmall(file, file.name)) return;
+    const h = await handle;
+    const ready = await readableOrToast(file, file.name, h);
+    if (!ready) return;
+    file = ready;
+    const gate = await misnamedGate(file, file.name);
+    if (gate && "refuse" in gate) {
+      toast(gate.refuse);
+      tellFileIn(file, file.name, { error: gate.refuse });
+      return;
+    }
+    if (gate && "rename" in gate) {
+      toast(misnamedToast(gate.label, file.name), "info");
+      await this.openFile(gate.file, Promise.resolve(null), all);
+      return;
+    }
     // a .rodeo file opens as a drawing of its own, with the files it kept (openRodeo); a Vectorworks file named .rodeo opens as what it is
     const first = await headOf(file);
     if (looksLikeRodeo(first) || (isRodeoName(file.name) && !looksLikeVectorworks(first))) {
@@ -2528,8 +2614,10 @@ export class App {
     this.cancelOpening = cancel;
     let name = label;
     let size = knownSize;
+    let source0: Uint8Array | Blob | null = null;
     try {
       const file = await read((text) => done.label(text), reading.signal);
+      source0 = file ? file.data : null;
       if (!file || cancelled) return "cancelled";
       name = file.name;
       size = file.data instanceof Uint8Array ? file.data.length : file.data.size;
@@ -2548,17 +2636,30 @@ export class App {
       }
       await nextPaint();
       if (cancelled) return "cancelled";
-      const src = file.data instanceof Uint8Array ? bytesSource(file.data) : blobSource(file.data);
       // a MiniCAD 7 drawing is read whole by its own reader (packages/vwx/src/mcd.ts); it keeps no file handle, as a converted one
+      const parse = async (data: Uint8Array | Blob): Promise<EditSession> => {
+        const src = data instanceof Uint8Array ? bytesSource(data) : blobSource(data);
+        const mcd = await minicadBytes(data);
+        return mcd
+          ? mcdSession(mcd, file.name).session
+          : await openVwxStream(src, file.name, {
+              ...inflater(),
+              ...(file.refresh ? holdFrom(data, file.refresh) : holdOptions(data, file.handle)),
+              onProgress: (f) => done.progress(f),
+              signal: reading.signal,
+            });
+      };
       const mcd = await minicadBytes(file.data);
-      const session = mcd
-        ? mcdSession(mcd, file.name).session
-        : await openVwxStream(src, file.name, {
-            ...inflater(),
-            ...(file.refresh ? holdFrom(file.data, file.refresh) : holdOptions(file.data, file.handle)),
-            onProgress: (f) => done.progress(f),
-            signal: reading.signal,
-          });
+      let session: EditSession;
+      try {
+        session = await parse(file.data);
+      } catch (err) {
+        // the browser lost the file under the read (it moved, changed, or a cloud drive let go): one more try, from a fresh copy
+        if (cancelled || file.data instanceof Uint8Array || !isUnreadableFileError(err)) throw err;
+        const again = await readableFile(file.data, file.handle, 300);
+        if (!again) throw err;
+        session = await parse(again);
+      }
       // a click on the X during the parse runs now
       await nextTask();
       if (cancelled) return "cancelled";
@@ -2589,10 +2690,25 @@ export class App {
       return "open";
     } catch (err) {
       if (cancelled) return "cancelled";
+      // a file the browser can no longer read is the person's to open again: a plain sentence, and no report
+      if (isUnreadableFileError(err)) {
+        const why = unreadableMessage(name);
+        toast(why, "info");
+        return { error: why };
+      }
       // the file the user chose: a template or a Revit model is read under another name
-      toast(`Could not open ${label}: ${errorMessage(err)}`);
+      const internal = errorMessage(err);
+      const plain = source0 ? await headerSentence(internal, source0, name, size) : null;
+      if (plain) {
+        // the sentence for the person; the reader's own words stay in the report's details
+        toast(plain);
+        const refusal = Object.assign(new Error(plain), { details: { said: internal } });
+        reportFailure("open", refusal, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file" });
+        return { error: plain };
+      }
+      toast(`Could not open ${label}: ${internal}`);
       reportFailure("open", err, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file" });
-      return { error: errorMessage(err) };
+      return { error: internal };
     } finally {
       done();
       if (this.cancelOpening === cancel) this.cancelOpening = null;
