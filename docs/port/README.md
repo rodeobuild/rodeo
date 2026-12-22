@@ -53,14 +53,14 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 371 lines: 279 ✅, 1 🟡, 0 🟠, 0 ⬜, 91 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 14 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 371 lines: 280 ✅, 1 🟡, 0 🟠, 0 ⬜, 90 ➖. **100% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 0 heavy files under a section with no line yet. **Weak points**: 15 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | [Agents' drawing tools](agents.md) | 9 | 4 | 0 | 0 | 0 | 5 | 100% | 1 |  |  |
 | [Building objects](building.md) | 23 | 20 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [CAD plug-ins (AutoLISP, SketchUp Ruby, Rhino Python)](cadplugins.md) | 11 | 9 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Editing commands and calculators](commands.md) | 52 | 41 | 0 | 0 | 0 | 11 | 100% | 1 |  | clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only) |
+| [Editing commands and calculators](commands.md) | 52 | 42 | 0 | 0 | 0 | 10 | 100% | 2 |  | clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [File formats (readers and writers)](formats.md) | 21 | 19 | 0 | 0 | 0 | 2 | 100% |  |  |  |
 | [Imports, exports and conversion placement](import.md) | 28 | 16 | 1 | 0 | 0 | 11 | 94% | 5 |  | rhinoopen (worktree-agent-a23b1e7cc167094fd, branch worktree-agent-a23b1e7cc167094fd, 2026-12-22; the Rhino face lines only) |

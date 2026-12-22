@@ -225,29 +225,42 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   if (typeof read === "string") return { skipped: read, triangles: meshTriangleCount(r) };
   const { points, faces, starts, corners, map, carried } = read;
   const mapData = map?.rec.data;
-  // faces drawn alike are one part
+  // faces drawn alike are one part: a face's look is its class, its attributes and its map's two values, so a face looking
+  // like the one before it is that one's part, and only the others are keyed
   const looks = new Map<string, number>();
   const lookFace: number[] = [];
-  const triangles: number[] = [];
-  const parts: number[] = [];
-  faces.forEach((f, i) => {
-    const d = f.data;
-    let key = `${u32(d, 0x20)}/${u16(d, BY_CLASS)}/${d.subarray(0x50, ATTR_END).join(",")}`;
-    if (map?.perFace) key += `/${i32(mapData!, map.perFace.at + 8 * i)},${i32(mapData!, map.perFace.at + 8 * i + 4)}`;
-    let part = looks.get(key);
-    if (part === undefined) {
-      part = lookFace.length;
-      looks.set(key, part);
-      lookFace.push(i);
+  let before = 0;
+  for (let i = 0; i < faces.length; i++) before += Math.max(0, starts[i + 1] - starts[i] - 2);
+  const triangles = new Uint32Array(3 * before);
+  const parts = new Uint32Array(before);
+  let at = 0;
+  let prev = -1;
+  let prevPart = 0;
+  for (let i = 0; i < faces.length; i++) {
+    const d = faces[i].data;
+    let part = prev >= 0 && alikeLooks(faces[prev].data, prev, d, i, map, mapData) ? prevPart : -1;
+    if (part < 0) {
+      let key = `${u32(d, 0x20)}/${u16(d, BY_CLASS)}/${d.subarray(0x50, ATTR_END).join(",")}`;
+      if (map?.perFace) key += `/${i32(mapData!, map.perFace.at + 8 * i)},${i32(mapData!, map.perFace.at + 8 * i + 4)}`;
+      const known = looks.get(key);
+      if (known === undefined) {
+        part = lookFace.length;
+        looks.set(key, part);
+        lookFace.push(i);
+      } else part = known;
     }
+    prev = i;
+    prevPart = part;
     // faces are convex: a fan from the first corner
     const s0 = starts[i];
     for (let k = s0 + 1; k + 1 < starts[i + 1]; k++) {
-      triangles.push(corners[s0], corners[k], corners[k + 1]);
-      parts.push(part);
+      triangles[at] = corners[s0];
+      triangles[at + 1] = corners[k];
+      triangles[at + 2] = corners[k + 1];
+      parts[at / 3] = part;
+      at += 3;
     }
-  });
-  const before = parts.length;
+  }
   // (u, v), then the normal: vertices at one place are one only with the same values
   const s = simplifyMesh({ points, triangles, parts, ...(carried ? { carried: { values: carried, size: 5 } } : {}) }, keep);
   const after = s.parts.length;
@@ -257,9 +270,9 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
   const m = s.points.length / 3;
   const head = new Uint8Array(MESH_VERTS + MESH_VERT_SIZE * m);
   head.set(r.data.subarray(0, MESH_VERTS));
-  setU64(head, 0, BigInt(head.length));
+  setLength(head, 0, head.length);
   setU32(head, MESH_COUNT, m);
-  const hv = meshHead(Float64Array.from(s.points));
+  const hv = meshHead(s.points);
   head.set(hv.vertices, MESH_VERTS);
   const [lo0, lo1, lo2, hi0, hi1, hi2] = hv.bounds;
   writeBBox(head, { x0: lo0, y0: lo1, x1: hi0, y1: hi1 });
@@ -267,22 +280,25 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
 
   // the faces' records are views of one buffer (one allocation for the mesh's faces, not one each)
   const faceLen = FACE_CORNERS + 4 * 3;
-  const slab = new Uint8Array(faceLen * s.parts.length);
-  const newFaces = s.parts.map((part, t) => {
-    const like = faces[lookFace[part]].data;
+  const slab = new Uint8Array(faceLen * after);
+  const from = new Uint32Array(after);
+  const newFaces: Uint8Array[] = [];
+  for (let t = 0; t < after; t++) {
+    from[t] = lookFace[s.parts[t]];
+    const like = faces[from[t]].data;
     const d = slab.subarray(faceLen * t, faceLen * (t + 1));
     d.set(like.subarray(0, FACE_CORNERS));
-    setU64(d, 0, BigInt(d.length));
-    setU64(d, 0x08, NEXT_MARK);
-    setU64(d, 0x10, 0n);
+    setLength(d, 0, d.length);
+    setLength(d, 0x08, Number(NEXT_MARK));
+    setLength(d, 0x10, 0);
     if (d.subarray(0x38, 0x48).some((b) => b !== 0)) setNewGuidBytes(d);
     d[FACE_UNBOXED] = 1;
     [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE].forEach((v, i) => setF64(d, 0x68 + 8 * i, v));
     [-1, -1, -1, 1, 1, 1].forEach((v, i) => setF64(d, 0x9c + 8 * i, v * Number.MAX_VALUE));
     setU16(d, FACE_COUNT, 3);
     for (let k = 0; k < 3; k++) setU32(d, FACE_CORNERS + 4 * k, s.triangles[3 * t + k] + 1);
-    return d;
-  });
+    newFaces.push(d);
+  }
 
   const out: Uint8Array[] = [head];
   let placed = false;
@@ -294,12 +310,34 @@ export function simplifiedMesh(r: Rec, keep: number, count = false): MeshOutcome
       continue;
     }
     if (map && c === map.rec) {
-      out.push(rewrittenMap(map, s.carried, m, s.parts.map((part) => lookFace[part])));
+      out.push(rewrittenMap(map, s.carried, m, from));
       continue;
     }
     for (const x of c.walk()) out.push(x.data.slice());
   }
   return { recs: out, before, after };
+}
+
+/** A 64-bit little-endian length or mark (below 2^32) written as its two halves: no BigInt per record. */
+function setLength(b: Uint8Array, off: number, n: number): void {
+  setU32(b, off, n);
+  setU32(b, off + 4, 0);
+}
+
+/**
+ * Whether faces i and j (data d, dj) have one look: the same bytes where a look is kept (the object's class and type at
+ * 0x20, its class, its attributes), and the same two map values when there is a per-face one.
+ */
+function alikeLooks(pd: Uint8Array, p: number, d: Uint8Array, i: number, map: UvMap | null, mapData: Uint8Array | undefined): boolean {
+  if (u32(pd, 0x20) !== u32(d, 0x20) || u16(pd, BY_CLASS) !== u16(d, BY_CLASS)) return false;
+  // the attributes' bytes, as far as each record has them (the span a subarray gives)
+  const n = Math.max(0, Math.min(ATTR_END, pd.length) - 0x50);
+  if (n !== Math.max(0, Math.min(ATTR_END, d.length) - 0x50)) return false;
+  for (let k = 0; k < n; k++) if (pd[0x50 + k] !== d[0x50 + k]) return false;
+  if (!map?.perFace) return true;
+  const at = map.perFace.at;
+  for (let k = 0; k < 8; k++) if (mapData![at + 8 * p + k] !== mapData![at + 8 * i + k]) return false;
+  return true;
 }
 
 /** meshHead's numbers (op 1302): a simplified mesh's 28-byte vertex records and its bounds (lower x, y, z, then upper). */
@@ -327,13 +365,13 @@ export function meshHeadTs(points: Float64Array): { vertices: Uint8Array; bounds
 }
 
 /** mapValues' numbers (op 1303): the rewritten map's normals, (u, v) and per-face values (mapValuesTs when the module is not in use). */
-function mapValues(carried: Float64Array, vertices: number, from: readonly number[], old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
+function mapValues(carried: Float64Array, vertices: number, from: Uint32Array, old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
   const out = wasm.call(1303, [carried, vertices, from, old, perFaceAt]);
   return out === NO_WASM ? mapValuesTs(carried, vertices, from, old, perFaceAt) : (out as { normals: Float64Array; uvs: Float64Array; perFace: Int32Array });
 }
 
 /** mapValues' TypeScript body. */
-export function mapValuesTs(carried: Float64Array, vertices: number, from: readonly number[], old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
+export function mapValuesTs(carried: Float64Array, vertices: number, from: Uint32Array, old: Uint8Array, perFaceAt: number): { normals: Float64Array; uvs: Float64Array; perFace: Int32Array } {
   const normals = new Float64Array(3 * vertices);
   const uvs = new Float64Array(2 * vertices);
   for (let v = 0; v < vertices; v++) {
@@ -363,9 +401,9 @@ function block(type: number, count: number, values: ArrayBufferView): Uint8Array
 }
 
 /** The UV map for the simplified mesh: `carried` (u, v, normal) per vertex, and each new face's values those of face `from`. */
-function rewrittenMap(map: UvMap, carried: readonly number[], vertices: number, from: readonly number[]): Uint8Array {
+function rewrittenMap(map: UvMap, carried: Float64Array, vertices: number, from: Uint32Array): Uint8Array {
   const old = map.rec.data;
-  const vals = mapValues(Float64Array.from(carried), vertices, from, old, map.perFace ? map.perFace.at : -1);
+  const vals = mapValues(carried, vertices, from, old, map.perFace ? map.perFace.at : -1);
   const values = map.entries.map((e): Uint8Array => {
     const raw = old.subarray(e.at - 6, e.at + SIZE[e.type] * e.count);
     if (e === map.normals) return block(e.type, 3 * vertices, vals.normals);

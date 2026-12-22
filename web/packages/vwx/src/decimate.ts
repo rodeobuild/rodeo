@@ -41,11 +41,11 @@ export interface MeshData {
 }
 
 export interface Simplified {
-  readonly points: number[];
+  readonly points: Float64Array;
   /** the carried values of each vertex, as many as were given one */
-  readonly carried: number[];
-  readonly triangles: number[];
-  readonly parts: number[];
+  readonly carried: Float64Array;
+  readonly triangles: Float64Array;
+  readonly parts: Float64Array;
   /** how many triangles there were to start with (those with a point twice left out) */
   readonly given: number;
 }
@@ -54,8 +54,8 @@ export interface Simplified {
 export function simplifyMesh(m: MeshData, keep: number): Simplified {
   const out = wasm.call(120, [wireMesh(m), keep]);
   if (out === NO_WASM) return simplifyMeshTs(m, keep);
-  const s = out as { points: Float64Array; carried: Float64Array; triangles: Float64Array; parts: Float64Array; given: number };
-  return { points: Array.from(s.points), carried: Array.from(s.carried), triangles: Array.from(s.triangles), parts: Array.from(s.parts), given: s.given };
+  // the module's typed arrays as they are: the callers read them by index, so no array of numbers is made
+  return out as Simplified;
 }
 
 /**
@@ -388,7 +388,7 @@ export function simplifyMeshTs(m: MeshData, keep: number): Simplified {
 
   // what's left, its vertices numbered afresh
   const number = new Map<number, number>();
-  const out: Simplified = { points: [], carried: [], triangles: [], parts: [], given: nt };
+  const out: { points: number[]; carried: number[]; triangles: number[]; parts: number[]; given: number } = { points: [], carried: [], triangles: [], parts: [], given: nt };
   for (let t = 0; t < nt; t++) {
     if (!alive[t]) continue;
     for (let k = 0; k < 3; k++) {
@@ -405,5 +405,5 @@ export function simplifyMeshTs(m: MeshData, keep: number): Simplified {
     }
     out.parts.push(tp[t]);
   }
-  return out;
+  return { points: Float64Array.from(out.points), carried: Float64Array.from(out.carried), triangles: Float64Array.from(out.triangles), parts: Float64Array.from(out.parts), given: out.given };
 }

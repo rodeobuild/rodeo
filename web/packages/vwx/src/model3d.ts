@@ -2392,14 +2392,21 @@ export function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
     ...(g.texturePart !== undefined ? { texturePart: g.texturePart } : {}),
     ...(g.textureClamp ? { textureClamp: g.textureClamp } : {}),
   };
-  if (uvs) simpler.uvs = Float64Array.from(s.triangles.flatMap((v) => [s.carried[2 * v], s.carried[2 * v + 1]]));
+  if (uvs) {
+    const uv = new Float64Array(2 * s.triangles.length);
+    s.triangles.forEach((v, i) => {
+      uv[2 * i] = s.carried[2 * v];
+      uv[2 * i + 1] = s.carried[2 * v + 1];
+    });
+    simpler.uvs = uv;
+  }
   if (!cache) simplerCache.set(owner.data, (cache = new Map()));
   cache.set(key, [...(cache.get(key) ?? []), { from: g, simpler }]);
   return simpler;
 }
 
 /** The edges of a mesh (vertex points, three vertex numbers a triangle) that are open or where it turns, as pairs of points. */
-export function creases(points: readonly number[], triangles: readonly number[]): Float64Array {
+export function creases(points: ArrayLike<number>, triangles: ArrayLike<number>): Float64Array {
   const at = (v: number): string => `${points[3 * v]},${points[3 * v + 1]},${points[3 * v + 2]}`;
   const normals: number[][] = [];
   const sides = new Map<string, { a: number; b: number; tris: number[] }>();
