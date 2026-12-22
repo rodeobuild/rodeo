@@ -303,7 +303,7 @@ impl<'a> View<'a> {
     pub(crate) fn f(&self, o: i64) -> R<f64> {
         objects::f64(self.d, o).map_err(|_| Fail)
     }
-    fn c(&self, o: i64) -> R<f64> {
+    pub(crate) fn c(&self, o: i64) -> R<f64> {
         let x = self.f(o)?;
         need(x.is_finite() && x.abs() < 1e7)?;
         Ok(x)
@@ -1017,18 +1017,22 @@ struct DimPointRec {
     element: Option<Guid>,
 }
 
+/// JUSTIFY: a paragraph's justification by its stored number.
+pub(crate) fn justify_of(stored: i32) -> &'static str {
+    match stored {
+        1 => "center",
+        -1 => "right",
+        20 => "full",
+        _ => "left",
+    }
+}
+
 /// One paragraph of a text (from `p` to `end`), its runs added to `runs`.
 fn paragraph(d: &[u8], w: &View, p: i64, end: i64, runs: &mut Vec<Value>) -> R<Value> {
     need(p + 48 <= end)?;
     let from = u32(d, p) as f64;
     let count = u32(d, p + 4) as f64;
-    let justify = match i32(d, p + 8) {
-        0 | -2 => "left",
-        1 => "center",
-        -1 => "right",
-        20 => "full",
-        _ => "left",
-    };
+    let justify = justify_of(i32(d, p + 8));
     // its meaning is not checked, so an odd value is kept as -1 rather than losing the text
     let raw = w.f(p + 36)?;
     let spacing = if raw.is_finite() { raw } else { -1.0 };

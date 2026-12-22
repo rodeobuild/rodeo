@@ -21,6 +21,7 @@ import { MODEL_VIEW_OPTIONS_CLASSES, readModelViewOptions, type ModelViewOptions
 import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { PICTURE_CLASSES, readPictures, type Pictures } from "./pictures.ts";
 import { PLACED_DRAWING_CLASSES, readPlacedDrawings, type PlacedDrawings } from "./placedDrawings.ts";
+import { readSchedules, type Schedules } from "./schedules.ts";
 import { SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
@@ -50,6 +51,8 @@ export interface ArchicadRead {
   readonly pictures?: Pictures;
   /** the drawings placed on the layouts: the plans, sections, elevations and details each sheet shows (placedDrawings.ts) */
   readonly placedDrawings?: PlacedDrawings;
+  /** the schedules those drawings show, as Archicad last drew them (schedules.ts); none when no layout has one */
+  readonly schedules?: Schedules;
   /** Project Info's values by key and the day the file was saved: the title blocks' autotexts (building.ts) */
   readonly planInfo?: AutotextSource;
 }
@@ -75,8 +78,9 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const solidOperations = readSolidOperations(objects);
   const pictures = readPictures(objects);
   const placedDrawings = readPlacedDrawings(objects);
+  const schedules = readSchedules(objects, placedDrawings.placed);
   const planInfo = planAutotextSource(objects.get(PLAN_META_CLASS)?.map((o) => o.data) ?? [], objects.get(PROJECT_INFO_CLASS)?.map((o) => o.data) ?? []);
-  return { attributes, construction, structure, drafting, geometry, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}), ...(placedDrawings.placed.length || placedDrawings.problems ? { placedDrawings } : {}), planInfo };
+  return { attributes, construction, structure, drafting, geometry, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}), ...(placedDrawings.placed.length || placedDrawings.problems ? { placedDrawings } : {}), ...(schedules.schedules.length || schedules.problems ? { schedules } : {}), planInfo };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

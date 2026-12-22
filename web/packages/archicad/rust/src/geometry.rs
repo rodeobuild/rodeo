@@ -364,8 +364,9 @@ pub const PATTERN_WIDTH: u32 = 16;
 pub const PATTERN_HEIGHT: u32 = 32;
 pub const PATTERN_PROPORTION: u32 = 64;
 
-/// A fill's background when it is no pen (geometry.ts): the window's own background, and the colour the fill stores. 0, no pen
-/// either, is a transparent one.
+/// A fill's background when it is no pen (geometry.ts): none, a transparent one; the window's own background; and the colour
+/// the fill stores.
+pub const BACK_NONE: u16 = 0;
 pub const BACK_WINDOW: u16 = 0xffff;
 pub const BACK_OWN: u16 = 1008;
 
