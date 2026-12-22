@@ -450,7 +450,10 @@ worker that fails mid-write rejects with its message.
   turn of the 3D view paints in 360 to 390 ms over about 20 frames. Not measured: the home and the Revit file with a selection,
   what opens no dialog in that state (about half the rows), and how long a first 3D model takes to show after a view switch.
 - Chrome against Node for each export, 2026-12-22, on the same house: only SketchUp was slower in Chrome (a route not taken,
-  below). 3DM is the slowest left there, 3.1 s (4.5 in Node). STL, USDZ, STEP and IGES gave no file to compare.
+  below). 3DM was the slowest left there, 3.1 s, and 3.7 of its 5.2 s in Node was rhino3dm deflating at zlib's level 9, which it
+  has no setting for: its table's level 9 row is now given level 6's numbers before the module starts
+  (`packages/rhino/src/quickDeflate.ts`; left alone when the table isn't there once). 5.2 to 1.8 s in Node, 3.3 to 1.3 s in
+  Chrome, files 0.3% bigger. Checks: `quickDeflate.check.ts`, `scripts/export-check.ts 3dm` 11 of 11 the same. STL, USDZ, STEP and IGES gave no file to compare.
 - EMF, 3DS and PDF exports (and Print) in the same worker, 2026-12-22, from 100,000, 300,000 and 500,000 records. The page is
   held on the Loft: EMF 1,483 to 233 ms, 3DS 850 to 300, PDF 533 to 233; in all they take 1 to 1.4 s longer there. 33 of 33 pairs
   the same bytes over the 11 files (`export-check.ts emf 3ds pdf`; it presses Export in PDF's dialog). Print uses the same job,
