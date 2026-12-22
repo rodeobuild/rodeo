@@ -8034,7 +8034,23 @@ export class Session implements EditSession {
     let box: BBox | null = null;
     for (const d of recs) box = unionBox(box, readBBox(d));
     writeGroupBox(g, box);
-    return [...shell.slice(0, -1), ...recs.map((d) => this.instantiate({ recs: [d], parent: [-1] }, inner)[0]), term];
+    return [...shell.slice(0, -1), ...this.instantiateEach(recs, inner), term];
+  }
+
+  /**
+   * instantiate({ recs: [d], parent: [-1] }, owner)[0] for each record, in order, with the same bytes and GUIDs. The records
+   * are new (made for this call, and not used after it), so with the quick way they are changed in place, not copied.
+   */
+  private instantiateEach(recs: Uint8Array[], owner: bigint): Uint8Array[] {
+    if (!quickPlacing) return recs.map((d) => this.instantiate({ recs: [d], parent: [-1] }, owner)[0]);
+    const ownerBytes = u64Bytes(owner);
+    return recs.map((d) => {
+      putU64(d, 0x26, ownerBytes, owner);
+      setNext(d, true);
+      if (d.length >= 0x18 ? d[0x10] | d[0x11] | d[0x12] | d[0x13] | d[0x14] | d[0x15] | d[0x16] | d[0x17] : u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
+      if (hasGuid(d)) setNewGuid(d);
+      return d;
+    });
   }
 
   convertTo3DPolygons(ids: string[]): string[] {
@@ -8050,7 +8066,8 @@ export class Session implements EditSession {
           out.push(id);
           continue;
         }
-        const polys = objectTriangles(this.doc, rec).flatMap(({ owner, triangles }) => facesOf(triangles).map((f) => poly3dRecord(head, f, owner)));
+        const parts = objectTriangles(this.doc, rec);
+        const polys = poly3dBlock(head, parts) ?? parts.flatMap(({ owner, triangles }) => facesOf(triangles).map((f) => poly3dRecord(head, f, owner)));
         // a 2D object stays as it is
         if (!polys.length) continue;
         // in the object's place, in a group of its class when there are several
@@ -9911,6 +9928,48 @@ export function poly3dRecord(head: Uint8Array, face: readonly number[], like: { 
   writeBBox(d, { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] });
   [...hi, ...lo].forEach((v, i) => setF64(d, 0x9c + 8 * i, v));
   return d;
+}
+
+/**
+ * The 3D polygon records of an object's parts (objectTriangles' owners, in order), one per face: `poly3dBlock` (vwx op
+ * 926) makes them in one call, and they are views of its one buffer. Null when vwx.wasm is not in use: the caller then
+ * makes each with poly3dRecord, as it always did. The records are the same to the byte.
+ */
+export function poly3dBlock(head: Uint8Array, parts: readonly { owner: Rec; triangles: Float64Array }[]): Uint8Array[] | null {
+  if (!parts.length) return [];
+  // one owner's triangles are passed as they are; several are joined into one array
+  const tris = parts.length === 1 ? parts[0].triangles : joinTriangles(parts.map((p) => p.triangles));
+  const starts = new Uint32Array(parts.length + 1);
+  parts.forEach((p, k) => (starts[k + 1] = starts[k] + p.triangles.length));
+  const classes = new Float64Array(parts.map((p) => p.owner.classIndex));
+  const likes = new Uint8Array(ATTR_END * parts.length);
+  const has = new Uint8Array(parts.length);
+  parts.forEach(({ owner }, k) => {
+    if (owner.data.length >= ATTR_END) {
+      likes.set(owner.data.subarray(0, ATTR_END), ATTR_END * k);
+      has[k] = 1;
+    }
+  });
+  const out = wasm.call(926, [head, tris, starts, classes, likes, has]);
+  if (out === NO_WASM) return null;
+  const made = out as { bytes: Uint8Array; ends: Uint32Array; counts: Uint32Array };
+  const recs: Uint8Array[] = new Array(made.ends.length);
+  let at = 0;
+  for (let i = 0; i < made.ends.length; i++) {
+    recs[i] = made.bytes.subarray(at, made.ends[i]);
+    at = made.ends[i];
+  }
+  return recs;
+}
+
+function joinTriangles(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
 
 /** most contours Create Contours makes through one object */

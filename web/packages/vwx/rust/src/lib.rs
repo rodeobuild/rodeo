@@ -186,6 +186,7 @@
 pub mod affine;
 pub mod edit_free;
 pub mod edit_stand;
+pub mod poly3d_block;
 pub mod fast_map;
 pub mod edit_section;
 pub mod edit_geom;
@@ -632,6 +633,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         869..=874 | 1465 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
         920..=925 => return edit_stand::call(op, &input),
+        926 => return poly3d_block::call(op, &input),
         917..=918 => return edit_section::call(op, &input),
         910..=916 | 919 => return edit_free::call(op, &input),
         862..=868 => return edit_walls::call(op, &input),
