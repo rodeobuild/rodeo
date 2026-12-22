@@ -164,99 +164,82 @@ export class RecChunk {
 const chunkHeads = new WeakMap<readonly Rec[], RecChunk>();
 
 /**
- * Bumped whenever a record's type changes (rekey finds it changed). A flat type array (typesOf) is only read while this is
- * unchanged, so it never answers with a type a record no longer has.
+ * Bumped whenever a record's type changes (rekey finds it changed). A chunk's types (chunkTypes) are only read while this is
+ * unchanged, so they never answer with a type a record no longer has.
  */
 let kindRevision = 0;
 
-/** A list's flat types, once it has been scanned by type twice (the first scan reads the records as they are). */
-const typeArrays = new WeakMap<Chunked<Rec>, { rev: number; scans: number; types: Uint8Array | null }>();
-
-/**
- * The types of a record list's records, by index, as one flat array (`types[i] === list.get(i).type`). A Chunked list
- * never changes, so the array is kept per list and rebuilt only after a record's type changed (kindRevision). Built on the
- * second scan of a list, so a list read once costs no more than it did.
- */
-export function typesOf(list: Chunked<Rec>): Uint8Array | null {
-  let e = typeArrays.get(list);
-  if (!e || e.rev !== kindRevision) {
-    e = { rev: kindRevision, scans: 0, types: null };
-    typeArrays.set(list, e);
-  }
-  if (e.types) return e.types;
-  e.scans++;
-  if (e.scans < 2) return null;
-  const types = new Uint8Array(list.length);
-  let at = 0;
-  for (const c of list.chunkArrays()) for (let j = 0; j < c.length; j++) types[at++] = c[j]!.type;
-  e.types = types;
-  return types;
+/** The types of a chunk's records: each one's in order, and which there are (a bit each: a type is one byte). */
+interface ChunkTypes {
+  rev: number;
+  readonly types: Uint8Array;
+  readonly has: Uint32Array;
 }
 
-/**
- * The first record of `list` whose type is `type` and that `pred` (if given) is true of, as `list.find` would give it
- * (in list order). Reads the flat type array once the list has been scanned by type before.
- */
+/** Each chunk's types, by the chunk's array: every list that keeps the chunk shares them, so an edit reads only those it made. */
+const typeArrays = new WeakMap<readonly Rec[], ChunkTypes>();
+
+/** The types of the records of `chunk` (a Chunked's own array, never changed). */
+export function chunkTypes(chunk: readonly Rec[]): ChunkTypes {
+  let e = typeArrays.get(chunk);
+  if (e && e.rev === kindRevision) return e;
+  e = { rev: kindRevision, types: new Uint8Array(chunk.length), has: new Uint32Array(8) };
+  for (let j = 0; j < chunk.length; j++) {
+    const t = chunk[j]!.type;
+    e.types[j] = t;
+    e.has[t >>> 5] |= 1 << (t & 31);
+  }
+  typeArrays.set(chunk, e);
+  return e;
+}
+
+/** The first record of `list` whose type is `type` and that `pred` (if given) is true of, as `list.find` would give it (in list order). */
 export function findRecOfType(list: Chunked<Rec>, type: number, pred?: (r: Rec) => unknown): Rec | undefined {
-  const types = typesOf(list);
-  if (types === null) return list.find((r) => r.type === type && (!pred || pred(r)));
-  let at = 0;
   for (const c of list.chunkArrays()) {
-    for (let j = 0; j < c.length; j++, at++) {
-      if (types[at] !== type) continue;
-      const r = c[j]!;
-      if (!pred || pred(r)) return r;
-    }
+    const { types, has } = chunkTypes(c);
+    if (!(has[type >>> 5]! & (1 << (type & 31)))) continue;
+    for (let j = types.indexOf(type); j >= 0; j = types.indexOf(type, j + 1)) if (!pred || pred(c[j]!)) return c[j]!;
   }
   return undefined;
 }
 
 /** The records of `list` whose type is `type` and that `pred` (if given) is true of, in list order (as list.filter would give them). */
 export function filterRecsOfType(list: Chunked<Rec>, type: number, pred?: (r: Rec) => unknown): Rec[] {
-  const types = typesOf(list);
-  if (types === null) return list.filter((r) => r.type === type && (!pred || pred(r)));
   const out: Rec[] = [];
-  let at = 0;
   for (const c of list.chunkArrays()) {
-    for (let j = 0; j < c.length; j++, at++) {
-      if (types[at] !== type) continue;
-      const r = c[j]!;
-      if (!pred || pred(r)) out.push(r);
-    }
+    const { types, has } = chunkTypes(c);
+    if (!(has[type >>> 5]! & (1 << (type & 31)))) continue;
+    for (let j = 0; j < types.length; j++) if (types[j] === type && (!pred || pred(c[j]!))) out.push(c[j]!);
   }
   return out;
 }
 
-/**
- * findRecOfType for a set of types: the first record whose type `isType` accepts (and `pred`, if given, is true of), in
- * list order. Reads the flat type array like findRecOfType; a list read once is scanned on its records.
- */
+/** The types `isType` accepts, as chunkTypes gives a chunk's. */
+function typeBits(isType: (type: number) => boolean): Uint32Array {
+  const bits = new Uint32Array(8);
+  for (let t = 0; t < 256; t++) if (isType(t)) bits[t >>> 5] |= 1 << (t & 31);
+  return bits;
+}
+
+/** findRecOfType for a set of types: the first record whose type `isType` accepts (and `pred`, if given, is true of), in list order. */
 export function findRecIf(list: Chunked<Rec>, isType: (type: number) => boolean, pred?: (r: Rec) => unknown): Rec | undefined {
-  const types = typesOf(list);
-  if (types === null) return list.find((r) => isType(r.type) && (!pred || pred(r)));
-  let at = 0;
+  const bits = typeBits(isType);
   for (const c of list.chunkArrays()) {
-    for (let j = 0; j < c.length; j++, at++) {
-      if (!isType(types[at]!)) continue;
-      const r = c[j]!;
-      if (!pred || pred(r)) return r;
-    }
+    const { types, has } = chunkTypes(c);
+    if (!has.some((b, k) => b & bits[k]!)) continue;
+    for (let j = 0; j < types.length; j++) if (bits[types[j]! >>> 5]! & (1 << (types[j]! & 31)) && (!pred || pred(c[j]!))) return c[j]!;
   }
   return undefined;
 }
 
 /** filterRecsOfType for a set of types: the records whose type `isType` accepts and `pred` (if given) is true of, in list order. */
 export function filterRecsIf(list: Chunked<Rec>, isType: (type: number) => boolean, pred?: (r: Rec) => unknown): Rec[] {
-  const types = typesOf(list);
-  if (types === null) return list.filter((r) => isType(r.type) && (!pred || pred(r)));
+  const bits = typeBits(isType);
   const out: Rec[] = [];
-  let at = 0;
   for (const c of list.chunkArrays()) {
-    for (let j = 0; j < c.length; j++, at++) {
-      if (!isType(types[at]!)) continue;
-      const r = c[j]!;
-      if (!pred || pred(r)) out.push(r);
-    }
+    const { types, has } = chunkTypes(c);
+    if (!has.some((b, k) => b & bits[k]!)) continue;
+    for (let j = 0; j < types.length; j++) if (bits[types[j]! >>> 5]! & (1 << (types[j]! & 31)) && (!pred || pred(c[j]!))) out.push(c[j]!);
   }
   return out;
 }
@@ -292,7 +275,7 @@ export class Rec {
     this.kind = data[0x19];
   }
 
-  /** Reads the owner and type again from `data` (see ownerLo). A changed type bumps kindRevision (see typesOf). */
+  /** Reads the owner and type again from `data` (see ownerLo). A changed type bumps kindRevision (see chunkTypes). */
   rekey(): void {
     const d = this.data;
     this.keyed = d;
@@ -614,6 +597,50 @@ export interface Rehung {
 }
 
 /**
+ * rehangSpliced for an edit that put a record in the place of each it took out, of the same owner and type (a move, a colour, a
+ * layer hidden): what decides where a record hangs is as it was, so every record hangs where it hung, those the new records
+ * hold on them. No walk: a layer's or a group's own record changed had everything it holds walked. Null, having changed
+ * nothing, for any other edit.
+ */
+function rehangInPlace(roots: readonly Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number, splices: readonly Splice[]): Rehung | null {
+  if (!gone.length || gone.length !== fresh.length) return null;
+  for (const s of splices) if (s.del !== s.add) return null;
+  for (let k = 0; k < gone.length; k++) {
+    const a = gone[k]!;
+    const b = fresh[k]!;
+    // (a record that only moved is marked as put back)
+    if (a.mark !== stamp || a.keyed !== a.data || b.keyed !== b.data || a.kind !== b.kind || a.ownerLo !== b.ownerLo || a.ownerHi !== b.ownerHi) return null;
+    // (a new record holds nothing yet)
+    if (b.children.length) return null;
+  }
+  const now = new Map<Rec, Rec>();
+  for (let k = 0; k < gone.length; k++) now.set(gone[k]!, fresh[k]!);
+  // each holder of a changed record, by the record as it is now, with its list made anew
+  const lists = new Map<Rec | null, Rec[]>();
+  let to = 0;
+  for (let k = 0; k < gone.length; k++) {
+    const a = gone[k]!;
+    const b = fresh[k]!;
+    const holder = a.parent;
+    let list = lists.get(holder);
+    if (!list) lists.set(holder, (list = (holder ? holder.children : roots).slice()));
+    list[firstFrom(holder ? holder.children : roots, a.index)] = b;
+    b.parent = holder ? (now.get(holder) ?? holder) : null;
+    let last = a;
+    while (last.children.length) last = last.children[last.children.length - 1]!;
+    if (last.index >= to) to = last.index + 1;
+  }
+  for (let k = 0; k < gone.length; k++) {
+    const a = gone[k]!;
+    const b = fresh[k]!;
+    b.children = lists.get(a) ?? a.children;
+    for (const c of b.children) c.parent = b;
+  }
+  for (const [holder, list] of lists) if (holder && !now.has(holder)) holder.children = list;
+  return { roots: lists.get(null) ?? roots.slice(), from: splices[0]!.start, to, was: to };
+}
+
+/**
  * rehang for an edit whose splices are known (Model.rebuild's splicedRecs: `gone` marked `stamp`, `fresh` `stamp + 1`;
  * `splices` each at where it starts in the records before any applies), walking only where the tree can have changed:
  * from each splice (its open lists those after the record before it, stackAfter), through the records it put in, and
@@ -629,6 +656,8 @@ export interface Rehung {
  * rehangTuning.walkCost records or fewer, or past a few thousand splices: rehang it whole.
  */
 export function rehangSpliced(recs: Chunked<Rec>, roots: readonly Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number, splices: readonly Splice[]): Rehung | null {
+  const same = rehangInPlace(roots, gone, fresh, stamp, splices);
+  if (same) return same;
   // A walk costs about what rehang spends on 50 to 100 records (its start, the holders it remakes over it, a few
   // lookups), so with a splice for every rehangTuning.walkCost records or fewer, rehang walks them all for no more
   // (moving or reclassing hundreds or thousands of groups).

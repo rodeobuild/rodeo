@@ -3119,6 +3119,21 @@ export function writeLight(d: Uint8Array, change: LightChange): void {
 }
 
 /**
+ * The lists of faces known to hold no light, by the list itself (made anew when any of them changes): an imported model's
+ * meshes have hundreds of thousands of faces, looked through again after every edit (13 ms on a home of 1.27 million records).
+ */
+const unlitFaces = new WeakSet<readonly Rec[]>();
+
+/** Whether a mesh holds only plain records with nothing in them: no light, nor anything that could place one. */
+function onlyPlain(mesh: Rec): boolean {
+  const list = mesh.children;
+  if (unlitFaces.has(list)) return true;
+  if (list.some((c) => c.children.length > 0 || c.type === LIGHT || c.type === PLUGIN || c.type === SYMBOL_INSTANCE)) return false;
+  unlitFaces.add(list);
+  return true;
+}
+
+/**
  * The light objects the design layers place, through their groups, symbols and plug-ins, in the
  * model's frame, by layer. A Heliodon's own light is left out: it is the sun.
  */
@@ -3129,6 +3144,7 @@ export function buildLights3d(doc: Model, kept: ReadonlyMap<Rec, Light3D[]> = ne
   const lit = (r: Rec, depth: number): boolean => {
     let v = holds.get(r);
     if (v !== undefined) return v;
+    if (r.type === MESH && onlyPlain(r)) return false;
     holds.set(r, false);
     v = r.children.some((c) => {
       if (c.type === LIGHT) return true;

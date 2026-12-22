@@ -154,6 +154,15 @@ const ops: [string, () => unknown][] = [
   ["record format", () => s.createRecordFormat(`Check format ${Math.floor(rand() * 1e9)}`, [{ name: "Count", kind: "integer", value: 2 }, { name: "Name", kind: "text", value: "door" }])],
   ["attach record", () => s.attachRecord(anyObjects(2), pick([...model.names].filter(([, n]) => n.startsWith("Check format")).map(([i]) => i)))],
   ["heliodon", () => s.makeHeliodon(pick(design()), { x: num(), y: num() })],
+  // a record that holds others put back changed, in its place: what it holds hangs on the new one
+  ["hide a layer", () => s.setLayerVisibility(pick(design()), pick(["visible", "hidden", "grayed"] as const))],
+  ["layer scale", () => s.setLayerScale(pick(design()), 1 + Math.floor(rand() * 100))],
+  ["group", () => s.groupObjects(s.doc.objects(pick(design())).filter((o) => o.parentId === null).slice(0, 4).map((o) => o.id))],
+  ["move in a group", () => {
+    const inside = design().flatMap((l) => s.doc.objects(l)).filter((o) => o.parentId !== null && !o.id.includes("/") && s.doc.object(o.parentId)?.type === 11);
+    if (!inside.length) throw new Error("no group yet");
+    s.moveObjects([pick(inside).id], num(), num());
+  }],
   ["undo", () => s.undo()],
   ["undo twice", () => { s.undo(); s.undo(); }],
   ["redo", () => s.redo()],

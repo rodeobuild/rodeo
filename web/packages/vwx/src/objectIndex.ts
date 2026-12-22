@@ -55,6 +55,12 @@ export interface Index {
  */
 export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[] | Int32Array, unlisted?: boolean) => void;
 
+/** Parts of an object to index: `targets` with all they hold, and the groups `through` which they are reached (from the object down). */
+export interface Within {
+  readonly through: ReadonlySet<Rec>;
+  readonly targets: ReadonlySet<Rec>;
+}
+
 /** What the index is built from. */
 export interface IndexSource {
   readonly recs: ListOf<Rec>;
@@ -83,10 +89,10 @@ export interface IndexSource {
    */
   readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
   /**
-   * What indexes an object directly on `layer`, with everything it holds, through `add`. With `inside`, the groups and then the
-   * object to go down to from it (each directly in the one before): only they, and what the last one holds.
+   * What indexes an object directly on `layer`, with everything it holds, through `add`; with `within`, only the parts of it
+   * that names.
    */
-  visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec, inside?: readonly Rec[]) => void;
+  visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec, within?: Within) => void;
   /**
    * The layers' walks from the module, in `layers` order (ModuleLayer), or null to walk them here. A whole build takes
    * them when they are there for these layers (the same ids and records); a walk the module hands back is walked here.
@@ -464,8 +470,10 @@ export class ObjectIndex {
     const l = src.layers[at];
     if (l.rec.index !== p.start || lastOf(l.rec) !== p.end) return null;
     const { objects, recs } = prev.idx;
-    // the objects to read again, each with the groups it is in (outermost first), and the groups that changed
-    const targets = new Map<Rec, Rec[]>();
+    // the objects to read again, the groups they are in, what of both is directly on the layer, and the groups that changed
+    const targets = new Set<Rec>();
+    const through = new Set<Rec>();
+    const tops = new Set<Rec>();
     const groups = new Set<Rec>();
     let deep = false;
     for (let i = s; i < ea; i++) {
@@ -489,36 +497,30 @@ export class ObjectIndex {
       }
       const target = path[k];
       if (k > 0) deep = true;
-      if (!targets.has(target)) targets.set(target, path.slice(0, k));
+      targets.add(target);
+      for (let j = 0; j < k; j++) through.add(path[j]);
+      tops.add(path[0]);
     }
     // (many of them: reading the whole of it again costs no more)
     if (!deep || targets.size * 4 > p.list.length) return null;
-    // read them again, the index left alone
+    // a group that changed with nothing in it that did
+    for (const g of groups) if (!through.has(g)) return null;
+    // read them again, the index left alone: one walk of each group, whatever number of its objects changed
     type Added = Parameters<AddObject>;
     const read: { old: ObjectInfo; adds: Added[] }[] = [];
-    let adds: Added[] = [];
-    const visit = src.visitor(l.rec, l.id, (...added) => void adds.push(added));
-    for (const [target, inside] of targets) {
-      adds = [];
-      const path = [...inside, target];
-      visit(path[0], path.slice(1));
-      // the groups on the way down come first
-      if (adds.length <= inside.length || adds[inside.length][1] !== target) return null;
-      for (let k = 0; k < inside.length; k++) {
-        if (adds[k][1] !== inside[k]) return null;
-        if (!groups.delete(inside[k])) continue;
-        const old = objects.get(adds[k][0].id);
-        if (!old) return null;
-        read.push({ old, adds: [adds[k]] });
-      }
-      const own = adds.slice(inside.length);
-      const old = objects.get(own[0][0].id);
+    const visit = src.visitor(l.rec, l.id, (...added) => {
+      const rec = added[1];
+      if (rec && (through.has(rec) || targets.has(rec))) read.push({ old: objects.get(added[0].id)!, adds: [added] });
+      else read[read.length - 1].adds.push(added);
+    });
+    for (const top of tops) visit(top, { through, targets });
+    if (read.length !== through.size + targets.size) return null;
+    for (const { old, adds } of read) {
+      if (!old) return null;
+      const [info, rec] = adds[0];
       // it still draws in plan or still doesn't, which a mesh beside it goes by (a mesh's own shape is made when read, and never counts)
-      if (!old || (target.type !== MESH && (old.shape === null) !== (own[0][0].shape === null))) return null;
-      read.push({ old, adds: own });
+      if (rec!.type !== GROUP && rec!.type !== MESH && (old.shape === null) !== (info.shape === null)) return null;
     }
-    // a group that changed with nothing in it that did
-    if (groups.size) return null;
     // each is where it was, with as many objects of the same ids after it
     const list = p.list.slice();
     const places = new Map<ObjectInfo, number>();
@@ -542,6 +544,8 @@ export class ObjectIndex {
     const idx: Index = { byLayer: new Map(prev.idx.byLayer), objects, recs, classCounts: prev.idx.classCounts };
     const recheck = new Set<string>();
     for (const { old, adds: own } of read) {
+      // a group as it was, on the way to what changed
+      if (through.has(own[0][1]!) && !groups.has(own[0][1]!)) continue;
       const from = places.get(old)!;
       const made: ObjectInfo[] = [];
       const add = this.adder(idx, made, l.counted, recheck);

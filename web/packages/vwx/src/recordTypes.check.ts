@@ -1,10 +1,10 @@
-// Checks records.ts's flat type array (typesOf) and the scans that read it (findRecOfType, filterRecsOfType) against the
+// Checks records.ts's types by chunk (chunkTypes) and the scans that read it (findRecOfType, filterRecsOfType) against the
 // per-record answers (`r.type`, list.find, list.filter) to the bit: on blank drawings and on the public vwx samples
 // (VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx, the 15 MB-class floor plan and smaller), after
 // random edit sequences (Chunked.spliceRuns with new records added and removed) and random type changes (a type byte
 // written and rekey()ed, which must bump the cache). Every position of every list is compared; every scan is compared
 // with its naive form for each type present and some absent ones. Also timed: a scan of every type, naive against the
-// flat array, on the largest sample read here.
+// types by chunk, on the largest sample read here.
 //   npx tsx packages/vwx/src/recordTypes.check.ts </dev/null   (from web/)
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
-import { Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, typesOf } from "./records.ts";
+import { Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, chunkTypes } from "./records.ts";
 import type { Chunked } from "./chunked.ts";
 import { wasm } from "./wasm.ts";
 
@@ -57,12 +57,14 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Every position of `list` against its record, as typesOf gives them (twice: the second scan builds the array). */
+/** Every position of `list` against its record, as chunkTypes gives them. */
 function compareTypes(list: Chunked<Rec>, tag: string): void {
   listsCompared++;
-  typesOf(list);
-  const types = typesOf(list);
-  if (types === null) return fail(tag, "no flat array on the second scan");
+  const types = list.chunkArrays().flatMap((c) => {
+    const { types, has } = chunkTypes(c);
+    for (let t = 0; t < 256; t++) if (types.includes(t) !== !!(has[t >>> 5] & (1 << (t & 31)))) fail(tag, `type ${t}: its bit is wrong`);
+    return [...types];
+  });
   if (types.length !== list.length) return fail(tag, `length ${types.length} against ${list.length}`);
   for (let i = 0; i < list.length; i++) {
     positions++;
@@ -212,7 +214,6 @@ async function main(): Promise<void> {
       }
       return best;
     };
-    typesOf(big);
     const naive = timeIt(() => {
       for (const t of types) big!.filter((r) => r.type === t);
     });
@@ -220,7 +221,7 @@ async function main(): Promise<void> {
       for (const t of types) filterRecsOfType(big!, t);
     });
     console.log(`timing on ${bigPath.split("/").pop()} (${big.length} records, ${types.length} types, best of 3): ` +
-      `filter by type naive ${naive.toFixed(2)} ms, flat array ${flat.toFixed(2)} ms`);
+      `filter by type naive ${naive.toFixed(2)} ms, by chunk ${flat.toFixed(2)} ms`);
   }
 
   console.log(`samples read: ${sampleCount}; lists compared: ${listsCompared}; positions compared: ${positions}; ` +

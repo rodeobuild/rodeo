@@ -5,7 +5,7 @@
 // here touches the window, so checks run it under Node on a blank drawing.
 
 import { formatArea, formatLength, formatVolume } from "@rodeo.build/vwx/units";
-import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { choicesOf, valuesOf, type BuildContext, type BuildingKind, type FieldDef, type Gesture, type Values } from "./kind.ts";
 import { facesProblem, type Built, type PlanItem, type SolidPart } from "./kit.ts";
 import { materialOf } from "./materials.ts";
@@ -241,16 +241,29 @@ export function pathOf(s: EditSession, id: string): { points: Pt[]; closed: bool
   return Array.isArray(points) && points.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)) ? { points, closed: found.kind.closed !== false } : null;
 }
 
-/** Every building object in the drawing, by id. */
-export function buildingsIn(s: EditSession): { id: string; kind: BuildingKind }[] {
-  const out: { id: string; kind: BuildingKind }[] = [];
-  for (const layer of s.doc.layers()) {
-    for (const o of s.doc.objects(layer.id)) {
-      const found = o.parentId === null ? buildingOf(s, o.id) : null;
-      if (found) out.push({ id: o.id, kind: found.kind });
+/** The building objects found in each drawing, for the change of it they were found at. */
+const found = new WeakMap<VwxDocument, { readonly at: number; readonly list: readonly { id: string; kind: BuildingKind }[] }>();
+
+/**
+ * Every building object in the drawing, by id. Asked several times after every edit (the joins and curved doors kept in step),
+ * so found once for each change, by each plug-in's name: reading every object's records took 46 ms of each edit of a
+ * Revit project with none.
+ */
+export function buildingsIn(s: EditSession): readonly { id: string; kind: BuildingKind }[] {
+  const doc = s.doc;
+  const at = doc.revision();
+  const known = found.get(doc);
+  if (known?.at === at) return known.list;
+  const list: { id: string; kind: BuildingKind }[] = [];
+  for (const layer of doc.layers()) {
+    for (const o of doc.objects(layer.id)) {
+      const name = o.parentId === null ? doc.pluginNameOf(o.id) : null;
+      const kind = name === null ? undefined : buildingKind(name);
+      if (kind) list.push({ id: o.id, kind });
     }
   }
-  return out;
+  found.set(doc, { at, list });
+  return list;
 }
 
 export type { Values };

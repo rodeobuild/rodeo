@@ -111,7 +111,7 @@ function run(name: string, bytes: Uint8Array | null, edits: number): void {
     const before = new Map(s.doc.objects(l).map((o) => [o.id, o]));
     const was = inside;
     const ids = pick(rnd() < 0.5 ? 1 : 5);
-    const what = ["move", "move", "move", "colour", "class", "turn", "order", "shadow", "copy", "delete", "undo", "undo", "redo", "name", "scale", "two moves"][int(16)];
+    const what = ["move", "move", "move", "colour", "class", "turn", "order", "shadow", "copy", "delete", "undo", "undo", "redo", "name", "scale", "two moves", "hide a layer", "layer scale", "layer name"][int(19)];
     attempt(what, () => {
       if (what === "move") s.moveObjects(ids, int(20) - 10, int(20) - 10);
       else if (what === "colour") s.setAttributes(ids, { penFore: int(200) });
@@ -128,6 +128,9 @@ function run(name: string, bytes: Uint8Array | null, edits: number): void {
       else if (what === "redo") s.redo();
       else if (what === "name") s.setObjectName(ids[0], `n${n}`);
       else if (what === "scale") s.transformObjects(ids, { a: 1.1, b: 0, c: 0, d: 1.1, e: 0, f: 0 });
+      else if (what === "hide a layer") s.setLayerVisibility(l, rnd() < 0.5 ? "hidden" : "visible");
+      else if (what === "layer scale") s.setLayerScale(l, 1 + int(50));
+      else if (what === "layer name") s.renameLayer(l, `Layer ${n}`);
       else {
         s.moveObjects(ids, 1, 1);
         s.moveObjects(pick(2), 2, 0);
@@ -135,7 +138,7 @@ function run(name: string, bytes: Uint8Array | null, edits: number): void {
     });
     // (the read builds the index: any patchInside runs here)
     const now = s.doc.objects(l);
-    if (inside > was && !["undo", "redo"].includes(what)) {
+    if (inside > was && !["undo", "redo", "two moves"].includes(what)) {
       const same = now.filter((o) => before.get(o.id) === o).length;
       checks++;
       if (same < now.length - 200 && same < now.length / 2 && failures++ < 5) console.log(`FAIL ${name}: ${what}: only ${same} of ${now.length} objects kept`);

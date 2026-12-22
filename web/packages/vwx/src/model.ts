@@ -84,7 +84,7 @@ import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswe
 import { model3dByRuns, modelTreeByRuns } from "./model3dRuns.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex } from "./objectIndex.ts";
+import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex, type Within } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { CLOUD_COLOURS, CLOUD_PLUGIN, type CloudColour, isCloudRecord, readCloud } from "./cloudObject.ts";
@@ -95,7 +95,7 @@ import { RESOURCE_TYPES, collationRanksOf, pictureColour, pictureImage, PREVIEW_
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsOfType, findRecOfType, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsIf, filterRecsOfType, findRecOfType, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -1659,17 +1659,16 @@ export class Model implements VwxDocument {
     if (!local || gone.some(listed) || fresh.some(listed)) {
       this.symbols = new Map();
       this.worksheets = new Map();
-      // (chunk by chunk: a Chunked list's iterator makes a result object per record)
-      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) {
+      for (const r of filterRecsIf(this.recList, (t) => t === 16 || t === WORKSHEET)) {
         if (r.type === 16) this.symbols.set(r.nameIndex, r);
-        else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
+        else this.worksheets.set(r.nameIndex, r);
       }
     }
     // the record formats, found by name: kept while the edit left the formats where they were (as the symbols are)
     const formatted = (r: Rec): boolean => r.type === RECORD_FORMAT;
     if (!local || gone.some(formatted) || fresh.some(formatted)) {
       this.formatRecs = new Map();
-      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
+      for (const r of filterRecsOfType(this.recList, RECORD_FORMAT)) if (!this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
     }
     if (!sameRoots) {
       this.palette = readPalette(this.roots.find((r) => r.type === 80));
@@ -2061,7 +2060,7 @@ export class Model implements VwxDocument {
 
   lineTypes(): LineType[] {
     // they sit beside the classes (under the type-57 list) in the sample; search everywhere
-    this.lineTypeList ??= (this.heldFirst(LINE_TYPES_OP, (id) => [id]) as LineType[] | null) ?? readLineTypes(this.recChunks, this.names);
+    this.lineTypeList ??= (this.heldFirst(LINE_TYPES_OP, (id) => [id]) as LineType[] | null) ?? readLineTypes(filterRecsOfType(this.recChunks, LINE_TYPE), this.names);
     return this.lineTypeList.map((t) => ({ ...t, dashes: [...t.dashes] }));
   }
 
@@ -2322,14 +2321,12 @@ export class Model implements VwxDocument {
         plan: boolean,
         held: Held,
         unlisted: boolean,
-        path?: readonly Rec[],
-        depth = 0,
+        only?: Rec,
+        within?: Within,
       ) => {
-        // the one object to visit of what `parent` holds, when the walk goes down a path
-        const only = path && depth < path.length ? path[depth] : undefined;
         // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
         if (!only && (parent.children.length === 0 || (parent.type === MESH && meshKids(parent).onlyFaces))) return;
-        const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
+        const kids = only ? [only] : within?.through.has(parent) ? objectChildren(parent).filter((c) => within.through.has(c) || within.targets.has(c)) : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
           if (c.type === DLVP_LAYER || c === notes) continue;
@@ -2398,11 +2395,11 @@ export class Model implements VwxDocument {
             const f = planFrame(c.data, c.type);
             visit(c, id, f ? composeAffine(m, f) : m, clip, undefined, inner, upright, plan, gives, hidden);
           } else if (parent.type !== VIEWPORT || viewportGroupDrawn(c)) {
-            visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden, path, depth + 1);
+            visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden, undefined, within?.through.has(c) ? within : undefined);
           }
         }
       };
-      return (top: Rec, inside: readonly Rec[] = []) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, [top, ...inside]);
+      return (top: Rec, within?: Within) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top, within);
     };
     return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() }, fromModule: () => this.moduleLayers(layers) };
   }
@@ -2940,7 +2937,7 @@ export class Model implements VwxDocument {
   private dlvpsOn(layer: Rec): Rec[] {
     if (!this.dlvps) {
       this.dlvps = new Map();
-      for (const r of this.recChunks) {
+      for (const r of filterRecsOfType(this.recChunks, PLUGIN)) {
         if (!isDesignLayerViewport(r)) continue;
         let p = r.parent;
         while (p && p.type === GROUP) p = p.parent;
@@ -2997,7 +2994,7 @@ export class Model implements VwxDocument {
       this.cachedViewStyles.set(layerId, held[0]);
       return held[0];
     }
-    this.vizs ??= readDataViz(this.recChunks);
+    this.vizs ??= readDataViz(filterRecsOfType(this.recChunks, AUX));
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
     const sheet = this.layerRec(layerId);
@@ -3287,8 +3284,8 @@ export class Model implements VwxDocument {
     const held = this.heldFirst(FORMULA_RECORDS_OP, (id) => [id]);
     if (held) return formulaRecordsOfFlat(held).sort((a, b) => a.name.localeCompare(b.name));
     const out: { name: string; plugin: boolean; fields: string[] }[] = [];
-    for (const r of this.recChunks) {
-      if (r.type !== RECORD_FORMAT || !r.nameIndex) continue;
+    for (const r of filterRecsOfType(this.recChunks, RECORD_FORMAT)) {
+      if (!r.nameIndex) continue;
       const def = this.formatDef(r.nameIndex);
       const name = this.names.get(r.nameIndex);
       if (def && name !== undefined) out.push({ name, plugin: def.parametric, fields: def.fields.map((f) => f.name) });
@@ -3361,7 +3358,7 @@ export class Model implements VwxDocument {
       const held = heldList && withHeldPreviews(heldList, (i) => this.dataList.get(i));
       const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
       this.resourceList = list && (ascii ? list : sortResources(list));
-      this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+      this.resourceList ??= readResources(filterRecsIf(this.recChunks, (t) => RESOURCE_TYPES.has(t)), this.names, (index) => this.formatDef(index));
     }
     return this.resourceList;
   }
@@ -3424,7 +3421,7 @@ export class Model implements VwxDocument {
    * component pieces are tested one by one, each by its own material.
    */
   private vizStyles(guids: readonly string[], layers: readonly Rec[]): Map<string, StyleOverride> | null {
-    this.vizs ??= readDataViz(this.recChunks);
+    this.vizs ??= readDataViz(filterRecsOfType(this.recChunks, AUX));
     const vizs = guids.map((g) => this.vizs!.get(g)).filter((v): v is DataViz => !!v);
     if (vizs.length === 0) return null;
     return this.stylesOf(vizs, layers);
@@ -3766,7 +3763,7 @@ export class Model implements VwxDocument {
   }
 
   dataVizs(): readonly DataViz[] {
-    return [...(this.vizs ??= readDataViz(this.recChunks)).values()];
+    return [...(this.vizs ??= readDataViz(filterRecsOfType(this.recChunks, AUX))).values()];
   }
 
   pluginPath(id: string): string | null {
@@ -3837,7 +3834,7 @@ export class Model implements VwxDocument {
       const at = this.heldFirst(CAMERA_RECS_OP, (id) => [id]) as Uint32Array | null;
       if (at) this.cameraRecs = Array.from(at, (i) => this.recList.get(i)!);
     }
-    this.cameraRecs ??= this.recChunks.chunkArrays().flatMap((chunk) => chunk.filter((r) => r.type === PLUGIN && this.pluginName(r) === CAMERA_PLUGIN));
+    this.cameraRecs ??= filterRecsOfType(this.recChunks, PLUGIN, (r) => this.pluginName(r) === CAMERA_PLUGIN);
     for (const r of this.cameraRecs) {
       let layer: Rec | null = null;
       let viewport: Rec | null = null;
@@ -3882,8 +3879,8 @@ export class Model implements VwxDocument {
     }
     if (!this.storyList) {
       const out: StoryInfo[] = [];
-      for (const r of this.recChunks) {
-        const story = isStory(r) ? readStory(r.data) : null;
+      for (const r of filterRecsOfType(this.recChunks, AUX, isStory)) {
+        const story = readStory(r.data);
         const name = this.names.get(r.nameIndex);
         if (!story || name === undefined) continue;
         out.push({
@@ -3903,7 +3900,7 @@ export class Model implements VwxDocument {
 
   /** The record of the story with name index `index`, or null. */
   storyRec(index: number): Rec | null {
-    return this.recChunks.find((r) => r.nameIndex === index && isStory(r)) ?? null;
+    return findRecOfType(this.recChunks, AUX, (r) => r.nameIndex === index && isStory(r)) ?? null;
   }
 
   recordFormats(): { format: number; name: string }[] {
@@ -3914,8 +3911,8 @@ export class Model implements VwxDocument {
         this.formatList = held.sort((a, b) => a.name.localeCompare(b.name));
       } else {
         const out: { format: number; name: string }[] = [];
-        for (const r of this.recChunks) {
-          if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
+        for (const r of filterRecsOfType(this.recChunks, RECORD_FORMAT)) {
+          if (!r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
           out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
         }
         this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
@@ -3945,7 +3942,7 @@ export class Model implements VwxDocument {
       return def;
     }
     this.formatDefs = new Map();
-    for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+    for (const r of filterRecsOfType(this.recChunks, RECORD_FORMAT)) if (r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     return this.formatDefs.get(index) ?? null;
   }
 

@@ -1,0 +1,160 @@
+// Times the editor's everyday commands in a real Chromium, from the call to the frame that shows it: moves, colours, deletes,
+// undo, groups, classes and new objects on big drawings. view-bench.ts times the views, edit-bench.ts the edits without an editor.
+//
+//   npx tsx scripts/ops-bench.ts                every drawing, a line a command
+//   npx tsx scripts/ops-bench.ts dwg ifc        the drawings whose name has one of these words
+//   npx tsx scripts/ops-bench.ts --top 12 --op "delete one" dwg     with the functions that took the most time in that command
+//
+// Each command runs three times (after one to warm up): the line gives the median, then the three. It needs Playwright and the
+// public samples, as view-bench.ts does, and a machine with nothing else running. BENCH_PORT sets the port (5480 by default).
+
+import { execSync } from "node:child_process";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import { createServer } from "vite";
+
+const DRAWINGS: readonly { readonly name: string; readonly file: string }[] = [
+  { name: "vwx 2018, many records", file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx" },
+  { name: "dwg 2018 blocks", file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg" },
+  { name: "ifc4 house", file: "ifc/IFC4/ifc4rac_basic_sample_project.ifc" },
+  { name: "sh3d home", file: "sh3d/gallery_Loft_Apartment-compressed.sh3d" },
+  { name: "rvt omar", file: "rvt/found-2026-12-07b/omar-studio-34.rvt" },
+];
+const SAMPLES = process.env.SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples");
+
+/** Each command, run in the page: `s` the session, `ids` the layer's objects not in groups of the file's own making, `n` which run it is. */
+const OPS: readonly [string, string][] = [
+  ["select one", "d.setSelection([ids[(n * 37) % ids.length]])"],
+  ["select 200", "d.setSelection(ids.slice(n, n + 200))"],
+  ["move one", "s.moveObjects([ids[ids.length >> 1]], 10, 0)"],
+  ["move 200", "s.moveObjects(ids.slice(0, 200), 10, 0)"],
+  ["colour one", "s.setAttributes([ids[ids.length >> 1]], { penFore: 5 + n })"],
+  ["class one", "s.setObjectClass([ids[ids.length >> 1]], n % 2 ? doc.classes()[0].index : doc.classes().at(-1).index)"],
+  ["duplicate one", "s.duplicateObjects([ids[ids.length >> 1]], 50, 50)"],
+  ["delete one", "s.deleteObjects([ids[(ids.length >> 1) + 5 + n]])"],
+  ["undo", "s.undo()"],
+  ["redo", "s.redo()"],
+  ["draw a line", "s.addObjects(layer, [{ kind: 'line', a: { x: 0, y: 0 }, b: { x: 1000, y: 500 + n } }])"],
+  ["group 20", "s.groupObjects(ids.slice(20 * n, 20 * n + 20))"],
+  ["new class", "s.createClass('Bench ' + n)"],
+  ["hide a class", "s.setClassVisibility(doc.classes()[0].index, n % 2 ? 'visible' : 'hidden')"],
+  ["hide a layer", "s.setLayerVisibility(layer, n % 2 ? 'visible' : 'hidden')"],
+];
+
+const args = process.argv.slice(2);
+const take = (flag: string): string | null => {
+  const i = args.indexOf(flag);
+  return i < 0 ? null : args.splice(i, 2)[1]!;
+};
+const top = Number(take("--top") ?? 0);
+const only = take("--op");
+const req = createRequire(join(execSync("npm root -g", { encoding: "utf8" }).trim(), "x.js"));
+const { chromium } = req("playwright");
+const server = await createServer({
+  logLevel: "silent",
+  root: process.cwd(),
+  server: { port: Number(process.env.BENCH_PORT ?? 5480), hmr: false, watch: null, forwardConsole: false },
+  plugins: [
+    {
+      name: "bench-files",
+      configureServer(s) {
+        s.middlewares.use("/api/", (_q, res) => {
+          res.statusCode = 404;
+          res.end();
+        });
+        s.middlewares.use("/__bench/", (q, res) => {
+          const f = join(SAMPLES, DRAWINGS[Number(q.url!.slice(1))]!.file);
+          res.setHeader("content-length", statSync(f).size);
+          createReadStream(f).pipe(res);
+        });
+      },
+    },
+  ],
+});
+await server.listen();
+const url = server.resolvedUrls!.local[0]!;
+const browser = await chromium.launch({ headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+
+for (const [k, { name, file }] of DRAWINGS.entries()) {
+  if (args.length && !args.some((w) => name.includes(w))) continue;
+  if (!existsSync(join(SAMPLES, file))) continue;
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(600000);
+  page.on("pageerror", (e: Error) => console.log(`  page error: ${e.message}`));
+  await page.goto(url);
+  await page.waitForFunction(`performance.getEntriesByType("resource").some((e) => /\\/src\\/app\\/ext\\.ts(\\?|$)/.test(e.name)) && !!document.querySelector("#welcome-new")`);
+  const listed = await page.evaluate(`(async () => {
+    const at = performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\\/src\\/app\\/ext\\.ts(\\?|$)/.test(n));
+    const app = (window.__app = (await import(at)).appContext());
+    await app.openAnyFile(await (await fetch("/__bench/${k}")).blob(), ${JSON.stringify(basename(file))});
+    app.fit(false);
+    await new Promise((r) => setTimeout(r, 3000));
+    window.__idle = () => new Promise((r) => requestIdleCallback(() => setTimeout(r, 60), { timeout: 4000 }));
+    window.__op = async (body, n) => {
+      const d = app.frontDrawing(), s = d.session, doc = s.doc;
+      const layer = doc.layers().map((l) => [l.id, doc.objects(l.id)]).sort((a, b) => b[1].length - a[1].length)[0][0];
+      const all = doc.objects(layer).filter((o) => !o.id.includes("/"));
+      const ids = all.filter((o) => o.type !== 11).map((o) => o.id);
+      const f = new Function("d", "s", "doc", "layer", "ids", "n", body);
+      const t = performance.now();
+      f(d, s, doc, layer, ids, n);
+      const js = performance.now() - t;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
+      return [js, performance.now() - t];
+    };
+    const doc = app.frontDrawing().session.doc;
+    return doc.layers().reduce((n, l) => n + doc.objects(l.id).length, 0);
+  })()`);
+  console.log(`\n${name}: ${listed} objects`);
+  const cdp = await page.context().newCDPSession(page);
+  if (top) {
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+  }
+  for (const [op, body] of OPS) {
+    if (only && op !== only && op !== "delete one") continue;
+    const profiled = top > 0 && (!only || op === only);
+    const self = new Map<string, number>();
+    const incl = new Map<string, number>();
+    const times: [number, number][] = [];
+    let failed = "";
+    for (let n = 0; n < 4 && !failed; n++) {
+      if (profiled && n) await cdp.send("Profiler.start");
+      const got = await page.evaluate(`window.__op(${JSON.stringify(body)}, ${n}).catch((e) => String(e))`);
+      if (profiled && n) {
+        const { profile } = (await cdp.send("Profiler.stop")) as { profile: { nodes: any[]; samples: number[]; timeDeltas: number[] } };
+        const by = new Map<number, string>();
+        const up = new Map<number, number>();
+        for (const x of profile.nodes) {
+          for (const c of x.children ?? []) up.set(c, x.id);
+          by.set(x.id, `${x.callFrame.functionName || "(anon)"} ${x.callFrame.url.replace(/^.*?\/(src|packages|node_modules)\//, "$1/").replace(/\?.*/, "")}:${x.callFrame.lineNumber + 1}`);
+        }
+        profile.samples.forEach((id, i) => {
+          const ms = profile.timeDeltas[i]! / 3000;
+          self.set(by.get(id)!, (self.get(by.get(id)!) ?? 0) + ms);
+          const seen = new Set<string>();
+          for (let at: number | undefined = id; at !== undefined; at = up.get(at)) seen.add(by.get(at)!);
+          for (const f of seen) incl.set(f, (incl.get(f) ?? 0) + ms);
+        });
+      }
+      if (typeof got === "string") failed = got;
+      else if (n) times.push(got as [number, number]);
+      await page.evaluate("window.__idle()");
+    }
+    const mid = (i: 0 | 1): string => times.map((t) => t[i]).sort((a, b) => a - b)[1]!.toFixed(1).padStart(7);
+    console.log(failed ? `  ${op.padEnd(14)} ${failed.slice(0, 110)}` : `  ${op.padEnd(14)} ${mid(1)} ms shown, ${mid(0)} in the call   (${times.map((t) => t[1].toFixed(0)).join(", ")})`);
+    if (profiled) {
+      const most = (m: Map<string, number>): [string, number][] => [...m].filter(([f]) => !/^\((program|idle|root)\)/.test(f)).sort((a, b) => b[1] - a[1]).slice(0, top);
+      console.log("    itself:");
+      for (const [f, ms] of most(self)) console.log(`    ${ms.toFixed(2).padStart(8)}  ${f}`);
+      console.log("    with what it calls:");
+      for (const [f, ms] of most(incl)) console.log(`    ${ms.toFixed(2).padStart(8)}  ${f}`);
+    }
+  }
+  await page.close();
+}
+await browser.close();
+await server.close();
+process.exit(0);

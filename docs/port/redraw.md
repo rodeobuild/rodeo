@@ -90,6 +90,33 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   ten public drawings, 0 failed. Left: `refitGroups` reads every member's bounds for each move (about 1 ms here).
 - Found by that check, and fixed: Bring to Front or Send to Back with one object picked inside a group and one outside it
   wrote the group's objects into the drawing twice (`arrangeObjects`).
+- Everyday commands, timed in the editor (2026-12-22, `web/scripts/ops-bench.ts`: from the call to the frame that shows it,
+  median of three). The public files, before and after this pass:
+
+  | Command | Drawing | Before | After |
+  |---|---|--:|--:|
+  | undo | Sweet Home home, 1.27 million records | 257 ms | 59 ms |
+  | redo | the same | 233 ms | 39 ms |
+  | delete one | the same | 154 ms | 60 ms |
+  | hide a layer | the same | 149 ms | 53 ms |
+  | new class | the same | 104 ms | 35 ms |
+  | move 200 | the same | 256 ms | 170 ms |
+  | undo | IFC4 house | 76 ms | 20 ms |
+  | move 200 | DWG 2018, 33,336 objects | 138 ms | 26 ms |
+  | move, colour or draw one | Revit 2023 project | 96 to 100 ms | 36 to 41 ms |
+
+  - Undo and redo gave the rebuild one splice from the step's first change to its last (an object and the name table: most of
+    the drawing). They, and a change from someone else in a shared drawing, now give the runs that differ (`Session.swap`).
+  - A record put back in its place with its owner and type as they were (`rehangInPlace`, records.ts) takes what the old one
+    held. A layer's or a group's own record changed had everything it holds walked.
+  - The types of the records are kept by chunk (`chunkTypes`), so the lists of stories, resources, line types, formats and
+    cameras skip the chunks with none, and an edit reads again only the chunks it made. They were kept by list, so for no edit.
+  - The joins and curved doors kept in step after each edit read every object's records five times over, in drawings with no
+    Rodeo building object too (46 ms an edit on the Revit project). `buildingsIn` goes by the plug-in's name, once a change.
+  - The lights list looked through every mesh face for a light after each edit (13 ms on the home).
+
+  Left: moving 200 meshes of the home (its records are 1.27 million: the plan lines and the rebuild), grouping (125 ms),
+  an object added or deleted inside an imported group (40 ms on the DWG: its layer's list is read again).
 - The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.
   Not started in this pass.
 

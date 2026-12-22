@@ -203,7 +203,7 @@ import {
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStories, writeStory } from "./stories.ts";
-import { changedSpan, joinSpans, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
+import { basedTs, changedSpan, joinSpans, sharedRuns, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
 import { countFlat } from "./listStats.ts";
 import { noteSpliced } from "./heldModel.ts";
@@ -1067,14 +1067,18 @@ export class Session implements EditSession {
 
   private reseatNow(): void {
     let maxName = 0;
-    let maxAddr = 0n;
-    for (const r of this.doc.recChunks) {
-      maxName = Math.max(maxName, r.nameIndex);
-      const o = r.owner;
-      const p = u64(r.data, 0x10);
-      if (o > maxAddr && o < 0x7f00_0000_0000n) maxAddr = o;
-      if (p > maxAddr && p < 0x7f00_0000_0000n) maxAddr = p;
+    // (as numbers, a BigInt or two a record otherwise: the addresses that count are under 2^47, and the rest only have to stay past it)
+    let most = 0;
+    for (const chunk of this.doc.recChunks.chunkArrays()) {
+      for (const r of chunk) {
+        if (r.nameIndex > maxName) maxName = r.nameIndex;
+        const o = (r.ownerHi >>> 0) * 0x1_0000_0000 + (r.ownerLo >>> 0);
+        const p = u32(r.data, 0x14) * 0x1_0000_0000 + u32(r.data, 0x10);
+        if (o > most && o < 0x7f00_0000_0000) most = o;
+        if (p > most && p < 0x7f00_0000_0000) most = p;
+      }
     }
+    const maxAddr = BigInt(most);
     for (const k of this.doc.names.keys()) maxName = Math.max(maxName, k);
     this.nextName = Math.max(this.nextName, maxName + 1);
     if (this.nextAddr > maxAddr) return;
@@ -1103,9 +1107,9 @@ export class Session implements EditSession {
     this.guardSplice(top.start, top.start + top.ins, top.del);
     const s = this.undoStack.pop()!;
     const { removed, added } = openStep(s, this.doc.dataList, true);
-    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.ins, removed);
+    const splices = this.swap(s.start, added, removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
-    this.doc.rebuild([{ start: s.start, del: s.ins, add: s.del }]);
+    this.doc.rebuild(splices);
     this.redoStack.push(s);
     this.tidySoon();
     const header = s.header && { at: s.header.at, bytes: s.header.before, before: s.header.after };
@@ -1119,14 +1123,32 @@ export class Session implements EditSession {
     this.guardSplice(top.start, top.start + top.del, top.ins);
     const s = this.redoStack.pop()!;
     const { removed, added } = openStep(s, this.doc.dataList, false);
-    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.del, added);
+    const splices = this.swap(s.start, removed, added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
-    this.doc.rebuild([{ start: s.start, del: s.del, add: s.ins }]);
+    this.doc.rebuild(splices);
     this.undoStack.push(s);
     this.tidySoon();
     const header = s.header && { at: s.header.at, bytes: s.header.after, before: s.header.before };
     this.announce({ start: s.start, del: s.del, add: added, removed, kind: s.kind, ids: s.ids, header });
     this.emit(s.kind, s.ids, "redo");
+  }
+
+  /**
+   * Puts `into` in the place of the records `out` at `start`, as the runs of them that differ, and gives those for the rebuild:
+   * a step spans everything from its first change to its last (an object deleted and the drawing's name table: most of the
+   * drawing), and a rebuild of the whole span read all of it again.
+   */
+  private swap(start: number, out: Uint8Array[], into: Uint8Array[]): Splice[] {
+    const from = this.doc.dataList;
+    const runs = sharedRuns(start, out, into);
+    if (!runs) {
+      this.doc.dataList = splicedChunked(from, start, out.length, into);
+      return [{ start, del: out.length, add: into.length }];
+    }
+    const splices = basedTs(runs.map((x) => ({ start: x.start, del: x.del, add: x.add.length })));
+    this.doc.dataList = from.applyRuns(runs);
+    noteSpliced(this.doc.dataList, from, splices);
+    return splices;
   }
 
   setLayerGuard(guard: ((layerIds: readonly string[]) => string | null) | null): void {
@@ -1189,9 +1211,12 @@ export class Session implements EditSession {
     const held = this.remoteHeld;
     const undoFailed = this.restorer(false);
     try {
-      this.doc.dataList = this.doc.dataList.applyRuns(runs);
+      const from = this.doc.dataList;
+      const splices = basedTs(runs.map((x) => ({ start: x.start, del: x.del, add: x.add.length })));
+      this.doc.dataList = from.applyRuns(runs);
+      noteSpliced(this.doc.dataList, from, splices);
       if (op.header) this.doc.patchHeader(op.header.at, op.header.bytes);
-      if (!held) this.doc.rebuild();
+      if (!held) this.doc.rebuild(splices);
     } catch (err) {
       undoFailed();
       throw err;
@@ -5437,7 +5462,8 @@ export class Session implements EditSession {
     };
     gone.forEach(walk);
     if (!free.size) return;
-    for (const r of this.doc.recChunks) if (!doomed.has(r)) free.delete(r.nameIndex);
+    // (few records have a name, so that is asked first)
+    for (const chunk of this.doc.recChunks.chunkArrays()) for (const r of chunk) if (r.nameIndex && free.has(r.nameIndex) && !doomed.has(r)) free.delete(r.nameIndex);
     if (!free.size) return;
     const names = new Map(this.doc.names);
     for (const n of free) names.delete(n);
