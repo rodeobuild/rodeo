@@ -70,13 +70,12 @@ gap is read within one run). A gap under 10% is read as level.
   0 differences in bytes, coverage, carried colour and dirty box; plus a module restart after batch 4 of an 8-batch stroke
   for all five stroked brushes (Blur and Sharpen send the start picture by key before and after, so the -1 and the hold
   again run; 0 differences). A planted green-channel fault in average_at fails 62 comparisons, then is reverted.
-  Open, the largest cost and not in this team's files: the engine's Math.hypot, one call a band pixel. In a plain Node loop
-  it costs 20.6 ms a million calls, against 10.0 for sqrt(x² + y²) and 18.2 for the two-argument V8 formula that
-  `js::hypot` in format's Rust uses (0 differences from Math.hypot in 10 million random pairs, Node). A batched import would
-  not remove that cost, so it is not the fix. The fix is Rust that computes that formula in the module, which is exact on
-  V8 and may differ in the last bit in JavaScriptCore (format's js.rs keeps the engine call for that reason). That is a
-  decision for the lead, across every tip-weight brush (Brush, Pencil, Eraser, Clone, Blur, Dodge, Sponge). Smudge's carry
-  is a float, so it needs the exact weight whatever the route.
+  Then the distance itself (lead, 2026-12-22): V8's formula for two numbers written out in Rust (`distance`, paint_basic.rs), no
+  call into the engine a pixel; mask.rs's selection distances take it too. Size 800, median ms a move, old and new module:
+  Eraser 25.7 to 11.1, Clone 36.8 to 25.3, Blur 29.9 to 18.0, Sharpen 37.4 to 22.1, Smudge 26.4 to 9.9, Dodge 27.7 to 11.6,
+  Burn 27.9 to 11.5, Sponge 38.2 to 19.6. hypotWasm.check.ts: 400,000 bit-equal to Math.hypot in V8; every raster check passes.
+  Safari's own hypot may differ in its last bit from this (as mask.rs's did already), which shows only if the module isn't in.
+  Left: Clone's copies (17 MB a move) and Sponge's and the averages' own sums.
 - Paint modes, the window path's other copies (colour replace, mixer, erasers, retouch, tone): unchanged, the window path
   of the 2026-12-21 pass. Their one-call drags are copy-bound as before.
 
