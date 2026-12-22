@@ -18,7 +18,7 @@ use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WIND
 use crate::image_colors::image_file_key;
 use crate::objects::{guid_text, hex_of, parse_guid, Guid, Objects};
 use crate::placed_drawings::{read_placed_drawings, PlacedDrawing};
-use crate::schedules::{read_schedules, Mark, Schedule, Schedules};
+use crate::drawing_pictures::{read_drawing_pictures, DrawnPicture, DrawnPictures, Mark};
 use crate::run_of::{object_key, RunOf};
 use crate::gdl_host::{part_in, PartRun};
 use crate::host_read::record_of;
@@ -48,7 +48,7 @@ fn view_name(kind: &str) -> &'static str {
         "layout" => "Layout",
         "masterLayout" => "Master Layout",
         "document3d" => "3D Document",
-        "schedule" => "Schedule",
+        "drawing" => "Drawing",
         _ => "View",
     }
 }
@@ -73,14 +73,16 @@ struct View {
     scale: Option<f64>,
     /// the drawings placed on it, a layout, as the answer has them (placed_on_layouts)
     drawings: Vec<Value>,
-    /// a schedule's table (schedules.rs)
+    /// a schedule's or an index's table (schedules.rs)
     table: Option<Value>,
+    /// the pictures and PDF pages it shows, as the answer has them (ArchicadViewFile)
+    files: Vec<Value>,
 }
 
 impl View {
-    /// Whether anything is drawn in it: items of its own, or Archicad's own drawings of its elements.
+    /// Whether anything is drawn in it: items of its own, Archicad's own drawings of its elements, or files.
     fn has_items(&self) -> bool {
-        !self.items.is_empty() || !self.drawn.kinds.is_empty()
+        !self.items.is_empty() || !self.drawn.kinds.is_empty() || !self.files.is_empty()
     }
 }
 
@@ -251,7 +253,7 @@ impl Sinks {
         self.taken.insert(name.clone());
         let sheet = kind == "layout" || kind == "masterLayout";
         let scale = if sheet { None } else { self.scales.get(owner).copied() };
-        self.views.push(View { name, sheet, items: Vec::new(), drawn: Drawn::default(), owner: owner.to_string(), kind: kind.to_string(), scale, drawings: Vec::new(), table: None });
+        self.views.push(View { name, sheet, items: Vec::new(), drawn: Drawn::default(), owner: owner.to_string(), kind: kind.to_string(), scale, drawings: Vec::new(), table: None, files: Vec::new() });
         let i = self.views.len() - 1;
         self.by_owner.insert(owner.to_string(), i);
         i
@@ -338,6 +340,9 @@ impl Sinks {
                 }
                 if let Some(table) = v.table {
                     view = view.set("table", table);
+                }
+                if !v.files.is_empty() {
+                    view = view.set("files", Value::Arr(v.files));
                 }
                 Value::Obj(view.0)
             })
@@ -1635,7 +1640,7 @@ fn set_shape_text(item: &mut Value, text: Value) {
 /// archicadDrafting's title blocks, after the views are sorted (building.ts): a layout with a master layout gets its view when it has
 /// none, the master's items as copies in front of its own, and every layout's and master layout's autotexts are filled (`project` and
 /// `saved`: pln's planAutotextSource). The keys left as they are are approximated once.
-fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashMap<String, String>, saved: Option<f64>) {
+fn title_blocks(sinks: &mut Sinks, d: &Value, project: &HashMap<String, String>, saved: Option<f64>, left: &mut Vec<String>) {
     let names: HashMap<String, String> = match d.get("databaseNames") {
         Value::Map(entries) => entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect(),
         _ => HashMap::new(),
@@ -1652,7 +1657,7 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     for (layout, _, _, master) in &sheets {
         let Some(name) = names.get(layout) else { continue };
         if master.is_some() && !sinks.by_owner.contains_key(layout) {
-            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: layout.clone(), kind: "layout".to_string(), scale: None, drawings: Vec::new(), table: None });
+            sinks.views.push(View { name: name.clone(), sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: layout.clone(), kind: "layout".to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
             sinks.by_owner.insert(layout.clone(), sinks.views.len() - 1);
         }
     }
@@ -1670,7 +1675,6 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
     }
     // the autotexts of every title block's text, a master's copies included
     let by_layout: HashMap<String, (String, String)> = sheets.iter().map(|(l, n, name, _)| (l.clone(), (n.clone().unwrap_or_default(), name.clone()))).collect();
-    let mut left: Vec<String> = Vec::new();
     for i in 0..sinks.views.len() {
         let kind = sinks.views[i].kind.clone();
         if kind != "layout" && kind != "masterLayout" {
@@ -1678,29 +1682,31 @@ fn title_blocks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, project: &HashM
         }
         let sheet: Option<(String, String)> = if kind == "layout" { by_layout.get(&sinks.views[i].owner).cloned() } else { None };
         let fill = |key: &str| autotext_value(key, sheet.as_ref().map(|(n, m)| (n.as_str(), m.as_str())), project, saved);
-        for item in sinks.views[i].items.iter_mut() {
-            if !matches!(item.get("shape").get("kind"), Value::Str(k) if k == "text") {
-                continue;
-            }
-            // a text is a string as UTF-8, or as UTF-16 (a GDL part's text, held as JavaScript holds it); anything else isn't touched
-            let filled = match item.get("shape").get("text") {
-                Value::Str(text) => Value::Str(fill_autotexts(text, &fill, &mut left)),
-                Value::Str16(units) => Value::Str16(fill_autotexts16(units, &fill, &mut left)),
-                _ => continue,
-            };
-            set_shape_text(item, filled);
-        }
-    }
-    if !left.is_empty() {
-        let list: Vec<String> = left.iter().map(|k| format!("<{}>", if k.starts_with("PROPERTY-") { "PROPERTY-…" } else { k.as_str() })).collect();
-        setup.approx(&format!("Some title-block autotexts aren't filled in: {}", list.join(", ")));
+        fill_texts(&mut sinks.views[i], &fill, left);
     }
 }
 
-/// archicadSchedules (building.ts): the schedules placed on the layouts, each on a view of its own as Archicad last drew it, at
-/// its size on paper, with its table. Its fills and solid lines are packed (Drawn), its dashed lines and texts items of its own.
-fn draw_schedules(setup: &mut Setup, sinks: &mut Sinks, schedules: Vec<Schedule>, attributes: &Value, palette: &Value) -> Result<(), String> {
-    if schedules.is_empty() {
+/// The autotexts of a view's texts filled by `fill`; `left` takes the keys it leaves.
+fn fill_texts(view: &mut View, fill: &dyn Fn(&str) -> Option<String>, left: &mut Vec<String>) {
+    for item in view.items.iter_mut() {
+        if !matches!(item.get("shape").get("kind"), Value::Str(k) if k == "text") {
+            continue;
+        }
+        // a text is a string as UTF-8, or as UTF-16 (a GDL part's text, held as JavaScript holds it); anything else isn't touched
+        let filled = match item.get("shape").get("text") {
+            Value::Str(text) => Value::Str(fill_autotexts(text, fill, left)),
+            Value::Str16(units) => Value::Str16(fill_autotexts16(units, fill, left)),
+            _ => continue,
+        };
+        set_shape_text(item, filled);
+    }
+}
+
+/// archicadPlacedPictures (building.ts): the placed drawings read from their pictures, each on a view of its own as Archicad last
+/// drew it, a schedule or an index with its table. Its pictures and PDF pages are the view's files; its fills and solid lines are
+/// packed (Drawn), its dashed lines and texts items of its own.
+fn draw_placed_pictures(setup: &mut Setup, sinks: &mut Sinks, drawings: Vec<DrawnPicture>, attributes: &Value, palette: &Value) -> Result<(), String> {
+    if drawings.is_empty() {
         return Ok(());
     }
     let category = setup.category_of(&Value::Null)?;
@@ -1708,13 +1714,22 @@ fn draw_schedules(setup: &mut Setup, sinks: &mut Sinks, schedules: Vec<Schedule>
     let line_types = arr(attributes.get("lineTypes"));
     let mut styles = DrawnStyles { styles: std::mem::take(&mut sinks.drawn_styles), ..DrawnStyles::default() };
     let mut pens: HashMap<([u8; 3], u64), u32> = HashMap::new();
-    for s in schedules {
-        let index = sinks.view_for(&s.guid, "schedule");
+    let drawn = drawings.iter().any(|s| !s.kind.is_empty());
+    for s in drawings {
+        let index = sinks.view_for(&s.guid, "drawing");
         let view = &mut sinks.views[index];
         view.table = s.table;
         for m in s.marks {
             let stroke = match &m {
-                Mark::Path { stroke, .. } | Mark::Arc { stroke, .. } => stroke,
+                Mark::Path { stroke, .. } | Mark::Arc { stroke, .. } | Mark::Curve { stroke, .. } => stroke,
+                Mark::Image { corners, bytes, mime, width, height } => {
+                    view.files.push(view_file(mime, &s.data[bytes.0..bytes.1], *corners, *width, *height));
+                    continue;
+                }
+                Mark::Pdf { corners, bytes } => {
+                    view.files.push(view_file("application/pdf", &s.data[bytes.0..bytes.1], *corners, 0.0, 0.0));
+                    continue;
+                }
                 Mark::Fill { shape, color, opacity } => {
                     let mut contours = draft_rings(shape, false).into_iter().filter(|ring| ring.len() >= 3);
                     let Some(outline) = contours.next() else { continue };
@@ -1752,8 +1767,15 @@ fn draw_schedules(setup: &mut Setup, sinks: &mut Sinks, schedules: Vec<Schedule>
                     let whole = begin == end;
                     out.arc(arc_drawn((x, y), radius, axis, ratio, begin, end, reflected, whole), whole, style);
                 }
-                Mark::Path { points, .. } => {
-                    let points: Vec<P> = points.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect();
+                Mark::Path { .. } | Mark::Curve { .. } => {
+                    let points: Vec<P> = match m {
+                        Mark::Path { points, .. } => points.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect(),
+                        Mark::Curve { shape, .. } => draft_rings(&shape, true).into_iter().next().unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    if points.len() < 2 {
+                        continue;
+                    }
                     let (n, first, last) = (points.len(), points[0], points[points.len() - 1]);
                     let closed = n > 2 && first.x == last.x && first.y == last.y;
                     if n == 2 {
@@ -1770,18 +1792,28 @@ fn draw_schedules(setup: &mut Setup, sinks: &mut Sinks, schedules: Vec<Schedule>
             }
         }
     }
-    setup.approx("schedules: as Archicad last drew them on its layouts, their values as text");
+    if drawn {
+        setup.approx("schedules, indexes and 3D views on layouts: as Archicad last drew them");
+    }
     sinks.drawn_styles = styles.styles;
     sinks.drawn_category.get_or_insert(category);
     Ok(())
 }
 
-/// placedScales: the scale each view is drawn for, that of the first drawing placed of it.
-fn placed_scales(placed: &[PlacedDrawing]) -> HashMap<String, f64> {
+/// A file a view shows (ArchicadViewFile), its box in metres made millimetres.
+fn view_file(mime: &str, bytes: &[u8], corners: [f64; 4], width: f64, height: f64) -> Value {
+    let (a, b) = (draft_point(corners[0], corners[1]), draft_point(corners[2], corners[3]));
+    Obj::new().set("mime", mime).set("bytes", Value::Bytes(bytes.to_vec())).set("x0", a.x).set("y0", a.y).set("x1", b.x).set("y1", b.y).set("width", width).set("height", height).into()
+}
+
+/// placedScales: the scale each view, and each drawing read from its picture, is drawn for, that of the first drawing placed of it.
+fn placed_scales(placed: &[PlacedDrawing], shown_by: &HashMap<String, String>) -> HashMap<String, f64> {
     let mut scales = HashMap::new();
     for p in placed {
-        if let Some(source) = p.view.as_ref().and_then(|v| v.source.as_ref()) {
-            scales.entry(source.clone()).or_insert(1.0 / p.scale);
+        let source = p.view.as_ref().and_then(|v| v.source.as_ref());
+        let picture = p.picture.as_ref().and_then(|g| shown_by.get(&hex_of(g)));
+        for shown in source.into_iter().chain(picture) {
+            scales.entry(shown.clone()).or_insert(1.0 / p.scale);
         }
     }
     scales
@@ -1821,23 +1853,27 @@ fn placed_on_layouts(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes
             let key = Value::Str(f.clone());
             setup.by_floor.iter().find(|(k, _)| key_eq(k, &key)).map(|(_, i)| i.clone())
         });
-        let drawn = |guid: &String| sinks.by_owner.get(guid).is_some_and(|&i| sinks.views[i].has_items());
-        let source = v.and_then(|v| v.source.as_ref()).or_else(|| shown_by.get(&hex_of(&p.picture?))).cloned();
-        let shown = storey.is_some() || source.as_ref().is_some_and(drawn);
-        let (Some(v), Some(owner), Some("layout" | "masterLayout"), true) = (v, p.owner.as_ref(), p.owner_kind, shown) else {
+        let drawn = |guid: &&String| sinks.by_owner.get(*guid).is_some_and(|&i| sinks.views[i].has_items());
+        // what is drawn of the project's own elements, or its picture
+        let picture = p.picture.as_ref().and_then(|g| shown_by.get(&hex_of(g)));
+        let source = v.and_then(|v| v.source.as_ref()).filter(drawn).or_else(|| picture.filter(drawn)).cloned();
+        let shown = storey.is_some() || source.is_some();
+        let (Some(owner), Some("layout" | "masterLayout"), true) = (p.owner.as_ref(), p.owner_kind, shown) else {
             setup.skip(left_out(v.map(|v| v.kind.as_str())), 1.0);
             continue;
         };
         // the last combination of the name, and the last layer of an index, as a Map keeps them
-        let combination = js::string_from_utf16(&v.layer_combination);
-        let hidden = combinations.iter().rev().find(|c| key_eq(c.get("name"), &combination)).map(|c| {
+        let combination = js::string_from_utf16(v.map_or(&[][..], |v| &v.layer_combination));
+        // a picture shows no more than its view did, whatever its layers
+        let own = source.is_none() || source.as_ref() != picture;
+        let hidden = combinations.iter().rev().find(|c| own && key_eq(c.get("name"), &combination)).map(|c| {
             arr(c.get("layers"))
                 .iter()
                 .filter(|l| truthy(l.get("hidden")))
                 .filter_map(|l| layers.iter().rposition(|x| key_eq(x.get("index"), l.get("layer"))).map(|i| Value::Num(i as f64)))
                 .collect::<Vec<Value>>()
         });
-        let name = js::string_from_utf16(if p.name.is_empty() { &v.name } else { &p.name });
+        let name = js::string_from_utf16([&p.name[..], v.map_or(&[][..], |v| &v.name), &p.file].into_iter().find(|n| !n.is_empty()).unwrap_or_default());
         let shows = if storey.is_some() { None } else { source };
         let owner = owner.clone();
         let mut o = Obj::new().set("name", name).set("category", setup.category_of(&Value::Num(p.layer))?);
@@ -1860,7 +1896,7 @@ fn placed_on_layouts(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes
                 _ => "",
             };
             let name = sinks.names.get(owner).cloned().unwrap_or_else(|| view_name(kind).to_string());
-            sinks.views.push(View { name, sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: owner.clone(), kind: kind.to_string(), scale: None, drawings: Vec::new(), table: None });
+            sinks.views.push(View { name, sheet: true, items: Vec::new(), drawn: Drawn::default(), owner: owner.clone(), kind: kind.to_string(), scale: None, drawings: Vec::new(), table: None, files: Vec::new() });
             sinks.by_owner.insert(owner.clone(), sinks.views.len() - 1);
         }
     }
@@ -1945,14 +1981,13 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
         sinks.names = entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect();
     }
     let placed = read_placed_drawings(objects);
-    sinks.scales = placed_scales(&placed);
-    // a schedule's view is its picture, at its size on paper
-    let Schedules { schedules, shown_by } = read_schedules(objects, &placed);
-    let read_count = schedules.len() as f64;
-    for s in &schedules {
-        let Value::Str(name) = js::string_from_utf16(&s.name) else { return Err(to_typescript("a schedule whose name is not well-formed UTF-16")) };
+    // a drawing read from its picture is a view of its own
+    let DrawnPictures { drawings, shown_by } = read_drawing_pictures(objects, &placed);
+    sinks.scales = placed_scales(&placed, &shown_by);
+    let read_count = drawings.iter().filter(|s| s.kind == "IESV").count() as f64;
+    for s in drawings.iter().filter(|s| !s.name.is_empty()) {
+        let Value::Str(name) = js::string_from_utf16(&s.name) else { return Err(to_typescript("a placed drawing whose name is not well-formed UTF-16")) };
         sinks.names.insert(s.guid.clone(), name);
-        sinks.scales.insert(s.guid.clone(), 1.0);
     }
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
@@ -1970,8 +2005,20 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let metas: Vec<&[u8]> = objects.get(PLAN_META_CLASS).iter().map(|o| o.data).collect();
     let infos: Vec<&[u8]> = objects.get(PROJECT_INFO_CLASS).iter().map(|o| o.data).collect();
     let (project, saved) = crate::pln::autotext_source(&metas, &infos);
-    title_blocks(setup, &mut sinks, d, &project, saved);
-    draw_schedules(setup, &mut sinks, schedules, attributes, input.get("palette"))?;
+    let mut left: Vec<String> = Vec::new();
+    title_blocks(&mut sinks, d, &project, saved, &mut left);
+    // the project's autotexts in a view's picture too: an add-on's drawing keeps their keys
+    let views: Vec<String> = drawings.iter().filter(|s| !s.kind.is_empty()).map(|s| s.guid.clone()).collect();
+    draw_placed_pictures(setup, &mut sinks, drawings, attributes, input.get("palette"))?;
+    for guid in views {
+        if let Some(&i) = sinks.by_owner.get(&guid) {
+            fill_texts(&mut sinks.views[i], &|key: &str| autotext_value(key, None, &project, saved), &mut left);
+        }
+    }
+    if !left.is_empty() {
+        let list: Vec<String> = left.iter().map(|k| format!("<{}>", if k.starts_with("PROPERTY-") { "PROPERTY-…" } else { k.as_str() })).collect();
+        setup.approx(&format!("Some title-block autotexts aren't filled in: {}", list.join(", ")));
+    }
     placed_on_layouts(setup, &mut sinks, d, attributes, placed, &shown_by)?;
     let materials = Value::Arr(setup.materials.clone());
     Ok(sinks.answer(cameras, textures, textured, materials, packed))

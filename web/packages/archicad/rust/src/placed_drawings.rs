@@ -4,17 +4,19 @@
 
 use crate::drafting::{header_of, links_of, polygon_at, Poly, View, DATABASE_CLASSES};
 use crate::libparts::trim_units;
-use crate::objects::{self, byte, guid_at, hex_of, u32, utf16_at, Guid, Object, Objects};
+use crate::objects::{self, byte, guid_at, hex_of, u32, utf16_at, Guid, Object, Objects, OBJECT_DATA};
 use std::collections::HashMap;
 
 const PLACED_DRAWING_CLASS: &str = "528cbe2db393b546a0a92492c45c2ab3";
 const DRAWING_SETTINGS_CLASS: &str = "e30734bafd8ab74e9f53f197ff35c20e";
+const FILE_SETTINGS_CLASSES: [&str; 2] = ["0ddd7bb48148924eb30f1cbb17d2ca05", "891072ae462a2d4e884c35f6c167e177"];
+const FILE_CLASS: &str = "ce3f224974b14842bf2ac1cfaf536cbf";
 const VIEW_SETTINGS_CLASS: &str = "9ac5e679eea35f41bb0e20f2930f9405";
 const STORY_ITEM_CLASS: &str = "e49c0035c5183347a0163315aaa3ea70";
 const NAVIGATOR_NODE_CLASS: &str = "918a8d050b97e54eb8082c7aaae75328";
 const STORY_NODE_CLASS: &str = "67acb6252b597048912d3fd0d55006c9";
 
-/// The classes of the pictures Archicad keeps of the placed drawings (schedules.rs reads the schedules').
+/// The classes of the pictures Archicad keeps of the placed drawings (drawing_pictures.rs reads them).
 pub(crate) const DRAWING_PICTURE_CLASSES: [&str; 2] = ["4a793f7f092ff24aa19ff99210247ae2", "7cc2b17fb8efa845aeb442ab893ac81f"];
 
 const K_OWNER: Guid = objects::g("0b279bbd4703cf4d92cfd2d872117ba1");
@@ -22,6 +24,7 @@ const K_SETTINGS: Guid = objects::g("48a34c00da048b4fbf9422d0e313040b");
 const K_VIEW: Guid = objects::g("ab1c2077f6664749831dc851ba54217d");
 /// the settings' link to the drawing's stored picture: a drawing has one of the two
 const K_PICTURES: [Guid; 2] = [objects::g("651fa73e7a62eb458b976b8dd46504ef"), objects::g("8b409c30f5e0cb40b5770d9433f62500")];
+const K_FILES: [Guid; 2] = [objects::g("a38ab47d11cbcf41a384ec3761c72405"), objects::g("25634bbc27f32e40b7f19e74c59831c5")];
 const K_ITEM_NODE: Guid = objects::g("b49a2580d8ba1e468ade1da4d0109d58");
 const K_NODE_STORY: Guid = objects::g("ec6808ba1df0cb4b8bc75f7afec473be");
 const K_STORY_FLOOR: Guid = objects::g("8d60593130591049a501006c623ad668");
@@ -55,11 +58,25 @@ pub(crate) struct PlacedDrawing {
     /// the object that keeps its picture as Archicad last drew it
     pub picture: Option<Guid>,
     pub view: Option<DrawingView>,
+    /// the name of the file it was placed from, empty for a view's
+    pub file: Vec<u16>,
 }
 
 /// linkTo: the first link of the kind, whatever its tag.
 fn link_to(d: &[u8], kind: &Guid) -> Option<Guid> {
     links_of(d).1.iter().find(|l| l.kind == *kind).map(|l| l.target)
+}
+
+/// linkToAny: the object `d` links by one of `kinds`.
+fn link_to_any(d: &[u8], kinds: &[Guid]) -> Option<Guid> {
+    links_of(d).1.iter().find(|l| kinds.contains(&l.kind)).map(|l| l.target)
+}
+
+/// fileOf: the file's name in a file's record: the end of its path.
+fn file_of(d: &[u8]) -> Vec<u16> {
+    let path = utf16_at(d, OBJECT_DATA + 15).map_or(Vec::new(), |s| s.text);
+    let from = path.iter().rposition(|c| [b'/', b'\\', b':'].iter().any(|&b| b as u16 == *c)).map_or(0, |i| i + 1);
+    trim_units(&path[from..])
 }
 
 type ByGuid<'o, 'a> = HashMap<Guid, &'o Object<'a>>;
@@ -108,7 +125,11 @@ pub(crate) fn read_placed_drawings(objects: &Objects) -> Vec<PlacedDrawing> {
     if list.is_empty() {
         return Vec::new();
     }
-    let settings = by_guid(objects, DRAWING_SETTINGS_CLASS);
+    let mut settings = by_guid(objects, DRAWING_SETTINGS_CLASS);
+    for cls in FILE_SETTINGS_CLASSES {
+        settings.extend(by_guid(objects, cls));
+    }
+    let files = by_guid(objects, FILE_CLASS);
     let views = by_guid(objects, VIEW_SETTINGS_CLASS);
     let items = by_guid(objects, STORY_ITEM_CLASS);
     let nodes = by_guid(objects, NAVIGATOR_NODE_CLASS);
@@ -127,7 +148,8 @@ pub(crate) fn read_placed_drawings(objects: &Objects) -> Vec<PlacedDrawing> {
     for o in list {
         let Some(mut read) = drawing_of(o.data, &owner_kind) else { continue };
         let own = follow(Some(o), &K_SETTINGS, &settings);
-        read.picture = own.and_then(|s| links_of(s.data).1.iter().find(|l| K_PICTURES.contains(&l.kind)).map(|l| l.target));
+        read.picture = own.and_then(|s| link_to_any(s.data, &K_PICTURES));
+        read.file = own.and_then(|s| files.get(&link_to_any(s.data, &K_FILES)?)).map_or(Vec::new(), |f| file_of(f.data));
         read.view = follow(own, &K_VIEW, &views).and_then(|v| view_of(v.data, floor_of));
         placed.push(read);
     }
@@ -195,5 +217,6 @@ fn drawing_of(d: &[u8], owner_kind: &HashMap<Guid, &'static str>) -> Option<Plac
         model,
         picture: None,
         view: None,
+        file: Vec::new(),
     })
 }

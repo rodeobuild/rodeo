@@ -2,8 +2,8 @@
 //   npx tsx packages/archicad/src/placedDrawings.check.ts
 //   PLN_SAMPLES=~/samples npx tsx packages/archicad/src/placedDrawings.check.ts
 // Made-up payloads laid out as Archicad 27 lays them out: a drawing anchored by its view's origin, one anchored by a corner of
-// what it shows, turned and magnified, their settings, a section's view and a story's (through the navigator's story item), and
-// a broken one that is counted, not thrown. With PLN_SAMPLES set to a folder of .pln/.pla files (Archicad 23 or later) every
+// what it shows, turned and magnified, their settings, a section's view and a story's (through the navigator's story item), one
+// placed from a file, and a broken one that is counted, not thrown. With PLN_SAMPLES set to a folder of .pln/.pla files (Archicad 23 or later) every
 // drawing in them is read too, and its frame checked against where its place, scale, turn and anchor put what it shows; only
 // counts are printed.
 
@@ -112,6 +112,8 @@ function viewSettings(name: string, combination: string, kind: string, source: s
 }
 
 const SETTINGS = "e30734bafd8ab74e9f53f197ff35c20e";
+const FILE_SETTINGS = "891072ae462a2d4e884c35f6c167e177";
+const FILE_RECORD = "ce3f224974b14842bf2ac1cfaf536cbf";
 const VIEW_SETTINGS = "9ac5e679eea35f41bb0e20f2930f9405";
 const K_SETTINGS = "48a34c00da048b4fbf9422d0e313040b";
 const K_VIEW = "ab1c2077f6664749831dc851ba54217d";
@@ -129,6 +131,11 @@ add(PLACED_DRAWING_CLASS, id(20), drawing({ name: "", x: 0.1, y: 0.05, box: [0.1
 // a quarter turn at twice 1:50, held by the bottom left of what it shows: 4 by 2 m, so 80 across and 160 up, left of its place
 add(PLACED_DRAWING_CLASS, id(21), drawing({ name: " Detail ", x: 0.2, y: 0.1, box: [0.12, 0.1, 0.2, 0.26], scale: 0.02, magnification: 2, angle: Math.PI / 2, anchor: 7, model: [10, 5, 14, 7] }, links(id(31))));
 add(PLACED_DRAWING_CLASS, id(22), drawing({ name: "", x: 0, y: 0, box: [1, 1, 0, 0], scale: 0.01, magnification: 1, angle: 0, anchor: 5, model: [0, 0, 1, 1] }, links(id(31))));
+add(PLACED_DRAWING_CLASS, id(23), drawing({ name: "", x: 0, y: 0, box: [0, 0, 0.2, 0.1], scale: 1, magnification: 1, angle: 0, anchor: 7, model: [0, 0, 0.2, 0.1] }, links(id(32))));
+add(FILE_SETTINGS, id(32), payload(FILE_SETTINGS, (o) => o.zeros(8), [["8b409c30f5e0cb40b5770d9433f62500", id(33)], ["25634bbc27f32e40b7f19e74c59831c5", id(34)]]));
+// a file's record: its path, then its name
+const record = new Out().guid(FILE_RECORD).u8(2, 0, 0).u32(7).u32(0).u32(9).u32(0).u32(0).u8(3, 0, 0, 1, 0, 1, 3).zeros(8).str("C:\\work\\stamps/north .png").str("north .png");
+add(FILE_RECORD, id(34), Uint8Array.from(record.bytes));
 add(SETTINGS, id(30), payload(SETTINGS, (o) => o.zeros(8), [[K_VIEW, planView]]));
 add(SETTINGS, id(31), payload(SETTINGS, (o) => o.zeros(8), [[K_VIEW, sectionView]]));
 add(VIEW_SETTINGS, planView, viewSettings("Ground Floor ", "02 Plans", "STOR", section, item));
@@ -138,12 +145,13 @@ add("918a8d050b97e54eb8082c7aaae75328", node, payload("918a8d050b97e54eb8082c7aa
 add("67acb6252b597048912d3fd0d55006c9", story, payload("67acb6252b597048912d3fd0d55006c9", (o) => o.zeros(8), [["8d60593130591049a501006c623ad668", floor]]));
 
 const read = readPlacedDrawings(made);
-const [a, b] = read.placed;
-check(read.placed.length === 2 && read.problems === 1, `two drawings read, the one whose frame is inside out counted (${read.placed.length}, ${read.problems})`);
+const [a, b, c] = read.placed;
+check(read.placed.length === 3 && read.problems === 1, `three drawings read, the one whose frame is inside out counted (${read.placed.length}, ${read.problems})`);
 check(a?.owner === layout && a.ownerKind === "layout" && a.order === 3 && a.layer === 12 && a.sequence === 42, "a drawing's layout, layer and drawing order");
 check(a?.anchor === 0 && a.scale === 0.01 && a.x === 0.1 && a.clip.points.length === 8, "its place, its scale, and its view's own origin for an anchor");
 check(a?.view?.kind === "STOR" && a.view.name === "Ground Floor" && a.view.layerCombination === "02 Plans" && a.view.floor === floor && a.view.source === null, "its view: a story's plan, with its layer combination");
 check(b?.name === "Detail" && b.anchor === 7 && b.magnification === 2 && b.view?.kind === "SECT" && b.view.source === section && b.view.floor === null, "a section's drawing with a name of its own");
+check(c?.view === null && c.file === "north .png" && c.picture === id(33) && a?.file === undefined, `a drawing placed from a file has its name and its picture, and no view (${c?.file})`);
 for (const [i, p] of read.placed.entries()) check(putBox(p).every((v, k) => Math.abs(v - p.box[k]!) < 1e-9), `drawing ${i + 1}'s frame is what it shows, put by its place, scale, turn and anchor (${putBox(p).map((v) => v.toFixed(3)).join(", ")})`);
 
 /** Where a drawing's place, scale, turn and anchor put the part of the view it shows: the box round it on the paper. */
