@@ -79,9 +79,15 @@ const REACH = `(async () => {
   window.__fmt = await import(at("app/saveFormats.ts"));
 })()`;
 
+interface Profile {
+  nodes: Node[];
+  samples: number[];
+  timeDeltas: number[];
+}
 interface Node {
   id: number;
   callFrame: { functionName: string; url: string };
+  children?: number[];
 }
 
 interface Edit {
@@ -91,6 +97,9 @@ interface Edit {
   readonly teardown?: () => Promise<unknown>;
 }
 
+/** The profiles of the timed runs of the step being measured (--top). */
+const profiles: Profile[] = [];
+
 /** One run, timed: the frames and the work the main thread did while `run` ran. */
 async function timed(page: Page, cdp: Cdp, run: () => Promise<unknown>): Promise<{ n: number; worst: number; work: number; js: number; ret: unknown }> {
   const read = async (): Promise<Map<string, number>> => new Map(((await cdp.send("Performance.getMetrics")) as { metrics: { name: string; value: number }[] }).metrics.map((m) => [m.name, m.value]));
@@ -98,7 +107,10 @@ async function timed(page: Page, cdp: Cdp, run: () => Promise<unknown>): Promise
   // is one stall, not nothing)
   await page.evaluate("Object.assign(window.__frames, { n: 0, worst: 0, last: performance.now(), on: true })");
   const before = await read();
+  // with --top, the profile covers this run alone (not the set-up or the undo around it)
+  if (top) await cdp.send("Profiler.start");
   const ret = await run();
+  if (top) profiles.push(((await cdp.send("Profiler.stop")) as { profile: Profile }).profile);
   const after = await read();
   const f = await page.evaluate<{ n: number; worst: number }>("(window.__frames.on = false, { n: window.__frames.n, worst: Math.max(window.__frames.worst, performance.now() - window.__frames.last) })");
   const used = (k: string): number => 1000 * (after.get(k)! - before.get(k)!);
@@ -112,7 +124,7 @@ async function measure(page: Page, cdp: Cdp, what: string, run: () => Promise<un
   if (edit.setup) await edit.setup();
   await run();
   if (edit.teardown) await edit.teardown();
-  if (top) await cdp.send("Profiler.start");
+  profiles.length = 0;
   const runs: Awaited<ReturnType<typeof timed>>[] = [];
   for (let i = 0; i < 3; i++) {
     if (edit.setup) await edit.setup();
@@ -123,16 +135,34 @@ async function measure(page: Page, cdp: Cdp, what: string, run: () => Promise<un
   const per = (ms: number): string => (ms / Math.max(1, n)).toFixed(1).padStart(7);
   const ret = runs[0]!.ret === undefined ? "" : `   -> ${JSON.stringify(runs[0]!.ret)}`;
   console.log(`  ${what.padEnd(22)} work ${per(work)} ms a frame   js ${per(js)}   worst ${worst.toFixed(0).padStart(5)} ms   ${String(n).padStart(4)} frames   runs ${runs.map((r) => r.worst.toFixed(0)).join(" ")}${ret}`);
-  if (top) await listTop(cdp);
+  if (top) listTop(profiles);
 }
 
 /** Stops the profiler and lists the functions with the most time of their own; `idle` adds how long the page waited. */
-async function listTop(cdp: Cdp, idle = false): Promise<void> {
-  const { profile } = (await cdp.send("Profiler.stop")) as { profile: { nodes: Node[]; samples: number[]; timeDeltas: number[] } };
-  const by = new Map(profile.nodes.map((n) => [n.id, `${n.callFrame.functionName || "(anonymous)"} ${n.callFrame.url.replace(/^.*?\/(src|packages|node_modules)\//, "$1/").replace(/\?.*/, "")}`]));
+function listTop(runs: readonly Profile[], idle = false): void {
+  const by = new Map<number, string>();
   const self = new Map<string, number>();
-  profile.samples.forEach((id, i) => self.set(by.get(id)!, (self.get(by.get(id)!) ?? 0) + profile.timeDeltas[i]! / 1000));
-  for (const [name, ms] of [...self].filter(([n]) => !(idle ? /^\(root\)/ : /^\((idle|program|root)\)/).test(n)).sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`      ${ms.toFixed(1).padStart(8)} ms  ${name}`);
+  const total = new Map<string, number>();
+  for (const profile of runs) {
+    by.clear();
+    for (const n of profile.nodes) by.set(n.id, `${n.callFrame.functionName || "(anonymous)"} ${n.callFrame.url.replace(/^.*?\/(src|packages|node_modules)\//, "$1/").replace(/\?.*/, "")}`);
+    profile.samples.forEach((id, i) => self.set(by.get(id)!, (self.get(by.get(id)!) ?? 0) + profile.timeDeltas[i]! / 1000));
+    // BENCH_INCLUSIVE=1: the functions on the stacks of the samples, with their callers' time too (each counted once a sample)
+    if (process.env.BENCH_INCLUSIVE) {
+      const parent = new Map<number, number>();
+      for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+      profile.samples.forEach((id, i) => {
+        const seen = new Set<string>();
+        for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
+          const name = by.get(at)!;
+          if (!seen.has(name)) (seen.add(name), total.set(name, (total.get(name) ?? 0) + profile.timeDeltas[i]! / 1000));
+        }
+      });
+    }
+  }
+  const per = (ms: number): number => ms / Math.max(1, runs.length);
+  for (const [name, ms] of [...self].filter(([n]) => !(idle ? /^\(root\)/ : /^\((idle|program|root)\)/).test(n)).sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`      ${per(ms).toFixed(1).padStart(8)} ms  ${name}`);
+  for (const [name, ms] of [...total].filter(([n]) => !/^\((idle|program|root)\)/.test(n)).sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`      ${per(ms).toFixed(1).padStart(8)} ms  total  ${name}`);
 }
 
 const found = wanted.filter((d) => existsSync(join(SAMPLES, d.file)));
@@ -192,7 +222,7 @@ for (const [k, d] of found.entries()) {
     return performance.now() - t;
   })()`);
     console.log(`  ${what.padEnd(16)} ${t.toFixed(0).padStart(6)} ms`);
-    if (top) await listTop(cdp, true);
+    if (top) listTop([((await cdp.send("Profiler.stop")) as { profile: Profile }).profile], true);
     await page.evaluate("new Promise((r) => setTimeout(r, 1500))");
   }
   await page.evaluate("new Promise((r) => setTimeout(r, 2500))");

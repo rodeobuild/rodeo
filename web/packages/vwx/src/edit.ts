@@ -7681,8 +7681,13 @@ export class Session implements EditSession {
         // each record's first 8 bytes are its length, as saving writes them
         const d = t.recs[i].slice();
         setU64(d, 0, BigInt(d.length));
+        // the text is made when it is read (the system clipboard's copy, sliced, see commands.ts); a paste in this window
+        // reads the bytes kept here
+        let text: string | null = null;
         const entry: ClipboardRecord = {
-          data: toBase64(d),
+          get data(): string {
+            return (text ??= toBase64(d));
+          },
           parent: t.parent[i] < 0 ? -1 : base + t.parent[i],
           className: objects.has(src) ? this.doc.className(src.classIndex) || NONE_CLASS : "",
         };
@@ -7699,6 +7704,7 @@ export class Session implements EditSession {
           const names = readTextureParts(src.data, src.parent?.type ?? -1).map((x) => (x.texture > 0 ? (this.doc.names.get(x.texture) ?? "") : ""));
           if (names.some(Boolean)) entry.textures = names;
         }
+        copiedBytes.set(entry, d);
         records.push(entry);
         i++;
       }
@@ -9948,10 +9954,10 @@ export function readClipboard(data: ClipboardData, drawing: string): PasteItem[]
   const stack: number[] = [];
   let total = 0;
   for (const [i, r] of data.records.entries()) {
-    if (typeof r?.data !== "string" || typeof r.className !== "string" || !Number.isInteger(r.parent)) {
+    if ((!copiedBytes.has(r) && typeof r?.data !== "string") || typeof r.className !== "string" || !Number.isInteger(r.parent)) {
       throw new Error("clipboard data is damaged");
     }
-    const d = fromBase64(r.data);
+    const d = recordBytes(r);
     total += d.length;
     if (total > MAX_CLIPBOARD_BYTES) throw new Error("clipboard data is too large");
     if (d.length < 0x50 || u64(d, 0) !== BigInt(d.length)) throw new Error("clipboard data is damaged");
@@ -10866,6 +10872,11 @@ export function readTexture(data: TextureData): TextureRecs {
 export function mayHold(data: ClipboardData): Uint8Array[] {
   const out: Uint8Array[] = [];
   for (const r of data.records) {
+    const kept = copiedBytes.get(r);
+    if (kept) {
+      if (kept[0x19] === 114 || kept[0x19] === 14) out.push(kept.slice());
+      continue;
+    }
     const type = fromBase64(r.data.slice(0, 36))[0x19];
     if (type === 114 || type === 14) out.push(fromBase64(r.data));
   }
@@ -10917,7 +10928,7 @@ function putBackTs(h: HeldRecord): string {
 
 /** expandClipboard read here, all of it (what the module is checked and timed against). */
 async function expandHere(data: ClipboardData): Promise<ClipboardData> {
-  const records = data.records.map((r) => fromBase64(r.data));
+  const records = data.records.map((r) => recordBytes(r));
   if (!anyHeld(records)) return data;
   const full = await expandRecords(records);
   return { ...data, records: data.records.map((r, i) => (full[i] === records[i] ? r : { ...r, data: toBase64(full[i]) })) };
@@ -10932,7 +10943,7 @@ const PUT_BACK_OP = 1431;
  * are read and their parts found here, as expandHere does, so that a damaged copy throws as it does there.
  */
 async function expandWith(data: ClipboardData, putBack: (held: readonly HeldRecord[]) => (string | null)[]): Promise<ClipboardData> {
-  const records = data.records.map((r) => fromBase64(r.data));
+  const records = data.records.map((r) => recordBytes(r));
   if (!anyHeld(records)) return data;
   // every held record is read first (the reads are async), then all their texts are put back together
   const got = await Promise.all(
@@ -10961,6 +10972,19 @@ export const clipboardFlat = {
 /** The base64 alphabet's character codes, and the text decoder that turns the codes made by toBase64 into a string. */
 const BASE64_CODES = Uint8Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", (c) => c.charCodeAt(0));
 const ASCII = new TextDecoder();
+
+/**
+ * The bytes each record of a copy made in this window was written from (clipboardOf), by the record: what reading the
+ * copy back needs, so a paste does not decode the base64 it made. A record here has a getter for its text and no setter,
+ * and a copy of one (expandWith's, the spread) is a new object with no entry, so a kept record's bytes are its own.
+ */
+const copiedBytes = new WeakMap<object, Uint8Array>();
+
+/** The record's bytes, as fromBase64(r.data) gives them: a copy of the bytes kept by clipboardOf when they are its own. */
+function recordBytes(r: { readonly data: string }): Uint8Array {
+  const kept = copiedBytes.get(r);
+  return kept ? kept.slice() : fromBase64(r.data);
+}
 
 /**
  * The base64 text of `d`, as btoa gives it for the same bytes: the characters are written as codes into one array and

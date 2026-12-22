@@ -12,16 +12,20 @@ const MARK = "IDLabel";
 const KINDS = ["Door", "Window"] as const;
 
 /** `ids` and everything inside them (a copied wall brings its doors) */
-function withinOf(s: EditSession, ids: readonly string[]): string[] {
+export function withinOf(s: EditSession, ids: readonly string[]): string[] {
   const out = new Set(ids);
+  // a layer is walked to its end once, and again only after `out` has grown since (a scan that finds nothing new adds
+  // nothing): a paste of a thousand objects on one layer scanned the layer a thousand times
+  const walkedAt = new Map<string, number>();
   for (const id of ids) {
     const layerId = s.doc.object(id)?.layerId;
-    if (!layerId) continue;
+    if (!layerId || walkedAt.get(layerId) === out.size) continue;
     const all = s.doc.objects(layerId);
     for (let grew = true; grew; ) {
       grew = false;
       for (const o of all) if (o.parentId && out.has(o.parentId) && !out.has(o.id)) (out.add(o.id), (grew = true));
     }
+    walkedAt.set(layerId, out.size);
   }
   return [...out];
 }
