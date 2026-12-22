@@ -292,6 +292,47 @@ same(
   same("pieces that don't close", [solid("red", pieceA, "part"), solid("hole", pieceA, "other")]);
 }
 
+// deep trees: 277 closed tetrahedra at scales 2^-149 to 2^127, which the midpoint split peels one at a time, so the tree is
+// 201 levels deep, past the TypeScript's stack of 128 (its ray casts then lose the subtrees it cannot stack, and the module
+// does the same), with coincident copies, and nested shells
+{
+  const tetra = (x: number, s: number, out: number[]): void => {
+    const [A, B, C, D]: V[] = [[x, 0, 0], [x + s, 0, 0], [x, s, 0], [x, 0, s]];
+    for (const f of [[A, B, C], [A, D, B], [A, C, D], [B, D, C]] as V[][]) for (const v of f) out.push(...v);
+  };
+  const deep: number[] = [];
+  for (let k = -149; k <= 127; k++) {
+    const x = Math.fround(Math.pow(2, k));
+    tetra(x, Math.fround(x / 10), deep);
+  }
+  // mirrored to negative coordinates, the light halves are the ones pending: the stack's peak is 277 entries
+  const mirrored: number[] = [];
+  for (let k = -149; k <= 127; k++) {
+    const x = -Math.fround(Math.pow(2, k));
+    tetra(x, Math.fround(-x / 10), mirrored);
+  }
+  same("277 tetrahedra in a 276-level tree, the stack's peak 277", [solid("mirrored", mirrored)]);
+  // the same scales strung along the first probe direction, so the rays cast along it pass through the far ones
+  const line: number[] = [];
+  const P: V = [0.267261, 0.534897, 0.801521];
+  for (let k = -149; k <= 127; k++) {
+    const r = Math.pow(2, k);
+    const [x, y, z] = [r * P[0], r * P[1], r * P[2]].map(Math.fround) as V;
+    const s = Math.fround(r / 10);
+    const [A, B, C, D]: V[] = [[x, y, z], [x + s, y, z], [x, y + s, z], [x, y, z + s]];
+    for (const f of [[A, B, C], [A, D, B], [A, C, D], [B, D, C]] as V[][]) for (const v of f) line.push(...v);
+  }
+  same("277 tetrahedra along a probe direction", [solid("line", line)]);
+  same("277 tetrahedra in a 201-level tree", [solid("deep", deep)]);
+  same("the same, with a block at the origin", [solid("deep", deep), solid("block", box(-1, -1, -1, 1, 1, 1))]);
+  const copies: number[] = [];
+  for (let k = 0; k < 40; k++) tetra(1, 0.5, copies);
+  same("40 coincident tetrahedra", [solid("copies", copies)]);
+  const nested: number[] = [];
+  for (let k = 0; k < 40; k++) nested.push(...box(k, k, k, 100 - k, 100 - k, 100 - k));
+  same("40 nested shells", [solid("nested", nested)]);
+}
+
 // random soups, with degenerate and collinear triangles
 for (let seed = 1; seed <= 25; seed++) {
   const rand = prng(seed);

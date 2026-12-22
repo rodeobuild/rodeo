@@ -13,6 +13,9 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
+/// The TypeScript's ray stack: Int32Array(128) (check3d and print3d.ts's cross).
+const STACK: usize = 128;
+
 /// A multiplicative hash for the maps here, which are only looked up (never iterated), so their answers don't depend on
 /// the hash: SipHash spent a fifth of a weld's time.
 #[derive(Default)]
@@ -176,9 +179,9 @@ struct Solid {
     /// 9 numbers a triangle (each a 32-bit coordinate's value)
     t: Vec<f64>,
     order: Vec<usize>,
-    /// the triangles in the order the tree's leaves hold them (9 numbers each, the values exact as f32), so a leaf reads
-    /// its triangles in a row
-    leaf: Vec<f32>,
+    /// the triangles in the order the tree's leaves hold them, as their first corner and the two edges from it (9
+    /// numbers each, the differences the TypeScript takes at each test): a leaf reads its triangles in a row
+    leaf: Vec<f64>,
     /// 6 a node: its box
     boxes: Vec<f64>,
     /// a node's first child (the other follows it), or -1 - its first triangle
@@ -192,6 +195,7 @@ struct Solid {
     nshells: usize,
     /// by shell: 1 for one that is material, -1 for a hollow in another
     sign: Vec<i8>,
+    /// the ray's stack: the TypeScript's Int32Array(STACK), whose slots past its end it cannot write (see cross)
     stack: RefCell<Vec<usize>>,
     /// the parity of each shell along a ray, reused between rays
     odd: RefCell<Vec<u8>>,
@@ -305,11 +309,13 @@ impl Solid {
         let mut count = vec![0i32; (2 * n).max(1)];
         grow(&t, n, &mut order, &mut boxes, &mut child, &mut count);
         let (shell, nshells) = shells(&t, n, eps);
-        let mut leaf = vec![0f32; n * 9];
+        // each leaf's triangle as its first corner and its two edges, the differences taken once (the same values)
+        let mut leaf = vec![0f64; n * 9];
         for q in 0..n {
-            for c in 0..9 {
-                leaf[q * 9 + c] = t[order[q] * 9 + c] as f32;
-            }
+            let o = order[q] * 9;
+            let (ax, ay, az) = (t[o], t[o + 1], t[o + 2]);
+            let vals = [ax, ay, az, t[o + 3] - ax, t[o + 4] - ay, t[o + 5] - az, t[o + 6] - ax, t[o + 7] - ay, t[o + 8] - az];
+            leaf[q * 9..q * 9 + 9].copy_from_slice(&vals);
         }
         let mut area2 = Vec::with_capacity(n);
         let mut nrm = Vec::with_capacity(n);
@@ -335,7 +341,7 @@ impl Solid {
             shell,
             nshells,
             sign: vec![1i8; nshells],
-            stack: RefCell::new(Vec::new()),
+            stack: RefCell::new(vec![0usize; STACK]),
             odd: RefCell::new(Vec::new()),
         };
         if nshells > 1 {
@@ -345,14 +351,21 @@ impl Solid {
     }
 
     /// Calls `hit` with the distance and triangle of every face a line from `at` along `d` (length 1) crosses, up to
-    /// `reach`. The stack is the solid's own, reused between calls.
+    /// `reach`. The stack is the TypeScript's: STACK slots, a push past them is lost, and a pop past them reads nothing,
+    /// so the subtrees the TypeScript can't stack are not searched (the same answers, deep trees or not).
     fn cross(&self, at: V3, d: V3, reach: f64, mut hit: impl FnMut(f64, usize)) {
         let mut stack = self.stack.borrow_mut();
-        stack.clear();
-        stack.push(0);
+        let mut top = 0usize;
+        stack[0] = 0;
+        top += 1;
         let inv = [1.0 / d[0], 1.0 / d[1], 1.0 / d[2]];
         let g = self.eps;
-        while let Some(node) = stack.pop() {
+        while top > 0 {
+            top -= 1;
+            if top >= STACK {
+                continue;
+            }
+            let node = stack[top];
             let b = node * 6;
             // the box, a little grown: a flat face's has no thickness
             let mut near = 0.0f64;
@@ -375,18 +388,20 @@ impl Solid {
             }
             if self.child[node] >= 0 {
                 let c = self.child[node] as usize;
-                stack.push(c);
-                stack.push(c + 1);
+                for v in [c, c + 1] {
+                    if top < STACK {
+                        stack[top] = v;
+                    }
+                    top += 1;
+                }
                 continue;
             }
             let first = (-1 - self.child[node]) as usize;
             for q in first..first + self.count[node] as usize {
-                let tri = self.order[q];
-                let i = q * 9;
-                let t = &self.leaf;
-                let (ax, ay, az) = (t[i] as f64, t[i + 1] as f64, t[i + 2] as f64);
-                let (e1x, e1y, e1z) = (t[i + 3] as f64 - ax, t[i + 4] as f64 - ay, t[i + 5] as f64 - az);
-                let (e2x, e2y, e2z) = (t[i + 6] as f64 - ax, t[i + 7] as f64 - ay, t[i + 8] as f64 - az);
+                let v = &self.leaf[q * 9..q * 9 + 9];
+                let (ax, ay, az) = (v[0], v[1], v[2]);
+                let (e1x, e1y, e1z) = (v[3], v[4], v[5]);
+                let (e2x, e2y, e2z) = (v[6], v[7], v[8]);
                 let px = d[1] * e2z - d[2] * e2y;
                 let py = d[2] * e2x - d[0] * e2z;
                 let pz = d[0] * e2y - d[1] * e2x;
@@ -402,13 +417,13 @@ impl Solid {
                 let qx = sy * e1z - sz * e1y;
                 let qy = sz * e1x - sx * e1z;
                 let qz = sx * e1y - sy * e1x;
-                let v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
-                if v < 0.0 || u + v > 1.0 {
+                let vv = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+                if vv < 0.0 || u + vv > 1.0 {
                     continue;
                 }
                 let dist = (e2x * qx + e2y * qy + e2z * qz) / det;
                 if dist > 0.0 && dist <= reach {
-                    hit(dist, tri);
+                    hit(dist, self.order[q]);
                 }
             }
         }
