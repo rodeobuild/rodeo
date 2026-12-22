@@ -71,6 +71,6 @@ sh3d Loft 874 to 85 ms, a Revit project 202 to 87, ifc4 house 135 to 85. Checks:
 `objectIndex.check.ts` (made, typed in, undone, placed, deleted: reads as the file reopened), `ops-bench.ts --same sh3d` (66 steps, none
 differ from a view made from nothing).
 
-Still open: a whole object index built by the module on a drawing whose 3D is open took 56 ms where the TypeScript, whose shapes are
-already read, took 6.5 (Revit project); a gate that knows the shapes are read would pick the TypeScript. A new hatch, line type or text
+The whole object index is built in TypeScript again, 58 ms sooner on an ifc4 house and 80 on a Revit project (formats.md, Object index).
+Still open: a new hatch, line type or text
 style still drops the 3D model as a worksheet did.

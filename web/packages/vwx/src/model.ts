@@ -2265,7 +2265,9 @@ export class Model implements VwxDocument {
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
     const notes = this.openAnno === null ? null : this.partOf(this.openAnno, this.openCropPart);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
-    this.idx = this.objectIndex.update(this.indexSource(layers, notes, this.idxSpan));
+    // walked here, not in the module (fromModule): the shapes read stay with their records for the next build and for every other
+    // reader, where the module reads them all again and hands them over (docs/port/formats.md, Object index)
+    this.idx = this.objectIndex.update({ ...this.indexSource(layers, notes, this.idxSpan), fromModule: null });
     return this.idx;
   }
 
