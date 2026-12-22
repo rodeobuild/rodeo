@@ -28,8 +28,6 @@ import { pythonHost } from "../cadplugins/kinds.ts";
 import { isVectorscript, RUN_PY } from "./runPy.ts";
 import { extraStep, hostAsk, objectParts, resultHandlers, snapshotParts, type StepContext } from "./steps.ts";
 import "./vs/steps.ts";
-import { VS_SOURCE } from "./vsModule.ts";
-import { VSC_SOURCE } from "./vscriptModule.ts";
 
 /**
  * Where Pyodide's files are. A build that carries its own copy says so in its page
@@ -57,12 +55,23 @@ const TEXT_PAPER_MM = 2.5;
 /** a point, mm: TextSize gives points */
 const MM_PER_POINT = 25.4 / 72;
 
-function workerSource(): string {
+/** The vs module and the Vectorscript translator, as Python: half a megabyte of text, fetched the first time a script runs. */
+interface Library {
+  readonly vs: string;
+  readonly vsc: string;
+}
+
+async function library(): Promise<Library> {
+  const [vs, vsc] = await Promise.all([import("./vsModule.ts"), import("./vscriptModule.ts")]);
+  return { vs: vs.VS_SOURCE, vsc: vsc.VSC_SOURCE };
+}
+
+function workerSource(lib: Library): string {
   const base = pyodideBase();
   return `
 importScripts(${JSON.stringify(base + "pyodide.js")});
-const VS = ${JSON.stringify(VS_SOURCE)};
-const VSC = ${JSON.stringify(VSC_SOURCE)};
+const VS = ${JSON.stringify(lib.vs)};
+const VSC = ${JSON.stringify(lib.vsc)};
 const RUN = ${JSON.stringify(RUN_PY)};
 const DIR = ${JSON.stringify(PLUGIN_DIR)};
 const asks = new Map();
@@ -636,9 +645,17 @@ let running: ((r: Result) => void) | null = null;
 /** where the running script's print output goes: the run's own, not the first run's that started the worker */
 let printTo: RunEvents | null = null;
 
-function startWorker(): Promise<boolean> {
+/** how many times a script was stopped: one stopped while the library is fetched starts no worker */
+let stops = 0;
+
+async function startWorker(): Promise<boolean> {
   if (worker && ready) return ready;
-  const url = URL.createObjectURL(new Blob([workerSource()], { type: "text/javascript" }));
+  const before = stops;
+  const lib = await library();
+  if (stops !== before) return false;
+  // another run may have started it meanwhile
+  if (worker && ready) return ready;
+  const url = URL.createObjectURL(new Blob([workerSource(lib)], { type: "text/javascript" }));
   const w = new Worker(url);
   URL.revokeObjectURL(url);
   worker = w;
@@ -790,6 +807,7 @@ async function answer(w: Worker, id: number, kind: string, rawArgs: string): Pro
 
 /** Stops a running script (it changes nothing) and the worker with it; the next run starts Python again. */
 export function stopScript(): void {
+  stops++;
   closeLayoutDialogs();
   worker?.terminate();
   worker = null;
@@ -949,9 +967,11 @@ export interface ScriptOptions {
   readonly modules?: Readonly<Record<string, string>>;
 }
 
+const BUSY: RunOutcome = { error: { name: "Busy", message: "A script is running already.", line: null }, steps: 0 };
+
 /** Runs `code` (from `file`) on the open drawing; a plug-in's script with `plugin`. */
 export async function runScript(code: string, file: string, events: RunEvents, plugin?: PluginRun, opts?: ScriptOptions): Promise<RunOutcome> {
-  if (running) return { error: { name: "Busy", message: "A script is running already.", line: null }, steps: 0 };
+  if (running) return BUSY;
   const s = store.session;
   if (!s) return { error: { name: "Error", message: "Open a drawing first.", line: null }, steps: 0 };
   if (!worker) events.print("system", pyodideOwn() ? "Starting Python…" : "Starting Python (the first run fetches it, about 11 MB)…");
@@ -972,6 +992,8 @@ export async function runScript(code: string, file: string, events: RunEvents, p
     const { rhinoLibrary } = await import("./rhino/sources.ts");
     libs = await rhinoLibrary();
   }
+  // two started together wait for Python together: the first to have it runs
+  if (running) return BUSY;
   const result = await new Promise<Result>((resolve) => {
     running = resolve;
     w.postMessage({ type: "run", snapshot: snapshot(s, jspi, plugin), code, file, vectorscript: dialect === "vs" && isVectorscript(code, file), modules: { ...(plugin?.modules ?? {}), ...(opts?.modules ?? {}) }, dialect, libs });

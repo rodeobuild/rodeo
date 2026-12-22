@@ -193,7 +193,14 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
   (fastenerTables, screwTables, detailScrewTables, setScrewTables: about 100 KB), the ConnectCAD section of
   features/theatre (about 200 KB, added by `addStageRows` and side-effect imports), features/agents/panel.ts (39 KB).
   Loading them on first use needs a tool registry that knows a tool's name, icon and keys without its class, which is not
-  a small change. news/releases.ts (75 KB) is read by the start screen's "What's new" link at once.
+  a small change.
+- **Release notes and the script library out of the start-up code (2026-12-22).** The main script held 316 KB of release
+  notes and 452 KB of Python source (the vs module and the Vectorscript translator, pulled in because the Rhino host and
+  the plug-ins import runner.ts directly). The notes now load beside the editor and the start screen repaints when they
+  arrive; the library is fetched when a script first runs. main 4,483 to 3,715 KB (1,439 to 1,209 KB compressed). The
+  notes are still fetched on each first visit (110 KB compressed), only no longer ahead of the editor; the library's
+  120 KB is not fetched until used. Checked in Chromium: scripts, Vectorscript, a stop during the fetch, two runs
+  started together (the second says Busy), and What's new with its file blocked.
 - **Start CPU (CDP profile, 200 us sampling, before the welcome).** Script self time 140 ms: the menubar chunk 63
   (dock placeShelf and fit, the menu rows), main 35 (module bodies about 12 ms), viewPanes chips and apply 13, `h()` 9,
   renderer.resize 7.6 (its self time is the layout forced by `clientWidth`), toolbar fitSlots 6, viewbar fit 5, dock fit
@@ -293,3 +300,7 @@ Measured 2026-12-22 on production builds (`vite build`), headless Chromium, loca
 - Shadow box (geom 7100): on the fast lane since 2026-12-21 (the `fast` arm of geom's shadow_frame.rs, the members' numbers in a kept array): bare harness routed 146 ns against TypeScript 369 to 410 (faster; was 205 ns over with the general call). shadowFrameWasm.check.ts: 20,000 inputs, 20,000 answered by the module, 0 differences; the check's counter now also wraps fastInto, strictly, like its wasm.call wrapper.
 
 ## Notes
+- **Memory still held by a big open drawing (measured 2026-12-22, not started).** Of about 1 GB of buffers behind a public
+  1.27M-record home, 468 MB is the drawing's own record bytes, held once. Only packing runs of mesh-face records goes
+  lower, and every reader of records would have to know the packed form. Separately, about 107 MB is 3D positions held
+  twice (the model's and the view's); sharing them must keep the copies that worker posts transfer away.

@@ -5,9 +5,13 @@
 import { h } from "../../app/dom.ts";
 import { footButton, openModal, type Modal } from "../account/dialog.ts";
 import { banner } from "./banners.ts";
-import { bodyNodes, markNewsSeen, newsList, readMore, shortDate, type NewsItem } from "./news.ts";
+import { bodyNodes, markNewsSeen, newsList, readMore, releasesReady, shortDate, type NewsItem } from "./news.ts";
 
 export function openNewsPanel(): void {
+  void releasesReady().then(open);
+}
+
+function open(): void {
   markNewsSeen();
   let modal: Modal | null = null;
   const log = h(

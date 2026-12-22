@@ -60,7 +60,8 @@ doesn't apply.
 
 - **Text decoded a byte at a time** (`js::decode_utf8`, format's rust/src/js.rs): `String::from_utf8_lossy` walks valid text byte by byte
   (59 ms of the USD bike's open, 75 ms of the Loft's); trying `str::from_utf8` first reads ASCII a word at a time. The crate is in
-  every module, so it waits for a rebuild of all 79.
+  every module, so it waits for the next change that rebuilds all 79 (50 MB of ASCII 27.9 to 2.2 ms, mixed text 29.6 to 10.4, in Node:
+  half a millisecond a megabyte, not worth every user fetching every module again on its own).
 - **Naming what is slow in a module**: the shipped modules have no function names; `NAMED=<folder> … --top 25` (flow-bench.ts, its header
   says how) times twins that do.
 

@@ -1,5 +1,5 @@
 // The start screen's "What's new" link, in its footer, and its block of the newest items, over the news: the announcements an admin has
-// posted (Help > Announcements…) and the release log that ships with the editor (releases.ts). It
+// posted (Help > Announcements…) and the release log that ships with the editor (releases.ts, loaded beside it). It
 // opens the whole list (panel.ts), and a dot marks an item posted since the list was last opened
 // in this browser (on a first visit, one from the last two weeks). The newest date seen is kept
 // in localStorage.
@@ -11,18 +11,38 @@ import { config, onConfig } from "../account/config.ts";
 import { isWebUrl } from "../account/format.ts";
 import { visitor } from "../account/join.ts";
 import { banner, type Art } from "./banners.ts";
-import { RELEASES } from "./releases.ts";
 
 const SEEN_KEY = "openvwx.news.seen";
 
 /** An announcement or a release; a release names the drawing at its head (banners.ts). */
 export type NewsItem = Announcement & { readonly art?: Art };
 
-/** The server's announcements and the release log, newest first; a posted item replaces a release with its id. */
+/** the release log, once it is here: it is too long to be in what the editor starts from */
+let releases: readonly NewsItem[] = [];
+let loading: Promise<void> | null = null;
+const painters: (() => void)[] = [];
+const repaint = (): void => {
+  for (const paint of painters) paint();
+};
+
+/** Resolves once newsList has the release log, or it could not be fetched (offline: the next call asks again). */
+export function releasesReady(): Promise<void> {
+  return (loading ??= import("./releases.ts").then(
+    (m) => {
+      releases = m.RELEASES;
+      repaint();
+    },
+    () => {
+      loading = null;
+    },
+  ));
+}
+
+/** The server's announcements and the release log (releasesReady), newest first; a posted item replaces a release with its id. */
 export function newsList(): NewsItem[] {
   const posted = config()?.announcements ?? [];
   const ids = new Set(posted.map((a) => a.id));
-  return [...posted, ...RELEASES.filter((r) => !ids.has(r.id))].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  return [...posted, ...releases.filter((r) => !ids.has(r.id))].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
 /** The footer link; `seeAll` opens the whole list (and marks it seen). */
@@ -34,11 +54,10 @@ export function newsLink(seeAll: () => void): HTMLElement {
     link.hidden = newest === null;
     dot.hidden = newest === null || !isFresh(Date.parse(newest), readSeen());
   };
-  link.addEventListener("click", () => {
-    seeAll();
-    paint();
-  });
+  link.addEventListener("click", seeAll);
+  painters.push(paint);
   onConfig(paint);
+  void releasesReady();
   return link;
 }
 
@@ -79,6 +98,7 @@ export function newsBlock(seeAll: () => void): HTMLElement {
       }),
     );
   };
+  painters.push(paint);
   onConfig(paint);
   onUser(paint);
   void serverConfig().then(() => {
@@ -97,6 +117,7 @@ function dayOf(iso: string): string {
 export function markNewsSeen(): void {
   const newest = newsList()[0]?.date;
   if (newest) writeSeen(newest);
+  repaint();
 }
 
 /** An ISO time as a short day: "3 Mar 2027". */
