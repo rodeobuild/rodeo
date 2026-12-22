@@ -346,20 +346,24 @@ export async function saveDrawingToCloud(from: SignInSource = "cloud-save"): Pro
   const loading = showLoading("Getting the drawing ready…");
   await nextPaint();
   const started = performance.now();
-  const first = await ctx.documentBytes();
-  const bytesMs = Math.round(performance.now() - started);
-  if (!first) {
-    loading();
-    return;
-  }
   const name = withVwx(store.fileName);
-  note(`save to cloud: ${mb(first.length)} MB written in ${bytesMs} ms`);
-
-  // a change made while the copy goes up is not in it: noted here, and sent before the reopen
+  // a change made while the copy is written out or goes up is not in it: noted here, and sent before the reopen
   let edited = false;
   const stop = session.onChange(() => {
     edited = true;
   });
+  // the session's own bytes, not ctx.documentBytes(): another drawing may be opened meanwhile
+  let first: Uint8Array;
+  try {
+    first = await documentBytes(session);
+  } catch (err) {
+    loading();
+    stop();
+    throw err;
+  }
+  const bytesMs = Math.round(performance.now() - started);
+  note(`save to cloud: ${mb(first.length)} MB written in ${bytesMs} ms`);
+
   loading.label("Saving to the cloud…");
   const sending = performance.now();
   let created: CloudFile;
@@ -382,7 +386,6 @@ export async function saveDrawingToCloud(from: SignInSource = "cloud-save"): Pro
       mbPerSecond: uploadMs > 0 ? mb((first.length / uploadMs) * 1000) : null,
     });
   }
-  // the session's own bytes, not documentBytes(): another drawing may have been opened meanwhile
   let sent = first;
   let head = created.headVersionId;
   try {

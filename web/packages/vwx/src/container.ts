@@ -774,7 +774,12 @@ export async function writeVwx(header: Uint8Array, records: readonly Uint8Array[
     if (!x) {
       // as joinRecords does
       setU64(d, 0, BigInt(d.length));
-      await put(d);
+      if (used + d.length < run.length) {
+        // it fits: no wait, for most of a drawing's records are small
+        run.set(d, used);
+        used += d.length;
+        rawAt += d.length;
+      } else await put(d);
       continue;
     }
     await put(x.before);

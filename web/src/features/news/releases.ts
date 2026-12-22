@@ -22,6 +22,13 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:04:00Z",
+    "textured-models-upright",
+    "Textured models at their true size",
+    `Some glTF, OBJ and 3MF models with textures came into the editor lying on their side and far too small. They now stand upright at the size the file gives. A model already brought in needs importing again.`,
+    "shapes",
+  ),
+  release(
     "2026-12-22T12:03:00Z",
     "faster-converting",
     "Faster converting",
@@ -33,6 +40,10 @@ export const RELEASES: readonly Release[] = [
 - Large Revit projects open in about two thirds of the time, on less memory.
 - Moving one part of a very big model no longer pauses the drawing.
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
+- Moving the pointer over a busy drawing no longer redraws all of it.
+- OBJ and Sweet Home 3D files open up to twice as fast.
+- IFC buildings open in the editor about 15% sooner.
+- Autosaving a big drawing no longer makes it pause.
 - Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),

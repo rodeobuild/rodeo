@@ -154,7 +154,19 @@ export function layerImages(): ObjectInfo[] {
   const doc = store.session?.doc;
   const layer = store.activeLayerId;
   if (!doc || !layer) return [];
-  return doc.objects(layer).filter((o) => o.parentId === null && isImage(o));
+  return picturesIn(doc.objects(layer)).slice();
+}
+
+const picturesOf = new WeakMap<readonly ObjectInfo[], readonly ObjectInfo[]>();
+
+/**
+ * The image objects at the top level of a layer's list of objects (doc.objects), bottom first. Found once for each list,
+ * which an edit of the layer replaces: the overlays ask on every frame drawn, of every layer.
+ */
+export function picturesIn(objects: readonly ObjectInfo[]): readonly ObjectInfo[] {
+  let found = picturesOf.get(objects);
+  if (!found) picturesOf.set(objects, (found = objects.filter((o) => o.parentId === null && isImage(o))));
+  return found;
 }
 
 /** The document's canvas: its box in the drawing and its size in pixels. */

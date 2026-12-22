@@ -11,7 +11,14 @@ if (major < 22) {
   process.stderr.write(`Rodeo needs Node 22 or later; this is ${process.versions.node}.\n`);
   process.exitCode = 2;
 } else {
-  process.exitCode = await main();
+  // Awaiting a WebAssembly module is nothing Node counts as pending work, and with none it blocks until the engine has
+  // finished compiling everything in the background, a second or two at a time: a timer keeps it running meanwhile
+  const busy = setInterval(() => {}, 1_000_000);
+  const code = await main();
+  // and it waits for the same at the end: what was written is let out, then the command is done
+  await Promise.all([process.stdout, process.stderr].map((out) => new Promise<void>((done) => out.write("", () => done()))));
+  clearInterval(busy);
+  process.exit(code);
 }
 
 /** Runs the command with the process's arguments and streams; resolves to the exit code. */
@@ -25,7 +32,7 @@ async function main(): Promise<number> {
   // rodeo mcp: the MCP server for agents over files on this computer; it writes nothing but protocol to stdout
   addCommand("mcp", "an MCP server for Claude, Cursor and other agents (--cwd <folder>)", async (args) => {
     await runMcpCli(args, core, version);
-    return 0;
+    return Number(process.exitCode ?? 0);
   });
 
   // The bundle (cli/build.mjs) carries rvt_bg.wasm in the folder it writes, beside this file.

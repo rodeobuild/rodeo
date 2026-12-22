@@ -230,6 +230,7 @@ import type {
   MeshElement,
   MeshCloudNode,
   MeshModel,
+  GivenFaces,
   MeshNode,
   MeshSymbolSpec,
   NewShape,
@@ -1445,7 +1446,7 @@ export class Session implements EditSession {
    * each other ("Chair", then "Chair 2", "Chair 3"…); `write` puts the new ones in the name table.
    * No name (0) for an empty one, or once the table has no free index left.
    */
-  private newNames(): { index(name: string | undefined): number; write(p: Plan): void } {
+  private newNames(): { index(name: string | undefined): number; head(head: Uint8Array, name: string, block: readonly Uint8Array[]): void; write(p: Plan): void } {
     const names = new Map(this.doc.names);
     const taken = new Set([...names.values(), ...this.doc.layerRecs.map((l) => this.doc.layerName(l))]);
     let added = false;
@@ -1461,10 +1462,38 @@ export class Session implements EditSession {
         added = true;
         return index;
       },
+      head: (head, name, block) => {
+        if (this.nameHead(names, head, name, block)) added = true;
+      },
       write: (p) => {
         if (added) this.writeNames(p, names);
       },
     };
+  }
+
+  /**
+   * Names `head`, the root of records about to go in, the first free of `name`, "name 2"…, in `names`, the drawing's name
+   * table to be: what setObjectName would do of it once in, without the drawing rebuilt first. An index something else
+   * in the drawing or in `block` names itself by too is left alone. False when it stays as it is.
+   */
+  private nameHead(names: Map<number, string>, head: Uint8Array, name: string, block: readonly Uint8Array[]): boolean {
+    const base = name.trim();
+    if (!base) return false;
+    const at = recOfData(head).nameIndex;
+    const now = at ? (names.get(at) ?? "") : "";
+    const shared = at !== 0 && (block.some((d) => d !== head && recOfData(d).nameIndex === at) || this.doc.recChunks.some((o) => o.nameIndex === at));
+    const taken = new Set(this.doc.layerRecs.map((l) => this.doc.layerName(l)));
+    for (const [i, n] of names) if (shared || i !== at) taken.add(n);
+    let free = base;
+    for (let n = 2; taken.has(free); n++) {
+      if (free === now) return false;
+      free = `${base} ${n}`;
+    }
+    if (free === now) return false;
+    const index = at !== 0 && !shared ? at : this.freshName();
+    names.set(index, free);
+    setU16(head, 0x1a, index);
+    return true;
   }
 
   private freshName(): number {
@@ -7422,8 +7451,9 @@ export class Session implements EditSession {
     return id;
   }
 
-  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[]): string[] {
+  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[], around?: { readonly alone: readonly string[]; readonly name?: string }): string[] {
     const p = this.plan();
+    if (around) return this.groupAround(p, sets, names, around);
     // the shell found once: finding it walks the whole drawing
     const shell = sets.length ? this.groupShell() : null;
     // named here, in the same change: a setObjectName per group walks the whole drawing each time
@@ -7434,8 +7464,62 @@ export class Session implements EditSession {
     return ids;
   }
 
+  /**
+   * groupEach with `around`: each set grouped, and those groups and the objects `alone` in one more group, all in plan `p`:
+   * the records groupObjects of them would make after groupEach, without the drawing rebuilt in between. The outer
+   * group's id comes last.
+   */
+  private groupAround(p: Plan, sets: readonly string[][], names: readonly (string | undefined)[] | undefined, around: { readonly alone: readonly string[]; readonly name?: string }): string[] {
+    const template = this.groupShell();
+    const naming = this.newNames();
+    // what the outer group holds, each with where it stands in the drawing: a group stands after its last object
+    const held = sets.map((ids, i) => this.groupRecs(p, ids, template, names ? naming.index(names[i]) : 0));
+    const ids = held.map((g) => recOfData(g.recs[0]).guid);
+    for (const r of this.topmost([...around.alone])) {
+      const end = subtreeEnd(r);
+      const recs: Uint8Array[] = [p.cur(r.index).slice()];
+      for (let i = r.index + 1; i <= end; i++) recs.push(p.cur(i));
+      p.remove(r.index, end);
+      held.push({ recs, at: r.index, first: r, last: r });
+    }
+    if (!held.length) throw new Error("nothing to group");
+    if (held.some((h) => h.first.parent !== held[0].first.parent)) throw new Error("objects to group must be in the same layer or group");
+    held.sort((a, b) => a.at - b.at);
+    const shell = this.instantiate(template, held[0].first.owner);
+    const term = shell[shell.length - 1];
+    const inner = u64(term, 0x26);
+    let box: BBox | null = null;
+    for (const h of held) {
+      setOwner(h.recs[0], inner);
+      setNext(h.recs[0], true);
+      box = unionBox(box, readBBox(h.recs[0]));
+    }
+    const g = shell[0];
+    setU16(g, 0x1a, naming.index(around.name));
+    const cls = u32(held[0].recs[0], 0x20);
+    setU32(g, 0x20, held.every((h) => u32(h.recs[0], 0x20) === cls) ? cls : this.noneClass());
+    writeGroupBox(g, box);
+    const last = held[held.length - 1].last;
+    if (!last.hasNext) setNext(g, false);
+    const recs = shell.slice(0, -1);
+    for (const h of held) for (const d of h.recs) recs.push(d);
+    recs.push(term);
+    p.insert(subtreeEnd(last) + 1, recs);
+    naming.write(p);
+    ids.push(recOfData(g).guid);
+    this.commit(p, "objects", ids);
+    return ids;
+  }
+
   /** Groups the objects in plan `p` (groupObjects), named by name index `name` (0 for none), returning the group's id. */
   private groupIn(p: Plan, ids: string[], template = this.groupShell(), name = 0): string {
+    const { recs, at } = this.groupRecs(p, ids, template, name);
+    p.insert(at, recs);
+    return recOfData(recs[0]).guid;
+  }
+
+  /** The records of a group of the objects, taken out of plan `p`, and where they go; its first and last object as they were. */
+  private groupRecs(p: Plan, ids: string[], template: Template, name: number): { recs: Uint8Array[]; at: number; first: Rec; last: Rec } {
     const recs = this.topmost(ids).sort((a, b) => a.index - b.index);
     if (!recs.length) throw new Error("nothing to group");
     const parent = recs[0].parent;
@@ -7464,8 +7548,7 @@ export class Session implements EditSession {
     writeGroupBox(g, box);
     const last = recs[recs.length - 1];
     if (!last.hasNext) setNext(g, false);
-    p.insert(subtreeEnd(last) + 1, [...shell.slice(0, -1), ...moved, term]);
-    return recOfData(g).guid;
+    return { recs: [...shell.slice(0, -1), ...moved, term], at: subtreeEnd(last) + 1, first: recs[0], last };
   }
 
   ungroupObjects(ids: string[]): string[] {
@@ -8303,7 +8386,7 @@ export class Session implements EditSession {
 
   addMeshes(
     layerId: string,
-    parts: readonly (readonly (readonly number[])[])[],
+    parts: readonly GivenFaces[],
     classIndex?: number | readonly number[],
     attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[],
     names?: readonly (string | undefined)[],
@@ -8368,12 +8451,13 @@ export class Session implements EditSession {
     layerId: string,
     sets: readonly {
       name: string;
-      parts: readonly (readonly (readonly number[])[])[];
+      parts: readonly GivenFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classes?: readonly number[];
       names?: readonly (string | undefined)[];
     }[],
     classIndex?: number,
+    name?: string,
   ): { id: string; count: number } {
     const layer = this.container(layerId);
     const cls = classIndex ?? this.noneClass();
@@ -8422,6 +8506,7 @@ export class Session implements EditSession {
       );
       top = outer[0];
     }
+    if (name) naming.head(top, name, block);
     const p = this.plan();
     p.insert(at, block);
     naming.write(p);
@@ -8435,7 +8520,7 @@ export class Session implements EditSession {
     layerId: string,
     model: MeshModel,
     classIndex?: number,
-    options: { loose?: boolean } = {},
+    options: { loose?: boolean; name?: string } = {},
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; clouds: number; cloudPoints: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
     if (model.symbols.length && findRecOfType(this.doc.recChunks, 54) === undefined) {
@@ -8653,7 +8738,8 @@ export class Session implements EditSession {
     const p = this.plan();
     if (defs) p.insert(defs.at, defs.block);
     p.insert(at, block);
-    if (names.size !== this.doc.names.size) this.writeNames(p, names);
+    const named = !!options.name && heads.length === 1 && this.nameHead(names, heads[0], options.name, defs ? [...defs.block, ...block] : block);
+    if (named || names.size !== this.doc.names.size) this.writeNames(p, names);
     this.refitGroups(p, [], new Map([[layer, heads]]));
     const ids = heads.map((head) => recOfData(head).guid);
     this.commit(p, "all", ids);
@@ -9670,8 +9756,18 @@ export function growBoxInput(parts: readonly FlatFaces[]): { xyz: Float64Array; 
  */
 export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly number[] | undefined)[] };
 
-/** A call's parts, each given as one array a face (addMeshes and its kin take them so), held as meshBlock reads them. */
-export function flatParts(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+const isFlatPart = (p: GivenFaces): p is FlatFaces => !Array.isArray(p);
+
+/** A call's parts held as meshBlock reads them: those given flat as they are, the rest (one array a face) made flat. */
+export function flatParts(given: readonly GivenFaces[]): PartFaces[] {
+  if (!given.some(isFlatPart)) return flatNested(given as readonly (readonly (readonly number[])[])[]);
+  const nested = flatNested(given.filter((p) => !isFlatPart(p)) as (readonly (readonly number[])[])[]);
+  let k = 0;
+  return given.map((p) => (isFlatPart(p) ? p : nested[k++]));
+}
+
+function flatNested(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  if (!parts.length) return [];
   const out = wasm.call(1420, [parts]);
   return out === NO_WASM ? flatPartsTs(parts) : (out as PartFaces[]);
 }

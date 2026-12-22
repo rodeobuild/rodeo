@@ -32,7 +32,25 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
+- Panning a busy 2D drawing with all of it selected (as an import opens): 6 ms of work a frame on the public 2018 DWG, most
+  of it stroking the outlines; select all is 26 ms, a nudge 17 ms a frame (`scripts/view-bench.ts dwg`, 2026-12-22).
+
 ## Resolved weak points
+
+- Autosaves stopping the page, 2026-12-22: `documentBytes` (`web/src/app/writeOut.ts`), the browser's recovery copy and the
+  timelapse's opening and saved copies wrote the whole drawing on the main thread. A drawing of 4 MB of records or more is
+  now written a slice at a time and compressed in the workers, as Save to a file already was. In Chromium
+  (`scripts/view-bench.ts`, "copy out") the longest frame goes from 283 to 17 ms on a 54 MB drawing, 67 to 17 on two others,
+  and the copy is ready sooner. Same bytes, edits made meanwhile left out (`web/src/app/documentBytes.check.ts`). Save to Cloud
+  notes edits from before the writing starts, not after it.
+- Frames a moving pointer asks for, 2026-12-22: every hover frame drew the grid, the document and the selection's outlines
+  again whenever the document pass took under 30 ms (KEEP_MS). A page that took over 1.5 ms is copied once the view rests
+  (renderer.ts REST_MS) and later frames draw the copy; the selection's objects, geometry and boxes are found once for a
+  selection, and a layer's pictures once for its list (raster/pixels.ts picturesIn). Work a frame in Chromium,
+  `scripts/view-bench.ts`: the 2018 DWG, all selected, hover 14.5 to 0.8 ms, pan 12.8 to 6.3, zoom 5.5 to 3.0; the clinic's
+  hover 3 to 2. The copy is of the finished canvas, not a clear one (text drawn on a clear canvas has heavier edges):
+  compared pixel by pixel against frames drawn live, five drawings and five states, equal but for the soft edges of some
+  outlines under a selection. Fonts that arrive late now ask for a frame.
 
 - Path building per scene build (shapePaths.ts buildGeom, cached per object by scene.ts), 2026-12-21, measured in Chromium 156
   (`scripts/wasm-browser-bench`, interleaved: module and TypeScript alternate in three rounds, best of each; made-up

@@ -352,6 +352,104 @@ both("addMeshes, parts with classes, attributes and names", (s, layer) => {
     parts.map((_, i) => (i % 4 ? `part ${i % 5}` : undefined)),
   );
 });
+both("addMeshes and addMeshGroups, parts held flat beside parts given an array a face", (s, layer) => {
+  const parts = Array.from({ length: 12 }, (_, i) => madeFaces(r, 1 + (i % 5) * 9));
+  const ids = s.addMeshes(layer, parts.map((p, i) => (i % 3 ? flatFaces(p) : p)));
+  return [ids, s.addMeshGroups(layer, [{ name: "flat", parts: parts.slice(0, 5).map(flatFaces) }, { name: "mixed", parts: [parts[5]!, flatFaces(parts[6]!)] }])];
+});
+{
+  // a part is the same records whichever way it is given (the seeds make the GUIDs the same)
+  const made = (flat: boolean): Uint8Array[] => {
+    // the pool of GUID bytes (edit.ts guidPool) empties too
+    setQuickPlacing(true);
+    seed = 0x2545f491;
+    mathSeed = 99;
+    const q = rng(11);
+    const s = fresh();
+    const parts = Array.from({ length: 20 }, () => madeFaces(q, 30));
+    s.addMeshes(layerOf(s), parts.map((p) => (flat ? flatFaces(p) : p)));
+    s.addMeshGroups(layerOf(s), [{ name: "g", parts: parts.map((p) => (flat ? flatFaces(p) : p)) }]);
+    return s.records().slice();
+  };
+  const d = differ(made(false), made(true));
+  check(d === null, `a part held flat or given an array a face: the same records (${d})`);
+}
+{
+  // groups made with the group around them in one change: the records of groupEach, groupObjects and setObjectName in turn
+  const made = (once: boolean, t: number): { recs: Uint8Array[]; tree: string } => {
+    setQuickPlacing(true);
+    seed = 0x2545f491;
+    mathSeed = 99;
+    const q = rng(40 + t);
+    const s = fresh();
+    const layer = layerOf(s);
+    if (t % 2) s.setObjectName(s.groupObjects(s.addMeshes(layer, [madeFaces(q, 5), madeFaces(q, 5)])), "house");
+    const cls = [s.createClass("A"), s.createClass("B")];
+    const n = 4 + Math.floor(q() * 20);
+    const ids = s.addMeshes(layer, Array.from({ length: n }, () => flatFaces([[0, 0, 0, 9, 0, 0, 0, q() * 9 + 1, 5]])), Array.from({ length: n }, (_, i) => cls[t % 3 ? 0 : i % 2]!));
+    if (t % 5 === 0) s.addMeshes(layer, [madeFaces(q, 5)]);
+    // neighbours together, or dealt round so that the groups' objects interleave
+    const sets: string[][] = [[], [], []];
+    const alone: string[] = [];
+    ids.forEach((id, i) => (q() < 0.2 ? alone : sets[t % 4 < 2 ? Math.floor((3 * i) / n) : i % 3]!).push(id));
+    const kept = sets.filter((x) => x.length);
+    const names = kept.map((_, i) => (i === 1 ? undefined : "house"));
+    if (once) s.groupEach(kept, names, { alone, name: "whole" });
+    else s.setObjectName(s.groupObjects([...s.groupEach(kept, names), ...alone]), "whole");
+    const depth = s.undoDepth;
+    s.undo();
+    s.redo();
+    check(s.undoDepth === depth, "groupEach with a group around: undone and redone");
+    return { recs: s.records().slice(), tree: JSON.stringify(s.doc.objects(layer).map((o) => [o.id, o.parentId, o.name, o.bounds])) };
+  };
+  for (let t = 0; t < 60; t++) {
+    const a = made(false, t);
+    const b = made(true, t);
+    const d = differ(a.recs, b.recs);
+    check(d === null && a.tree === b.tree, `groupEach with a group around, drawing ${t}: the records of the three changes (${d})`);
+  }
+}
+{
+  // the top group (or the one object) named in the change that places it: the records of setObjectName after it
+  const rename = (s: EditSession, id: string, base: string): void => {
+    for (let n = 1; n < 1000; n++) {
+      try {
+        return s.setObjectName(id, n === 1 ? base : `${base} ${n}`);
+      } catch {
+        // taken: the next number
+      }
+    }
+  };
+  const made = (once: boolean, t: number): Uint8Array[] => {
+    setQuickPlacing(true);
+    seed = 0x2545f491;
+    mathSeed = 99;
+    const q = rng(70 + t);
+    const s = fresh();
+    const layer = layerOf(s);
+    if (t % 2) s.addMeshes(layer, [madeFaces(q, 5)], undefined, undefined, ["house"]);
+    const name = ["house", "one", s.doc.layers()[0]!.name, " two "][t % 4]!;
+    if (t % 3) {
+      // one set with faces, or two
+      const sets = [{ name: "one", parts: [madeFaces(q, 9)], names: ["house"] }, { name: "two", parts: [t % 5 ? madeFaces(q, 4) : []], names: ["two"] }];
+      if (once) s.addMeshGroups(layer, sets, undefined, name);
+      else rename(s, s.addMeshGroups(layer, sets).id, name.trim());
+    } else {
+      // a tree: one placed symbol, one mesh, or a group of several
+      const part = (): MeshNode => ({ parts: [flatFaces(madeFaces(q, 6))], names: ["house"] });
+      const symbols = [{ name: "chair", content: part() }];
+      const instance = { symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 5, 0], ...(t % 4 ? { name: "one" } : {}) };
+      const top: MeshNode = t % 9 === 0 ? { instances: [instance] } : t % 9 === 3 ? part() : { ...part(), instances: [instance, instance] };
+      const r = s.addMeshModel(layer, { symbols, top }, undefined, once ? { name } : {});
+      if (!once) rename(s, r.id, name.trim());
+    }
+    return s.records().slice();
+  };
+  for (let t = 0; t < 180; t++) {
+    const d = differ(made(false, t), made(true, t));
+    check(d === null, `the top group named as it is placed, drawing ${t}: the records of naming it after (${d})`);
+  }
+}
 both("addMeshes, no part with a face", (s, layer) => s.addMeshes(layer, [[[0, 0, 0, 1, 0, 0]], []]));
 both("addMeshGroups", (s, layer) =>
   s.addMeshGroups(layer, [

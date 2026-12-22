@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
+import { decodeText as objText, faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -62,7 +62,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { classRefsOf } from "./classRefs.ts";
 import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
-import { facesAt, placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
+import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -858,9 +858,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const t = turnUp(p);
     return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
   };
-  // each part's corners placed in one pass, then cut back into its faces (the parts' faces come out as before)
+  // each part's corners placed in one pass, its faces where they were in them
   const cornerPlacing: CornerPlacing = { mm, yUp, offset: [dx, dy, dz] };
-  const parts = model.parts.map((p) => facesAt(p.starts, placeCorners(p.xyz, cornerPlacing)));
+  const parts = model.parts.map((p): FlatFaces => ({ xyz: placeCorners(p.xyz, cornerPlacing), starts: p.starts }));
   const shapes = model.shapes ?? [];
   // textured parts (a glTF's, an OBJ's, a 3MF's) come in through the tree, the path that makes the drawing's
   // textures: the parts as they now stand, in millimetres and z up, in groups as the file holds them. A model
@@ -869,7 +869,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: shapes.length ? shapes : undefined };
     const held = new Map<string, MeshTreeGroup>();
     model.parts.forEach((p, i) => {
-      const part = { ...p, faces: parts[i] };
+      const part: MeshPart = { ...p, ...parts[i] };
       if (!p.group) {
         top.parts.push(part);
         return;
@@ -886,7 +886,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   }
   const skipped = { ...model.skipped };
   let lightCount = 0;
-  const faces = parts.reduce((n, p) => n + p.length, 0);
+  const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(skipped)}`);
@@ -904,7 +904,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     return g;
   };
   model.parts.forEach((p, i) => {
-    if (parts[i].length) groupOf(p.group ?? "").parts.push(i);
+    if (faceCount(parts[i])) groupOf(p.group ?? "").parts.push(i);
   });
   shapes.forEach((sh, i) => groupOf(sh.group ?? "").shapes.push(i));
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
@@ -946,8 +946,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
           classes: classes && g.parts.map((i) => classes[i]),
           names: names && g.parts.map((i) => names[i]),
         }));
-        const { id, count } = s.addMeshGroups(layerId, sets, store.activeClassIndex);
-        nameGroup(s, id, base);
+        const { id, count } = s.addMeshGroups(layerId, sets, store.activeClassIndex, base);
         made = { count, top: id };
       } else if (shapes.length === 0) {
         const ids = s.addMeshes(layerId, parts, classes ?? store.activeClassIndex, attrs, names);
@@ -990,14 +989,15 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         }
         // the groups made and named in one change too: one each took most of a minute on a file of 31 layers
         const several = byGroup.filter((g) => g.ids.length >= 2);
+        if (byGroup.length === 0) throw new Error("none of its objects could be added");
+        // and, where there are several, the group that holds them all, named after the file
+        const alone = byGroup.filter((g) => g.ids.length < 2).map((g) => g.ids[0]);
         const grouped = s.groupEach(
           several.map((g) => g.ids),
           several.map((g) => (groups.size >= 2 ? g.name : undefined)),
+          byGroup.length >= 2 ? { alone, name: base } : undefined,
         );
-        const groupOfSet = new Map(several.map((g, i) => [g, grouped[i]]));
-        const tops = byGroup.map((g) => groupOfSet.get(g) ?? g.ids[0]);
-        if (tops.length === 0) throw new Error("none of its objects could be added");
-        made = { count, top: tops.length < 2 ? tops[0] : outer(tops) };
+        made = { count, top: grouped.at(-1) ?? alone[0] };
       }
       // each part's property sets (an IFC element's) as records on the mesh it made, in the same change; the meshes are
       // added in the groups' order whether or not 2D objects come with them, so they pair with the parts in that order
@@ -1124,10 +1124,9 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         layerId,
         { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) },
         store.activeClassIndex,
-        { loose: alone },
+        // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
+        { loose: alone, name: model.title ?? base },
       );
-      // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
-      if (!alone || made.ids.length === 1) nameGroup(s, made.id, model.title ?? base);
       // a tag the file hides hides the class made for it (a class the drawing had keeps its own visibility)
       for (const tag of model.hiddenTags ?? []) {
         const c = classOf.made(tag);
