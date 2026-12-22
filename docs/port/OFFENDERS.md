@@ -157,6 +157,14 @@ rule rules out. Cal's call.
   drawing's records held a second time in the module (about the file's size again: 50 MB for the Ladybug sample). Today
   the only state it would fix costs at most 1.5 ms once per export (formats.md, Resolved weak points, the cold PDF entry).
 
+- **Rebuild the vendored Revit reader so it keeps the model** (2026-12-22). It hands the page the whole model as objects, 1.6 million small
+  arrays on dosymep 2025: about 2.4 s of an 11 to 14 s open is collecting them, and modelToGlb and modelToIfcStep copy the model back in.
+  The design: an open limit `holdModel` keeps the model in the module and answers `solid_shape: true` in place of each body (the drawing
+  only asks whether there is one); `heldGlb()`, `heldIfcStep()` and `dropHeld()` work on the held one, and `heldGlb` takes the detail
+  pass's replaced elements. `scripts/rvt-wasm.sh` rebuilds it, but clones rvt-rs v0.27.0 from GitHub (this Mac has only v0.15.0), a
+  download that needs Cal's yes. The converter drops the bodies early since 2026-12-22 (import.md); the editor can't yet, as its
+  detail pass reads them again.
+
 ### Other offenders, one by one
 
 - **vwx op 737 (partUvs)**, once listed as a mismatch, was the check's: it gave the module a random outline flag and the TypeScript always `false`. Both now get the same flag, and the check passes (2026-12-21).
