@@ -23,7 +23,7 @@ placeParts in the agent package (no Rust yet), called on every agent build. Port
 
 ## Weak points
 
-- 3D print check (404, 2026-12-22): the module is 15% faster than the TypeScript on the typical and big models (Chromium) and level on a 352-triangle solid (14 ms each). The time is the ray casts: each face's material test is a whole ray through the solid's box tree, and the overhang pass (up to 40,000 faces, two tests each) and the thin-wall pass dominate the big model. A leaf-ordered f32 copy of the triangles and reused buffers (`odd`, `hits`) and a multiplicative hasher for the maps each gave under 5%. Not measured: peak memory (the solids hold about 280 bytes a triangle in the module, plus the input copy).
+- 3D print check (404, 2026-12-22): the module is 15% faster than the TypeScript on the typical and big models (Chromium) and level on a 352-triangle solid (14 ms each). The time is the ray casts: each face's material test is a whole ray through the solid's box tree, and the overhang pass (up to 40,000 faces, two tests each) and the thin-wall pass dominate the big model. A leaf-ordered f32 copy of the triangles and reused buffers (`odd`, `hits`) and a multiplicative hasher for the maps each gave under 5%. Peak memory not measured: by estimate the solids hold about 280 bytes a triangle in the module, plus the input copy.
 
 The four bullets of 2026-12-21 (steps, slab, surface water, the grid lines) are resolved, below.
 
