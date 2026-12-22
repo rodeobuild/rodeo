@@ -36,7 +36,6 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
 ## Weak points
 
 - **DGN reading** (`web/packages/dgn/src/index.ts`, op 0): 117 public files 1,212 ms in TypeScript, 1,361 in the module (single files up to 1.5x): the answer crosses as one object per element. DXF and DWG send theirs flat (`dxfFlat.ts`); DGN wants the same.
-- **DXF export hands back late** (`web/packages/dxf`, exportDxfHeld): a drawing with symbol definitions, 3D or lights starts in vwx.wasm and is then written again in TypeScript, so the work is done twice (public block samples 91 to 196 ms and 151 to 203 ms; the editor's export too). Write those in the module, or refuse before building.
 
 ## Notes
 
@@ -44,5 +43,21 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 
 ## Resolved weak points
 
+- DXF export hands back late (`web/packages/dxf`, exportDxfHeld, 2026-12-22).
+  Resolved 2026-12-22 (dxfout): the DXF export was written twice. Measured 2026-12-22 (the converter's export, no dialog warm-up,
+  flow-bench's dxf stage ms, before to after; peak MB after the stage): Ladybug 2018 (vwx) 122 to 81 (825 to 783), floor plan
+  (vwx) 81 to 50 (404 to 387), libredwg 2018 Dynblocks DWG 216 to 97 (532 to 525), its DXF 264 to 120 (545 to 549). Two changes:
+  the copy is no longer opened for an export the module can't answer without an index (4 ms a drawing, the whole drawing
+  copied across: the converter's route, ~2 to 4 ms on these samples, was paid before the hand-back), and exportDxfParts asks
+  the module to write the whole file (building its index in the call): on the same samples, a cold module export of 26 to 91
+  ms against the TypeScript's 51 to 155 (floor plan 26 against 51, Dynblocks DWG 91 against 155). The hand-backs left, by reason
+  (dxf_held.rs): a lighting device with a light, a registered light plug-in, an unanswered Parasolid body (now refused before the
+  3D walk), a name whose lower case the engine may give differently (now refused before building, after R12), a layer or symbol
+  the index hands over, a version the writer doesn't write. None fires on the public files tried (674 read in a census: symbol
+  definitions, 3D and lights all route; a lighting device with a light is the one the editor can hit, and no public sample has one).
+  Read by readAny: 52 of the public DWG, DXF and IFC files are refused, which is the readers' business, not this export's. Parity:
+  dxfHeldPublic.check.ts (868 public drawings the converter opens, 3,472 files, R12 and 2018, cold and warm: 0 differences; 0 of
+  1,736 warm exports handed back). The viewport fix (a cropped sheet viewport's outline was taken from the record's box and
+  flagged even when level; now the clip's box and fills, as paperViewportsOf) took dxfHeldExport.check.ts from 6 failures to 0.
 - treeFaces and treeLines (sh3d ops 4 and 5) are slower routed: 500 trees, TypeScript 0.73 ms (2.4 ms on the bench's larger trees) against module 9.85 ms warm (25.7 ms on the same larger trees, 2026-12-21). Measured 2026-12-21: an empty tree already costs 6 to 8 µs a call (the object's header and keys in format's wasm.ts encoder, the bridge, not the tree), against 0.85 µs for a number argument; the count itself is about 5 µs a tree in TypeScript. So any route must cross the object graph, which costs more than the walk. Not resolved: the lever is in format's bridge (an object's header written once per shape, not per call), which the lead owns.
   Resolved 2026-12-21 (lead): a count reads one length per part and node of a tree that lives in JavaScript, and the module needs the whole tree crossed first, every part's corners with it, so no bridge change can make it cheaper than the reads. The routed counts are now the TypeScript's (equal to it by construction); the module's ops 4 and 5 stay, checked to the bit by treeCountWasm.check.ts. The general lesson is in OFFENDERS.md ("Sums of what JavaScript already holds").
