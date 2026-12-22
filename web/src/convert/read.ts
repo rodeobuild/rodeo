@@ -354,6 +354,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     case "ifc":
       progress("Loading the IFC reader");
+      // the file's property lines are read in ifc.wasm in one pass (ifcProperties.ts); web-ifc reads the rest
+      await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
       return parseAnyIfc(bytes, await libraries().ifc());
     case "usdz":
       return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
