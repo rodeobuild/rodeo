@@ -10,15 +10,14 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { bytesSource } from "@rodeo.build/vwx/container";
 import { type EditSession, openVwx } from "@rodeo.build/vwx";
 import { isCompoundFile } from "@rodeo.build/codecs";
-import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf, parseDxf } from "@rodeo.build/dxf/read";
+import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf } from "@rodeo.build/dxf/read";
+import { parseDxf } from "@rodeo.build/dxf";
 import { parseDwg } from "@rodeo.build/dwg/read";
-import { parseDgn } from "@rodeo.build/dgn/read";
+import { parseDgn } from "@rodeo.build/dgn";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
-import { gunzip } from "@rodeo.build/codecs";
-import { parseSvg } from "@rodeo.build/svg/read";
+import { parseSvgFile } from "@rodeo.build/svg";
 import { dwfDrawing } from "@rodeo.build/dwf/read";
-import { readEmf } from "@rodeo.build/emf/read";
-import { readWmf } from "@rodeo.build/emf/wmfRead";
+import { readEmf, readWmf } from "@rodeo.build/emf";
 import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
 import { type MeshFile, nearOrigin } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
@@ -43,6 +42,9 @@ import { drawingModules, startDrawingModules } from "./modules.ts";
 
 /** Receives each step of a read, as a short phrase without its dots. */
 type Progress = (step: string) => void;
+
+/** The biggest text DXF read whole (a browser's strings hold about 512 million characters). */
+const MAX_WHOLE_DXF = 256 * 1024 * 1024;
 
 /** The millimetres in one of each unit, for the units a file that doesn't say its own is read in. */
 const UNIT_MM: Record<Unit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -234,6 +236,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     drawing = dwg;
   } else if (id === "dgn" && isDgnV8(bytes)) {
     // a V8 file (an OLE compound file) is read through cadkit-wasm, which loads only for one
+    await withWasm(import("@rodeo.build/dgn/wasm"), "dgn");
     const v8 = await readDgnV8(bytes);
     drawing = v8.drawing;
     notes.push(`a MicroStation V8 design file${v8.info.revision !== null ? ` (revision ${v8.info.revision})` : ""}${v8.info.application ? `, saved by ${v8.info.application}` : ""}`);
@@ -253,14 +256,13 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     if (dwf.threeD) notes.push(`${dwf.threeD} 3D ${dwf.threeD === 1 ? "section" : "sections"} not read`);
     notes.push(...dwf.notes);
   } else if (id === "svg") {
-    // a .svgz is gzipped
-    const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
     await withWasm(import("@rodeo.build/svg/wasm"), "svg");
-    drawing = await withPictures(options, (images) => parseSvg(text, images));
+    drawing = await withPictures(options, (images) => parseSvgFile(bytes, images));
   } else {
     await withWasm(import("@rodeo.build/dxf/wasm"), "dxf");
-    // a binary DXF is read from its bytes
-    drawing = await withPictures(options, (images) => parseDxf(isBinaryDxf(bytes) ? bytes : dxfPieces(bytes), new Map(), images));
+    // read from its bytes, which the module takes whole; a text file too big for one string goes in pieces
+    const whole = isBinaryDxf(bytes) || bytes.length <= MAX_WHOLE_DXF;
+    drawing = await withPictures(options, (images) => parseDxf(whole ? bytes : dxfPieces(bytes), new Map(), images));
   }
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");

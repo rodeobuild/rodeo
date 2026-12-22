@@ -13,7 +13,7 @@
 
 import type { Attributes, NewShape } from "@rodeo.build/vwx";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { parseDgn } from "@rodeo.build/dgn/read";
+import { parseDgn } from "@rodeo.build/dgn";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
@@ -272,7 +272,11 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
 /** A DWG file's bytes read, or null when they cannot be (and a toast says why). */
 async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<string, Uint8Array>): Promise<DwgDrawing | null> {
   try {
-    if (isDgnName(name)) await readDgnAhead(bytes, name);
+    if (isDgnName(name)) {
+      // a DGN reads in dgn.wasm once it has started (parseDgn, below, and a V8 file's meshes and views)
+      await withWasm(import("@rodeo.build/dgn"), "dgn");
+      await readDgnAhead(bytes, name);
+    }
     // HP-GL reads in hpgl.wasm once it has started (parseHpgl, below, then runs there)
     if (isHpglName(name)) await withWasm(import("@rodeo.build/hpgl"), "hpgl");
     // a DWF or DWFx reads in dwf.wasm once it has started (parseDwf, below, then runs there)
