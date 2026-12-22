@@ -5,13 +5,16 @@
 // On seeded made-up models (layers, objects and pieces of every count, shared and repeated corners, -0, NaN and
 // infinite corners, squashed triangles, odd lengths, colours as "#rrggbb", short, upper case and not CSS at all),
 // on the PLY samples read with the reader, and on a million-triangle grid, timed. The TypeScript runs with the module
-// set aside (wasm.use(null)); the module's operation is compared with wasm.strict, so a fallback can't pass.
+// set aside (wasm.use(null)); the module's operation is compared with wasm.strict, so a fallback can't pass. Point clouds
+// (operation 3, the clouds after the vertices) are compared on seeded models with clouds, NaN and infinite positions and
+// without colours, and on a big cloud routed through exportPly.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, type Model3D, facesOf } from "@rodeo.build/format";
 import { parsePly as parsePlyTs } from "./read.ts";
 import { exportPly, plyFlat } from "./index.ts";
+import { MODULE_CLOUD_MIN_POINTS, PLY_BLOCK_POINTS, plyCloudBlocks } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -209,6 +212,80 @@ const rAscii = await timeIt(() => exportPly(bigModel, "ascii"));
 console.log(`     big ${(N * N * 2).toLocaleString("en")} triangles: binary ${tsBin.toFixed(0)} ms TypeScript, ${rBin.toFixed(0)} ms module; ASCII ${tsAscii.toFixed(0)} ms TypeScript, ${rAscii.toFixed(0)} ms module`);
 const bigDiff = [differ(rustOutput(bigModel, "binary"), await tsOutput(bigModel, "binary")), differ(rustOutput(bigModel, "ascii"), await tsOutput(bigModel, "ascii"))].find((x) => x) ?? "";
 check(!bigDiff, `the grid agrees${bigDiff ? `: ${bigDiff}` : ""}`);
+
+
+// point clouds alone, in blocks (operation 4, plyCloudBlocks): the same bytes as the TypeScript, in both forms
+function randomCloudModel(r: () => number, points: number[]): Model3D {
+  const objects = points.map((n, k) => {
+    const xyz = new Float32Array(3 * n);
+    for (let i = 0; i < xyz.length; i++) xyz[i] = Math.fround(randomValue(r) * (r() < 0.5 ? 1 : 1e4));
+    if (n > 3 && r() < 0.5) {
+      xyz[0] = NaN;
+      xyz[4] = Infinity;
+      xyz[5] = -0;
+    }
+    const origin: [number, number, number] = r() < 0.5 ? [530_099_000 + k, 180_098_000, 20_000] : [Math.round((r() - 0.5) * 1e6), Math.round((r() - 0.5) * 1e6), 0];
+    const rgb = r() < 0.6 ? Uint8Array.from({ length: 3 * n }, () => Math.floor(r() * 256)) : undefined;
+    return { id: `c${k}`, name: "", className: "None", pieces: [], points: { origin, xyz, ...(rgb ? { rgb } : {}) } };
+  });
+  return { layers: [{ id: "l", name: "", elevation: 0, objects }] } as unknown as Model3D;
+}
+
+let cloudCompared = 0;
+let cloudDiffs = 0;
+const cloudRounds = Number(process.env.PLY_WRITE_CLOUD_ROUNDS ?? 120);
+for (let round = 0; round < cloudRounds; round++) {
+  const counts = Array.from({ length: 1 + Math.floor(r() * 3) }, () => (r() < 0.2 ? 0 : Math.floor(r() * 400)));
+  const model = randomCloudModel(r, counts);
+  const clouds = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => (obj.points ? [obj.points] : [])));
+  for (const version of ["binary", "ascii"] as const) {
+    const ts = await tsOutput(model, version);
+    const blocks = plyCloudBlocks(clouds, version);
+    cloudCompared++;
+    const d = blocks ? differ(blocks, ts) : "the module handed a block back";
+    if (d) {
+      cloudDiffs++;
+      failures++;
+      if (cloudDiffs <= 3) console.log(`     clouds ${version} round ${round}: ${d}`);
+    }
+  }
+}
+check(cloudDiffs === 0, `${cloudCompared} models of point clouds in blocks agree (binary and ASCII, colours or none, NaN and infinite positions): ${cloudDiffs} differ`);
+
+// clouds of several blocks, and a model with a mesh (written in TypeScript, as before), and a million points timed warm
+{
+  const n = 2 * PLY_BLOCK_POINTS + 123;
+  const xyz = new Float32Array(3 * n);
+  for (let i = 0; i < xyz.length; i++) xyz[i] = Math.fround(((i * 2654435761) % 100000) / 10 - 5000);
+  const rgb = Uint8Array.from({ length: 3 * n }, (_, i) => i % 251);
+  const big = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "c", name: "", className: "None", pieces: [], points: { origin: [530_099_000, 180_098_000, 20_000] as [number, number, number], xyz, rgb } }] }] } as unknown as Model3D;
+  for (const version of ["binary", "ascii"] as const) {
+    const ts = await tsOutput(big, version);
+    const routed = exportPly(big, version as never);
+    const d = differ(routed, ts);
+    console.log(`     cloud of ${n.toLocaleString("en")} points in blocks, ${version}: ${d ? "DIFFERS" : "same bytes"}`);
+    if (d) failures++;
+  }
+  const meshed = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "o", name: "", className: "None", pieces: [{ color: "#4080c0", opacity: 1, triangles: randomTriangles(r, 20) }], points: { origin: [0, 0, 0] as [number, number, number], xyz: new Float32Array(30) } }] }] } as unknown as Model3D;
+  const dm = differ(exportPly(meshed, "binary"), await tsOutput(meshed, "binary"));
+  check(!dm, `a model with a mesh and a cloud is written as before (TypeScript)${dm ? `: ${dm}` : ""}`);
+  const timeIt = async (f: () => unknown): Promise<number> => {
+    await f();
+    const xs: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      await f();
+      xs.push(performance.now() - t0);
+    }
+    return xs.sort((a, b) => a - b)[1]!;
+  };
+  await wasm.use(null);
+  const tsBin = await timeIt(() => exportPly(big, "binary"));
+  await wasm.use(bytes);
+  const rBin = await timeIt(() => exportPly(big, "binary"));
+  console.log(`     ${n.toLocaleString("en")} points binary: ${tsBin.toFixed(0)} ms TypeScript, ${rBin.toFixed(0)} ms module blocks (median of three, warm)`);
+  check(MODULE_CLOUD_MIN_POINTS > 0, `the cloud gate is ${MODULE_CLOUD_MIN_POINTS.toLocaleString("en")} points`);
+}
 
 check(wasm.inUse(), "the module is still in use");
 console.log(failures === 0 ? `all ${compared} comparisons agree` : `${failures} failure(s)`);

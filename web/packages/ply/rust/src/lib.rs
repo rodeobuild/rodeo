@@ -19,6 +19,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1 => write::write_pieces(&input),
         2 => write::write_flat(&input),
+        4 => write::write_cloud_block(&input),
         0 => {
             let files: Vec<(&str, &[u8])> = match input.at(2) {
                 Value::Map(kv) => kv

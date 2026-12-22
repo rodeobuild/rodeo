@@ -280,11 +280,94 @@ export function glbFlat(scene: GlbScene): [string, Float64Array, Float32Array | 
   return [text, counts, triangles];
 }
 
+/**
+ * The gate for a scene of point clouds alone: from this many points, once the module is in use. Measured in fresh Node
+ * processes (the first call, median of three, 2026-12-22, a cloud with colours): 1,000 points 0.6 ms TypeScript against
+ * the module's 1.9 (loses); 10,000 2.6 against 2.1; 100,000 9.2 against 3.6. Warm, a million points: 15 ms TypeScript
+ * against 11 module (gltfWriteWasm.check.ts).
+ */
+export const MODULE_GLB_CLOUD_MIN_POINTS = 10_000;
+
+/** The points of a scene's clouds. */
+export function glbCloudPoints(scene: GlbScene): number {
+  let points = 0;
+  for (const g of scene.groups) for (const c of g.clouds ?? []) points += Math.floor(c.xyz.length / 3);
+  return points;
+}
+
+/** The points a block of a cloud's binary chunk is written from (the module's operation 8 takes a block at a time). */
+export const GLB_BLOCK_POINTS = 131_072;
+
+/** A cloud's share of the binary chunk: written by `write` at its offset, in blocks. */
+interface CloudChunk {
+  byteLength: number;
+  write(out: Uint8Array, at: number): void;
+}
+
+/** The bounds of a cloud's positions, as positionsOf gives them (each a float32): the same values the TypeScript reads back. */
+function cloudBounds(xyz: Float32Array): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < xyz.length; i += 3) {
+    const v = [Math.fround(xyz[i]! * M_PER_MM), Math.fround(xyz[i + 2]! * M_PER_MM), Math.fround(-xyz[i + 1]! * M_PER_MM)];
+    for (let k = 0; k < 3; k++) {
+      const x = v[k]!;
+      if (x < min[k]!) min[k] = x;
+      if (x > max[k]!) max[k] = x;
+    }
+  }
+  return { min, max };
+}
+
+/**
+ * A cloud's positions (12 bytes a point) and colours (8 a point, when it has them) written at `at` of `out`, a block at a
+ * time: in gltf.wasm (operation 8) when `module`, and in TypeScript for any block the module hands back. The same bytes.
+ */
+function writeCloud(c: GlbCloud, out: Uint8Array, at: number, module: boolean): void {
+  const points = c.xyz.length / 3;
+  const colourAt = at + 12 * points;
+  const none = new Uint8Array(0);
+  for (let i0 = 0; i0 < points; i0 += GLB_BLOCK_POINTS) {
+    const i1 = Math.min(points, i0 + GLB_BLOCK_POINTS);
+    const nb = i1 - i0;
+    const xyz = c.xyz.subarray(3 * i0, 3 * i1);
+    const got = module ? wasm.call(8, [xyz, c.rgb ? c.rgb.subarray(3 * i0, 3 * i1) : none, Float64Array.of(nb, c.rgb ? 1 : 0)]) : NO_WASM;
+    if (got !== NO_WASM) {
+      const bytes = got as Uint8Array;
+      out.set(bytes.subarray(0, 12 * nb), at + 12 * i0);
+      if (c.rgb) out.set(bytes.subarray(12 * nb), colourAt + 8 * i0);
+      continue;
+    }
+    const p = positionsOf(xyz);
+    out.set(new Uint8Array(p.buffer, p.byteOffset, p.byteLength), at + 12 * i0);
+    if (c.rgb) {
+      const colours = new Uint16Array(4 * nb);
+      for (let i = 0, k = 0; k < colours.length; i += 3, k += 4) {
+        colours[k] = LINEAR_U16[c.rgb[3 * i0 + i]!]!;
+        colours[k + 1] = LINEAR_U16[c.rgb[3 * i0 + i + 1]!]!;
+        colours[k + 2] = LINEAR_U16[c.rgb[3 * i0 + i + 2]!]!;
+        colours[k + 3] = 65535;
+      }
+      out.set(new Uint8Array(colours.buffer), colourAt + 8 * i0);
+    }
+  }
+}
+
 /** glbFlat sends each mesh's triangles as they are, not copied into one array, where the meshes average this many numbers. */
 const FLAT_COPY_MAX_PER_MESH = 4096;
 
 /** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (see above). */
 export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
+  return glbWith(scene, false);
+}
+
+/** glbBytes with the clouds' binary written in blocks by gltf.wasm (operation 8): the same bytes. */
+export function glbBytesInBlocks(scene: GlbScene): Uint8Array<ArrayBuffer> {
+  return glbWith(scene, true);
+}
+
+/** glbBytes, its point clouds' bytes written in blocks by gltf.wasm (operation 8) when `module`, else here. */
+function glbWith(scene: GlbScene, module: boolean): Uint8Array<ArrayBuffer> {
   const nodes: { name: string; children?: number[]; mesh?: number; translation?: number[] }[] = [];
   const sceneNodes: number[] = [];
   const materials: object[] = [];
@@ -292,7 +375,7 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
   const meshes: object[] = [];
   const accessors: object[] = [];
   const bufferViews: object[] = [];
-  const chunks: ArrayBufferView[] = [];
+  const chunks: (ArrayBufferView | CloudChunk)[] = [];
   let offset = 0;
   /** A VEC3 float accessor over its own buffer view. */
   const accessor = (v: Float32Array): number => {
@@ -332,24 +415,24 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
       nodes.push({ name: m.name, mesh: meshes.length - 1 });
     }
     for (const c of g.clouds ?? []) {
-      const POSITION = accessor(positionsOf(c.xyz));
-      const attributes: Record<string, number> = { POSITION };
+      // a cloud's positions then its colours, one chunk of the binary: written in blocks by writeCloud (in the module, or here)
+      const points = c.xyz.length / 3;
+      const positionBytes = 12 * points;
+      const colourBytes = c.rgb ? 8 * points : 0;
+      const chunk: CloudChunk = { byteLength: positionBytes + colourBytes, write: (out, at) => writeCloud(c, out, at, module) };
+      bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: positionBytes, target: ARRAY_BUFFER, byteStride: 12 });
+      const { min, max } = cloudBounds(c.xyz);
+      accessors.push({ bufferView: bufferViews.length - 1, componentType: FLOAT, count: points, max, min, type: "VEC3" });
+      const attributes: Record<string, number> = { POSITION: accessors.length - 1 };
       if (c.rgb) {
         // linear light, 16 bits a channel (8 would lose the dark colours), and an alpha of 1: four channels keep each
         // point's colour on a 4-byte boundary, as glTF needs
-        const colours = new Uint16Array((c.xyz.length / 3) * 4);
-        for (let i = 0, k = 0; k < colours.length; i += 3, k += 4) {
-          colours[k] = LINEAR_U16[c.rgb[i]!]!;
-          colours[k + 1] = LINEAR_U16[c.rgb[i + 1]!]!;
-          colours[k + 2] = LINEAR_U16[c.rgb[i + 2]!]!;
-          colours[k + 3] = 65535;
-        }
-        bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: colours.byteLength, target: ARRAY_BUFFER, byteStride: 8 });
-        chunks.push(colours);
-        offset += colours.byteLength;
-        accessors.push({ bufferView: bufferViews.length - 1, componentType: UNSIGNED_SHORT, normalized: true, count: colours.length / 4, type: "VEC4" });
+        bufferViews.push({ buffer: 0, byteOffset: offset + positionBytes, byteLength: colourBytes, target: ARRAY_BUFFER, byteStride: 8 });
+        accessors.push({ bufferView: bufferViews.length - 1, componentType: UNSIGNED_SHORT, normalized: true, count: points, type: "VEC4" });
         attributes.COLOR_0 = accessors.length - 1;
       }
+      chunks.push(chunk);
+      offset += positionBytes + colourBytes;
       meshes.push({ primitives: [{ mode: POINTS, attributes }] });
       node.children.push(nodes.length);
       const [x, y, z] = c.origin;
@@ -378,12 +461,19 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
  * it wins (moduleWritesGlb), else the TypeScript (glbBytes). The same bytes either way (gltfWriteWasm.check.ts).
  */
 export function writeGlb(scene: GlbScene): Uint8Array<ArrayBuffer> {
-  if (wasm.inUse() && !scene.groups.some((g) => g.clouds?.length)) {
-    const { floats, meshes } = glbSceneSize(scene);
-    if (moduleWritesGlb(floats, meshes)) {
-      const flat = glbFlat(scene);
-      const out = flat ? wasm.call(6, flat) : NO_WASM;
-      if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+  if (wasm.inUse()) {
+    const points = glbCloudPoints(scene);
+    if (points === 0) {
+      const { floats, meshes } = glbSceneSize(scene);
+      if (moduleWritesGlb(floats, meshes)) {
+        const flat = glbFlat(scene);
+        const out = flat ? wasm.call(6, flat) : NO_WASM;
+        if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+      }
+    } else if (points >= MODULE_GLB_CLOUD_MIN_POINTS && !scene.groups.some((g) => g.meshes.length)) {
+      // a scene of point clouds alone: its clouds' bytes in blocks in the module (glbWith); a scene with meshes is written
+      // in TypeScript, as before
+      return glbWith(scene, true);
     }
   }
   return glbBytes(scene);
@@ -395,7 +485,7 @@ export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint
 }
 
 /** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */
-function glb(json: object, chunks: readonly ArrayBufferView[], binLength: number): Uint8Array<ArrayBuffer> {
+function glb(json: object, chunks: readonly (ArrayBufferView | CloudChunk)[], binLength: number): Uint8Array<ArrayBuffer> {
   const text = new TextEncoder().encode(JSON.stringify(json));
   const jsonLength = (text.length + 3) & ~3;
   const binPadded = (binLength + 3) & ~3;
@@ -415,7 +505,8 @@ function glb(json: object, chunks: readonly ArrayBufferView[], binLength: number
     dv.setUint32(at + 4, 0x004e4942, true); // "BIN\0"
     at += 8;
     for (const c of chunks) {
-      out.set(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), at);
+      if ("write" in c) c.write(out, at);
+      else out.set(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), at);
       at += c.byteLength;
     }
   }
