@@ -214,8 +214,34 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
     if (!again) throw new Error("the Revit reader ran out of memory drawing this model's elements from the meshes Revit saved");
     read = readPlainWith(await again(), bytes, progress);
   }
+  ifc = releaseBodies(read, ifc);
   const d = revitDrawing(read, name, progress, grids, levels, ifc);
   return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
+}
+
+/**
+ * A big model's saved bodies are dropped once its IFC text is taken. rvt-rs's glue gives each of their numbers as a small
+ * JavaScript array (dosymep 2025: 1.6 million, 30 MB of glb), and each full collection while they are live costs ~80 ms
+ * (the open spent ~2.4 s in those). So the IFC text, which reads the bodies, is made now rather than when a wall's hole
+ * asks for it, and the building reads a solid shape only as a truth test (rvtBuilding.ts). The text is the same. A file
+ * that never asks for it pays for it here (dosymep 2018, 2020, 2023: 1 to 2 s), which the drop still more than repays.
+ * A text that can't be made throws where it would have, when asked.
+ */
+const BIG_BODIES_BYTES = 16 * 1024 * 1024;
+function releaseBodies(read: RvtRead, ifc: (() => string) | undefined): (() => string) | undefined {
+  if (!ifc || read.glb.length <= BIG_BODIES_BYTES) return ifc;
+  let text: string | undefined;
+  let failure: { error: unknown } | undefined;
+  try {
+    text = ifc();
+  } catch (error) {
+    failure = { error };
+  }
+  for (const e of read.model.entities) if (e.solid_shape) e.solid_shape = true;
+  return () => {
+    if (failure) throw failure.error;
+    return text as string;
+  };
 }
 
 /** An Archicad project, read by ranges and built into a drawing as the editor builds one (archicadImport.ts). */

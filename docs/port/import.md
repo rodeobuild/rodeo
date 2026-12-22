@@ -261,3 +261,52 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
   once and the parts out once, which is as few as the route allows (no double copy found on the module route).
 - Checks: sh3dWasm.check.ts (5,060 inputs, 0 handed to read.ts), sh3d.check.ts, flateWasm.check.ts, flate.check.ts,
   tailWasm.check.ts, archiveWasm.check.ts; the fuzz above (not committed; its generator is in the commit message).
+
+## Revit open: what allocates (bigrevit, 2026-12-22)
+
+Measured on dosymep 2025 (`rvt/2025/dosymep_rac_basic_sample_project.rvt`, 18.8 MB, 2,243 entities, 30 MB of glb) with
+`flow-bench.ts --one` (SAME=1), Node 22, heap sampling and `--trace-gc` per stage. Where the time goes, in Node:
+
+- rvt-rs's wasm (`vendor/rvt-rs`, not changed): about 5 s of the open, most of it unnamed wasm functions in the open itself.
+  Its glue (`vendor/rvt-rs/rvt.js`) takes about 0.25 s more in `__wbindgen_number_get` and `getDataViewMemory0`, a DataView
+  check on each number it reads.
+- The model comes back as JavaScript objects. Live after the read: 207 MB, of which 130 MB is `new Array()` from the glue
+  (`__wbg_new_682678e2f47e32bc`, rvt.js:661). The arrays are the meshes: 1.62 million arrays of numbers (4.86 million numbers),
+  1.615 million of them the `TriangulatedFaceSet` vertices and faces of `solid_shape`. Each full collection while they are live
+  costs about 80 ms. The open ran 25 to 40 of them, about 2.4 s, the largest share of "(garbage collector)" in the profile.
+  Their count, not the heap's size, is what makes a collection slow (the 1.6 million small objects are marked each time).
+- `modelToGlb` and `modelToIfcStep` each copy the whole JavaScript model back into the wasm (both take the model as a JS
+  object). The IFC text is 39 MB (1.0 s to make) and is copied to a JS string, then to the rodeo rvt module again for op 65.
+- The drawing: `splicedRecs` (packages/vwx/src/model.ts), `splitRecords` and `subarray` (records.ts) hold about 200 MB live
+  at the end of the writing: a Rec object and a typed-array view per record. Not changed here (the drawing model's shape).
+- Peak memory, about 4.1 GB, is mostly rvt-rs's wasm memory: it only grows.
+
+Done (2026-12-22, `web/src/convert/read.ts`, `releaseBodies`): a model whose glb is over 16 MB has its IFC text taken before
+the build, then each `solid_shape` is set to `true`. The building only tests a solid shape for being there (rvtBuilding.ts),
+so the drawing is the same to the byte. Hash check (flow-bench `--hash`, SAME=1, old against new, 19 public Revit files
+2014 to 2027, every one the same output hash): all the same. Only the four dosymep files are over 16 MB of glb (omar-studio-34
+is 13.6 MB and was left out: forcing the drop there cost 0.3 s for 65 MB less peak).
+
+| file | open median ms old / new (5 runs, alternating) | peak MB old / new |
+| --- | --- | --- |
+| 2025 dosymep basic | 13,353 / 11,439 | 4,223 / 4,098 |
+| 2023 dosymep basic | 11,127 / 10,255 | 4,760 / 4,627 |
+| 2018 dosymep basic | 10,834 / 9,751 | 4,724 / 4,582 |
+| 2020 dosymep advanced (one run each) | 13,829 / 12,537 | 4,289 / 4,123 |
+
+The IFC text is made even for the files that never ask for it (dosymep 2018, 2020, 2023: 1 to 2 s), which the drop still
+more than repays on those. Not done: the editor's worker (`revitImport.worker.ts`) keeps the model, because its detail
+pass (`readDetailWith`, rvtModel.ts) builds the glb of the merged model from the same solid shapes, so the drop cannot
+happen there until that pass is reworked. The editor's open keeps the collections.
+
+Weak points and what remains:
+- The glue returns each mesh as nested JavaScript arrays. In rvt-rs (not changed here) it should return the vertices as one
+  `Float64Array` (3 per vertex) and the faces as one `Uint32Array` per `TriangulatedFaceSet`, and accept typed arrays back, so
+  the model is a few hundred objects rather than 1.6 million. That alone would take the editor's collections away.
+- `modelToGlb` and `modelToIfcStep` should take a handle to the model kept inside the wasm (`openRvt` returns it) rather than
+  copy the JS object back in. And `modelToIfcStep` should return the openings' outlines (what rvtOpenings.ts reads) instead of
+  the whole STEP text, which is 39 MB here.
+- Op 70 answers `needIfc` before op 65 gets the text, so the IFC could be made only when a hole asks for it, without a second
+  build, if the solid shapes could be dropped after op 65 instead of after the build. Measured as an alternative (drop after
+  the build, lazy IFC): dosymep 2025 saved 0.5 s, against 1.9 s for the eager version here, so the eager version stays.
+- The drawing's records: `splitRecords` with views keeps a Rec and a view per record for the life of the session.
