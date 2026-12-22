@@ -157,11 +157,17 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     plan no longer restarts a Path Traced picture. 62 pictures after edits, each against one of a whole rebuild: the same.
   - three.js walked every vertex for a bounding sphere at the frame after each edit (41 ms); it is given the box known already.
 
+  - A symbol made or edited let every mesh go; now only the objects that place a changed definition, themselves or through
+    another symbol, are made again (`keptAfter`). Making a symbol: 883 to 109 ms on the home, 265 to 104 on the IFC4 house.
+  - The wait for a pause in the edits is as long as the last rebuild (50 to 400 ms), not three times it: moving 200 objects on
+    the home shows in 322 ms, not 604. A held arrow key still has no rebuild between its steps.
+  - The timelapse, undo's packing and shared drawings each compared the whole drawing's lists for the runs an edit changed (50 ms
+    a step when half the home moves), which the edit knew: it hands them on (`noteRuns`, spliceTs.ts; noteRuns.check.ts).
   - Not done: a new or deleted layer has the object index built whole (60 ms on the Revit project), as the layers are then not
     the same number; making one is rare.
 
   Left, each with what it is: moving 200 meshes of the home (170 ms: the meshes' plan lines read again at their new place,
-  and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), making a symbol with the drawing in 3D (0.9 s: a new definition still lets every mesh go), copying and pasting 20 meshes of the IFC4
+  and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), copying and pasting 20 meshes of the IFC4
   house (100 and 180 ms: an entry for each face), an object added or deleted inside an imported group (40 ms on the DWG: its
   layer's list is read again, where a change in place is not; patchInside, objectIndex.ts).
 - The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.

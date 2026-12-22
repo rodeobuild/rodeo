@@ -268,6 +268,26 @@ export function sharedRuns<T>(start: number, removed: readonly T[], added: reado
   return runs;
 }
 
+/**
+ * Gives sharedRuns the runs of an edit whose maker knows them (`splices`: in order, each start where it is before any applies),
+ * so nobody compares the two lists for them. Runs reaching outside the lists (`start` on) are not taken: they are looked for.
+ */
+export function noteRuns<T>(start: number, removed: readonly T[], added: readonly T[], splices: readonly Splice[]): void {
+  const runs: Run<T>[] = [];
+  let net = 0;
+  let kept = 0;
+  for (const x of splices) {
+    const at = x.start - start;
+    if (at < 0 || at + x.del > removed.length) return;
+    runs.push({ start: x.start + net, del: x.del, add: added.slice(at + net, at + net + x.add) });
+    net += x.add - x.del;
+    kept += x.add;
+  }
+  // (the lists' lengths agree with the runs, or these are another edit's)
+  if (added.length - removed.length !== net) return;
+  found.set(added, { removed: new WeakRef(removed), start, runs: kept < added.length ? runs : null });
+}
+
 /** how far ahead changedRuns looks for the two lists to line up before it indexes them */
 const LINE_UP = 64;
 

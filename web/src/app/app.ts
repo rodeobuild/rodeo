@@ -380,12 +380,12 @@ function drawingYear(doc: VwxDocument): number | null {
 }
 
 /**
- * quiet time after an edit before the 3D model is rebuilt: REBUILD_3D_WAITS times what the last rebuild took, so a small model
- * follows the edit and a big one isn't rebuilt at each step of a held arrow key (its repeats come about 35 ms apart)
+ * quiet time after an edit before the 3D model is rebuilt: as long as the last rebuild took, so a small model follows the edit
+ * and a big one takes half the time at most. Each edit starts it again, and the least is longer than a held arrow key's repeats
+ * are apart (about 35 ms), so a model isn't rebuilt at each step of one
  */
 const REBUILD_3D_LEAST_MS = 50;
 const REBUILD_3D_MOST_MS = 400;
-const REBUILD_3D_WAITS = 3;
 /** how long the panes' pictures wait for a pause in changes before they are drawn again */
 const PICTURE_DELAY_MS = 120;
 /** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
@@ -3899,7 +3899,7 @@ export class App {
     // rebuilding a big model takes a moment: wait for a pause in the edits
     if (this.seen3d) {
       clearTimeout(this.rebuild3dTimer);
-      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), Math.min(REBUILD_3D_MOST_MS, Math.max(REBUILD_3D_LEAST_MS, REBUILD_3D_WAITS * this.rebuild3dMs)));
+      this.rebuild3dTimer = window.setTimeout(() => this.update3d(), Math.min(REBUILD_3D_MOST_MS, Math.max(REBUILD_3D_LEAST_MS, this.rebuild3dMs)));
     }
     store.emit("session");
     const session = store.session;

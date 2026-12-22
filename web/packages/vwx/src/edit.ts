@@ -203,7 +203,7 @@ import {
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStories, writeStory } from "./stories.ts";
-import { basedTs, changedSpan, joinSpans, sharedRuns, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
+import { basedTs, changedSpan, joinSpans, noteRuns, sharedRuns, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
 import { countFlat } from "./listStats.ts";
 import { noteSpliced } from "./heldModel.ts";
@@ -1344,17 +1344,18 @@ export class Session implements EditSession {
     if (this.record(this.doc.dataList, after, kind, ids, span)) {
       this.doc.dataList = after;
       this.doc.rebuild(plan.runs);
-      this.announceTop();
+      this.announceTop(span ? plan.runs : null);
       this.emit(kind, ids);
     }
   }
 
-  /** Tells step listeners about the step just recorded, once the document holds it. */
-  private announceTop(): void {
+  /** Tells step listeners about the step just recorded, once the document holds it. `runs`: where the records changed, when known. */
+  private announceTop(runs: readonly Splice[] | null = null): void {
     const s = this.undoStack.at(-1);
     const header = s?.header && { at: s.header.at, bytes: s.header.after, before: s.header.before };
     if (!s) return;
     const { removed, added } = openStep(s, this.doc.dataList, true);
+    if (runs) noteRuns(s.start, removed, added, runs);
     this.announce({ start: s.start, del: s.del, add: added, removed, kind: s.kind, ids: s.ids, header });
   }
 
