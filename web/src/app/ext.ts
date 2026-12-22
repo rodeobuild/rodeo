@@ -819,20 +819,3 @@ export function documentChanged(session: EditSession | null, next: DocumentSourc
   for (const fn of docHooks) fn(session, next);
 }
 
-const READS = new Set(["applyRemote", "doc", "dirty", "canUndo", "canRedo", "onChange", "onStep", "markSaved", "canAdd", "canAddMeshes", "copyObjects", "setLayerGuard"]);
-
-/** A session whose edits do nothing (with a note saying so), for drawings opened view only. */
-export function readOnlySession(session: EditSession, refused: () => void): EditSession {
-  return new Proxy(session, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver) as unknown;
-      if (typeof prop !== "string" || READS.has(prop) || typeof value !== "function") {
-        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-      }
-      return (): unknown => {
-        refused();
-        return prop === "batch" || prop.endsWith("Objects") || prop === "ungroupObjects" ? [] : "";
-      };
-    },
-  });
-}

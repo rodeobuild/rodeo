@@ -357,7 +357,6 @@ import {
   filesTaken,
   leaveRefusal,
   mountExtensionChrome,
-  readOnlySession,
   registerOverlay,
   reopenerOf,
   setTabsRedraw,
@@ -365,6 +364,7 @@ import {
   type DocumentSource,
   type DrawingRef,
 } from "./ext.ts";
+import { readOnlySession } from "./readOnlySession.ts";
 
 /** A MiniCAD 7 file's bytes, or null for any other file: the head is read first, so a large file of another kind is not read whole. */
 async function minicadBytes(data: Uint8Array | Blob): Promise<Uint8Array | null> {
