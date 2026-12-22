@@ -323,33 +323,29 @@ const BLOCK_SYMBOLS: usize = 1 << 16;
 /// Writes bits least significant first, as deflate packs them. The zlib header is written first.
 struct BitWriter {
     out: Vec<u8>,
-    buf: u32,
+    /// the bits not written yet, fewer than 32 between calls
+    buf: u64,
     have: usize,
 }
 
 impl BitWriter {
+    /// Appends the low `count` bits of v (at most 32).
+    #[inline(always)]
     fn bits(&mut self, v: u32, count: usize) {
-        self.buf |= v << self.have;
+        self.buf |= (v as u64) << self.have;
         self.have += count;
-        while self.have >= 8 {
-            self.out.push((self.buf & 0xff) as u8);
-            self.buf >>= 8;
-            self.have -= 8;
+        if self.have >= 32 {
+            self.out.extend_from_slice(&(self.buf as u32).to_le_bytes());
+            self.buf >>= 32;
+            self.have -= 32;
         }
-    }
-
-    /// A Huffman code, which deflate stores most significant bit first.
-    fn code(&mut self, code: u32, len: usize) {
-        let mut rev = 0u32;
-        for i in 0..len {
-            rev |= ((code >> i) & 1) << (len - 1 - i);
-        }
-        self.bits(rev, len);
     }
 
     fn finish(mut self) -> Vec<u8> {
-        if self.have > 0 {
+        while self.have > 0 {
             self.out.push((self.buf & 0xff) as u8);
+            self.buf >>= 8;
+            self.have = self.have.saturating_sub(8);
         }
         self.out
     }
@@ -428,7 +424,7 @@ fn code_lengths(freq: &[usize], limit: usize) -> Vec<usize> {
     lengths
 }
 
-/// Canonical codes for code lengths.
+/// Canonical codes for code lengths, each turned round, as deflate stores a code's most significant bit first.
 fn codes_of(lengths: &[usize]) -> Vec<u32> {
     let mut count = [0u32; MAX_BITS + 1];
     for &l in lengths {
@@ -447,7 +443,7 @@ fn codes_of(lengths: &[usize]) -> Vec<u32> {
             if l > 0 {
                 let c = next[l];
                 next[l] += 1;
-                c
+                c.reverse_bits() >> (32 - l)
             } else {
                 0
             }
@@ -455,20 +451,35 @@ fn codes_of(lengths: &[usize]) -> Vec<u32> {
         .collect()
 }
 
-fn length_symbol(len: usize) -> usize {
-    let mut i = 28;
-    while LEN_BASE[i] > len {
-        i -= 1;
+/// The symbol of each match length (up to MAX_MATCH), looked up for every match: the last whose base is not above it.
+const LENGTH_SYMBOL: [u8; MAX_MATCH + 1] = {
+    let mut t = [0u8; MAX_MATCH + 1];
+    let mut len = 3;
+    while len <= MAX_MATCH {
+        let mut i = 28;
+        while LEN_BASE[i] > len {
+            i -= 1;
+        }
+        t[len] = i as u8;
+        len += 1;
     }
-    i
+    t
+};
+
+#[inline(always)]
+fn length_symbol(len: usize) -> usize {
+    LENGTH_SYMBOL[len] as usize
 }
 
+/// The symbol of a distance (from 1): two for each power of two from 4 on, by the bit after the highest.
+#[inline(always)]
 fn dist_symbol(d: usize) -> usize {
-    let mut i = 29;
-    while DIST_BASE[i] > d {
-        i -= 1;
+    let x = (d - 1) as u32;
+    if x < 2 {
+        return x as usize;
     }
-    i
+    let top = 31 - x.leading_zeros();
+    (2 * top + ((x >> (top - 1)) & 1)) as usize
 }
 
 /// One dynamic block of symbols: literals as 0-255, matches as their length (lits) and distance (dists, non-zero).
@@ -556,7 +567,7 @@ fn write_block(w: &mut BitWriter, lits: &[u16], dists: &[u16], last: bool) {
         w.bits(cl_len[order] as u32, 3);
     }
     for &(s, extra, n) in &rle {
-        w.code(cl_code[s], cl_len[s]);
+        w.bits(cl_code[s], cl_len[s]);
         if n > 0 {
             w.bits(extra, n);
         }
@@ -566,22 +577,22 @@ fn write_block(w: &mut BitWriter, lits: &[u16], dists: &[u16], last: bool) {
     for i in 0..count {
         let d = dists[i] as usize;
         if d == 0 {
-            w.code(lit_code[lits[i] as usize], lit_len[lits[i] as usize]);
+            w.bits(lit_code[lits[i] as usize], lit_len[lits[i] as usize]);
         } else {
             let len = lits[i] as usize;
             let ls = length_symbol(len);
-            w.code(lit_code[257 + ls], lit_len[257 + ls]);
+            w.bits(lit_code[257 + ls], lit_len[257 + ls]);
             if LEN_EXTRA[ls] > 0 {
                 w.bits((len - LEN_BASE[ls]) as u32, LEN_EXTRA[ls]);
             }
             let ds = dist_symbol(d);
-            w.code(dist_code[ds], dist_len[ds]);
+            w.bits(dist_code[ds], dist_len[ds]);
             if DIST_EXTRA[ds] > 0 {
                 w.bits((d - DIST_BASE[ds]) as u32, DIST_EXTRA[ds]);
             }
         }
     }
-    w.code(lit_code[256], lit_len[256]);
+    w.bits(lit_code[256], lit_len[256]);
 }
 
 fn adler32(data: &[u8]) -> u32 {
@@ -598,49 +609,102 @@ fn adler32(data: &[u8]) -> u32 {
     (((b as u32) << 16) | a as u32) as u32
 }
 
+/// No position in a hash chain (the head of an empty one).
+const NO_POS: u32 = u32::MAX;
+
+/// Four bytes of `data` at `at`, as one number.
+#[inline(always)]
+fn four(data: &[u8], at: usize) -> u32 {
+    match data.get(at..at + 4) {
+        Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        None => 0,
+    }
+}
+
+/// Eight bytes of `data` at `at`, as one number.
+#[inline(always)]
+fn eight(data: &[u8], at: usize) -> u64 {
+    match data.get(at..at + 8) {
+        Some(b) => u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
+        None => 0,
+    }
+}
+
+/// How far `data` is the same from `c` on and from `i` on (c < i), at most `limit`, where i + limit is inside it.
+#[inline(always)]
+fn match_len(data: &[u8], c: usize, i: usize, limit: usize) -> usize {
+    let mut len = 0;
+    while len + 8 <= limit {
+        let x = eight(data, c + len) ^ eight(data, i + len);
+        if x != 0 {
+            return len + (x.trailing_zeros() / 8) as usize;
+        }
+        len += 8;
+    }
+    while len < limit && data[c + len] == data[i + len] {
+        len += 1;
+    }
+    len
+}
+
 /// `data` as a zlib stream: greedy matches over a 32 KiB window, a dynamic code per block.
 pub fn deflate(data: &[u8]) -> Vec<u8> {
     let n = data.len();
     let mut w = BitWriter { out: vec![0x78, 0x9c], buf: 0, have: 0 };
-    let hash = |i: usize| -> usize { (((data[i] as u32) << 10) ^ ((data[i + 1] as u32) << 5) ^ data[i + 2] as u32) as usize & ((1 << HASH_BITS) - 1) };
-    let mut head = vec![-1i64; 1 << HASH_BITS];
-    let mut prev = vec![0i64; WINDOW];
-    let insert = |head: &mut Vec<i64>, prev: &mut Vec<i64>, i: usize| {
+    // three bytes' hash; the callers have i + 2 < n
+    let hash = |i: usize| -> usize {
+        match data.get(i..i + 3) {
+            Some(b) => (((b[0] as u32) << 10) ^ ((b[1] as u32) << 5) ^ b[2] as u32) as usize & ((1 << HASH_BITS) - 1),
+            None => 0,
+        }
+    };
+    // the chains' tables, of a fixed size so a masked index needs no check
+    let mut head: Box<[u32; 1 << HASH_BITS]> = Box::new([NO_POS; 1 << HASH_BITS]);
+    let mut prev: Box<[u32; WINDOW]> = Box::new([0; WINDOW]);
+    let insert = |head: &mut [u32; 1 << HASH_BITS], prev: &mut [u32; WINDOW], i: usize| {
         if i + 2 >= n {
             return;
         }
         let h = hash(i);
         prev[i & (WINDOW - 1)] = head[h];
-        head[h] = i as i64;
+        head[h] = i as u32;
     };
     let mut lits = vec![0u16; BLOCK_SYMBOLS];
     let mut dists = vec![0u16; BLOCK_SYMBOLS];
     let mut count = 0usize;
     let mut i = 0usize;
     while i < n {
-        let mut best = 0usize;
+        // a match of one or two bytes is never written, so only longer ones are looked for
+        let mut best = 2usize;
         let mut best_dist = 0usize;
         if i + 2 < n {
             let limit = MAX_MATCH.min(n - i);
             let mut cand = head[hash(i)];
             let mut chain = 0;
-            while cand >= 0 && (i as i64 - cand) <= WINDOW as i64 && chain < MAX_CHAIN {
+            // a longer match than the best has these bytes too, the last of them the one after the best's end: most candidates
+            // fall at this one comparison. (Within three of the data's end four bytes can't be read: every one is measured.)
+            let whole = i + 4 <= n;
+            let mut mask: u32 = 0x00ff_ffff;
+            let mut from = 0usize;
+            let mut want = four(data, i) & mask;
+            while cand != NO_POS && i - cand as usize <= WINDOW && chain < MAX_CHAIN {
                 let c = cand as usize;
-                // data[c + best] === data[i + best], where JavaScript's undefined past the end never matches
-                if data.get(c + best) == data.get(i + best) {
-                    let mut len = 0;
-                    while len < limit && data[c + len] == data[i + len] {
-                        len += 1;
-                    }
+                if !whole || four(data, c + from) & mask == want {
+                    let len = match_len(data, c, i, limit);
                     if len > best {
                         best = len;
                         best_dist = i - c;
                         if len == limit {
                             break;
                         }
+                        // best < limit, so the byte after its end is inside the data
+                        mask = u32::MAX;
+                        from = best - 3;
+                        want = four(data, i + from);
                     }
                 }
                 let p = prev[c & (WINDOW - 1)];
+                // (an empty chain's NO_POS is past every position, so it ends the walk here)
                 if p >= cand {
                     break;
                 }
