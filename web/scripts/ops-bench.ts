@@ -5,12 +5,15 @@
 //   npx tsx scripts/ops-bench.ts dwg ifc        the drawings whose name has one of these words
 //   npx tsx scripts/ops-bench.ts --top 12 --op "delete one" dwg     with the functions that took the most time in that command
 //   npx tsx scripts/ops-bench.ts --3d           each command with the drawing in 3D, to the frame after its model is made again
+//   npx tsx scripts/ops-bench.ts --same sh3d    each command in 3D: the view, which carries over what an edit left alone, against
+//                                               one made from nothing: its picture, what is picked where, boxes and geometry count
+//                                               (MODES=shaded,textured,dashed; pictures that differ go to the folder OUT)
 //
 // Each command runs three times (after one to warm up): the line gives the median, then the three. It needs Playwright and the
 // public samples, as view-bench.ts does, and a machine with nothing else running. BENCH_PORT sets the port (5480 by default).
 
 import { execSync } from "node:child_process";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -55,6 +58,97 @@ const OPS: readonly [string, string][] = [
   ["bytes to save", "doc.toBytes()"],
 ];
 
+/** After those, what else can change what the 3D view shows (--same). */
+const MORE: readonly [string, string][] = [
+  ["undo two", "s.undo(); s.undo()"],
+  ["redo one", "s.redo()"],
+  ["select 40", "d.setSelection(ids.slice(0, 40))"],
+  ["move them", "s.moveObjects(ids.slice(0, 40), 300, 0)"],
+  ["show every class", "for (const c of doc.classes()) if (c.visibility !== 'visible') s.setClassVisibility(c.index, 'visible')"],
+  ["hide the class of most", "const by = new Map(); for (const m of doc.model3d()) by.set(m.classIndex, (by.get(m.classIndex) ?? 0) + 1); s.setClassVisibility([...by].sort((a, b) => b[1] - a[1])[0][0], 'hidden')"],
+  ["undo that", "s.undo()"],
+  ["hide every layer", "for (const l of doc.layers()) s.setLayerVisibility(l.id, 'hidden')"],
+  ["undo one layer", "s.undo()"],
+  ["delete 30", "s.deleteObjects(ids.slice(0, 30))"],
+  ["undo the delete", "s.undo()"],
+  ["delete all", "s.deleteObjects(ids)"],
+  ["undo all", "s.undo()"],
+];
+
+/** Compares the 3D view after each command with one made from nothing. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function sameAsWhole(page: any): Promise<void> {
+  const picture = async (): Promise<Buffer> => {
+    await page.evaluate("window.__idle()");
+    const view = page.locator("#view3d-host canvas").first();
+    let last: Buffer = await view.screenshot();
+    for (let k = 0; k < 14; k++) {
+      await page.waitForTimeout(150);
+      const next: Buffer = await view.screenshot();
+      if (next.equals(last)) break;
+      last = next;
+    }
+    return last;
+  };
+  // private fields and all: it is a dev server's page
+  const facts = (): Promise<{ text: string; geometries: number; carried: readonly [number, number] | null }> =>
+    page.evaluate(`(() => {
+      const v = window.__app.view3d(), doc = window.__app.frontDrawing().session.doc;
+      const r = document.querySelector("#view3d-host canvas").getBoundingClientRect();
+      const hits = [];
+      for (let y = 1; y < 24; y++) for (let x = 1; x < 32; x++) {
+        const h = v.faceAt({ clientX: r.left + (r.width * x) / 32, clientY: r.top + (r.height * y) / 24 });
+        hits.push(h ? h.objectId + h.point.map((n) => n.toFixed(3)) : "");
+      }
+      const boxes = [...v.boundsEach(new Set(doc.model3d().map((m) => m.objectId)))].map(([id, b]) => id + b.min + b.max).sort();
+      const layers = [...v.layerBoxes].map(([l, b]) => l + b.min.toArray() + b.max.toArray()).sort();
+      const runs = [...v.faces, ...v.edges].map((g) => g.merged.key + (g.mesh ?? g.lines).geometry.drawRange.count + (g.mesh ?? g.lines).geometry.boundingSphere.radius + g.runs.map((q) => v.objectIds[q.obj] + (v.partIds[q.part] ?? "")));
+      return { text: JSON.stringify([hits, boxes, layers, runs]), geometries: v.renderer.info.memory.geometries, carried: window.__carried ?? null };
+    })()`);
+  await page.evaluate(`(() => {
+    const v = window.__app.view3d(), had = v.merge;
+    v.merge = function (m, f, e) { const all = [...f.values(), ...e.values()]; window.__carried = [all.filter((b) => b.kept).length, all.length]; return had.call(this, m, f, e); };
+  })()`);
+  // the import's message is over the view until then
+  await page.waitForTimeout(9000);
+  let steps = 0;
+  let differ = 0;
+  let changed = 0;
+  const carried = [0, 0];
+  for (const mode of (process.env.MODES ?? "shaded").split(",")) {
+    await page.evaluate(`window.__app.view3d().setMode(${JSON.stringify(mode)})`);
+    let before: Buffer = Buffer.alloc(0);
+    for (const [op, text] of [...OPS.filter(([o]) => !/copy|paste|bytes|name|new class/.test(o)), ...MORE]) {
+      const got = await page.evaluate(`window.__op(${JSON.stringify(text)}, 0).catch((e) => String(e))`);
+      if (typeof got === "string" && got !== "no 3D model was made") {
+        console.log(`  skipped ${op}: ${got.slice(0, 90)}`);
+        continue;
+      }
+      const kept = await picture();
+      const a = await facts();
+      await page.evaluate(`(() => {
+        const app = window.__app, v = app.view3d(), m = app.shownModel();
+        v.clearModel(); v.setModel(m.meshes, app.frontDrawing().session.doc.resources(), []);
+        v.visibleLayers = null; v.setVisibleLayers(m.layers);
+      })()`);
+      const whole = await picture();
+      const b = await facts();
+      steps++;
+      if (!before.equals(kept)) changed++;
+      before = kept;
+      if (a.carried) a.carried.forEach((n, i) => (carried[i] += n));
+      // a carried group drawn before it was hidden still has its buffers on the card, so there may be as many more as there are hidden
+      const wrong = [...(kept.equals(whole) ? [] : ["picture"]), ...(a.text === b.text ? [] : ["picks, boxes or groups"]), ...(a.geometries < b.geometries || a.geometries > b.geometries + (a.carried?.[0] ?? 0) ? ["geometry count"] : [])];
+      if (!wrong.length) continue;
+      differ++;
+      console.log(`  DIFFERENT ${mode}, ${op}: ${wrong.join(", ")}`);
+      if (process.env.OUT && !kept.equals(whole)) for (const [k, png] of [["kept", kept], ["whole", whole]] as const) writeFileSync(join(process.env.OUT, `${mode}-${op.replaceAll(" ", "-")}-${k}.png`), png);
+    }
+  }
+  console.log(`  ${steps} steps, ${differ} differ from a view made from nothing; the picture changed at ${changed}, ${carried[0]} of ${carried[1]} groups carried over`);
+  if (differ) process.exitCode = 1;
+}
+
 const args = process.argv.slice(2);
 const take = (flag: string): string | null => {
   const i = args.indexOf(flag);
@@ -62,8 +156,9 @@ const take = (flag: string): string | null => {
 };
 const top = Number(take("--top") ?? 0);
 const only = take("--op");
-const in3d = args.includes("--3d");
-if (in3d) args.splice(args.indexOf("--3d"), 1);
+const flag = (name: string): boolean => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
+const same = flag("--same");
+const in3d = flag("--3d") || same;
 const req = createRequire(join(execSync("npm root -g", { encoding: "utf8" }).trim(), "x.js"));
 const { chromium } = req("playwright");
 const server = await createServer({
@@ -121,7 +216,7 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
         const v = app.view3d(), had = v.setModel;
         const made = await new Promise((r) => {
           v.setModel = (...a) => { delete v.setModel; const t1 = performance.now(); had.apply(v, a); window.__set = performance.now() - t1; r(true); };
-          setTimeout(() => r(false), 3000);
+          setTimeout(() => r(false), ${same ? 900 : 3000});
         });
         delete v.setModel;
         if (!made) return 'no 3D model was made';
@@ -133,6 +228,11 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
     return doc.layers().reduce((n, l) => n + doc.objects(l.id).length, 0);
   })()`);
   console.log(`\n${name}: ${listed} objects`);
+  if (same) {
+    await sameAsWhole(page);
+    await page.close();
+    continue;
+  }
   const cdp = await page.context().newCDPSession(page);
   if (top) {
     await cdp.send("Profiler.enable");
@@ -140,7 +240,7 @@ for (const [k, { name, file }] of DRAWINGS.entries()) {
   }
   for (const [op, body] of OPS) {
     // what draws nothing in 3D
-    if (in3d && /select|copy|bytes|name|new class/.test(op)) continue;
+    if (in3d && /select|copy|paste|bytes|name|new class/.test(op)) continue;
     if (only && op !== only && op !== "delete one" && !(only === "paste 20" && op === "copy 20")) continue;
     const profiled = top > 0 && (!only || op === only);
     const self = new Map<string, number>();

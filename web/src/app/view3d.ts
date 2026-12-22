@@ -357,8 +357,8 @@ function flatRuns(runs: readonly Run[]): Int32Array {
 const flatRunsOf = new WeakMap<readonly Run[], Int32Array>();
 
 /** A mesh's or lines' merged positions (its position attribute). */
-function positionsOf(o: { readonly geometry: THREE.BufferGeometry }): Float32Array {
-  return o.geometry.getAttribute("position").array as Float32Array;
+function positionsOf(geometry: THREE.BufferGeometry): Float32Array {
+  return geometry.getAttribute("position").array as Float32Array;
 }
 
 // ---- drawing lighter while the view moves ------------------------------------------------
@@ -417,8 +417,21 @@ interface PickBoxes {
   readonly box: Float32Array;
 }
 
+/** What a merged geometry was made of and what was worked out from it: carried over to the next model when its meshes are the very same ones (build). */
+interface Merged {
+  readonly key: string;
+  readonly meshes: readonly Mesh3D[];
+  /** the image size its texture coordinates were made with, null when it has none */
+  readonly imageSize: number | null;
+  /** what it adds to each layer's box: least x, y, z, then greatest */
+  readonly boxes: ReadonlyMap<string, number[]>;
+  /** its index holds every run, as when all its objects are visible */
+  whole: boolean;
+}
+
 /** One merged shaded mesh: every triangle of one colour, opacity and texture. */
 interface FaceGroup {
+  readonly merged: Merged;
   readonly mesh: THREE.Mesh;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
@@ -447,6 +460,7 @@ interface FaceGroup {
 
 /** One merged edge set: every edge segment of one colour. */
 interface EdgeGroup {
+  readonly merged: Merged;
   readonly lines: THREE.LineSegments;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
@@ -459,6 +473,9 @@ interface EdgeGroup {
 }
 
 interface FaceBuild {
+  readonly meshes: Mesh3D[];
+  /** the last model's group of the same meshes, whose geometry is used again */
+  kept: FaceGroup | null;
   readonly color: string;
   readonly opacity: number;
   readonly recessed: boolean;
@@ -475,12 +492,14 @@ interface FaceBuild {
 }
 
 interface EdgeBuild {
+  readonly meshes: Mesh3D[];
+  kept: EdgeGroup | null;
   segs: number;
   fill: number;
   positions: Float32Array;
   readonly runs: Run[];
-  /** the box of its lines: least x, y, z, then greatest */
-  readonly box: number[];
+  /** the box of its lines on each layer: least x, y, z, then greatest */
+  readonly boxes: Map<string, number[]>;
 }
 
 const BUTTON = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, zoom: THREE.MOUSE.DOLLY } as const;
@@ -601,10 +620,16 @@ export class View3D {
   private faces: FaceGroup[] = [];
   private edges: EdgeGroup[] = [];
   private objectIds: string[] = [];
+  /** the numbers of the ids in objectIds and partIds: they stay the same from one model to the next, so a group carried over needs no new ones */
+  private readonly objectNumbers = new Map<string, number>();
+  private readonly partNumbers = new Map<string, number>();
+  /** the last model's groups while the next is built (setModel), by merge key */
+  private readonly lastFaces = new Map<string, FaceGroup>();
+  private readonly lastEdges = new Map<string, EdgeGroup>();
   /** the objects inside top-level groups the model draws (Mesh3D.partId), numbered as Run.part numbers them */
   private partIds: string[] = [];
   private highlightLines: THREE.LineSegments[] = [];
-  private objectLayer: string[] = [];
+  private objectLayer: (string | undefined)[] = [];
   private objectVisible = new Uint8Array(0);
   /** the objects selected, with the objects inside them (setSelected) */
   private selected: ReadonlySet<string> = new Set();
@@ -3154,9 +3179,8 @@ export class View3D {
     const later = replacing && this.shown && this.renderer !== null;
     for (const g of this.faces) {
       this.scene.remove(g.mesh);
-      dropHeldSet(g.held.key);
-      g.mesh.geometry.dispose();
-      if (g.light && g.light !== "none") g.light.geometry.dispose();
+      if (replacing) this.lastFaces.set(g.merged.key, g);
+      else freeFaces(g);
       for (const m of [g.shaded, g.textured, g.plain]) {
         if (m && later) this.retired.push(m);
         else m?.dispose();
@@ -3165,27 +3189,54 @@ export class View3D {
     if (!later) this.freeRetired();
     for (const e of this.edges) {
       this.scene.remove(e.lines);
-      dropHeldSet(e.held.key);
+      if (replacing) this.lastEdges.set(e.merged.key, e);
+      else freeEdges(e);
       if (e.dashed) this.scene.remove(e.dashed);
       for (const l of e.sketch ?? []) this.scene.remove(l);
-      e.lines.geometry.dispose();
     }
-    if (!replacing) this.dropTextures(() => true);
+    if (!replacing) {
+      this.freeLast();
+      this.dropTextures(() => true);
+      this.forgetNumbers();
+    }
     this.corners?.dropCutOuts();
     this.faces = [];
     this.edges = [];
     this.faceByMesh.clear();
     this.loading.clear();
-    this.objectIds = [];
-    this.partIds = [];
     this.objectLayer = [];
     this.objectVisible = new Uint8Array(0);
     this.layerBoxes.clear();
     this.modelBox.makeEmpty();
   }
 
-  /** Merges the meshes into one geometry per colour, opacity and texture, and one edge set per colour. */
+  /** Frees what is left of the last model's groups: those the new one did not carry over. */
+  private freeLast(): void {
+    for (const g of this.lastFaces.values()) freeFaces(g);
+    for (const e of this.lastEdges.values()) freeEdges(e);
+    this.lastFaces.clear();
+    this.lastEdges.clear();
+  }
+
+  private forgetNumbers(): void {
+    this.objectIds = [];
+    this.partIds = [];
+    this.objectNumbers.clear();
+    this.partNumbers.clear();
+  }
+
+  /**
+   * Merges the meshes into one geometry per colour, opacity and texture, and one edge set per colour. A group whose meshes
+   * are the very ones the last model's group was made of (an edit leaves most as they were) takes that one's geometry, its
+   * buffers on the graphics card, its picking boxes and the module's copy.
+   */
   private build(meshes: readonly Mesh3D[]): void {
+    // numbers of objects long gone pile up: start again, with every group merged anew
+    const most = 2 * meshes.length + 1000;
+    if (this.objectIds.length > most || this.partIds.length > most) {
+      this.freeLast();
+      this.forgetNumbers();
+    }
     const faceBuilds = new Map<string, FaceBuild>();
     const edgeBuilds = new Map<string, EdgeBuild>();
     // pass 1: count what each merged array needs, so each is allocated once
@@ -3201,6 +3252,8 @@ export class View3D {
             recessed: m.recessed === true,
             texture,
             clamp,
+            meshes: [],
+            kept: null,
             imageSize: this.imageSizeOf(texture) ?? DEFAULT_IMAGE_MM,
             edged: false,
             tris: 0,
@@ -3212,35 +3265,63 @@ export class View3D {
           faceBuilds.set(key, fb);
         }
         fb.tris += tris;
+        fb.meshes.push(m);
         if (m.edges.length > 0) fb.edged = true;
       }
       const segs = Math.floor(m.edges.length / 6);
       if (segs > 0) {
         let eb = edgeBuilds.get(m.color);
         if (!eb) {
-          eb = { segs: 0, fill: 0, positions: EMPTY, runs: [], box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
+          eb = { segs: 0, fill: 0, positions: EMPTY, runs: [], meshes: [], kept: null, boxes: new Map() };
           edgeBuilds.set(m.color, eb);
         }
         eb.segs += segs;
+        eb.meshes.push(m);
       }
     }
+    for (const [key, fb] of faceBuilds) {
+      const last = this.lastFaces.get(key);
+      if (!last || last.merged.imageSize !== this.imageSizeOf(fb.texture) || !sameMeshes(last.merged.meshes, fb.meshes)) continue;
+      fb.kept = last;
+      this.lastFaces.delete(key);
+    }
+    for (const [key, eb] of edgeBuilds) {
+      const last = this.lastEdges.get(key);
+      if (!last || !sameMeshes(last.merged.meshes, eb.meshes)) continue;
+      eb.kept = last;
+      this.lastEdges.delete(key);
+    }
+    // the rest go before their successors are allocated
+    this.freeLast();
+    try {
+      this.merge(meshes, faceBuilds, edgeBuilds);
+    } catch (err) {
+      // out of memory part way: a geometry carried over that is not in the new model yet is freed here, the others with the model
+      const taken = new Set([...this.faces, ...this.edges].map((g) => g.merged));
+      for (const { kept } of faceBuilds.values()) if (kept && !taken.has(kept.merged)) freeFaces(kept);
+      for (const { kept } of edgeBuilds.values()) if (kept && !taken.has(kept.merged)) freeEdges(kept);
+      throw err;
+    }
+  }
+
+  /** Copies the geometry of the groups not carried over (build) and puts every group in the scene. */
+  private merge(meshes: readonly Mesh3D[], faceBuilds: ReadonlyMap<string, FaceBuild>, edgeBuilds: ReadonlyMap<string, EdgeBuild>): void {
     for (const fb of faceBuilds.values()) {
+      if (fb.kept) continue;
       fb.positions = new Float32Array(fb.tris * 9);
       if (this.imageSizeOf(fb.texture) !== null) fb.uvs = new Float32Array(fb.tris * 6);
     }
-    for (const eb of edgeBuilds.values()) eb.positions = new Float32Array(eb.segs * 6);
+    for (const eb of edgeBuilds.values()) if (!eb.kept) eb.positions = new Float32Array(eb.segs * 6);
 
     // pass 2: copy the geometry in, recording which object (and which object inside a group) each run belongs to
-    const objects = new Map<string, number>();
-    const parts = new Map<string, number>();
     for (const m of meshes) {
       const tris = Math.floor(m.triangles.length / 9);
       const segs = Math.floor(m.edges.length / 6);
       if (tris === 0 && segs === 0) continue;
-      const obj = this.objectOf(m, objects);
-      const part = this.partOf(m, parts);
-      if (tris > 0) {
-        const fb = faceBuilds.get(this.faceKey(m).key)!;
+      const obj = this.objectOf(m);
+      const part = this.partOf(m);
+      const fb = tris > 0 ? faceBuilds.get(this.faceKey(m).key)! : null;
+      if (fb && !fb.kept) {
         const src = m.triangles.subarray(0, tris * 9);
         const t0 = fb.fill;
         fb.positions.set(src, t0 * 9);
@@ -3250,30 +3331,43 @@ export class View3D {
         // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
         fb.runs.push({ start: t0, end: fb.fill, obj, part });
       }
-      if (segs > 0) {
-        const eb = edgeBuilds.get(m.color)!;
+      const eb = segs > 0 ? edgeBuilds.get(m.color)! : null;
+      if (eb && !eb.kept) {
         const src = m.edges.subarray(0, segs * 6);
         const s0 = eb.fill;
         eb.positions.set(src, s0 * 6);
         eb.fill += segs;
         eb.runs.push({ start: s0, end: eb.fill, obj, part });
-        this.extendBounds(m.layerId, src, eb.box);
+        extendBounds(eb.boxes, m.layerId, src);
       }
     }
 
     this.objectVisible = new Uint8Array(this.objectIds.length);
-    for (const fb of faceBuilds.values()) this.addFaces(fb);
-    for (const eb of edgeBuilds.values()) this.addEdges(eb);
+    for (const [key, fb] of faceBuilds) this.addFaces(key, fb);
+    for (const [key, eb] of edgeBuilds) this.addEdges(key, eb);
+    for (const { merged } of [...this.faces, ...this.edges]) for (const [layer, b] of merged.boxes) this.growLayerBox(layer, b);
     for (const box of this.layerBoxes.values()) this.modelBox.union(box);
   }
 
-  private addFaces(fb: FaceBuild): void {
+  /** A face group's geometry with what is worked out from it. */
+  private mergedFaces(key: string, fb: FaceBuild): Pick<FaceGroup, "merged" | "index" | "runs" | "pick" | "held" | "light"> & { geometry: THREE.BufferGeometry } {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(fb.positions, 3));
     if (fb.uvs) geometry.setAttribute("uv", new THREE.BufferAttribute(fb.uvs, 2));
-    const pick = this.pickBoxes(fb, geometry);
+    const { pick, boxes } = this.pickBoxes(fb);
+    boundBy(geometry, boxes);
     const index = new THREE.BufferAttribute(new Uint32Array(fb.tris * 3), 1);
     geometry.setIndex(index);
+    const runs = fb.runs;
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(geometry) }) };
+    // the geometry goes from model to model with the module's copy, so it is what the copy lives as long as
+    watchHeldSet(geometry, held.key);
+    return { geometry, index, runs, pick, held, light: null, merged: { key, meshes: fb.meshes, imageSize: this.imageSizeOf(fb.texture), boxes, whole: false } };
+  }
+
+  /** Puts a face group in the scene. Its mesh and materials are always new, so faces that lie on each other are drawn in the same order as in a model built whole. */
+  private addFaces(key: string, fb: FaceBuild): void {
+    const { geometry, index, runs, pick, held, light, merged } = fb.kept ? { ...fb.kept, geometry: fb.kept.mesh.geometry } : this.mergedFaces(key, fb);
     const shaded = faceMaterial(fb.color, fb.opacity, fb.recessed);
     const textured = fb.texture >= 0 ? faceMaterial(fb.color, fb.opacity, fb.recessed) : null;
     if (this.viz.shadows) this.giveNormals(geometry);
@@ -3285,29 +3379,18 @@ export class View3D {
     // glass takes no shade where faces meet, and what is seen through it keeps its own
     if (cutout) mesh.layers.enable(FRONT_LAYER);
     else if (fb.opacity >= 0.95) mesh.layers.enable(fb.edged ? SHADED_LAYER : UNLINED_LAYER);
-    const runs = fb.runs;
-    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(mesh) }) };
-    const group: FaceGroup = { mesh, index, runs, pick, held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
-    watchHeldSet(group, held.key);
+    const group: FaceGroup = { merged, mesh, index, runs, pick, held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light };
     this.scene.add(mesh);
     this.faces.push(group);
     this.faceByMesh.set(mesh, group);
   }
 
-  /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
-  private pickBoxes(fb: FaceBuild, geometry: THREE.BufferGeometry): PickBoxes {
+  /** The boxes rays are cast against (PickBoxes) for a face group being built, and the box it has on each layer. */
+  private pickBoxes(fb: FaceBuild): { pick: PickBoxes; boxes: Map<string, number[]> } {
     const chunks = pickChunks(fb.positions, fb.runs, PICK_CHUNK);
-    const all = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
-    fb.runs.forEach((run, r) => {
-      const w = 6 * r;
-      this.growLayerBox(this.objectLayer[run.obj], chunks.whole[w], chunks.whole[w + 1], chunks.whole[w + 2], chunks.whole[w + 3], chunks.whole[w + 4], chunks.whole[w + 5]);
-      for (let k = 0; k < 3; k++) {
-        all[k] = Math.min(all[k]!, chunks.whole[w + k]!);
-        all[k + 3] = Math.max(all[k + 3]!, chunks.whole[w + k + 3]!);
-      }
-    });
-    boundBy(geometry, all);
-    return { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box };
+    const boxes = new Map<string, number[]>();
+    fb.runs.forEach((run, r) => growBox(boxes, this.objectLayer[run.obj]!, chunks.whole.subarray(6 * r, 6 * r + 6)));
+    return { pick: { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box }, boxes };
   }
 
   /** Normals for shadows, made the first time a sun casts them on these faces. */
@@ -3316,18 +3399,24 @@ export class View3D {
     geometry.setAttribute("normal", faceNormals(geometry.getAttribute("position").array as Float32Array));
   }
 
-  private addEdges(eb: EdgeBuild): void {
+  /** An edge set's geometry with what is worked out from it. */
+  private mergedEdges(key: string, eb: EdgeBuild): Pick<EdgeGroup, "merged" | "index" | "runs" | "held"> & { geometry: THREE.BufferGeometry } {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(eb.positions, 3));
     const index = new THREE.BufferAttribute(new Uint32Array(eb.segs * 2), 1);
     geometry.setIndex(index);
-    boundBy(geometry, eb.box);
+    boundBy(geometry, eb.boxes);
+    const runs = eb.runs;
+    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(geometry) }) };
+    watchHeldSet(geometry, held.key);
+    return { geometry, index, runs, held, merged: { key, meshes: eb.meshes, imageSize: null, boxes: eb.boxes, whole: false } };
+  }
+
+  private addEdges(key: string, eb: EdgeBuild): void {
+    const { geometry, index, runs, held, merged } = eb.kept ? { ...eb.kept, geometry: eb.kept.lines.geometry } : this.mergedEdges(key, eb);
     const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
     this.scene.add(lines);
-    const runs = eb.runs;
-    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(lines) }) };
-    const edge: EdgeGroup = { lines, index, runs, held, dashed: null, sketch: null };
-    watchHeldSet(edge, held.key);
+    const edge: EdgeGroup = { merged, lines, index, runs, held, dashed: null, sketch: null };
     this.edges.push(edge);
   }
 
@@ -3350,64 +3439,39 @@ export class View3D {
     return res.imageSize && res.imageSize > 0 ? res.imageSize : DEFAULT_IMAGE_MM;
   }
 
-  /** Index of the object a mesh belongs to, numbering new objects as they come. */
-  private objectOf(m: Mesh3D, objects: Map<string, number>): number {
-    let obj = objects.get(m.objectId);
+  /** Number of the object a mesh belongs to: the one it had in the last model, or a new one. */
+  private objectOf(m: Mesh3D): number {
+    let obj = this.objectNumbers.get(m.objectId);
     if (obj === undefined) {
       obj = this.objectIds.length;
-      objects.set(m.objectId, obj);
+      this.objectNumbers.set(m.objectId, obj);
       this.objectIds.push(m.objectId);
-      this.objectLayer.push(m.layerId);
     }
+    this.objectLayer[obj] ??= m.layerId;
     return obj;
   }
 
-  /** Index of the object inside a top-level group a mesh belongs to (Mesh3D.partId), numbering new ones as they come; -1 for none. */
-  private partOf(m: Mesh3D, parts: Map<string, number>): number {
+  /** Number of the object inside a top-level group a mesh belongs to (Mesh3D.partId), as objectOf; -1 for none. */
+  private partOf(m: Mesh3D): number {
     if (m.partId === undefined) return -1;
-    let part = parts.get(m.partId);
+    let part = this.partNumbers.get(m.partId);
     if (part === undefined) {
       part = this.partIds.length;
-      parts.set(m.partId, part);
+      this.partNumbers.set(m.partId, part);
       this.partIds.push(m.partId);
     }
     return part;
   }
 
-  /** Grows the bounding box of a layer, and `whole`, by the points of `xyz` (3 floats per point). */
-  private extendBounds(layer: string, xyz: Float32Array, whole: number[]): void {
-    if (xyz.length < 3) return;
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let z0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    let z1 = -Infinity;
-    for (let i = 0; i + 2 < xyz.length; i += 3) {
-      const x = xyz[i];
-      const y = xyz[i + 1];
-      const z = xyz[i + 2];
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-      if (z < z0) z0 = z;
-      if (z > z1) z1 = z;
-    }
-    [x0, y0, z0].forEach((v, k) => (whole[k] = Math.min(whole[k]!, v)));
-    [x1, y1, z1].forEach((v, k) => (whole[k + 3] = Math.max(whole[k + 3]!, v)));
-    this.growLayerBox(layer, x0, y0, z0, x1, y1, z1);
-  }
-
-  /** Grows the bounding box of a layer by a box. */
-  private growLayerBox(layer: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+  /** Grows the bounding box of a layer by a box (least x, y, z, then greatest). */
+  private growLayerBox(layer: string, b: ArrayLike<number>): void {
     let box = this.layerBoxes.get(layer);
     if (!box) {
       box = new THREE.Box3();
       this.layerBoxes.set(layer, box);
     }
-    box.expandByPoint(new THREE.Vector3(x0, y0, z0));
-    box.expandByPoint(new THREE.Vector3(x1, y1, z1));
+    box.expandByPoint(new THREE.Vector3(b[0], b[1], b[2]));
+    box.expandByPoint(new THREE.Vector3(b[3], b[4], b[5]));
   }
 
   /** Rewrites every index buffer to the objects on visible layers and sets the draw ranges. */
@@ -3420,16 +3484,18 @@ export class View3D {
     this.modelSerial++;
     this.selectionStale = true;
     for (let o = 0; o < this.objectLayer.length; o++) {
-      this.objectVisible[o] = this.isLayerVisible(this.objectLayer[o]) ? 1 : 0;
+      const layer = this.objectLayer[o];
+      // a number whose object is gone (objectNumbers) has no layer
+      this.objectVisible[o] = layer !== undefined && this.isLayerVisible(layer) ? 1 : 0;
     }
     let items = 0;
     for (const g of this.faces) {
-      const n = fillIndex(g.runs, g.index, 3, this.objectVisible);
+      const n = showRuns(g, 3, this.objectVisible);
       g.mesh.geometry.setDrawRange(0, n);
       items += n / 3;
     }
     for (const e of this.edges) {
-      const n = fillIndex(e.runs, e.index, 2, this.objectVisible);
+      const n = showRuns(e, 2, this.objectVisible);
       e.lines.geometry.setDrawRange(0, n);
       items += n / 2;
     }
@@ -4054,15 +4120,75 @@ function pointsGeometry(xyz: Float32Array): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Whether two groups are made of the very same meshes, in the same order. */
+function sameMeshes(a: readonly Mesh3D[], b: readonly Mesh3D[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function freeFaces(g: FaceGroup): void {
+  dropHeldSet(g.held.key);
+  g.mesh.geometry.dispose();
+  if (g.light && g.light !== "none") g.light.geometry.dispose();
+}
+
+function freeEdges(e: EdgeGroup): void {
+  dropHeldSet(e.held.key);
+  e.lines.geometry.dispose();
+}
+
+/** Grows a layer's box in `boxes` by the box `b` (least x, y, z, then greatest). */
+function growBox(boxes: Map<string, number[]>, layer: string, b: ArrayLike<number>): void {
+  let box = boxes.get(layer);
+  if (!box) boxes.set(layer, (box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]));
+  for (let k = 0; k < 3; k++) {
+    if (b[k] < box[k]) box[k] = b[k];
+    if (b[k + 3] > box[k + 3]) box[k + 3] = b[k + 3];
+  }
+}
+
+/** Grows a layer's box in `boxes` by the points of `xyz` (3 floats per point). */
+function extendBounds(boxes: Map<string, number[]>, layer: string, xyz: Float32Array): void {
+  if (xyz.length < 3) return;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let i = 0; i + 2 < xyz.length; i += 3) {
+    const x = xyz[i];
+    const y = xyz[i + 1];
+    const z = xyz[i + 2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  growBox(boxes, layer, [x0, y0, z0, x1, y1, z1]);
+}
+
 /**
- * Gives a geometry its bounding sphere from its box (least x, y, z, then greatest), known already: three.js would walk every
- * vertex for it twice at the next frame (41 ms for 1.27 million triangles). It holds the box, so nothing seen is left out.
+ * Gives a geometry its bounding sphere from its boxes on each layer, known already: three.js would walk every vertex for it
+ * twice at the next frame (41 ms for 1.27 million triangles). It holds them all, so nothing seen is left out.
  */
-function boundBy(geometry: THREE.BufferGeometry, box: ArrayLike<number>): void {
-  const [x0, y0, z0, x1, y1, z1] = [box[0]!, box[1]!, box[2]!, box[3]!, box[4]!, box[5]!];
-  const radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
-  if (!Number.isFinite(radius)) return;
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), radius);
+function boundBy(geometry: THREE.BufferGeometry, boxes: ReadonlyMap<string, number[]>): void {
+  const box = new THREE.Box3();
+  for (const b of boxes.values()) box.union(new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])));
+  if (box.isEmpty()) return;
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  if (Number.isFinite(sphere.radius)) geometry.boundingSphere = sphere;
+}
+
+/** Has a group's index hold the runs whose object is visible, unless it holds them all already and should; returns how many vertices it holds. */
+function showRuns(g: { readonly merged: Merged; readonly runs: readonly Run[]; readonly index: THREE.BufferAttribute }, width: number, visible: Uint8Array): number {
+  const whole = g.runs.every((r) => visible[r.obj] === 1);
+  if (whole && g.merged.whole) return g.index.count;
+  g.merged.whole = whole;
+  return fillIndex(g.runs, g.index, width, visible);
 }
 
 /** Writes the vertices of the runs whose object is visible into `index`; returns how many were written (viewIndex.ts). */

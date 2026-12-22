@@ -131,7 +131,24 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   | delete one | 954 to 362 ms | 294 to 135 | level (77) |
   | draw a line | 327 to 83 ms | level (100) | level (81) |
 
-  (The IFC4 house was not timed again after the last two changes below, so its figures are from the first alone.)
+  The view then still merged every mesh anew at each edit, one geometry a colour, and sent them all to the graphics card. A
+  group whose meshes are the very ones it was made of now carries its geometry, its buffers on the card, its picking boxes and
+  the module's copy to the next model (`build`, view3d.ts), so an edit remakes the one or two groups it is in:
+
+  | Command, in 3D | Sweet Home home | IFC4 house |
+  |---|--:|--:|
+  | move, colour, turn or class one | 285 to 85 ms | 80 |
+  | duplicate one | 282 to 86 ms | 77 |
+  | move one to a layer | 249 to 86 ms | 102 |
+  | delete one | 362 to 213 ms | 119 |
+  | undo | 329 to 77 ms | 83 |
+  | group 20 | 418 to 220 ms | |
+  | move 200 | 629 to 604 ms | 185 |
+
+  Of the 85 ms, 50 are the wait for a pause in the edits (`REBUILD_3D_LEAST_MS`), which was up to 400. The scene's meshes and
+  materials are still new each time, so faces that lie on each other are drawn in the same order as before. `ops-bench.ts
+  --same` holds each command's view to one made from nothing (picture, what is picked at 713 points, boxes, groups): 65 steps
+  on the home (Shaded, Textured), 65 on the IFC4 house (Shaded, Dashed) and 32 on the Revit project: none differ; a planted fault does.
 
   - An edit that touched anything outside the layers' objects threw every mesh away: a named object deleted (its name leaves
     the name table), a layer or class shown or hidden (two bytes), a layer added. The walk reads none of those, so the meshes
@@ -139,6 +156,9 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   - The 3D view leaves its model alone when the meshes are the very ones it shows (`isShown`, view3d.ts), so a line drawn in
     plan no longer restarts a Path Traced picture. 62 pictures after edits, each against one of a whole rebuild: the same.
   - three.js walked every vertex for a bounding sphere at the frame after each edit (41 ms); it is given the box known already.
+
+  - Not done: a new or deleted layer has the object index built whole (60 ms on the Revit project), as the layers are then not
+    the same number; making one is rare.
 
   Left, each with what it is: moving 200 meshes of the home (170 ms: the meshes' plan lines read again at their new place,
   and the rebuild of 1.27 million records), grouping there (125 ms: the rebuild), making a symbol with the drawing in 3D (0.9 s: a new definition still lets every mesh go), copying and pasting 20 meshes of the IFC4
