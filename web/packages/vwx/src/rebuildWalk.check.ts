@@ -47,16 +47,19 @@ const endOf = (r: Rec): number => (r.children.length ? endOf(r.children.at(-1)!)
 const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : /\.vwx$/i.test(n) ? [join(dir, n)] : []));
 const rounds = Number(process.env.ROUNDS ?? 150);
+// four small drawings and three of more than a thousand records
+const left = { small: 4, big: 3 };
 let drawings = 0;
 for (const file of walk(SAMPLES)) {
-  if (statSync(file).size > 3e6 || drawings >= 5) continue;
+  if (statSync(file).size > 12e6 || !(left.small || left.big)) continue;
   let m: Model;
   try {
     m = new Model(new Uint8Array(readFileSync(file)), "sample.vwx");
   } catch {
     continue;
   }
-  if (m.recs.length > 20000 || (drawings < 3 && m.recs.length < 1000) || !m.layerRecs.some((l) => l.children.length > 5)) continue;
+  if (m.recs.length > 20000 || !left[m.recs.length > 1000 ? "big" : "small"] || !m.layerRecs.some((l) => l.children.length > 5)) continue;
+  left[m.recs.length > 1000 ? "big" : "small"]--;
   drawings++;
   let bad = 0;
   for (let round = 0; round < rounds && bad < 3; round++) {
