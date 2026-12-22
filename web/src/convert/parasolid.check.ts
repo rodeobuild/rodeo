@@ -296,6 +296,33 @@ interface Slow {
   outcome: string;
 }
 
+console.log("-- a body too big for the page's memory");
+{
+  // the scaled copy of a body's faces cannot be allocated (Float64Array.map throws a RangeError): that body
+  // fails alone, and the other bodies of the batch are stored as usual
+  const big = bodyData([...wire([...square, ...stray]), [SEC_XT, XT]]);
+  bodyGeometry(rec(big), owner);
+  const bigJob = pendingXt().find((j) => j.data === big);
+  const small = bodyData([...wire([...square, ...stray]), [SEC_XT, XT]]);
+  bodyGeometry(rec(small), owner);
+  const smallJob = pendingXt().find((j) => j.data === small);
+  const noMemory = new Proxy(new Float64Array(TENTH), {
+    get: (t, k) => (k === "map" ? () => { throw new RangeError("Array buffer allocation failed"); } : Reflect.get(t, k)),
+  });
+  let threw = false;
+  let got = { faces: 0, size: 0 };
+  try {
+    got = applyXt([
+      { id: bigJob!.id, triangles: noMemory as unknown as Float64Array },
+      { id: smallJob!.id, triangles: TENTH },
+    ]);
+  } catch {
+    threw = true;
+  }
+  check(!threw && got.size === 1 && got.faces === 1, "a body whose faces cannot be allocated fails alone: it keeps its edge faces, and the next body's faces are stored");
+  check(xtFaces(big) === null && xtFaces(small) !== undefined && xtFaces(small) !== null, "the failed body is answered without faces, the other with its faces");
+}
+
 async function demos(target: string): Promise<void> {
   let mesher: XtMesher | null = null;
   try {

@@ -286,12 +286,19 @@ export function applyXt(results: readonly XtResult[]): XtApplied {
     if (tooBig) out.size++;
     else if (!r.triangles) out.none++;
     else {
-      kept = fitXt(r.triangles, job.box);
-      if (!kept) out.box++;
-      else if (facesArea(kept) < job.area * XT_MORE_AREA) {
-        kept = null;
-        out.same++;
+      let fitted: Float64Array | null | undefined;
+      try {
+        fitted = fitXt(r.triangles, job.box);
+      } catch (err) {
+        // the page could not hold the body's scaled faces (an allocation fails): this body keeps its
+        // edges' faces, and the rest of the batch is stored as usual
+        if (!(err instanceof RangeError)) throw err;
+        fitted = undefined;
       }
+      if (fitted === undefined) out.size++;
+      else if (!fitted) out.box++;
+      else if (facesArea(fitted) < job.area * XT_MORE_AREA) out.same++;
+      else kept = fitted;
     }
     faces.set(job.data, kept);
     answered++;
