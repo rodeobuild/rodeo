@@ -7478,20 +7478,33 @@ export class Session implements EditSession {
   }
 
   private groupShell(): Template {
-    let best: Rec | null = null;
-    for (const layer of this.doc.layerRecs) {
-      for (const r of objectWalk(layer)) {
-        // one with a record attached would pass it on to the new group
-        if (r.type === 11 && r.children.at(-1)?.type === 0 && (!best || auxCount(r) < auxCount(best)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) {
-          best = r;
-          // no group has fewer aux records than none, and the first with none is the one the walk keeps: stop there
-          // (a drawing of a million records is walked whole otherwise, for every group a change makes)
-          if (auxCount(r) === 0) return this.shellOf(r);
+    const found: { rec: Rec | null } = { rec: null };
+    let done = false;
+    // objectWalk's order, without its generators: a mesh none of whose faces holds anything is passed over whole (a group is
+    // never among a mesh's faces, and a drawing of a million faces was walked face by face for every group a change made)
+    const visit = (r: Rec): void => {
+      // one with a record attached would pass it on to the new group
+      if (r.type === 11 && r.children.at(-1)?.type === 0 && (!found.rec || auxCount(r) < auxCount(found.rec)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) {
+        found.rec = r;
+        // no group has fewer aux records than none, and the first with none is the one the walk keeps: stop there
+        // (a drawing of a million records is walked whole otherwise, for every group a change makes)
+        if (auxCount(r) === 0) {
+          done = true;
+          return;
         }
       }
+      if (r.type === MESH && r.children.every((c) => c.type !== 11 && c.children.length === 0)) return;
+      for (const c of objectChildren(r)) {
+        visit(c);
+        if (done) return;
+      }
+    };
+    for (const layer of this.doc.layerRecs) {
+      visit(layer);
+      if (done) break;
     }
-    if (!best) return builtinTemplates().get(11)!;
-    return this.shellOf(best);
+    if (!found.rec) return builtinTemplates().get(11)!;
+    return this.shellOf(found.rec);
   }
 
   groupObjects(ids: string[]): string {
@@ -8515,7 +8528,7 @@ export class Session implements EditSession {
     }[],
     classIndex?: number,
     name?: string,
-  ): { id: string; count: number } {
+  ): { id: string; count: number; meshes: string[] } {
     const layer = this.container(layerId);
     const cls = classIndex ?? this.noneClass();
     for (const c of [cls, ...sets.flatMap((set) => set.classes ?? [])]) if (!this.doc.classRecs.has(c)) throw new Error(`no class #${c}`);
@@ -8537,6 +8550,7 @@ export class Session implements EditSession {
     const inner = (shellRecs: Uint8Array[]): bigint => u64(shellRecs[shellRecs.length - 1], 0x26);
     const outer = this.instantiate(groupTpl, owner);
     const made: { recs: Uint8Array[]; root: Uint8Array }[] = [];
+    const meshes: string[] = [];
     let count = 0;
     for (const set of sets) {
       const g = this.instantiate(groupTpl, inner(outer));
@@ -8544,6 +8558,7 @@ export class Session implements EditSession {
       const { block, roots } = this.meshBlock(shell, set.classes ?? cls, inner(g), flatParts(set.parts), set.attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
       if (!roots.length) continue;
       count += roots.length;
+      for (const d of roots) meshes.push(recOfData(d).guid);
       made.push({ recs: wrap(g, block, roots, set.name), root: g[0] });
     }
     if (!made.length) throw new Error("none of the parts has a face");
@@ -8570,7 +8585,7 @@ export class Session implements EditSession {
     this.refitGroups(p, [], new Map([[layer, [top]]]));
     const id = recOfData(top).guid;
     this.commit(p, "objects", [id]);
-    return { id, count };
+    return { id, count, meshes };
   }
 
   addMeshModel(

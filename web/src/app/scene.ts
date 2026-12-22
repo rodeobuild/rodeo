@@ -483,6 +483,28 @@ export class Scene {
     return box;
   }
 
+  /**
+   * Whether anything is drawn: drawnBounds(activeId) is not null, found by stopping at the first thing drawn rather than
+   * reading the bounds of every object (the empty chat's suggestions ask this on every change, and a big import's
+   * meshes' plan lines were all read for it).
+   */
+  anythingDrawn(activeId: string | null): boolean {
+    for (const layer of this.drawnLayers(activeId)) {
+      if (this.layerHasBounds(layer.id)) return true;
+    }
+    const open = store.symbolEdit;
+    return !!(open?.viewport && open.layer.id === activeId && this.doc?.viewport(open.viewport));
+  }
+
+  /** Whether layerBounds(layerId) is not null, found the same way as anythingDrawn. */
+  private layerHasBounds(layerId: string): boolean {
+    for (const obj of this.index(layerId).objects) {
+      if ((!obj.shape && !obj.planLines && !this.cloudOf(obj)) || !this.isObjectVisible(obj)) continue;
+      if (this.shownBox(obj)) return true;
+    }
+    return this.viewports(layerId).some((vp) => !!vp.clip);
+  }
+
   /** Union of the bounds of everything drawn, or null when nothing is drawn. */
   drawnBounds(activeId: string | null): BBox | null {
     let box: BBox | null = null;

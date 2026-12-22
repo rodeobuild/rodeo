@@ -789,6 +789,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       const printedStyleOf = lineStyles(s, 1, 1);
       const attrs = model.parts.map(attrsMaker(colorOf));
       let made: { count: number; top: string };
+      // the meshes the add made, in the parts' order (the ones with faces), for their property sets
+      let meshIds: readonly string[] = [];
       // the group holding the whole import is named after the file, which exports then carry
       const outer = (ids: string[]): string => {
         const id = s.groupObjects(ids);
@@ -810,18 +812,20 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
           classes: classes && g.parts.map((i) => classes[i]),
           names: names && g.parts.map((i) => names[i]),
         }));
-        const { id, count } = s.addMeshGroups(layerId, sets, store.activeClassIndex, base);
+        const { id, count, meshes } = s.addMeshGroups(layerId, sets, store.activeClassIndex, base);
         made = { count, top: id };
+        meshIds = meshes;
       } else if (shapes.length === 0) {
         const ids = s.addMeshes(layerId, parts, classes ?? store.activeClassIndex, attrs, names);
         made = { count: ids.length, top: ids.length < 2 ? ids[0] : outer(ids) };
+        meshIds = ids;
       } else {
         // meshes and linework together: every mesh in one add and every 2D object in another, since
         // each add rewrites the drawing (one add per object took minutes on a file of 139,000
         // curves); then each group's objects grouped and named
         const held = [...groups.values()];
         const partAt = held.flatMap((g) => g.parts);
-        const meshIds = partAt.length
+        meshIds = partAt.length
           ? s.addMeshes(layerId, partAt.map((i) => parts[i]), classes ? partAt.map((i) => classes[i]) : store.activeClassIndex, partAt.map((i) => attrs[i]), names && partAt.map((i) => names[i]))
           : [];
         const shapeAt = held.flatMap((g) => g.shapes);
@@ -863,7 +867,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       }
       // each part's property sets (an IFC element's) as records on the mesh it made, in the same change; the meshes are
       // added in the groups' order whether or not 2D objects come with them, so they pair with the parts in that order
-      if (!symbol) carryProperties(s, layerId, made.top, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
+      if (!symbol) carryPropertiesOf(s, meshIds, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
       // the file's lights (a model brought in as a symbol leaves them out: a symbol holds no lights)
       if (!symbol && model.lights?.length) lightCount = placeMeshLights(s, layerId, model.lights, placeAt, turnUp, classOf, skipped).length;
       // as a symbol: its insertion point at the origin, so the instance stands where the model was
@@ -1113,11 +1117,26 @@ function carryProperties(s: NonNullable<typeof store.session>, layerId: string, 
     return false;
   };
   const meshes = s.doc.objects(layerId).filter((o) => o.type === MESH_TYPE && (tops.has(o.id) || inTop(o.parentId)));
-  if (meshes.length !== placed.length) return;
+  attachSets(s, meshes.map((m) => m.id), sets);
+}
+
+/**
+ * carryProperties for the meshes an add made (`meshes`, in the order of `placed`): the layer is not searched for them, which
+ * made the object index build and patch after the add (it is kept as before by the same records).
+ */
+function carryPropertiesOf(s: NonNullable<typeof store.session>, meshes: readonly string[], placed: readonly MeshPart[]): void {
+  const sets = placed.map(propertiesOf);
+  if (!sets.some(Boolean)) return;
+  attachSets(s, meshes, sets);
+}
+
+/** The property sets of each mesh in `meshes` as records on it, in one change; nothing when the meshes and sets don't pair one to one. */
+function attachSets(s: NonNullable<typeof store.session>, meshes: readonly string[], sets: readonly (PropertySets | undefined)[]): void {
+  if (meshes.length !== sets.length) return;
   const records = propertyRecords(s, sets.filter((x): x is PropertySets => !!x), false);
-  meshes.forEach((m, i) => {
+  meshes.forEach((id, i) => {
     const set = sets[i];
-    if (set) records.carry(m.id, set);
+    if (set) records.carry(id, set);
   });
   records.attach();
 }
