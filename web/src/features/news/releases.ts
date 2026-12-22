@@ -33,6 +33,8 @@ export const RELEASES: readonly Release[] = [
 - Large Revit projects open in about two thirds of the time, on less memory.
 - Moving one part of a very big model no longer pauses the drawing.
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
+- Moving the pointer over a busy drawing no longer redraws all of it.
+- OBJ and Sweet Home 3D files open up to twice as fast.
 - Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),

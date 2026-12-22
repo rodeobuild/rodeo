@@ -17,7 +17,7 @@ import { hiddenObjects } from "../hiddenObjects.ts";
 import { drawBox } from "@rodeo.build/raster/cropMath";
 import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape } from "@rodeo.build/raster/frameMath";
 import { warpRaster } from "@rodeo.build/raster/perspectiveMath";
-import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, pngOf, readRaster, targetImage } from "./pixels.ts";
+import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, picturesIn, pngOf, readRaster, targetImage } from "./pixels.ts";
 import { endLive } from "./live.ts";
 import { newRaster, type Raster } from "@rodeo.build/raster/types";
 
@@ -57,8 +57,8 @@ export function framesOnPage(): FrameInfo[] {
   const hidden = hiddenObjects();
   const out: FrameInfo[] = [];
   for (const layer of doc.layers()) {
-    for (const o of doc.objects(layer.id)) {
-      if (o.parentId !== null || hidden.has(o.id)) continue;
+    for (const o of picturesIn(doc.objects(layer.id))) {
+      if (hidden.has(o.id)) continue;
       const f = frameOf(o);
       if (f) out.push(f);
     }

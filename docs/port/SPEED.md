@@ -12,6 +12,8 @@ under 20% as nothing.
 
 `--wide` opens the biggest public sample of every extension, to find what is slow; `npx tsx scripts/edit-bench.ts` times
 everyday edits and the heavier 3D commands on big drawings, with the reads the editor makes after each.
+`npx tsx scripts/view-bench.ts` drives the editor itself in Chromium: open until drawn, hover, pan, zoom, selecting,
+nudging and turning in 3D, in milliseconds of work a frame (`--top 10` profiles each).
 
 Newest first.
 

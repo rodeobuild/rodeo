@@ -45,7 +45,7 @@ import { selectedCropGrips } from "./viewportGrips.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { lockedVersion } from "./lockedObjects.ts";
-import type { Scene } from "./scene.ts";
+import type { Scene, Selected } from "./scene.ts";
 import type { View } from "./view.ts";
 import type { CropPreview, FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
@@ -178,6 +178,12 @@ const DRAW_START = "openvwx:draw:start";
 const DRAW_MEASURE = "openvwx:draw";
 /** a document pass slower than this (ms) is kept, and reused while only the view or the overlays change */
 const KEEP_MS = 30;
+/**
+ * A page (the paper, grid, document and the selection's outlines) that took this long to draw (ms) is copied once a second
+ * frame is asked for with nothing changed and the view at rest: the frames a moving pointer asks for (snaps, highlights)
+ * then draw the copy, not every object again.
+ */
+const REST_MS = 1.5;
 /** how long (ms) the view rests before a moved or scaled kept picture is drawn afresh */
 const SETTLE_MS = 200;
 /** a kept picture is drawn afresh once the view zooms this far from it, either way */
@@ -431,6 +437,13 @@ export class Renderer {
   private kept: Kept | null = null;
   /** a slow drawing's still objects while its selection is dragged */
   private still: Still | null = null;
+  /** the page as last drawn at rest: from what, how long it took (ms), and whether `restCanvas` holds a copy of it */
+  private rest: { readonly key: readonly unknown[]; readonly ms: number; copied: boolean } | null = null;
+  private restCanvas: CanvasRenderingContext2D | null = null;
+  /** counts the fonts that arrived: text drawn before one did is drawn again */
+  private fonts = 0;
+  /** the selection's drawable objects with their geometry and boxes (drawHandles), while neither it nor the drawing changes */
+  private expanded: { readonly ids: ReadonlySet<string>; readonly revision: number; readonly selected: readonly Selected[]; geoms: readonly (Geom | null)[] | null; boxes: ReadonlyMap<string, BBox> | null } | null = null;
   /** the view of the last frame, to tell a moving view from one at rest */
   private shown = { cx: 0, cy: 0, scale: 0 };
   private settle = 0;
@@ -449,6 +462,10 @@ export class Renderer {
     onLookCanvas(() => this.requestDraw());
     // a picture being painted or previewed (raster/live.ts) draws from its live canvas
     onLiveChange(() => this.requestDraw());
+    document.fonts?.addEventListener("loadingdone", () => {
+      this.fonts++;
+      this.requestDraw();
+    });
   }
 
   /** Re-reads the canvas size (CSS pixels) and backing store size (device pixels). */
@@ -524,48 +541,33 @@ export class Renderer {
     const { ctx, view, scene, dpr } = this;
     const W = view.width;
     const H = view.height;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.globalAlpha = 1;
-    // a look with an artboard (Illustrator) shows a sheet's page on a surround of its own colour, on
-    // the screen only: exports and the pictures of other canvases keep the paper
-    const page = this.onScreen() ? this.activePage() : null;
-    const surround = page ? lookCanvas()?.artboard : undefined;
-    ctx.fillStyle = surround ?? paper;
-    ctx.fillRect(0, 0, W, H);
-    if (!scene.document) {
-      this.kept = null;
-      return;
-    }
-    if (page && surround) {
-      // the whole visible canvas is the surround, so the page is the only part to fill, in its own
-      // document coordinates; the grid is drawn after, so it shows over the page
-      ctx.setTransform(...view.matrix(dpr));
-      ctx.fillStyle = paper;
-      ctx.fillRect(-page.width / 2, -page.height / 2, page.width, page.height);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
-    this.drawGrid();
-    this.drawLookAxes();
-
     const move = this.overlay.moveDelta();
     this.fillDrag = this.overlay.fillPreview();
     this.cropDrag = this.docMs < KEEP_MS ? (this.overlay.cropPreview?.() ?? null) : null;
     const s = view.scale;
-    this.px = s;
-    this.cull = this.cullRect();
-    this.documentPass(move, keep);
+    if (!scene.document) {
+      this.rest = this.restCanvas = this.expanded = null;
+    }
+    const selected = this.selectedNow();
+    const key = keep && scene.document && !move && !this.fillDrag && !this.cropDrag ? this.restKey() : null;
+    const same = key !== null && this.rest !== null && sameKey(this.rest.key, key);
+    if (same && this.rest!.copied && this.restCanvas) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(this.restCanvas.canvas, 0, 0);
+      this.px = s;
+      this.cull = this.cullRect();
+    } else {
+      const t0 = performance.now();
+      if (!this.drawPageUnder(selected, move, keep)) return;
+      const ms = performance.now() - t0;
+      if (key) this.rest = { key, ms, copied: same && ms >= REST_MS && this.copyPage() };
+      else this.rest = null;
+    }
 
     // document (x right, y up) -> device pixels (y down)
-    ctx.setTransform(...view.matrix(dpr));
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.lineWidth = 1 / s;
+    this.toDocument(ctx);
     ctx.globalAlpha = 1;
-    const selected = scene.expand(store.selection);
-    this.drawSelection(selected, move);
-    this.drawCloudSelection(store.selection, move);
-    this.drawViewportOutlines(store.selection, move);
     // what a click of the Selection tool would select, fainter (Preferences > Interactive)
     const pre = store.preselect;
     if (pre && store.tool === "select" && !store.selection.has(pre)) {
@@ -589,6 +591,76 @@ export class Renderer {
     };
     this.overlay.drawOverlay(painter);
     if (overlays) drawExtensionOverlays(painter);
+  }
+
+  /** The paper, grid, document and the selection's outlines: all that lies under the tools' overlays. False with no document. */
+  private drawPageUnder(selected: readonly Selected[], move: MoveDelta | null, keep: boolean): boolean {
+    const { ctx, view, scene, dpr } = this;
+    const W = view.width;
+    const H = view.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    // a look with an artboard (Illustrator) shows a sheet's page on a surround of its own colour, on
+    // the screen only: exports and the pictures of other canvases keep the paper
+    const page = this.onScreen() ? this.activePage() : null;
+    const surround = page ? lookCanvas()?.artboard : undefined;
+    ctx.fillStyle = surround ?? paper;
+    ctx.fillRect(0, 0, W, H);
+    if (!scene.document) {
+      this.kept = null;
+      return false;
+    }
+    if (page && surround) {
+      // the whole visible canvas is the surround, so the page is the only part to fill, in its own
+      // document coordinates; the grid is drawn after, so it shows over the page
+      ctx.setTransform(...view.matrix(dpr));
+      ctx.fillStyle = paper;
+      ctx.fillRect(-page.width / 2, -page.height / 2, page.width, page.height);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    this.drawGrid();
+    this.drawLookAxes();
+
+    this.px = view.scale;
+    this.cull = this.cullRect();
+    this.documentPass(move, keep);
+
+    this.toDocument(ctx);
+    ctx.globalAlpha = 1;
+    this.drawSelection(selected, move);
+    this.drawCloudSelection(store.selection, move);
+    this.drawViewportOutlines(store.selection, move);
+    return true;
+  }
+
+  /** Everything drawPageUnder reads, the view included. */
+  private restKey(): unknown[] {
+    const { view } = this;
+    return [...this.keptKey(null), store.selection, ACCENT, paper, lookCanvas(), store.showGrid, store.showGrid && gridStep(view.scale), view.cx, view.cy, view.scale, view.width, view.height, view.pivot.x, view.pivot.y];
+  }
+
+  /** Copies the canvas, just drawn up to the selection's outlines, for the frames after it. False when no canvas can be had. */
+  private copyPage(): boolean {
+    const to = this.restCanvas ?? document.createElement("canvas").getContext("2d");
+    if (!to) return false;
+    const { width, height } = this.canvas;
+    if (to.canvas.width !== width) to.canvas.width = width;
+    if (to.canvas.height !== height) to.canvas.height = height;
+    to.globalCompositeOperation = "copy";
+    to.drawImage(this.canvas, 0, 0);
+    this.restCanvas = to;
+    return true;
+  }
+
+  /** The drawable objects of the selection (Scene.expand), found again only when the selection or the drawing changed. */
+  private selectedNow(): readonly Selected[] {
+    const { scene } = this;
+    const was = this.expanded;
+    if (was && was.ids === store.selection && was.revision === scene.revision) return was.selected;
+    const selected = scene.expand(store.selection);
+    this.expanded = { ids: store.selection, revision: scene.revision, selected, geoms: null, boxes: null };
+    return selected;
   }
 
   /**
@@ -617,6 +689,7 @@ export class Renderer {
       this.view.rotation,
       lookCanvas()?.artboard,
       liveVersion(),
+      this.fonts,
     ];
   }
 
@@ -1785,15 +1858,23 @@ export class Renderer {
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 / view.scale;
-    for (const { obj, top } of selected) {
-      const geom = scene.geometry(obj);
+    // the selection's geometry is looked up once while neither changes
+    const own = this.expanded?.selected === selected ? this.expanded : null;
+    const geoms = own?.geoms ?? selected.map((s) => scene.geometry(s.obj));
+    if (own) own.geoms = geoms;
+    for (let i = 0; i < selected.length; i++) {
+      const { top } = selected[i];
+      const geom = geoms[i];
       if (!geom) continue;
       const dx = move && move.ids.has(top) ? move.dx : 0;
       const dy = move && move.ids.has(top) ? move.dy : 0;
       // off screen: nothing to outline
       if (geom.bbox && !touches(geom.bbox, dx, dy, cull)) continue;
-      ctx.save();
-      ctx.translate(dx, dy);
+      const moved = dx !== 0 || dy !== 0;
+      if (moved) {
+        ctx.save();
+        ctx.translate(dx, dy);
+      }
       if (geom.path) {
         // the edges as drawn: a hatch's hidden runs between its strokes stay unlit
         ctx.stroke(geom.stroke ?? geom.path);
@@ -1807,7 +1888,7 @@ export class Renderer {
         const b = geom.bbox;
         ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
       }
-      ctx.restore();
+      if (moved) ctx.restore();
     }
   }
 
@@ -1864,6 +1945,25 @@ export class Renderer {
       ctx.restore();
     }
     ctx.restore();
+  }
+
+  /** The box of each selected top-level object, over its drawable ones: along the plan when it is rotated. */
+  private selectedBoxes(selected: readonly Selected[]): ReadonlyMap<string, BBox> {
+    const { view, scene } = this;
+    // (a rotated plan's boxes move with its pivot: not kept)
+    const own = this.expanded?.selected === selected && view.rotation === 0 ? this.expanded : null;
+    if (own?.boxes) return own.boxes;
+    const boxes = new Map<string, BBox>();
+    for (const { obj, top } of selected) {
+      const geom = scene.geometry(obj);
+      // in a rotated plan the bounds lie along the plan (toPlan and fromPlan do nothing unrotated)
+      const b = view.rotation === 0 ? geom?.bbox : geom && bboxOfPoints(outlineOf(geom.source, geom.bbox).map((p) => view.toPlan(p)));
+      if (!b) continue;
+      const cur = boxes.get(top);
+      boxes.set(top, cur ? unionBBox(cur, b)! : b);
+    }
+    if (own) own.boxes = boxes;
+    return boxes;
   }
 
   /**
@@ -1926,15 +2026,7 @@ export class Renderer {
       }
     }
 
-    const boxes = new Map<string, BBox>();
-    for (const { obj, top } of selected) {
-      const geom = scene.geometry(obj);
-      // in a rotated plan the bounds lie along the plan (toPlan and fromPlan do nothing unrotated)
-      const b = view.rotation === 0 ? geom?.bbox : geom && bboxOfPoints(outlineOf(geom.source, geom.bbox).map((p) => view.toPlan(p)));
-      if (!b) continue;
-      const cur = boxes.get(top);
-      boxes.set(top, cur ? unionBBox(cur, b)! : b);
-    }
+    const boxes = this.selectedBoxes(selected);
     ctx.fillStyle = ACCENT;
     for (const [top, b] of boxes) {
       const { dx, dy } = offset(top);
