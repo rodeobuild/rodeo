@@ -70,9 +70,13 @@ gap is read within one run). A gap under 10% is read as level.
   0 differences in bytes, coverage, carried colour and dirty box; plus a module restart after batch 4 of an 8-batch stroke
   for all five stroked brushes (Blur and Sharpen send the start picture by key before and after, so the -1 and the hold
   again run; 0 differences). A planted green-channel fault in average_at fails 62 comparisons, then is reverted.
-  Open, not in this team's files: the hypot crossing. Exact fix is a batched hypot import in the bridge (format's
-  wasm.ts), one call a dab instead of one a pixel: that is format's and the lead's to decide. Smudge also needs its exact
-  weight (its carry is a float), so it can't skip the crossing even with a window-level trick.
+  Open, the largest cost and not in this team's files: the engine's Math.hypot, one call a band pixel. In a plain Node loop
+  it costs 20.6 ms a million calls, against 10.0 for sqrt(x² + y²) and 18.2 for the two-argument V8 formula that
+  `js::hypot` in format's Rust uses (0 differences from Math.hypot in 10 million random pairs, Node). A batched import would
+  not remove that cost, so it is not the fix. The fix is Rust that computes that formula in the module, which is exact on
+  V8 and may differ in the last bit in JavaScriptCore (format's js.rs keeps the engine call for that reason). That is a
+  decision for the lead, across every tip-weight brush (Brush, Pencil, Eraser, Clone, Blur, Dodge, Sponge). Smudge's carry
+  is a float, so it needs the exact weight whatever the route.
 - Paint modes, the window path's other copies (colour replace, mixer, erasers, retouch, tone): unchanged, the window path
   of the 2026-12-21 pass. Their one-call drags are copy-bound as before.
 
