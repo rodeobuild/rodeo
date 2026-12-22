@@ -946,8 +946,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
           classes: classes && g.parts.map((i) => classes[i]),
           names: names && g.parts.map((i) => names[i]),
         }));
-        const { id, count } = s.addMeshGroups(layerId, sets, store.activeClassIndex);
-        nameGroup(s, id, base);
+        const { id, count } = s.addMeshGroups(layerId, sets, store.activeClassIndex, base);
         made = { count, top: id };
       } else if (shapes.length === 0) {
         const ids = s.addMeshes(layerId, parts, classes ?? store.activeClassIndex, attrs, names);
@@ -990,14 +989,15 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         }
         // the groups made and named in one change too: one each took most of a minute on a file of 31 layers
         const several = byGroup.filter((g) => g.ids.length >= 2);
+        if (byGroup.length === 0) throw new Error("none of its objects could be added");
+        // and, where there are several, the group that holds them all, named after the file
+        const alone = byGroup.filter((g) => g.ids.length < 2).map((g) => g.ids[0]);
         const grouped = s.groupEach(
           several.map((g) => g.ids),
           several.map((g) => (groups.size >= 2 ? g.name : undefined)),
+          byGroup.length >= 2 ? { alone, name: base } : undefined,
         );
-        const groupOfSet = new Map(several.map((g, i) => [g, grouped[i]]));
-        const tops = byGroup.map((g) => groupOfSet.get(g) ?? g.ids[0]);
-        if (tops.length === 0) throw new Error("none of its objects could be added");
-        made = { count, top: tops.length < 2 ? tops[0] : outer(tops) };
+        made = { count, top: grouped.at(-1) ?? alone[0] };
       }
       // each part's property sets (an IFC element's) as records on the mesh it made, in the same change; the meshes are
       // added in the groups' order whether or not 2D objects come with them, so they pair with the parts in that order
@@ -1124,10 +1124,9 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         layerId,
         { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) },
         store.activeClassIndex,
-        { loose: alone },
+        // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
+        { loose: alone, name: model.title ?? base },
       );
-      // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
-      if (!alone || made.ids.length === 1) nameGroup(s, made.id, model.title ?? base);
       // a tag the file hides hides the class made for it (a class the drawing had keeps its own visibility)
       for (const tag of model.hiddenTags ?? []) {
         const c = classOf.made(tag);

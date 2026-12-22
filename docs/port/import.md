@@ -60,6 +60,10 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 
 ## Resolved weak points
 
+- The drawing rebuilt between an import's groups, 2026-12-22: the inner groups, the group round them and its name were three
+  changes, each with a rebuild of every record. `groupEach` takes the outer group (`around`), and `addMeshGroups` and
+  `addMeshModel` the top group's `name`, so each is one change with the same records (`web/packages/vwx/src/importPlace.check.ts`,
+  1,286). With the flat parts below, the IFC house opens in 1,464 ms against 1,723, and a second time in 958 against 1,125.
 - Parts cut into an array a face, only to be made flat again, 2026-12-22: the editor's import (meshImport.ts importRead) gave
   addMeshes and addMeshGroups each placed part as `number[][]`; they take format's FlatFaces now, as the converter's own
   placing did already. In Chromium (`scripts/view-bench.ts`) the IFC house opens in 1,580 ms against 1,723, the clinic in

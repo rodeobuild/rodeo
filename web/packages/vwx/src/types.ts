@@ -2314,8 +2314,10 @@ export interface EditSession {
   /**
    * Groups each set of objects as groupObjects would, in one change; returns the groups' ids in
    * order. `names` names each group, the first free of "name", "name 2"… (none for undefined or "").
+   * With `around`, those groups and the objects `alone` are put in one more group, named `around.name` the
+   * same way, in that one change; its id comes last.
    */
-  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[]): string[];
+  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[], around?: { readonly alone: readonly string[]; readonly name?: string }): string[];
   /** replace groups by their contents; returns the ids of the released objects */
   ungroupObjects(ids: string[]): string[];
   /** copy objects (with their contents) to clipboard data; does not change the document */
@@ -2442,7 +2444,7 @@ export interface EditSession {
    * their own named `name` ("name 2" and on when that is taken; none when ""), each mesh named by
    * `names` as addMeshes names them, and the groups in one more group when there are several, as
    * one change. The groups are in class `classIndex` (else None), and so are the meshes, but for a
-   * set's `classes`, one per part. The top group's id and how many meshes were made; throws as
+   * set's `classes`, one per part. `name` names the top group, the first free of "name", "name 2"… The top group's id and how many meshes were made; throws as
    * addMeshes does.
    */
   addMeshGroups(
@@ -2455,6 +2457,7 @@ export interface EditSession {
       names?: readonly (string | undefined)[];
     }[],
     classIndex?: number,
+    name?: string,
   ): { id: string; count: number };
   /**
    * Model import with symbols (SketchUp components): `model.symbols` made as symbol definitions at
@@ -2477,7 +2480,7 @@ export interface EditSession {
     layerId: string,
     model: MeshModel,
     classIndex?: number,
-    options?: { loose?: boolean },
+    options?: { loose?: boolean; name?: string },
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; clouds: number; cloudPoints: number; symbols: number[] };
   /**
    * A point-cloud object (cloudObject.ts) holding every finite point of `cloud`, on `layerId` (its heights above the

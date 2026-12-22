@@ -42,6 +42,7 @@ export const RELEASES: readonly Release[] = [
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
 - Moving the pointer over a busy drawing no longer redraws all of it.
 - OBJ and Sweet Home 3D files open up to twice as fast.
+- IFC buildings open in the editor about 15% sooner.
 - Simplify Mesh works on meshes of hundreds of thousands of faces, where it stopped with an error.`,
     "speed",
   ),
