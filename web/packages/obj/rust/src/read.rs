@@ -10,7 +10,8 @@ use crate::jsx::{self, en, strip_comment};
 use crate::surfaces::{self, Surf, TrimCurve, TrimGroup, TrimPiece};
 use rodeo_codecs::picture::picture_of;
 use rodeo_codecs::unzip::unzip;
-use rodeo_format::js::{self, to_number};
+use crate::fast::{self as f, to_number};
+use rodeo_format::js;
 use rodeo_format::text::{base_key, decode_text};
 use rodeo_format::{Obj, Value};
 use std::collections::{HashMap, HashSet};
@@ -128,24 +129,24 @@ fn curv2_ref(text: &str, count: usize) -> f64 {
 
 /// `w.split("/")[0]`
 fn first_part(w: &str) -> &str {
-    w.split('/').next().unwrap_or("")
+    f::first_part(w)
 }
 
 /// `s.search(/\s/)` then the head before it and the rest after it, trimmed.
 fn split_head(s: &str) -> (&str, &str) {
-    match s.char_indices().find(|&(_, c)| js::is_space(c)) {
-        None => (s, ""),
-        Some((i, _)) => (&s[..i], js::trim(&s[i..])),
-    }
+    f::split_head(s)
 }
 
 /// The statements of the text: the lines (a backslash-joined line is one), with comments and blank lines gone.
 fn statements(joined: &str) -> impl Iterator<Item = &str> {
-    jsx::lines(joined).map(|l| js::trim(strip_comment(l))).filter(|l| !l.is_empty())
+    jsx::lines(joined).map(|l| f::trim(strip_comment(l))).filter(|l| !l.is_empty())
 }
 
 /// `text.replace(/\\\r?\n/g, " ")`
-fn join_continuations(text: &str) -> String {
+fn join_continuations(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.as_bytes().contains(&b'\\') {
+        return std::borrow::Cow::Borrowed(text);
+    }
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut last = 0usize;
@@ -170,7 +171,7 @@ fn join_continuations(text: &str) -> String {
         i += 1;
     }
     out.push_str(&text[last..]);
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 /// `line.replace(/\\ /g, "\0").split(/\s+/).filter(n => n !== "").map(n => n.replace(/\0/g, " "))`: an mtllib's names.
@@ -680,10 +681,7 @@ impl<'a> Reader<'a> {
         let mut bad_uv = 0usize;
         let mut bad_normal = 0usize;
         for w in words {
-            let mut parts = w.split('/');
-            let v = parts.next().unwrap_or("");
-            let t = parts.next();
-            let n = parts.next();
+            let (v, t, n) = f::slash_parts(w);
             let Some(at) = index_of(v, nv) else {
                 ok = false;
                 break;
@@ -871,7 +869,7 @@ impl<'a> Reader<'a> {
             let (head, rest) = split_head(s);
             words.clear();
             if !rest.is_empty() {
-                words.extend(js::split_ws_iter(rest));
+                f::split_ws_into(rest, &mut words);
             }
             self.statement(head, rest, &words);
         }
@@ -1010,8 +1008,18 @@ pub fn read_obj<'a>(text: &str, files: &[(&str, &'a [u8])], obj_name: Option<&st
     let mut r = Reader::new(files);
     let joined = join_continuations(text);
     // the material libraries first, so every usemtl finds its materials whichever line comes first
+    // (only the lines that say mtllib somewhere are looked at: a line with no such word is no mtllib statement)
     let mut libraries: Vec<String> = Vec::new();
-    for s in statements(&joined) {
+    let mut last_line: Option<usize> = None;
+    for (at, _) in joined.match_indices("mtllib") {
+        let b = joined.as_bytes();
+        let start = b[..at].iter().rposition(|&c| c == b'\n' || c == b'\r').map_or(0, |p| p + 1);
+        if last_line == Some(start) {
+            continue;
+        }
+        last_line = Some(start);
+        let end = b[at..].iter().position(|&c| c == b'\n' || c == b'\r').map_or(b.len(), |p| at + p);
+        let s = f::trim(strip_comment(&joined[start..end]));
         let (head, rest) = split_head(s);
         if head == "mtllib" {
             libraries.extend(library_names(rest));

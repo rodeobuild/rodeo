@@ -4,6 +4,7 @@
 //! reads [bytes] as a zip (parseObjZip); as an rlib, `parse_obj`, `read_obj` and `parse_obj_zip` give the same to Rust.
 
 pub mod curves;
+mod fast;
 pub mod jsx;
 pub mod read;
 pub mod surfaces;
