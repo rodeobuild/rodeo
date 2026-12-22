@@ -52,6 +52,31 @@ gap is read within one run). A gap under 10% is read as level.
   blend mode, outside and non-finite dabs, and three restarts); basicStrokeWasm.check.ts and the editor's basic and retouch
   checks still pass. Not done: Eraser, Clone, Blur, Sponge and the other modes on this shape. They reach the same per-call floor
   on small moves; their per-pixel work (clone's window copies, blur's sums) is untried.
+- Window-path brushes, per move (team retouch, 2026-12-22; Node, `scratchpad/retouch/bench.mts`: 4,096 × 4,096, 60 moves a stroke
+  × 3 strokes, dabs a quarter of the tip apart, one move about two dabs; median ms per move, module against TypeScript, worst
+  module, and MB across the module boundary per move, median). Size 50: every brush under 0.3 ms, left alone.
+  Size 300 (module median / worst; TypeScript median): Eraser 3.9 / 5.7; 4.2. Clone 5.4 / 8.3; 9.9. Blur 5.6 / 8.5; 10.1.
+  Sharpen 6.6 / 11.3; 10.6. Smudge 3.7 / 5.6; 6.4. Dodge 3.9 / 5.8; 28.4. Burn 4.0 / 6.4; 30.9. Sponge 5.4 / 8.2; 5.8.
+  Size 800: Eraser 26.4 / 44.9; 31.3. Clone 37.2 / 56.0; 69.0. Blur 39.2 / 67.0; 71.2. Sharpen 49.3 / 84.3; 74.3.
+  Smudge 25.6 / 38.9; 52.5. Dodge 27.5 / 42.0; 201.7. Burn 26.9 / 41.4; 210.2. Sponge 38.3 / 71.6; 41.3.
+  MB a move, size 800: Eraser 14.1, Clone 17.1, the tone brushes 6.6 to 7.1. Size 300: 1.0 to 3.0.
+  Where the time goes (size 800, Eraser): 25 of 26 ms is inside the module call. The window copies are 1 to 3 ms of it
+  (a call of an off-picture dab on a 1,650² window: 1.1 ms blur, 2.3 ms eraser). The rest is the pixels. At hardness 0 (the
+  default) every pixel of a round tip asks the engine for its hypot (`js_hypot2` is `Math.hypot`, one crossing a pixel):
+  at hardness 100 the same stroke is 8.5 ms, so about 18 ms of the 27 is those crossings.
+  Blur and Sharpen: the 3 × 3 average was the next cost (9 reads and float adds a pixel). Done: whole-number sums, one
+  divide (`paint_tone.rs` average_at, module 43): Blur 300 5.6 → 4.5, 800 39.2 → 30.5; Sharpen 300 6.6 → 5.4, 800 49.3 →
+  39.9 (the machine was shared: the TypeScript moved 71 → 62 ms in the same runs). toneStrokeWasm.check.ts: 400 batches,
+  0 differences in bytes, coverage, carried colour and dirty box; plus a module restart after batch 4 of an 8-batch stroke
+  for all five stroked brushes (Blur and Sharpen send the start picture by key before and after, so the -1 and the hold
+  again run; 0 differences). A planted green-channel fault in average_at fails 62 comparisons, then is reverted.
+  Open, the largest cost and not in this team's files: the engine's Math.hypot, one call a band pixel. In a plain Node loop
+  it costs 20.6 ms a million calls, against 10.0 for sqrt(x² + y²) and 18.2 for the two-argument V8 formula that
+  `js::hypot` in format's Rust uses (0 differences from Math.hypot in 10 million random pairs, Node). A batched import would
+  not remove that cost, so it is not the fix. The fix is Rust that computes that formula in the module, which is exact on
+  V8 and may differ in the last bit in JavaScriptCore (format's js.rs keeps the engine call for that reason). That is a
+  decision for the lead, across every tip-weight brush (Brush, Pencil, Eraser, Clone, Blur, Dodge, Sponge). Smudge's carry
+  is a float, so it needs the exact weight whatever the route.
 - Paint modes, the window path's other copies (colour replace, mixer, erasers, retouch, tone): unchanged, the window path
   of the 2026-12-21 pass. Their one-call drags are copy-bound as before.
 
