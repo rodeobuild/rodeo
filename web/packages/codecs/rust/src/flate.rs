@@ -133,7 +133,7 @@ impl Bits<'_> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn need(&mut self, n: usize) -> Result<(), String> {
         if self.have < n {
             self.refill();
@@ -144,7 +144,7 @@ impl Bits<'_> {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn bits(&mut self, n: usize) -> Result<u32, String> {
         self.need(n)?;
         let v = (self.buf & ((1u64 << n) - 1)) as u32;
@@ -153,8 +153,9 @@ impl Bits<'_> {
         Ok(v)
     }
 
-    #[inline]
-    fn decode(&mut self, t: &Table) -> Result<u32, String> {
+    /// The next code's symbol, or None where the stream has no code here (a bad code, or one cut short by the stream's end).
+    #[inline(always)]
+    fn sym(&mut self, t: &Table) -> Option<u32> {
         // the table is indexed by `t.bits` bits, which may run past the stream's end on its last code (read as 0s)
         if self.have < t.bits {
             self.refill();
@@ -162,11 +163,16 @@ impl Bits<'_> {
         let e = t.entries[(self.buf & ((1u64 << t.bits) - 1)) as usize];
         let len = (e & 15) as usize;
         if len == 0 || len > self.have {
-            return Err(BAD_CODE.into());
+            return None;
         }
         self.buf >>= len;
         self.have -= len;
-        Ok(e >> 4)
+        Some(e >> 4)
+    }
+
+    #[inline(always)]
+    fn decode(&mut self, t: &Table) -> Result<u32, String> {
+        self.sym(t).ok_or_else(|| BAD_CODE.to_string())
     }
 }
 
@@ -276,7 +282,7 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
         };
 
         loop {
-            let sym = bits.decode(lit)? as usize;
+            let sym = bits.sym(lit).ok_or(BAD_CODE)? as usize;
             if sym < 256 {
                 out.push(sym as u8);
             } else if sym == 256 {
@@ -287,7 +293,7 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
                     return Err(BAD_CODE.into());
                 }
                 let len = LEN_BASE[li] + bits.bits(LEN_EXTRA[li])? as usize;
-                let di = bits.decode(dist)? as usize;
+                let di = bits.sym(dist).ok_or(BAD_CODE)? as usize;
                 if di >= 30 {
                     return Err(BAD_CODE.into());
                 }
@@ -306,6 +312,10 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
                 }
             }
         }
+    }
+    // the bytes after the dictionary: all of them when there is none (no copy)
+    if dictionary.is_empty() {
+        return Ok(out);
     }
     Ok(out.split_off(dictionary.len()))
 }

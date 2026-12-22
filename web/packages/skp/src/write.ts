@@ -741,7 +741,8 @@ function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) =>
     uv.set(u, at);
     at += u.length;
   }
-  const geo = wasm.call(NODE_OP, { pieces: meta, tri, uv, faces, faceUv, faceMeta, lines });
+  // the number lists go over as typed arrays (the bridge writes a plain array a number at a time)
+  const geo = wasm.call(NODE_OP, { pieces: Float64Array.from(meta), tri, uv, faces: Float64Array.from(faces), faceUv: Float64Array.from(faceUv), faceMeta: Float64Array.from(faceMeta), lines: Float64Array.from(lines) });
   if (geo === NO_WASM) return NO_WASM;
   return { geo: geo as RoutedGeometry, material, tag, textured };
 }

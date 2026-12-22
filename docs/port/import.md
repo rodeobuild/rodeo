@@ -234,3 +234,30 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 - Checks: `ifcPropertiesWasm.check.ts`, 700,093 comparisons on all public files, 0 differences, planted fault caught; the whole
   read of 194 public files with the module and without, the same to the bit (3 of them refused either way).
 - Tried, no gain: type names remembered per line (noise), `GetLines` in batches (3%).
+
+## Opening the Gallery Loft: inflate and the Sweet Home 3D reader (2026-12-22, team opening)
+
+- Done: codecs' inflate decodes a symbol inline and hands its output back without a copy (commit 389b01319, the codecs
+  only). Inflating all 396 entries of the Loft (110 MB, module, median of five): 377 to 287 ms. Fuzzed against the previous
+  module and the TypeScript on 5,238 streams (every level and strategy, dictionaries, cuts, byte flips, garbage behind
+  zlib and raw headers): the same bytes or the same message in all three. sh3d.wasm links the codecs, so it is rebuilt
+  with it (fbcbfcb03): the Loft's open (`readAny`, fresh process, median of five alternating) 2.27 to 2.21 s, peak
+  1.5 GB both. The six public .sh3d files give the same vwx and glb output (SAME=1 hashes) before and after.
+- Done: the TypeScript reader (no module) read a split model's OBJ entry a second time (a second inflate and decode).
+  It takes the bytes it already read (99bb7d3fd). TypeScript path, Loft, median of three: 6.49 to 6.09 s; the Loft's vwx
+  is the same on both paths.
+- Measured, not changed: the `objByMaterial` rewrite on borrowed lines (no per-line strings): 2.07 against 2.07 s, noise.
+  Dropped. The codecs' rebuilt modules: 54 modules embed rodeo-codecs and `rust.ts check` lists them (the lead rebuilds
+  them; skp.wasm is among them, see formats.md).
+- Where the Loft's open goes now (sh3d.wasm, from a profile with symbols, about 2.2 s open in all): obj's `read_obj` about
+  0.6 s (the statement loop, a corner and a uv Vec per face, `match_indices("mtllib")` over the whole text, SipHash maps in
+  the reader), inflate about 0.29 s. The rest of sh3d.wasm is the home (about 0.4 s). Outside this item: format's
+  `Doubling` GlobalAlloc (alloc, realloc and dealloc about 0.1 to 0.25 s in the profiles; packages/format, not changed),
+  and the vwx placement (edit.ts, plainMeshRecordsCall, growBoxFacesTs, about 0.7 s; another team's).
+- Remaining, in order of size: (a) the OBJ statement loop: borrow words and reuse the face buffers, keep the number parse
+  (fast.rs already reads plain decimals on bytes); (b) decode_text runs two or three times per OBJ (declared_materials, the
+  read, objby_material), each a full copy into a String; (c) peak 1.5 GB: the zip cache keeps every inflated entry (110 MB
+  here) until the read ends, and the parts are built in full; (d) the JS and module copies: the open copies the 34 MB file in
+  once and the parts out once, which is as few as the route allows (no double copy found on the module route).
+- Checks: sh3dWasm.check.ts (5,060 inputs, 0 handed to read.ts), sh3d.check.ts, flateWasm.check.ts, flate.check.ts,
+  tailWasm.check.ts, archiveWasm.check.ts; the fuzz above (not committed; its generator is in the commit message).
