@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:01:00Z",
+    "cloud-drawings-keep-your-changes",
+    "Cloud drawings hold on to your changes",
+    `Drawing in the cloud now carries on through lost connections and Rodeo updates.
+- Keep drawing while the connection is down: your changes go out once it's back.
+- When someone saves a version from outside the live session, it opens for everyone in it, on the view you were on.
+- Changes that can't be sent are kept in File › Recover Drawings….
+- Reloading for an update no longer says changes were left behind when none were.`,
+    "cloud",
+  ),
+  release(
     "2026-12-22T12:00:00Z",
     "archicad-layouts-drawn",
     "Archicad layouts come in drawn",
