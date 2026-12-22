@@ -57,6 +57,20 @@ gap is read within one run). A gap under 10% is read as level.
     `wasm.room` and taken by the op with `take_room` (format's public `take_room`), which halves the copies per mode but needs
     each mode's Rust input changed. Neither is built. Open: brush, clone and sponge moves are 27 to 37% over in Chromium;
     one-call drags are 2 to 4 times the TypeScript there.
+  Measured 2026-12-22 (Chromium 156, `scripts/wasm-browser-bench`, 2,048 by 2,048, Brush at its defaults: size 30, hardness 0, so
+  every covered pixel is a band pixel): a move of 1, 3 and 8 dabs, TypeScript 19.7, 63.2 and 163.9 µs against module 33.7,
+  77.7 and 195.0 µs. Per dab the module is 23 µs against the TypeScript's 20.6 (1.12 times); a call has about 3 µs of its own (a
+  one-pixel brush call through brushDabs: 2.7 µs against 0.06). The per-dab gap is the `js::hypot2` import: the same batch with
+  `sqrt` in place of it, timed and reverted (not kept, bits differ), was 54.1 µs a 3-dab move against TypeScript's 61.9, so the
+  import's crossing costs about 3 to 4 ns on each of the dab's ~700 band pixels and nothing else is over. Hoisting the colour's
+  division out of the per-pixel blend and the tip's core out of the per-pixel test changed nothing (79.4 against 79.5 µs), so
+  they were not kept. The drag: TypeScript 1.90 to 2.00 ms against module 7.2 to 8.4 ms (3.8 to 4.2 times). Its copies, counted:
+  the window's raster and cover go in as a fresh array and then into the module (two copies each, the held start picture adds
+  none once it is held), and come out as a fresh array and then into the picture (two each): eight copies of 10.4 MB a call.
+  wasm.room for the two inputs would take two of the eight; the answer's `into` would take none (the picture's rows, not the
+  window, are the destination). Only sending the dabs' own boxes (the drag's union of boxes is about 100,000 pixels, against
+  a 2.6 million window) would bring the copies near nothing, but a dab's blend reads the cover the earlier dabs built, so the
+  boxes need the cover held in the module for the stroke: a module-side contract change, not built.
 
 ## Resolved weak points
 
