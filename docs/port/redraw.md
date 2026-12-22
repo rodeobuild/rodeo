@@ -163,6 +163,12 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
     the home shows in 322 ms, not 604. A held arrow key still has no rebuild between its steps.
   - The timelapse, undo's packing and shared drawings each compared the whole drawing's lists for the runs an edit changed (50 ms
     a step when half the home moves), which the edit knew: it hands them on (`noteRuns`, spliceTs.ts; noteRuns.check.ts).
+  - Undo's memory: a mesh that was only moved is kept as how far it went and what rounding leaves wrong (recordDelta.ts,
+    `movedOf`), not as its changed bytes. 200 moves of the home's objects: 26 MB, was 668; the page's buffers 931 MB, was 1,575.
+    A mesh of 100,000 corners takes 115 KB, was 1.6 MB, and less time to make and to undo. The timelapse keeps the same.
+  - An edit that puts in over 16 MB of records lets the module's copy of the drawing go; the next read opens it again
+    (`SYNC_MAX_BYTES`, heldModel.ts). A call reserves four times its input in memory that never goes back: copying the IFC4
+    house, one 70 MB group, took the module to 787 MB in two copies; it now stays at 340.
   - Not done: a new or deleted layer has the object index built whole (60 ms on the Revit project), as the layers are then not
     the same number; making one is rare.
 

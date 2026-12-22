@@ -44,6 +44,20 @@ const VIEWPORT_IDS = 1106;
  */
 export const MIRROR_MAX_BYTES = 160 * 1024 * 1024;
 
+/**
+ * The most record bytes one edit sends to a mirror. A call reserves four times its input (up to 256 MB, format's wasm.rs), in
+ * memory that never goes back, and the records are copied twice on their way in: copying a 70 MB imported house took the
+ * module from 179 to 518 MB, and the next copy to 787. Opening again sends one copy, and only if something reads the drawing.
+ */
+export let SYNC_MAX_BYTES = 16 * 1024 * 1024;
+
+/** For checks: another limit, answering the one before. */
+export function setSyncMaxBytes(n: number): number {
+  const was = SYNC_MAX_BYTES;
+  SYNC_MAX_BYTES = n;
+  return was;
+}
+
 /** The ids the table tells mirrors apart by (one module per page, so a counter does). */
 let nextId = 1;
 /** What opening's pieces are gathered in (grown to the largest piece, and kept). */
@@ -413,6 +427,8 @@ export class HeldMirror {
     }
     const size = this.size - removed + added;
     if (size > MIRROR_MAX_BYTES) return false;
+    // past this the copy is let go: opening it again, when something next reads it, holds far less than sending this
+    if (added > SYNC_MAX_BYTES) return false;
     const bytes = new Uint8Array(added);
     let at = 0;
     for (const group of addedRecs) {

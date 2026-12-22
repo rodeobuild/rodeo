@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { crc32 } from "./bytes.ts";
 import { bytesSource, openVwx, openVwxStream } from "./index.ts";
-import { HeldMirror, MIRROR_MAX_BYTES, noteSpliced } from "./heldModel.ts";
+import { HeldMirror, MIRROR_MAX_BYTES, noteSpliced, setSyncMaxBytes } from "./heldModel.ts";
 import { spliced } from "./edit.ts";
 import type { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
@@ -455,6 +455,17 @@ console.log(`${opened} samples opened, ${skipped} skipped; ${edits} edits (${cha
   if (!(refused && probeDiffs === 0)) fail("probe", "the mirror accepted a change the records don't make");
   if (!followed) fail("probe", "a list noted as made from the mirror's list was not followed by its runs alone");
   probe.close();
+  // an edit past the limit lets the copy go, and the next read opens one that agrees
+  const model = s.doc as Model;
+  model.heldMirror();
+  const was = setSyncMaxBytes(64);
+  s.addObject(layer, { kind: "rect", x0: 20, y0: 0, x1: 29, y1: 9 });
+  setSyncMaxBytes(was);
+  const letGo = model.heldMirrorIfOpen() === null;
+  const again = model.heldMirror();
+  const reopened = letGo && again !== null && digestDiffs(again, model.datas) === 0;
+  console.log(`${reopened ? "ok  " : "FAIL"} a big edit lets the copy go (${letGo}), and the next read's agrees`);
+  if (!reopened) fail("probe", "a big edit did not let the copy go, or the one opened after it differs");
 }
 // (5) random splices sent to a mirror directly (op 705), each after a read (so the module patches its Doc where it can),
 // op 709 and the digest after each; the records' holders found here as records.rs's tree_parents finds them

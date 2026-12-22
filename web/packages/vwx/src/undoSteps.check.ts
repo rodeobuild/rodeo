@@ -83,6 +83,49 @@ for (let i = 0; i < 400; i++) {
   expect("a shared difference is the one made before", sharedDelta(a, b) === d && same(d, deltaOf(a, b)!));
   expect("a difference from another record is its own", same(withDelta(c, sharedDelta(c, b)!), b) && same(withDelta(a, sharedDelta(a, b)!), b));
 }
+// meshes moved as a whole, some with a corner or more that isn't, numbers that aren't any, and other bytes changed
+let small = 0;
+for (let i = 0; i < 3000; i++) {
+  const n = int(i % 9 === 0 ? 5000 : 200);
+  const tail = int(3) === 0 ? int(400) : 0;
+  const size = 0xd4 + 28 * n + tail;
+  const place = (): Uint8Array => {
+    const at = int(9);
+    return new Uint8Array(size + 16).subarray(at, at + size);
+  };
+  const a = place();
+  for (let k = 0; k < 0xd4; k++) a[k] = int(256);
+  for (let k = size - tail; k < size; k++) a[k] = int(256);
+  const va = new DataView(a.buffer, a.byteOffset, size);
+  va.setUint32(0xd0, i % 40 === 7 ? n + 1 : n, true);
+  const b = place();
+  const by = [0, 1, 2].map(() => (int(3) === 0 ? 0 : (rnd() - 0.5) * 10 ** int(7)));
+  const wide = 10 ** int(6);
+  for (let v = 0; v < n; v++) {
+    for (let k = 0; k < 3; k++) va.setFloat64(0xd4 + 28 * v + 8 * k, int(20) === 0 ? 0 : (rnd() - 0.5) * wide, true);
+    va.setUint32(0xd4 + 28 * v + 24, int(4), true);
+  }
+  const odd = i % 6;
+  if (odd === 1 && n) for (let k = 0; k < 3; k++) va.setUint32(0xd4 + 28 * int(n) + 4 * int(6), [0x7ff80001, 0xffffffff, 0x80000000, 0x7ff00000][int(4)]!, true);
+  b.set(a);
+  const vb = new DataView(b.buffer, b.byteOffset, size);
+  for (let v = 0; v < n; v++) for (let k = 0; k < 3; k++) if (by[k] !== 0) vb.setFloat64(0xd4 + 28 * v + 8 * k, va.getFloat64(0xd4 + 28 * v + 8 * k, true) + by[k]!, true);
+  if (odd === 2 && n) for (let k = int(5); k >= 0; k--) vb.setFloat64(0xd4 + 28 * int(n) + 8 * int(3), rnd() * wide, true);
+  if (odd === 3 && n) b[0xd4 + 28 * int(n) + int(28)]! ^= 1 << int(8);
+  if (odd !== 4) for (let k = int(30); k >= 0; k--) b[int(0xd0)] = int(256);
+  if (tail && odd === 5) b.set(Uint8Array.from({ length: tail }, () => int(256)), size - tail);
+  const was = Uint8Array.from(a);
+  const d = deltaOf(a, b);
+  if (!d) {
+    expect(`moved mesh ${i}: none`, size < DELTA_FROM || odd === 1 || odd === 5 || odd === 3 || i % 40 === 7 || odd === 2);
+    continue;
+  }
+  expect(`moved mesh ${i}: b from a`, same(withDelta(a, d), b));
+  expect(`moved mesh ${i}: a from b`, same(withDelta(b, d), a));
+  expect(`moved mesh ${i}: a left as it was`, same(a, was));
+  if (d.length < size / 6) small++;
+}
+expect("most moved meshes are kept in under a sixth", small > 1200);
 expect("records of two lengths have none", deltaOf(new Uint8Array(4000), new Uint8Array(4001)) === null);
 
 const digest = (records: readonly Uint8Array[]): string => {
