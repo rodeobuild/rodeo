@@ -720,8 +720,9 @@ pub fn parse_layer(bytes: &[u8], arena: &mut Arena) -> R<(OMap<LVal>, Vec<usize>
     if !is_usda_header(&text) {
         return Err("it isn't a text USD layer".into());
     }
-    let u: Vec<u16> = text.encode_utf16().collect();
-    let toks = crate::layer::tokenize(&u);
+    // the text and its UTF-16 units are dropped once tokenized: the tokens and their own text are what the parser reads
+    let toks = crate::layer::tokenize(&text.encode_utf16().collect::<Vec<u16>>());
+    drop(text);
     Parser::new(&toks, arena).layer()
 }
 
