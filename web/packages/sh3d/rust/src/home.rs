@@ -118,8 +118,9 @@ impl OutPart {
 struct ParsedModel {
     path: String,
     kind: &'static str,
-    bytes: Rc<Vec<u8>>,
-    file: ModelFile,
+    file: Rc<ModelFile>,
+    /// an OBJ's declared material names (declaredMaterials, found while its text is decoded once)
+    declared: Option<HashSet<String>>,
 }
 
 #[derive(Clone)]
@@ -131,7 +132,7 @@ enum Parsed {
 /// A model read for pieces: its file, the textures' index base, its declared or part materials, and (for an OBJ read by
 /// material) the extra textures' base and each part's material.
 struct Model {
-    file: ModelFile,
+    file: Rc<ModelFile>,
     texture_base: usize,
     path: String,
     declared: Option<HashSet<String>>,
@@ -147,7 +148,7 @@ enum ModelRes {
 }
 
 /// A directory's files, by path, in the archive's order.
-type Sibs = Vec<(String, Vec<u8>)>;
+type Sibs = Vec<(String, Rc<Vec<u8>>)>;
 
 /// The result of one read: the file and the cuts.
 pub struct Read {
@@ -288,6 +289,8 @@ pub struct Home<'z> {
     skipped: Vec<(String, f64)>,
     warnings: Vec<String>,
     dir_cache: HashMap<String, Rc<Sibs>>,
+    /// each entry inflated once, by its index (a model and its folder's files share the bytes)
+    inflated: Vec<Option<Rc<Vec<u8>>>>,
     parsed: HashMap<String, Parsed>,
     front_outlines: HashMap<String, Option<Vec<Vec<Pt>>>>,
     openings: Vec<Opening>,
@@ -368,6 +371,16 @@ impl<'z> Home<'z> {
         }
     }
 
+    /// The bytes of the archive's entry i, inflated once (a later read gives the same bytes from here).
+    fn entry(&mut self, i: usize) -> R<Rc<Vec<u8>>> {
+        if let Some(b) = &self.inflated[i] {
+            return Ok(b.clone());
+        }
+        let b = Rc::new(self.zip.read_at(i)?);
+        self.inflated[i] = Some(b.clone());
+        Ok(b)
+    }
+
     /// siblingsOf: the files of an entry's folder, read, in the archive's order.
     fn siblings_of(&mut self, path: &str) -> R<Rc<Sibs>> {
         let dir = dir_of(path).to_string();
@@ -376,10 +389,10 @@ impl<'z> Home<'z> {
         }
         let mut found: Sibs = Vec::new();
         if !dir.is_empty() {
-            for (i, p) in self.names.iter().enumerate() {
-                if p.starts_with(&dir) && !p.ends_with('/') && !p[dir.len()..].contains('/') {
-                    found.push((p.clone(), self.zip.read_at(i)?));
-                }
+            let picks: Vec<usize> = self.names.iter().enumerate().filter(|(_, p)| p.starts_with(&dir) && !p.ends_with('/') && !p[dir.len()..].contains('/')).map(|(i, _)| i).collect();
+            for i in picks {
+                let name = self.names[i].clone();
+                found.push((name, self.entry(i)?));
             }
         }
         let rc = Rc::new(found);
@@ -396,11 +409,12 @@ impl<'z> Home<'z> {
         let result: Parsed = match self.index.get(&path).copied() {
             None => Parsed::Reason("missing model".to_string()),
             Some(i) => {
-                let bytes = Rc::new(self.zip.read_at(i)?);
+                let bytes = self.entry(i)?;
                 let kind = model_kind(&bytes);
                 let siblings = self.siblings_of(&path)?;
-                match self.parse_model_body(&path, kind, &bytes, &siblings) {
-                    Ok(Some(file)) => Parsed::Model(Rc::new(ParsedModel { path: path.clone(), kind: kind.unwrap_or(""), bytes, file })),
+                let mut declared = None;
+                match self.parse_model_body(&path, kind, bytes.as_slice(), &siblings, &mut declared) {
+                    Ok(Some(file)) => Parsed::Model(Rc::new(ParsedModel { path: path.clone(), kind: kind.unwrap_or(""), file: Rc::new(file), declared })),
                     Ok(None) => Parsed::Reason("unknown model format".to_string()),
                     Err(_) => Parsed::Reason("model that would not read".to_string()),
                 }
@@ -411,11 +425,13 @@ impl<'z> Home<'z> {
     }
 
     /// The try block of parseModelEntry: Ok(None) where no reader takes the entry, Err where one fails.
-    fn parse_model_body(&self, path: &str, kind: Option<&'static str>, bytes: &[u8], siblings: &Sibs) -> R<Option<ModelFile>> {
+    fn parse_model_body(&self, path: &str, kind: Option<&'static str>, bytes: &[u8], siblings: &Sibs, declared: &mut Option<HashSet<String>>) -> R<Option<ModelFile>> {
         let files: Vec<(&str, &[u8])> = siblings.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
         match kind {
             Some("3ds") => {
-                let v = rodeo_3ds::parse3ds(bytes, siblings)?;
+                // parse3ds takes its files as owned bytes (a copy here, 3DS models only)
+                let owned: Vec<(String, Vec<u8>)> = siblings.iter().map(|(p, b)| (p.clone(), b.to_vec())).collect();
+                let v = rodeo_3ds::parse3ds(bytes, &owned)?;
                 let mut f = model_of(&v);
                 // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
                 f.frame_y_up = Some(false);
@@ -424,6 +440,7 @@ impl<'z> Home<'z> {
             Some("obj") => {
                 let text = decode_text(bytes);
                 let obj_nm = model::obj_name(path);
+                *declared = Some(declared_materials(&text, siblings, &obj_nm));
                 let v = rodeo_obj::parse_obj(&text, &files, Some(obj_nm.as_str()));
                 Ok(Some(model_of(&v)))
             }
@@ -441,7 +458,7 @@ impl<'z> Home<'z> {
                     if let Some(bytes) = self.read_named(&format!("{dir}{rel}"))? {
                         return Ok(Some(bytes));
                     }
-                    Ok(by_base.get(&base_key(p)).map(|&i| siblings[i].1.clone()))
+                    Ok(by_base.get(&base_key(p)).map(|&i| siblings[i].1.to_vec()))
                 };
                 let v = rodeo_collada::read::parse_collada(&text, &picture)?;
                 Ok(Some(y_up(model_of(&v))))
@@ -628,13 +645,11 @@ impl<'z> Home<'z> {
         let result = match parsed {
             Parsed::Reason(r) => ModelRes::Reason(r),
             Parsed::Model(pm) => {
-                let siblings = self.siblings_of(&path)?;
                 let base = self.model_textures.len();
                 let file = pm.file.clone();
                 self.model_textures.extend(file.textures.iter().cloned());
-                let obj_nm = model::obj_name(&path);
                 let part_materials = if pm.kind != "obj" { Some(file.parts.iter().filter_map(|p| p.material.clone()).collect::<HashSet<String>>()) } else { None };
-                let declared = if pm.kind == "obj" { Some(declared_materials(&decode_text(&pm.bytes), &siblings, &obj_nm)) } else { None };
+                let declared = pm.declared.clone();
                 ModelRes::Model(Rc::new(Model { file, texture_base: base, path: path.clone(), declared, part_materials, extra_base: 0, material_of: None }))
             }
         };
@@ -654,8 +669,8 @@ impl<'z> Home<'z> {
         if let Some(i) = self.index.get(&m.path).copied() {
             // the whole of it is read in the try block (a read or a folder that fails is no split)
             let attempt = (|| -> R<(ModelFile, Vec<Value>, HashMap<String, String>)> {
-                let bytes = self.zip.read_at(i)?;
-                let by_material = objby_material(&decode_text(&bytes));
+                let bytes = self.entry(i)?;
+                let by_material = objby_material(&decode_text(bytes.as_slice()));
                 let siblings = self.siblings_of(&m.path)?;
                 let files: Vec<(&str, &[u8])> = siblings.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
                 let obj_nm = model::obj_name(&m.path);
@@ -667,7 +682,7 @@ impl<'z> Home<'z> {
                 let extra_base = self.extra.len();
                 self.extra.extend(textures);
                 found = Some(Rc::new(Model {
-                    file,
+                    file: Rc::new(file),
                     texture_base: 0,
                     path: m.path.clone(),
                     declared: m.declared.clone(),
@@ -1097,6 +1112,7 @@ pub fn read_home(bytes: &[u8], name: &str, csg: Csg) -> R<Read> {
     }
     let zip = unzip(bytes)?;
     let names: Vec<String> = zip.names().iter().map(|s| s.to_string()).collect();
+    let entries = names.len();
     let index: HashMap<String, usize> = names.iter().enumerate().map(|(i, n)| (n.clone(), i)).collect();
     let xml_at = index.get("Home.xml").copied();
     let Some(xml_at) = xml_at else {
@@ -1155,6 +1171,7 @@ pub fn read_home(bytes: &[u8], name: &str, csg: Csg) -> R<Read> {
         skipped: Vec::new(),
         warnings: Vec::new(),
         dir_cache: HashMap::new(),
+        inflated: vec![None; entries],
         parsed: HashMap::new(),
         front_outlines: HashMap::new(),
         openings: Vec::new(),

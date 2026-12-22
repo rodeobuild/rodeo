@@ -54,18 +54,50 @@ pub enum K {
     P,
 }
 
-#[derive(Clone, Debug)]
+/// A token: its kind and where its text is in the layer's text buffer (Tokens::buf), so a token is 12 bytes and its text is
+/// not a String of its own. The buffer is under 4 GB (a layer is read in a 32-bit module).
+#[derive(Clone, Copy, Debug)]
 pub struct Tok {
     pub k: K,
-    pub v: String,
+    a: u32,
+    b: u32,
+}
+
+impl Tok {
+    /// The token's text, out of the buffer it was read into.
+    pub fn text<'b>(&self, buf: &'b str) -> &'b str {
+        &buf[self.a as usize..self.b as usize]
+    }
+}
+
+/// A layer's tokens and the text they point into.
+pub struct Tokens {
+    pub toks: Vec<Tok>,
+    pub buf: String,
+}
+
+impl Tokens {
+    /// Records a token of kind k whose text starts at `a` and runs to the end of the buffer.
+    fn add(&mut self, k: K, a: usize) {
+        let b = self.buf.len();
+        self.toks.push(Tok { k, a: a as u32, b: b as u32 });
+    }
+}
+
+/// The UTF-16 units from a to b (clamped into the text), as String::from_utf16_lossy reads them, into the buffer.
+fn push16(out: &mut Tokens, k: K, t: &[u16], a: usize, b: usize) {
+    let (a, b) = clamp16(t, a, b);
+    let start = out.buf.len();
+    out.buf.extend(char::decode_utf16(t[a..b].iter().copied()).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    out.add(k, start);
+}
+
+fn clamp16(t: &[u16], a: usize, b: usize) -> (usize, usize) {
+    let b = b.min(t.len());
+    (a.min(b), b)
 }
 
 /// `text.slice(a, b)` over UTF-16 units, a and b clamped into the text.
-fn slice16(t: &[u16], a: usize, b: usize) -> String {
-    let b = b.min(t.len());
-    let a = a.min(b);
-    String::from_utf16_lossy(&t[a..b])
-}
 
 fn starts(t: &[u16], i: usize, q: &[u16]) -> bool {
     i + q.len() <= t.len() && &t[i..i + q.len()] == q
@@ -80,6 +112,11 @@ fn index_of(t: &[u16], q: &[u16], from: usize) -> Option<usize> {
 
 fn one_surrogate(c: u16) -> bool {
     (0xd800..=0xdfff).contains(&c)
+}
+
+/// A unit number_match can take: a sign, a digit, '.', 'e' or 'E', or a letter of inf or nan (either case).
+fn number_unit(u: u16) -> bool {
+    matches!(u as u8, b'+' | b'-' | b'.' | b'0'..=b'9' | b'e' | b'E' | b'i' | b'I' | b'n' | b'N' | b'f' | b'F' | b'a' | b'A') && u < 128
 }
 
 /// read.ts's number pattern, `^[+-]?(?:inf|nan|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)` with case folded, matched at the
@@ -121,9 +158,9 @@ fn number_match(s: &[u8]) -> Option<usize> {
 }
 
 /// read.ts's tokenize over UTF-16 units. A lone surrogate outside a string is a panic (the TypeScript reports it).
-pub fn tokenize(t: &[u16]) -> Vec<Tok> {
+pub fn tokenize(t: &[u16]) -> Tokens {
     let n = t.len();
-    let mut out: Vec<Tok> = Vec::new();
+    let mut out = Tokens { toks: Vec::new(), buf: String::new() };
     let mut i = 0usize;
     while i < n {
         let c = t[i];
@@ -158,19 +195,19 @@ pub fn tokenize(t: &[u16]) -> Vec<Tok> {
             if s.iter().any(|&x| one_surrogate(x)) && String::from_utf16(&s).is_err() {
                 panic!("a lone surrogate in a string");
             }
-            out.push(Tok { k: K::Str, v: String::from_utf16_lossy(&s) });
+            push16(&mut out, K::Str, &s, 0, s.len());
             i = j + q.len();
         } else if ch == '@' {
             let q: Vec<u16> = if starts(t, i, &[b'@' as u16, b'@' as u16, b'@' as u16]) { vec![b'@' as u16; 3] } else { vec![b'@' as u16] };
             let j = index_of(t, &q, i + q.len());
-            out.push(Tok { k: K::Asset, v: slice16(t, i + q.len(), j.unwrap_or(n)) });
+            push16(&mut out, K::Asset, t, i + q.len(), j.unwrap_or(n));
             i = match j {
                 None => n,
                 Some(j) => j + q.len(),
             };
         } else if ch == '<' {
             let j = index_of(t, &[b'>' as u16], i);
-            out.push(Tok { k: K::Path, v: slice16(t, i + 1, j.unwrap_or(n)) });
+            push16(&mut out, K::Path, t, i + 1, j.unwrap_or(n));
             i = match j {
                 None => n,
                 Some(j) => j + 1,
@@ -182,33 +219,45 @@ pub fn tokenize(t: &[u16]) -> Vec<Tok> {
             let is_d = |x: u16| x >= b'0' as u16 && x <= b'9' as u16;
             ((is_d(c) || c == b'.' as u16 || c == b'+' as u16 || c == b'-' as u16) && next_digit_dot) || is_d(c) || ((c == b'-' as u16 || c == b'+' as u16) && next_inn)
         } {
-            // the match is read from an ASCII window of 64 units (a non-ASCII unit ends it, as no match can cross one)
-            let mut win: Vec<u8> = Vec::new();
+            // the match is read from an ASCII window of 64 units (a non-ASCII unit ends it, as no match can cross one). The
+            // window also ends at the first unit a number cannot contain (number_match takes only signs, digits, '.', 'e', 'E'
+            // and the letters of inf and nan), which changes no match, and it is kept on the stack
+            let mut win = [0u8; 64];
+            let mut wl = 0usize;
             for &u in t[i..(i + 64).min(n)].iter() {
-                if u > 127 {
+                if u > 127 || !number_unit(u) {
                     break;
                 }
-                win.push(u as u8);
+                win[wl] = u as u8;
+                wl += 1;
             }
-            let v: String = match number_match(&win) {
-                Some(len) => String::from_utf8_lossy(&win[..len]).into_owned(),
-                None => String::from_utf8_lossy(&[c as u8]).into_owned(),
+            let start = out.buf.len();
+            let adv = match number_match(&win[..wl]) {
+                Some(len) => {
+                    out.buf.extend(win[..len].iter().map(|&b| b as char));
+                    len
+                }
+                None => {
+                    out.buf.push(c as u8 as char);
+                    1
+                }
             };
-            let adv = v.len();
-            out.push(Tok { k: K::Num, v });
+            out.add(K::Num, start);
             i += adv;
         } else if c < 128 && ((c as u8).is_ascii_alphabetic() || c == b'_' as u16) {
             let mut j = i + 1;
             while j < n && t[j] < 128 && ((t[j] as u8).is_ascii_alphanumeric() || t[j] == b'_' as u16 || t[j] == b':' as u16 || t[j] == b'.' as u16) {
                 j += 1;
             }
-            out.push(Tok { k: K::Id, v: slice16(t, i, j) });
+            push16(&mut out, K::Id, t, i, j);
             i = j;
         } else {
             if one_surrogate(c) {
                 panic!("a lone surrogate outside a string");
             }
-            out.push(Tok { k: K::P, v: ch.to_string() });
+            let start = out.buf.len();
+            out.buf.push(ch);
+            out.add(K::P, start);
             i += 1;
         }
     }
@@ -217,8 +266,8 @@ pub fn tokenize(t: &[u16]) -> Vec<Tok> {
 
 /// `Number(s.replace(/inf/i, "Infinity"))` for a number token.
 fn number_token(v: &str) -> f64 {
-    let lower = v.to_ascii_lowercase();
-    match lower.find("inf") {
+    // the first "inf" in any case (ASCII lowering keeps every byte's place, so the place is the one lowercasing finds), without a copy
+    match v.as_bytes().windows(3).position(|w| w.eq_ignore_ascii_case(b"inf")) {
         Some(p) => js::to_number(&format!("{}Infinity{}", &v[..p], &v[p + 3..])),
         None => js::to_number(v),
     }
@@ -227,6 +276,7 @@ fn number_token(v: &str) -> f64 {
 /// The text layer's parser (read.ts's Parser).
 pub struct Parser<'a> {
     t: &'a [Tok],
+    buf: &'a str,
     i: usize,
     depth: u32,
     pub arena: &'a mut Arena,
@@ -235,8 +285,8 @@ pub struct Parser<'a> {
 type R<T> = Result<T, String>;
 
 impl<'a> Parser<'a> {
-    pub fn new(t: &'a [Tok], arena: &'a mut Arena) -> Self {
-        Parser { t, i: 0, depth: 0, arena }
+    pub fn new(t: &'a Tokens, arena: &'a mut Arena) -> Self {
+        Parser { t: &t.toks, buf: &t.buf, i: 0, depth: 0, arena }
     }
 
     fn peek(&self, o: usize) -> Option<&'a Tok> {
@@ -254,13 +304,13 @@ impl<'a> Parser<'a> {
     }
 
     fn is(&self, v: &str, o: usize) -> bool {
-        matches!(self.peek(o), Some(t) if t.k == K::P && t.v == v)
+        matches!(self.peek(o), Some(t) if t.k == K::P && t.text(self.buf) == v)
     }
 
     fn expect(&mut self, v: &str) -> R<()> {
         let t = self.next()?;
-        if t.k != K::P || t.v != v {
-            return Err(format!("expected {} but found {}", v, t.v));
+        if t.k != K::P || t.text(self.buf) != v {
+            return Err(format!("expected {} but found {}", v, t.text(self.buf)));
         }
         Ok(())
     }
@@ -300,9 +350,9 @@ impl<'a> Parser<'a> {
         loop {
             let t = self.next()?;
             if t.k == K::P {
-                if t.v == "(" || t.v == "[" || t.v == "{" {
+                if t.text(self.buf) == "(" || t.text(self.buf) == "[" || t.text(self.buf) == "{" {
                     depth += 1;
-                } else if t.v == ")" || t.v == "]" || t.v == "}" {
+                } else if t.text(self.buf) == ")" || t.text(self.buf) == "]" || t.text(self.buf) == "}" {
                     depth -= 1;
                 }
             }
@@ -321,8 +371,8 @@ impl<'a> Parser<'a> {
 
     fn value_inner(&mut self) -> R<LVal> {
         let t = self.peek(0).ok_or("the file ends too soon")?;
-        if t.k == K::P && (t.v == "(" || t.v == "[") {
-            let close = if t.v == "(" { ")" } else { "]" };
+        if t.k == K::P && (t.text(self.buf) == "(" || t.text(self.buf) == "[") {
+            let close = if t.text(self.buf) == "(" { ")" } else { "]" };
             self.next()?;
             let mut out = Vec::new();
             while !self.is(close, 0) {
@@ -334,22 +384,22 @@ impl<'a> Parser<'a> {
             self.next()?;
             return Ok(LVal::List(out));
         }
-        if t.k == K::P && t.v == "{" {
+        if t.k == K::P && t.text(self.buf) == "{" {
             return self.dictionary();
         }
         self.next()?;
         match t.k {
-            K::Num => Ok(LVal::Num(number_token(&t.v))),
-            K::Str => Ok(LVal::Str(t.v.clone())),
-            K::Asset => Ok(LVal::Asset(t.v.clone())),
-            K::Path => Ok(LVal::Path(t.v.clone())),
-            K::Id => Ok(match t.v.as_str() {
+            K::Num => Ok(LVal::Num(number_token(&t.text(self.buf)))),
+            K::Str => Ok(LVal::Str(t.text(self.buf).to_string())),
+            K::Asset => Ok(LVal::Asset(t.text(self.buf).to_string())),
+            K::Path => Ok(LVal::Path(t.text(self.buf).to_string())),
+            K::Id => Ok(match t.text(self.buf) {
                 "true" => LVal::Bool(true),
                 "false" => LVal::Bool(false),
                 "None" => LVal::Null,
-                _ => LVal::Str(t.v.clone()),
+                _ => LVal::Str(t.text(self.buf).to_string()),
             }),
-            K::P => Err(format!("unexpected {}", t.v)),
+            K::P => Err(format!("unexpected {}", t.text(self.buf))),
         }
     }
 
@@ -360,15 +410,15 @@ impl<'a> Parser<'a> {
         while !self.is(")", 0) {
             let t = self.next()?;
             if t.k == K::Str {
-                out.set("doc", LVal::Str(t.v.clone()));
+                out.set("doc", LVal::Str(t.text(self.buf).to_string()));
                 continue;
             }
-            if t.k == K::P && t.v == ";" {
+            if t.k == K::P && t.text(self.buf) == ";" {
                 continue;
             }
-            let mut key = t.v.clone();
+            let mut key = t.text(self.buf).to_string();
             if ["prepend", "append", "add", "delete", "reorder"].contains(&key.as_str()) && matches!(self.peek(0), Some(p) if p.k == K::Id) {
-                key = self.next()?.v.clone();
+                key = self.next()?.text(self.buf).to_string();
             }
             if key == "variants" && self.is("=", 0) && self.is("{", 1) {
                 self.next()?;
@@ -396,7 +446,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             self.next()?;
-            let set = self.next()?.v.clone();
+            let set = self.next()?.text(self.buf).to_string();
             self.expect("=")?;
             let v = self.value()?;
             pairs.push(LVal::List(vec![LVal::Str(set), v]));
@@ -437,7 +487,7 @@ impl<'a> Parser<'a> {
             }
             self.expect("=")?;
             let v = self.value()?;
-            out.set(&name.v, v);
+            out.set(&name.text(self.buf), v);
         }
         self.next()?;
         Ok(out)
@@ -455,7 +505,7 @@ impl<'a> Parser<'a> {
                     let at = self.i;
                     let r = self.one_ref()?;
                     if self.i == at {
-                        return Err(format!("unexpected {}", self.peek(0).map(|t| t.v.as_str()).unwrap_or("end of file")));
+                        return Err(format!("unexpected {}", self.peek(0).map(|t| t.text(self.buf)).unwrap_or("end of file")));
                     }
                     items.push(r);
                 }
@@ -473,10 +523,10 @@ impl<'a> Parser<'a> {
         let mut asset: Option<String> = None;
         let mut path: Option<String> = None;
         if matches!(self.peek(0), Some(p) if p.k == K::Asset) {
-            asset = Some(self.next()?.v.clone());
+            asset = Some(self.next()?.text(self.buf).to_string());
         }
         if matches!(self.peek(0), Some(p) if p.k == K::Path) {
-            path = Some(self.next()?.v.clone());
+            path = Some(self.next()?.text(self.buf).to_string());
         }
         if self.is("(", 0) {
             self.skip_balanced()?;
@@ -494,8 +544,8 @@ impl<'a> Parser<'a> {
         let mut prims = Vec::new();
         while let Some(t) = self.peek(0) {
             self.next()?;
-            if t.k == K::Id && (t.v == "def" || t.v == "over" || t.v == "class") {
-                prims.push(self.prim(&t.v)?);
+            if t.k == K::Id && (t.text(self.buf) == "def" || t.text(self.buf) == "over" || t.text(self.buf) == "class") {
+                prims.push(self.prim(&t.text(self.buf))?);
             }
         }
         Ok((meta, prims))
@@ -509,8 +559,8 @@ impl<'a> Parser<'a> {
     }
 
     fn prim_inner(&mut self, spec: &str) -> R<usize> {
-        let ty = if matches!(self.peek(0), Some(p) if p.k == K::Id) { self.next()?.v.clone() } else { String::new() };
-        let name = self.next()?.v.clone();
+        let ty = if matches!(self.peek(0), Some(p) if p.k == K::Id) { self.next()?.text(self.buf).to_string() } else { String::new() };
+        let name = self.next()?.text(self.buf).to_string();
         let meta = if self.is("(", 0) { self.metadata()? } else { OMap::new() };
         let idx = self.arena.push(Prim { spec: spec.to_string(), ty, name, meta, attrs: OMap::new(), children: Vec::new(), variants: Vec::new(), order: None });
         self.block(idx)?;
@@ -525,16 +575,16 @@ impl<'a> Parser<'a> {
             if t.k == K::P {
                 continue;
             }
-            if t.k == K::Id && (t.v == "def" || t.v == "over" || t.v == "class") {
-                let c = self.prim(&t.v)?;
+            if t.k == K::Id && (t.text(self.buf) == "def" || t.text(self.buf) == "over" || t.text(self.buf) == "class") {
+                let c = self.prim(&t.text(self.buf))?;
                 self.arena.prims[p].children.push(c);
-            } else if t.v == "variantSet" {
+            } else if t.text(self.buf) == "variantSet" {
                 self.variant_set(p)?;
-            } else if t.v == "variants" && self.is("=", 0) && self.is("{", 1) {
+            } else if t.text(self.buf) == "variants" && self.is("=", 0) && self.is("{", 1) {
                 self.next()?;
                 let sel = self.selection()?;
                 self.arena.prims[p].meta.set("variantSelection", sel);
-            } else if t.v == "reorder" {
+            } else if t.text(self.buf) == "reorder" {
                 self.next()?;
                 self.expect("=")?;
                 self.value()?;
@@ -548,12 +598,12 @@ impl<'a> Parser<'a> {
 
     /// `variantSet "set" = { "variant" ( metadata ) { body } … }`.
     fn variant_set(&mut self, p: usize) -> R<()> {
-        let set = self.next()?.v.clone();
+        let set = self.next()?.text(self.buf).to_string();
         self.expect("=")?;
         self.expect("{")?;
         let mut variants: Vec<(String, usize)> = Vec::new();
         while !self.is("}", 0) {
-            let name = self.next()?.v.clone();
+            let name = self.next()?.text(self.buf).to_string();
             let meta = if self.is("(", 0) { self.metadata()? } else { OMap::new() };
             let v = self.arena.push(Prim { spec: "over".into(), ty: String::new(), name: name.clone(), meta, attrs: OMap::new(), children: Vec::new(), variants: Vec::new(), order: None });
             self.block(v)?;
@@ -567,18 +617,18 @@ impl<'a> Parser<'a> {
     /// A property from its first word: qualifiers, its type (with [] for an array), its name, its value and metadata.
     fn property(&mut self, first: &'a Tok, p: usize) -> R<()> {
         let mut t: &'a Tok = first;
-        while ["custom", "uniform", "varying", "config", "prepend", "append", "add", "delete"].contains(&t.v.as_str()) {
+        while ["custom", "uniform", "varying", "config", "prepend", "append", "add", "delete"].contains(&t.text(self.buf)) {
             t = self.next()?;
         }
         let name: String;
-        if t.v == "rel" {
-            name = self.next()?.v.clone();
+        if t.text(self.buf) == "rel" {
+            name = self.next()?.text(self.buf).to_string();
         } else {
             if self.is("[", 0) && self.is("]", 1) {
                 self.next()?;
                 self.next()?;
             }
-            name = self.next()?.v.clone();
+            name = self.next()?.text(self.buf).to_string();
         }
         if self.is("=", 0) {
             self.next()?;
