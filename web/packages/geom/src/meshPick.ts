@@ -206,6 +206,8 @@ export function cornersMatchTs(sets: readonly WorldSet[], obj: number, corners: 
 
 const HOLD_OP = 4004;
 const DROP_OP = 4005;
+const HOLD_START_OP = 4011;
+const HOLD_PART_OP = 4012;
 const GATHER_HELD_OP = 4006;
 const OBJECT_HELD_OP = 4007;
 const MATCH_HELD_OP = 4008;
@@ -278,9 +280,26 @@ export interface KeyedWorldSet extends KeyedRunSet {
 function holdSet(s: KeyedRunSet): void {
   const { runs, xyz } = s.load();
   sentMatrix.delete(s.key);
-  if (wasm.call(HOLD_OP, [s.key, runs, xyz]) === NO_WASM) return;
+  // a big group goes in pieces (holdStart, holdPart): one message that size would leave the module about 3 times its
+  // size in memory (the room a call reserves for its input); the pieces are views of the group, so nothing is copied here
+  if (runs.length + xyz.length <= HOLD_WHOLE) {
+    if (wasm.call(HOLD_OP, [s.key, runs, xyz]) === NO_WASM) return;
+  } else {
+    if (wasm.call(HOLD_START_OP, [s.key, runs.length, xyz.length]) === NO_WASM) return;
+    for (let i = 0; i < runs.length; i += HOLD_PIECE) {
+      if (wasm.call(HOLD_PART_OP, [s.key, 0, runs.subarray(i, i + HOLD_PIECE)]) === NO_WASM) return;
+    }
+    for (let i = 0; i < xyz.length; i += HOLD_PIECE) {
+      if (wasm.call(HOLD_PART_OP, [s.key, 1, xyz.subarray(i, i + HOLD_PIECE)]) === NO_WASM) return;
+    }
+  }
   resting.held(s.key);
 }
+
+/** The most numbers of a group sent in one call when it is held (holdPart): 256K, 1 MB of positions or of runs. */
+const HOLD_PIECE = 1 << 18;
+/** A group of up to this many numbers is held in one call (its room is 4 times that, once); bigger ones in pieces. */
+const HOLD_WHOLE = 1 << 20;
 
 /** Whether a set's matrix or identity flag differs from the one last sent for its key (or none was sent). */
 function matrixChanged(s: KeyedWorldSet): boolean {
