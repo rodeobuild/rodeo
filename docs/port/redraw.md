@@ -1,6 +1,6 @@
 # Drawing, picking and the 3D view
 
-Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass)
+Claimed by: — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass; measured 2026-12-22, see Weak points)
 Paths: `web/src/app/renderer.ts` `web/src/app/scene.ts` `web/src/app/compose.ts` `web/src/app/snap.ts` `web/src/app/hittest.ts` `web/src/app/view3d.ts` `web/src/app/renderBitmap.ts` `web/src/app/hatchEditor.ts` `web/src/app/sectionViewport.ts` `web/src/app/interiorElevation.ts` `web/src/app/rulers.ts` `web/src/app/viewControl.ts` `web/src/app/view.ts`
 Crates: geom (0 section cut, 14 snap core, 40 mesh pick, 60 snap grid, 80–81 hatch, 85 model build, bounds index), vwx (attrs, csg), stage (markers have no Rust yet).
 
@@ -32,11 +32,54 @@ renderer's per-object pass. The redraw's whole scene walk in one call is the end
 
 ## Weak points
 
+Measured 2026-12-22 with `scripts/view-bench.ts` (Chromium, port 5490, each step warmed once then the median of three; the
+worst frame in ms, with the median of the three in brackets when they differ). "before" is the commit before the two
+fixes below (3f6f27849), "after" the one after them. Only the worst frame over 100 ms is explained; everything else in
+the bench is under 100 ms in all four samples, the edits in the small plan included.
+
+| Sample | Action | before | after | Cause (profile, `--top 25`) |
+|---|---|---|---|---|
+| ifc2x3 clinic | IFC export | 3,983 | 3,850 | The IFC writer runs on the page (exportModel, app.ts), `ifc.wasm` plus the bridge's `put` and `putStr` (packages/format/src/wasm.ts), about 0.9 s a run; the output is 279 MB. Not moved to a worker: the writer reads the whole drawing, and an edit made meanwhile has to be held back. |
+| ifc2x3 clinic | 3DM export | 1,333 | 1,069 | rhino3dm's own encoder (`rhino3dm.wasm`) about 0.5 s a run; the quad pairing now in the module (fixed below). |
+| ifc2x3 clinic | copy + paste 1,000 | 1,533 | 517 | Base64 of each copied record, the cause fixed below. The rest was not profiled after that change (the 1,000-object clipboard path, as in the DWG row). |
+| ifc2x3 clinic | duplicate 1,000 | 333 | 333 | Garbage collection about 0.08 s a run; `instantiateQuickly` (vwx edit.ts) about 0.05 s, one new record set per copy; `objectChildren`, `objectWalk` and `isStory` walks in model.ts (`change.changes`, line 1656, runs once per commit). |
+| ifc2x3 clinic | group / ungroup 1,000 | 100 / 83 (383 in one run) | 83 / 100 | One commit a time, each rebuilding the record list: `splicedRecs` (model.ts:1760) about 30 ms a run, `isStory` and garbage collection. |
+| ifc2x3 clinic | export DXF | 100 | 100 | The vwx writer's wasm and the `Blob` of the 22 MB file (`partsBlob`), each a few tens of ms a run; not changed. |
+| ifc2x3 clinic | undo + redo 1,000 moves | 67 | 50 | `splicedRecs`, `changedRuns` (spliceTs.ts) and `isStory` in the rebuild, one walk per commit. |
+| dwg 2018 blocks | copy + paste 1,000 | 167 | 167 | Garbage collection about 36 ms a run; the base64 and `fromBase64`/`atob` paths about 35 ms a run together; redrawing the 1,000 selected objects (`stroke` and `geometry` of scene.ts, about 50 ms a run). |
+| dwg 2018 blocks | duplicate 1,000 | 150 | 167 | Selection outlines drawn for the copies (`drawSelection`), garbage collection, `instantiateQuickly`. |
+| dwg 2018 blocks | export 3DM | 217 | 202 | rhino3dm's own encoder, as above. |
+| vwx 2018, many records | duplicate 1,000 | 100 | 83 | Not profiled; under 100 ms after the change. |
+
+Not measured: the DWG has no writer in the editor (it is read only; the File > Export list has no DWG), so there is no DWG
+export row. The export rows are the editor's own `writeDrawingAs` with the dialog's default choices; the PDF's dialog
+is pressed by the bench (exportDialog.ts). Edits, undo and save go through `scripts/view-bench.ts`'s `window.__cmd`
+(the editor's commands module), not a click; `edit symbol` calls `editSymbol`, which a double-click also calls.
+
+Open for an optimise pass, in this order: the IFC export (a worker, or the `put` bridge taking a whole string at once);
+the grouping and duplication rebuild (`splicedRecs` and `isStory` walk the whole record list per commit, a change to
+model.ts that needs the splice path extended to copies); the redraw of a 1,000-object selection after a paste
+(`geometry` and `stroke` in scene.ts and renderer.ts, the selection outlines, not the copy). The bench's hover, pan,
+zoom and 3D steps stay at one or two frames of work in all four samples.
+
 - Panning a busy 2D drawing with all of it selected (as an import opens): 6 ms of work a frame on the public 2018 DWG, most
   of it stroking the outlines; select all is 26 ms, a nudge 17 ms a frame (`scripts/view-bench.ts dwg`, 2026-12-22).
 
 ## Resolved weak points
 
+- Copy and paste of many objects, 2026-12-22: `toBase64` (`web/packages/vwx/src/edit.ts`) spread each copied record's
+  bytes into `String.fromCharCode` and `btoa`-ed the result; it now writes the base64 characters as codes into one array
+  and decodes it once. The ifc2x3 clinic's copy and paste of 1,000 objects went from a 1,533 ms worst frame to 517
+  (`scripts/view-bench.ts`, median of three; the 1,000-record microbench 297 to 43 ms, module op 887 per record 76 ms, so
+  the TypeScript was kept). The text is the same as `btoa` gives at every length to 700 and past a 32 KB chunk
+  (`vwxEditWasm.check.ts`, a new block: 0 differences). That check file already fails at HEAD with 94,996 differences in
+  `recOfData` (`ownerLo`), the same count with and without this change, so those are not from it.
+- 3DM export without rhino.wasm, 2026-12-22: the app's 3DM export did not hand the module to the writer, so the quad
+  pairing (`quadPairsTs`, 623 ms in the clinic sample) ran in TypeScript; the converter loads it. `app.ts` now loads
+  `rhino.wasm` as the converter does. The writer draws random GUIDs and a running count, so the bytes differ between two
+  writes even in TypeScript; `rhinoExport.check.ts` compares the values Rodeo's reader gives back for a write with and
+  without the module (4 of 4 equal; `rhino.wasm` in use asserted). The clinic's 3DM export went from 1,333 to 1,069 ms
+  worst, the 2018 DWG's from 217 to 202.
 - Autosaves stopping the page, 2026-12-22: `documentBytes` (`web/src/app/writeOut.ts`), the browser's recovery copy and the
   timelapse's opening and saved copies wrote the whole drawing on the main thread. A drawing of 4 MB of records or more is
   now written a slice at a time and compressed in the workers, as Save to a file already was. In Chromium
