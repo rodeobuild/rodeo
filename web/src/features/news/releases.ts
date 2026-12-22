@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:02:00Z",
+    "archicad-schedule-pictures",
+    "Lighter Archicad projects",
+    `Archicad projects whose schedules show pictures open faster and save smaller.
+- The pictures no longer come in as one pile on an "Elevation Dimensions" layer.
+- Interior elevations have their Archicad ID and name.`,
+    "speed",
+  ),
+  release(
     "2026-12-22T12:01:00Z",
     "cloud-drawings-keep-your-changes",
     "Cloud drawings hold on to your changes",
