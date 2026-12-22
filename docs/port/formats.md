@@ -216,3 +216,27 @@ read and written as a Vectorworks file, hashed before and after: 0 differences (
 - Records attached on import (line 2, done 2026-12-21, see its line): the values are in Rust (op 1120); the rest is per-object Rec lookups and plan calls, the JS record graph.
 - Object index and model walk (lines 4 and 5, ✅): the whole build walk runs in the module (op 1471) and fills the TypeScript structures from flat arrays; the lists, lookups and class counts are still built in TypeScript (objectIndex.ts whole, the adder). Only with the held copy open (warm-up opens it; a cold drawing walks in TypeScript). Measured 2026-12-21 on the largest public sample: 0.7 ms TypeScript whole build against 0.5 ms module-filled, warm, best of three. Kept routed for parity; a lever is to build the per-id lookups in Rust too.
   Resolved 2026-12-21 (lead triage): level with the TypeScript or faster where measured (the import attach 77 ms before and after; the object index 0.5 against 0.7 ms), and what is left is the editor's JS record graph (Rec objects, ObjectInfo objects, lookups), which the module cannot hold. OFFENDERS.md, "Record graph bullets".
+
+## SketchUp write of the Gallery Loft (2026-12-22, team opening)
+
+- Done: the recorder's face check (faceAccepted in classicRecord.ts) took the planarity and extents with reduce, map and
+  spread (six arrays and two spreads a face). Plain loops give the same values in the same order (6f83d2f93). Loft to a
+  SketchUp 2017 file, fresh process, median of five alternating: 8.40 to 7.70 s.
+- Done: routeNode sends its face and line lists as Float64Array, not plain arrays (the bridge writes a plain array a number
+  at a time). Peak memory 5.32 to 4.90 GB; time within the noise (085fc553d).
+- Hashes (SAME=1, the 2017 writer): the eight public files that write to SketchUp are the same before and after (the Loft,
+  SweetHome3DExample2 and 3, the floor plan .vwx, the IFC4 house, the Rhino wheel, Walt's head, the theatre .skp).
+  SweetHome3DExample4 writes nothing before or after. write.check.ts and skpWriteWasm.check.ts pass.
+- Tried, no gain, reverted: one Point3 per corner in emitRouted (a cache of the points it hands to addFace): 7.2 to 7.3 s
+  against 7.1 to 7.3, and more memory.
+- What is left of the TypeScript (profile with symbols, the profiler inflates times): face() about 0.25 s (its arrays and
+  its op pushes), emitRouted and its put closures about 0.2 s (a points tuple per edge, the flags list, the options spread),
+  faceAccepted still about 0.1 s, routeNode about 0.1 s, putArray about 0.1 s (the answer's arrays are plain: `soft`,
+  `inby`, `faces`, `lines` come back as number arrays, and rValue takes about 0.13 s; as Float64Array the answer would need
+  its callers' `.map` calls changed).
+- What is left in the module (not changed): classic.rs's `edge_chain` about 0.96 s and geometry's `write_node` about 0.77 s
+  (with a closure of 0.19 s), `Corners::id` about 0.22 s, `new_of_known` 0.17 s, `pid_bytes` 0.15 s, SipHash in its maps
+  0.12 s, `span_of` 0.12 s. The module's own time is the largest part of the export: this is where the next gain is.
+- Peak memory 4.9 GB is the module's and the recorder's: the op and float streams (JavaScript arrays) are copied into the
+  module, the module holds the 378 MB file while it writes it, and the file is copied out again. Not split.
+- skp.wasm embeds rodeo-codecs (inflate), so it needs rebuilding with the codecs commit (the lead's list, see import.md).
