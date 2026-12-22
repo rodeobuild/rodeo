@@ -39,6 +39,8 @@ export const RELEASES: readonly Release[] = [
 - Rhino files with big meshes open in two thirds of the time, MicroStation files in half, and DXFs save twice as fast.
 - Large Revit projects open in about two thirds of the time, on less memory.
 - Moving one part of a very big model no longer pauses the drawing.
+- Moving or recolouring part of an imported DWG, DXF or PDF shows up to three times sooner.
+- Bring to Front with objects inside and outside a group no longer doubles what the group holds.
 - Converting to 3D polygons and to meshes, and cutting 3D sections, take about half the time or less.
 - Moving the pointer over a busy drawing no longer redraws all of it.
 - OBJ and Sweet Home 3D files open up to twice as fast.

@@ -81,11 +81,15 @@ Edits team 2026-12-22, what the profiles say (not yet changed):
   of the public Revit 2018 (530 objects, 2.3 to 5 ms of reads), Revit 2023/2025, Revit 2014, omar-studio, the Sweet Home
   34 MB file: open and drawn 8.9 s and 3.3 s either way, no measurable change. The 170 to 190 ms of the brief is not
   reproduced on the public files; the reads happen anyway for every mesh the fit view draws. Not committed.
-- Nudge on the 2018 DWG (17 to 21 ms a frame): `patchLayer` (object index, objectIndex.ts) is about 17 ms a nudge on a layer of
-  14,700 objects for a one-object move (a probe: each move takes the incremental patch, with the changed span known, so the
-  rest of the layer is still walked: its tail loop and the rewrite of its runs, O(objects after the change)). The
-  quickstart row's refresh (`src/features/quickstart/index.ts` `hasObjects`, `doc.layers()`) builds that index on each
-  edit, but the renderer reads it at once anyway, so moving it saves nothing.
+- An edit inside a group (2026-12-22): an imported DWG, DXF or PDF is one group that holds everything, so `patchLayer`, which
+  keeps whole objects directly on the layer, read all 33,330 objects of the public 2018 DWG again for one line moved.
+  `patchInside` (objectIndex.ts) reads again only the objects that changed and the groups round them, when each record
+  went in the place of the one before it, and keeps every other object. Moving the line: 30.5 to 10.3 ms in Chromium
+  (`moveObjects` to the document change's end). Anything else (an object added, deleted or reordered inside a group) goes
+  the old way. `objectIndexInside.check.ts` runs random edits against an index built whole: 2,237 checks on made-up and
+  ten public drawings, 0 failed. Left: `refitGroups` reads every member's bounds for each move (about 1 ms here).
+- Found by that check, and fixed: Bring to Front or Send to Back with one object picked inside a group and one outside it
+  wrote the group's objects into the drawing twice (`arrangeObjects`).
 - The 3D view (`view3d.ts` `setModel`): `clearModel(true)` and `build(meshes)` rebuild every merged group for each edit.
   Not started in this pass.
 

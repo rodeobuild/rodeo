@@ -10,7 +10,8 @@
 // When the changes lie inside several layers' objects (patchAcross), each is patched alone, as
 // long as every record between the layers that the changes reach is the same record as before.
 // Only the top-level objects the change touches are indexed again, and the lookups by id are
-// patched. Anything else is indexed whole, as before.
+// patched; where such an object is a group, only the objects in it that changed are, when the edit
+// put a record in the place of each (patchInside). Anything else is indexed whole, as before.
 
 import type { Rec } from "./records.ts";
 import { changedSpan, type Span } from "./splice.ts";
@@ -81,8 +82,11 @@ export interface IndexSource {
    * name is built whole, as the objects of every layer may read it.
    */
   readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
-  /** what indexes an object directly on `layer`, with everything it holds, through `add` */
-  visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
+  /**
+   * What indexes an object directly on `layer`, with everything it holds, through `add`. With `inside`, the groups and then the
+   * object to go down to from it (each directly in the one before): only they, and what the last one holds.
+   */
+  visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec, inside?: readonly Rec[]) => void;
   /**
    * The layers' walks from the module, in `layers` order (ModuleLayer), or null to walk them here. A whole build takes
    * them when they are there for these layers (the same ids and records); a walk the module hands back is walked here.
@@ -118,6 +122,29 @@ const SYMBOL_DEF = 16;
 /** the name table: the root record whose entries the objects' names and the classes' names are read from */
 const NAME_TABLE = 55;
 const WORKSHEET = 18;
+const GROUP = 11;
+const MESH = 40;
+/** a group's bounds in its record: all an edit to what it holds changes of it */
+const BOUNDS_AT = 0x68;
+const BOUNDS_END = 0x88;
+/** the bytes that say whether a record has a sibling after it, which settles which children are objects */
+const NEXT_AT = 0x08;
+const NEXT_END = 0x10;
+
+/** Whether two records' bytes are the same outside [from, to). */
+function sameBut(a: Uint8Array, b: Uint8Array, from: number, to: number): boolean {
+  if (a.length !== b.length || a.length < to) return false;
+  for (let i = 0; i < from; i++) if (a[i] !== b[i]) return false;
+  for (let i = to; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Whether `b` is in `a`'s place: its type, its owner and its marker for a next sibling, so the records hang as they hung. */
+function sameplace(a: Rec, b: Rec): boolean {
+  if (a.type !== b.type || a.ownerLo !== b.ownerLo || a.ownerHi !== b.ownerHi) return false;
+  for (let i = NEXT_AT; i < NEXT_END; i++) if (a.data[i] !== b.data[i]) return false;
+  return true;
+}
 
 /** The last record in `rec`'s subtree. */
 function lastOf(rec: Rec): number {
@@ -390,6 +417,10 @@ export class ObjectIndex {
         const p = prev.layers[k];
         if (k !== at && p.start <= Math.max(eb - 1, s) && p.end >= s) return null;
       }
+      if (delta === 0) {
+        const kept = this.patchInside(prev, src, at, s, ea);
+        if (kept) return kept;
+      }
       for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
       for (let i = s; i < ea; i++) {
         for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
@@ -419,6 +450,112 @@ export class ObjectIndex {
     }
     if (recheck.size && !this.relink(layers, recheck, idx)) return null;
     return { recs: after, header: src.header, context: src.context, idx, layers };
+  }
+
+  /**
+   * The index after an edit that changed objects inside groups, each record in the place of the one before it (sameplace): an
+   * imported drawing is one group, so patchLayer would read all of it again for one line moved. An object in plain groups
+   * all the way up to its layer reads nothing of the others, nor they of it but whether it draws in plan (drawsPlan), and
+   * the groups changed only in their bounds, so those objects and groups are read again and every other object is kept. Null,
+   * having changed nothing, when the edit is any other, or when no object of it is in a group.
+   */
+  private patchInside(prev: Built, src: IndexSource, at: number, s: number, ea: number): Built | null {
+    const p = prev.layers[at];
+    const l = src.layers[at];
+    if (l.rec.index !== p.start || lastOf(l.rec) !== p.end) return null;
+    const { objects, recs } = prev.idx;
+    // the objects to read again, each with the groups it is in (outermost first), and the groups that changed
+    const targets = new Map<Rec, Rec[]>();
+    const groups = new Set<Rec>();
+    let deep = false;
+    for (let i = s; i < ea; i++) {
+      const was = itemAt(prev.recs, i)!;
+      const now = itemAt(src.recs, i)!;
+      if (was === now) continue;
+      if (!sameplace(was, now)) return null;
+      const path: Rec[] = [];
+      for (let r: Rec | null = now; r !== l.rec; r = r.parent) {
+        if (!r) return null;
+        path.push(r);
+      }
+      path.reverse();
+      let k = 0;
+      while (k < path.length && path[k].type === GROUP) k++;
+      if (k === path.length) {
+        // a group itself: only its bounds
+        if (k === 0 || !sameBut(was.data, now.data, BOUNDS_AT, BOUNDS_END)) return null;
+        groups.add(now);
+        continue;
+      }
+      const target = path[k];
+      if (k > 0) deep = true;
+      if (!targets.has(target)) targets.set(target, path.slice(0, k));
+    }
+    // (many of them: reading the whole of it again costs no more)
+    if (!deep || targets.size * 4 > p.list.length) return null;
+    // read them again, the index left alone
+    type Added = Parameters<AddObject>;
+    const read: { old: ObjectInfo; adds: Added[] }[] = [];
+    let adds: Added[] = [];
+    const visit = src.visitor(l.rec, l.id, (...added) => void adds.push(added));
+    for (const [target, inside] of targets) {
+      adds = [];
+      const path = [...inside, target];
+      visit(path[0], path.slice(1));
+      // the groups on the way down come first
+      if (adds.length <= inside.length || adds[inside.length][1] !== target) return null;
+      for (let k = 0; k < inside.length; k++) {
+        if (adds[k][1] !== inside[k]) return null;
+        if (!groups.delete(inside[k])) continue;
+        const old = objects.get(adds[k][0].id);
+        if (!old) return null;
+        read.push({ old, adds: [adds[k]] });
+      }
+      const own = adds.slice(inside.length);
+      const old = objects.get(own[0][0].id);
+      // it still draws in plan or still doesn't, which a mesh beside it goes by (a mesh's own shape is made when read, and never counts)
+      if (!old || (target.type !== MESH && (old.shape === null) !== (own[0][0].shape === null))) return null;
+      read.push({ old, adds: own });
+    }
+    // a group that changed with nothing in it that did
+    if (groups.size) return null;
+    // each is where it was, with as many objects of the same ids after it
+    const list = p.list.slice();
+    const places = new Map<ObjectInfo, number>();
+    for (const r of read) places.set(r.old, -1);
+    for (let i = 0; i < list.length; i++) if (places.has(list[i])) places.set(list[i], i);
+    for (const { old, adds: own } of read) {
+      const from = places.get(old)!;
+      if (from < 0) return null;
+      for (let k = 0; k < own.length; k++) {
+        const o = list[from + k];
+        const id = own[k][0].id;
+        if (!o || o.id !== id || this.dupIds.has(id) || objects.get(id) !== o || this.unlisted.has(o) !== (own[k][3] === true)) return null;
+      }
+      const rec = own[0][1]!;
+      if (rec.type === GROUP) continue;
+      // what follows is no part of it: an object of a record past its last
+      const next = list[from + own.length];
+      const after = next && recs.get(next.id);
+      if (next && (!after || after.index <= lastOf(rec))) return null;
+    }
+    const idx: Index = { byLayer: new Map(prev.idx.byLayer), objects, recs, classCounts: prev.idx.classCounts };
+    const recheck = new Set<string>();
+    for (const { old, adds: own } of read) {
+      const from = places.get(old)!;
+      const made: ObjectInfo[] = [];
+      const add = this.adder(idx, made, l.counted, recheck);
+      for (let k = 0; k < own.length; k++) {
+        this.drop(list[from + k], idx, l.counted, recheck);
+        add(...own[k]);
+        list[from + k] = made[k];
+      }
+    }
+    const shown = p.shown === p.list ? list : this.shownOf(list);
+    idx.byLayer.set(l.id, shown);
+    const layers = prev.layers.slice();
+    layers[at] = { ...p, list, shown };
+    return { recs: src.recs, header: src.header, context: src.context, idx, layers };
   }
 
   /**

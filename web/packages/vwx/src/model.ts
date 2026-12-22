@@ -2322,8 +2322,11 @@ export class Model implements VwxDocument {
         plan: boolean,
         held: Held,
         unlisted: boolean,
-        only?: Rec,
+        path?: readonly Rec[],
+        depth = 0,
       ) => {
+        // the one object to visit of what `parent` holds, when the walk goes down a path
+        const only = path && depth < path.length ? path[depth] : undefined;
         // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
         if (!only && (parent.children.length === 0 || (parent.type === MESH && meshKids(parent).onlyFaces))) return;
         const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
@@ -2395,11 +2398,11 @@ export class Model implements VwxDocument {
             const f = planFrame(c.data, c.type);
             visit(c, id, f ? composeAffine(m, f) : m, clip, undefined, inner, upright, plan, gives, hidden);
           } else if (parent.type !== VIEWPORT || viewportGroupDrawn(c)) {
-            visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden);
+            visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden, path, depth + 1);
           }
         }
       };
-      return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
+      return (top: Rec, inside: readonly Rec[] = []) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, [top, ...inside]);
     };
     return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() }, fromModule: () => this.moduleLayers(layers) };
   }
