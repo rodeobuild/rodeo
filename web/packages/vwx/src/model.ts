@@ -1809,10 +1809,10 @@ export class Model implements VwxDocument {
     if (datas.length !== n + net) return null;
     net = 0;
     for (const s of splices) {
-      // the records put in, as they are in the list (a native copy: a read per record is slower on a big list)
-      const got = datas.slice(s.start + net, s.start + net + s.add);
+      // the records put in, as they are in the list: read one by one (Chunked.slice walks every chunk before the
+      // splice for each call, so a thousand splices on a long list cost a thousand walks of it)
       for (let k = 0; k < s.add; k++) {
-        const d = got[k]!;
+        const d = datas.get(s.start + net + k)!;
         let r = taken.size ? taken.get(d) : undefined;
         if (!r) r = new Rec(d);
         else if (r.mark === stamp + 1) return null; // put back twice
