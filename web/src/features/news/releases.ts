@@ -46,6 +46,7 @@ export const RELEASES: readonly Release[] = [
 - IFC buildings open in the editor about 15% sooner.
 - Autosaving a big drawing no longer makes it pause.
 - Closing a drawing gives its memory back: up to 700 MB for a big model.
+- Copying and pasting many objects of a big model takes a third of the time.
 - The page stays live while a model is read: SketchUp, IFC, STEP, Blender, 3MF and most others.
 - The converter page fetches a third of what it did before its first file.
 - Simplify Mesh is up to a third faster, and works on meshes of hundreds of thousands of faces, where it stopped with an error.`,

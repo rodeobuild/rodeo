@@ -35,7 +35,7 @@
 // drawing copied in too. The largest public Marionette sample's networks then take 8.0 ms on their first call in
 // Chromium against the TypeScript's 85 and the unwarmed module's 20.
 
-import type { WasmSlot } from "@rodeo.build/format";
+import { letGoOfIdleMemory, type WasmSlot } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { WarmDrawing } from "@rodeo.build/vwx/warm";
 import { prepareModule, withWasm } from "./formatWasm.ts";
@@ -592,6 +592,9 @@ async function ready(f: Follow, since: number): Promise<void> {
 /** Copies the drawing into the module a piece at a time in idle moments: whether the module holds it now. */
 async function copy(f: Follow): Promise<boolean> {
   const model = f.model;
+  // what opening the file grew the module by is given back first: once it holds the copy it can't be (300 MB for a 50 MB file)
+  await letGoOfIdleMemory();
+  if (!f.shown()) return false;
   const opening = model.heldMirrorInSteps(HELD_STEP_BYTES);
   if (!opening) {
     f.refused = true;

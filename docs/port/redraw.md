@@ -65,6 +65,71 @@ zoom and 3D steps stay at one or two frames of work in all four samples.
 - Panning a busy 2D drawing with all of it selected (as an import opens): 6 ms of work a frame on the public 2018 DWG, most
   of it stroking the outlines; select all is 26 ms, a nudge 17 ms a frame (`scripts/view-bench.ts dwg`, 2026-12-22).
 
+### Memory held by the editor
+
+`web/scripts/open-memory-bench.ts` opens and closes a file three times and gives what is held, in MB (JavaScript objects +
+array buffers + wasm memories), garbage collected. Start: 81 + 79 + 50 on the dev server.
+
+| Public sample | open | closed before | closed after (2026-12-22) |
+|---|---|---|---|
+| Sweet Home 3D, 34 MB | 288 + 582 + 82 | the same as open | 85 + 88 + 82 |
+| Revit 2018, 17 MB | 300 + 587 + 67 (now 283 + 532 + 67) | the same as open | 86 + 88 + 67 |
+| Vectorworks 2018, 50 MB | 113 + 146 + 367 (now 124) | 113 + 146 + 59 | 84 + 83 + 59 |
+| Vectorworks floor plan, 16 MB | 92 + 152 + 67 | 92 + 238 + 67, 43 more each time | 84 + 79 + 67 |
+
+What held closed drawings: ten module variables naming the last session (view and selection history, theatre and
+ConnectCAD readings, spaces, Object Info, file health, crop grips, the Photoshop history), two maps of decoded pictures
+and the slice canvas, and a Revit file's slower second read still running for a closed tab. Use `perDrawing` and `markOf`
+(`web/src/app/perDrawing.ts`) for anything remembered of a drawing, and `onDrawingClosed` for the rest.
+
+A drawing with Marionette formats is copied into vwx.wasm for its reads (`formatWarm.ts`): the copy began before the
+memory its opening took was given back, and then kept it. That memory now goes first: 367 to 124 MB of wasm.
+
+What is left open is the format's own: the Sweet Home drawing is 1.28 million records, 463 MB of bytes in buffers with
+5 MB to spare, 282 MB of it mesh faces at 221 bytes each, of which 206 are the same head on every face of a mesh; and
+143 MB of `Rec` and `Uint8Array` objects, one of each a record. Less would take faces kept packed under their mesh and
+made into records only when asked for, a change to `Rec`, the chunked lists and every edit that splices them.
+
+### Editor start
+
+Measured 2026-12-22 on production builds (`vite build`), headless Chromium, localhost, `start-bench` copies run from
+`web/scripts` on ports the other sessions were not using. The machine was shared, so the welcome time swung between
+630 and 1,270 ms from one run to the next, with base and lazy builds alike: its medians are no signal here. Long tasks
+(150 to 165 ms before the welcome) and bytes were steady.
+
+- **Wasm "twice" is not a second download.** CDP on the page, its workers and the service worker: every module is
+  transferred once. The page's request is answered by `public/sw.js` (cacheFirst), and the worker's own network fetch
+  is the transfer (initiator `sw.js`, its body bytes); the page's copy is `fromServiceWorker` with no bytes. The bench
+  counts both responses, so its wasm figures double. Real transfer at start: 10.8 MB (vwx 4.95, geom 1.83, dwg 1.84,
+  dxf 1.75, codecs 0.33, csg 0.09), not 21.5. On a repeat load everything but csg comes from the disk cache; csg is
+  fetched by the page before the service worker controls it on a first visit, so it is fetched once more on the next
+  visit. Left as it is.
+- **dwg.wasm and dxf.wasm at start, kept.** Without the start-time warm (`startFormats` = vwx only), the bench's
+  welcome median was 1,087 ms against 1,055 (noise), long tasks 161 against 156, heap 40 MB both. The 3.6 MB they add
+  arrive after the welcome, at idle. Waiting for a picker or a drag would make a DWG opened a few seconds in wait for
+  1.8 MB to fetch and compile, which the brief rules out.
+- **Menu commands loaded on first use: tried, not merged.** 34 modules of 41 click-only commands (branch
+  worktree-agent-a69009608ff2e7ddc, a4728d55c): start JS 10.60 to 10.48 MB, no time gained, and a command's first click
+  could then fail offline or across a deploy. Not worth it for 1%. Moving their stylesheets with them changed a dialog's
+  width through the cascade order.
+- **The big start-time code is registered eagerly, not by a command.** Tool classes are constructed in app.ts's tool
+  lists (`new XTool(env)`): tools/machine.ts (87 KB of output in main), tools/fasteners.ts (75 KB) with their tables
+  (fastenerTables, screwTables, detailScrewTables, setScrewTables: about 100 KB), the ConnectCAD section of
+  features/theatre (about 200 KB, added by `addStageRows` and side-effect imports), features/agents/panel.ts (39 KB).
+  Loading them on first use needs a tool registry that knows a tool's name, icon and keys without its class, which is not
+  a small change. news/releases.ts (75 KB) is read by the start screen's "What's new" link at once.
+- **Start CPU (CDP profile, 200 us sampling, before the welcome).** Script self time 140 ms: the menubar chunk 63
+  (dock placeShelf and fit, the menu rows), main 35 (module bodies about 12 ms), viewPanes chips and apply 13, `h()` 9,
+  renderer.resize 7.6 (its self time is the layout forced by `clientWidth`), toolbar fitSlots 6, viewbar fit 5, dock fit
+  4.6. The trace shows 287 style recalculations (about 100 ms) and 56 layouts. Forced reads after writes are the pattern:
+  toolbar fitSlots reads `scrollWidth` after each slot it hides (up to nine layouts), dock fit and placeShelf, viewbar
+  fit, viewPanes placeChips. Batching those reads changes the code of four layouts and was not done here.
+- **Tried, not kept.** A canvas size guard in `Renderer.resize` (no reallocation when the size is the same): the profile
+  showed the same 7.6 ms, since that time is the layout, not the bitmap. Reverted. An icon-markup cache in `h()`
+  (783 calls, 28 distinct strings): the page's own `innerHTML` time was 6 ms before and 5 ms after, so the 65 ms of
+  ParseHTML events in the trace is not parse time in the page. The DOM after the start and after three menu commands
+  matched the base build except for random layer ids. Reverted.
+
 ## Resolved weak points
 
 - Copy and paste of many objects, 2026-12-22: `toBase64` (`web/packages/vwx/src/edit.ts`) spread each copied record's
