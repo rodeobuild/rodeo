@@ -310,3 +310,73 @@ Weak points and what remains:
   build, if the solid shapes could be dropped after op 65 instead of after the build. Measured as an alternative (drop after
   the build, lazy IFC): dosymep 2025 saved 0.5 s, against 1.9 s for the eager version here, so the eager version stays.
 - The drawing's records: `splitRecords` with views keeps a Rec and a view per record for the life of the session.
+
+## Survey of slow opens and exports, not yet on the ledger (2026-12-22, survey team)
+
+Every folder of the public version samples: the two largest drawing files of each (169 picks; 24 are in a folder whose
+files Rodeo doesn't read and are skipped; 132 opened, 13 refused by their reader, which is the reader's answer, not a
+time). Each open and a vwx save, one process at a time, through `flow-bench --one`, in its SAME (hash) and profiled passes.
+Ranked by the non-engine milliseconds (the JavaScript engines' own share is in the profile; vendored readers' WebAssembly
+is not split out by the bench, so their rows are marked below), by absolute time, and by peak memory per MB of input.
+The full tables are in the survey team's scratch folder, not in the repository; the run logged with this fix is the
+top of the speed page, [SPEED.md](SPEED.md).
+
+**Top 20 by absolute time** (file type and size; public samples only):
+
+| # | Type, size | Open ms | Where it goes |
+|---|---|--:|---|
+| 1 | Revit 57.6 MB | 6,523 | excluded (Revit brief) |
+| 2 | Revit 33.7 MB | 5,087 | excluded |
+| 3 | Navisworks 15.5 MB | 2,522 + 751 write | excluded (Navisworks brief) |
+| 4 | Sweet Home 3D 34.1 MB | 2,104 + 517 | excluded (Loft brief) |
+| 5 | CATIA 2.9 MB | 2,589 | vendored: cadmpeg + OpenCascade, 91% WebAssembly |
+| 6 | CATIA 4.0 MB | 2,476 | vendored, same |
+| 7 | FreeCAD 2.1 MB | 3,143 | excluded (FreeCAD brief) |
+| 8 | Fusion 1.3 MB | 2,147 | vendored, 93% WebAssembly |
+| 9 | Sweet Home 3D 26.9 MB | 1,537 + 441 | excluded |
+| 10 | SolidWorks 0.9 MB | 1,909 | vendored, 92% WebAssembly |
+| 11 | STEP 5.3 MB | 2,030 + 42 | excluded (STEP brief) |
+| 12 | NX 1.2 MB | 1,823 | vendored |
+| 13 | SolidWorks 0.6 MB | 1,462 | vendored |
+| 14 | Revit (flat) 6.8 MB | 1,547 | excluded |
+| 15 | FreeCAD 1.9 MB | 1,745 | excluded |
+| 16 | JT 0.57 MB | 825 + 411 write | ours: mesh placement in TypeScript, peak 1.7 GB (below) |
+| 17 | IFC 18.1 MB | 1,274 | excluded (IFC house and clinic) |
+| 18 | Navisworks 4.3 MB | 753 + 282 | excluded |
+| 19 | IFC 25.4 MB | 963 + 124 | excluded |
+| 20 | Revit (flat) 30.2 MB | 958 | excluded |
+
+The next ones on our own code: RVM 24.7 MB (645 open, 202 write, 951 MB peak: mesh placement); VOX 0.64 MB (404 open,
+124 write, 637 MB peak: `plainMeshRecords` and `numberAt` in `meshPlace.ts`, the same placement); DGN 5.0 MB (412 open,
+71 write: 19% garbage collection, the converter's TypeScript); a DWG 0.40 MB with 3D solids (2,059 open: 84% in
+OpenCascade's WebAssembly, the solids meshed through `meshSolids` in `src/convert/read.ts`; a sibling 0.33 MB DWG
+in the same folder, with no solids, opens in 62 ms).
+
+**Top 20 by time per MB of input** (0.5 MB and over): the CAD readers again (SolidWorks, Fusion, NX, CATIA, FreeCAD,
+Solid Edge, 1.5 to 2.4 s per MB, vendored), then JT (2,150 ms per MB; 2,941 MB peak per MB of input), VOX (825 ms per MB),
+two small BCF files (about 500 ms per MB, but that is the first import of the converter's modules inside the bench's fresh
+process, a per-process cost, not the reader), Solid Edge, BREP, STEP, Navisworks, Revit (flat), DWF (195 ms per MB) and
+RVM (186 ms per MB).
+
+**Peak memory per MB of input** is worst on JT (2,941 MB per MB; 1.7 GB for a 0.57 MB file), then VOX (995), SolidWorks
+(956), NX (890). Navisworks (193 per MB, 3.0 GB for 15 MB) and Revit (51 per MB, 2.9 GB for 58 MB) are excluded.
+
+**What is ours and not yet fixed.**
+
+- Mesh placement in TypeScript (`web/packages/vwx/src/meshPlace.ts` plainMeshRecords and numberAt, `edit.ts` meshBlock,
+  instantiateQuickly, growBoxFacesTs, `model.ts` splicedRecs). It is the 🟡 line above, and it takes the JT (825 ms open, a
+  peak of 1.26 GB at the end of the open, 21% garbage collection), VOX, RVM and Revit parts. The Rust placement stops at
+  2^19 corner numbers because the module's memory grows past live data on big parts (Weak points above, "Mesh placement:
+  op 925's memory"); lifting that is in `web/packages/format/src/wasm.ts`, the bridge, which this survey did not touch.
+- DGN 5 MB: 412 ms open, 19% garbage collection, spread over `edit.ts` addObjectGroups, `encode.ts` writeGeometry and
+  `place.ts`; no single cause in the profile. Not changed.
+- BCF and the first open of each format: the bench's fresh process loads the converter's modules inside the first open,
+  so small files show 40 to 400 ms of start-up. The CLI pays that once per process, not per file. Not a reader cost.
+
+**Fixed in this survey.** vwx save: the Snappy compressor (`web/packages/vwx/rust/src/snappy.rs`, commit 1bb9f5a4c). Its
+table now carries the candidate's bytes, so the input is read only where a copy runs. A 54 MB .vwx save went from 293 to
+149 ms (median of five, fresh processes), and every vwx write of any format benefits. Same output: 145 public samples as
+raw blocks and 12 .vwx files written through the flow, all by hash. OFFENDERS.md has the line.
+
+**Not touched.** web/packages/skp, archicad source, format and codecs (other teams' or the bridge's), and the vendored
+readers (cadmpeg, OpenCascade, rvt-rs, web-ifc, rhino3dm), which are most of the top twenty and are noted above.

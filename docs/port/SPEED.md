@@ -19,6 +19,39 @@ Newest first.
 
 <!-- runs -->
 
+### 2026-12-22 18:23 UTC: vwx Snappy compares candidates in its table: 54 MB .vwx save 293 to 149 ms
+
+18.5 s in all, highest peak 2,066 MB.
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 88 · vwx 156 · pdf 36 · dxf 50 · svg 12 | 62% / 32% / 5% / 0% | 646 |
+| vwx 2018 plug-ins | open 125 · vwx 104 · pdf 22 · dxf 88 | 49% / 39% / 11% / 0% | 753 |
+| vwx house, 3D | open 53 · vwx 61 · pdf 40 · dxf 51 · svg 45 · ifc 181 · glb 9 · skp 222 · obj 10 · fbx 11 · dae 11 | 34% / 55% / 12% / 0% | 523 |
+| ifc4 house | open 1,028 · vwx 128 · pdf 197 · dxf 351 · glb 88 | 45% / 37% / 7% / 11% | 1,164 |
+| ifc2x3 clinic | open 1,285 · vwx 72 · ifc 247 | 38% / 36% / 7% / 19% | 859 |
+| dwg 2018 blocks | open 265 · vwx 16 · pdf 75 · dxf 91 | 32% / 57% / 11% / 0% | 523 |
+| dxf 2018 blocks | open 319 · vwx 15 · dxf 110 | 38% / 53% / 9% / 0% | 481 |
+| dgn v7 | open 241 · vwx 38 · pdf 110 | 9% / 79% / 12% / 0% | 478 |
+| rhino wheel | open 1,033 · vwx 116 · glb 198 | 49% / 35% / 6% / 11% | 1,179 |
+| rhino scene | open 653 · vwx 35 · 3dm 948 | 52% / 33% / 5% / 10% | 723 |
+| sketchup theatre | open 369 · vwx 14 · skp 208 | 14% / 40% / 8% / 38% | 387 |
+| revit house | open 960 · vwx 4 · pdf 26 | 75% / 16% / 4% / 5% | 717 |
+| archicad 28 sample | open 265 · vwx 5 · pdf 35 | 28% / 66% / 5% / 1% | 346 |
+| pdf pages | open 63 · vwx 1 | 47% / 46% / 7% / 0% | 241 |
+| step part | open 1,970 · vwx 40 · step 279 | 80% / 7% / 1% / 12% | 923 |
+| sweet home flat | open 2,066 · vwx 460 · glb 570 | 73% / 18% / 9% / 0% | 2,066 |
+| gbxml office | open 275 · vwx 7 | 69% / 27% / 4% / 0% | 362 |
+| ply scan | open 71 · vwx 14 · ply 12 | 46% / 49% / 5% / 0% | 282 |
+| obj head | open 70 · vwx 8 · obj 41 · stl 4 · 3mf 38 | 36% / 60% / 4% / 0% | 270 |
+| las survey | open 62 · vwx 13 · las 18 · ply 5 | 22% / 65% / 14% / 0% | 274 |
+| e57 scan | open 174 · vwx 9 · las 19 | 74% / 22% / 5% / 0% | 363 |
+| blender bike | open 263 · vwx 22 | 70% / 26% / 4% / 0% | 369 |
+| max house | open 72 · vwx 13 · fbx 31 | 22% / 63% / 15% / 0% | 266 |
+| usdz bike | open 460 · vwx 56 · usdz 212 | 73% / 21% / 6% / 0% | 628 |
+| dwfx plans | open 148 · vwx 2 · pdf 22 | 49% / 36% / 15% / 0% | 425 |
+
+
 ### 2026-12-22 14:02 UTC: Rhino, EPS, EMF, STEP and SketchUp exports; Revit reads. The bench no longer counts Node's wait for background compiles (Rhino, STEP and IFC opens)
 
 20.5 s in all, highest peak 2,137 MB.
