@@ -663,6 +663,7 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
     fills: {
       points: Float64Array.from(fills.flatMap(() => [0, 0, 1, 0, 1, 1])), contourStarts: Uint32Array.from([...fills, 0].map((_, i) => 3 * i)), fillContours: Uint32Array.from([...fills, 0].map((_, i) => i)),
       pens: Uint16Array.from(fills.map((f) => f[1])), fills: Uint16Array.from(fills.map((f) => f[0])), backgrounds: Uint16Array.from(fills.map((f) => f[2])), rgb: Uint8Array.from(fills.flatMap((f) => [f[3], 0, 0])),
+      patternOf: new Uint32Array(fills.length), patterns: new Float64Array(0),
     },
     hotspots: new Float64Array(0), frame: null, hidden, texts: 0,
   });
@@ -671,7 +672,8 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
     drawnIn("b", [[2, 9, BACK_OWN, 200], [3, 1, 5, 0], [9, 1, BACK_NONE, 0], [9, 1, BACK_OWN, 200], [2, 77, BACK_NONE, 0]]),
   ];
   const drawnOf = (list: readonly ViewDrawing[]) => archicadBuilding({ ...read, attributes: { ...attributes, fills: kinds }, geometry: { drawings: list, byElement: new Map(), problems: {} } } as ArchicadRead, "Views.pla", palette).views.find((v) => v.name === "Section 1")!.items;
-  const items = drawnOf(drawings).slice(0, 9);
+  const all = drawnOf(drawings);
+  const items = all.filter((i) => i.shape.kind !== "polyline").slice(0, 9);
   const looks = items.slice(0, 7).map((i) => `${i.attrs?.fillBack}${i.attrs?.fillOpacity === undefined ? "" : ` at ${i.attrs.fillOpacity} %`}`);
   check(looks.slice(0, 3).join() === "200,128,255", `an empty fill in a view is its background: the colour it stores, a pen's, or the window's white, and nothing over a transparent one (${looks.join()})`);
   check(looks[3] === "128" && looks[4] === "255", "a solid fill in a view is its pen's colour, a hatch its background pen's");
@@ -681,6 +683,34 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   const has77 = (list: readonly ViewDrawing[]) => drawnOf(list).some((i) => i.attrs?.fillBack === 77);
   check(!has77([other, ...drawings]) && drawnOf([other, ...drawings]).length === drawnOf(drawings).length, "a drawing its view doesn't show is left out");
   check(has77([other]), "a view that shows none of its drawings keeps them");
+  const over = all.findIndex((i) => i.shape.kind === "polyline");
+  check(all[over - 1]?.attrs?.fillBack === 255 && all[over]?.attrs?.penFore === 0 && all[over].attrs?.fillPattern === 0 && all[over + 1]?.shape.kind === "polygon", "a hatch in a view is over its own background, in its pen");
+  // hatches over a rectangle 1 m by 0.2 m, standing 3 m along and 0.3 m up: [fill, its pattern's flags, origin and vectors, or none]
+  const strokesOf = (fill: number, pattern?: readonly number[]) => {
+    const g = drawnIn("h", [[fill, 1, BACK_NONE, 0]]);
+    const fills = { ...g.fills, points: Float64Array.of(3, 0.3, 4, 0.3, 4, 0.5, 3, 0.5), contourStarts: Uint32Array.of(0, 4), patternOf: Uint32Array.of(pattern ? 1 : 0), patterns: Float64Array.from(pattern ?? []) };
+    const own = drawnOf([{ ...g, fills }]);
+    const shape = own.find((i) => i.shape.kind === "polyline")?.shape;
+    const p = shape?.kind === "polyline" ? shape.points : [];
+    const text = (q: { x: number; y: number }): string => `${Math.round(q.x * 10) / 10} ${Math.round(q.y * 10) / 10}`;
+    const lengths = own.flatMap((i) => (i.shape.kind === "polyline" ? [i.shape.points.length / 2] : []));
+    return { lengths, list: new Set(p.flatMap((q, i) => (i % 2 ? [] : [`${text(q)} ${text(p[i + 1])}`]))), polygons: own.filter((i) => i.shape.kind === "polygon" && i.attrs?.fillBack === 0).length };
+  };
+  const level = strokesOf(3);
+  check(level.list.size === 2 && level.list.has("3000 350 4000 350") && level.list.has("3000 450 4000 450"), `a hatch in a view runs from the view's origin, over a transparent fill too (${[...level.list].join("; ")})`);
+  const paper = strokesOf(4);
+  check([...paper.list].every((t) => (Number(t.split(" ")[0]) - 50) % 100 === 0) && paper.list.size === 20, `a hatch sized on paper is drawn at the view's scale (${paper.list.size})`);
+  const own = strokesOf(3, [0, 3, 0.32, 1, 0, 0, 1]);
+  check(own.list.size === 2 && own.list.has("3000 370 4000 370"), `a hatch with its own origin runs from it (${[...own.list].join("; ")})`);
+  // the bond's cell is 0.5 m high, with a line 0.1 m up it, 0.4 m long, and a square
+  const skin = strokesOf(6, [33, 3, 0.3, 1, 0, 0, 0.2]);
+  check(skin.list.has("3000 340 3400 340") && skin.list.has("3500 340 3900 340") && skin.polygons > 0, "a symbol fill sized to a skin has one cell across it, as wide as it was");
+  const even = strokesOf(6, [97, 3, 0.3, 1, 0, 0, 0.2]);
+  check(even.list.has("3000 340 3160 340") && even.list.has("3200 340 3360 340"), "in proportion, its width follows its height");
+  const wide = strokesOf(6, [16, 3, 0.3, 1, 0, 0, 1]);
+  check(wide.list.has("3000 400 3800 400"), "sized by its width, its cell is as wide as its X vector is long");
+  const dense = strokesOf(3, [0, 3, 0.3, 1, 0, 0, 0.0001]).lengths;
+  check(dense.length === 2 && dense[0] === 16000 && Math.abs(dense[1]! - 4000) <= 1, `a hatch of more strokes than one polyline can hold in a drawing is several (${dense.join()})`);
 }
 {
   // the drawings placed on layouts: a story's plan at 1:50 with a layer combination, and the section turned a quarter, on a layout and its master

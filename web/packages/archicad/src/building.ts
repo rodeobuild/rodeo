@@ -46,7 +46,7 @@ import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shel
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
-import { BACK_OWN, BACK_WINDOW, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
+import { BACK_OWN, BACK_WINDOW, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
 import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
@@ -2098,8 +2098,8 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
       const color = colorOfPen(f.pen);
       out.put(category, { kind: "polygon", points: sh.length > 1 ? keyhole(sh[0], sh.slice(1)) : sh[0], closed: true }, { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0 });
     }
-    // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
-    if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
+    // the hatch
+    for (const shape of strokesShapes(strokes ?? [])) out.put(category, shape, { ...penOf(f.pen), fillPattern: 0 });
   }
   if (hatched) approx("image fills whose image couldn't be opened are their background colour");
   if (averaged) approx("image fills are their image's average colour");
@@ -2164,6 +2164,22 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
   }
 }
 
+/** The most dashes one of a hatch's polylines takes: a drawing's polyline holds 65,535 points, and is left out with more. */
+const MAX_POLYLINE_STROKES = 16_000;
+
+/**
+ * A hatch as shapes: a polyline through its dashes, the joins between dashes hidden, as Vectorworks keeps hatch strokes; and
+ * another for every MAX_POLYLINE_STROKES more (the ground of a long section at 1:50 has 114,000).
+ */
+function strokesShapes(strokes: readonly [Pt, Pt][]): NewShape[] {
+  const shapes: NewShape[] = [];
+  for (let from = 0; from < strokes.length; from += MAX_POLYLINE_STROKES) {
+    const part = strokes.slice(from, from + MAX_POLYLINE_STROKES);
+    shapes.push({ kind: "polyline", points: part.flat(), closed: false, ...(part.length > 1 ? { hidden: part.slice(1).map((_, i) => 2 * i + 1) } : {}) });
+  }
+  return shapes;
+}
+
 /** The view kinds whose element drawings are drawn (a plan's and a layout's are not: their elements are drawn on the plan). */
 const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "interiorElevation", "iesCommon", "document3d"]);
 
@@ -2173,7 +2189,7 @@ const DRAWN_VIEW_KINDS: ReadonlySet<string> = new Set(["section", "elevation", "
  * fill itself stores, which is its surface's. Most surfaces are empty fills over that colour. A partly solid fill (25 %, a
  * shadow's) is its pen's colour mixed with its background's by its share, or see-through by it over a transparent one.
  */
-function viewFillLook(setup: ArchicadSetup, attributes: ArchicadAttributes, palette: PaletteOf): (fills: Fills, k: number) => Partial<Attributes> | null {
+function viewFillLook(setup: ArchicadSetup, attributes: ArchicadAttributes, palette: PaletteOf): { look: (fills: Fills, k: number) => Partial<Attributes> | null; inPen: (pen: number) => Partial<Attributes> | null } {
   const { colorOfPen } = setup;
   const defs = new Map(attributes.fills.map((f) => [f.index, f]));
   const pens = new Map(attributes.pens.modelPens.map((p) => [p.index, p.color]));
@@ -2186,7 +2202,7 @@ function viewFillLook(setup: ArchicadSetup, attributes: ArchicadAttributes, pale
     if (!look) looks.set(key, (look = { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0, ...(opacity < 100 ? { fillOpacity: opacity } : {}) }));
     return look;
   };
-  return (fills, k) => {
+  const look = (fills: Fills, k: number): Partial<Attributes> | null => {
     const back = fills.backgrounds[k]!;
     const own = back === BACK_WINDOW ? WHITE : back === BACK_OWN ? { r: fills.rgb[3 * k]!, g: fills.rgb[3 * k + 1]!, b: fills.rgb[3 * k + 2]! } : undefined;
     const behind = own ?? pens.get(back);
@@ -2201,6 +2217,37 @@ function viewFillLook(setup: ArchicadSetup, attributes: ArchicadAttributes, pale
     const mix = (a: number, b: number): number => Math.round(a * share + b * (1 - share));
     return lookOf(palette({ r: mix(ink.r, behind.r), g: mix(ink.g, behind.g), b: mix(ink.b, behind.b) }), 100);
   };
+  return { look, inPen: (pen) => lookOf(colorOfPen(pen), 100) };
+}
+
+/**
+ * Where a view drawing's fill places its pattern, for hatchStrokes and symbolStrokes (`unit` as they take it): from its own
+ * origin along its own vectors, or from the view's origin. A symbol fill sized by its vectors (a composite's skin: one cell of
+ * insulation across its thickness, however thick) has them scaled so its cell is as wide or as high as they are long.
+ */
+function viewFillPattern(fills: Fills, k: number, def: ArchicadFill, unit: number): { origin: Pt; matrix: [number, number, number, number] } {
+  const at = 7 * (fills.patternOf[k]! - 1);
+  if (at < 0) return { origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1] };
+  const n = fills.patterns;
+  const flags = n[at]!;
+  const [m00, m10, m01, m11] = [n[at + 3]!, n[at + 4]!, n[at + 5]!, n[at + 6]!];
+  let fx = 1;
+  let fy = 1;
+  if (def.symbol) {
+    const width = Math.abs(def.symbol.x.x * def.spacing.x * unit);
+    const height = Math.abs(def.symbol.y.y * def.spacing.y * unit);
+    const byWidth = (flags & PATTERN_WIDTH) !== 0 && width > 0;
+    const byHeight = (flags & PATTERN_HEIGHT) !== 0 && height > 0;
+    if (byWidth) fx = M / width;
+    if (byHeight) fy = M / height;
+    if ((flags & PATTERN_PROPORTION) !== 0 && byWidth !== byHeight) {
+      const lx = Math.hypot(m00, m10);
+      const ly = Math.hypot(m01, m11);
+      if (byHeight && lx > 0) fx = (ly * fy) / lx;
+      if (byWidth && ly > 0) fy = (lx * fx) / ly;
+    }
+  }
+  return { origin: { x: n[at + 1]!, y: n[at + 2]! }, matrix: [m00 * fx, m10 * fx, m01 * fy, m11 * fy] };
 }
 
 const WHITE = { r: 255, g: 255, b: 255 };
@@ -2209,7 +2256,7 @@ const WHITE = { r: 255, g: 255, b: 255 };
  * Archicad's own drawing of each element in each section, elevation, interior elevation and 3D document (geometry.ts): its
  * lines, arcs, polylines and fills, on its view's layer (draftingSinks makes it, named as the drafting names views), in the view's
  * coordinates: the drawing's points are the view's plane in metres, x along the cut line and y the height, as the file stores them.
- * Pens are the drafting's; a fill's colour is viewFillLook's. As the file keeps each drawing, its fills are under its lines, and
+ * Pens are the drafting's; a fill's colour is viewFillLook's, its hatch over it placed by viewFillPattern. As the file keeps each drawing, its fills are under its lines, and
  * every drawing's fills are under every drawing's lines: Archicad has taken the hidden parts out, so only the edges meet. That is
  * so for the drawings the view shows; the others are left out, unless the view has no other (not rebuilt yet, it seems). Its
  * category is the view's "Archicad Layer" (the element's layer isn't kept with the drawing). Its items come first in the view,
@@ -2217,7 +2264,8 @@ const WHITE = { r: 255, g: 255, b: 255 };
  */
 export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<string, DatabaseKind>, sinkOf: DraftingSinks["sinkOf"], setup: ArchicadSetup, attributes: ArchicadAttributes, palette: PaletteOf): number {
   const { approx, categoryOf, penOf } = setup;
-  const fillLook = viewFillLook(setup, attributes, palette);
+  const { look: fillLook, inPen } = viewFillLook(setup, attributes, palette);
+  const fillDefs = new Map(attributes.fills.map((f) => [f.index, f]));
   const made = new Set<ViewDrawing>();
   const shown = geometry.drawings.filter((g) => !g.hidden);
   const shownIn = new Set(shown.map((g) => g.view));
@@ -2230,7 +2278,7 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
     return attrs;
   };
   type Put = (shape: NewShape, attrs: Partial<Attributes>) => void;
-  const each = (draw: (g: ViewDrawing, put: Put) => void): void => {
+  const each = (draw: (g: ViewDrawing, put: Put, scale: number) => void): void => {
     for (const g of drawings) {
       if (!g.view) continue;
       const where = databases.get(g.view);
@@ -2242,11 +2290,11 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
       draw(g, (shape, attrs) => {
         out.put(category, shape, attrs);
         any = true;
-      });
+      }, out.scale);
       if (any) made.add(g);
     }
   };
-  each((g, put) => {
+  each((g, put, scale) => {
     for (let k = 0; k < g.fills.pens.length; k++) {
       const contours = fillContours(g.fills, k).map((c) => {
         const ring: Pt[] = [];
@@ -2256,6 +2304,17 @@ export function archicadViewDrawings(geometry: Geometry, databases: ReadonlyMap<
       if (!contours.length) continue;
       const look = fillLook(g.fills, k);
       if (look) put({ kind: "polygon", points: contours.length > 1 ? keyhole(contours[0]!, contours.slice(1)) : contours[0]!, closed: true }, look);
+      // a cut part's hatch over its background, as the drafting's fills have theirs: a symbol fill's filled shapes, then the strokes
+      const def = fillDefs.get(g.fills.fills[k]!);
+      if (def?.kind !== "vectorial" && def?.kind !== "symbol") continue;
+      const unit = M * (def.scaled ? 1 : scale);
+      const placed = viewFillPattern(g.fills, k, def, unit);
+      const symbol = def.kind === "symbol" ? symbolStrokes(contours, def, placed, unit, 0.25 * scale) : null;
+      const strokes = def.kind === "vectorial" ? hatchStrokes(contours, def, placed, unit) : symbol?.strokes;
+      const pen = g.fills.pens[k]!;
+      const ink = inPen(pen);
+      if (ink) for (const sh of symbol?.filled ?? []) put({ kind: "polygon", points: sh.length > 1 ? keyhole(sh[0]!, sh.slice(1)) : sh[0]!, closed: true }, ink);
+      for (const shape of strokesShapes(strokes ?? [])) put(shape, polylineOf(pen));
     }
   });
   each((g, put) => {

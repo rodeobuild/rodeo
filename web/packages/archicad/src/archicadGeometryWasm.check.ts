@@ -205,7 +205,11 @@ function vectorImage(): Bytes {
       if (rand() < 0.1) ends.push(int(nc + 2));
       v.u16(1).u32(ends.length);
       for (const e of ends) v.u32(e);
-      v.zeros(100).guid(FILL);
+      // its pattern: as it comes, or placed from an origin along two vectors
+      at = v.length;
+      if (rand() < 0.5) v.f64(0, 0, 1, coord()).u16(0).u16(2).u32(11).f64(0, 0, 1, 0, 0, 1);
+      else v.f64(0, 0, 1, 0).u16(int(4)).u16(2).u32(int(128)).f64(coord(), coord(), coord(), coord(), coord(), coord());
+      v.padTo(at, 100).guid(FILL);
       if (!fill23) v.zeros(7);
     }
   }

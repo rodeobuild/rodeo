@@ -37,7 +37,12 @@
 //    then its outline as Archicad keeps polygons: a u32 count and that many points (x, y; the first unused), 01 00, a
 //    u32 count of arcs (begin and end point index u32, angle f64; counter-clockwise positive),
 //    01 00, a u32 count of contour ends (the first 0, then each contour's last point index; each
-//    contour repeats its first point at its end), 100 bytes (pattern origin and frame), the GUID
+//    contour repeats its first point at its end), then 100 bytes that place its pattern: a plane (its normal and
+//    distance, four f64), the orientation (u16 at +32: 0 the project origin's, 1 the fill's or element's, 2 a matrix's), 02 00, a u32 of
+//    flags at +36 (as GDL's distortion_flags: 1 and 2 an origin whose x and y are the global origin's, 4 circular, not seen,
+//    8 local orientation; for a symbol fill 16 and 32 size its cell's width and height by the X and Y vectors' lengths, as a
+//    composite's skin does, 64 in proportion), the pattern's origin (+40, from the drawing's origin, flags 1 and 2 already
+//    followed), its X and Y vectors (+56, +72), an inner radius (+88, 0) and a zero u32; then the GUID
 //    again and 7 bytes. Archicad 23 writes its fills as version 2 instead of 3: every field from the pen on
 //    sits 4 bytes earlier (the pen at +6, the count at +51 from the version byte's start, points at +55),
 //    and there are no 7 bytes after the repeated GUID (the next fill follows it at once);
@@ -101,6 +106,10 @@ export interface Fills {
   readonly backgrounds: Uint16Array;
   /** r, g, b (0..255) per fill, as stored: its background's colour where that is BACK_OWN */
   readonly rgb: Uint8Array;
+  /** where each fill's pattern sits: 0 at the view's origin, upright and at its own size, else its place in `patterns`, from 1 */
+  readonly patternOf: Uint32Array;
+  /** seven numbers a pattern: its flags (PATTERN_), its origin in the view (x, y) and its X and Y vectors (metres) */
+  readonly patterns: Float64Array;
 }
 
 /** A fill's background when it is no pen: transparent, the window's own background, and the colour the fill stores (its surface's). */
@@ -175,6 +184,11 @@ const TEXT = 213;
 const FILL_FIXED = 55;
 const FILL_FIXED_23 = 51;
 const FILL_TAIL = 100;
+
+/** A fill's pattern flags: a symbol fill's cell is as wide as the X vector is long, as high as the Y vector, and in proportion. */
+export const PATTERN_WIDTH = 16;
+export const PATTERN_HEIGHT = 32;
+export const PATTERN_PROPORTION = 64;
 /** the least a polyline record takes: its 5-byte head, 40 bytes, and the 2 bytes after its arcs */
 const POLYLINE = 47;
 
@@ -299,6 +313,8 @@ interface FillsBuilder {
   readonly fills: number[];
   readonly backgrounds: number[];
   readonly rgb: number[];
+  readonly patternOf: number[];
+  readonly patterns: number[];
 }
 
 /** One fill after the records, from its GUID, added to `out`; returns its GUID and where the next one starts. */
@@ -325,7 +341,9 @@ function readFill(d: Uint8Array, at: number, ox: number, oy: number, out: FillsB
   need(d, p, 4 * nEnds + FILL_TAIL + 16 + 7);
   const ends: number[] = [];
   for (let i = 0; i < nEnds; i++) ends.push(u32(d, p + 4 * i));
-  p += 4 * nEnds + FILL_TAIL;
+  p += 4 * nEnds;
+  const placed = p;
+  p += FILL_TAIL;
   if (hex(d, p, 16) !== guid) fail("fill: GUID not repeated");
   p += 16 + (d[q] === 2 ? 0 : 7);
   for (let c = 1; c < ends.length; c++) if (ends[c - 1] + 1 < 1 || ends[c] >= nCoords || ends[c] < ends[c - 1] + 1) fail("fill: contour out of range");
@@ -336,6 +354,13 @@ function readFill(d: Uint8Array, at: number, ox: number, oy: number, out: FillsB
   out.fills.push(u16(d, o + 14));
   out.backgrounds.push(u16(d, o + 31));
   out.rgb.push(d[o + 38], d[o + 40], d[o + 42]);
+  const px = f64(d, placed + 40), py = f64(d, placed + 48);
+  const m00 = f64(d, placed + 56), m10 = f64(d, placed + 64), m01 = f64(d, placed + 72), m11 = f64(d, placed + 80);
+  if (px === 0 && py === 0 && m00 === 1 && m10 === 0 && m01 === 0 && m11 === 1 && u16(d, placed + 32) === 0) out.patternOf.push(0);
+  else {
+    out.patterns.push(u32(d, placed + 36), px + ox, py + oy, m00, m10, m01, m11);
+    out.patternOf.push(out.patterns.length / 7);
+  }
   const pts = out.points;
   for (let c = 1; c < ends.length; c++) {
     const from = pts.length;
@@ -362,6 +387,8 @@ function packFills(b: FillsBuilder): Fills {
     fills: Uint16Array.from(b.fills),
     backgrounds: Uint16Array.from(b.backgrounds),
     rgb: Uint8Array.from(b.rgb),
+    patternOf: Uint32Array.from(b.patternOf),
+    patterns: Float64Array.from(b.patterns),
   };
 }
 
@@ -496,7 +523,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
 
   // the fills after the records (after the fonts when there are texts): 01 00, their count, each
   polyStarts[nPolys] = polyPoints.length / 2;
-  const fills: FillsBuilder = { points: [], contourStarts: [], fillContours: [], pens: [], fills: [], backgrounds: [], rgb: [] };
+  const fills: FillsBuilder = { points: [], contourStarts: [], fillContours: [], pens: [], fills: [], backgrounds: [], rgb: [], patternOf: [], patterns: [] };
   const nFills = fillGuids.length;
   if (nFills) {
     const first = indexOf(d, fillGuids[0], p, imageEnd);

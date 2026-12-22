@@ -16,7 +16,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BACK_OWN, fillContours, GEOMETRY_CLASSES, readGeometry, VIRTSY_CLASS, type ViewDrawing, type ViewKind } from "./geometry.ts";
+import { BACK_OWN, PATTERN_HEIGHT, fillContours, GEOMETRY_CLASSES, readGeometry, VIRTSY_CLASS, type ViewDrawing, type ViewKind } from "./geometry.ts";
 import { objectsInFile, OBJECT_DATA, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -159,7 +159,9 @@ function vectorImage(c: Payload): Bytes {
   for (const [x, y] of coords) v.f64(x, y);
   v.u16(1).u32(1).u32(2).u32(3).f64(Math.PI);
   v.u16(1).u32(3).u32(0).u32(5).u32(10);
-  v.zeros(100).guid(FILL);
+  // its pattern: a level plane, then a composite's skin (orientation 2, one cell across it: flags 0x21) from (0.25, 0.5), its X vector up
+  at = v.length;
+  v.f64(0, 0, 1, 0).u16(2).u16(2).u32(PATTERN_HEIGHT + 1).f64(0.25, 0.5, 0, 1, -0.2, 0).padTo(at, 100).guid(FILL);
   if (!fill23) v.zeros(7);
   return v;
 }
@@ -241,6 +243,7 @@ function drawingChecks(name: string, d: ViewDrawing | undefined, ox: number, oy:
   const f = d.fills;
   const contours = fillContours(f, 0);
   check(f.pens.length === 1 && f.pens[0] === 12 && f.fills[0] === 21 && f.backgrounds[0] === BACK_OWN && [...f.rgb].join() === "16,128,255", `${name}: a fill's pen, definition, background and colour`);
+  check(f.patternOf.join() === "1" && f.patterns.length === 7 && [PATTERN_HEIGHT + 1, ox + 0.25, oy + 0.5, 0, 1, -0.2, 0].every((v, i) => near(v, f.patterns[i])), `${name}: a fill's pattern: its flags, its origin moved by the drawing's, its vectors`);
   check(contours.length === 2 && contours[0].length / 2 === 39 && contours[1].length / 2 === 4, `${name}: fill outline (arc edge as points, first point not repeated) and hole`);
   if (contours.length === 2) {
     const o = contours[0];

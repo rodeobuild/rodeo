@@ -242,6 +242,8 @@ pub struct FillsB {
     fills: Vec<u16>,
     backgrounds: Vec<u16>,
     rgb: Vec<u8>,
+    pattern_of: Vec<u32>,
+    patterns: Vec<f64>,
 }
 
 /// One fill after the records, from its GUID, added to `out` (readFill); returns its GUID and where the next starts.
@@ -281,7 +283,9 @@ fn read_fill(d: &[u8], at: i64, ox: f64, oy: f64, out: &mut FillsB) -> R<(Guid, 
     for i in 0..n_ends {
         ends.push(u32(d, p + 4 * i) as i64);
     }
-    p += 4 * n_ends + FILL_TAIL;
+    p += 4 * n_ends;
+    let placed = p;
+    p += FILL_TAIL;
     if guid_at(d, p) != guid {
         return Err("fill: GUID not repeated".to_string());
     }
@@ -302,6 +306,14 @@ fn read_fill(d: &[u8], at: i64, ox: f64, oy: f64, out: &mut FillsB) -> R<(Guid, 
     out.rgb.push(byte(d, o + 38) as u8);
     out.rgb.push(byte(d, o + 40) as u8);
     out.rgb.push(byte(d, o + 42) as u8);
+    let (px, py) = (f64(d, placed + 40)?, f64(d, placed + 48)?);
+    let m = [f64(d, placed + 56)?, f64(d, placed + 64)?, f64(d, placed + 72)?, f64(d, placed + 80)?];
+    if px == 0.0 && py == 0.0 && m == [1.0, 0.0, 0.0, 1.0] && u16(d, placed + 32) == 0 {
+        out.pattern_of.push(0);
+    } else {
+        out.patterns.extend_from_slice(&[u32(d, placed + 36) as f64, px + ox, py + oy, m[0], m[1], m[2], m[3]]);
+        out.pattern_of.push((out.patterns.len() / 7) as u32);
+    }
     for c in 1..ends.len() {
         let from = out.points.len();
         // the contour repeats its first point at its end; walk its edges, expanding arcs
@@ -341,7 +353,16 @@ pub struct Fills {
     pub backgrounds: Vec<u16>,
     /// each fill's stored colour: its background's, where that is BACK_OWN
     pub rgb: Vec<u8>,
+    /// where each fill's pattern sits: 0 at the view's origin, upright and at its own size, else its place in `patterns`, from 1
+    pub pattern_of: Vec<u32>,
+    /// seven numbers a pattern: its flags (PATTERN_), its origin in the view (x, y) and its X and Y vectors (metres)
+    pub patterns: Vec<f64>,
 }
+
+/// A fill's pattern flags: a symbol fill's cell is as wide as the X vector is long, as high as the Y vector, and in proportion.
+pub const PATTERN_WIDTH: u32 = 16;
+pub const PATTERN_HEIGHT: u32 = 32;
+pub const PATTERN_PROPORTION: u32 = 64;
 
 /// A fill's background when it is no pen (geometry.ts): the window's own background, and the colour the fill stores. 0, no pen
 /// either, is a transparent one.
@@ -355,7 +376,7 @@ fn pack_fills(b: FillsB) -> Fills {
     contour_starts.push((b.points.len() / 2) as u32);
     let mut fill_contours = b.fill_contours;
     fill_contours.push(n_contours);
-    Fills { points: b.points, contour_starts, fill_contours, pens: b.pens, fills: b.fills, backgrounds: b.backgrounds, rgb: b.rgb }
+    Fills { points: b.points, contour_starts, fill_contours, pens: b.pens, fills: b.fills, backgrounds: b.backgrounds, rgb: b.rgb, pattern_of: b.pattern_of, patterns: b.patterns }
 }
 
 /// Fill k's contours as x, y pairs in the fills' points, the outline first (fillContours); none when the fill isn't there.
@@ -409,7 +430,9 @@ impl Drawing {
             .set("pens", Value::U16s(self.fills.pens.clone()))
             .set("fills", Value::U16s(self.fills.fills.clone()))
             .set("backgrounds", Value::U16s(self.fills.backgrounds.clone()))
-            .set("rgb", Value::Bytes(self.fills.rgb.clone()));
+            .set("rgb", Value::Bytes(self.fills.rgb.clone()))
+            .set("patternOf", Value::U32s(self.fills.pattern_of.clone()))
+            .set("patterns", Value::F64s(self.fills.patterns.clone()));
         let frame: Value = match self.frame {
             Some(m) => Value::F64s(m.to_vec()),
             None => Value::Null,

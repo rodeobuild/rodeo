@@ -14,7 +14,7 @@ use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup};
 use crate::building_walls::{nearest_rgb, walls_from_file_chain};
 use crate::drafting::read_drafting;
-use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, VIRTSY_CLASS};
+use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, VIRTSY_CLASS};
 use crate::image_colors::image_file_key;
 use crate::objects::{guid_text, parse_guid, Guid, Objects};
 use crate::placed_drawings::{read_placed_drawings, PlacedDrawing};
@@ -102,8 +102,8 @@ struct Sinks {
 
 /// The items of Archicad's own drawings in one view (archicadViewDrawings), packed: a view holds up to hundreds of thousands,
 /// and making, writing and dropping them as Values (several allocations each) took about 0.6 s of a run with 600,000. An item is
-/// its kind, its attributes by number and its numbers in millimetres; a polygon's point count is in `counts`. buildingRoute.ts's
-/// viewItems makes the very items from them, and `values` does here, for operation 350.
+/// its kind, its attributes by number and its numbers in millimetres; a polygon's point count and a hatch's stroke count are in
+/// `counts`. buildingRoute.ts's viewItems makes the very items from them, and `values` does here, for operation 350.
 #[derive(Default)]
 struct Drawn {
     kinds: Vec<u8>,
@@ -113,12 +113,28 @@ struct Drawn {
 }
 
 /// Drawn's kinds: a line (ax, ay, bx, by); an arc (centre x, y, radius, start and sweep in degrees); an ellipse's arc (centre
-/// x, y, both radii, start and sweep); a polygon, open or closed (its points).
+/// x, y, both radii, start and sweep); a polygon, open or closed (its points); a hatch (each stroke's ax, ay, bx, by).
 const DRAWN_LINE: u8 = 0;
 const DRAWN_ARC: u8 = 1;
 const DRAWN_ELLIPSE: u8 = 2;
 const DRAWN_OPEN: u8 = 3;
 const DRAWN_CLOSED: u8 = 4;
+const DRAWN_HATCH: u8 = 5;
+
+/// The most dashes one of a hatch's polylines takes (building.ts): a drawing's polyline holds 65,535 points, and is left out with more.
+const MAX_POLYLINE_STROKES: usize = 16_000;
+
+/// One of a hatch's shapes (strokesShapes in building.ts): a polyline through its dashes, the joins between dashes hidden, as
+/// Vectorworks keeps hatch strokes. `points` are each dash's two ends.
+fn hatch_value(points: Vec<P>) -> Value {
+    let strokes = points.len() / 2;
+    let shape = Obj::new().set("kind", "polyline").set("points", pts_value(points)).set("closed", Value::Bool(false));
+    if strokes > 1 {
+        shape.set("hidden", Value::Arr((0..strokes - 1).map(|i| Value::Num((2 * i + 1) as f64)).collect())).into()
+    } else {
+        shape.into()
+    }
+}
 
 impl Drawn {
     fn item(&mut self, kind: u8, style: u32) {
@@ -134,6 +150,15 @@ impl Drawn {
             self.numbers.extend_from_slice(&[p.x, p.y]);
         }
         self.counts.push(((self.numbers.len() - from) / 2) as u32);
+    }
+
+    /// A hatch's strokes, in millimetres, MAX_POLYLINE_STROKES an item.
+    fn hatch(&mut self, strokes: &[(P, P)], style: u32) {
+        for part in strokes.chunks(MAX_POLYLINE_STROKES) {
+            self.item(DRAWN_HATCH, style);
+            self.numbers.extend(part.iter().flat_map(|(a, b)| [a.x, a.y, b.x, b.y]));
+            self.counts.push(part.len() as u32);
+        }
     }
 
     /// Another's items after its own.
@@ -157,6 +182,10 @@ impl Drawn {
                 DRAWN_LINE => (line_value(p(0), p(2)), 4),
                 DRAWN_ARC => (arc(None, 3), 5),
                 DRAWN_ELLIPSE => (arc(Some(n[3]), 4), 6),
+                DRAWN_HATCH => {
+                    let ends = 2 * counts.next().copied().unwrap_or(0) as usize;
+                    (hatch_value((0..ends).map(|k| p(2 * k)).collect()), 2 * ends)
+                }
                 _ => {
                     let count = counts.next().copied().unwrap_or(0) as usize;
                     (polygon_value((0..count).map(|k| p(2 * k)).collect(), *kind == DRAWN_CLOSED), 2 * count)
@@ -648,15 +677,12 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
                 sinks.put_all(&sink, vec![record(&category, polygon_value(outline, true), Value::from(attrs), Value::Undefined, Value::Undefined)], &order);
             }
         }
-        // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
+        // the hatch
         if let Some(st) = strokes.as_ref().filter(|s| !s.is_empty()) {
-            let points: Vec<P> = st.iter().flat_map(|(a, b)| [*a, *b]).collect();
-            let mut shape = Obj::new().set("kind", "polyline").set("points", pts_value(points)).set("closed", Value::Bool(false));
-            if st.len() > 1 {
-                shape = shape.set("hidden", Value::Arr((0..st.len() - 1).map(|i| Value::Num((2 * i + 1) as f64)).collect()));
-            }
             let attrs = with_fill_zero(&setup.pen_of(f.get("pen")));
-            sinks.put_all(&sink, vec![record(&category, Value::from(shape), attrs, Value::Undefined, Value::Undefined)], &order);
+            let shapes = st.chunks(MAX_POLYLINE_STROKES).map(|part| hatch_value(part.iter().flat_map(|(a, b)| [*a, *b]).collect()));
+            let recs = shapes.map(|shape| record(&category, shape, attrs.clone(), Value::Undefined, Value::Undefined)).collect();
+            sinks.put_all(&sink, recs, &order);
         }
     }
     if hatched > 0 {
@@ -1259,9 +1285,48 @@ impl FillLook {
     }
 }
 
+/// viewFillPattern (building.ts): where a view drawing's fill places its pattern, as hatch_strokes and symbol_strokes read it: from
+/// its own origin along its own vectors, or from the view's origin. A symbol fill sized by its vectors (a composite's skin: one
+/// cell across its thickness) has them scaled so its cell is as wide or as high as they are long.
+fn fill_pattern(fills: &Fills, k: usize, def: &Value, unit: f64) -> Value {
+    let placed = |x: f64, y: f64, m: [f64; 4]| Value::from(Obj::new().set("origin", pt_value(P { x, y })).set("matrix", Value::F64s(m.to_vec())));
+    let at = fills.pattern_of[k] as usize;
+    if at == 0 {
+        return placed(0.0, 0.0, [1.0, 0.0, 0.0, 1.0]);
+    }
+    let n = &fills.patterns[7 * (at - 1)..7 * at];
+    let flags = n[0] as u32;
+    let [m00, m10, m01, m11] = [n[3], n[4], n[5], n[6]];
+    let (mut fx, mut fy) = (1.0, 1.0);
+    let symbol = def.get("symbol");
+    if truthy(symbol) {
+        let spacing = def.get("spacing");
+        let width = (field(symbol.get("x"), "x") * field(spacing, "x") * unit).abs();
+        let height = (field(symbol.get("y"), "y") * field(spacing, "y") * unit).abs();
+        let by_width = flags & PATTERN_WIDTH != 0 && width > 0.0;
+        let by_height = flags & PATTERN_HEIGHT != 0 && height > 0.0;
+        if by_width {
+            fx = M / width;
+        }
+        if by_height {
+            fy = M / height;
+        }
+        if flags & PATTERN_PROPORTION != 0 && by_width != by_height {
+            let (lx, ly) = (js::hypot2(m00, m10), js::hypot2(m01, m11));
+            if by_height && lx > 0.0 {
+                fx = (ly * fy) / lx;
+            }
+            if by_width && ly > 0.0 {
+                fy = (lx * fx) / ly;
+            }
+        }
+    }
+    placed(n[1], n[2], [m00 * fx, m10 * fx, m01 * fy, m11 * fy])
+}
+
 /// archicadViewDrawings (building.ts): Archicad's own drawing of each element in each section, elevation, interior elevation and
 /// 3D document (geometry.rs), on its view's layer in the view's coordinates, with the drafting's pens and each fill's colour as
-/// FillLook has it, packed in the view's `drawn`: every drawing's fills first, then every drawing's lines. The drawings a view
+/// FillLook has it, its hatch over it placed by fill_pattern, packed in the view's `drawn`: every drawing's fills first, then every drawing's lines. The drawings a view
 /// leaves out are not drawn, unless it has no other. `palette` is the drawing's colours. A drawing in no such view is left once
 /// its references say so, its records not read.
 fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databases: &Value, attributes: &Value, palette: &Value) -> Result<(), String> {
@@ -1271,6 +1336,18 @@ fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databa
     }
     let mut styles = DrawnStyles::default();
     let mut look = FillLook::of(attributes, palette);
+    // the fills with a hatch, by index
+    let hatched: HashMap<u16, (&Value, bool)> = arr(attributes.get("fills"))
+        .iter()
+        .map(|f| (fnum(f.get("index")) as u16, (f, f.get("kind").as_str())))
+        .collect::<HashMap<_, _>>()
+        .into_iter()
+        .filter_map(|(index, (f, kind))| match kind {
+            Some("vectorial") => Some((index, (f, false))),
+            Some("symbol") => Some((index, (f, true))),
+            _ => None,
+        })
+        .collect();
     // each view's lines, by its place in the sinks' views, kept apart until all its fills are in
     let mut lines: HashMap<usize, Drawn> = HashMap::new();
     let mut category: Option<Value> = None;
@@ -1296,6 +1373,7 @@ fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databa
             if category.is_none() {
                 category = Some(setup.category_of(&Value::Null)?);
             }
+            let scale = sinks.scale(&Sink::View(index));
             let under = &mut sinks.views[index].drawn;
             let out = lines.entry(index).or_default();
             let before = under.kinds.len() + out.kinds.len();
@@ -1336,12 +1414,42 @@ fn view_drawings(setup: &mut Setup, sinks: &mut Sinks, objects: &Objects, databa
                 let ring = |c: &[f64]| -> Vec<P> { c.chunks_exact(2).map(|p| draft_point(p[0], p[1])).collect() };
                 let mut contours = fill_contours(&g.fills, k).filter(|c| c.len() >= 6);
                 let Some(outline) = contours.next() else { continue };
-                let Some(style) = look.look(setup, &g.fills, k).map(|l| styles.fill(l)) else { continue };
                 let holes: Vec<Vec<P>> = contours.map(ring).collect();
-                if holes.is_empty() {
-                    under.polygon(outline.chunks_exact(2).map(|p| draft_point(p[0], p[1])), true, style);
+                if let Some(style) = look.look(setup, &g.fills, k).map(|l| styles.fill(l)) {
+                    if holes.is_empty() {
+                        under.polygon(outline.chunks_exact(2).map(|p| draft_point(p[0], p[1])), true, style);
+                    } else {
+                        under.polygon(keyhole(&ring(outline), &holes).into_iter(), true, style);
+                    }
+                }
+                // a cut part's hatch over its background: a symbol fill's filled shapes, then the strokes
+                let Some(&(def, is_symbol)) = hatched.get(&g.fills.fills[k]) else { continue };
+                let mut rings = vec![ring(outline)];
+                rings.extend(holes);
+                let unit = M * if truthy(def.get("scaled")) { 1.0 } else { scale };
+                let placed = fill_pattern(&g.fills, k, def, unit);
+                let pen = g.fills.pens[k];
+                let strokes = if is_symbol {
+                    let Some(symbol) = symbol_strokes(&rings, def, &placed, unit, 0.25 * scale) else { continue };
+                    if let Value::Num(ink) = setup.color_of_pen(&Value::Num(pen as f64)) {
+                        for sh in &symbol.filled {
+                            let Some(first) = sh.first() else {
+                                return Err(rodeo_format::wasm::to_typescript("a symbol fill's shape with no rings"));
+                            };
+                            let style = styles.fill((ink, 100));
+                            if sh.len() > 1 {
+                                under.polygon(keyhole(first, &sh[1..]).into_iter(), true, style);
+                            } else {
+                                under.polygon(first.iter().copied(), true, style);
+                            }
+                        }
+                    }
+                    symbol.strokes
                 } else {
-                    under.polygon(keyhole(&ring(outline), &holes).into_iter(), true, style);
+                    hatch_strokes(&rings, def, &placed, unit).unwrap_or_default()
+                };
+                if !strokes.is_empty() {
+                    under.hatch(&strokes, styles.polyline(setup, pen));
                 }
             }
             drawn |= under.kinds.len() + out.kinds.len() > before;

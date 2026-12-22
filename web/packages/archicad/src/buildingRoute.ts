@@ -73,7 +73,7 @@ type ViewItem = ArchicadView["items"][number];
 
 /**
  * Archicad's own drawings of a view's elements (archicadViewDrawings) as the module packs them (../rust/src/building_drafting.rs,
- * Drawn): each item's kind and its attributes by number, a polygon's count of points in `counts`, and the items' numbers one after
+ * Drawn): each item's kind and its attributes by number, a polygon's count of points or a hatch's of strokes in `counts`, and the items' numbers one after
  * another, in millimetres. They are most of what a project with sections and elevations draws (hundreds of thousands of items):
  * making, writing and dropping a Value for each took the module about 0.6 s on a project with 600,000, and four typed arrays a
  * view halve the answer.
@@ -107,6 +107,14 @@ function viewItems(drawn: DrawnItems, styles: readonly ViewItem["attrs"][], cate
     } else if (kind === 2) {
       shape = { kind: "arc", center: { x: n[at]!, y: n[at + 1]! }, radius: n[at + 2]!, radiusY: n[at + 3]!, startAngle: n[at + 4]!, sweepAngle: n[at + 5]! };
       at += 6;
+    } else if (kind === 5) {
+      // a hatch: each stroke's two ends, the joins between strokes hidden (building.ts's strokesShapes)
+      const strokes = counts[polygon++]!;
+      const points = new Array<{ x: number; y: number }>(2 * strokes);
+      for (let k = 0; k < points.length; k++, at += 2) points[k] = { x: n[at]!, y: n[at + 1]! };
+      const hidden = new Array<number>(Math.max(0, strokes - 1));
+      for (let k = 0; k < hidden.length; k++) hidden[k] = 2 * k + 1;
+      shape = { kind: "polyline", points, closed: false, ...(hidden.length ? { hidden } : {}) };
     } else {
       const count = counts[polygon++]!;
       const points = new Array<{ x: number; y: number }>(count);
