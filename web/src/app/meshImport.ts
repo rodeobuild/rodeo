@@ -34,7 +34,7 @@ import type { IfcExtras } from "@rodeo.build/ifc/read";
 import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "@rodeo.build/ifc/ifcIdentity";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
-import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { cloudNode, countOf, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
@@ -58,7 +58,6 @@ import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
-import { lazWasm } from "./lazLoader.ts";
 import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { meshReader } from "./meshReaders.ts";
@@ -546,12 +545,6 @@ async function readModel(format: Format, file: File, c: ImportCard, siblings: re
   const { name } = file;
   const bytes = new Uint8Array(await file.arrayBuffer());
   switch (format) {
-    // a scan's points, as a point-cloud object per LAS classification, each in a class of its own
-    case "las": {
-      // a .laz (and a COPC file) is decoded first, with laz-perf (@rodeo.build/las), whose WebAssembly the editor locates
-      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/las"), import("@rodeo.build/vwx/pointcloud")]);
-      return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
-    }
     case "3dm": {
       // rhino.wasm reads the chunks rhino3dm does not give (pages, properties, linetypes, mappings), beside rhino3dm
       const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);

@@ -66,6 +66,20 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   Chromium and compares the models to the bit, whole and cut in half: 94 public files of 34 kinds, 0 differences, the same
   errors. STEP, IGES, BREP, ACIS and FreeCAD have their own worker (`web/src/app/occtRead.ts`; see [formats](formats.md)).
   Still read on the page: Rhino (its progress and rhino3dm), LAS, DXF, DWG and DGN. What holds the page now is placing.
+- **LAS and LAZ off the page** (`web/src/app/meshReaders.ts`, the `las` entry; `meshImport.ts` loses its own case), 2026-12-22:
+  laz-perf is located in a worker the same way the page locates it (lazLoader.ts), so a LAS or LAZ file of 1 MB or more is read
+  in meshRead's worker like the other readers. Its model is the same to the bit: `web/scripts/mesh-read-check.ts` (`laz` read as
+  `las`), 22 public files of 28 LAS and 29 LAZ (every fourth by size), whole and halved, 0 differences, the same errors.
+  `open-freeze-bench` on the 3.2 MB LAZ: first open held 475 and 507 ms
+  before (two runs), 58 and 110 after; longest stretch 363 and 370 → 58 and 60; total 657 and 666 → 674 and 680 (+2 to 3%,
+  inside the run-to-run spread of 20 to 40 ms; the worker starts and compiles laz-perf on each first read). The 6 MB uncompressed
+  LAS was already held for 56 ms and stays on the page's reader for its size (a LAS is not compressed: nothing to decode).
+- **Reading DXF, DWG and DGN: what the page holds** (2026-12-22, `web/scripts/_aside_clone_bench.ts`, Node, parse in TypeScript
+  and then structuredClone of the drawing, medians of 7; the object counts are the drawing's): DXF example_2000 (1.4 MB): parse
+  17 ms, clone 15 ms, 57,116 objects; DWG libredwg-2004-material (1.5 MB): parse 7, clone 0, 231 objects; DWG libredwg-2018
+  Dynblocks (2.2 MB): parse 156, clone 60, 169,792 objects; DGN 1264t (5.3 MB): parse 28, clone 95, 278,146 objects. So a
+  plain hand-over of a parsed drawing costs about what the parse saves for DXF and DGN. (The page's split between reading and
+  placing is measured in the browser below, not yet.)
 - **Workers built in pieces** (`web/vite.config.ts`, `worker.format`), 2026-12-22: Vite builds a worker as one file unless
   told otherwise, so the converter's worker was 8.1 MB and fetched whole to read one file. As ES modules it starts with 2.1 MB
   and fetches the reader it needs: a DWG converted to PDF fetches 2.6 MB of script in all (was 8.2), a SketchUp file 3.7

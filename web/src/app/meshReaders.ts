@@ -133,6 +133,13 @@ export const MESH_READERS = {
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     },
   },
+  // a scan's points, a LAS file's, or a LAZ's (laz-perf decodes it, its WebAssembly found where Vite serves it: lazLoader.ts), as a point-cloud object per class
+  las: {
+    read: async (bytes) => {
+      const [{ readLasFile }, { cloudToMeshFile }, { lazWasm }] = await Promise.all([import("@rodeo.build/las"), import("@rodeo.build/vwx/pointcloud"), import("./lazLoader.ts")]);
+      return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
+    },
+  },
   // an Esri scene layer package: a projected layer far from 0 is moved to the origin, as a survey is
   i3s: { read: async (bytes, name) => nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name)) },
   // the attribute file (.att) beside it, found by its base name in any case

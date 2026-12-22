@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { createServer } from "vite";
 
-const FORMAT: Record<string, string> = { glb: "gltf", gml: "citygml", usdz: "usd", usda: "usd", usdc: "usd", x3d: "wrl", xml: "landxml", att: "", nwc: "nwd", ma: "maya", mb: "maya", kmz: "dae", bgeo: "houdini", geo: "houdini" };
+const FORMAT: Record<string, string> = { las: "las", laz: "las", glb: "gltf", gml: "citygml", usdz: "usd", usda: "usd", usdc: "usd", x3d: "wrl", xml: "landxml", att: "", nwc: "nwd", ma: "maya", mb: "maya", kmz: "dae", bgeo: "houdini", geo: "houdini" };
 const files = process.argv.slice(2);
 if (!files.length) throw new Error("npx tsx scripts/mesh-read-check.ts <file>...");
 const pw = createRequire(execSync("npm root -g").toString().trim() + "/")("playwright") as { chromium: { launch(o: object): Promise<any> } };
