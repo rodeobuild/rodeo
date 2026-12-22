@@ -10,7 +10,12 @@ pub fn is_term(c: char) -> bool {
 
 /// JavaScript's \s.
 pub fn is_ws(c: char) -> bool {
-    js::is_space(c)
+    // the ASCII spaces first (js::is_space's own list), so the common case is a comparison
+    if c.is_ascii() {
+        matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ')
+    } else {
+        js::is_space(c)
+    }
 }
 
 /// `text.split(/\r?\n|\r/)`
@@ -38,6 +43,11 @@ pub fn split_lines(text: &str) -> Vec<&str> {
 
 /// `/^\s*KW\s+(.+?)\s*$/` on a line (no flags): the group, or None when the line does not match.
 pub fn keyword_arg(line: &str, kw: &str) -> Option<String> {
+    // a line that does not start with the keyword (almost every line of an OBJ) is None without the characters being listed
+    let head = line.trim_start_matches(is_ws);
+    if !head.starts_with(kw) {
+        return None;
+    }
     let c: Vec<char> = line.chars().collect();
     let n = c.len();
     let mut i = 0;
@@ -77,34 +87,18 @@ pub fn keyword_arg(line: &str, kw: &str) -> Option<String> {
 
 /// `/^\s*(\S+)\s*(.*?)\s*$/` on a line: its first word and the rest without its spaces, or None.
 pub fn word_and_rest(line: &str) -> Option<(String, String)> {
-    let c: Vec<char> = line.chars().collect();
-    let n = c.len();
-    let mut i = 0;
-    while i < n && is_ws(c[i]) {
-        i += 1;
-    }
-    if i >= n {
+    // the same groups read on the string: the first word, then the rest with its spaces at both ends taken off
+    let t = line.trim_start_matches(is_ws);
+    if t.is_empty() {
         return None;
     }
-    let mut t = i;
-    while t < n && !is_ws(c[t]) {
-        t += 1;
-    }
-    let word: String = c[i..t].iter().collect();
-    let mut u = t;
-    while u < n && is_ws(c[u]) {
-        u += 1;
-    }
-    let mut last = u;
-    for (k, &ch) in c.iter().enumerate().skip(u) {
-        if !is_ws(ch) {
-            last = k + 1;
-        }
-    }
-    if c[u..last].iter().any(|&ch| is_term(ch)) {
+    let word_end = t.find(is_ws).unwrap_or(t.len());
+    let after = t[word_end..].trim_start_matches(is_ws);
+    let rest = after.trim_end_matches(is_ws);
+    if rest.chars().any(is_term) {
         return None;
     }
-    Some((word, c[u..last].iter().collect()))
+    Some((t[..word_end].to_string(), rest.to_string()))
 }
 
 /// Whether `/^\s*(#|v\s|vn\s|vt\s|o\s|g\s|mtllib|usemtl|f\s|s\s)/m` finds a match in the text.
