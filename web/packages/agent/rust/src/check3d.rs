@@ -24,7 +24,7 @@ struct Hole {
 pub struct Closure {
     triangles: usize,
     edges: usize,
-    open: usize,
+    pub open: usize,
     overlaps: usize,
     holes: Vec<Hole>,
 }

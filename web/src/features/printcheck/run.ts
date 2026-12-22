@@ -2,6 +2,7 @@
 // the editor goes on while a large model is read; here on the page where a worker can't start.
 
 import { printCheck, type PrintCheck, type PrintLimits, type PrintSolid } from "@rodeo.build/agent/print3d";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 
 export interface CheckRequest {
@@ -68,11 +69,20 @@ function start(): Worker {
   return w;
 }
 
+/**
+ * agent.wasm starts here too, in the background, for a page where no worker can (not waited for: until it is in use,
+ * printCheck runs its TypeScript, to the same answers).
+ */
+function startModule(): void {
+  void withWasm(import("@rodeo.build/agent/wasm"), "agent").catch(() => undefined);
+}
+
 /** Checks `solids`; their faces are gone from here afterwards. */
 export function runPrintCheck(solids: readonly PrintSolid[], limits: PrintLimits): Promise<PrintCheck> {
   try {
     worker ??= start();
   } catch {
+    startModule();
     return Promise.resolve().then(() => printCheck(solids, limits));
   }
   const n = ++count;
