@@ -60,6 +60,10 @@ None open (2026-12-21).
 
 - dragChange (attribute mapping's 3D maths, geom op 4104, fast lane), bare harness 2026-12-21: routed 176 ns against TypeScript 165 to 190 (level; was 4.0 ms against 2.9 for 20,000 commits, about 55 ns over).
 
+## Memory, measured 2026-12-22 (team memory)
+
+- Pick 4006 (gatherSelection by key), 1,000,000 triangles in 20 groups, 324,000 picked, warm median of 5 (`measure` in the team scratchpad, geom.wasm as committed): hold alone (empty pick) 42.4 MB of module memory; hold and a 324,000-triangle gather 107.1 MB; warm gather 1.2 to 1.3 ms. The kept copy is the group's own 36 bytes a triangle (f32 positions, i32 runs, one 16-number matrix a set): no duplicate, no f64 boxes, no spare tree. The rest is the answer: the gather's output list, its encoded room (out plus room, about 23 MB for 11.7 MB of answer) and the module's allocator doubling on growth. Tried and dropped: taking the decoded arrays into the kept group instead of cloning (hold alone 49.3 MB, full 120.8 MB; noise of the allocator, no gain), and holding in 256K-number pieces with holdStart and holdPart (hold alone 44.6 MB, full 111.4 MB). Left: the answer's double write needs the value encoder (format), and the call's 4x input reserve is format's (rodeo_format wasm.rs `RESERVE_PER_BYTE`).
+
 ## Notes
 
 Team Z found unbounded `divide` recursion in solid.rs and solidOps.ts (Solid Edit's subdivision): bounded in neither
