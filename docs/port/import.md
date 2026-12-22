@@ -441,3 +441,35 @@ measured with `--cpu-prof` over 30 opens in one process, through an esbuild bund
   `defineProperty`); in a tsx profile that is about a third of `addObjectGroups`' own time (`__name` 280 ms of 6.5 s), and
   it is not in the app's build. Profile an esbuild bundle of the harness (`esbuild --bundle --platform=node --sourcemap`,
   placed two folders below `web/` so the modules resolve) and map its positions back with the source map.
+
+## Slab copies and list copies: tried, not kept (2026-12-22, team slab)
+
+Nothing in the code changed: both ideas were measured and dropped. The numbers are here so the next team does not repeat them.
+
+- **Records copied into slabs** (`instantiateQuickly`, edit.ts: each template record's `slice()` as a subarray of a 64 KB slab,
+  8-byte aligned, records over 4 KB keep a buffer of their own). Node microbench, 30,000 records of 120 bytes: `slice` 5.8 ms,
+  slab 1.6 ms. Flow-bench (fresh processes, alternating, five each; open, median): DGN 1264t 242 to 237 ms (new faster in
+  5 of 5 pairs), DXF 2018 318 to 311 (5 of 5), DWG 2018 259 to 254 (4 of 5); IFC4 house 995 to 986, JT san2 1,010 to 1,001,
+  SweetHome flat 2,330 to 2,325 (within noise). Peaks: DXF 396 to 385 MB, DWG 369 to 358, DGN 346 to 349, JT 1,234 to 1,234.
+  The vwx stage is unchanged on all of them and the output hashes are equal on the six files. Dropped: about 4 ms of a 240 ms
+  open, mixed peaks, and a risk: a slab lives as long as any record in it, and a structured clone copies a whole slab
+  (drawingWrite.ts posts `records: [...parts.datas]` to its worker; the sharing is kept, the bytes are the slab's).
+- **Where it is safe to share a buffer.** Grepped `web/packages/vwx/src`, `web/src/app`, `web/src/convert`, `web/src/import`
+  and `web/src/features` for `.buffer`, `byteLength` against a buffer's, `postMessage` and transfers. Record views are all
+  offset-aware: cloudObject.ts (117-173, the readers check alignment; `cloudBody` makes its own buffer), edit.ts (560,
+  `byteOffset` in the compare), heldModel.ts (184: records back to back in one buffer already go as one copy), wallBreaks,
+  legacyOld, vwxDimension, model3d, docScripts, meshPlanLines. Not records: recordDelta.ts (179, 292 copy into `new
+  Uint8Array(a)`), planCloud, settings, worksheet, warm.ts. Transfers of record buffers: none (texture, mesh and inflate
+  workers transfer their own arrays); the one structured clone of records is drawingWrite.ts's.
+- **The mesh's records are already in slabs.** meshPlace.ts's `RecordRoom` cuts face records from 1 MB chunks (no alignment
+  kept), and op 925 returns one buffer per call that its records are `subarray`s of. The JT's per-triangle record buffers
+  are therefore not buffers of their own; the 1.5 million `Rec` objects and their views are what is left (import.md above).
+- **Lists (not done).** The rebuild walk makes `walked` and then `Chunked.of(walked)` copies it into chunks (12 MB on the JT).
+  Both are needed: `buildTree` takes the flat array and the chunk table is what `spliceRuns` shares, so only a chunk builder
+  that walks straight into chunks would save the copy (under 1% of the JT's 1,646 MB write peak). `record()`'s
+  `before.slice(s, eb)` and `after.slice(s, ea)` run on editor commits only: a temporary trace showed no call on the three
+  open-and-write flows tried (DGN, DWG, JT). Each costs 8 bytes a record of the changed span, transient (24 MB for a
+  whole-drawing edit of 1.5 million records). Holding a range would change undoSteps.ts's readers (`cutDown`, `openStep`,
+  `sharedRuns`), which is a change to undo, not to placing: left for an ops-bench case that shows it.
+- **Not run.** ops-bench and the undo, timelapse and collab checks (no change to measure). Hashes checked only on the six
+  files above, not 60.
