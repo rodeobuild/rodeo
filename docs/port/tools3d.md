@@ -73,6 +73,18 @@ None open (2026-12-21).
     reserve in `rodeo_format` (all 79 modules rebuilt) would save next to nothing: not done.
   - Tried and dropped: taking the decoded arrays into the kept group instead of cloning them (20 groups 120.8 MB against 107.1): the allocator, not a copy, moved the numbers.
 
+## Simplify Mesh and Marionette, measured 2026-12-22 (team memory, round 2)
+
+- Simplify Mesh (vwx op 120, decimate.rs), median of 5 warm (`measure.mts`, `big.mts` in the team scratchpad; module memory is the instance's memory.buffer; process peak is the process's max RSS):
+  - 1,000,000 triangles, keep 0.5: 1301 to 1388 ms before, 1390 ms after (level). One call on its own: module memory 434 MB before, 402 MB after; process peak 724 MB before, 697 MB after.
+  - 2,000 bodies of 512 triangles, keep 0.5: 250 to 260 ms before, 243 ms after (about 7% less). Module memory after the whole run 690 MB before, 658 MB after.
+  - Output identical to the bit: digests of every output match the committed module (1M body and the 2,000 bodies).
+  - What changed: one reused state per module (its buffers keep their capacity, no allocation per body); a point's triangles are a linked list in one pool, not a Vec per point; wedge keys (with carried values) are one arena with hash chains, not a Vec per wedge; a state that grew past 262,144 triangles is let go after its call, so a big body does not hold its size for the small ones; maps that grew for a big mesh are let go before a small one (clearing a big table cost each small call).
+  - Tried and dropped: reserving the input's full size for the position and edge maps (2 M points reserved for 0.5 M used: 130 MB of nothing; the single-call peak went to 648 MB until the over-reserves were removed).
+  - Checks: decimateWasm.check.ts (1,210 comparisons, 0 differences), bigMeshSimplify.check.ts, meshSimplifyWasm.check.ts, simplifiedMeshWasm.check.ts pass. Planted fault: held flags not cleared between meshes, decimateWasm.check.ts FAILED with 1,358 differences; restored, passes.
+- Marionette (the reader, marionette.ts): not worth doing. 200 made-up nodes read here: nodes 0.93 ms, wires 0.65 ms, networks 0.58 ms (median of 5, warm). The reader carries no lists between nodes: a node has two ports and its controls (scalars), and the networks hold references to the nodes that already exist; nothing passes 10,000-item lists. Its lists are cached per drawing version (listCache), so nothing is copied per call. Nothing changed.
+
+
 ## Notes
 
 Team Z found unbounded `divide` recursion in solid.rs and solidOps.ts (Solid Edit's subdivision): bounded in neither
