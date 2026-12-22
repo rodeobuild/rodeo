@@ -10,7 +10,38 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
+
+/// A multiplicative hash for the maps here, which are only looked up (never iterated), so their answers don't depend on
+/// the hash: SipHash spent a fifth of a weld's time.
+#[derive(Default)]
+struct Fx(u64);
+
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_i32(&mut self, i: i32) {
+        self.write_u64(i as u32 as u64);
+    }
+    fn write_i64(&mut self, i: i64) {
+        self.write_u64(i as u64);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.write_u64(i as u64);
+    }
+}
+
+type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 type V3 = [f64; 3];
 
@@ -62,7 +93,7 @@ fn weld(t: &[f64], near: f64) -> (Vec<usize>, usize) {
     let mut of = vec![0usize; corners];
     let mut pts: Vec<f64> = Vec::new();
     let mut next: Vec<i64> = Vec::new();
-    let mut cells: HashMap<i32, i64> = HashMap::new();
+    let mut cells: FxMap<i32, i64> = FxMap::default();
     // wide cells, so a corner is seldom near enough to a cell's side to need the next one looked in
     let wide = near * 64.0;
     let mut cell = [0.0f64; 3];
@@ -145,17 +176,25 @@ struct Solid {
     /// 9 numbers a triangle (each a 32-bit coordinate's value)
     t: Vec<f64>,
     order: Vec<usize>,
+    /// the triangles in the order the tree's leaves hold them (9 numbers each, the values exact as f32), so a leaf reads
+    /// its triangles in a row
+    leaf: Vec<f32>,
     /// 6 a node: its box
     boxes: Vec<f64>,
     /// a node's first child (the other follows it), or -1 - its first triangle
     child: Vec<i32>,
     count: Vec<i32>,
+    /// each triangle's twice-area and normal (normal's answer), computed once
+    area2: Vec<f64>,
+    nrm: Vec<V3>,
     /// the shell each triangle is of
     shell: Vec<usize>,
     nshells: usize,
     /// by shell: 1 for one that is material, -1 for a hollow in another
     sign: Vec<i8>,
     stack: RefCell<Vec<usize>>,
+    /// the parity of each shell along a ray, reused between rays
+    odd: RefCell<Vec<u8>>,
 }
 
 /// The triangles' box tree, as the TypeScript's grow builds it (the same partitions, the same node order).
@@ -232,7 +271,7 @@ fn shells(t: &[f64], n: usize, eps: f64) -> (Vec<usize>, usize) {
         join(&mut parent, corner[i * 3], corner[i * 3 + 1]);
         join(&mut parent, corner[i * 3], corner[i * 3 + 2]);
     }
-    let mut names: HashMap<usize, usize> = HashMap::new();
+    let mut names: FxMap<usize, usize> = FxMap::default();
     let mut of = vec![0usize; n];
     for i in 0..n {
         let r = root(&mut parent, corner[i * 3]);
@@ -266,6 +305,19 @@ impl Solid {
         let mut count = vec![0i32; (2 * n).max(1)];
         grow(&t, n, &mut order, &mut boxes, &mut child, &mut count);
         let (shell, nshells) = shells(&t, n, eps);
+        let mut leaf = vec![0f32; n * 9];
+        for q in 0..n {
+            for c in 0..9 {
+                leaf[q * 9 + c] = t[order[q] * 9 + c] as f32;
+            }
+        }
+        let mut area2 = Vec::with_capacity(n);
+        let mut nrm = Vec::with_capacity(n);
+        for i in 0..n {
+            let (a, v) = normal_of(&t, i);
+            area2.push(a);
+            nrm.push(v);
+        }
         let mut s = Solid {
             id,
             n,
@@ -274,13 +326,17 @@ impl Solid {
             eps,
             t,
             order,
+            leaf,
             boxes,
             child,
             count,
+            area2,
+            nrm,
             shell,
             nshells,
             sign: vec![1i8; nshells],
             stack: RefCell::new(Vec::new()),
+            odd: RefCell::new(Vec::new()),
         };
         if nshells > 1 {
             s.sign = s.hollows(nshells);
@@ -326,11 +382,11 @@ impl Solid {
             let first = (-1 - self.child[node]) as usize;
             for q in first..first + self.count[node] as usize {
                 let tri = self.order[q];
-                let i = tri * 9;
-                let t = &self.t;
-                let (ax, ay, az) = (t[i], t[i + 1], t[i + 2]);
-                let (e1x, e1y, e1z) = (t[i + 3] - ax, t[i + 4] - ay, t[i + 5] - az);
-                let (e2x, e2y, e2z) = (t[i + 6] - ax, t[i + 7] - ay, t[i + 8] - az);
+                let i = q * 9;
+                let t = &self.leaf;
+                let (ax, ay, az) = (t[i] as f64, t[i + 1] as f64, t[i + 2] as f64);
+                let (e1x, e1y, e1z) = (t[i + 3] as f64 - ax, t[i + 4] as f64 - ay, t[i + 5] as f64 - az);
+                let (e2x, e2y, e2z) = (t[i + 6] as f64 - ax, t[i + 7] as f64 - ay, t[i + 8] as f64 - az);
                 let px = d[1] * e2z - d[2] * e2y;
                 let py = d[2] * e2x - d[0] * e2z;
                 let pz = d[0] * e2y - d[1] * e2x;
@@ -408,8 +464,13 @@ impl Solid {
         odd
     }
 
+    /// Whether the material is on the way of a line from `at` along `d`: the shells it crosses an odd number of times,
+    /// summed by their signs. The parities are the solid's own buffer, reused between rays.
     fn material_along(&self, at: V3, d: V3) -> bool {
-        let odd = self.crossings(at, d);
+        let mut odd = self.odd.borrow_mut();
+        odd.clear();
+        odd.resize(self.nshells, 0);
+        self.cross(at, d, f64::INFINITY, |_, i| odd[self.shell[i]] ^= 1);
         let mut depth = 0i32;
         for s in 0..odd.len() {
             if odd[s] != 0 {
@@ -439,14 +500,18 @@ impl Solid {
     /// Twice a triangle's area (the length of its cross product, as Math.hypot gives it), and its normal (length 1),
     /// either way round.
     fn normal(&self, i: usize) -> (f64, V3) {
-        let t = &self.t;
-        let o = i * 9;
-        let a = [t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]];
-        let b = [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]];
-        let n: V3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-        let l = js::hypot3(n[0], n[1], n[2]);
-        (l, if l > 0.0 { [n[0] / l, n[1] / l, n[2] / l] } else { n })
+        (self.area2[i], self.nrm[i])
     }
+}
+
+/// normal, for triangle i of `t`: the cross product's length (Math.hypot), and its direction (length 1 when it has one).
+fn normal_of(t: &[f64], i: usize) -> (f64, V3) {
+    let o = i * 9;
+    let a = [t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]];
+    let b = [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]];
+    let n: V3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let l = js::hypot3(n[0], n[1], n[2]);
+    (l, if l > 0.0 { [n[0] / l, n[1] / l, n[2] / l] } else { n })
 }
 
 /// The k-th of a run of points spread evenly over a triangle, as shares of its three corners; never on an edge.
@@ -550,6 +615,7 @@ fn thin_walls(solids: &[Solid], wall: f64) -> Vec<Wall> {
     for (si, s) in solids.iter().enumerate() {
         let mut found: Vec<Wall> = Vec::new();
         let h = js::max(4.0 * s.eps, wall * 0.01);
+        let mut hits: Vec<f64> = Vec::new();
         for i in (0..s.n).step_by(step) {
             let (area2, n) = s.normal(i);
             if area2 <= s.eps * s.eps {
@@ -561,7 +627,7 @@ fn thin_walls(solids: &[Solid], wall: f64) -> Vec<Wall> {
                 let at: V3 = [0, 1, 2].map(|c| s.t[i * 9 + c] * w[0] + s.t[i * 9 + 3 + c] * w[1] + s.t[i * 9 + 6 + c] * w[2]);
                 for way in [1.0f64, -1.0] {
                     let d: V3 = [n[0] * way, n[1] * way, n[2] * way];
-                    let mut hits: Vec<f64> = Vec::new();
+                    hits.clear();
                     s.cross(at, d, wall * 0.99, |t, j| {
                         let m = s.normal(j).1;
                         if t > 2.0 * s.eps && (m[0] * d[0] + m[1] * d[1] + m[2] * d[2]).abs() >= PARALLEL {
@@ -638,7 +704,7 @@ fn overhangs(solids: &[Solid], limit: f64, up: usize) -> Vec<Hang> {
     }
     // the faces with air under them and material over them, by solid in first-seen order
     let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
-    let mut slot: HashMap<usize, usize> = HashMap::new();
+    let mut slot: FxMap<usize, usize> = FxMap::default();
     for (fi, f) in all.iter().enumerate() {
         let s = &solids[f.solid];
         let w = spread(0);
@@ -675,7 +741,7 @@ fn overhangs(solids: &[Solid], limit: f64, up: usize) -> Vec<Hang> {
             join(&mut parent, corner[k * 3], corner[k * 3 + 1]);
             join(&mut parent, corner[k * 3], corner[k * 3 + 2]);
         }
-        let mut gmap: HashMap<usize, usize> = HashMap::new();
+        let mut gmap: FxMap<usize, usize> = FxMap::default();
         let mut gs: Vec<Vec<usize>> = Vec::new();
         for k in 0..list.len() {
             let r = root(&mut parent, corner[k * 3]);
@@ -853,7 +919,7 @@ fn touching(pieces: &[&Part], tris: &[f64]) -> Vec<Vec<usize>> {
             corner += 1;
         }
     }
-    let mut map: HashMap<usize, usize> = HashMap::new();
+    let mut map: FxMap<usize, usize> = FxMap::default();
     let mut sets: Vec<Vec<usize>> = Vec::new();
     for i in 0..pieces.len() {
         let r = root(&mut parent, count + i);
