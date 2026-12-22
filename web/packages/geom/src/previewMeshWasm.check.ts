@@ -120,12 +120,17 @@ function cloud(count: number, colour: PlacedCloud["colour"], opts: { rgb?: boole
 }
 
 let cases = 0;
-function run(label: string, list: Pick<Mesh3D, "triangles" | "color">[], limit: number): void {
+function run(label: string, list: Pick<Mesh3D, "triangles" | "color">[], limit: number, mayFallBack = false): void {
   cases++;
   const h0 = handedBack;
+  const a0 = moduleAnswers;
   const routed = previewOfMeshes(list, limit);
-  // a limit that is not a whole number or not >= 0 is the TypeScript's by design: only the others must reach the module
-  if (Number.isInteger(limit) && limit >= 0) check(handedBack === h0, `${label}: the module answered (handed back ${handedBack - h0})`);
+  const total = list.reduce((n, m) => (m.triangles.length >= 9 ? n + Math.floor(m.triangles.length / 9) : n), 0);
+  // a model that fits is TypeScript's by design; a clustered one must reach the module (unless its grid has no answer)
+  if (Number.isInteger(limit) && limit >= 0 && total > limit) {
+    check(handedBack === h0 || mayFallBack, `${label}: the module answered (handed back ${handedBack - h0})`);
+    if (!mayFallBack) check(moduleAnswers > a0, `${label}: clustered by the module`);
+  }
   const ts = previewOfMeshesTs(list, limit);
   const ref = main.previewOfMeshes(list, limit);
   check(sameTri(routed, ts), `${label}: routed against TypeScript (${firstDiff(routed, ts)})`);
@@ -170,14 +175,14 @@ for (let round = 0; round < 40; round++) {
 // degenerate: one point, collinear, repeated corners, NaN and infinite corners, a limit of nothing
 {
   const point: Pick<Mesh3D, "triangles" | "color"> = { triangles: new Float32Array(9 * 50).fill(3.5), color: "#ff8800" };
-  run("all one point, limit 10", [point], 10);
-  run("all one point, limit 0", [point], 0);
+  run("all one point, limit 10", [point], 10, true);
+  run("all one point, limit 0", [point], 0, true);
   const line = mesh(200, 100, { degenerate: true });
   run("repeated corners", [line], 50);
   run("NaN corners", [mesh(300, 100, { weird: true })], 100);
   const inf: Pick<Mesh3D, "triangles" | "color"> = { triangles: Float32Array.from([0, 0, 0, Infinity, 0, 0, 0, 1, 0, 1, 1, 1, -Infinity, 2, 2, 3, 3, 3]), color: "#abcdef" };
   run("infinite corners, fit", [inf], 100);
-  run("infinite corners, clustered", [inf], 1);
+  run("infinite corners, clustered", [inf], 1, true);
   const nan: Pick<Mesh3D, "triangles" | "color"> = { triangles: Float32Array.from([NaN, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7]), color: "#123456" };
   run("NaN corner, clustered", [nan], 2);
 }

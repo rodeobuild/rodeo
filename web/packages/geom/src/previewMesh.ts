@@ -35,62 +35,146 @@ export interface PreviewClouds {
   thinned: boolean;
 }
 
-/** The preview of these meshes: all their triangles when they fit in `limit`, otherwise simplified to fit; null when there are none. */
+/**
+ * The preview of these meshes: all their triangles when they fit in `limit`, otherwise simplified to fit. A model that
+ * fits is a copy of its triangles, which stays in TypeScript (a copy is not beaten by a crossing into the module). A model
+ * that is clustered is clustered by geom.wasm a chunk at a time (module 73), so the module never holds the model.
+ */
 export function previewOfMeshes(list: readonly Pick<Mesh3D, "triangles" | "color">[], limit: number): PreviewTriangles | null {
   const meshes = list.filter((m) => m.triangles.length >= 9);
   const total = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
   if (total === 0) return null;
-  if (wasm.inUse()) {
-    const out = previewOfMeshesWasm(meshes, limit);
+  if (total <= limit && Number.isInteger(limit)) return previewOfMeshesTs(list, limit);
+  if (wasm.inUse() && Number.isInteger(limit) && limit >= 0) {
+    const out = clusterWasm(meshes, limit);
     if (out !== NO_WASM) return out;
   }
   return previewOfMeshesTs(list, limit);
 }
 
-/** The points of these clouds, placed by their matrices (mm), with their colours as each Colour setting gives them; every n-th past `limit`; null when there are none. */
+/** The point clouds' points, placed by their matrices (mm), with their colours; every n-th past `limit`; null when there are none. */
 export function previewOfClouds(clouds: readonly Pick<PlacedCloud, "matrix" | "points" | "colour">[], limit: number): PreviewClouds | null {
   const total = clouds.reduce((n, c) => n + c.points.count, 0);
   if (total === 0) return null;
-  if (wasm.inUse()) {
+  if (wasm.inUse() && Number.isInteger(limit) && limit >= 0) {
     const out = previewOfCloudsWasm(clouds, limit);
     if (out !== NO_WASM) return out;
   }
   return previewOfCloudsTs(clouds, limit);
 }
 
-// The module's answers: each one is the same as the TypeScript's, so a call that can't give its answer (NO_WASM: no
-// module, a trap, or an input it can't take) is answered by the TypeScript for the whole preview.
+/** Triangles per chunk handed to the module: 4.7 MB of input and about 9 MB of answer a call, so the module's memory stays small. */
+const CHUNK_TRIANGLES = 8192;
+/** Points per chunk of a cloud. */
+const CHUNK_POINTS = 131072;
 
-function previewOfMeshesWasm(meshes: readonly Pick<Mesh3D, "triangles" | "color">[], limit: number): PreviewTriangles | typeof NO_WASM | null {
-  const rooms = meshes.map((m) => new Uint8Array(m.triangles.buffer, m.triangles.byteOffset, Math.floor(m.triangles.length / 9) * 36));
-  const colours: number[] = [];
-  for (const m of meshes) colours.push(...rgbOf(m.color));
-  let out: PreviewTriangles | typeof NO_WASM | null = NO_WASM;
-  try {
-    const plan = wasm.call(7301, [rooms, colours, limit]) as { triangles: number; simplified: boolean } | typeof NO_WASM | null;
-    if (plan === NO_WASM || plan === null) return plan;
-    const n = plan.triangles;
-    if (n === 0) {
-      out = { positions: new Float32Array(0), colors: new Float32Array(0), triangles: 0, simplified: plan.simplified };
-      return out;
-    }
-    const positions = new Float32Array(n * 9);
-    const colors = new Float32Array(n * 9);
-    const p = wasm.call(7302, [], { into: positions });
-    if (p !== positions) return NO_WASM;
-    const c = wasm.call(7303, [], { into: colors });
-    if (c !== colors) return NO_WASM;
-    out = { positions, colors, triangles: n, simplified: plan.simplified };
-    return out;
-  } finally {
-    // the held triangles go whatever the answer (a trap leaves the module nothing held to answer from)
-    wasm.call(7304, []);
-  }
+/** One chunk of one mesh: its triangles' bytes (a view of the mesh's own array, copied into the module by the call) and its colour. */
+interface MeshChunk {
+  view: Uint8Array;
+  rgb: [number, number, number];
 }
 
-function previewOfCloudsWasm(clouds: readonly Pick<PlacedCloud, "matrix" | "points" | "colour">[], limit: number): PreviewClouds | typeof NO_WASM | null {
+function meshChunks(meshes: readonly Pick<Mesh3D, "triangles" | "color">[]): MeshChunk[] {
+  const out: MeshChunk[] = [];
+  for (const m of meshes) {
+    const total = Math.floor(m.triangles.length / 9);
+    const rgb = rgbOf(m.color);
+    for (let s = 0; s < total; s += CHUNK_TRIANGLES) {
+      const n = Math.min(CHUNK_TRIANGLES, total - s);
+      out.push({ view: new Uint8Array(m.triangles.buffer, m.triangles.byteOffset + s * 36, n * 36), rgb });
+    }
+  }
+  return out;
+}
+
+/** The clustered preview, from the module a chunk at a time; NO_WASM when the module can't answer (the TypeScript does it). */
+function clusterWasm(meshes: readonly Pick<Mesh3D, "triangles" | "color">[], limit: number): PreviewTriangles | typeof NO_WASM | null {
+  const chunks = meshChunks(meshes);
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (const c of chunks) {
+    const b = wasm.call(7301, [c.view]) as number[] | typeof NO_WASM;
+    if (b === NO_WASM) return NO_WASM;
+    if (b[0]! < x0) x0 = b[0]!;
+    if (b[3]! > x1) x1 = b[3]!;
+    if (b[1]! < y0) y0 = b[1]!;
+    if (b[4]! > y1) y1 = b[4]!;
+    if (b[2]! < z0) z0 = b[2]!;
+    if (b[5]! > z1) z1 = b[5]!;
+  }
+  const side = Math.max(x1 - x0, y1 - y0, z1 - z0);
+  if (!(side > 0) || !Number.isFinite(side)) return NO_WASM;
+  const origin = [x0, y0, z0];
+
+  // the grid search, as snapped() runs it: each count stops once it is past the limit (the count is only read when it fits)
+  const keptAt = (cell: number): number | typeof NO_WASM => {
+    let n = 0;
+    for (const c of chunks) {
+      const k = wasm.call(7302, [c.view, origin, cell]) as number | typeof NO_WASM;
+      if (k === NO_WASM) return NO_WASM;
+      n += k;
+      if (n > limit) return n;
+    }
+    return n;
+  };
+  let cell = side * FIRST_CELL;
+  let count = keptAt(cell);
+  if (count === NO_WASM) return NO_WASM;
+  if (count > limit) {
+    let fine = cell;
+    cell *= 2;
+    count = keptAt(cell);
+    if (count === NO_WASM) return NO_WASM;
+    for (let k = 0; k < DOUBLINGS && count > limit; k++) {
+      fine = cell;
+      cell *= 2;
+      count = keptAt(cell);
+      if (count === NO_WASM) return NO_WASM;
+    }
+    for (let k = 0; k < HALVINGS; k++) {
+      const mid = (fine + cell) / 2;
+      const n = keptAt(mid);
+      if (n === NO_WASM) return NO_WASM;
+      if (n > limit) fine = mid;
+      else {
+        cell = mid;
+        count = n;
+      }
+    }
+  }
+  // no grid keeps a triangle or fits: the TypeScript answers (its first-triangles fallback)
+  if (count === 0 || count > limit) return NO_WASM;
+
+  // each chunk's kept count at the grid (exact: the grid fits), so each answer is written into its place in the arrays
+  const kept: number[] = [];
+  for (const c of chunks) {
+    const k = wasm.call(7302, [c.view, origin, cell]) as number | typeof NO_WASM;
+    if (k === NO_WASM) return NO_WASM;
+    kept.push(k);
+  }
+  if (kept.reduce((n, k) => n + k, 0) !== count) return NO_WASM;
+  const positions = new Float32Array(count * 9);
+  const colors = new Float32Array(count * 9);
+  let at = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i]!;
+    const n = kept[i]! * 9;
+    if (n === 0) continue;
+    const p = positions.subarray(at, at + n);
+    const q = colors.subarray(at, at + n);
+    if (wasm.call(7303, [c.view, origin, cell], { into: p }) !== p) return NO_WASM;
+    if (wasm.call(7304, [c.view, origin, cell, c.rgb], { into: q }) !== q) return NO_WASM;
+    at += n;
+  }
+  return { positions, colors, triangles: count, simplified: true };
+}
+
+function previewOfCloudsWasm(clouds: readonly Pick<PlacedCloud, "matrix" | "points" | "colour">[], limit: number): PreviewClouds | typeof NO_WASM {
   const total = clouds.reduce((n, c) => n + c.points.count, 0);
-  if (total === 0) return null;
   const stride = Math.max(1, Math.ceil(total / Math.max(1, limit)));
   const count = clouds.reduce((n, c) => n + Math.ceil(c.points.count / stride), 0);
   const points = new Float32Array(count * 3);
@@ -98,18 +182,22 @@ function previewOfCloudsWasm(clouds: readonly Pick<PlacedCloud, "matrix" | "poin
   let k = 0;
   for (const c of clouds) {
     const n = c.points.count;
-    if (n === 0) continue;
-    const kept = Math.ceil(n / stride);
-    const xyz = new Uint8Array(c.points.xyz.buffer, c.points.xyz.byteOffset, n * 12);
     const rgb = coloursOf(c.points, c.colour);
-    const pts = points.subarray(k * 3, (k + kept) * 3);
-    const got = wasm.call(7305, [xyz, c.matrix.slice(0, 12), stride, n], { into: pts });
-    if (got !== pts) return NO_WASM;
-    const col = colors.subarray(k * 3, (k + kept) * 3);
-    const gotc = wasm.call(7306, [new Uint8Array(rgb.buffer, rgb.byteOffset, n * 3), stride, n], { into: col });
-    if (gotc !== col) return NO_WASM;
-    k += kept;
+    const matrix = c.matrix.slice(0, 12);
+    for (let base = 0; base < n; base += CHUNK_POINTS) {
+      const len = Math.min(CHUNK_POINTS, n - base);
+      const xyz = new Uint8Array(c.points.xyz.buffer, c.points.xyz.byteOffset + base * 12, len * 12);
+      const got = wasm.call(7305, [xyz, matrix, stride, base]) as Float32Array | typeof NO_WASM;
+      if (got === NO_WASM) return NO_WASM;
+      const col = wasm.call(7306, [new Uint8Array(rgb.buffer, rgb.byteOffset + base * 3, len * 3), stride, base]) as Uint8Array | typeof NO_WASM;
+      if (col === NO_WASM) return NO_WASM;
+      if (got.length / 3 !== col.length / 3 || k * 3 + got.length > points.length) return NO_WASM;
+      points.set(got, k * 3);
+      colors.set(col, k * 3);
+      k += got.length / 3;
+    }
   }
+  if (k !== count) return NO_WASM;
   return { points, colors, thinned: stride > 1 };
 }
 
