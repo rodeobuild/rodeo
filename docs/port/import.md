@@ -95,7 +95,7 @@ big files. Start with DXF placeDrawing and the converter's ring maths, then mesh
   484 held; the pose 897, 290; a 3.2 MB LAZ 582, 0 held, longest 42. Worker alone (instrumented, pose): 462 ms the first read
   (the start included), 321 ms the kept worker's; the page's parse was 345 (254 warm). Still on the page: rhino3dm's own
   WebAssembly (not one of the prepared modules), compiled again by each read, page or worker.
-- **DXF, DWG and DGN in a worker: not kept** (2026-12-22, `web/scripts/_aside_phase_bench.ts`, the parse timed in the page
+- **DXF, DWG and DGN in a worker: not kept** (2026-12-22, a temporary in-page timer, the parse timed in the page
   against the structuredClone of its result, warm, medians; the open's first total and held time from the freeze bench above).
   The page's reading of these is a small share of the open; the rest is placing, which stays on the page. DXF example_2000
   (1.4 MB, 57,116 objects): parse 8 ms warm (29 first), clone 11, open 384 total, 121 held. DWG libredwg-2018-Dynblocks (2.2
