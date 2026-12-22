@@ -337,6 +337,46 @@ export function renderPlanSvg(model, options) {
 }
 
 /**
+ * The ids from 0 to `max_id` whose records are of the classes `classes` and hold a saved parameter, by class, as
+ * JSON: `{ "<class>": [ids...] }`, each list ascending. It is savedParameters' census of those classes (an element
+ * listed by savedParameters with the class of its first parameter), read from those classes' records alone, so the
+ * file's other records are not decoded and no parameter's value is serialized. `bytes`, `limits` as savedParameters.
+ * @param {Uint8Array} bytes
+ * @param {number} max_id
+ * @param {string[]} classes
+ * @param {any} limits
+ * @returns {string}
+ */
+export function savedClassIds(bytes, max_id, classes, limits) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayJsValueToWasm0(classes, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        wasm.savedClassIds(retptr, ptr0, len0, max_id, ptr1, len1, addHeapObject(limits));
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * The saved parameters of the elements `ids` (ElementIds), as JSON text:
  * `{ release, release_read, release_experimental, releases_read,
  * releases_measured, elements, unresolved_family_slots,
@@ -833,6 +873,16 @@ function passArrayF64ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 8, 8) >>> 0;
     getFloat64ArrayMemory0().set(arg, ptr / 8);
     WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+    const ptr = malloc(array.length * 4, 4) >>> 0;
+    const mem = getDataViewMemory0();
+    for (let i = 0; i < array.length; i++) {
+        mem.setUint32(ptr + 4 * i, addHeapObject(array[i]), true);
+    }
+    WASM_VECTOR_LEN = array.length;
     return ptr;
 }
 

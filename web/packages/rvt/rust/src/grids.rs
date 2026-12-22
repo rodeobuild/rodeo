@@ -77,7 +77,8 @@ pub fn inflate_partition(stream: &[u8]) -> Inflated {
             starts.push(i);
         }
     }
-    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    // the members' bodies laid end to end as they inflate (one buffer, not a list of pieces to copy again)
+    let mut bytes: Vec<u8> = Vec::new();
     let mut window: Vec<u8> = Vec::new();
     let mut failed = 0usize;
     for (k, &s) in starts.iter().enumerate() {
@@ -110,22 +111,49 @@ pub fn inflate_partition(stream: &[u8]) -> Inflated {
         }
         match flate::inflate_raw(sub(stream, p, end), &window) {
             Ok(body) => {
-                let mut joined = Vec::with_capacity(window.len() + body.len());
-                joined.extend_from_slice(&window);
-                joined.extend_from_slice(&body);
-                let keep = joined.len().saturating_sub(32768);
-                window = joined[keep..].to_vec();
-                pieces.push(body);
+                // the window is the last 32 KiB of the output so far, the previous window and this body
+                let total = window.len() + body.len();
+                let keep = total.saturating_sub(32768);
+                let mut next = Vec::with_capacity(total - keep);
+                if keep < window.len() {
+                    next.extend_from_slice(&window[keep..]);
+                    next.extend_from_slice(&body);
+                } else {
+                    next.extend_from_slice(&body[keep - window.len()..]);
+                }
+                window = next;
+                bytes.extend_from_slice(&body);
             }
             Err(_) => failed += 1,
         }
     }
-    let total: usize = pieces.iter().map(|p| p.len()).sum();
-    let mut bytes = Vec::with_capacity(total);
-    for p in &pieces {
-        bytes.extend_from_slice(p);
-    }
     Inflated { bytes, members: starts.len(), failed }
+}
+
+/// The grid lines of a Revit file's Partitions streams, in the partitions' order (gridsOfFile in rvtRecordGrids.ts):
+/// each partition is read from the compound file, inflated and searched here, so no inflated bytes leave the module.
+/// `failed` is the members that did not inflate, summed over the partitions. Err when the file is not a compound
+/// file or a stream's chain is damaged.
+pub struct FileGrids {
+    pub lines: Vec<GridLine>,
+    pub failed: usize,
+}
+
+pub fn grid_lines_of_file(file: &[u8], ids: &Ids, search: Search) -> Result<FileGrids, String> {
+    let compound = rodeo_codecs::cfb::read_compound_file(file)?;
+    let mut lines = Vec::new();
+    let mut failed = 0usize;
+    for i in 0..compound.len() {
+        if !compound.name(i).starts_with("Partitions/") {
+            continue;
+        }
+        let stream = compound.read_at(i)?;
+        let inflated = inflate_partition(&stream);
+        failed += inflated.failed;
+        drop(stream);
+        lines.extend(find_grid_lines(&inflated.bytes, ids, search));
+    }
+    Ok(FileGrids { lines, failed })
 }
 
 /// Every place each id sits in `hay` as a little-endian u32, ascending (placesOf in rvtRecordGrids.ts).

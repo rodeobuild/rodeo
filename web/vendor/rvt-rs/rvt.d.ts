@@ -123,6 +123,14 @@ export function quickSummary(bytes: Uint8Array): any;
 export function renderPlanSvg(model: any, options: any): string;
 
 /**
+ * The ids from 0 to `max_id` whose records are of the classes `classes` and hold a saved parameter, by class, as
+ * JSON: `{ "<class>": [ids...] }`, each list ascending. It is savedParameters' census of those classes (an element
+ * listed by savedParameters with the class of its first parameter), read from those classes' records alone, so the
+ * file's other records are not decoded and no parameter's value is serialized. `bytes`, `limits` as savedParameters.
+ */
+export function savedClassIds(bytes: Uint8Array, max_id: number, classes: string[], limits: any): string;
+
+/**
  * The saved parameters of the elements `ids` (ElementIds), as JSON text:
  * `{ release, release_read, release_experimental, releases_read,
  * releases_measured, elements, unresolved_family_slots,
@@ -176,6 +184,7 @@ export interface InitOutput {
     readonly openRvtBytesWithDiagnosticsModeAndOpenLimits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly quickSummary: (a: number, b: number, c: number) => void;
     readonly renderPlanSvg: (a: number, b: number, c: number) => void;
+    readonly savedClassIds: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly savedParameters: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly scheduleCsv: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;

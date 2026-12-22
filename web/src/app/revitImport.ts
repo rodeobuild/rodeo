@@ -10,6 +10,7 @@ import { revitBuilding } from "@rodeo.build/rvt/rvtBuilding";
 import type { RvtRead } from "@rodeo.build/rvt/rvtModel";
 import { type GridFile, type GridParameterReader, gridsOfFile } from "@rodeo.build/rvt/rvtRecordGrids";
 import { type LevelFile, type LevelParameterReader, levelsOfFile } from "@rodeo.build/rvt/rvtRecordLevels";
+import { type ClassIdsReader, classIdsOfFile, type RecordClassIds } from "@rodeo.build/rvt/rvtClassIds";
 import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 
 export interface RevitDrawing {
@@ -56,13 +57,25 @@ export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: 
 }
 
 /**
+ * The census of the Grid and Level records of the Revit file `bytes` (rvtClassIds.ts), read once for both the grids and the
+ * levels, or undefined when it can't be read (each then reads its own, and gives up the same way).
+ */
+export function revitCensus(rvt: ClassIdsReader, bytes: Uint8Array): RecordClassIds | undefined {
+  try {
+    return classIdsOfFile(rvt, bytes, ["Grid", "Level"]);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The levels of the Revit file `bytes` (rvtRecordLevels.ts), read from their records since rvt-rs gives none on the
  * 2016 to 2027 samples, or undefined when they can't be read: the storeys are then rvt-rs's or one "Level 1".
  */
-export function revitLevels(rvt: LevelParameterReader, bytes: Uint8Array, progress?: (step: string) => void): LevelFile | undefined {
+export function revitLevels(rvt: LevelParameterReader, bytes: Uint8Array, progress?: (step: string) => void, census?: RecordClassIds): LevelFile | undefined {
   progress?.("Reading the levels");
   try {
-    return levelsOfFile(rvt, bytes, readCompoundFile);
+    return levelsOfFile(rvt, bytes, readCompoundFile, undefined, census);
   } catch {
     return undefined;
   }
@@ -70,13 +83,12 @@ export function revitLevels(rvt: LevelParameterReader, bytes: Uint8Array, progre
 
 /**
  * The grids of the Revit file `bytes` (rvtRecordGrids.ts), read from its records since rvt-rs gives none, or
- * undefined when they can't be read: the drawing is made without them then. About a second and a half on a
- * 7 MB project, most of it the census of its records.
+ * undefined when they can't be read: the drawing is made without them then. `census` is revitCensus's, when the caller has it.
  */
-export function revitGrids(rvt: GridParameterReader, bytes: Uint8Array, progress?: (step: string) => void): GridFile | undefined {
+export function revitGrids(rvt: GridParameterReader, bytes: Uint8Array, progress?: (step: string) => void, census?: RecordClassIds): GridFile | undefined {
   progress?.("Reading the grids");
   try {
-    return gridsOfFile(rvt, bytes, readCompoundFile);
+    return gridsOfFile(rvt, bytes, readCompoundFile, undefined, census);
   } catch {
     return undefined;
   }
