@@ -255,20 +255,20 @@ function actionsFor(all: { id: string; title: string; filter: boolean }[], leave
   });
   // switching drawings, 2D / 3D / Split
   out.push({ group: "drawings", name: "switch to the other open drawing", run: async (page) => { await page.evaluate(`(() => { const ds = window.__app.drawings(), f = window.__app.frontDrawing(); (ds.find((d) => d !== f) ?? f).show(); })()`); await page.evaluate("window.__ub.idle()"); return ""; } });
-  out.push({ group: "views", name: "2D to 3D", before: (page) => evalIdle(page, "window.__app.show2d()"), run: async (page) => { await page.evaluate("window.__app.show3dAlone()"); return ""; } });
-  out.push({ group: "views", name: "3D to Split (3D beside 2D)", before: (page) => evalIdle(page, "window.__app.show3dAlone()"), run: async (page) => { await page.evaluate("window.__app.show3d()"); return ""; } });
-  out.push({ group: "views", name: "Split to 2D", before: (page) => evalIdle(page, "window.__app.show3d()"), run: async (page) => { await page.evaluate("window.__app.show2d()"); return ""; } });
+  out.push({ group: "views", name: "2D to 3D", before: (page) => evalIdle(page, "void window.__app.show2d()"), run: async (page) => { await page.evaluate("void window.__app.show3dAlone()"); return ""; } });
+  out.push({ group: "views", name: "3D to Split (3D beside 2D)", before: (page) => evalIdle(page, "void window.__app.show3dAlone()"), run: async (page) => { await page.evaluate("void window.__app.show3d()"); return ""; } });
+  out.push({ group: "views", name: "Split to 2D", before: (page) => evalIdle(page, "void window.__app.show3d()"), run: async (page) => { await page.evaluate("void window.__app.show2d()"); return ""; } });
   // the 3D display modes
   for (const mode of ["Wireframe", "Hidden Line", "Dashed Hidden Line", "Sketch", "Shaded", "Textured"]) {
-    out.push({ group: "3D mode", name: mode, before: (page) => evalIdle(page, "window.__app.show3dAlone()"), run: async (page) => { await cmd(page, `View › Rendering › ${mode}`); await page.evaluate("window.__ub.idle()"); return ""; } });
+    out.push({ group: "3D mode", name: mode, before: (page) => evalIdle(page, "void window.__app.show3dAlone()"), run: async (page) => { await cmd(page, `View › Rendering › ${mode}`); await page.evaluate("window.__ub.idle()"); return ""; } });
   }
   // fit, turning, zooming
-  out.push({ group: "views", name: "Fit to Window, 2D", before: (page) => evalIdle(page, "window.__app.show2d()"), run: async (page) => { await cmd(page, "View › Fit to Window"); return ""; } });
-  out.push({ group: "views", name: "Fit to Window, 3D", before: (page) => evalIdle(page, "window.__app.show3dAlone()"), run: async (page) => { await cmd(page, "View › Fit to Window"); return ""; } });
+  out.push({ group: "views", name: "Fit to Window, 2D", before: (page) => evalIdle(page, "void window.__app.show2d()"), run: async (page) => { await cmd(page, "View › Fit to Window"); return ""; } });
+  out.push({ group: "views", name: "Fit to Window, 3D", before: (page) => evalIdle(page, "void window.__app.show3dAlone()"), run: async (page) => { await cmd(page, "View › Fit to Window"); return ""; } });
   out.push({
     group: "views",
     name: "turn the 3D view (a drag of 300 px)",
-    before: (page) => evalIdle(page, "window.__app.show3dAlone()"),
+    before: (page) => evalIdle(page, "void window.__app.show3dAlone()"),
     run: async (page) => {
       const box = await page.locator("#view3d-host canvas").first().boundingBox();
       if (!box) return "no 3D canvas";
@@ -280,8 +280,8 @@ function actionsFor(all: { id: string; title: string; filter: boolean }[], leave
       return "";
     },
   });
-  out.push({ group: "views", name: "zoom in ten times (2D)", before: (page) => evalIdle(page, "window.__app.show2d()"), run: async (page) => { for (let i = 0; i < 10; i++) await cmd(page, "View › Zoom In"); return ""; } });
-  out.push({ group: "views", name: "zoom out ten times (2D)", before: (page) => evalIdle(page, "window.__app.show2d()"), run: async (page) => { for (let i = 0; i < 10; i++) await cmd(page, "View › Zoom Out"); return ""; } });
+  out.push({ group: "views", name: "zoom in ten times (2D)", before: (page) => evalIdle(page, "void window.__app.show2d()"), run: async (page) => { for (let i = 0; i < 10; i++) await cmd(page, "View › Zoom In"); return ""; } });
+  out.push({ group: "views", name: "zoom out ten times (2D)", before: (page) => evalIdle(page, "void window.__app.show2d()"), run: async (page) => { for (let i = 0; i < 10; i++) await cmd(page, "View › Zoom Out"); return ""; } });
   // worksheets, schedules and reports made (undone after), then the worksheets recalculated
   const sheetFirst = async (page: any): Promise<void> => {
     await dialogOf(page, "Tools › Reports › Create Schedule…", true);
@@ -428,7 +428,7 @@ async function main(): Promise<void> {
       continue;
     }
     if (profileFile) {
-      const slow = readFileSync(profileFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Row).filter((r) => r.drawing === d.name && r.paint.length);
+      const slow = readFileSync(profileFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Row).filter((r) => r.drawing === d.name && r.paint.length && !/no dialog|stayed open/.test(r.note));
       const ranked = slow.map((r) => ({ r, p: median(r.paint) })).filter((x) => x.p > 100).sort((a, b) => b.p - a.p).slice(0, kSlow);
       for (const { r, p } of ranked) {
         const a = actions.find((x) => x.group === r.group && x.name === r.name);
