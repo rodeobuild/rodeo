@@ -14,6 +14,7 @@ import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
 import { runMenuCommand } from "./menubar.ts";
+import { padView } from "./padView.ts";
 import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
 
 export interface ShortcutActions {
@@ -244,6 +245,14 @@ export function installShortcuts(deps: ShortcutDeps): void {
     // a number typed while the data bar shows starts its first field, if Data Bar Options allows it
     if (dataBar.instantKey(e)) {
       e.preventDefault();
+      return;
+    }
+
+    // the number pad, before the tools (they take the number row's digits for their modes): the look's own use of it, else the standard views
+    const view = padView(e);
+    if (view !== null) {
+      e.preventDefault();
+      if (!lookKey(e) && !e.repeat) runMenuCommand(view);
       return;
     }
 

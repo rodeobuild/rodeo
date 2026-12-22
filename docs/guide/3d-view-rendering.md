@@ -4,7 +4,7 @@ This page covers the 3D view: opening it, moving around, standard views and proj
 
 ## Opening the 3D view
 
-Open the 3D view with **View › 3D View**, the 3D button or key <kbd>3</kbd>. **View › Standard Views**, **View › Rendering** and **View › Projection**, or the top bar's **View options** menu, pick the direction, the render mode and the projection. Top/Plan goes back to the plan. In a split, these and the 3 key make the plan or 3D pane of that kind the active one instead (see [View panes](workspace.md#view-panes)).
+Open the 3D view with **View › 3D View**, the 3D button or key <kbd>3</kbd>. The number pad picks a standard view: <kbd>5</kbd> is Top, <kbd>2</kbd>, <kbd>4</kbd>, <kbd>6</kbd> and <kbd>8</kbd> are Front, Left, Right and Back, <kbd>1</kbd>, <kbd>3</kbd>, <kbd>7</kbd> and <kbd>9</kbd> are the isometrics from those corners, and <kbd>0</kbd> goes back to Top/Plan. **View › Standard Views**, **View › Rendering** and **View › Projection**, or the top bar's **View options** menu, pick the direction, the render mode and the projection. Top/Plan goes back to the plan. In a split, these and the 3 key make the plan or 3D pane of that kind the active one instead (see [View panes](workspace.md#view-panes)).
 
 ### What the 3D view shows
 

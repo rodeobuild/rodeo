@@ -1390,6 +1390,7 @@ async function shortcutsDialog(): Promise<void> {
     ["Pan", "hold Space and drag, or drag with the middle button"],
     ["Zoom", "scroll or pinch (⌘-scroll when Preferences › Edit makes the wheel scroll); 0 fits the drawing"],
     ["3D view", "3 shows or hides it"],
+    ["Standard views", "the number pad: 5 Top, 2 4 6 8 the sides, 1 3 7 9 the corners, 0 the plan"],
     ["Nudge", "arrow keys; with ⇧ ten times as far"],
     ["Context menus", "right-click the drawing, a layer or class, a viewport or a palette's title bar"],
     ["Palette tabs", "drop a palette's title bar on another's to make it a tab; drag a tab out to separate it"],
