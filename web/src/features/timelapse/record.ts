@@ -9,7 +9,7 @@
 import type { EditSession, SpliceOp } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import { documentBytes } from "../../app/writeOut.ts";
-import { historyOp, sha256Hex, storable, type HistoryOp } from "./history.ts";
+import { historyOp, opBytes, packedOp, replacedBy, sha256Hex, storable, type HistoryOp } from "./history.ts";
 import * as db from "./store.ts";
 
 const MB = 1024 * 1024;
@@ -18,6 +18,12 @@ export const RECORD_LIMIT = 100 * MB;
 /** saved bytes over this get no saved state, so the history is not continued from them */
 export const SAVED_STATE_LIMIT = 60 * MB;
 const FLUSH_MS = 3000;
+/** the changes kept in memory once they are stored: older ones are read back when a timelapse is made */
+const KEEP_BYTES = 64 * MB;
+/** a sitting that can't be stored is given up past this much of its changes: it would only fill the tab's memory */
+const GIVE_UP_BYTES = 512 * MB;
+/** a slice of packing big changes (packedOp), between which the editor runs */
+const PACK_SLICE_MS = 6;
 
 /**
  * All database work of all sittings runs one item at a time, in the order it was asked for: a
@@ -42,8 +48,15 @@ function whenIdle(fn: () => void): void {
 
 class Sitting {
   readonly started = Date.now();
-  /** every change this sitting made, in order: ops[i] is the history's op base + i */
-  readonly ops: HistoryOp[] = [];
+  /** the changes this sitting made that are in memory, in order: ops[i] is the history's op base + released + i */
+  private ops: HistoryOp[] = [];
+  /** how many changes before those are only in the stored history */
+  private released = 0;
+  /** what the changes in memory take, roughly */
+  private bytes = 0;
+  /** big changes not packed yet, with the records they replaced */
+  private unpacked: { op: HistoryOp; was: readonly (readonly Uint8Array[])[] }[] = [];
+  private packing: Promise<void> | null = null;
   /**
    * the opening bytes, taken by openingBytes(): before the records first change (the drawing as it was opened), or once
    * the drawing has shown, whichever comes first; null until then
@@ -84,7 +97,59 @@ class Sitting {
   }
 
   private push(op: SpliceOp): void {
-    if (!this.closed) this.ops.push(historyOp(op, Date.now()));
+    if (this.closed) return;
+    const kept = historyOp(op, Date.now());
+    this.ops.push(kept);
+    this.bytes += opBytes(kept);
+    const was = replacedBy(op, kept);
+    if (was) {
+      this.unpacked.push({ op: kept, was });
+      this.packing ??= this.pack();
+    }
+  }
+
+  /** Every change made so far. */
+  private get made(): number {
+    return this.released + this.ops.length;
+  }
+
+  /** Packs the big changes (packedOp) in slices, once the edit that made them has been drawn. */
+  private async pack(): Promise<void> {
+    await new Promise<void>((resolve) => whenIdle(resolve));
+    for (let next = this.unpacked.shift(); next; next = this.unpacked.shift()) {
+      const work = packedOp(next.op, next.was);
+      let until = performance.now() + PACK_SLICE_MS;
+      let step = work.next();
+      while (!step.done) {
+        if (performance.now() >= until) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          until = performance.now() + PACK_SLICE_MS;
+        }
+        step = work.next();
+      }
+      const at = this.ops.indexOf(next.op);
+      if (at < 0) continue;
+      this.ops[at] = step.value;
+      this.bytes += opBytes(step.value) - opBytes(next.op);
+    }
+    this.packing = null;
+  }
+
+  /** Every change made so far, those let go of read back; null when the stored history no longer has them. */
+  async all(): Promise<HistoryOp[] | null> {
+    const ops = this.ops.slice();
+    if (!this.released) return ops;
+    const stored = this.historyId === null ? null : await db.readOps(this.historyId, this.base, this.base + this.released).catch(() => null);
+    return stored && [...stored, ...ops];
+  }
+
+  /** Lets go of the oldest changes that are stored, past KEEP_BYTES. */
+  private release(): void {
+    let n = 0;
+    while (this.bytes > KEEP_BYTES && this.released + n < this.stored) this.bytes -= opBytes(this.ops[n++]!);
+    if (!n) return;
+    this.ops = this.ops.slice(n);
+    this.released += n;
   }
 
   /**
@@ -113,6 +178,8 @@ class Sitting {
   private drop(): void {
     this.dropped = true;
     this.closed = true;
+    this.ops = [];
+    this.unpacked = [];
     this.unlisten();
     this.restoreApply();
     if (current === this) current = null;
@@ -136,12 +203,14 @@ class Sitting {
 
   /** Writes the ops not stored yet (call inside the serial queue). */
   private async store(): Promise<void> {
+    if (this.packing) await this.packing;
     const id = this.historyId;
     const from = this.stored;
     // ops made while the write runs are stored by the next call
-    const to = this.ops.length;
+    const to = this.made;
+    if (!this.storing && this.bytes > GIVE_UP_BYTES) return this.drop();
     if (id === null || to <= from || !this.storing) return;
-    const ops = this.ops.slice(from, to);
+    const ops = this.ops.slice(from - this.released);
     if (!storable(ops)) {
       this.storing = false;
       return;
@@ -153,6 +222,7 @@ class Sitting {
       throw err;
     }
     this.stored = to;
+    this.release();
     await db.evict(id);
   }
 
@@ -163,9 +233,9 @@ class Sitting {
 
   /** The editor saved. Once it is idle, the saved bytes are hashed, unless a change came after the save. */
   saved(): void {
-    const at = this.ops.length;
+    const at = this.made;
     whenIdle(() => {
-      if (this.closed || this.ops.length !== at || this.session.dirty) return;
+      if (this.closed || this.made !== at || this.session.dirty) return;
       // a drawing with parts still in its file has no saved state (nor opening bytes)
       if (this.session.doc.holdsParts()) return;
       const hashed = documentBytes(this.session).then(
@@ -203,7 +273,8 @@ let current: Sitting | null = null;
 export async function sessionRecording(): Promise<{ readonly start: Uint8Array; readonly ops: readonly HistoryOp[]; readonly created: number } | null> {
   const s = current;
   const start = await s?.openingBytes();
-  return s && start ? { start, ops: s.ops.slice(), created: s.started } : null;
+  const ops = start ? await s?.all() : null;
+  return s && start && ops ? { start, ops, created: s.started } : null;
 }
 
 /**

@@ -41,6 +41,7 @@ interface StoredOp {
   readonly start: number;
   readonly del: number;
   readonly add: Uint8Array[];
+  readonly diff?: readonly number[];
   readonly kind: HistoryOp["kind"];
   readonly ids: string[];
   readonly size: number;
@@ -192,8 +193,8 @@ export async function writeOps(id: string, from: number, ops: readonly HistoryOp
   ops.forEach((op, i) => {
     const size = opBytes(op);
     bytes += size;
-    const row: StoredOp = { hid: id, seq: from + i, t: op.t, start: op.start, del: op.del, add: [...op.add], kind: op.kind, ids: [...op.ids], size, header: op.header };
-    rows.put(op.more ? { ...row, more: op.more.map((r) => ({ start: r.start, del: r.del, add: [...r.add] })) } : row);
+    const row: StoredOp = { hid: id, seq: from + i, t: op.t, start: op.start, del: op.del, add: [...op.add], kind: op.kind, ids: [...op.ids], size, header: op.header, ...(op.diff ? { diff: op.diff } : {}) };
+    rows.put(op.more ? { ...row, more: op.more.map((r) => ({ start: r.start, del: r.del, add: [...r.add], ...(r.diff ? { diff: r.diff } : {}) })) } : row);
   });
   meta.ops = Math.max(meta.ops, from + ops.length);
   meta.bytes += bytes;
@@ -217,10 +218,19 @@ export async function readHistory(id: string, upTo = Infinity): Promise<{ start:
   const start = (await request(tx.objectStore("starts").get(id))) as { bytes: Uint8Array } | undefined;
   if (!meta || !start) return null;
   const rows = (await request(tx.objectStore("ops").getAll(range(id, 0)))) as StoredOp[];
-  const ops = rows
-    .filter((r) => r.seq < upTo)
-    .map((r): HistoryOp => ({ t: r.t, start: r.start, del: r.del, add: r.add, kind: r.kind, ids: r.ids, header: r.header, ...(r.more ? { more: r.more } : {}) }));
-  return { start: start.bytes, ops, meta };
+  return { start: start.bytes, ops: rows.filter((r) => r.seq < upTo).map(fromRow), meta };
+}
+
+function fromRow(r: StoredOp): HistoryOp {
+  return { t: r.t, start: r.start, del: r.del, add: r.add, kind: r.kind, ids: r.ids, header: r.header, ...(r.diff ? { diff: r.diff } : {}), ...(r.more ? { more: r.more } : {}) };
+}
+
+/** A history's ops at positions [from, to), or null when it no longer holds every one of them. */
+export async function readOps(id: string, from: number, to: number): Promise<HistoryOp[] | null> {
+  const db = await database();
+  const tx = db.transaction("ops", "readonly");
+  const rows = (await request(tx.objectStore("ops").getAll(IDBKeyRange.bound([id, from], [id, to], false, true)))) as StoredOp[];
+  return rows.length === to - from ? rows.map(fromRow) : null;
 }
 
 /** Deletes histories, oldest first, until all of them fit the cap; `keep` is never deleted. */

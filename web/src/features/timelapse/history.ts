@@ -3,6 +3,7 @@
 // the replay and check.ts.
 
 import type { ChangeEvent, ChangeKind, SpliceOp } from "@rodeo.build/vwx";
+import { deltaOf, DELTA_FROM, withDelta } from "@rodeo.build/vwx/recordDelta";
 import { changedRuns } from "@rodeo.build/vwx/splice";
 
 /** Records [start, start + del) of a record list replaced by `add`. */
@@ -11,6 +12,11 @@ export interface HistoryRun {
   readonly del: number;
   /** immutable record bytes, shared with the document: never copied while recording */
   readonly add: readonly Uint8Array[];
+  /**
+   * the places in `add` that hold a difference (recordDelta.ts), not a record: the k-th is made from the k-th record the run
+   * takes out. A nudge of an imported home rewrites 75 MB of vertex lists, of which 4 to 43% changes.
+   */
+  readonly diff?: readonly number[];
 }
 
 /** One change to a drawing's record list: records [start, start + del) are replaced by `add`, then each of `more` in turn. */
@@ -41,6 +47,43 @@ export function historyOp(op: SpliceOp, t: number): HistoryOp {
   return { t, ...first, kind: op.kind, ids: op.ids, header, ...(more.length ? { more } : {}) };
 }
 
+/** The records each run of `kept` (historyOp's of `op`) takes out, when one of them is big enough to keep as a difference; else null. */
+export function replacedBy(op: SpliceOp, kept: HistoryOp): readonly (readonly Uint8Array[])[] | null {
+  const { removed } = op;
+  if (!removed) return null;
+  let shift = 0;
+  let big = false;
+  const out = runsOf(kept).map((r) => {
+    const at = r.start - op.start - shift;
+    shift += r.add.length - r.del;
+    const was = removed.slice(at, at + r.del);
+    big ||= was.some((d, k) => d.length >= DELTA_FROM && d.length === r.add[k]?.length);
+    return was;
+  });
+  return big ? out : null;
+}
+
+/** `op` with its big records kept as differences from those they replace (replacedBy), a record at a time; `next()` until it is made. */
+export function* packedOp(op: HistoryOp, was: readonly (readonly Uint8Array[])[]): Generator<void, HistoryOp> {
+  const runs: HistoryRun[] = [];
+  for (const [n, r] of runsOf(op).entries()) {
+    const add = [...r.add];
+    const diff: number[] = [];
+    for (let k = 0; k < add.length && k < was[n]!.length; k++) {
+      if (add[k]!.length < DELTA_FROM) continue;
+      const d = deltaOf(was[n]![k]!, add[k]!);
+      if (d) {
+        add[k] = d;
+        diff.push(k);
+      }
+      yield;
+    }
+    runs.push({ start: r.start, del: r.del, add, ...(diff.length ? { diff } : {}) });
+  }
+  const [first, ...more] = runs;
+  return { t: op.t, kind: op.kind, ids: op.ids, header: op.header, ...first!, ...(more.length ? { more } : {}) };
+}
+
 /** Each of the op's runs, in the order they apply. */
 export function runsOf(op: HistoryOp): readonly HistoryRun[] {
   return op.more ? [op, ...op.more] : [op];
@@ -49,13 +92,19 @@ export function runsOf(op: HistoryOp): readonly HistoryRun[] {
 /** Applies the op to a record list in place. No spread: a run can span most of a drawing. */
 export function applyOp(list: Uint8Array[], op: HistoryOp): void {
   for (const r of runsOf(op)) {
-    if (r.add.length < 4096) {
-      list.splice(r.start, r.del, ...r.add);
+    let add = r.add;
+    if (r.diff) {
+      const made = [...add];
+      for (const k of r.diff) made[k] = withDelta(list[r.start + k]!, made[k]!);
+      add = made;
+    }
+    if (add.length < 4096) {
+      list.splice(r.start, r.del, ...add);
       continue;
     }
     const tail = list.slice(r.start + r.del);
     list.length = r.start;
-    for (const d of r.add) list.push(d);
+    for (const d of add) list.push(d);
     for (const d of tail) list.push(d);
   }
 }

@@ -275,12 +275,10 @@ import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
 import { mapFits, plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
 import { NO_WASM, flatFaces, type FlatFaces, flatUvs, type FlatUvs, uvsOf } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { openStep, stepRecords, type StepRecords, stepsOver, tidySteps } from "./undoSteps.ts";
 import { wallProfile } from "./wallProfile.ts";
 
-interface Step {
-  start: number;
-  removed: Uint8Array[];
-  added: Uint8Array[];
+interface Step extends StepRecords {
   kind: ChangeKind;
   ids: string[];
   /** the order it was recorded in, from 1 (nameSteps names the steps an edit made) */
@@ -290,6 +288,13 @@ interface Step {
   /** header bytes at `at` the step changed from `before` to `after` (document settings) */
   header?: { at: number; before: Uint8Array; after: Uint8Array };
 }
+
+/** The undo steps are tidied from this long after an edit, in slices this long and this far apart: a held arrow key's steps come fast. */
+const TIDY_MS = 250;
+const TIDY_SLICE_MS = 6;
+const TIDY_GAP_MS = 10;
+/** The engine's timers, typed here: the package names no DOM or Node types. */
+const timers = globalThis as unknown as { setTimeout(run: () => void, ms: number): unknown };
 
 /** Whether two header patches change any of the same bytes. */
 export function headersOverlap(a: { at: number; bytes: Uint8Array }, b: { at: number; after: Uint8Array }): boolean {
@@ -969,6 +974,8 @@ export class Session implements EditSession {
   readonly doc: Model;
   private undoStack: Step[] = [];
   private redoStack: Step[] = [];
+  /** tidySoon's timer, while one runs */
+  private tidying: unknown = null;
   /** how many steps have been recorded: the last one's serial */
   private recorded = 0;
   /** the undo step the file was last saved at; null: none, the drawing as it was opened */
@@ -1093,28 +1100,32 @@ export class Session implements EditSession {
   undo(): void {
     const top = this.undoStack.at(-1);
     if (!top) return;
-    this.guardSplice(top.start, top.start + top.added.length, top.removed.length);
+    this.guardSplice(top.start, top.start + top.ins, top.del);
     const s = this.undoStack.pop()!;
-    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.added.length, s.removed);
+    const { removed, added } = openStep(s, this.doc.dataList, true);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.ins, removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
-    this.doc.rebuild([{ start: s.start, del: s.added.length, add: s.removed.length }]);
+    this.doc.rebuild([{ start: s.start, del: s.ins, add: s.del }]);
     this.redoStack.push(s);
+    this.tidySoon();
     const header = s.header && { at: s.header.at, bytes: s.header.before, before: s.header.after };
-    this.announce({ start: s.start, del: s.added.length, add: s.removed, removed: s.added, kind: s.kind, ids: s.ids, header });
+    this.announce({ start: s.start, del: s.ins, add: removed, removed: added, kind: s.kind, ids: s.ids, header });
     this.emit(s.kind, s.ids, "undo");
   }
 
   redo(): void {
     const top = this.redoStack.at(-1);
     if (!top) return;
-    this.guardSplice(top.start, top.start + top.removed.length, top.added.length);
+    this.guardSplice(top.start, top.start + top.del, top.ins);
     const s = this.redoStack.pop()!;
-    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.removed.length, s.added);
+    const { removed, added } = openStep(s, this.doc.dataList, false);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.del, added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
-    this.doc.rebuild([{ start: s.start, del: s.removed.length, add: s.added.length }]);
+    this.doc.rebuild([{ start: s.start, del: s.del, add: s.ins }]);
     this.undoStack.push(s);
+    this.tidySoon();
     const header = s.header && { at: s.header.at, bytes: s.header.after, before: s.header.before };
-    this.announce({ start: s.start, del: s.removed.length, add: s.added, removed: s.removed, kind: s.kind, ids: s.ids, header });
+    this.announce({ start: s.start, del: s.del, add: added, removed, kind: s.kind, ids: s.ids, header });
     this.emit(s.kind, s.ids, "redo");
   }
 
@@ -1190,7 +1201,7 @@ export class Session implements EditSession {
     let r: Splice[] = runs.map((x) => ({ start: x.start, del: x.del, add: x.add.length }));
     for (let i = this.undoStack.length - 1; i >= 0; i--) {
       const s = this.undoStack[i];
-      const back: Splice[] = [{ start: s.start, del: s.added.length, add: s.removed.length }];
+      const back: Splice[] = [{ start: s.start, del: s.ins, add: s.del }];
       const moved = transformRuns(back, r, false);
       const before = transformRuns(r, back, true);
       if (!moved || !before || (op.header && s.header && headersOverlap(op.header, s.header))) {
@@ -1317,16 +1328,36 @@ export class Session implements EditSession {
   private announceTop(): void {
     const s = this.undoStack.at(-1);
     const header = s?.header && { at: s.header.at, bytes: s.header.after, before: s.header.before };
-    if (s) this.announce({ start: s.start, del: s.removed.length, add: s.added, removed: s.removed, kind: s.kind, ids: s.ids, header });
+    if (!s) return;
+    const { removed, added } = openStep(s, this.doc.dataList, true);
+    this.announce({ start: s.start, del: s.del, add: added, removed, kind: s.kind, ids: s.ids, header });
   }
 
   /** Push the undo step that turns `before` into `after`; false when nothing changed. `within`: where they can differ, when known (changedSpan). */
   private record(before: Chunked<Uint8Array>, after: Chunked<Uint8Array>, kind: ChangeKind, ids: string[], within?: Span | null): boolean {
     const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return false;
-    this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
+    this.undoStack.push({ ...stepRecords(s, before.slice(s, eb), after.slice(s, ea)), kind, ids, serial: ++this.recorded });
     this.redoStack = [];
+    this.tidySoon();
     return true;
+  }
+
+  /** Cuts the undo and redo steps down to what they need, a few milliseconds at a time, soon after an edit (undoSteps.ts). */
+  private tidySoon(ms = TIDY_MS): void {
+    if (this.tidying !== null) return;
+    this.tidying = timers.setTimeout(() => {
+      this.tidying = null;
+      const until = Date.now() + TIDY_SLICE_MS;
+      if (!tidySteps([this.undoStack, this.redoStack], () => Date.now() >= until)) return this.tidySoon(TIDY_GAP_MS);
+      const spare = stepsOver(this.undoStack);
+      if (!spare) return;
+      // the drawing as it was opened can't be undone back to any more: no step's end is it
+      this.savedTop ??= this.undoStack[0]!;
+      this.undoStack.splice(0, spare);
+    }, ms);
+    // never keeps a Node process alive
+    (this.tidying as { unref?: () => void }).unref?.();
   }
 
   batch<T>(fn: () => T): T {
@@ -1359,7 +1390,7 @@ export class Session implements EditSession {
   followOn<T>(fn: () => T): T {
     const top = this.undoStack.at(-1);
     if (!top || top.header || this.batching) return this.batch(fn);
-    const before = splicedChunked(this.doc.dataList, top.start, top.added.length, top.removed);
+    const before = splicedChunked(this.doc.dataList, top.start, top.ins, openStep(top, this.doc.dataList, true).removed);
     const out = this.batch(fn);
     const joined = this.undoStack.at(-1);
     if (joined && joined !== top && !joined.header) {
@@ -1394,7 +1425,7 @@ export class Session implements EditSession {
     if (steps.some((s) => s.header)) return;
     // the records as they were before the first of the steps: each turned back, newest first
     let before: Chunked<Uint8Array> = this.doc.dataList;
-    for (let i = steps.length - 1; i >= 0; i--) before = splicedChunked(before, steps[i].start, steps[i].added.length, steps[i].removed);
+    for (let i = steps.length - 1; i >= 0; i--) before = splicedChunked(before, steps[i].start, steps[i].ins, openStep(steps[i], before, true).removed);
     // peers and step listeners already have each step; only this session's undo changes, as in followOn
     this.undoStack.splice(depth);
     const kind = steps.every((s) => s.kind === steps[0].kind) ? steps[0].kind : "all";
@@ -1427,7 +1458,7 @@ export class Session implements EditSession {
     if (now.every((b, i) => b === bytes[i])) return;
     const before = this.doc.patchHeader(at, bytes);
     // a step of no records: the header alone changes, and lengths show in the new unit everywhere
-    this.undoStack.push({ start: 0, removed: [], added: [], kind: "all", ids: [], header: { at, before, after: bytes }, serial: ++this.recorded });
+    this.undoStack.push({ ...stepRecords(0, [], []), kind: "all", ids: [], header: { at, before, after: bytes }, serial: ++this.recorded });
     this.redoStack = [];
     this.announceTop();
     this.emit("all", []);

@@ -16,7 +16,8 @@ import { readFileSync } from "node:fs";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession, type NewShape, type Pt } from "@rodeo.build/vwx";
 import type { Model } from "@rodeo.build/vwx/model";
-import { applyOp, historyOp, runsOf, sha256Hex, storable, WRITE_BYTES, WRITE_RECORDS, type HistoryOp } from "./history.ts";
+import { flatFaces } from "@rodeo.build/format";
+import { applyOp, historyOp, opBytes, packedOp, replacedBy, runsOf, sha256Hex, storable, WRITE_BYTES, WRITE_RECORDS, type HistoryOp } from "./history.ts";
 import { Replayer } from "./replay.ts";
 
 const path = process.argv[2] ?? "../samples/sample.vwx";
@@ -190,6 +191,72 @@ expect("saved hash matches the reopened drawing's", (await sha256Hex(saved)) ===
   expect("an edit after scrubbing changes the object it names", !moved && same(live.doc.toBytes(), alone.doc.toBytes()), moved);
   scrubbed.seek(steps.length);
   expect("the replay still rebuilds the recorded drawing after the live edit", same(scrubbed.doc.toBytes(), recorded));
+}
+
+// Big records kept as differences (packedOp): meshes with long vertex lists moved, turned back and moved again, and records of
+// random bytes among random changes, replay to the same bytes; and they take less.
+{
+  const packed = (op: HistoryOp, was: ReturnType<typeof replacedBy>): HistoryOp => {
+    if (!was) return op;
+    const work = packedOp(op, was);
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
+  };
+  const live = openVwx(blankDrawing("mm"), "live.vwx");
+  const on = live.doc.layers()[0].id;
+  const faces = (): ReturnType<typeof flatFaces> => flatFaces(Array.from({ length: 200 }, () => Array.from({ length: 9 }, () => rnd(1_000_000) / 7)));
+  const meshes = live.addMeshes(on, [faces(), faces(), faces()]);
+  const begin = live.doc.toBytes();
+  const plain: HistoryOp[] = [];
+  const small: HistoryOp[] = [];
+  const stop = live.onStep((op) => {
+    const kept = historyOp(op, 0);
+    plain.push(kept);
+    small.push(packed(kept, replacedBy(op, kept)));
+  });
+  const states = [live.doc.toBytes()];
+  for (let i = 0; i < 24; i++) {
+    if (i % 6 === 4) live.undo();
+    else if (i % 6 === 5) live.addObjects(on, [rect(i * 10, 0)]);
+    else live.batch(() => {
+      live.moveObjects([meshes[i % 3]], [1, 0.37, 12.7][rnd(3)], rnd(2) * 3.3);
+      if (i % 5 === 0) live.moveObjects([meshes[(i + 1) % 3]], 2, 0);
+    });
+    states.push(live.doc.toBytes());
+  }
+  stop();
+  const replayed = new Replayer(begin, small, "live.vwx");
+  let ok = small.length === states.length - 1;
+  for (const k of [3, 9, 10, 24, 2, 17, 24, 0]) {
+    replayed.seek(k);
+    ok &&= same(replayed.doc.toBytes(), states[k]);
+  }
+  expect("changes kept as differences replay to the same bytes, forward and back", ok);
+  const size = (ops: readonly HistoryOp[]): number => ops.reduce((n, op) => n + opBytes(op), 0);
+  expect("and take less", small.some((op) => runsOf(op).some((r) => r.diff)) && size(small) < 0.6 * size(plain), `${size(small)} against ${size(plain)} bytes`);
+  let random = true;
+  for (let trial = 0; trial < 60; trial++) {
+    const bytesOf = (n: number): Uint8Array => Uint8Array.from({ length: n }, () => rnd(256));
+    const before = Array.from({ length: 1500 }, () => bytesOf(rnd(10) ? 4 : 1024 + rnd(900)));
+    const after = before.slice();
+    for (let c = 0; c < 12; c++) {
+      const k = rnd(after.length);
+      if (rnd(4) === 0) after.splice(k, rnd(3), ...Array.from({ length: rnd(3) }, () => bytesOf(1500)));
+      else {
+        const d = after[k].slice();
+        for (let n = 0; n < 5; n++) d[rnd(d.length)] = rnd(256);
+        after[k] = d;
+      }
+    }
+    const op = { start: 0, del: before.length, add: after, removed: before, kind: "objects" as const, ids: [] };
+    const kept = historyOp(op, 0);
+    const list = before.slice();
+    applyOp(list, packed(kept, replacedBy(op, kept)));
+    random &&= list.length === after.length && list.every((d, i) => same(d, after[i]));
+  }
+  expect("records of random bytes among random changes too (60 trials)", random);
 }
 
 // what is written to the stored history in one go: the edits above are, a whole model placed at once is not
