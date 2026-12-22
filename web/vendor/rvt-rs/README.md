@@ -56,12 +56,17 @@ model's levels, elements, geometry and parameters with it, in the import's worke
     the whole stays in its box. A railing whose mesh doesn't fill its box is tried once more with
     them, and kept where the whole fills its box or ends at the top its records give it (the top
     of its path plus its type's highest rail).
+  - A project's table of element ids (`Global/ElemTable`) with a few rows out of order, a repeated id or
+    fewer rows than it states is read (`elem_table.rs`, `native_index.rs`), where upstream then gives no
+    element at all, and no units or phases for a repeated id. For a table of neither known row size, on Revit
+    2024 and later, the ids come from the element records themselves. `cargo test --lib elem_table::` in
+    the patched source runs its two tests. Files with an ordinary table read as before.
 - Built with rustc 1.97.1 and wasm-bindgen 0.2.118 (`--target web --out-name rvt`).
 - WebAssembly SIMD (`+simd128`, from the patch's `.cargo/config.toml`): memchr's substring search, which every
   research pass runs, takes its packed-pair path instead of the scalar fallback. The open of a 57 MB Revit 2026
   file (Node, fresh process, three runs each) went from 4.7 to 5.1 s to 4.1 to 4.6 s, with the same JSON and glTF bytes.
   Needs WebAssembly SIMD: every current browser has it (Safari from 16.4).
-- `rvt_bg.wasm` sha256 `ce4bf8734aa2e92a9bbcf95276179581280f611a8441c675b49e09bce6149ed1`. Adds the binding `savedClassIds(bytes, maxId, classes, limits)` (rvt-wasm patch): the ids from 0 to maxId whose records are of the named classes and hold a saved parameter, read by `native_element_parameters::read_classes`, which decodes only those classes' records and serializes no values (Rodeo's grids and levels census, 0.6 s against 2.9 s for `savedParameters` on the 34 MB 2024 sample; the same ids on the 58 readable public samples). `savedParameters` is unchanged. The 0xff-run memo (`RevitFile::ff_run_starts`): each partition's runs of `0xff` are found once per open, not once per Level scan. The same JSON and glTF bytes as the previous build on omar and on the public samples rst 2014, 2016, 2017, 2018, 2022, 2024 and 2026, rme 2025, magnetar 2023 and rac 2023.
+- `rvt_bg.wasm` sha256 `49b91358dbee2bb34ce98b9934a7ff20e3367416dc388234ead7f6a3aaf559dd`. Adds the binding `savedClassIds(bytes, maxId, classes, limits)` (rvt-wasm patch): the ids from 0 to maxId whose records are of the named classes and hold a saved parameter, read by `native_element_parameters::read_classes`, which decodes only those classes' records and serializes no values (Rodeo's grids and levels census, 0.6 s against 2.9 s for `savedParameters` on the 34 MB 2024 sample; the same ids on the 58 readable public samples). `savedParameters` is unchanged. The 0xff-run memo (`RevitFile::ff_run_starts`): each partition's runs of `0xff` are found once per open, not once per Level scan. The same JSON and glTF bytes as the previous build on omar and on the public samples rst 2014, 2016, 2017, 2018, 2022, 2024 and 2026, rme 2025, magnetar 2023 and rac 2023.
 - Rooms and railings (2026-12-22): the search for each room's parameter block tries only the offsets whose bytes can hold an id,
   found 16 bytes at a time with WebAssembly SIMD, and the railings pass inflates only the groups its records are in, from an
   index made while the partitions' copies are still held. 57 MB Revit file 7.1 to 6.7 s in all, 34 MB 5.5 to 5.3; the same

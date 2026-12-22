@@ -191,6 +191,190 @@ index 3332273..d0711a8 100644
  /// Build a flat schedule table of the BuildingElements the IFC export
  /// writes, each on the storey it puts it on.
  #[wasm_bindgen(js_name = buildSchedule)]
+diff --git a/src/elem_table.rs b/src/elem_table.rs
+index b02efdf..7a37127 100644
+--- a/src/elem_table.rs
++++ b/src/elem_table.rs
+@@ -230,7 +230,10 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
+         .filter_map(|stride| rising(stride).map(|(rises, tail)| (stride, rises, tail)))
+         .filter(|&(_, rises, _)| rises + 1 == count)
+         .min_by_key(|&(_, _, tail)| tail);
+-    let Some((stride, _, _)) = best else {
++    let Some(stride) = best
++        .map(|(stride, _, _)| stride)
++        .or_else(|| mostly_rising_stride(d, count))
++    else {
+         return fallback;
+     };
+     let (_, owner_at, owner_width) = record_fields(stride).expect("28 or 40");
+@@ -244,6 +247,95 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
+     }
+ }
+ 
++/// The least share of a table's ids that must rise for [`mostly_rising_stride`]
++/// to take a record size, in percent. Measured on 35 project files, up to Revit
++/// 2027: every id rises at the table's own size, and 32% to 43% do at the other.
++const MOSTLY_RISING_PERCENT: usize = 75;
++
++/// Rodeo: the record size at which most of the table's ids rise, for a table with
++/// some rows out of order (or fewer rows than it states), which the strict test of
++/// [`detect_layout`] refuses. One pair of rows out of order left a whole project
++/// with no declared ElementId, so with none of its elements.
++fn mostly_rising_stride(d: &[u8], count: usize) -> Option<usize> {
++    let share = |stride: usize| -> Option<usize> {
++        let rows = count.min(d.len().checked_sub(RECORDS_ORIGIN)? / stride);
++        if rows < 16 {
++            return None;
++        }
++        let at = element_id_at(stride)?;
++        let id = |k: usize| le_bytes::u32_at(d, RECORDS_ORIGIN + k * stride + at);
++        let rises = (1..rows).filter(|&k| id(k) > id(k - 1)).count();
++        Some(rises * 100 / (rows - 1))
++    };
++    [40usize, 28]
++        .into_iter()
++        .filter_map(|stride| share(stride).map(|percent| (stride, percent)))
++        .filter(|&(_, percent)| percent >= MOSTLY_RISING_PERCENT)
++        .max_by_key(|&(_, percent)| percent)
++        .map(|(stride, _)| stride)
++}
++
++/// Rodeo: the ids the element records of the partitions carry themselves, as rows of
++/// the 40-byte layout, for a table no record size fits. Revit 2024 and later: a
++/// record is known by the file's own bounding-box marker with a built-in category
++/// before it, so the join with the table is all that is lost.
++fn records_from_partitions(rf: &mut RevitFile) -> Vec<ElemRecord> {
++    use crate::partition_element_records::{
++        BBOX_MARKER_OFFSET, BUILTIN_CATEGORY_MAX, BUILTIN_CATEGORY_MIN, CATEGORY_OFFSET,
++        file_bbox_marker, find_subslice,
++    };
++    let Some(marker) = rf
++        .layout_release()
++        .ok()
++        .and_then(|release| file_bbox_marker(rf, release))
++    else {
++        return Vec::new();
++    };
++    let mut ids = std::collections::BTreeSet::new();
++    for stream in rf.partition_stream_names() {
++        let Ok(inflated) = rf.inflated_partition(&stream) else {
++            continue;
++        };
++        let d = inflated.bytes();
++        let mut from = 0;
++        while let Some(found) = d.get(from..).and_then(|rest| find_subslice(rest, &marker)) {
++            let hit = from + found;
++            from = hit + marker.len();
++            let Some(start) = hit.checked_sub(BBOX_MARKER_OFFSET) else {
++                continue;
++            };
++            let (Some(id), Some(category)) = (
++                le_bytes::u64_at(d, start),
++                le_bytes::u64_at(d, start + CATEGORY_OFFSET),
++            ) else {
++                continue;
++            };
++            let category = category as i64;
++            if (BUILTIN_CATEGORY_MIN..=BUILTIN_CATEGORY_MAX).contains(&category) {
++                if let Some(id) = u32::try_from(id).ok().filter(|&id| id != 0) {
++                    ids.insert(id);
++                }
++            }
++        }
++    }
++    ids.into_iter()
++        .map(|id| {
++            let mut raw = vec![0u8; RECORD_LEN_40];
++            raw[..4].copy_from_slice(&id.to_le_bytes());
++            raw[20..24].copy_from_slice(&id.to_le_bytes());
++            raw[28..36].fill(0xFF);
++            ElemRecord {
++                offset: 0,
++                id_primary: id,
++                id_secondary: id,
++                owner_id: None,
++                previous_ids: None,
++                raw,
++            }
++        })
++        .collect()
++}
++
+ /// Parse only the header portion of Global/ElemTable. Sufficient for counts
+ /// + invariants; full record decode is in `parse_records`.
+ pub fn parse_header(rf: &mut RevitFile) -> Result<ElemTableHeader> {
+@@ -351,6 +443,19 @@ pub fn parse_records(rf: &mut RevitFile) -> Result<Vec<ElemRecord>> {
+     let d = inflate(rf)?;
+     parse_header_bytes(&d)?;
+     let layout = detect_layout(&d);
++    if layout.framing == RecordFraming::Implicit {
++        let found = match rf.partition_ids_memo.clone() {
++            Some(found) => found,
++            None => {
++                let found = std::sync::Arc::new(records_from_partitions(rf));
++                rf.partition_ids_memo = Some(std::sync::Arc::clone(&found));
++                found
++            }
++        };
++        if !found.is_empty() {
++            return Ok(found.to_vec());
++        }
++    }
+     Ok(parse_records_from_bytes(
+         &d,
+         layout,
+@@ -470,3 +575,51 @@ pub fn parse_records_rough(rf: &mut RevitFile, max_records: usize) -> Result<Vec
+     }
+     Ok(records)
+ }
++
++#[cfg(test)]
++mod rodeo_tests {
++    use super::*;
++
++    /// A table of `ids` at `stride`: the header, the rows, and a tail.
++    fn table(stride: usize, ids: &[u32], stated: usize) -> Vec<u8> {
++        let mut d = vec![0u8; RECORDS_ORIGIN];
++        d[2..6].copy_from_slice(&(stated as u32).to_le_bytes());
++        for &id in ids {
++            let mut row = vec![0u8; stride];
++            row[..4].copy_from_slice(&id.to_le_bytes());
++            let at = element_id_at(stride).expect("28 or 40");
++            row[at..at + 4].copy_from_slice(&id.to_le_bytes());
++            d.extend_from_slice(&row);
++        }
++        d.extend_from_slice(&[0u8; 24]);
++        d
++    }
++
++    #[test]
++    fn a_few_rows_out_of_order_keep_the_record_size() {
++        for stride in [28usize, 40] {
++            let ids: Vec<u32> = (0..400).map(|k| 100 + 7 * k).collect();
++            assert_eq!(detect_layout(&table(stride, &ids, 400)).stride, stride);
++            let mut swapped = ids.clone();
++            swapped.swap(390, 391);
++            assert_eq!(detect_layout(&table(stride, &swapped, 400)).stride, stride);
++            let mut repeated = ids.clone();
++            repeated[200] = repeated[199];
++            assert_eq!(detect_layout(&table(stride, &repeated, 400)).stride, stride);
++            // fewer rows than the header states
++            assert_eq!(
++                detect_layout(&table(stride, &ids[..300], 400)).stride,
++                stride
++            );
++        }
++    }
++
++    #[test]
++    fn a_table_of_neither_size_falls_back() {
++        let noise: Vec<u32> = (0..400u32).map(|k| k.wrapping_mul(2_654_435_761)).collect();
++        for stride in [28usize, 40] {
++            let layout = detect_layout(&table(stride, &noise, 400));
++            assert_eq!(layout.framing, RecordFraming::Implicit);
++        }
++    }
++}
 diff --git a/src/ifc/export_pipeline.rs b/src/ifc/export_pipeline.rs
 index 82abb8e..3fc8bb1 100644
 --- a/src/ifc/export_pipeline.rs
@@ -1536,7 +1720,7 @@ index 97f25e4..73db083 100644
  /// differ from its type's rectangle and the rectangle still be the column's
  /// section (#1710): the mesh's single-precision corners move a section's area
 diff --git a/src/reader.rs b/src/reader.rs
-index 7f365b7..a60a6c6 100644
+index 7f365b7..bd2adf7 100644
 --- a/src/reader.rs
 +++ b/src/reader.rs
 @@ -258,6 +258,10 @@ pub struct RevitFile {
@@ -1550,7 +1734,16 @@ index 7f365b7..a60a6c6 100644
      /// Memoised native extraction preamble: each native consumer read
      /// the schema, the element index and the increments again.
      // Tracker: B82.
-@@ -572,6 +576,7 @@ impl RevitFile {
+@@ -292,6 +296,8 @@ pub struct RevitFile {
+     /// read and parsed the schema again for a few class tags.
+     schema_classes_memo: Option<Arc<crate::formats::SchemaClasses>>,
+     layout_release_memo: Option<u32>,
++    /// Rodeo: the ids the element records carry, for a table no record size fits (elem_table.rs).
++    pub(crate) partition_ids_memo: Option<Arc<Vec<crate::elem_table::ElemRecord>>>,
+     /// Memoised display units of the project's `UnitsElem` (RE-445): the
+     /// export's model and its diagnostics both ask for them.
+     project_units_memo:
+@@ -572,6 +578,7 @@ impl RevitFile {
              data_objects: std::collections::HashMap::new(),
              header_hits: std::collections::HashMap::new(),
              header_hits_bytes: 0,
@@ -1558,7 +1751,15 @@ index 7f365b7..a60a6c6 100644
              native_preamble: None,
              native_preamble_deferred: 0,
              native_definitions: None,
-@@ -1135,6 +1140,23 @@ impl RevitFile {
+@@ -580,6 +587,7 @@ impl RevitFile {
+             mullion_axes: None,
+             schema_classes_memo: None,
+             layout_release_memo: None,
++            partition_ids_memo: None,
+             project_units_memo: None,
+             material_names: std::collections::HashMap::new(),
+             material_appearances: std::collections::HashMap::new(),
+@@ -1135,6 +1143,23 @@ impl RevitFile {
          Ok(hits)
      }
  
@@ -1918,6 +2119,51 @@ index f04c5d5..edbce83 100644
  fn read_transform(v: &Fv) -> Result<GraphicsTransform, String> {
      let rows = v["m_3x3"]
          .as_array()
+diff --git a/src/research/native_index.rs b/src/research/native_index.rs
+index 6b500fb..06ad279 100644
+--- a/src/research/native_index.rs
++++ b/src/research/native_index.rs
+@@ -7,6 +7,7 @@ use anyhow::{Result, ensure};
+ use serde::{Deserialize, Serialize};
+ use std::collections::BTreeMap;
+ use std::collections::BTreeSet;
++use std::collections::btree_map::Entry;
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Increment {
+@@ -490,7 +491,8 @@ fn leaf_value(
+ }
+ /// Decode the schema-defined ElemRec array from its true root cursor, followed
+ /// by graveyard records, flags, deferred IdentifierSource and exact terminator.
+-/// Original suffixes may repeat; current ElementIds must be unique.
++/// Original suffixes may repeat; of two rows with one current ElementId, the one
++/// changed last is kept.
+ pub fn parse(index: &[u8], registry: &Registry, episodes: &[String]) -> Result<ProjectIndex> {
+     ensure!(index.len() >= 6, "short project element index");
+     let tag = u16::from_le_bytes(index[..2].try_into()?);
+@@ -585,10 +587,18 @@ pub fn parse(index: &[u8], registry: &Registry, episodes: &[String]) -> Result<P
+             partition_id,
+             unique_id,
+         };
+-        ensure!(
+-            result.insert(element_id, entry).is_none(),
+-            "duplicate current ElementId {element_id}"
+-        );
++        // Rodeo: an id held by two rows takes the row changed last, where rvt-rs gave
++        // the whole index up and with it the file's units and phases.
++        match result.entry(element_id) {
++            Entry::Vacant(free) => {
++                free.insert(entry);
++            }
++            Entry::Occupied(mut held) => {
++                if entry.stored_revision > held.get().stored_revision {
++                    held.insert(entry);
++                }
++            }
++        }
+     }
+     let mut pos = end;
+     let read_u32 = |pos: &mut usize| -> Result<u32> {
 diff --git a/src/research/native_parameters.rs b/src/research/native_parameters.rs
 index 2cefddd..1b80403 100644
 --- a/src/research/native_parameters.rs
