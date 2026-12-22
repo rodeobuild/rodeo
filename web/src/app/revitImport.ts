@@ -32,7 +32,8 @@ export interface RevitDrawing {
  */
 export type RevitRequest = { bytes: Uint8Array; name: string; plain?: boolean; modules?: Record<string, WebAssembly.Module> };
 /** the grids, sent to the worker by the page once its grids worker (revitGrids.worker.ts) has read them */
-export type RevitGridsMessage = { type: "grids"; grids: GridFile | undefined };
+/** the grids, and the Grid and Level census they were read from (revitCensus), so the levels need not read the census again */
+export type RevitGridsMessage = { type: "grids"; grids: GridFile | undefined; census?: RecordClassIds };
 export type RevitReply =
   | { type: "progress"; step: string }
   | { type: "done"; drawing: RevitDrawing }
