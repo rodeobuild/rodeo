@@ -21,7 +21,7 @@
 //      2 hotspot (69 bytes): 16 bytes of header, a u32, x, y, depth and a fourth f64, a u8, a GUID;
 //      3 line (54): type, a byte, pen (u16), line type (i16), a u16, two u32s, x1 y1 x2 y2, 6 bytes;
 //      4 arc (107): type, a byte, pen, line type, a u16, a u32, a u16, a "whole" flag byte, then
-//        centre x, y, radius, main axis direction, axis ratio, begin and end angle, begin x, y,
+//        centre x, y, radius, main axis direction, the radius over the other axis's, begin and end angle, begin x, y,
 //        end x, y (f64), 4 bytes;
 //      6 fill (20): type, a byte, a u16, the GUID of a fill stored after the records;
 //      11 text (213, only two in the samples): skipped, its words aren't decoded;
@@ -119,6 +119,9 @@ export interface Fills {
  */
 export const FONT_SIZE = 48 / 35;
 
+/** An arc's second radius over its first, from what Archicad stores (its first over its second); 1 where that says nothing. */
+export const axisRatio = (stored: number): number => (stored > 0 ? 1 / stored : 1);
+
 /** A fill's background when it is no pen: transparent, the window's own background, and the colour the fill stores (its surface's). */
 export const BACK_NONE = 0;
 export const BACK_WINDOW = 0xffff;
@@ -152,7 +155,7 @@ export interface ViewDrawing {
   /** x1, y1, x2, y2 per line */
   readonly lines: Float64Array;
   readonly linePens: Uint16Array;
-  /** centre x, y, radius, axis ratio (1 for a circle), main axis direction, begin and end angle per arc (radians from the x axis, counter-clockwise; equal angles: the whole circle) */
+  /** centre x, y, radius, the other axis's radius over it (1 for a circle), main axis direction, begin and end angle per arc (radians from the x axis, counter-clockwise; equal angles: the whole circle) */
   readonly arcs: Float64Array;
   readonly arcPens: Uint16Array;
   readonly polylines: Polylines;
@@ -482,7 +485,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
         arcs[7 * i] = v(0) + ox;
         arcs[7 * i + 1] = v(1) + oy;
         arcs[7 * i + 2] = v(2);
-        arcs[7 * i + 3] = v(4);
+        arcs[7 * i + 3] = axisRatio(v(4));
         arcs[7 * i + 4] = v(3);
         arcs[7 * i + 5] = v(5);
         arcs[7 * i + 6] = v(6);

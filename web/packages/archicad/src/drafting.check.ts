@@ -32,6 +32,7 @@ import {
   ROOM,
   SPLINE,
   WORD,
+  type DraftArc,
   type Drafting,
   type Polygon,
 } from "./drafting.ts";
@@ -43,6 +44,22 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, e = 1e-9): boolean => Math.abs(a - b) <= e;
+
+/** How far from the ends an arc's record stores (four f64 after its angles) the arc read from it begins and ends, m; null for one that stores none (a whole one). */
+function offItsEnds(data: Uint8Array, a: DraftArc): number | null {
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let g = 0;
+  while (g + 0x58 <= data.length && !(v.getFloat64(g, true) === a.center.x && v.getFloat64(g + 8, true) === a.center.y && v.getFloat64(g + 16, true) === a.radius)) g++;
+  if (g + 0x58 > data.length) return Infinity;
+  const [bx, by, ex, ey] = [0x38, 0x40, 0x48, 0x50].map((o) => v.getFloat64(g + o, true)) as [number, number, number, number];
+  if (a.whole || (!bx && !by && !ex && !ey)) return null;
+  const off = (angle: number, x: number, y: number): number => {
+    const t = angle - a.axisAngle;
+    const [p, q] = [a.radius * Math.cos(t), a.radius * a.ratio * Math.sin(t)];
+    return Math.hypot(a.center.x + p * Math.cos(a.axisAngle) - q * Math.sin(a.axisAngle) - x, a.center.y + p * Math.sin(a.axisAngle) + q * Math.cos(a.axisAngle) - y);
+  };
+  return Math.max(off(a.beginAngle, bx, by), off(a.endAngle, ex, ey));
+}
 
 // ---- building payloads -----------------------------------------------------------------------------
 
@@ -193,8 +210,13 @@ const line26 = add(LINE, payload(LINE, 26, (o) => { const c = header(o, 26, 0, 4
 const line25own = add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 2, 1); o.f64(-3, 1, -5, 2).u8(0); }, onPlan, 3));
 // a broken line: its geometry is cut short
 add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 7, 3); o.u8(1, 2); }));
-// an arc: quarter of an ellipse, clockwise
-add(ARC, payload(ARC, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 5, 1); o.f64(10, 20, 2, 0.5, 0.5, 0, Math.PI / 2).zeros(32).u8(1, 0); }, onPlan));
+// an arc: a piece of an ellipse 2 m along its axis and 1 m across it, clockwise, with its ends
+const ellipse = add(ARC, payload(ARC, 25, (o) => {
+  const c = header(o, 25, 0, 4, 2);
+  drawn(o, 25, c, 5, 1);
+  const end = (t: number): [number, number] => [10 + 2 * Math.cos(t) * Math.cos(0.5) - Math.sin(t) * Math.sin(0.5), 20 + 2 * Math.cos(t) * Math.sin(0.5) + Math.sin(t) * Math.cos(0.5)];
+  o.f64(10, 20, 2, 0.5, 2, 0, Math.PI / 2, ...end(-0.5), ...end(Math.PI / 2 - 0.5)).u8(1, 0);
+}, onPlan));
 // a polyline with a curved middle edge (Archicad 27)
 add(POLYLINE, payload(POLYLINE, 27, (o) => { const c = header(o, 27, 0, 4, 1); drawn(o, 27, c, 6, 2); o.u16(3).u16(0x39).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 2, 1, 3, 1]], [[1, 2, -Math.PI / 3]], true); o.zeros(12); }, onPlan));
 // a polyline of three straight edges (Archicad 26)
@@ -334,6 +356,7 @@ const l25own = ln(line25own);
 check(!!l25own && l25own.pen === 2 && near(l25own.begin.x, -3) && near(l25own.end.y, 2), "a 25 line with its drawn part's version (3) written keeps its points at c+0x18");
 const arc = r.arcs[0];
 check(!!arc && near(arc.center.y, 20) && near(arc.radius, 2) && near(arc.ratio, 0.5) && near(arc.endAngle, Math.PI / 2) && arc.reflected && !arc.whole, "an arc of an ellipse, clockwise");
+check(!!arc && near(offItsEnds(objects.get(ARC)!.find((o) => o.guid === ellipse)!.data, arc) ?? 1, 0), "its second radius is its first over the ratio stored: it runs between the ends its record keeps");
 const pl = r.polylines[0];
 check(!!pl && pl.shape.points.length === 8 && pl.shape.ends[0] === 4 && pl.shape.arcs.length === 3 && pl.shape.arcs[0] === 1 && near(pl.shape.arcs[2], -Math.PI / 3) && !pl.closed, "a polyline with a curved edge (Archicad 27)");
 const pl26 = r.polylines[1];
@@ -439,6 +462,10 @@ if (folder) {
     check(pens === penN, `file ${i + 1}: pens are 1..255 (${pens}/${penN})`);
     const radii = r.arcs.filter((x) => x.radius > 0 && x.radius < 1e5 && x.ratio > 0 && x.ratio < 100).length;
     check(radii === r.arcs.length, `file ${i + 1}: arc radii and ratios are sane (${radii}/${r.arcs.length})`);
+    const arcData = new Map((objs.get(ARC) ?? []).map((o) => [o.guid, o.data]));
+    const ends = r.arcs.flatMap((x) => { const off = offItsEnds(arcData.get(x.guid)!, x); return off === null ? [] : [{ off, ellipse: Math.abs(x.ratio - 1) > 1e-6 }]; });
+    const off = ends.filter((e) => e.off > 1e-6);
+    check(off.length === 0, `file ${i + 1}: arcs run between the ends their records keep (${ends.length - off.length}/${ends.length}, ${ends.filter((e) => e.ellipse).length} of ellipses; the furthest off ${Math.max(0, ...ends.map((e) => e.off))} m)`);
 
     // the runs cover the paragraphs; the break between paragraphs (and sometimes one at the end) isn't in a run.
     // A break is \r, or \r\n (Graphisoft Japan's structural sample has CRLF breaks, two characters, and the app

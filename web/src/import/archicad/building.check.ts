@@ -20,7 +20,7 @@ import { memberSection } from "@rodeo.build/archicad/bodies";
 import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
-import type { DraftFill, DraftLine, DraftText, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
+import type { DraftArc, DraftFill, DraftLine, DraftText, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
 import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
 import { BACK_NONE, BACK_OWN, BACK_WINDOW, type ViewDrawing } from "@rodeo.build/archicad/geometry";
 import type { PlacedDrawing } from "@rodeo.build/archicad/placedDrawings";
@@ -652,6 +652,11 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(ys.length === 2 && near(ys[0], 1000) && near(ys[1], 2000), "lines with equal level and sequence keep the list's order");
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+{
+  const arc = { ...where, guid: "oval", pen: 5, lineType: 1, center: { x: 90, y: 0 }, radius: 2, axisAngle: 0, ratio: 0.5, beginAngle: 0, endAngle: 0, reflected: false, whole: true } as DraftArc;
+  const oval = archicadBuilding({ ...read, drafting: { ...drafting, arcs: [arc] } } as ArchicadRead, "Oval.pla", palette).drawing.find((d) => d.shape.kind === "arc" && near(d.shape.center.x, 90000))?.shape;
+  check(oval?.kind === "arc" && near(oval.radius, 2000) && near(oval.radiusY, 1000), "an ellipse is as long and as wide as its first and second radius");
+}
 {
   // Archicad's text sizes are its capitals' height, and an Arial capital is 35 pixels tall in a font of 48: each text's font is 48/35 of its size
   const word = (guid: string, size: number, onPaper: boolean, on: object): DraftText =>

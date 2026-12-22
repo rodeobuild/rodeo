@@ -30,7 +30,8 @@
 // length: 3 in 25, 4 in 26) and has the 28 bytes 27 has between c and g, so g is told by that version:
 // - Line, Arc, PolyLine, Spline: c pen (u8), c+2 i16 -2, c+4 01 00 and the line type's index.
 //   Line: g begin x, y, end x, y. Arc: g centre x, y, g+0x10 radius, g+0x18 main axis angle, g+0x20
-//   minor/major ratio, g+0x28 begin and g+0x30 end angle, g+0x58 reflected (clockwise), g+0x59 whole
+//   that radius over the other axis's, g+0x28 begin and g+0x30 end angle, g+0x38 begin x, y and end x, y
+//   (zeros when whole), g+0x58 reflected (clockwise), g+0x59 whole
 //   (a full circle or ellipse). PolyLine: g+4 a box, then a polygon at g+0x24 (below). Spline: g+4
 //   n, n points, n (length before, length after, direction) triples, then n vertex IDs.
 // - Polygons (polylines, fills, zones): u32 n, u32 arcs, u32 contours, a dummy point, n points;
@@ -65,11 +66,12 @@
 //   cone in degrees 81 bytes after the name.
 // - Hotspot: c x, y, z, c+0x18 pen (u32). Group: its members as a multi-link, its parent group.
 // A text's record also holds two f64 that are 1 in every sample (its scale), its angle, and a 48-byte
-// block after its location (see the ledger, pln.md, for the bytes that vary): the nine-point anchor is
-// not found in them. Not decoded: text anchors; the bold, italic and underline bits (the samples' style
+// block after its location, whose bytes 7 and 15 are the nine-point anchor (the ledger, pln.md: height 0
+// bottom to 2 top, side 0 left to 2 right). Not read: that anchor; the bold, italic and underline bits (the samples' style
 // words are 0 or 0x2000 only); Note (dimension and area text) contents; label geometry; zone
 // categories and stamps; hotlinked modules' transforms.
 
+import { axisRatio } from "./geometry.ts";
 import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 export interface Point {
@@ -789,7 +791,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
       center: w.pt(g),
       radius,
       axisAngle: w.c(g + 0x18),
-      ratio: w.c(g + 0x20),
+      ratio: axisRatio(w.c(g + 0x20)),
       beginAngle: w.c(g + 0x28),
       endAngle: w.c(g + 0x30),
       reflected: w.d[g + 0x58] === 1,
