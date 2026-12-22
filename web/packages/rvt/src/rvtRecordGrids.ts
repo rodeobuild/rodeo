@@ -1,5 +1,6 @@
 import { inflateRaw } from "@rodeo.build/codecs";
 import { NO_WASM } from "@rodeo.build/format";
+import { type ClassIdsReader, classIdsOfFile, type RecordClassIds } from "./rvtClassIds.ts";
 import { wasm } from "./wasm.ts";
 
 // Reads a Revit grid's name and its line from the grid's record body in a model partition (Partitions/n,
@@ -288,10 +289,8 @@ export function inflatePartitionTs(stream: Uint8Array): { bytes: Uint8Array; mem
   return { bytes: concat(pieces), members: starts.length, failed };
 }
 
-/** The part of the rvt-rs module that reads saved parameters (its savedParameters). */
-export interface GridParameterReader {
-  savedParameters(bytes: Uint8Array, ids: Float64Array, limits: unknown): string;
-}
+/** The part of the rvt-rs module the grids read: the class census (rvtClassIds.ts). */
+export type GridParameterReader = ClassIdsReader;
 
 /** The grids of one Revit file: every Grid record the census finds, and the lines read from them. */
 export interface GridFile {
@@ -306,39 +305,47 @@ export interface GridFile {
 }
 
 /**
- * The grids of the Revit file `bytes`: the census's Grid ids (savedParameters over ids 0 to maxId, the
- * class each record's parameters name), then findGridLines over each model partition, inflated. A file
- * whose Grid records are not all read, or whose names repeat, is not complete. Throws nothing about a
- * file it can't read: the census is empty and the file gives no grids. `readStreams` gives the file's
- * streams by name (cfb.ts's readCompoundFile), so a caller that already has them needn't read again.
+ * The grid lines in every Partitions stream of the Revit file `bytes` whose ElementId is one of `ids`, as the module reads
+ * them in one call over the whole file (op 5: each partition inflated and searched in the module, its bytes never handed
+ * back). The TypeScript does the same stream by stream (readStreams is cfb.ts's readCompoundFile). `failed` counts the
+ * members that did not inflate.
+ */
+export function gridLinesOfFile(bytes: Uint8Array, ids: ReadonlySet<number>, readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>): { lines: GridLine[]; failed: number } {
+  const out = wasm.call(5, [bytes, [...ids]]);
+  if (out !== NO_WASM) return out as { lines: GridLine[]; failed: number };
+  const lines: GridLine[] = [];
+  let failed = 0;
+  for (const [name, read] of readStreams(bytes)) {
+    if (!/^Partitions\//.test(name)) continue;
+    const part = inflatePartition(read());
+    failed += part.failed;
+    lines.push(...findGridLines(part.bytes, ids));
+  }
+  return { lines, failed };
+}
+
+/**
+ * The grids of the Revit file `bytes`: the census's Grid ids (classIdsOfFile over ids 0 to maxId, or `census` when the caller
+ * has read it, its Grid list), then gridLinesOfFile over the partitions. A file whose Grid records are not all read, or whose
+ * names repeat, is not complete. Throws nothing about a file it can't read: the census is empty and the file gives no grids.
+ * `readStreams` gives the file's streams by name (cfb.ts's readCompoundFile), used where the module is not in.
  */
 export function gridsOfFile(
   rvt: GridParameterReader,
   bytes: Uint8Array,
   readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
   maxId = 3_000_000,
+  census?: RecordClassIds,
 ): GridFile {
-  const ids = new Float64Array(maxId + 1);
-  for (let i = 0; i <= maxId; i++) ids[i] = i;
-  const sp = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, { source_class?: string | null }[]> };
-  const gridIds = new Set<number>();
-  for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Grid") gridIds.add(Number(id));
-  const lines: GridLine[] = [];
-  let failed = 0;
-  if (gridIds.size) {
-    const streams = readStreams(bytes);
-    for (const [name, read] of streams) {
-      if (!/^Partitions\//.test(name)) continue;
-      const part = inflatePartition(read());
-      failed += part.failed;
-      lines.push(...findGridLines(part.bytes, gridIds));
-    }
-  }
+  const gridIds = new Set<number>((census ?? classIdsOfFile(rvt, bytes, ["Grid"], maxId)).Grid ?? []);
+  // nothing to find when the file has no Grid record: the partitions are not read
+  const found = gridIds.size ? gridLinesOfFile(bytes, gridIds, readStreams) : { lines: [], failed: 0 };
+  const lines = found.lines;
   const names = new Set(lines.map((g) => g.name));
   return {
     ids: [...gridIds].sort((a, b) => a - b),
     lines: lines.sort((a, b) => a.id - b.id),
     complete: gridIds.size > 0 && lines.length === gridIds.size && names.size === lines.length,
-    failed,
+    failed: found.failed,
   };
 }

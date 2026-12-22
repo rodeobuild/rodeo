@@ -36,6 +36,7 @@ import { findLevelFrames, placesOf } from "./rvtLevelFrames.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
+import { type ClassIdsReader, classIdsOfFile, type RecordClassIds } from "./rvtClassIds.ts";
 
 /** Where a level's own ElementId sits, in bytes, from the first character of its name (layout B). */
 export const LEVEL_ID_OFFSET = 68;
@@ -198,10 +199,8 @@ export function levelsOfPartitionsTs(parts: Iterable<Uint8Array>, levelIds: Read
   return [...byId.values()].sort((a, b) => a.elevation_feet - b.elevation_feet || a.id - b.id);
 }
 
-/** The part of the rvt-rs module the level read needs: its saved-parameter reader (the census). */
-export interface LevelParameterReader {
-  savedParameters(bytes: Uint8Array, ids: Float64Array, limits: unknown): string;
-}
+/** The part of the rvt-rs module the level read needs: the class census (rvtClassIds.ts). */
+export type LevelParameterReader = ClassIdsReader;
 
 /** What a file's levels read as: the census's Level records and the levels their bodies give. */
 export interface LevelFile {
@@ -212,21 +211,17 @@ export interface LevelFile {
 }
 
 /**
- * The levels of the Revit file `bytes`: the census's Level ids from the saved-parameter reader (over ids 0 to
- * maxId), then each partition inflated (readStreams is cfb.ts's readCompoundFile) and searched for them.
- * About the cost of the grids' census again plus the inflate, on a 7 MB project a second or so.
+ * The levels of the Revit file `bytes`: the census's Level ids (classIdsOfFile over ids 0 to maxId, or `census` when the caller
+ * has read it), then each partition inflated (readStreams is cfb.ts's readCompoundFile) and searched for them.
  */
 export function levelsOfFile(
   rvt: LevelParameterReader,
   bytes: Uint8Array,
   readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
   maxId = 3_000_000,
+  census?: RecordClassIds,
 ): LevelFile {
-  const ids = new Float64Array(maxId + 1);
-  for (let i = 0; i <= maxId; i++) ids[i] = i;
-  const sp = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, { source_class?: string | null }[]> };
-  const levelIds = new Set<number>();
-  for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Level") levelIds.add(Number(id));
+  const levelIds = new Set<number>((census ?? classIdsOfFile(rvt, bytes, ["Level"], maxId)).Level ?? []);
   if (!levelIds.size) return { records: 0, levels: [] };
   const parts: Uint8Array[] = [];
   for (const [name, read] of readStreams(bytes)) if (/^Partitions\//.test(name)) parts.push(inflatePartition(read()).bytes);

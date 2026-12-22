@@ -92,6 +92,7 @@ export interface RvtModule {
   modelToGlb(model: any): Uint8Array;
   modelToIfcStep(model: any): string;
   savedParameters(bytes: Uint8Array, ids: Float64Array, limits: any): string;
+  savedClassIds(bytes: Uint8Array, maxId: number, classes: string[], limits: any): string;
 }
 
 type Rvt = RvtModule;

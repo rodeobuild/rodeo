@@ -1,5 +1,29 @@
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+new file mode 100644
+index 0000000..1684aff
+--- /dev/null
++++ b/.cargo/config.toml
+@@ -0,0 +1,5 @@
++# Rodeo's patch (scripts/rvt-wasm.patch): build the WebAssembly module with WebAssembly SIMD, so memchr's
++# substring search (every research pass's memmem) uses its simd128 packed-pair path, not the scalar fallback.
++# Same values: the open of a 57 MB Revit 2026 file gives the same JSON and glTF bytes either way.
++[target.wasm32-unknown-unknown]
++rustflags = ["-C", "target-feature=+simd128"]
+diff --git a/Cargo.toml b/Cargo.toml
+index 893779f..bb663fa 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -73,7 +73,7 @@ unstable-research = []
+ # wrapper Revit uses for every on-disk file.
+ cfb = "0.16"
+ # DEFLATE / raw inflate — for the truncated-gzip streams Revit ships.
+-flate2 = "1.0"
++flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
+ # UTF-16LE decoder — replaces Revit's malformed surrogate pairs with U+FFFD,
+ # where std's String::from_utf16 rejects the whole string.
+ encoding_rs = "0.8"
 diff --git a/rvt-wasm/src/lib.rs b/rvt-wasm/src/lib.rs
-index 3332273..c256243 100644
+index 3332273..d0711a8 100644
 --- a/rvt-wasm/src/lib.rs
 +++ b/rvt-wasm/src/lib.rs
 @@ -40,6 +40,7 @@ use rvt::ifc::{
@@ -137,6 +161,36 @@ index 3332273..c256243 100644
          phase: options.phase.map(PhaseOption::into_request).transpose()?,
      })
  }
+@@ -581,6 +623,29 @@ pub fn saved_parameters(bytes: Vec<u8>, ids: Vec<f64>, limits: JsValue) -> Resul
+     serde_json::to_string(&json).map_err(err_str)
+ }
+ 
++/// The ids from 0 to `max_id` whose records are of the classes `classes` and hold a saved parameter, by class, as
++/// JSON: `{ "<class>": [ids...] }`, each list ascending. It is savedParameters' census of those classes (an element
++/// listed by savedParameters with the class of its first parameter), read from those classes' records alone, so the
++/// file's other records are not decoded and no parameter's value is serialized. `bytes`, `limits` as savedParameters.
++#[wasm_bindgen(js_name = savedClassIds)]
++pub fn saved_class_ids(bytes: Vec<u8>, max_id: f64, classes: Vec<String>, limits: JsValue) -> Result<String, JsValue> {
++    install_panic_hook();
++    let request = limits_from_js(limits)?;
++    let max = element_id(max_id)?;
++    let ids: BTreeSet<u64> = (0..=max).collect();
++    let mut rf = RevitFile::open_bytes_with_limits(bytes, request.open_limits).map_err(err_str)?;
++    let class_names: Vec<&str> = classes.iter().map(String::as_str).collect();
++    let read = native_element_parameters::read_classes(&mut rf, &ids, &class_names)
++        .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
++    let mut by_class: BTreeMap<String, Vec<u64>> = classes.into_iter().map(|class| (class, Vec::new())).collect();
++    for (id, parameters) in &read.elements {
++        if let Some(list) = parameters.first().and_then(|first| by_class.get_mut(&first.source_class)) {
++            list.push(*id);
++        }
++    }
++    serde_json::to_string(&by_class).map_err(err_str)
++}
++
+ /// Build a flat schedule table of the BuildingElements the IFC export
+ /// writes, each on the storey it puts it on.
+ #[wasm_bindgen(js_name = buildSchedule)]
 diff --git a/src/ifc/export_pipeline.rs b/src/ifc/export_pipeline.rs
 index 82abb8e..3fc8bb1 100644
 --- a/src/ifc/export_pipeline.rs
@@ -1481,6 +1535,53 @@ index 97f25e4..73db083 100644
  /// How far, relative to the rectangle's, the section of a column's mesh may
  /// differ from its type's rectangle and the rectangle still be the column's
  /// section (#1710): the mesh's single-precision corners move a section's area
+diff --git a/src/reader.rs b/src/reader.rs
+index 7f365b7..a60a6c6 100644
+--- a/src/reader.rs
++++ b/src/reader.rs
+@@ -258,6 +258,10 @@ pub struct RevitFile {
+     /// The bytes `header_hits` holds, one `usize` a hit, kept under
+     /// [`HEADER_HITS_BUDGET_BYTES`].
+     header_hits_bytes: usize,
++    /// Memoised run starts of `0xff` runs, by stream and run length
++    /// ([`RevitFile::ff_run_starts`]): the Level scans of one open found
++    /// each partition's runs once per scan, and there are several scans.
++    ff_runs: std::collections::HashMap<(String, usize), Arc<Vec<usize>>>,
+     /// Memoised native extraction preamble: each native consumer read
+     /// the schema, the element index and the increments again.
+     // Tracker: B82.
+@@ -572,6 +576,7 @@ impl RevitFile {
+             data_objects: std::collections::HashMap::new(),
+             header_hits: std::collections::HashMap::new(),
+             header_hits_bytes: 0,
++            ff_runs: std::collections::HashMap::new(),
+             native_preamble: None,
+             native_preamble_deferred: 0,
+             native_definitions: None,
+@@ -1135,6 +1140,23 @@ impl RevitFile {
+         Ok(hits)
+     }
+ 
++    /// The start of every run of `0xff` at least `run_len` long in partition
++    /// `name`'s inflated bytes, memoised for the life of the handle (the
++    /// streams are immutable, so the runs are too).
++    pub(crate) fn ff_run_starts(&mut self, name: &str, run_len: usize) -> Result<Arc<Vec<usize>>> {
++        let key = (name.to_string(), run_len);
++        if let Some(cached) = self.ff_runs.get(&key) {
++            return Ok(Arc::clone(cached));
++        }
++        let inflated = self.inflated_partition(name)?;
++        let runs = Arc::new(crate::partition_level_records::ff_run_starts(
++            inflated.bytes(),
++            run_len,
++        ));
++        self.ff_runs.insert(key, Arc::clone(&runs));
++        Ok(runs)
++    }
++
+     /// What every native extraction reads before the partitions
+     /// (`crate::native_document::Preamble`), memoised.
+     ///
 diff --git a/src/research.rs b/src/research.rs
 index f2ac638..61f9c77 100644
 --- a/src/research.rs
@@ -1496,6 +1597,90 @@ index f2ac638..61f9c77 100644
  pub mod native_rendered_content;
  pub mod native_saved_mesh;
  pub mod native_saved_scene;
+diff --git a/src/research/native_document.rs b/src/research/native_document.rs
+index d9380e9..f988077 100644
+--- a/src/research/native_document.rs
++++ b/src/research/native_document.rs
+@@ -82,6 +82,10 @@ pub struct Options {
+     /// passes (#1237). A caller that dumps records with their provenance, as
+     /// `native_saved_scene` does, turns it on.
+     pub record_extras: bool,
++    /// Whether a saved-graphics pass records each element's `source` JSON, its record's
++    /// body digest and the graph sources it names. The open path turns it off: nothing it
++    /// reads comes from them (rvt-rs progress: 70 ms of body_sha256 per open).
++    pub saved_element_provenance: bool,
+     /// Whether each [`Record`] carries its body bytes ([`Record::body`]). Off
+     /// by default: a probe that decodes a body under another reading of the
+     /// schema (RE-325) turns it on.
+@@ -218,6 +222,7 @@ impl Default for Options {
+             definition_filter: None,
+             filtered_parameters_only: false,
+             record_extras: false,
++            saved_element_provenance: true,
+             keep_body: false,
+             value_source: None,
+             deferred_history_episodes: false,
+@@ -698,6 +703,7 @@ fn definition_key(options: &Options) -> DefinitionKey {
+         definition_filter: _,
+         filtered_parameters_only: _,
+         record_extras: _,
++        saved_element_provenance: _,
+         keep_body: _,
+         value_source: _,
+         deferred_history_episodes,
+diff --git a/src/research/native_element_parameters.rs b/src/research/native_element_parameters.rs
+index bf46c15..174170e 100644
+--- a/src/research/native_element_parameters.rs
++++ b/src/research/native_element_parameters.rs
+@@ -202,6 +202,14 @@ pub fn read_own_defined(
+     read_selected(file, ids, filter, Types::None, false)
+ }
+ 
++/// The ids in `ids` whose records are of one of `classes` (their class names), each with the parameters its record
++/// gives it, read from those records alone: no other record is decoded, and no type, family or material is read. An
++/// id is listed when its record holds a saved parameter (as read_own_defined lists it), so the census of a class
++/// (the element ids whose first parameter names it) is the elements listed with the class of their first entry.
++pub fn read_classes(file: &mut RevitFile, ids: &BTreeSet<u64>, classes: &[&str]) -> Result<ElementParameters> {
++    read_selected(file, ids, None, Types::Classes(classes.iter().map(|class| class.to_string()).collect()), false)
++}
++
+ /// Which records besides those of the selected ids a read selects by class.
+ enum Types {
+     /// Types, for their values, and families and materials, which name
+@@ -211,6 +219,8 @@ enum Types {
+     Values,
+     /// None.
+     None,
++    /// Only the records of these classes, of any id in the read's ids (read_classes): no types.
++    Classes(Vec<String>),
+ }
+ 
+ fn read_selected(
+@@ -225,11 +235,12 @@ fn read_selected(
+     }
+     let naming: &[&str] = match types {
+         Types::Named => &["Family", "MaterialElem"],
+-        Types::Values | Types::None => &[],
++        Types::Values | Types::None | Types::Classes(_) => &[],
+     };
+     // A values read takes its types from what its elements name, after them.
+-    let selected_classes = match types {
++    let selected_classes = match &types {
+         Types::None | Types::Values => BTreeSet::new(),
++        Types::Classes(classes) => classes.iter().cloned().collect(),
+         Types::Named => std::iter::once("FamilySymbol")
+             .chain(naming.iter().copied())
+             .chain(SYSTEM_TYPE_LINKS.iter().map(|link| link.2))
+@@ -237,7 +248,8 @@ fn read_selected(
+             .collect(),
+     };
+     let options = Options {
+-        selected_ids: ids.clone(),
++        // a class read selects its records by class alone: every record of ids in `ids` would be decoded otherwise
++        selected_ids: if matches!(types, Types::Classes(_)) { BTreeSet::new() } else { ids.clone() },
+         selected_classes,
+         releases: native_document::NATIVE_RELEASES,
+         definition_filter: filter,
 diff --git a/src/research/native_graphics_traversal.rs b/src/research/native_graphics_traversal.rs
 index f04c5d5..edbce83 100644
 --- a/src/research/native_graphics_traversal.rs
@@ -6415,50 +6600,6 @@ index 87bc6bc..82f4695 100644
          }
          // The batch's owners are meshed: their graphs go with its symbols,
          // those another owner names excepted.
-diff --git a/Cargo.toml b/Cargo.toml
-index 893779f..bb663fa 100644
---- a/Cargo.toml
-+++ b/Cargo.toml
-@@ -73,7 +73,7 @@ unstable-research = []
- # wrapper Revit uses for every on-disk file.
- cfb = "0.16"
- # DEFLATE / raw inflate — for the truncated-gzip streams Revit ships.
--flate2 = "1.0"
-+flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
- # UTF-16LE decoder — replaces Revit's malformed surrogate pairs with U+FFFD,
- # where std's String::from_utf16 rejects the whole string.
- encoding_rs = "0.8"
-diff --git a/src/research/native_document.rs b/src/research/native_document.rs
-index d9380e9..f988077 100644
---- a/src/research/native_document.rs
-+++ b/src/research/native_document.rs
-@@ -82,6 +82,10 @@ pub struct Options {
-     /// passes (#1237). A caller that dumps records with their provenance, as
-     /// `native_saved_scene` does, turns it on.
-     pub record_extras: bool,
-+    /// Whether a saved-graphics pass records each element's `source` JSON, its record's
-+    /// body digest and the graph sources it names. The open path turns it off: nothing it
-+    /// reads comes from them (rvt-rs progress: 70 ms of body_sha256 per open).
-+    pub saved_element_provenance: bool,
-     /// Whether each [`Record`] carries its body bytes ([`Record::body`]). Off
-     /// by default: a probe that decodes a body under another reading of the
-     /// schema (RE-325) turns it on.
-@@ -218,6 +222,7 @@ impl Default for Options {
-             definition_filter: None,
-             filtered_parameters_only: false,
-             record_extras: false,
-+            saved_element_provenance: true,
-             keep_body: false,
-             value_source: None,
-             deferred_history_episodes: false,
-@@ -698,6 +703,7 @@ fn definition_key(options: &Options) -> DefinitionKey {
-         definition_filter: _,
-         filtered_parameters_only: _,
-         record_extras: _,
-+        saved_element_provenance: _,
-         keep_body: _,
-         value_source: _,
-         deferred_history_episodes,
 diff --git a/src/research/partition_level_records.rs b/src/research/partition_level_records.rs
 index 38512e8..aee2d9c 100644
 --- a/src/research/partition_level_records.rs
@@ -6620,61 +6761,3 @@ index 38512e8..aee2d9c 100644
                  declared_ids,
                  &marker,
                  4,
-diff --git a/src/reader.rs b/src/reader.rs
-index 7f365b7..a60a6c6 100644
---- a/src/reader.rs
-+++ b/src/reader.rs
-@@ -258,6 +258,10 @@ pub struct RevitFile {
-     /// The bytes `header_hits` holds, one `usize` a hit, kept under
-     /// [`HEADER_HITS_BUDGET_BYTES`].
-     header_hits_bytes: usize,
-+    /// Memoised run starts of `0xff` runs, by stream and run length
-+    /// ([`RevitFile::ff_run_starts`]): the Level scans of one open found
-+    /// each partition's runs once per scan, and there are several scans.
-+    ff_runs: std::collections::HashMap<(String, usize), Arc<Vec<usize>>>,
-     /// Memoised native extraction preamble: each native consumer read
-     /// the schema, the element index and the increments again.
-     // Tracker: B82.
-@@ -572,6 +576,7 @@ impl RevitFile {
-             data_objects: std::collections::HashMap::new(),
-             header_hits: std::collections::HashMap::new(),
-             header_hits_bytes: 0,
-+            ff_runs: std::collections::HashMap::new(),
-             native_preamble: None,
-             native_preamble_deferred: 0,
-             native_definitions: None,
-@@ -1135,6 +1140,23 @@ impl RevitFile {
-         Ok(hits)
-     }
- 
-+    /// The start of every run of `0xff` at least `run_len` long in partition
-+    /// `name`'s inflated bytes, memoised for the life of the handle (the
-+    /// streams are immutable, so the runs are too).
-+    pub(crate) fn ff_run_starts(&mut self, name: &str, run_len: usize) -> Result<Arc<Vec<usize>>> {
-+        let key = (name.to_string(), run_len);
-+        if let Some(cached) = self.ff_runs.get(&key) {
-+            return Ok(Arc::clone(cached));
-+        }
-+        let inflated = self.inflated_partition(name)?;
-+        let runs = Arc::new(crate::partition_level_records::ff_run_starts(
-+            inflated.bytes(),
-+            run_len,
-+        ));
-+        self.ff_runs.insert(key, Arc::clone(&runs));
-+        Ok(runs)
-+    }
-+
-     /// What every native extraction reads before the partitions
-     /// (`crate::native_document::Preamble`), memoised.
-     ///
-diff --git a/.cargo/config.toml b/.cargo/config.toml
-new file mode 100644
-index 0000000..1684aff
---- /dev/null
-+++ b/.cargo/config.toml
-@@ -0,0 +1,5 @@
-+# Rodeo's patch (scripts/rvt-wasm.patch): build the WebAssembly module with WebAssembly SIMD, so memchr's
-+# substring search (every research pass's memmem) uses its simd128 packed-pair path, not the scalar fallback.
-+# Same values: the open of a 57 MB Revit 2026 file gives the same JSON and glTF bytes either way.
-+[target.wasm32-unknown-unknown]
-+rustflags = ["-C", "target-feature=+simd128"]

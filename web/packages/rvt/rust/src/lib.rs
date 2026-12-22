@@ -26,7 +26,7 @@ fn part_of(input: &Value, i: usize) -> &[u8] {
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts. Readers: 2 inflatePartition, 3 findGridLines,
-/// 4 levelsOfPartitions. Probes (numbered from 20) for the internal functions: 20 placesOf, 21 findLevelFrames,
+/// 4 levelsOfPartitions, 5 gridsOfFile (a whole compound file: the grid lines of its partitions, read here). Probes (numbered from 20) for the internal functions: 20 placesOf, 21 findLevelFrames,
 /// 22 findLevelsNamedBefore, 23 findLevelRecords, 24 readLevelRecord, 25 readLevelFrame; 30 ifcGlobalIds, 31 globalIdHex.
 /// The family and file readers: 40 extrusionBoxesOf, 41 readRevit (routed, the five streams in), 42 familyFile (routed), 43 rvtFamilyExtrusions'
 /// JSON (not routed), 44 familyExtrusionBoxes (not routed), 45 ifcOpenings (routed); probes 50 to 63 for their helpers
@@ -42,6 +42,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let ids = Ids::from_value(input.at(1));
             let search = search_of(input.at(2));
             Ok(Value::Arr(grids::find_grid_lines(part_of(&input, 0), &ids, search).iter().map(|g| g.to_value()).collect()))
+        }
+        // the whole file: its Partitions streams inflated and searched in the module, the grid lines and the failed members
+        5 => {
+            let ids = Ids::from_value(input.at(1));
+            let search = search_of(input.at(2));
+            let out = grids::grid_lines_of_file(part_of(&input, 0), &ids, search)?;
+            Ok(Obj::new().set("lines", Value::Arr(out.lines.iter().map(|g| g.to_value()).collect())).set("failed", out.failed).into())
         }
         4 => {
             let parts: Vec<&[u8]> = input.at(0).as_arr().unwrap_or(&[]).iter().map(|p| p.as_bytes().unwrap_or(&[])).collect();

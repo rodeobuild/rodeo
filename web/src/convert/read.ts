@@ -5,7 +5,7 @@
 // the summary and the command line all take. No DOM.
 
 import { archicadDrawing } from "../app/archicadImport.ts";
-import { revitDrawing, revitGrids, revitLevels } from "../app/revitImport.ts";
+import { revitCensus, revitDrawing, revitGrids, revitLevels } from "../app/revitImport.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { bytesSource } from "@rodeo.build/vwx/container";
 import { type EditSession, openVwx } from "@rodeo.build/vwx";
@@ -202,8 +202,10 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
     read = readWith(rvt, bytes, progress);
     const model = read.model;
     ifc = () => rvt.modelToIfcStep(model);
-    grids = revitGrids(rvt, bytes, progress);
-    levels = read.model.building_storeys.length ? undefined : revitLevels(rvt, bytes, progress);
+    // the Grid and Level records' census, read once for both (a second read of the file's records costs as much again)
+    const census = revitCensus(rvt, bytes);
+    grids = revitGrids(rvt, bytes, progress, census);
+    levels = read.model.building_storeys.length ? undefined : revitLevels(rvt, bytes, progress, census);
   } catch (err) {
     if (!readerTrapped(err)) throw err;
     // the trapped reader is spent, and the plain read's model goes without the IFC outlines
