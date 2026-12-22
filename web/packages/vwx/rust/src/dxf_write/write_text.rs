@@ -242,6 +242,12 @@ fn case_is_recent(c: char) -> bool {
 /// both have it. Handed to the TypeScript: a letter whose case is recent (case_is_recent), and a capital sigma beside
 /// anything but ASCII, Latin-1 and Greek, since whether it ends a word reads Unicode's Cased and Case_Ignorable, whose
 /// later additions engines may not have.
+/// Whether a name's lower case is one the module gives as the engine does (lower_key's test, for a name checked before a file
+/// is built: export_op's early refusal of a drawing with such a name, when the file is after R12).
+pub(crate) fn lower_key_check(name: &str) -> Result<(), String> {
+    lower_key(name).map(|_| ())
+}
+
 fn lower_key(name: &str) -> Result<String, String> {
     if name.is_ascii() {
         return Ok(name.to_ascii_lowercase());

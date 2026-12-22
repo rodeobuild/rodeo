@@ -219,6 +219,20 @@ fn is_identity(m: &[f64]) -> bool {
     m.iter().zip(I.iter()).all(|(a, b)| a == b) && m.len() == 12
 }
 
+/// Whether `ring` is the level rectangle `b` (dxfLayouts.ts's fills): four points, each on one of its corners and no two on the same one.
+fn fills(ring: &[Pt], b: &BBox) -> bool {
+    let eps = 1e-6 * (b.x1 - b.x0).max(b.y1 - b.y0);
+    let corners = [Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y0 }, Pt { x: b.x1, y: b.y1 }, Pt { x: b.x0, y: b.y1 }];
+    let at: Vec<i64> = ring
+        .iter()
+        .map(|p| corners.iter().position(|c| (p.x - c.x).abs() <= eps && (p.y - c.y).abs() <= eps).map_or(-1, |k| k as i64))
+        .collect();
+    ring.len() == 4 && (0..4usize).all(|i| {
+        let c = at[i];
+        c >= 0 && at.iter().position(|&x| x == c) == Some(i) && (at[(i + 1) % 4] - c) % 2 != 0
+    })
+}
+
 /// A plan viewport of a sheet (dxfLayouts.ts's paperViewportsOf): the plans among the sheet's viewports, and how many are not.
 pub fn paper_viewports_of<'g>(g: &'g Gather<'g>, sheet: &str) -> R<(Vec<PaperViewport<'g>>, i64)> {
     let views = g.viewports.get(sheet).ok_or_else(|| to_typescript("viewports of a sheet the gather did not ask"))?;
@@ -228,13 +242,18 @@ pub fn paper_viewports_of<'g>(g: &'g Gather<'g>, sheet: &str) -> R<(Vec<PaperVie
             Some(i) => i,
             None => return Err(to_typescript("a viewport the gather has no info for")),
         };
-        let info = match info {
-            Some(i) => i,
-            None => continue,
-        };
-        let (x0, y0, x1, y1) = info.box_;
+        // a viewport the drawing no longer has is not a plan (doc.viewport is null); the box is the view's clip, as
+        // paperViewportsOf reads it, and an outline counts only when it isn't the level rectangle
+        if info.is_none() {
+            continue;
+        }
+        let (x0, y0, x1, y1) = v.clip;
         let box_ = BBox { x0, y0, x1, y1 };
         let centre = Pt { x: (x0 + x1) / 2.0, y: (y0 + y1) / 2.0 };
+        let outline = match &v.outline {
+            Some(ring) => !fills(ring, &box_),
+            None => false,
+        };
         plans.push(PaperViewport {
             id: &v.id,
             box_,
@@ -242,7 +261,7 @@ pub fn paper_viewports_of<'g>(g: &'g Gather<'g>, sheet: &str) -> R<(Vec<PaperVie
             at: design_point(&v.m, centre),
             layers: &v.layers,
             classes: &v.classes,
-            outline: v.outline,
+            outline,
             turned: v.m.b != 0.0 || v.m.c != 0.0,
         });
     }

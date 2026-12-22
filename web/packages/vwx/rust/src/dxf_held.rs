@@ -45,6 +45,7 @@ use std::rc::Rc;
 use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::dxf_write::write_file::report_of;
+use crate::dxf_write::write_text::lower_key_check;
 use crate::dxf_write::write_gather::{gather_of_lists, num_key, CachedObj, Colours, GatherLists, Model, ModelObj, Piece};
 use crate::encode::read_instance_placement;
 use crate::model3d_build::model3d_walk::{queued_value, Mesh, Queued};
@@ -989,6 +990,25 @@ fn export_with(input: &Value, queued: Option<&mut Vec<Queued>>, stop: Stop) -> R
             if matches!(options.get("layerIds"), Value::Arr(_)) {
                 let lists = model_gather::lists(doc).map_err(|e| list_error(&e, "the layers and classes"))?;
                 picked_layers(&lists.0, options.get("layerIds"))?;
+            }
+            // a name whose lower case the module can't give as the engine does (write_text's lower_key, the taken set of a file
+            // after R12): refused here, before the file is built, as the writer would refuse it part way through
+            if options.get("version").as_str() != Some("r12") {
+                let lists = model_gather::lists(doc).map_err(|e| list_error(&e, "the layers and classes"))?;
+                for v in lists.0.iter().chain(lists.1.iter()) {
+                    if let Some(n) = v.get("name").as_str() {
+                        lower_key_check(n)?;
+                    }
+                }
+                for &(index, _) in &doc.symbol_order {
+                    if let Some(n) = doc.name_of.get(&index) {
+                        lower_key_check(n)?;
+                    }
+                }
+            }
+            // a body the editor has not answered (op 1115 can't queue it): refused here, before the 3D walk builds its meshes
+            if queued.is_none() && may_queue(doc, options) {
+                return Err(handed("a Parasolid body the editor has not answered yet"));
             }
             Ok(if stop == Stop::BeforeWalk && may_queue(doc, options) { None } else { Some(cache) })
         })?;
