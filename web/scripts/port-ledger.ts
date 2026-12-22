@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DIR = join(ROOT, "docs/port");
 const README = join(DIR, "README.md");
-const NOT_PAGES = new Set(["README.md", "HANDOFF.md", "OFFENDERS.md", "_template.md"]);
+const NOT_PAGES = new Set(["README.md", "HANDOFF.md", "OFFENDERS.md", "SPEED.md", "_template.md"]);
 const SRC = join(ROOT, "web/src");
 
 const MARKS = ["✅", "🟡", "🟠", "⬜", "➖"] as const;

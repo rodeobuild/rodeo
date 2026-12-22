@@ -5,10 +5,11 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IfcReader } from "@rodeo.build/ifc/read";
 import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, readConverted } from "@rodeo.build/mcad/read";
 import { initCadmpeg, WASM } from "../app/cadmpegLoaders.ts";
+import { useModuleDir } from "../app/formatWasm.ts";
 import { loadOcct } from "@rodeo.build/brep";
 import type { Rhino } from "@rodeo.build/rhino/read";
 import { type Libraries, type RvtModule, useLibraries } from "./libs.ts";
@@ -16,9 +17,11 @@ import { loadXtMesherNode } from "./xtNode.ts";
 
 let wasmDir: string | null = null;
 
-/** Where the bundled WebAssembly sits when the converter isn't run from the source tree: rvt_bg.wasm and cadmpeg_xt_bg.wasm beside it, a CAD reader's under cadmpeg/<format>/. */
+/** Where the bundled WebAssembly sits when the converter isn't run from the source tree: the format packages' modules, rvt_bg.wasm and cadmpeg_xt_bg.wasm beside it, a CAD reader's under cadmpeg/<format>/. */
 export function setWasmDir(dir: string): void {
   wasmDir = dir;
+  // the format packages' own modules sit there too (cli/build.mjs)
+  useModuleDir(pathToFileURL(`${dir}/`));
 }
 
 /** Each CAD module, loaded once in Node by the path of its WebAssembly; a failed load is tried again next time. */

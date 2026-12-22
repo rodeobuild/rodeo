@@ -39,6 +39,7 @@ import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 import { lazWasm } from "../app/lazLoader.ts";
 import { withWasm } from "../app/formatWasm.ts";
+import { drawingModules, startDrawingModules } from "./modules.ts";
 
 /** Receives each step of a read, as a short phrase without its dots. */
 type Progress = (step: string) => void;
@@ -55,6 +56,9 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   const chief = chiefPlanRefusal(name, bytes);
   if (chief) throw new Error(chief);
   const id = formatOfName(name) ?? sniff(bytes) ?? refuse(name);
+  // a drawing's own reader runs in vwx.wasm, so it is waited for; any other file is read while it comes, and placed with it
+  if (id === "rodeo" || id === "vwx") await drawingModules(bytes.length);
+  else void startDrawingModules();
   if (id === "rodeo") return rodeo(bytes, name, progress);
   const drawing = await readFormat(id, bytes, name, options, progress);
   // a file of any format but Vectorworks is kept as the drawing's source, as it was, until the drawing is written
@@ -234,6 +238,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     drawing = v8.drawing;
     notes.push(`a MicroStation V8 design file${v8.info.revision !== null ? ` (revision ${v8.info.revision})` : ""}${v8.info.application ? `, saved by ${v8.info.application}` : ""}`);
   } else if (id === "dgn") {
+    await withWasm(import("@rodeo.build/dgn/wasm"), "dgn");
     drawing = parseDgn(bytes);
     notes.push("a MicroStation V7 design file");
   } else if (id === "hpgl") {
@@ -250,8 +255,10 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
   } else if (id === "svg") {
     // a .svgz is gzipped
     const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
+    await withWasm(import("@rodeo.build/svg/wasm"), "svg");
     drawing = await withPictures(options, (images) => parseSvg(text, images));
   } else {
+    await withWasm(import("@rodeo.build/dxf/wasm"), "dxf");
     // a binary DXF is read from its bytes
     drawing = await withPictures(options, (images) => parseDxf(isBinaryDxf(bytes) ? bytes : dxfPieces(bytes), new Map(), images));
   }
@@ -268,6 +275,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
   const units: "mm" | "ftin" = drawing.mmPerUnit === 25.4 || drawing.mmPerUnit === 304.8 ? "ftin" : "mm";
   const s = openVwx(blankDrawing(units));
   progress("Placing the objects");
+  await drawingModules(bytes.length);
   const placed = placeDxf(s, designLayer(s), drawing);
   const skipped = { ...placed.skipped, ...unreadable };
   if (placed.count === 0) throw nothingDrawn(skipped);
@@ -288,6 +296,7 @@ async function pdf(bytes: Uint8Array, name: string, options: ReadOptions, progre
 /** A metafile's page (an enhanced metafile, or an older .wmf), placed at its scale on a blank millimetre drawing. */
 async function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the drawing");
+  await withWasm(import("@rodeo.build/emf/wasm"), "emf");
   return await fromPage(id === "wmf" ? readWmf(bytes) : readEmf(bytes), name, id, options.scale ?? 1, [], progress);
 }
 
@@ -299,6 +308,7 @@ async function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, opti
 async function fromPage(page: PdfPage, name: string, from: string, scale: number, notes: string[], progress: Progress): Promise<HeadlessDrawing> {
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
+  await drawingModules(0);
   const layer = designLayer(s);
   s.setLayerScale(layer, scale);
   const placed = await placePage(s, layer, page, scale);
@@ -313,6 +323,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
   const model = await readModel(id, name, base, bytes, progress);
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
+  await drawingModules(bytes.length);
   const placed = placeMesh(s, designLayer(s), model, settingsOf(id, model, options), id !== "skp");
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   // a Rhino file is written back over itself, keeping what the drawing hasn't changed as Rhino has it
@@ -399,25 +410,25 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "3dtiles":
       return (await withWasm(import("@rodeo.build/3dtiles"), "3dtiles")).readTiles3d(bytes, name);
     case "i3s":
-      return nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name));
+      return nearOrigin((await withWasm(import("@rodeo.build/i3s"), "i3s")).readI3s(bytes, name));
     case "gdtf":
       return (await withWasm(import("@rodeo.build/gdtf"), "gdtf")).parseGdtf(bytes).mesh;
     case "ndw":
       return (await withWasm(import("@rodeo.build/allplan"), "allplan")).parseAllplan(bytes);
     case "skp":
-      return (await import("@rodeo.build/skp")).parseSkp(bytes);
+      return (await withWasm(import("@rodeo.build/skp"), "skp")).parseSkp(bytes);
     case "step":
     case "iges":
     case "brep": {
       progress("Loading the STEP and IGES reader");
-      const { readStep, readIges, readBrep } = await import("@rodeo.build/step/read");
+      const [{ readStep, readIges, readBrep }] = await Promise.all([import("@rodeo.build/step/read"), withWasm(import("@rodeo.build/step/wasm"), "step"), withWasm(import("@rodeo.build/brep"), "brep")]);
       const load = () => libraries().occtFresh();
       if (id === "brep") return readBrep(bytes, load);
       return id === "step" ? readStep(bytes, load) : readIges(bytes, load);
     }
     case "sat": {
       progress("Loading the OpenCascade reader");
-      const { parseSat } = await import("@rodeo.build/acis/satFile");
+      const [{ parseSat }] = await Promise.all([import("@rodeo.build/acis/satFile"), withWasm(import("@rodeo.build/acis"), "acis")]);
       return parseSat(bytes, () => libraries().occtFresh());
     }
     case "wrl":
@@ -437,7 +448,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "las": {
       // a .laz (and a COPC file) is decoded first, with laz-perf (@rodeo.build/las), whose WebAssembly the editor locates
-      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/las"), import("@rodeo.build/vwx/pointcloud")]);
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([withWasm(import("@rodeo.build/las"), "las"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
     }
     case "e57": {
@@ -446,7 +457,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "cad": {
       progress("Loading the CAD reader");
-      const [{ readNative }, { meshJobs }] = await Promise.all([import("@rodeo.build/mcad/read"), import("@rodeo.build/vwx/parasolid")]);
+      const [{ readNative }, { meshJobs }] = await Promise.all([import("@rodeo.build/mcad/read"), import("@rodeo.build/vwx/parasolid"), withWasm(import("@rodeo.build/mcad"), "mcad")]);
       // a Solid Edge part's Parasolid transmit streams, meshed where the Parasolid mesher runs
       const xt = libraries().xt;
       const meshXt = xt ? async (streams: readonly Uint8Array[]) => meshJobs(streams.map((s, id) => ({ id, xt: s })), await xt()).map((r) => r.triangles) : undefined;

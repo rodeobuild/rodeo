@@ -64,6 +64,15 @@ const wasm = [
   // file needs the full Rodeo build.
   [join(web, "vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm"), "cadmpeg_xt_bg.wasm"],
 ];
+// the format packages' modules (their Rust), for the packages the bundle took: without one beside it, a package runs its
+// slower TypeScript. csg.wasm cuts the solids.
+for (const input of Object.keys(result.metafile.inputs)) {
+  const name = /(?:^|\/)packages\/([^/]+)\/src\/wasm\.ts$/.exec(input)?.[1];
+  if (!name) continue;
+  const from = join(web, "packages", name, `${name}.wasm`);
+  if (existsSync(from)) wasm.push([from, `${name}.wasm`]);
+}
+wasm.push([join(web, "packages/vwx/csg.wasm"), "csg.wasm"]);
 for (const [from, name] of wasm) {
   if (!existsSync(from)) {
     console.error(`Missing ${from}: the bundle needs it.`);

@@ -15,12 +15,22 @@ const preparing = new Map<string, Promise<WebAssembly.Module | null>>();
 /** The modules compiled here (or handed over), by package name. */
 const prepared = new Map<string, WebAssembly.Module>();
 
-async function moduleBytes(url: URL): Promise<BufferSource> {
+/** Where the modules sit when they aren't beside their packages (the command line's bundle carries them in its own folder). */
+let moduleDir: URL | null = null;
+
+/** Reads every module, by its file name, from the folder at `dir` (a file: URL ending in a slash) from now on. */
+export function useModuleDir(dir: URL): void {
+  moduleDir = dir;
+}
+
+/** A module's bytes: fetched, or under Node read from its file. */
+export async function moduleBytes(url: URL): Promise<BufferSource> {
   if (url.protocol === "file:") {
+    const at = moduleDir ? new URL(url.pathname.slice(url.pathname.lastIndexOf("/") + 1), moduleDir) : url;
     // under Node (the command line, the checks): read beside the module, without bundling node:fs
     const fs = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.("node:fs") as { readFileSync(path: URL): Uint8Array<ArrayBuffer> } | undefined;
     if (!fs) throw new Error("no file system to read it from");
-    return fs.readFileSync(url);
+    return fs.readFileSync(at);
   }
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url.pathname}: ${r.status}`);

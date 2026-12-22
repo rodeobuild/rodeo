@@ -7,6 +7,7 @@ import { exportDxfParts } from "@rodeo.build/dxf/write";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
 import { withWasm } from "../app/formatWasm.ts";
+import { drawingModules } from "./modules.ts";
 import { encodeParts } from "@rodeo.build/codecs";
 import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
@@ -35,6 +36,7 @@ export async function writeAs(drawing: HeadlessDrawing, format: string, options:
   // a file opened in this format and not changed since is written back as it was, unless what is written is changed
   const kept = keptSource(drawing, id, options);
   if (kept) return { bytes: kept.bytes, name, mime: info.mime, notes: ["written as the file it was opened from, unchanged"] };
+  await drawingModules(0);
   const doc = drawing.session.doc;
   const ids = options.layers ? resolveLayers(doc, options.layers) : undefined;
   const notes: string[] = [];
@@ -99,11 +101,13 @@ async function writeBytes(
     case "rodeo":
       return rodeoBytes(drawing);
     case "pdf":
+      await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
       return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) });
     case "svg":
       await withWasm(import("@rodeo.build/svg"), "svg");
       return encodeParts(exportSvgParts(doc, ids ?? designShown(doc)));
     case "dxf": {
+      await withWasm(import("@rodeo.build/dxf/wasm"), "dxf");
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";
       const layersFrom = options.dxfLayers ?? (fromCad ? "classes" : "layers");
       const report: Record<string, number> = {};
@@ -206,7 +210,7 @@ async function model3dBytes(
       return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
     }
     case "glb": {
-      const { exportGlb } = await import("@rodeo.build/gltf");
+      const { exportGlb } = await withWasm(import("@rodeo.build/gltf"), "gltf");
       return exportGlb(doc, set);
     }
     case "obj": {
@@ -223,7 +227,7 @@ async function model3dBytes(
       return exportPly(scene3d.modelOf(doc, set, false, true), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "las": {
-      const { exportLas } = await import("@rodeo.build/las");
+      const { exportLas } = await withWasm(import("@rodeo.build/las"), "las");
       return exportLas(scene3d.modelOf(doc, set, false, true));
     }
     case "3mf": {
@@ -244,7 +248,7 @@ async function model3dBytes(
       return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("@rodeo.build/collada").ColladaVersion | undefined));
     }
     case "3dm": {
-      const { export3dm, rhinoTexturesOf } = await import("@rodeo.build/rhino/write");
+      const [{ export3dm, rhinoTexturesOf }] = await Promise.all([import("@rodeo.build/rhino/write"), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
       const layerNames = new Map(doc.layers().map((l): [string, string] => [l.id, l.name]));
       const rhinoVersion = version as import("@rodeo.build/rhino/write").RhinoVersion | undefined;
       // a Rhino older than 5 has no extrusions, so its file says so
@@ -258,7 +262,9 @@ async function model3dBytes(
       }
     }
     case "skp": {
-      const { exportSkp } = await import("@rodeo.build/skp");
+      const { exportSkp, wasm } = await withWasm(import("@rodeo.build/skp"), "skp");
+      // the SketchUp writer takes the module only once its warm-up has run (skp's write.ts), about a millisecond
+      if (wasm.inUse()) wasm.warmHere();
       const skp = exportSkp(doc, set, flat, version as import("@rodeo.build/skp").SkpVersion | undefined);
       if (skp.texturesLeftOut > 0) notes.push(`${counted(skp.texturesLeftOut, "texture")} written as colour`);
       if (skp.textsLeftOut > 0) notes.push(`${counted(skp.textsLeftOut, "text")} left out`);

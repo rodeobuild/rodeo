@@ -8,7 +8,8 @@ to Rust even where a piece comes out slower, write the slow spots down under the
 once a feature is ported whole. A piece is never reverted or held back for being slower.
 
 How the code is laid out and the porting rules (same values to the bit, messages as codes, checks) are in
-[web/packages/RUST.md](../../web/packages/RUST.md). The file formats' own ledger is [docs/formats/](../formats/README.md).
+[web/packages/RUST.md](../../web/packages/RUST.md). The file formats' own ledger is [docs/formats/](../formats/README.md). What whole files take to
+open and save, run by run, is in [SPEED.md](SPEED.md).
 
 ## Status marks
 
@@ -52,7 +53,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 353 lines: 263 ✅, 0 🟡, 0 🟠, 5 ⬜, 85 ➖. **98% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 1 heavy files under a section with no line yet, and 1 under no section. **Weak points**: 8 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 354 lines: 264 ✅, 0 🟡, 0 🟠, 5 ⬜, 85 ➖. **98% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 1 heavy files under a section with no line yet, and 1 under no section. **Weak points**: 9 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -62,7 +63,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Editing commands and calculators](commands.md) | 50 | 40 | 0 | 0 | 1 | 9 | 98% | 2 | 1 | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [File formats (readers and writers)](formats.md) | 16 | 12 | 0 | 0 | 3 | 1 | 80% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Imports, exports and conversion placement](import.md) | 17 | 9 | 0 | 0 | 0 | 8 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Imports, exports and conversion placement](import.md) | 18 | 10 | 0 | 0 | 0 | 8 | 100% | 1 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Pixel editing (raster)](raster.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 1 |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle. |

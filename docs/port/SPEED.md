@@ -1,0 +1,80 @@
+# Speed runs
+
+How long whole files take to open and save, run by run: the port's history in milliseconds and megabytes. A line in the
+section pages says what one operation gained; this page says what a person converting a file feels.
+
+`npx tsx scripts/flow-bench.ts` from `web/` runs it, `--log "what changed"` adds a run here, `--top 10` names the
+functions the time goes to, and `--hash` writes the size and hash of every saved file (`TS=1` runs the TypeScript alone:
+the files must come out the same, random ids apart). Each file opens and saves once in a fresh Node process, so start-up
+and warm-up are in the numbers, as they are for someone converting one file. The samples are public ones, in
+`~/Desktop/openvwx-scratch/version-samples` (or `SAMPLES=<folder>`). Runs on a busy machine are noisy: read a change of
+under 20% as nothing.
+
+Newest first.
+
+<!-- runs -->
+
+### 2026-12-22 02:13 UTC: the converter, chat viewer, CLI and MCP start the Rust modules
+
+28.1 s in all, highest peak 2,904 MB.
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 93 · vwx 299 · pdf 28 · dxf 57 · svg 10 | 65% / 32% / 3% / 0% | 667 |
+| vwx 2018 plug-ins | open 148 · vwx 118 · pdf 27 · dxf 120 | 43% / 48% / 9% / 0% | 794 |
+| vwx house, 3D | open 64 · vwx 99 · pdf 36 · dxf 81 · svg 20 · ifc 171 · glb 36 · skp 229 · obj 10 · fbx 10 · dae 12 | 32% / 56% / 12% / 0% | 535 |
+| ifc4 house | open 1,260 · vwx 138 · pdf 192 · dxf 416 · glb 34 | 32% / 51% / 9% / 7% | 1,411 |
+| ifc2x3 clinic | open 1,621 · vwx 80 · ifc 428 | 30% / 36% / 7% / 27% | 861 |
+| dwg 2018 blocks | open 277 · vwx 18 · pdf 94 · dxf 196 | 32% / 58% / 10% / 0% | 513 |
+| dxf 2018 blocks | open 520 · vwx 17 · dxf 203 | 1% / 80% / 19% / 0% | 550 |
+| dgn v7 | open 299 · vwx 45 · pdf 100 | 1% / 84% / 14% / 0% | 450 |
+| rhino wheel | open 2,427 · vwx 120 · glb 444 | 21% / 53% / 20% / 6% | 1,411 |
+| rhino scene | open 842 · vwx 35 · 3dm 1,211 | 35% / 49% / 10% / 7% | 721 |
+| sketchup theatre | open 400 · vwx 15 · skp 272 | 9% / 44% / 8% / 39% | 400 |
+| revit house | open 1,014 · vwx 8 · pdf 25 | 67% / 24% / 3% / 5% | 741 |
+| archicad 28 sample | open 276 · vwx 4 · pdf 34 | 27% / 68% / 4% / 1% | 340 |
+| pdf pages | open 66 · vwx 1 | 49% / 46% / 6% / 0% | 237 |
+| step part | open 2,109 · vwx 44 · step 371 | 77% / 11% / 2% / 10% | 933 |
+| sweet home flat | open 5,398 · vwx 547 · glb 1,544 | 63% / 26% / 11% / 0% | 2,904 |
+| gbxml office | open 265 · vwx 7 | 66% / 30% / 4% / 0% | 350 |
+| ply scan | open 72 · vwx 17 · ply 19 | 50% / 46% / 3% / 0% | 269 |
+| obj head | open 95 · vwx 9 · obj 51 · stl 5 · 3mf 53 | 32% / 64% / 4% / 0% | 265 |
+| las survey | open 58 · vwx 18 · las 32 · ply 18 | 22% / 72% / 5% / 0% | 269 |
+| e57 scan | open 167 · vwx 14 · las 29 | 74% / 21% / 5% / 0% | 350 |
+| blender bike | open 317 · vwx 24 | 61% / 35% / 3% / 1% | 420 |
+| max house | open 84 · vwx 14 · fbx 55 | 16% / 78% / 6% / 0% | 270 |
+| usdz bike | open 1,340 · vwx 62 · usdz 291 | 81% / 14% / 5% / 0% | 1,131 |
+| dwfx plans | open 154 · vwx 3 · pdf 22 | 51% / 34% / 15% / 0% | 413 |
+
+
+### 2026-12-22 00:30 UTC: before, the converter ran TypeScript nearly everywhere
+
+31.9 s in all, highest peak 3,452 MB. (One flow of this run, a Cinema 4D file, has since been dropped.)
+
+| Flow | Milliseconds a stage | Open: wasm / TypeScript / GC / engine | Peak MB |
+|---|---|---|--:|
+| vwx plan, symbols | open 91 · vwx 594 · pdf 33 · dxf 92 · svg 12 | 0% / 98% / 2% / 0% | 556 |
+| vwx 2018 plug-ins | open 183 · vwx 198 · pdf 99 · dxf 69 | 0% / 83% / 17% / 0% | 548 |
+| vwx house, 3D | open 53 · vwx 186 · pdf 61 · dxf 108 · svg 23 · ifc 180 · glb 6 · skp 290 · obj 10 · fbx 11 · dae 14 | 0% / 95% / 5% / 0% | 477 |
+| ifc4 house | open 1,222 · vwx 266 · pdf 432 · dxf 921 · glb 46 | 31% / 52% / 9% / 7% | 1,507 |
+| ifc2x3 clinic | open 1,549 · vwx 145 · ifc 418 | 31% / 37% / 6% / 26% | 823 |
+| dwg 2018 blocks | open 284 · vwx 27 · pdf 185 · dxf 91 | 28% / 63% / 9% / 0% | 463 |
+| dxf 2018 blocks | open 503 · vwx 26 · dxf 151 | 0% / 83% / 17% / 0% | 580 |
+| dgn v7 | open 272 · vwx 65 · pdf 227 | 0% / 91% / 9% / 0% | 427 |
+| rhino wheel | open 2,397 · vwx 253 · glb 543 | 21% / 53% / 20% / 6% | 1,347 |
+| rhino scene | open 827 · vwx 68 · 3dm 1,252 | 33% / 48% / 10% / 8% | 710 |
+| sketchup theatre | open 420 · vwx 24 · skp 553 | 0% / 55% / 10% / 35% | 415 |
+| revit house | open 1,032 · vwx 8 · pdf 37 | 67% / 25% / 4% / 4% | 717 |
+| archicad 28 sample | open 278 · vwx 8 · pdf 69 | 22% / 72% / 5% / 1% | 326 |
+| pdf pages | open 67 · vwx 1 | 32% / 63% / 5% / 0% | 230 |
+| step part | open 2,244 · vwx 90 · step 439 | 66% / 22% / 2% / 11% | 914 |
+| sweet home flat | open 5,424 · vwx 1,187 · glb 2,309 | 63% / 28% / 9% / 0% | 3,452 |
+| gbxml office | open 265 · vwx 12 | 59% / 38% / 3% / 0% | 339 |
+| ply scan | open 73 · vwx 32 · ply 19 | 33% / 64% / 3% / 0% | 254 |
+| obj head | open 91 · vwx 16 · obj 78 · stl 4 · 3mf 55 | 21% / 75% / 4% / 0% | 244 |
+| las survey | open 71 · vwx 35 · las 33 · ply 19 | 0% / 98% / 2% / 0% | 233 |
+| e57 scan | open 164 · vwx 31 · las 30 | 62% / 36% / 2% / 0% | 325 |
+| blender bike | open 323 · vwx 41 | 55% / 42% / 3% / 0% | 392 |
+| max house | open 90 · vwx 18 · fbx 75 | 9% / 83% / 8% / 0% | 248 |
+| usdz bike | open 1,322 · vwx 126 · usda failed | 80% / 17% / 4% / 0% | 1,022 |
+| dwfx plans | open 153 · vwx 5 · pdf 29 | 42% / 45% / 13% / 0% | 389 |
