@@ -230,6 +230,7 @@ import type {
   MeshElement,
   MeshCloudNode,
   MeshModel,
+  GivenFaces,
   MeshNode,
   MeshSymbolSpec,
   NewShape,
@@ -8303,7 +8304,7 @@ export class Session implements EditSession {
 
   addMeshes(
     layerId: string,
-    parts: readonly (readonly (readonly number[])[])[],
+    parts: readonly GivenFaces[],
     classIndex?: number | readonly number[],
     attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[],
     names?: readonly (string | undefined)[],
@@ -8368,7 +8369,7 @@ export class Session implements EditSession {
     layerId: string,
     sets: readonly {
       name: string;
-      parts: readonly (readonly (readonly number[])[])[];
+      parts: readonly GivenFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classes?: readonly number[];
       names?: readonly (string | undefined)[];
@@ -9670,8 +9671,18 @@ export function growBoxInput(parts: readonly FlatFaces[]): { xyz: Float64Array; 
  */
 export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly number[] | undefined)[] };
 
-/** A call's parts, each given as one array a face (addMeshes and its kin take them so), held as meshBlock reads them. */
-export function flatParts(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+const isFlatPart = (p: GivenFaces): p is FlatFaces => !Array.isArray(p);
+
+/** A call's parts held as meshBlock reads them: those given flat as they are, the rest (one array a face) made flat. */
+export function flatParts(given: readonly GivenFaces[]): PartFaces[] {
+  if (!given.some(isFlatPart)) return flatNested(given as readonly (readonly (readonly number[])[])[]);
+  const nested = flatNested(given.filter((p) => !isFlatPart(p)) as (readonly (readonly number[])[])[]);
+  let k = 0;
+  return given.map((p) => (isFlatPart(p) ? p : nested[k++]));
+}
+
+function flatNested(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  if (!parts.length) return [];
   const out = wasm.call(1420, [parts]);
   return out === NO_WASM ? flatPartsTs(parts) : (out as PartFaces[]);
 }

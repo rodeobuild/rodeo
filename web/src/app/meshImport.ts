@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { cloudNode, countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
+import { decodeText as objText, faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, uvsOfPart, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -62,7 +62,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { classRefsOf } from "./classRefs.ts";
 import { alphaMaskPixels, averageOf, colorizePixels } from "@rodeo.build/raster/textureMaths";
-import { facesAt, placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
+import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -858,9 +858,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const t = turnUp(p);
     return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
   };
-  // each part's corners placed in one pass, then cut back into its faces (the parts' faces come out as before)
+  // each part's corners placed in one pass, its faces where they were in them
   const cornerPlacing: CornerPlacing = { mm, yUp, offset: [dx, dy, dz] };
-  const parts = model.parts.map((p) => facesAt(p.starts, placeCorners(p.xyz, cornerPlacing)));
+  const parts = model.parts.map((p): FlatFaces => ({ xyz: placeCorners(p.xyz, cornerPlacing), starts: p.starts }));
   const shapes = model.shapes ?? [];
   // textured parts (a glTF's, an OBJ's, a 3MF's) come in through the tree, the path that makes the drawing's
   // textures: the parts as they now stand, in millimetres and z up, in groups as the file holds them. A model
@@ -869,7 +869,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: shapes.length ? shapes : undefined };
     const held = new Map<string, MeshTreeGroup>();
     model.parts.forEach((p, i) => {
-      const part = { ...p, faces: parts[i] };
+      const part: MeshPart = { ...p, ...parts[i] };
       if (!p.group) {
         top.parts.push(part);
         return;
@@ -886,7 +886,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   }
   const skipped = { ...model.skipped };
   let lightCount = 0;
-  const faces = parts.reduce((n, p) => n + p.length, 0);
+  const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(skipped)}`);
@@ -904,7 +904,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     return g;
   };
   model.parts.forEach((p, i) => {
-    if (parts[i].length) groupOf(p.group ?? "").parts.push(i);
+    if (faceCount(parts[i])) groupOf(p.group ?? "").parts.push(i);
   });
   shapes.forEach((sh, i) => groupOf(sh.group ?? "").shapes.push(i));
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];

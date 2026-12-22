@@ -352,6 +352,28 @@ both("addMeshes, parts with classes, attributes and names", (s, layer) => {
     parts.map((_, i) => (i % 4 ? `part ${i % 5}` : undefined)),
   );
 });
+both("addMeshes and addMeshGroups, parts held flat beside parts given an array a face", (s, layer) => {
+  const parts = Array.from({ length: 12 }, (_, i) => madeFaces(r, 1 + (i % 5) * 9));
+  const ids = s.addMeshes(layer, parts.map((p, i) => (i % 3 ? flatFaces(p) : p)));
+  return [ids, s.addMeshGroups(layer, [{ name: "flat", parts: parts.slice(0, 5).map(flatFaces) }, { name: "mixed", parts: [parts[5]!, flatFaces(parts[6]!)] }])];
+});
+{
+  // a part is the same records whichever way it is given (the seeds make the GUIDs the same)
+  const made = (flat: boolean): Uint8Array[] => {
+    // the pool of GUID bytes (edit.ts guidPool) empties too
+    setQuickPlacing(true);
+    seed = 0x2545f491;
+    mathSeed = 99;
+    const q = rng(11);
+    const s = fresh();
+    const parts = Array.from({ length: 20 }, () => madeFaces(q, 30));
+    s.addMeshes(layerOf(s), parts.map((p) => (flat ? flatFaces(p) : p)));
+    s.addMeshGroups(layerOf(s), [{ name: "g", parts: parts.map((p) => (flat ? flatFaces(p) : p)) }]);
+    return s.records().slice();
+  };
+  const d = differ(made(false), made(true));
+  check(d === null, `a part held flat or given an array a face: the same records (${d})`);
+}
 both("addMeshes, no part with a face", (s, layer) => s.addMeshes(layer, [[[0, 0, 0, 1, 0, 0]], []]));
 both("addMeshGroups", (s, layer) =>
   s.addMeshGroups(layer, [

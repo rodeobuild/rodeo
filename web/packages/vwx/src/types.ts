@@ -1191,6 +1191,9 @@ export interface TexturePart {
 export type TexturePartChange = Partial<Pick<TexturePart,
   "texture" | "mapType" | "offsetU" | "offsetV" | "scale" | "rotation" | "radius" | "flip" | "repeatH" | "repeatV" | "longestEdge" | "worldZ" | "worldOrigin" | "axes" | "origin">>;
 
+/** A part as addMeshes and addMeshGroups take it: one array a face (x, y, z triples round it), or its faces held flat, as an importer has them. */
+export type GivenFaces = readonly (readonly number[])[] | FlatFaces;
+
 /** One container's contents in a model brought in whole (addMeshModel): meshes, groups and placed symbols. */
 export interface MeshNode {
   /**
@@ -2420,7 +2423,7 @@ export interface EditSession {
    */
   addMeshes(
     layerId: string,
-    parts: readonly (readonly (readonly number[])[])[],
+    parts: readonly GivenFaces[],
     classIndex?: number | readonly number[],
     attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[],
     names?: readonly (string | undefined)[],
@@ -2446,7 +2449,7 @@ export interface EditSession {
     layerId: string,
     sets: readonly {
       name: string;
-      parts: readonly (readonly (readonly number[])[])[];
+      parts: readonly GivenFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classes?: readonly number[];
       names?: readonly (string | undefined)[];

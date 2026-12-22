@@ -22,6 +22,13 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-22T12:04:00Z",
+    "textured-models-upright",
+    "Textured models at their true size",
+    `Some glTF, OBJ and 3MF models with textures came into the editor lying on their side and far too small. They now stand upright at the size the file gives. A model already brought in needs importing again.`,
+    "shapes",
+  ),
+  release(
     "2026-12-22T12:03:00Z",
     "faster-converting",
     "Faster converting",

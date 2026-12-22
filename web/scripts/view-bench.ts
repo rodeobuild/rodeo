@@ -87,12 +87,16 @@ async function measure(page: Page, cdp: Cdp, what: string, run: () => Promise<vo
   const used = (k: string): number => 1000 * (after.get(k)! - before.get(k)!);
   const per = (ms: number): string => (ms / Math.max(1, f.n)).toFixed(1).padStart(7);
   console.log(`  ${what.padEnd(16)} work ${per(used("TaskDuration"))} ms a frame   js ${per(used("ScriptDuration"))}   worst ${f.worst.toFixed(0).padStart(5)} ms   ${String(f.n).padStart(4)} frames`);
-  if (!top) return;
+  if (top) await listTop(cdp);
+}
+
+/** Stops the profiler and lists the functions with the most time of their own; `idle` adds how long the page waited. */
+async function listTop(cdp: Cdp, idle = false): Promise<void> {
   const { profile } = (await cdp.send("Profiler.stop")) as { profile: { nodes: Node[]; samples: number[]; timeDeltas: number[] } };
   const by = new Map(profile.nodes.map((n) => [n.id, `${n.callFrame.functionName || "(anonymous)"} ${n.callFrame.url.replace(/^.*?\/(src|packages|node_modules)\//, "$1/").replace(/\?.*/, "")}`]));
   const self = new Map<string, number>();
   profile.samples.forEach((id, i) => self.set(by.get(id)!, (self.get(by.get(id)!) ?? 0) + profile.timeDeltas[i]! / 1000));
-  for (const [name, ms] of [...self].filter(([n]) => !/^\((idle|program|root)\)/.test(n)).sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`      ${ms.toFixed(1).padStart(8)} ms  ${name}`);
+  for (const [name, ms] of [...self].filter(([n]) => !(idle ? /^\(root\)/ : /^\((idle|program|root)\)/).test(n)).sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`      ${ms.toFixed(1).padStart(8)} ms  ${name}`);
 }
 
 const found = wanted.filter((d) => existsSync(join(SAMPLES, d.file)));
@@ -140,7 +144,10 @@ for (const [k, d] of found.entries()) {
   // two frames with nothing more to do: what was asked for is drawn
   const settle = (): Promise<unknown> => page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))))");
   console.log(d.name);
-  const t = await page.evaluate<number>(`(async () => {
+  // the second open has every module of the editor in (the dev server gives them one by one) and the WebAssembly compiled
+  for (const what of ["open, drawn", "open again"]) {
+    if (top) await cdp.send("Profiler.start");
+    const t = await page.evaluate<number>(`(async () => {
     const blob = await (await fetch("/__bench/${k}")).blob();
     const t = performance.now();
     await window.__app.openAnyFile(blob, ${JSON.stringify(basename(d.file))});
@@ -148,7 +155,10 @@ for (const [k, d] of found.entries()) {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
     return performance.now() - t;
   })()`);
-  console.log(`  open, drawn      ${t.toFixed(0).padStart(6)} ms`);
+    console.log(`  ${what.padEnd(16)} ${t.toFixed(0).padStart(6)} ms`);
+    if (top) await listTop(cdp, true);
+    await page.evaluate("new Promise((r) => setTimeout(r, 1500))");
+  }
   await page.evaluate("new Promise((r) => setTimeout(r, 2500))");
   // the middle of the plan's canvas, and a sweep round it
   const c = await page.evaluate<{ x: number; y: number }>("(() => { const b = window.__app.canvas.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");

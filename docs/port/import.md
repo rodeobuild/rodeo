@@ -60,6 +60,11 @@ The three files of `web/src/import` the Notes once listed have lines above; `pdf
 
 ## Resolved weak points
 
+- Parts cut into an array a face, only to be made flat again, 2026-12-22: the editor's import (meshImport.ts importRead) gave
+  addMeshes and addMeshGroups each placed part as `number[][]`; they take format's FlatFaces now, as the converter's own
+  placing did already. In Chromium (`scripts/view-bench.ts`) the IFC house opens in 1,580 ms against 1,723, the clinic in
+  1,759 against 1,904. The same records whichever way a part is given (`web/packages/vwx/src/importPlace.check.ts`, 926).
+
 - **An edit inside a big group** (`web/packages/vwx/src/model3d.ts` walkGroup and splitKept, `model.ts` meshKids, 2026-12-22): an
   imported model is often one group of thousands of meshes, and an edit of one of them read them all again. On the sweet home
   flat (1,275,126 records, 457 objects), moving one part: the layers list 98 to 122 ms, now 0.5 ms; the 3D after it 790 to
