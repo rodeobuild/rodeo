@@ -104,7 +104,14 @@ export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: Re
  * depends on it; both routes give the same drawing.
  */
 function entitySectionSize(data: string | Uint8Array): number {
-  const find = typeof data === "string" ? (s: string, from: number) => data.indexOf(s, from) : (s: string, from: number) => indexOfAscii(data, s, from);
+  const code = typeof data === "string" ? (i: number) => data.charCodeAt(i) : (i: number) => data[i];
+  // a name on a line (or, in a binary file, in a string) of its own: a header or a table can hold the word inside another
+  const find = (s: string, from: number): number => {
+    for (let i = from; ; i++) {
+      i = typeof data === "string" ? data.indexOf(s, i) : indexOfAscii(data, s, i);
+      if (i < 0 || (!(code(i - 1) > 32) && !(code(i + s.length) > 32))) return i;
+    }
+  };
   let size = 0;
   let at = 0;
   for (const name of ["BLOCKS", "ENTITIES"]) {
