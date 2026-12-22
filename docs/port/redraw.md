@@ -463,6 +463,12 @@ worker that fails mid-write rejects with its message.
 - Big text files made by the converter in Node, 2026-12-22 (`encodeParts`, codecs): a million characters or more goes to the
   engine's encoder, not through codecs.wasm (217 to 23 ms at 248 M characters, and no two copies kept in its memory). STEP
   of the house 1.6 to 1.0 s, the run's peak 690 MB lower; STEP, OBJ, IFC and Collada the same bytes with time and chance fixed.
+- Placing one very large part, measured and left, 2026-12-22 (a public 2.44-million-record Navisworks model, 2.7 s, peak 2.4 GB
+  in Node): 719 of the TypeScript's 901 ms is garbage collection, for one view a face. Tried: a young-generation heap of 32, 64
+  and 128 MB, no gain on it, on a smaller one or on the home (the faces live on, so they are copied whatever the size). A
+  record costs about 230 bytes of heap in Node besides its own bytes: a 96-byte view, a 104-byte `Rec` and its places in lists
+  (`Rec` has ten slots, only `keyed` could go). Less than that needs faces held as packed runs with no object each until one
+  is read, which changes every reader of records: a project of its own, for Cal to choose.
 - What the slowest opens are made of, 2026-12-22 (Node, public samples), for the next session: the IFC clinic (1.55 s) is mostly
   web-ifc, 440 ms of it handing property lines over one by one (`GetLines`); the STEP part (2.0 s) is OpenCascade; the Sweet
   Home loft (2.4 s) is its own reader's inflating and OBJ text (1.5 s) and placing (0.6 s); a 2.7 s Navisworks file is placing
