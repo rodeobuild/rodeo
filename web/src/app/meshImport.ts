@@ -39,6 +39,8 @@ import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
+import { readOcc } from "./occtRead.ts";
+import type { readFcstd } from "@rodeo.build/fcstd";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
 import type { UsdFile } from "@rodeo.build/usd";
@@ -570,28 +572,33 @@ async function readModel(format: Format, file: File, c: ImportCard, siblings: re
     case "step":
     case "iges":
     case "brep": {
-      const { readStep, readIges, readBrep } = await import("@rodeo.build/step/read");
-      // each batch of a big STEP file is read by a fresh instance: the last one's memory stays while it lives
-      const load = () => {
-        releaseOcct();
-        return occtLib();
-      };
+      // the whole read runs in a worker of its own (occtRead.ts), so the page stays live; the page reads it only when no worker starts
       const progress = (text: string): void => c?.card?.detail(text);
-      try {
-        if (format === "brep") return await readBrep(bytes, load, { progress });
-        return format === "step" ? await readStep(bytes, load, { progress }) : await readIges(bytes, load);
-      } finally {
-        releaseOcct();
-      }
+      return readOcc<MeshFile>(format === "brep" ? "brep" : format === "step" ? "step" : "iges", bytes, async () => {
+        const { readStep, readIges, readBrep } = await import("@rodeo.build/step/read");
+        // each batch of a big STEP file is read by a fresh instance: the last one's memory stays while it lives
+        const load = () => {
+          releaseOcct();
+          return occtLib();
+        };
+        try {
+          if (format === "brep") return await readBrep(bytes, load, { progress });
+          return format === "step" ? await readStep(bytes, load, { progress }) : await readIges(bytes, load);
+        } finally {
+          releaseOcct();
+        }
+      }, progress);
     }
     // an ACIS file on its own: each body meshed by OpenCascade, as the ACIS solids inside DWG files are
     case "sat": {
-      const { parseSat } = await import("@rodeo.build/acis/satFile");
-      try {
-        return await parseSat(bytes, () => occtLib());
-      } finally {
-        releaseOcct();
-      }
+      return readOcc<MeshFile>("sat", bytes, async () => {
+        const { parseSat } = await import("@rodeo.build/acis/satFile");
+        try {
+          return await parseSat(bytes, () => occtLib());
+        } finally {
+          releaseOcct();
+        }
+      });
     }
     case "native": {
       const [{ readNative }, { convertInWorker, meshXtInWorker }] = await Promise.all([import("@rodeo.build/mcad/read"), import("./nativeImport.ts")]);
@@ -599,8 +606,12 @@ async function readModel(format: Format, file: File, c: ImportCard, siblings: re
         releaseOcct();
         return occtLib();
       };
+      // a FreeCAD document's own read (readNative's first step) runs in a worker of its own, as the STEP reads do
+      const ownRead = /\.fcstd$/i.test(name)
+        ? () => readOcc<Awaited<ReturnType<typeof readFcstd>>>("fcstd", bytes, async () => (await import("@rodeo.build/fcstd")).readFcstd(bytes, load))
+        : undefined;
       try {
-        return await readNative(bytes, name, convertInWorker, load, meshXtInWorker);
+        return await readNative(bytes, name, convertInWorker, load, meshXtInWorker, ownRead);
       } finally {
         releaseOcct();
       }

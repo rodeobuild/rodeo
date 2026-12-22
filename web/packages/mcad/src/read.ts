@@ -134,7 +134,14 @@ export function candidatesOf(name: string): readonly CadFormat[] {
  * A part's file read as a model: its format's reader turns it into a STEP file, which readStep reads.
  * A .prt tries NX, then Creo when NX throws. Throws with a plain reason when no reader can read it.
  */
-export async function readNative(bytes: Uint8Array, name: string, convert: CadConvert, occt: OcctLoader, xt?: XtMeshStreams): Promise<NativeFile> {
+export async function readNative(
+  bytes: Uint8Array,
+  name: string,
+  convert: CadConvert,
+  occt: OcctLoader,
+  xt?: XtMeshStreams,
+  ownRead?: () => ReturnType<typeof readFcstd>,
+): Promise<NativeFile> {
   const named = BY_EXTENSION.find(({ test }) => test.test(name));
   const guess = named?.app ?? "CAD";
   // a FreeCAD document is read by Rodeo's own reader first (fcstd.ts): the objects FreeCAD shows, with their labels, colours
@@ -142,7 +149,8 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
   if (/\.fcstd$/i.test(name)) {
     let own: Awaited<ReturnType<typeof readFcstd>> | null = null;
     try {
-      own = await readFcstd(bytes, occt);
+      // the page may have read it already (a worker of its own, occtRead.ts): its outcome, read the same way
+      own = await (ownRead ? ownRead() : readFcstd(bytes, occt));
     } catch {
       own = null;
     }
