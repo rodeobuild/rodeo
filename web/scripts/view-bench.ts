@@ -6,6 +6,9 @@
 //   npx tsx scripts/view-bench.ts ifc rhino        the drawings whose name has one of these words
 //   npx tsx scripts/view-bench.ts --top 20 ifc     with the functions that took the most time themselves in each step
 //
+// Every step runs once to warm up and then three times; the line shows the median `worst` and `work` of the three, and
+// their `worst` in turn so a noisy run shows. BENCH_PORT sets the port (5470 by default).
+//
 // It serves the editor itself (Vite, with no reloading) and needs Playwright: npm i -g playwright && npx playwright install
 // chromium. The samples are flow-bench.ts's, public and outside the repository (SAMPLES). `work` is the main thread's time a
 // frame (over 16 ms and frames are dropped), `worst` the longest time between two frames, `js` the part of the work that is
@@ -70,6 +73,10 @@ const RECORDER = `window.__frames = { n: 0, worst: 0, last: 0, on: false };
 const REACH = `(async () => {
   const at = (name) => performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.includes("/src/" + name + "?") || n.endsWith("/src/" + name));
   window.__app = (await import(at("app/ext.ts"))).appContext();
+  // the editor's own commands (what its menus and keys call), the symbol editor and the save formats
+  window.__cmd = await import(at("app/commands.ts"));
+  window.__sym = await import(at("app/symbolEdit.ts"));
+  window.__fmt = await import(at("app/saveFormats.ts"));
 })()`;
 
 interface Node {
@@ -77,17 +84,45 @@ interface Node {
   callFrame: { functionName: string; url: string };
 }
 
-async function measure(page: Page, cdp: Cdp, what: string, run: () => Promise<void>): Promise<void> {
+interface Edit {
+  /** before each run, not measured */
+  readonly setup?: () => Promise<unknown>;
+  /** after each run, not measured: puts the drawing back */
+  readonly teardown?: () => Promise<unknown>;
+}
+
+/** One run, timed: the frames and the work the main thread did while `run` ran. */
+async function timed(page: Page, cdp: Cdp, run: () => Promise<unknown>): Promise<{ n: number; worst: number; work: number; js: number; ret: unknown }> {
   const read = async (): Promise<Map<string, number>> => new Map(((await cdp.send("Performance.getMetrics")) as { metrics: { name: string; value: number }[] }).metrics.map((m) => [m.name, m.value]));
-  if (top) await cdp.send("Profiler.start");
-  await page.evaluate("Object.assign(window.__frames, { n: 0, worst: 0, last: 0, on: true })");
+  // the gap counts from the start of the run to the first frame, and from the last frame to the end (a run with no frame in it
+  // is one stall, not nothing)
+  await page.evaluate("Object.assign(window.__frames, { n: 0, worst: 0, last: performance.now(), on: true })");
   const before = await read();
-  await run();
+  const ret = await run();
   const after = await read();
-  const f = await page.evaluate<{ n: number; worst: number }>("(window.__frames.on = false, { n: window.__frames.n, worst: window.__frames.worst })");
+  const f = await page.evaluate<{ n: number; worst: number }>("(window.__frames.on = false, { n: window.__frames.n, worst: Math.max(window.__frames.worst, performance.now() - window.__frames.last) })");
   const used = (k: string): number => 1000 * (after.get(k)! - before.get(k)!);
-  const per = (ms: number): string => (ms / Math.max(1, f.n)).toFixed(1).padStart(7);
-  console.log(`  ${what.padEnd(16)} work ${per(used("TaskDuration"))} ms a frame   js ${per(used("ScriptDuration"))}   worst ${f.worst.toFixed(0).padStart(5)} ms   ${String(f.n).padStart(4)} frames`);
+  return { n: f.n, worst: f.worst, work: used("TaskDuration"), js: used("ScriptDuration"), ret };
+}
+
+const median = (xs: readonly number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+
+/** One line for a step: the median of three runs after one warm-up. */
+async function measure(page: Page, cdp: Cdp, what: string, run: () => Promise<unknown>, edit: Edit = {}): Promise<void> {
+  if (edit.setup) await edit.setup();
+  await run();
+  if (edit.teardown) await edit.teardown();
+  if (top) await cdp.send("Profiler.start");
+  const runs: Awaited<ReturnType<typeof timed>>[] = [];
+  for (let i = 0; i < 3; i++) {
+    if (edit.setup) await edit.setup();
+    runs.push(await timed(page, cdp, run));
+    if (edit.teardown) await edit.teardown();
+  }
+  const work = median(runs.map((r) => r.work)), js = median(runs.map((r) => r.js)), worst = median(runs.map((r) => r.worst)), n = median(runs.map((r) => r.n));
+  const per = (ms: number): string => (ms / Math.max(1, n)).toFixed(1).padStart(7);
+  const ret = runs[0]!.ret === undefined ? "" : `   -> ${JSON.stringify(runs[0]!.ret)}`;
+  console.log(`  ${what.padEnd(22)} work ${per(work)} ms a frame   js ${per(js)}   worst ${worst.toFixed(0).padStart(5)} ms   ${String(n).padStart(4)} frames   runs ${runs.map((r) => r.worst.toFixed(0)).join(" ")}${ret}`);
   if (top) await listTop(cdp);
 }
 
@@ -103,7 +138,7 @@ async function listTop(cdp: Cdp, idle = false): Promise<void> {
 const found = wanted.filter((d) => existsSync(join(SAMPLES, d.file)));
 const server = await createServer({
   logLevel: "silent",
-  server: { port: 5470, hmr: false, watch: null, forwardConsole: false },
+  server: { port: Number(process.env.BENCH_PORT ?? 5470), hmr: false, watch: null, forwardConsole: false },
   plugins: [
     {
       name: "bench-files",
@@ -231,6 +266,100 @@ for (const [k, d] of found.entries()) {
         await settle();
       }
     });
+  }
+  if (picked) {
+    // the edits below act on the biggest layer's first 1,000 objects (fewer when it has fewer), through the editor's own
+    // commands; each one is put back by an undo outside the measured run
+    const info = await page.evaluate<{ count: number; other: boolean; cls: number; sym: number | null; symId: string | null }>(`(() => {
+      const doc = window.__app.frontDrawing().session.doc;
+      const layers = doc.layers().map((l) => ({ id: l.id, objs: doc.objects(l.id).filter((x) => !x.id.includes("/")) })).filter((l) => l.objs.length).sort((a, b) => b.objs.length - a.objs.length);
+      window.__layer = layers[0].id; window.__other = layers[1] ? layers[1].id : null;
+      window.__many = layers[0].objs.slice(0, 1000).map((x) => x.id);
+      const sym = layers.flatMap((l) => l.objs).find((x) => x.kind === "symbol" && x.symbol !== undefined) ?? null;
+      return { count: window.__many.length, other: !!window.__other, cls: doc.object(window.__many[0]).classIndex, sym: sym ? sym.symbol : null, symId: sym ? sym.id : null };
+    })()`);
+    console.log(`  (${info.count} objects in the first 1,000 of the biggest layer)`);
+    const select = (ids: string): Promise<unknown> => page.evaluate(`window.__app.frontDrawing().setSelection(${ids})`);
+    const undo = (times: number): Promise<unknown> => page.evaluate(`(() => { for (let i = 0; i < ${times}; i++) window.__cmd.undo(); })()`);
+    await measure(page, cdp, "undo + redo, 1 move", async () => {
+      await page.evaluate("window.__cmd.undo()");
+      await settle();
+      await page.evaluate("window.__cmd.redo()");
+      await settle();
+    }, { setup: () => page.evaluate("window.__cmd.moveObjects([window.__one], 10, 0)") });
+    await measure(page, cdp, "undo + redo, 1000 moves", async () => {
+      await page.evaluate("window.__cmd.undo()");
+      await settle();
+      await page.evaluate("window.__cmd.redo()");
+      await settle();
+    }, { setup: () => page.evaluate("window.__cmd.moveObjects(window.__many, 10, 0)") });
+    await measure(page, cdp, "copy + paste 1000", async () => {
+      await page.evaluate("window.__cmd.copySelection()");
+      await page.evaluate("window.__cmd.paste(window.__app.view)");
+      await settle();
+    }, { setup: () => select("window.__many"), teardown: () => undo(1) });
+    await measure(page, cdp, "duplicate 1000", async () => {
+      await page.evaluate("window.__cmd.duplicateObjects(window.__many, 0)");
+      await settle();
+    }, { setup: () => select("window.__many"), teardown: () => undo(1) });
+    await measure(page, cdp, "delete 1000", async () => {
+      await page.evaluate("window.__cmd.deleteObjects(window.__many)");
+      await settle();
+    }, { setup: () => select("window.__many"), teardown: () => undo(1) });
+    if (info.other) await measure(page, cdp, "change active layer", async () => {
+      await page.evaluate("window.__cmd.setActiveLayer(window.__other)");
+      await settle();
+      await page.evaluate("window.__cmd.setActiveLayer(window.__layer)");
+      await settle();
+    });
+    await measure(page, cdp, "hide + show layer", async () => {
+      await page.evaluate("window.__app.frontDrawing().session.setLayerVisibility(window.__layer, 'hidden')");
+      await settle();
+      await page.evaluate("window.__app.frontDrawing().session.setLayerVisibility(window.__layer, 'visible')");
+      await settle();
+    });
+    await measure(page, cdp, "hide + show class", async () => {
+      await page.evaluate(`window.__app.frontDrawing().session.setClassVisibility(${info.cls}, 'hidden')`);
+      await settle();
+      await page.evaluate(`window.__app.frontDrawing().session.setClassVisibility(${info.cls}, 'visible')`);
+      await settle();
+    });
+    await measure(page, cdp, "all selected, panels", async () => {
+      await page.evaluate("window.__cmd.selectAll(window.__app.scene)");
+      await page.evaluate("window.__app.palettes.show('resources')");
+      await settle();
+    }, { teardown: () => page.evaluate("window.__cmd.setSelection([window.__one])") });
+    await measure(page, cdp, "group 1000", async () => {
+      await page.evaluate("window.__cmd.groupSelection()");
+      await settle();
+    }, { setup: () => select("window.__many"), teardown: () => undo(1) });
+    await measure(page, cdp, "ungroup 1000", async () => {
+      await page.evaluate("window.__cmd.ungroupSelection()");
+      await settle();
+    }, { setup: async () => { await select("window.__many"); await page.evaluate("window.__cmd.groupSelection()"); await settle(); }, teardown: () => undo(2) });
+    if (info.sym !== null) await measure(page, cdp, "edit symbol, leave", async () => {
+      await page.evaluate(`window.__sym.editSymbol(${info.sym})`);
+      await settle();
+      await page.evaluate("window.__sym.exitSymbol()");
+      await settle();
+    }, { setup: () => select(`[${JSON.stringify(info.symId)}]`) });
+    await measure(page, cdp, "save .rodeo", () => page.evaluate(`(async () => {
+      const ok = await window.__app.writeDrawingAs(window.__fmt.RODEO_FORMAT, async (n, b) => { window.__out = b.size; }, false);
+      return ok ? window.__out : false;
+    })()`));
+    // the exports as File > Export runs them, with the dialog's default choices; the PDF's dialog is pressed for it
+    for (const [id, label] of [["dxf", "DXF"], ["pdf", "PDF"], ["ifc", "IFC"], ["3dm", "3DM"], ["obj", "OBJ"]] as const) {
+      await measure(page, cdp, `export ${label}`, () => page.evaluate(`(async () => {
+        const fmt = window.__fmt.SAVE_FORMATS.find((f) => f.id === "${id}");
+        const done = window.__app.writeDrawingAs(fmt, async (n, b) => { window.__out = [n, b.size]; }, false);
+        if ("${id}" === "pdf") for (let i = 0; i < 400; i++) {
+          await new Promise((r) => setTimeout(r, 25));
+          const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Export");
+          if (b) { b.click(); break; }
+        }
+        return (await done) ? window.__out : false;
+      })()`));
+    }
   }
   const t3 = await page.evaluate<number>("(async () => { const t = performance.now(); await window.__app.show3dAlone(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))); return performance.now() - t; })()");
   console.log(`  3D view, drawn   ${t3.toFixed(0).padStart(6)} ms`);

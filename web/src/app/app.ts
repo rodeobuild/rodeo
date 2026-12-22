@@ -4453,7 +4453,8 @@ export class App {
         await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       }
       else if (format === "3dm") {
-        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib()]);
+        // rhino.wasm runs the writer's quad pairing and the prisms and flats (the converter loads it too; without it they are TypeScript)
+        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
         try {
           // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
