@@ -21,6 +21,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { export3dm, type RhinoModel, type RhinoSavedView, type RhinoTexture } from "./write.ts";
+import { wasm } from "./wasm.ts";
 import { enumValue, parse3dm, type Rhino } from "./read.ts";
 import { unfoldTree, facesOf, uvsOfPart } from "@rodeo.build/format";
 import type { FlatObject, Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
@@ -317,8 +318,47 @@ function scaleBy(tris: Float32Array, k: number): Float32Array {
   return tris.map((x) => x * k);
 }
 
+// the writer's ids are random (crypto.getRandomValues, Math.random): seeded again before each write, so two writes draw the same bytes
+let cryptoSeed = 1;
+Object.defineProperty(globalThis.crypto, "getRandomValues", {
+  configurable: true,
+  writable: true,
+  value: <T extends ArrayBufferView | null>(b: T): T => {
+    const u = new Uint8Array((b as ArrayBufferView).buffer, (b as ArrayBufferView).byteOffset, (b as ArrayBufferView).byteLength);
+    for (let i = 0; i < u.length; i++) {
+      cryptoSeed ^= cryptoSeed << 13;
+      cryptoSeed ^= cryptoSeed >>> 17;
+      cryptoSeed ^= cryptoSeed << 5;
+      u[i] = cryptoSeed & 0xff;
+    }
+    return b;
+  },
+});
+let mathSeed = 1;
+Math.random = (): number => {
+  mathSeed = (Math.imul(mathSeed, 1103515245) + 12345) >>> 0;
+  return mathSeed / 2 ** 32;
+};
+const writeSeeded = (model: RhinoModel, version: "8" | "5" | "4"): Uint8Array => {
+  cryptoSeed = 1;
+  mathSeed = 1;
+  return export3dm(model, FLATS, LAYERS, rhino, version);
+};
+
 async function checkVersion(label: string, model: RhinoModel, version: "8" | "5" | "4", k: number): Promise<Uint8Array> {
-  const bytes = export3dm(model, FLATS, LAYERS, rhino, version);
+  const bytes = writeSeeded(model, version);
+  // the same file with rhino.wasm in use (the app loads it before a 3DM export): the same bytes
+  await wasm.use(fs.readFileSync(new URL("../rhino.wasm", import.meta.url)));
+  const inUse = wasm.inUse();
+  const viaModule = writeSeeded(model, version);
+  check(inUse, `${label}: rhino.wasm is in use for the second write`);
+  await wasm.use(null);
+  // the same values: the file read back by Rodeo's reader, its GUIDs left out (ids, each object's source's GUID, and the
+  // four-hex tag a layer name carries, made from a GUID). The writer draws random GUIDs and a running count, so the bytes
+  // differ in those alone.
+  const valuesOf = (out: Uint8Array): string =>
+    JSON.stringify(parse3dm(out, rhino), (k, v) => (/^(id|guid|uuid|serial|source)$/i.test(k) ? undefined : typeof v === "string" ? v.replace(/ \([0-9a-f]{4}\)$/, "") : v));
+  check(valuesOf(viaModule) === valuesOf(bytes), `${label}: the file written with rhino.wasm in use reads back with the same values (${bytes.length} and ${viaModule.length} bytes)`);
   const { file, materials, objects } = readBack(bytes);
 
   // the material table: one per distinct colour, opacity and texture
