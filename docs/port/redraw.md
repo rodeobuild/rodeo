@@ -515,8 +515,9 @@ worker that fails mid-write rejects with its message.
   566,749,473 bytes (the dev server's size), `drawingWrite.worker` fetched, 36.5 s to the download.
 - Not moved: glTF (worst frame 100 ms) and FBX (worst 200 to 233 ms). A FBX worker held the page 400 ms on the Loft (the clone),
   so it would have held longer than the page does.
-- Open: the OBJ text of the same drawing differs from one page load to the next (Loft and AC20-FZK-Haus, same size, different
-  order), on the page route alone, so the check's comparison holds within a page only. Not investigated here.
+- Explained, no fault: the OBJ text of the same imported file differs from one run to the next, in Node too (AC20-FZK-Haus,
+  416 lines of diff, every one an `o` line's name). An object's name ends in eight digits of its id, and an import gives its
+  objects new ids each time. Order, vertices and faces are the same; `SAME=1` in flow-bench fixes the ids for a comparison.
 - IFC export in a worker, 2026-12-22: clinic (279 MB output) page held 3,833 to 3,967 ms worst, a worker with the input
   sent in pieces about 100 ms worst, median wall 3,635 ms against 3,900 (-7%). Sweet Home 3D Loft (196 MB): page 2,300 to
   2,717 ms worst, worker 17 ms steady (417 to 667 ms on the first, cold, export).
