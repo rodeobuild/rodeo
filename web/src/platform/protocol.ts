@@ -550,7 +550,15 @@ export interface WireOp extends WireRun {
    * to the header made at the same time clash, like two to the same records.
    */
   readonly header?: { readonly at: number; readonly bytes: string };
+  /**
+   * The change's own name, from the editor that made it. After a lost connection the editor finds by it
+   * whether the change it was sending arrived, and the server takes one that arrives twice once.
+   */
+  readonly mark?: string;
 }
+
+/** Longest `mark` taken (a GUID, a colon and a number). */
+export const MAX_MARK = 64;
 
 export interface Peer {
   readonly clientId: string;
@@ -617,6 +625,8 @@ export type ServerMessage =
       readonly ops: readonly { readonly seq: number; readonly op: WireOp }[];
       /** the layers checked out now (left out by servers before Project Sharing) */
       readonly checkouts?: readonly Checkout[];
+      /** the server keeps each change's `mark` (left out by servers before it did) */
+      readonly marks?: true;
     }
   | { readonly t: "reload" }
   | { readonly t: "ack"; readonly id: number; readonly seq: number }
@@ -625,6 +635,8 @@ export type ServerMessage =
   | { readonly t: "presence"; readonly clientId: string; readonly p: Presence }
   | { readonly t: "join"; readonly peer: Peer }
   | { readonly t: "leave"; readonly clientId: string }
+  /** the session's head version is now `versionId`, holding every change up to `seq`: an editor that has them says hello with it from now on */
+  | { readonly t: "saved"; readonly versionId: string; readonly seq: number }
   /** this client should save a version (it is an editor and the room has many unsaved changes) */
   | { readonly t: "save-request" }
   /** The drawing's owner has no room on their plan for another version, so none is being asked for. */

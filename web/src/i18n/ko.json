@@ -25547,5 +25547,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "오브젝트 정보의 “자르기 표시”는 자르기 윤곽선을 지정한 선으로 시트에 그립니다. 체크하기 전에는 꺼져 있습니다.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "레이어나 클래스를 여러 개 선택했을 때 표시 아이콘을 한 번 클릭하면 모두 바뀝니다.",
   "Text set to Link Value follows its value straight away.": "“값 연결”로 설정한 텍스트는 값이 바뀌면 바로 따라갑니다.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "디자인 레이어나 시트를 두 번 클릭하여 이름을 바꾸거나, 마우스 오른쪽 버튼을 클릭하고 이름 바꾸기를 선택하세요."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "디자인 레이어나 시트를 두 번 클릭하여 이름을 바꾸거나, 마우스 오른쪽 버튼을 클릭하고 이름 바꾸기를 선택하세요.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "일부 변경 내용을 보내지 못했습니다. 파일 › 도면 복구…에 보관되어 있습니다."
 }

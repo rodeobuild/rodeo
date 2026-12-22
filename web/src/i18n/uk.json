@@ -25560,5 +25560,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "«Показувати межу обрізання» в інформації про об'єкт малює контур обрізання на аркуші тією лінією, яку ви йому задасте. Вимкнено, доки не позначите.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Якщо виділено кілька шарів або класів, одне клацання значка видимості змінює їх усі.",
   "Text set to Link Value follows its value straight away.": "Текст із параметром «Зв'язати значення» одразу змінюється разом зі своїм значенням.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Двічі клацніть проєктний шар або аркуш, щоб перейменувати, або клацніть правою кнопкою та виберіть «Перейменувати»."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Двічі клацніть проєктний шар або аркуш, щоб перейменувати, або клацніть правою кнопкою та виберіть «Перейменувати».",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Деякі зміни не вдалося надіслати. Вони зберігаються в меню Файл › Відновити креслення…"
 }

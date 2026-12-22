@@ -297,6 +297,14 @@ function bigKept(e: Entry): boolean {
   return shell() !== null && e.info().size >= HOLD_FROM;
 }
 
+/**
+ * Keeps `session`'s drawing as a copy of its own, apart from the one it keeps while it is edited: for
+ * changes about to be replaced by another copy of the drawing.
+ */
+export async function keepCopyOf(session: EditSession, name: string): Promise<void> {
+  await store.write(crypto.randomUUID(), session, name, Date.now());
+}
+
 /** Compare and delete in one transaction, including on browsers without Web Locks.
  * A copy updated while its dialog was open must survive recovery or dismissal.
  */

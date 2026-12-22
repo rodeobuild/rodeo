@@ -25708,5 +25708,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "“Pangkasan terlihat” di Info objek menggambar garis tepi pangkasan di lembar, dengan garis yang Anda berikan. Nonaktif sampai Anda mencentangnya.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Saat beberapa layer atau kelas dipilih, satu klik pada ikon visibilitas mengubah semuanya.",
   "Text set to Link Value follows its value straight away.": "Teks dengan “Tautkan nilai” langsung mengikuti nilainya.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Klik dua kali layer desain atau lembar untuk mengganti namanya, atau klik kanan lalu pilih Ganti nama."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Klik dua kali layer desain atau lembar untuk mengganti namanya, atau klik kanan lalu pilih Ganti nama.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Beberapa perubahan tidak dapat dikirim. Perubahan itu disimpan di File › Pulihkan gambar…"
 }

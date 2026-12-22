@@ -17,7 +17,7 @@ import { type CloudSource, isCloudSource } from "../../platform/cloudSource.ts";
 import { BIG_DRAWING, type CloudFile, type Role, type SignInSource } from "../../platform/protocol.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { openSupporterDialog } from "../account/supporter.ts";
-import { collab, type WrittenOut } from "../collab/engine.ts";
+import { collab, collabToSave, type WrittenOut } from "../collab/engine.ts";
 
 /** A version of a cloud drawing opened to look at: read only, and it saves nowhere. */
 export interface VersionSource extends DocumentSource {
@@ -298,15 +298,15 @@ async function saveNow(fileId: string, written: WrittenOut, interactive: boolean
   const started = performance.now();
   const picture = thumbnailOf(bytes.length);
   const thumbMs = Math.round(performance.now() - started);
-  const live = collab();
+  const live = await collabToSave(fileId);
   const area = interactive ? "cloud-save" : "autosave";
-  note(`${area}: ${mb(bytes.length)} MB${live?.fileId === fileId ? " through the live session" : ""}, thumbnail ${thumbMs} ms`);
+  note(`${area}: ${mb(bytes.length)} MB${live ? " through the live session" : ""}, thumbnail ${thumbMs} ms`);
   // a File > Save of a large drawing shows how far its upload has got
   const loading = interactive && bytes.length > SHOW_UPLOAD_ABOVE ? showLoading("Saving to the cloud…") : null;
   const progress = loading ? showUpload(loading, "Saving to the cloud") : undefined;
   const sending = performance.now();
   try {
-    if (live?.fileId === fileId) await live.saveVersion(undefined, progress, written);
+    if (live) await live.saveVersion(undefined, progress, written);
     else heads.set(fileId, await putVersion(fileId, bytes, interactive, progress));
   } catch (err) {
     loading?.();
@@ -324,7 +324,7 @@ async function saveNow(fileId: string, written: WrittenOut, interactive: boolean
       thumbMs,
       uploadMs,
       mbPerSecond: uploadMs > 0 ? mb((bytes.length / uploadMs) * 1000) : null,
-      live: live?.fileId === fileId,
+      live: live !== null,
     });
   }
   uploadThumbnail(fileId, picture);

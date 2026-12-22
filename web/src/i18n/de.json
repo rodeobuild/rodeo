@@ -25552,5 +25552,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "„Beschnitt sichtbar“ in der Objektinfo zeichnet den Umriss des Beschnitts auf dem Blatt, in der Linie, die man ihm gibt. Aus, bis man es ankreuzt.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Sind mehrere Ebenen oder Klassen ausgewählt, ändert ein Klick auf ein Sichtbarkeitssymbol alle.",
   "Text set to Link Value follows its value straight away.": "Text mit „Wert verknüpfen“ folgt seinem Wert sofort.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Eine Konstruktionsebene oder ein Blatt per Doppelklick umbenennen, oder per Rechtsklick und „Umbenennen“."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Eine Konstruktionsebene oder ein Blatt per Doppelklick umbenennen, oder per Rechtsklick und „Umbenennen“.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Einige Änderungen konnten nicht gesendet werden. Sie sind unter Datei › Zeichnungen wiederherstellen… aufbewahrt."
 }

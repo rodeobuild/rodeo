@@ -25476,5 +25476,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "对象信息中的“显示裁剪框”会用您设定的线条在图纸上绘制裁剪轮廓。勾选之前默认关闭。",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "选中多个图层或类别时，单击一次可见性图标即可全部更改。",
   "Text set to Link Value follows its value straight away.": "设为“链接值”的文本会立即跟随其值更新。",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "双击设计图层或图纸即可重命名，也可右键单击并选择“重命名”。"
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "双击设计图层或图纸即可重命名，也可右键单击并选择“重命名”。",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "部分更改无法发送，已保留在 文件 › 恢复图形… 中。"
 }

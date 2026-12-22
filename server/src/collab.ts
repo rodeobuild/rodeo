@@ -29,6 +29,7 @@ import {
   CAN_EDIT,
   COLLAB_PROTOCOL,
   MAX_CHECKOUT_LAYERS,
+  MAX_MARK,
   PEER_COLORS,
   SAVE_BIG_EVERY_MS,
   SAVE_EVERY_MS,
@@ -55,7 +56,7 @@ export interface CollabDeps {
 }
 
 export interface CollabHub {
-  /** The last change number of a drawing's room (0 before any). A plain save stores this as its version's collabSeq. */
+  /** The last change number of a drawing's room (0 before any). */
   currentSeq(fileId: string): number;
   /** Whether a save that doesn't come from the live session (no X-Collab-Seq) may go ahead: false while changes are unsaved. */
   canSavePlain(fileId: string): boolean;
@@ -63,7 +64,12 @@ export interface CollabHub {
   versionSaved(fileId: string, versionId: string, collabSeq: number): void;
   /** A save from the live session was refused for the owner's plan: none is asked for until one this size would fit. */
   saveRefused(fileId: string, size: number): void;
-  /** Runs the synchronous replacement and persistent log reset in one transaction, then reloads everyone. `replace` must not await or start a transaction. */
+  /**
+   * Replaces the drawing with a version that isn't the live session's: a restored or merged one, or one saved
+   * from outside it. The synchronous replacement and the persistent log reset are one transaction, then everyone
+   * reloads. It counts as a change: `replace` gets its seq, for the version to hold, so a save of the drawing as
+   * it was before is older than the head and is refused. `replace` must not await or start a transaction.
+   */
   reset<T>(fileId: string, replace: (seq: number) => T): T;
   broadcastComment(fileId: string, comment: Comment): void;
   broadcastCommentDeleted(fileId: string, id: string): void;
@@ -152,10 +158,11 @@ function parseRun(v: unknown): WireRun | null {
 function parseOp(v: unknown): WireOp | null {
   const first = parseRun(v);
   if (!first || !isRecord(v)) return null;
-  const { kind, ids, header, more } = v;
+  const { kind, ids, header, more, mark } = v;
   if (typeof kind !== "string" || !KINDS.includes(kind)) return null;
   if (!Array.isArray(ids) || !ids.every((s) => typeof s === "string")) return null;
-  let op: WireOp = { ...first, kind: kind as WireOp["kind"], ids: [...ids] };
+  if (mark !== undefined && (typeof mark !== "string" || mark.length === 0 || mark.length > MAX_MARK)) return null;
+  let op: WireOp = { ...first, kind: kind as WireOp["kind"], ids: [...ids], ...(mark === undefined ? {} : { mark }) };
   if (more !== undefined) {
     if (!Array.isArray(more) || more.length === 0) return null;
     const runs = more.map(parseRun);
@@ -389,7 +396,7 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
     c.peer = you;
     c.room = room;
     room.clients.add(c);
-    sendMsg(c.ws, { t: "welcome", you, peers, presence, seq: room.lastSeq, ops, checkouts: checkoutsOf(c.fileId) });
+    sendMsg(c.ws, { t: "welcome", you, peers, presence, seq: room.lastSeq, ops, checkouts: checkoutsOf(c.fileId), marks: true });
     broadcast(room, { t: "join", peer: you }, c);
   }
 
@@ -410,6 +417,12 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
     const op = parseOp(msg.op);
     if (!isIndex(base) || !op || base > room.lastSeq) {
       sendMsg(c.ws, { t: "reject", id, reason: "invalid" });
+      return;
+    }
+    // sent again after a lost connection, but the first one did arrive
+    const had = op.mark === undefined ? undefined : room.ops.find((l) => l.op.mark === op.mark);
+    if (had) {
+      sendMsg(c.ws, { t: "ack", id, seq: had.seq });
       return;
     }
     // changes up to savedSeq were dropped by a save: a client that older can't be caught up
@@ -601,7 +614,7 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
       return !s || s.lastSeq === s.savedSeq;
     },
 
-    versionSaved(fileId, _versionId, collabSeq) {
+    versionSaved(fileId, versionId, collabSeq) {
       const room = lookup(fileId);
       if (!room) return;
       room.saveAskedAt = null;
@@ -616,6 +629,10 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
           upsertHeader.run(fileId, room.lastSeq, room.savedSeq, room.firstUnsavedAt);
         });
       }
+      // everyone here holds this version's changes: said, so that a connection lost from now on is taken up
+      // from it. Not once another version has come after it, which may hold something else
+      const head = deps.head(fileId);
+      if (head?.versionId === versionId) broadcast(room, { t: "saved", versionId, seq: head.collabSeq });
     },
 
     saveRefused(fileId, size) {
@@ -626,13 +643,11 @@ export function attachCollab(server: Server, deps: CollabDeps): CollabHub {
     },
 
     reset(fileId, replace) {
-      const state = stateOf(fileId);
+      const seq = (stateOf(fileId)?.lastSeq ?? 0) + 1;
       const result = transaction(() => {
-        const saved = replace(state?.lastSeq ?? 0);
-        if (state) {
-          deleteAllOps.run(fileId);
-          upsertHeader.run(fileId, state.lastSeq, state.lastSeq, null);
-        }
+        const saved = replace(seq);
+        deleteAllOps.run(fileId);
+        upsertHeader.run(fileId, seq, seq, null);
         return saved;
       });
       // Nothing in memory or on the sockets changes until the replacement is committed.

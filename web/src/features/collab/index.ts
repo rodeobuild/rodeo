@@ -25,7 +25,7 @@ import { cloudOffered } from "../cloud/cloud.ts";
 import { serverConfig } from "../../platform/api.ts";
 import { isCloudSource } from "../../platform/cloudSource.ts";
 import { offerPlan, openCloudFile } from "../cloud/cloud.ts";
-import { collab, onCollab, resumeOf, startCollab, type CollabSession } from "./engine.ts";
+import { collab, leaveCollab, onCollab, openedFrom, resumeOf, sendingChanges, startCollab, type CollabSession } from "./engine.ts";
 import { emitLive, setFollowed } from "./live.ts";
 import { applyFollow, mountFollow, stopFollow, userMoved } from "./follow.ts";
 import { attachMarkers, mountMarkers } from "./markers3d.ts";
@@ -67,22 +67,18 @@ let generation = 0;
 /** the drawings that have started joining their live session, by edit session */
 const joined = new WeakSet<EditSession>();
 
+// Drawings can come and go from the front faster than one is joined: a reload for a new version opens
+// each of them in turn, then brings back the one that was in front.
 onDocument((session, source) => {
   const gen = ++generation;
-  collab()?.leave();
+  leaveCollab();
   if (!session || !isCloudSource(source)) return;
-  // a drawing brought back to the front from its tab joins again from where it left; one that left
-  // with changes unsent no longer matches the server's copy, so it stays out
-  const at = resumeOf(session);
-  if (!at && joined.has(session)) {
-    toast("Some changes never reached the live session. Reopen it from the cloud.", "error");
-    return;
-  }
-  void joinLive(gen, session, source.id, (at ?? source).versionId, (at ?? source).collabSeq);
+  openedFrom(session, source);
+  void joinLive(gen, session, source.id);
 });
 
 // another tab can't come to the front while this drawing's changes are on their way: leaving drops them
-registerLeaveGuard(() => (collab()?.settled() === false ? "Still sending your latest changes. Try again once they're sent." : null));
+registerLeaveGuard(() => (sendingChanges() ? "Still sending your latest changes. Try again once they're sent." : null));
 
 // a live drawing is in its session only while in front: an agent's edits to it wait for its tab
 registerBehindGuard((d) => (joined.has(d.session) ? "its changes go out live from the drawing in front" : null));
@@ -93,19 +89,21 @@ registerBehindGuard((d) => (joined.has(d.session) ? "its changes go out live fro
 registerReopener("cloud", {
   holds: (d) => {
     if (!d.session.dirty) return true;
-    if (!d.isShown()) return resumeOf(d.session) !== undefined;
+    if (!d.isShown()) return resumeOf(d.session) !== null;
     const live = collab();
     return live !== null && live.status() === "live" && live.settled();
   },
   reopen: (id) => openCloudFile(id),
 });
 
-async function joinLive(gen: number, session: EditSession, fileId: string, versionId: string, collabSeq: number): Promise<void> {
+/** Joins from where the drawing left, or was opened; one with changes the server never had stays out, and says so. */
+async function joinLive(gen: number, session: EditSession, fileId: string): Promise<void> {
   try {
     if (!(await serverConfig())?.collab || gen !== generation) return;
     joined.add(session);
-    const live = await startCollab(fileId, session, versionId, collabSeq);
-    if (gen !== generation) live.leave();
+    const at = resumeOf(session);
+    if (at) await startCollab(fileId, session, at);
+    else toast("Some changes never reached the live session. Reopen it from the cloud.", "error");
   } catch (err) {
     if (gen === generation) toast(`Live collaboration is unavailable: ${errorMessage(err)}`);
   }

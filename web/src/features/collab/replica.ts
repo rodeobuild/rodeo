@@ -37,6 +37,8 @@ export interface Incoming {
   readonly kind: SpliceOp["kind"];
   readonly ids: readonly string[];
   readonly header?: HeaderPatch;
+  /** the change's name, as its maker gave it (Outgoing.mark) */
+  readonly mark?: string;
 }
 
 export interface Outgoing {
@@ -47,6 +49,8 @@ export interface Outgoing {
   readonly kind: SpliceOp["kind"];
   readonly ids: readonly string[];
   readonly header?: { readonly at: number; readonly bytes: Uint8Array };
+  /** names this change among everyone's, so it is known again when the connection was lost before its answer came */
+  readonly mark: string;
 }
 
 export interface ReplicaHooks {
@@ -75,6 +79,8 @@ export class Replica {
   private queue: Local[] = [];
   private nextId = 1;
   private failed = false;
+  /** starts this copy's marks */
+  private readonly name = crypto.randomUUID();
   private readonly unStep: () => void;
 
   constructor(
@@ -121,7 +127,11 @@ export class Replica {
     this.pending = next;
     const { op } = next;
     const header = op.header && { at: op.header.at, bytes: op.header.bytes };
-    this.hooks.send({ id: next.id, base: this.applied, runs: this.runsOf(next), kind: op.kind, ids: op.ids, header });
+    this.hooks.send({ id: next.id, base: this.applied, runs: this.runsOf(next), kind: op.kind, ids: op.ids, header, mark: this.markOf(next) });
+  }
+
+  private markOf(l: Local): string {
+    return `${this.name}:${l.id}`;
   }
 
   /** A change's runs where they now stand, with their records. */
@@ -152,7 +162,20 @@ export class Replica {
     }
   }
 
-  /** After reconnecting: a change in flight may or may not have reached the server, so it and those after it go back. */
+  /**
+   * After reconnecting, once what the server ordered meanwhile has been taken in (remote): a change in
+   * flight that wasn't among it never arrived, so it is the next to send again.
+   */
+  resend(): void {
+    if (this.failed || !this.pending) return;
+    if (!this.pending.doomed) this.queue.unshift(this.pending);
+    this.pending = null;
+  }
+
+  /**
+   * After reconnecting to a server that kept no marks: a change in flight may or may not have reached it,
+   * so it and those after it go back.
+   */
   dropInFlight(): void {
     if (this.failed) return;
     if (!this.pending) return;
@@ -164,12 +187,17 @@ export class Replica {
     this.queue = [];
   }
 
-  /** Someone else's change, ordered by the server before every unconfirmed change of ours. */
-  remote(seq: number, op: Incoming): void {
+  /**
+   * Someone else's change, ordered by the server before every unconfirmed change of ours; or ours in
+   * flight, whose answer was lost with the connection. False when the copies have come apart (reload).
+   */
+  remote(seq: number, op: Incoming): boolean {
     if (this.failed) throw new Error("This collaboration copy needs to be reopened");
+    if (this.pending && op.mark === this.markOf(this.pending)) return this.ack(this.pending.id, seq);
     const before = this.applied;
     try {
       this.take(seq, op);
+      return true;
     } catch (err) {
       this.applied = before;
       this.failed = true;

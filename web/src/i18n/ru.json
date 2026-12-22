@@ -25397,5 +25397,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "«Показывать границу обрезки» в информации об объекте рисует контур обрезки на листе той линией, которую вы ему зададите. Выключено, пока не отметите.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Если выделено несколько слоёв или классов, один щелчок по значку видимости меняет их все.",
   "Text set to Link Value follows its value straight away.": "Текст с параметром «Связать значение» сразу следует за своим значением.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Дважды щёлкните слой дизайна или лист, чтобы переименовать, или щёлкните правой кнопкой и выберите «Переименовать»."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Дважды щёлкните слой дизайна или лист, чтобы переименовать, или щёлкните правой кнопкой и выберите «Переименовать».",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Некоторые изменения не удалось отправить. Они хранятся в меню Файл › Восстановить чертежи…"
 }

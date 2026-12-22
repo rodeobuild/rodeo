@@ -25476,5 +25476,6 @@
   "Crop Visible in Object Info draws the crop's outline on the sheet, in the line you give it. It's off until you tick it.": "“Recorte visível” em Info do objeto desenha o contorno do recorte na folha, com a linha que você der a ele. Fica desligado até você marcar.",
   "With several layers or classes picked, one click on a visibility icon changes them all.": "Com várias camadas ou classes selecionadas, um clique em um ícone de visibilidade muda todas.",
   "Text set to Link Value follows its value straight away.": "O texto com “Vincular valor” segue o valor na hora.",
-  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Clique duas vezes em uma camada de projeto ou folha para renomeá-la, ou clique com o botão direito e escolha Renomear."
+  "Double-click a design layer or sheet to rename it, or right-click it and choose Rename.": "Clique duas vezes em uma camada de projeto ou folha para renomeá-la, ou clique com o botão direito e escolha Renomear.",
+  "Some changes couldn't be sent. They're kept in File › Recover Drawings…": "Não foi possível enviar algumas alterações. Elas estão guardadas em Arquivo › Recuperar desenhos…"
 }
