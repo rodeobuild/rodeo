@@ -31,6 +31,7 @@
     "LICENSE-*"
   ],
   "dependencies": {
+    "@rodeo.build/codecs": "0.1.1",
     "@rodeo.build/dxf": "0.1.2",
     "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1",

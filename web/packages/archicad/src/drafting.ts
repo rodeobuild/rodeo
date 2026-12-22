@@ -975,7 +975,8 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
   return { databases, databaseNames, sheets, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
 }
 
-const JUSTIFY: ReadonlyMap<number, Justify> = new Map<number, Justify>([
+/** A paragraph's justification by its stored number. */
+export const JUSTIFY: ReadonlyMap<number, Justify> = new Map<number, Justify>([
   [0, "left"],
   [-2, "left"],
   [1, "center"],

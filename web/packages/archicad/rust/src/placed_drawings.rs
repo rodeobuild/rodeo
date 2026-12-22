@@ -14,9 +14,14 @@ const STORY_ITEM_CLASS: &str = "e49c0035c5183347a0163315aaa3ea70";
 const NAVIGATOR_NODE_CLASS: &str = "918a8d050b97e54eb8082c7aaae75328";
 const STORY_NODE_CLASS: &str = "67acb6252b597048912d3fd0d55006c9";
 
+/// The classes of the pictures Archicad keeps of the placed drawings (schedules.rs reads the schedules').
+pub(crate) const DRAWING_PICTURE_CLASSES: [&str; 2] = ["4a793f7f092ff24aa19ff99210247ae2", "7cc2b17fb8efa845aeb442ab893ac81f"];
+
 const K_OWNER: Guid = objects::g("0b279bbd4703cf4d92cfd2d872117ba1");
 const K_SETTINGS: Guid = objects::g("48a34c00da048b4fbf9422d0e313040b");
 const K_VIEW: Guid = objects::g("ab1c2077f6664749831dc851ba54217d");
+/// the settings' link to the drawing's stored picture: a drawing has one of the two
+const K_PICTURES: [Guid; 2] = [objects::g("651fa73e7a62eb458b976b8dd46504ef"), objects::g("8b409c30f5e0cb40b5770d9433f62500")];
 const K_ITEM_NODE: Guid = objects::g("b49a2580d8ba1e468ade1da4d0109d58");
 const K_NODE_STORY: Guid = objects::g("ec6808ba1df0cb4b8bc75f7afec473be");
 const K_STORY_FLOOR: Guid = objects::g("8d60593130591049a501006c623ad668");
@@ -47,6 +52,8 @@ pub(crate) struct PlacedDrawing {
     pub angle: f64,
     pub anchor: u32,
     pub model: [f64; 4],
+    /// the object that keeps its picture as Archicad last drew it
+    pub picture: Option<Guid>,
     pub view: Option<DrawingView>,
 }
 
@@ -86,7 +93,7 @@ fn view_of(d: &[u8], floor_of: impl Fn(&Guid) -> Option<Guid>) -> Option<Drawing
         return Some(DrawingView {
             name: trim_units(&texts[1]),
             layer_combination,
-            source: if story { None } else { Some(hex_of(&guid_at(d, k + 44))) },
+            source: if story || kind == "IESV" { None } else { Some(hex_of(&guid_at(d, k + 44))) },
             floor: if story { floor_of(&guid_at(d, k + 66)).map(|g| hex_of(&g)) } else { None },
             kind,
         });
@@ -119,7 +126,9 @@ pub(crate) fn read_placed_drawings(objects: &Objects) -> Vec<PlacedDrawing> {
     let mut placed = Vec::new();
     for o in list {
         let Some(mut read) = drawing_of(o.data, &owner_kind) else { continue };
-        read.view = follow(follow(Some(o), &K_SETTINGS, &settings), &K_VIEW, &views).and_then(|v| view_of(v.data, floor_of));
+        let own = follow(Some(o), &K_SETTINGS, &settings);
+        read.picture = own.and_then(|s| links_of(s.data).1.iter().find(|l| K_PICTURES.contains(&l.kind)).map(|l| l.target));
+        read.view = follow(own, &K_VIEW, &views).and_then(|v| view_of(v.data, floor_of));
         placed.push(read);
     }
     placed
@@ -184,6 +193,7 @@ fn drawing_of(d: &[u8], owner_kind: &HashMap<Guid, &'static str>) -> Option<Plac
         angle,
         anchor: if own { 0 } else { anchor },
         model,
+        picture: None,
         view: None,
     })
 }

@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 /// building.ts's M (millimetres in a metre) and MILS (paper millimetres to mils).
 const M: f64 = 1000.0;
-const MILS: f64 = 1.0 / 0.0254;
+pub(crate) const MILS: f64 = 1.0 / 0.0254;
 /// building.ts's SYMBOL_PIECE_BUDGET: the budget object symbolBudget starts with.
 const SYMBOL_PIECE_BUDGET: f64 = 400000.0;
 
