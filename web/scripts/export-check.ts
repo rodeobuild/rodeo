@@ -136,7 +136,7 @@ for (const format of formats) {
       const layer = doc.layers().find((l) => l.kind === "design");
       if (layer) d.session.extrudeObjects([d.session.addObject(layer.id, { kind: "arc", center: { x: 0, y: 0 }, radius: 450, startAngle: 0, sweepAngle: 360 })], 500); })()`);
     solids += (await page.evaluate("window.__solids")) as number;
-    const routes: Record<string, { digest: string; size: number; worker: boolean; worst: number; bytes?: string | null }> = {};
+    const routes: Record<string, { digest: string; size: number; worker: boolean; worst: number; ms: number; bytes?: string | null }> = {};
     // the routes in order: ROUTES=false,false,true (page, page again, worker) checks that a page's writes repeat
     const order = (process.env.ROUTES ?? "true,false").split(",").map((x) => x.trim() === "true");
     for (const aside of order) {
@@ -145,6 +145,7 @@ for (const format of formats) {
       await page.evaluate(`(window.__aside.exportAside.on = ${aside}, window.__aside.exportAside.minTriangles = ${aside ? 0 : "null"}, window.__aside.exportAside.seed = 1)`);
       const before = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite|drawingWrite)\\.worker/.test(e.name)).length`);
       await page.evaluate("Object.assign(window.__frames, { worst: 0, last: performance.now(), on: true })");
+      const t0 = performance.now();
       const out = await page.evaluate(`(async () => {
         const fmt = window.__fmt.SAVE_FORMATS.find((f) => f.id === ${JSON.stringify(format)});
         try {
@@ -158,12 +159,13 @@ for (const format of formats) {
           // (the clock and the random numbers stay seeded for the rest of the page, which a check opens afresh)
         }
       })()`);
+      const ms = performance.now() - t0;
       const worst = await page.evaluate("(window.__frames.on = false, window.__frames.worst)") as number;
       const after = await page.evaluate(`performance.getEntriesByType("resource").filter((e) => /(ifcWrite|rhinoWrite|modelWrite|drawingWrite)\\.worker/.test(e.name)).length`);
       // a drawing with nothing to write (no 3D objects, say) gives no file on either route: it is left out, and says so
       if (!out) break;
       if (DUMP && out.bytes) writeFileSync(join(DUMP, `${basename(file)}.${aside ? "worker" : "page"}.bin`), Buffer.from(out.bytes, "base64"));
-      routes[aside ? "worker" : "page"] = { ...out, worker: after > before, worst };
+      routes[aside ? "worker" : "page"] = { ...out, worker: after > before, worst, ms };
       if (process.env.ROUTES) console.log(`    ${aside ? "worker" : "page  "} write: ${out.size} bytes ${out.digest.slice(0, 12)} worker-run ${after > before}`);
     }
     if (!routes.worker || !routes.page) {
@@ -178,7 +180,7 @@ for (const format of formats) {
     if (w.worker) workerRuns++;
     console.log(
       `  ${basename(file).padEnd(34)} ${format}  ${(p.size / 1e6).toFixed(2).padStart(8)} MB  ${same ? "same" : "DIFFERENT"}  ` +
-        `${w.worker ? "worker" : "no worker"} ${w.digest.slice(0, 12)}  worst frame: worker ${w.worst.toFixed(0)} ms, page ${p.worst.toFixed(0)} ms` +
+        `${w.worker ? "worker" : "no worker"} ${w.digest.slice(0, 12)}  worst frame: worker ${w.worst.toFixed(0)} ms, page ${p.worst.toFixed(0)} ms; in all: worker ${w.ms.toFixed(0)} ms, page ${p.ms.toFixed(0)} ms` +
         (errors.length ? `  page errors: ${errors.join("; ")}` : ""),
     );
     await page.close();

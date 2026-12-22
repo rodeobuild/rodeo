@@ -443,6 +443,15 @@ the default and 31 decoded solids in one file (leaving either out of the message
 fault was reported as DIFFERENT; a worker that fails before it is ready falls back to the page with the same bytes; a
 worker that fails mid-write rejects with its message.
 
+- SketchUp export by the Rust writer in the worker, 2026-12-22: skp's writer takes its module only once warm, a page warms it
+  while the export asks its version, and nothing did in a worker, so there (and for a Save As that asks nothing) the whole file
+  went through openskp's TypeScript. `formatWasm.ts` now warms a module as a worker starts it (the codecs' XML reader, gated the
+  same way, gets it in the import workers too). The Loft (567 MB) then ran the module out of its 4 GB: the stream was copied
+  before it was read, the file was held up to three times, and each edge and textured face had a list or a map of its own. Now
+  the stream is taken, the file is written once as the answer, sections grow by a quarter, and the maps hash cheaply
+  (`packages/skp/rust/src/fast.rs`). In all, worker against the TypeScript on the page (the same bytes): Loft 13.3 s against 33.6,
+  344,000-record IFC 1.6 against 3.0, 187,000-record one 0.95 against 1.5. The module's memory: over 4 GB (it failed) to 2.56 GB,
+  most of it one 162 MB object's faces. In Node 10.2 to 7.9 s. Left: the recorder's TypeScript, 1.5 s of that.
 - Drawing exports in a worker, 2026-12-22 (`drawingWrite.ts`, `drawingRun.ts`, `drawingWrite.worker.ts`). Sweet Home 3D Loft,
   1,276,192 records, 463 MB of record bytes; one structured clone of them takes 334 ms on the page (the worker route's worst
   frame). Dev server, one run each, shared Mac (other teams' jobs ran alongside, so totals move by about 5 to 10%):

@@ -40,8 +40,11 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
   const d = hidden.length ? withoutHiddenIds(doc, new Set(hidden)) : doc;
   switch (job.format) {
     case "skp": {
-      const [{ exportSkp }, { flatOf }] = await Promise.all([withWasm(import("@rodeo.build/skp"), "skp"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportSkp, wasm }, { flatOf }] = await Promise.all([withWasm(import("@rodeo.build/skp"), "skp"), import("@rodeo.build/vwx/scene3d")]);
       const layers = new Set(job.layers);
+      // the writer takes its module only once warm (a millisecond), and a Save As that asked nothing hasn't warmed it. Not when a
+      // check seeds the write: its page route then stays in the TypeScript, to compare with the worker's Rust (export-check.ts)
+      if (seed === null && wasm.inUse()) wasm.warmHere();
       if (seed !== null) seedRandom(seed);
       const skp = exportSkp(d, layers, job.flat ?? flatOf(d, layers), job.version as SkpVersion | undefined);
       return { blob: new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }), texturesLeftOut: skp.texturesLeftOut, textsLeftOut: skp.textsLeftOut };

@@ -10,6 +10,9 @@
 import type { WasmSlot } from "@rodeo.build/format";
 import { FORMAT_WASM } from "./formatWasmUrls.ts";
 
+/** Whether this is a worker rather than a page (or Node). */
+const inWorker = typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === "function";
+
 const starting = new Map<string, Promise<void>>();
 const preparing = new Map<string, Promise<WebAssembly.Module | null>>();
 /** The modules compiled here (or handed over), by package name. */
@@ -107,6 +110,11 @@ export async function withWasm<M extends object>(module: Promise<M>, name: strin
         .then((compiled) => {
           if (!compiled) throw new Error("no module");
           return slot.use(compiled);
+        })
+        .then(() => {
+          // a page warms its modules while the user chooses (formatWarm.ts); nothing does in a worker, where a package that
+          // takes its module only once warm (skp's writer, the codecs' XML) would stay in TypeScript for good
+          if (inWorker) slot.warmHere();
         })
         .catch((err: unknown) => console.warn(`${name} reads in TypeScript: its WebAssembly did not start:`, err));
       starting.set(name, start);

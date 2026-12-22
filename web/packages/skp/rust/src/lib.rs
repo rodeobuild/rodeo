@@ -5,6 +5,7 @@
 
 pub mod classic;
 pub mod deflate;
+mod fast;
 pub mod geo;
 pub mod geometry;
 pub mod text;
@@ -38,8 +39,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 _ => Err(rodeo_format::wasm::to_typescript("units is not a plain string")),
             }
         }
-        5 => Ok(geometry::write_node(&input)),
-        6 => classic::write(&input),
+        5 => Ok(geometry::write_node(input)),
+        6 => classic::write(input),
         7 => vff::round_trip(&input),
         8 => vff::finish_blank(&input),
         9 => deflate_op(&input),
