@@ -17,6 +17,13 @@ import { sharedDefinitionEnd, sharedName, sharedPlacement } from "./dgnCells.ts"
 import { inspectDgn as inspectDgnTs, parseDgn as parseDgnTs } from "./read.ts";
 import { meshSurface, readBsplineSurface } from "./dgnSurfaces.ts";
 import { wasm } from "./wasm.ts";
+import { drawingOf } from "./dgnFlat.ts";
+
+/** operation 0's answer as index.ts's parseDgn makes it (the flat entities as objects, dxfFlat.ts), without the two Sets and lists it adds. */
+function parsedOf(r: unknown): unknown {
+  const { hiddenLayers: _h, xrefs: _x, ...rest } = drawingOf(r as Parameters<typeof drawingOf>[0]);
+  return rest;
+}
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -481,7 +488,7 @@ function wholeCompare(label: string, b: Uint8Array): void {
     const { hiddenLayers: _h, xrefs: _x, ...rest } = parseDgnTs(b);
     return rest;
   });
-  const rust = runTs(() => wasm.strict(0, b));
+  const rust = runTs(() => parsedOf(wasm.strict(0, b)));
   const d = differ(rust, ts);
   if (d) firstDiff = firstDiff || `${label}: parseDgn ${d}`;
   const tsInfo = runTs(() => inspectDgnTs(b));
@@ -506,7 +513,7 @@ for (let i = 0; i < 1200; i++) {
       const { hiddenLayers: _h, xrefs: _x, ...rest } = d;
       return rest;
     });
-    const rust = runTs(() => wasm.strict(0, b));
+    const rust = runTs(() => parsedOf(wasm.strict(0, b)));
     const d = differ(rust, ts);
     wholeCount++;
     if (typeof ts === "object" && ts !== null && "error" in ts) wholeErrors++;
@@ -592,7 +599,7 @@ function timedPair(label: string, b: Uint8Array): void {
   const { hiddenLayers: _h, xrefs: _x, ...tsOut } = parseDgnTs(b);
   const tsMs = performance.now() - t;
   t = performance.now();
-  const rustOut = wasm.strict(0, b);
+  const rustOut = parsedOf(wasm.strict(0, b));
   const rustMs = performance.now() - t;
   check(differ(rustOut, tsOut) === "", `${label} (${(b.length / 1e6).toFixed(2)} MB) reads the same: TypeScript ${tsMs.toFixed(0)} ms, dgn.wasm ${rustMs.toFixed(0)} ms`);
 }

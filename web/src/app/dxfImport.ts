@@ -179,6 +179,8 @@ async function readDgnAhead(bytes: Uint8Array, name: string): Promise<void> {
   const done = showLoading(`Reading ${name}…`);
   try {
     await nextPaint();
+    // cadkit gives a V8 drawing as a DXF, which dxf.wasm reads
+    await withWasm(import("@rodeo.build/dxf"), "dxf").catch(() => undefined);
     const { drawing } = await readDgnV8(bytes);
     dgnV8Reads.set(bytes, { ...drawing, release: "MicroStation V8", space: "model", unreadable: {} });
   } finally {

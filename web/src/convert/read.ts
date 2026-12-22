@@ -239,6 +239,8 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     for (const [type, n] of Object.entries(dwg.unreadable)) unreadable[`unreadable ${type}`] = n;
     drawing = dwg;
   } else if (id === "dgn" && isDgnV8(bytes)) {
+    // cadkit gives the drawing as a DXF, which dxf.wasm reads
+    await withWasm(import("@rodeo.build/dxf/wasm"), "dxf").catch(() => undefined);
     // a V8 file (an OLE compound file) is read through cadkit-wasm, which loads only for one
     await withWasm(import("@rodeo.build/dgn/wasm"), "dgn");
     const v8 = await readDgnV8(bytes);
