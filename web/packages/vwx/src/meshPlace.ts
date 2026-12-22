@@ -260,7 +260,7 @@ export function plainMeshRecords(
   let corners = 0;
   for (let fi = 0; fi < nFaces; fi++) corners += ((starts[fi + 1] - starts[fi]) / 3) | 0;
   const verts = new Vertices(corners);
-  const room = new RecordRoom();
+  const room = new RecordRoom(nFaces * FACE_CORNERS + 4 * corners);
   const recs: Uint8Array[] = [new Uint8Array(0)];
 
   /**
@@ -394,7 +394,7 @@ export function plainMeshRecords(
   return { recs, parent };
 }
 
-/** Face records are cut from chunks of this many bytes, one buffer for many records, not one buffer each. */
+/** Face records are cut from chunks of this many bytes at most, one buffer for many records, not one buffer each. */
 const RECORD_CHUNK = 1 << 20;
 
 /**
@@ -405,10 +405,18 @@ const RECORD_CHUNK = 1 << 20;
 class RecordRoom {
   private buf = new Uint8Array(0);
   private at = 0;
+  /** the bytes the part's records are thought to need yet: a small part's chunk is no bigger, as there can be thousands */
+  private left: number;
+
+  constructor(bytes: number) {
+    this.left = bytes;
+  }
 
   take(len: number): Uint8Array {
     if (this.at + len > this.buf.length) {
-      this.buf = new Uint8Array(Math.max(RECORD_CHUNK, len));
+      // (faces cut into pieces need more than was thought: a few kilobytes at a time then)
+      this.buf = new Uint8Array(Math.max(Math.min(RECORD_CHUNK, this.left > 0 ? this.left : 1 << 12), len));
+      this.left -= this.buf.length;
       this.at = 0;
     }
     const view = this.buf.subarray(this.at, this.at + len);
