@@ -39,10 +39,20 @@ struct Mesh<'a> {
     tris: &'a [f32],
 }
 
-/// One layer: its name and its meshes, in order.
+/// One point cloud of a layer (operation 7): its name, its origin in mm, its points (mm, z up, relative to the origin)
+/// and their colours (three bytes a point, when it has them).
+struct Cloud<'a> {
+    name: Name<'a>,
+    origin: [f64; 3],
+    xyz: &'a [f32],
+    rgb: Option<&'a [u8]>,
+}
+
+/// One layer: its name, its meshes, and its point clouds (after the meshes, as glbBytes writes them), in order.
 struct Group<'a> {
     name: Name<'a>,
     meshes: Vec<Mesh<'a>>,
+    clouds: Vec<Cloud<'a>>,
 }
 
 /// A material: its base colour (None when white and opaque, which glTF's default is) and whether it blends.
@@ -432,7 +442,7 @@ fn groups_of(input: &Value) -> Result<Vec<Group<'_>>, String> {
             }
             meshes.push(Mesh { name: Name::Val(m.get("name")), color, opacity: m.get("opacity").as_f64().unwrap_or(f64::NAN), tris });
         }
-        out.push(Group { name: Name::Val(g.get("name")), meshes });
+        out.push(Group { name: Name::Val(g.get("name")), meshes, clouds: Vec::new() });
     }
     Ok(out)
 }
@@ -506,6 +516,14 @@ fn flat_bad() -> String {
 /// name followed by each of its meshes' name and colour; `triangles` the meshes' floats one after another, or a list of
 /// each mesh's.
 fn flat_groups(input: &Value) -> Result<Vec<Group<'_>>, String> {
+    flat_groups_of(input, false)
+}
+
+/// The same with point clouds (operation 7, glbCloudsFlat in write.ts): each layer's counts also give its cloud count after
+/// its mesh count, and after each mesh's counts come each cloud's name length, its origin, its point count and whether it
+/// has colours; the text holds each cloud's name after the meshes'; the clouds' positions and colours are the lists at
+/// inputs 3 and 4, one Float32Array and one Uint8Array a cloud.
+fn flat_groups_of(input: &Value, with_clouds: bool) -> Result<Vec<Group<'_>>, String> {
     let text = input.at(0).as_str().ok_or_else(flat_bad)?;
     let all: &[f64] = match input.at(1) {
         Value::F64s(c) => c,
@@ -517,7 +535,13 @@ fn flat_groups(input: &Value) -> Result<Vec<Group<'_>>, String> {
         Value::Arr(list) => (&[], Some(list)),
         _ => return Err(flat_bad()),
     };
+    let (cloud_xyz, cloud_rgb): (&[Value], &[Value]) = match (with_clouds, input.at(3), input.at(4)) {
+        (false, _, _) => (&[], &[]),
+        (true, Value::Arr(x), Value::Arr(r)) => (x, r),
+        _ => return Err(flat_bad()),
+    };
     let mut mesh = 0;
+    let mut cloud = 0;
     let mut pieces = Pieces { text, at: 0, ascii: text.is_ascii() };
     let mut c = Counts { all, at: 0 };
     let layers = c.count()?;
@@ -526,6 +550,7 @@ fn flat_groups(input: &Value) -> Result<Vec<Group<'_>>, String> {
     for _ in 0..layers {
         let name = pieces.take(c.count()?)?;
         let n = c.count()?;
+        let nc = if with_clouds { c.count()? } else { 0 };
         let mut meshes = Vec::new();
         for _ in 0..n {
             let name = pieces.take(c.count()?)?;
@@ -549,9 +574,27 @@ fn flat_groups(input: &Value) -> Result<Vec<Group<'_>>, String> {
             mesh += 1;
             meshes.push(Mesh { name: Name::Text(name), color, opacity, tris });
         }
-        out.push(Group { name: Name::Text(name), meshes });
+        let mut clouds = Vec::new();
+        for _ in 0..nc {
+            let name = pieces.take(c.count()?)?;
+            let origin = [c.number()?, c.number()?, c.number()?];
+            let points = c.count()?;
+            let has = c.count()?;
+            let xyz = match cloud_xyz.get(cloud) {
+                Some(Value::F32s(t)) if t.len() == 3 * points => t.as_slice(),
+                _ => return Err(flat_bad()),
+            };
+            let rgb = match (has, cloud_rgb.get(cloud)) {
+                (0, _) => None,
+                (1, Some(Value::Bytes(b))) if b.len() == 3 * points => Some(b.as_slice()),
+                _ => return Err(flat_bad()),
+            };
+            cloud += 1;
+            clouds.push(Cloud { name: Name::Text(name), origin, xyz, rgb });
+        }
+        out.push(Group { name: Name::Text(name), meshes, clouds });
     }
-    if each.map_or(at != floats.len(), |list| mesh != list.len()) || c.at != all.len() || pieces.at != text.len() {
+    if each.map_or(at != floats.len(), |list| mesh != list.len()) || c.at != all.len() || pieces.at != text.len() || cloud != cloud_xyz.len() {
         return Err(flat_bad());
     }
     Ok(out)
@@ -569,6 +612,12 @@ pub fn write_glb_flat(input: &Value) -> Result<Value, String> {
     write_scene(&groups)
 }
 
+/// Operation 7: the scene flat with its point clouds (glbCloudsFlat in write.ts).
+pub fn write_glb_clouds(input: &Value) -> Result<Value, String> {
+    let groups = flat_groups_of(input, true)?;
+    write_scene(&groups)
+}
+
 /// Appends a float array's bytes, as little-endian 32-bit floats, to the binary chunk.
 fn push_floats(bin: &mut Vec<u8>, v: &[f32]) {
     if let Some(b) = rodeo_format::wasm::le_bytes(v) {
@@ -580,63 +629,156 @@ fn push_floats(bin: &mut Vec<u8>, v: &[f32]) {
     }
 }
 
-/// The binary glTF of a scene's groups (the TypeScript's glbBytes), as the operation's answer.
+/// One item of the scene, in the order glbBytes makes them: a mesh, or a point cloud.
+enum Rec {
+    Mesh(MeshRec),
+    Cloud(CloudRec),
+}
+
+/// A point cloud's record: its points, its bounds (of its positions), and whether it has colours.
+struct CloudRec {
+    count: usize,
+    bounds: ([f64; 3], [f64; 3]),
+    colours: bool,
+}
+
+/// glbBytes's LINEAR_U16: each sRGB byte as linear light in 16 bits (Math.round of the linear value times 65535).
+fn linear_u16_table() -> [u16; 256] {
+    core::array::from_fn(|i| js::round(linear(i as f64 / 255.0) * 65535.0) as u16)
+}
+
+/// positionsOf for a cloud's points, into `pos` (cleared first): metres, z up, each as the float32 it is stored as, and
+/// the bounds of those values. None when a position is NaN: the TypeScript writes it (a NaN's bits are the engine's).
+fn cloud_positions(xyz: &[f32], pos: &mut Vec<f32>) -> Option<([f64; 3], [f64; 3])> {
+    pos.clear();
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for p in xyz.chunks_exact(3) {
+        if p.iter().any(|x| x.is_nan()) {
+            return None;
+        }
+        let v = [(p[0] as f64 * M_PER_MM) as f32, (p[2] as f64 * M_PER_MM) as f32, ((-(p[1] as f64)) * M_PER_MM) as f32];
+        for k in 0..3 {
+            let x = v[k] as f64;
+            if x < min[k] {
+                min[k] = x;
+            }
+            if x > max[k] {
+                max[k] = x;
+            }
+        }
+        pos.extend_from_slice(&v);
+    }
+    Some((min, max))
+}
+
+/// A cloud's colours as glbBytes writes them: four 16-bit numbers a point (each byte's linear light, then 65535), little
+/// endian, into `out` (cleared first).
+fn cloud_colours(rgb: &[u8], table: &[u16; 256], out: &mut Vec<u8>) {
+    out.clear();
+    for c in rgb.chunks_exact(3) {
+        for &b in c {
+            out.extend_from_slice(&table[b as usize].to_le_bytes());
+        }
+        out.extend_from_slice(&65535u16.to_le_bytes());
+    }
+}
+
+/// The binary glTF of a scene's groups (the TypeScript's glbBytes), as the operation's answer. Each layer's meshes come
+/// first, then its point clouds; each item is one buffer view or two and as many accessors, in the order its bytes go
+/// into the binary chunk.
 fn write_scene(groups: &[Group]) -> Result<Value, String> {
     let all = || groups.iter().flat_map(|g| g.meshes.iter());
     let mesh_count = all().count();
-    // the binary chunk, and the two buffers each mesh's corners and normals are computed in, sized up front: a corner
-    // and a normal a float each, so the chunk is eight bytes a number of the meshes
+    let cloud_count: usize = groups.iter().map(|g| g.clouds.len()).sum();
+    // the binary chunk, and the buffers each mesh's corners and normals (and each cloud's positions and colours) are
+    // computed in, sized up front: a corner and a normal a float each, a cloud's position three floats and its colours
+    // four 16-bit numbers
     let numbers: usize = all().map(|m| m.tris.len()).sum();
     let largest = all().map(|m| m.tris.len()).max().unwrap_or(0);
+    let clouds = || groups.iter().flat_map(|g| g.clouds.iter());
+    let points: usize = clouds().map(|c| c.xyz.len() / 3).sum();
+    let largest_cloud = clouds().map(|c| c.xyz.len() / 3).max().unwrap_or(0);
     // the JSON's length at most (a mesh's part of it is some 400 bytes and twelve numbers of up to 24; a name's character
     // at most six bytes escaped), which the binary chunk's buffer leaves room for (answer)
-    let name_bytes: usize = groups.iter().map(|g| name_len(g.name) + g.meshes.iter().map(|m| name_len(m.name)).sum::<usize>()).sum();
-    let json_room = HEAD + 1024 + groups.len() * 64 + mesh_count * 1024 + all().map(|m| m.color.len()).sum::<usize>() * 4 + name_bytes * 6 + 16;
-    let mut bin: Vec<u8> = Vec::with_capacity(numbers * 8 + json_room);
-    let mut pos: Vec<f32> = Vec::with_capacity(largest);
+    let name_bytes: usize = groups.iter().map(|g| name_len(g.name) + g.meshes.iter().map(|m| name_len(m.name)).sum::<usize>() + g.clouds.iter().map(|c| name_len(c.name)).sum::<usize>()).sum();
+    let json_room = HEAD + 1024 + groups.len() * 64 + (mesh_count + cloud_count) * 1024 + all().map(|m| m.color.len()).sum::<usize>() * 4 + name_bytes * 6 + 16;
+    let mut bin: Vec<u8> = Vec::with_capacity(numbers * 8 + points * 20 + json_room);
+    let mut pos: Vec<f32> = Vec::with_capacity(largest.max(3 * largest_cloud));
     let mut nrm: Vec<f32> = Vec::with_capacity(largest);
+    let mut col: Vec<u8> = Vec::with_capacity(8 * largest_cloud);
+    let table = linear_u16_table();
     let mut materials: Vec<Material> = Vec::new();
     let mut material_of: HashMap<(&str, u64), usize, BuildHasherDefault<Mul>> = HashMap::default();
     // the last mesh's material key: meshes of one colour mostly come together
     let mut last: Option<((&str, u64), usize)> = None;
-    let mut recs: Vec<MeshRec> = Vec::with_capacity(mesh_count);
+    let mut recs: Vec<Rec> = Vec::with_capacity(mesh_count + cloud_count);
     // materials are numbered as their first mesh is reached, layer by layer
-    for m in all() {
-        let k = (m.color, num_key(m.opacity));
-        let material = match last {
-            Some((lk, at)) if lk == k => at,
-            _ => {
-                let at = match material_of.get(&k) {
-                    Some(&at) => at,
-                    None => {
-                        let [r, g, b] = linear_rgb(m.color);
-                        let factor = [r, g, b, m.opacity];
-                        let white = factor.iter().all(|&c| c == 1.0);
-                        materials.push(Material { factor: if white { None } else { Some(factor) }, blend: m.opacity < 1.0 });
-                        material_of.insert(k, materials.len() - 1);
-                        materials.len() - 1
-                    }
-                };
-                last = Some((k, at));
-                at
+    for g in groups {
+        for m in &g.meshes {
+            let k = (m.color, num_key(m.opacity));
+            let material = match last {
+                Some((lk, at)) if lk == k => at,
+                _ => {
+                    let at = match material_of.get(&k) {
+                        Some(&at) => at,
+                        None => {
+                            let [r, g, b] = linear_rgb(m.color);
+                            let factor = [r, g, b, m.opacity];
+                            let white = factor.iter().all(|&c| c == 1.0);
+                            materials.push(Material { factor: if white { None } else { Some(factor) }, blend: m.opacity < 1.0 });
+                            material_of.insert(k, materials.len() - 1);
+                            materials.len() - 1
+                        }
+                    };
+                    last = Some((k, at));
+                    at
+                }
+            };
+            let Some(bounds) = mesh_floats(m.tris, &mut pos, &mut nrm) else {
+                return Err(to_typescript("a NaN corner: the sign of a NaN is the engine's, so the TypeScript writes it"));
+            };
+            recs.push(Rec::Mesh(MeshRec { material, count: pos.len() / 3, bounds }));
+            push_floats(&mut bin, &pos);
+            push_floats(&mut bin, &nrm);
+        }
+        for c in &g.clouds {
+            let Some(bounds) = cloud_positions(c.xyz, &mut pos) else {
+                return Err(to_typescript("a NaN position in a point cloud: the sign of a NaN is the engine's, so the TypeScript writes it"));
+            };
+            let colours = match c.rgb {
+                Some(rgb) => {
+                    cloud_colours(rgb, &table, &mut col);
+                    true
+                }
+                None => false,
+            };
+            recs.push(Rec::Cloud(CloudRec { count: pos.len() / 3, bounds, colours }));
+            push_floats(&mut bin, &pos);
+            if colours {
+                bin.extend_from_slice(&col);
             }
+        }
+    }
+    // each item's first buffer view and accessor (the same numbers: a mesh takes two of each, a cloud one or two)
+    let mut firsts = Vec::with_capacity(recs.len());
+    let mut next = 0usize;
+    for r in &recs {
+        firsts.push(next);
+        next += match r {
+            Rec::Mesh(_) => 2,
+            Rec::Cloud(c) => 1 + c.colours as usize,
         };
-        let Some(bounds) = mesh_floats(m.tris, &mut pos, &mut nrm) else {
-            return Err(to_typescript("a NaN corner: the sign of a NaN is the engine's, so the TypeScript writes it"));
-        };
-        recs.push(MeshRec { material, count: pos.len() / 3, bounds });
-        push_floats(&mut bin, &pos);
-        push_floats(&mut bin, &nrm);
     }
 
     // the JSON, in the key order JSON.stringify gives the TypeScript's object, after the room for the headers
-    let mut j = Json { out: Vec::with_capacity(HEAD + 256 + groups.len() * 48 + mesh_count * 420 + materials.len() * 120 + 16), scratch: String::with_capacity(32) };
+    let mut j = Json { out: Vec::with_capacity(HEAD + 256 + groups.len() * 48 + (mesh_count + cloud_count) * 420 + materials.len() * 120 + 16), scratch: String::with_capacity(32) };
     j.out.resize(HEAD, 0);
     j.text("{\"asset\":{\"version\":\"2.0\",\"generator\":\"@rodeo.build/gltf\"},\"scenes\":[");
     if groups.is_empty() {
         j.text("{}");
     } else {
-        // each layer's node, numbered before its meshes' nodes
+        // each layer's node, numbered before its items' nodes
         j.text("{\"nodes\":[");
         let mut node = 0;
         for (i, g) in groups.iter().enumerate() {
@@ -644,7 +786,7 @@ fn write_scene(groups: &[Group]) -> Result<Value, String> {
                 j.byte(b',');
             }
             j.uint(node);
-            node += 1 + g.meshes.len();
+            node += 1 + g.meshes.len() + g.clouds.len();
         }
         j.text("]}");
     }
@@ -652,15 +794,16 @@ fn write_scene(groups: &[Group]) -> Result<Value, String> {
     if !groups.is_empty() {
         j.text(",\"nodes\":[");
         let mut node = 0;
-        let mut mesh = 0;
+        let mut item = 0;
         for (i, g) in groups.iter().enumerate() {
             if i > 0 {
                 j.byte(b',');
             }
+            let items = g.meshes.len() + g.clouds.len();
             j.text("{\"name\":");
             j.name(g.name);
             j.text(",\"children\":[");
-            for c in 0..g.meshes.len() {
+            for c in 0..items {
                 if c > 0 {
                     j.byte(b',');
                 }
@@ -671,83 +814,152 @@ fn write_scene(groups: &[Group]) -> Result<Value, String> {
                 j.text(",{\"name\":");
                 j.name(m.name);
                 j.text(",\"mesh\":");
-                j.uint(mesh);
+                j.uint(item);
                 j.byte(b'}');
-                mesh += 1;
+                item += 1;
             }
-            node += 1 + g.meshes.len();
+            for c in &g.clouds {
+                j.text(",{\"name\":");
+                j.name(c.name);
+                j.text(",\"mesh\":");
+                j.uint(item);
+                // the cloud's node is placed at its origin: metres, y up
+                j.text(",\"translation\":[");
+                j.nums(&[c.origin[0] * M_PER_MM, c.origin[2] * M_PER_MM, -c.origin[1] * M_PER_MM]);
+                j.text("]}");
+                item += 1;
+            }
+            node += 1 + items;
         }
         j.byte(b']');
     }
     if !recs.is_empty() {
-        // two buffer views a mesh, its corners' then its normals', one after another in the chunk
+        // buffer views: a mesh's corners then normals, a cloud's positions then colours, one after another in the chunk
         j.text(",\"bufferViews\":[");
         let mut offset = 0;
-        for (i, r) in recs.iter().enumerate() {
-            let length = r.count * 12;
-            for v in 0..2 {
-                if i > 0 || v > 0 {
-                    j.byte(b',');
+        let mut first = true;
+        let view = |j: &mut Json, length: usize, stride: usize, first: &mut bool, offset: &mut usize| {
+            if !*first {
+                j.byte(b',');
+            }
+            *first = false;
+            j.text("{\"buffer\":0,\"byteOffset\":");
+            j.uint(*offset);
+            j.text(",\"byteLength\":");
+            j.uint(length);
+            j.text(",\"target\":34962,\"byteStride\":");
+            j.uint(stride);
+            j.byte(b'}');
+            *offset += length;
+        };
+        for r in &recs {
+            match r {
+                Rec::Mesh(m) => {
+                    let length = m.count * 12;
+                    view(&mut j, length, 12, &mut first, &mut offset);
+                    view(&mut j, length, 12, &mut first, &mut offset);
                 }
-                j.text("{\"buffer\":0,\"byteOffset\":");
-                j.uint(offset);
-                j.text(",\"byteLength\":");
-                j.uint(length);
-                j.text(",\"target\":34962,\"byteStride\":12}");
-                offset += length;
+                Rec::Cloud(c) => {
+                    view(&mut j, c.count * 12, 12, &mut first, &mut offset);
+                    if c.colours {
+                        view(&mut j, c.count * 8, 8, &mut first, &mut offset);
+                    }
+                }
             }
         }
         j.text("],\"buffers\":[{\"byteLength\":");
         j.uint(bin.len());
         j.text("}],\"accessors\":[");
-        for (i, r) in recs.iter().enumerate() {
-            for (v, (min, max)) in r.bounds.iter().enumerate() {
-                if i > 0 || v > 0 {
+        let mut first = true;
+        for (r, &at) in recs.iter().zip(&firsts) {
+            match r {
+                Rec::Mesh(m) => {
+                    for (v, (min, max)) in m.bounds.iter().enumerate() {
+                        if !first {
+                            j.byte(b',');
+                        }
+                        first = false;
+                        accessor_vec3(&mut j, at + v, m.count, min, max);
+                    }
+                }
+                Rec::Cloud(c) => {
+                    if !first {
+                        j.byte(b',');
+                    }
+                    first = false;
+                    accessor_vec3(&mut j, at, c.count, &c.bounds.0, &c.bounds.1);
+                    if c.colours {
+                        j.text(",{\"bufferView\":");
+                        j.uint(at + 1);
+                        j.text(",\"componentType\":5123,\"normalized\":true,\"count\":");
+                        j.uint(c.count);
+                        j.text(",\"type\":\"VEC4\"}");
+                    }
+                }
+            }
+        }
+        if !materials.is_empty() {
+            j.text("],\"materials\":[");
+            for (i, m) in materials.iter().enumerate() {
+                if i > 0 {
                     j.byte(b',');
                 }
-                j.text("{\"bufferView\":");
-                j.uint(2 * i + v);
-                j.text(",\"componentType\":5126,\"count\":");
-                j.uint(r.count);
-                j.byte(b',');
-                j.max_min(min, max);
-                j.text(",\"type\":\"VEC3\"}");
+                j.text("{\"pbrMetallicRoughness\":{");
+                if let Some(f) = m.factor {
+                    j.text("\"baseColorFactor\":[");
+                    j.nums(&f);
+                    j.text("],");
+                }
+                j.text("\"metallicFactor\":0,\"roughnessFactor\":0.8}");
+                if m.blend {
+                    j.text(",\"alphaMode\":\"BLEND\"");
+                }
+                j.text(",\"doubleSided\":true}");
             }
+            j.text("],\"meshes\":[");
+        } else {
+            j.text("],\"meshes\":[");
         }
-        j.text("],\"materials\":[");
-        for (i, m) in materials.iter().enumerate() {
+        for (i, (r, &at)) in recs.iter().zip(&firsts).enumerate() {
             if i > 0 {
                 j.byte(b',');
             }
-            j.text("{\"pbrMetallicRoughness\":{");
-            if let Some(f) = m.factor {
-                j.text("\"baseColorFactor\":[");
-                j.nums(&f);
-                j.text("],");
+            match r {
+                Rec::Mesh(m) => {
+                    j.text("{\"primitives\":[{\"mode\":4,\"attributes\":{\"POSITION\":");
+                    j.uint(at);
+                    j.text(",\"NORMAL\":");
+                    j.uint(at + 1);
+                    j.text("},\"material\":");
+                    j.uint(m.material);
+                    j.text("}]}");
+                }
+                Rec::Cloud(c) => {
+                    j.text("{\"primitives\":[{\"mode\":0,\"attributes\":{\"POSITION\":");
+                    j.uint(at);
+                    if c.colours {
+                        j.text(",\"COLOR_0\":");
+                        j.uint(at + 1);
+                    }
+                    j.text("}}]}");
+                }
             }
-            j.text("\"metallicFactor\":0,\"roughnessFactor\":0.8}");
-            if m.blend {
-                j.text(",\"alphaMode\":\"BLEND\"");
-            }
-            j.text(",\"doubleSided\":true}");
-        }
-        j.text("],\"meshes\":[");
-        for (i, r) in recs.iter().enumerate() {
-            if i > 0 {
-                j.byte(b',');
-            }
-            j.text("{\"primitives\":[{\"mode\":4,\"attributes\":{\"POSITION\":");
-            j.uint(2 * i);
-            j.text(",\"NORMAL\":");
-            j.uint(2 * i + 1);
-            j.text("},\"material\":");
-            j.uint(r.material);
-            j.text("}]}");
         }
         j.byte(b']');
     }
     j.byte(b'}');
     Ok(answer(j.out, bin))
+}
+
+/// A VEC3 float accessor's JSON, over buffer view `view`: its count, its bounds (max, then min).
+fn accessor_vec3(j: &mut Json, view: usize, count: usize, min: &[f64; 3], max: &[f64; 3]) {
+    j.text("{\"bufferView\":");
+    j.uint(view);
+    j.text(",\"componentType\":5126,\"count\":");
+    j.uint(count);
+    j.byte(b',');
+    j.max_min(min, max);
+    j.text(",\"type\":\"VEC3\"}");
 }
 
 /// The GLB container: the JSON written after HEAD bytes of `out`, its header, the JSON chunk padded with spaces and the

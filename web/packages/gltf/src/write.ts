@@ -280,6 +280,88 @@ export function glbFlat(scene: GlbScene): [string, Float64Array, Float32Array | 
   return [text, counts, triangles];
 }
 
+/**
+ * The gate for a scene with point clouds (operation 7): from this many points, once the module is in use, and only while
+ * input plus estimated output stay under MODULE_GLB_SAFE_BYTES (the 32-bit address space). Measured in fresh Node
+ * processes (the first call, median of three, 2026-12-22, a cloud with colours): 1,000 points 0.6 ms TypeScript against
+ * the module's 1.9 (loses); 10,000 2.6 against 2.1; 100,000 9.2 against 3.6. Warm, a million points: 15 ms TypeScript
+ * against 11 module (gltfWriteWasm.check.ts).
+ */
+export const MODULE_GLB_CLOUD_MIN_POINTS = 10_000;
+/** The most a module write of a scene with clouds may hold, its input and estimated output together. */
+export const MODULE_GLB_SAFE_BYTES = 1_500_000_000;
+
+/** The points of a scene's clouds. */
+export function glbCloudPoints(scene: GlbScene): number {
+  let points = 0;
+  for (const g of scene.groups) for (const c of g.clouds ?? []) points += Math.floor(c.xyz.length / 3);
+  return points;
+}
+
+/**
+ * A scene with point clouds, flat, as operation 7 of gltf.wasm takes it (write.rs flat_groups_of): glbFlat's text, counts
+ * and triangles, with each layer's cloud count after its mesh count and each cloud's name length, origin (mm), point count
+ * and colour flag after its meshes' counts; its clouds' names after the meshes' in the text; and the clouds' positions and
+ * colours as a list each. Null when a name or colour is not a string, or an array is not the type the module reads, so
+ * glbBytes writes the scene.
+ */
+export function glbCloudsFlat(scene: GlbScene): [string, Float64Array, Float32Array | Float32Array[], Float32Array[], Uint8Array[]] | null {
+  let meshes = 0;
+  let floats = 0;
+  for (const g of scene.groups) {
+    for (const m of g.meshes) {
+      if (!(m.triangles instanceof Float32Array)) return null;
+      floats += m.triangles.length;
+      meshes++;
+    }
+  }
+  let counts = 1;
+  for (const g of scene.groups) counts += 3 + 4 * g.meshes.length + 6 * (g.clouds?.length ?? 0);
+  const out = new Float64Array(counts);
+  const each = floats >= FLAT_COPY_MAX_PER_MESH * meshes;
+  const triangles = each ? ([] as Float32Array[]) : new Float32Array(floats);
+  const xyz: Float32Array[] = [];
+  const rgb: Uint8Array[] = [];
+  let text = "";
+  let c = 0;
+  let at = 0;
+  out[c++] = scene.groups.length;
+  for (const g of scene.groups) {
+    if (typeof g.name !== "string") return null;
+    text += g.name;
+    out[c++] = g.name.length;
+    out[c++] = g.meshes.length;
+    out[c++] = g.clouds?.length ?? 0;
+    for (const m of g.meshes) {
+      if (typeof m.name !== "string" || typeof m.color !== "string") return null;
+      text += m.name;
+      text += m.color;
+      out[c++] = m.name.length;
+      out[c++] = m.color.length;
+      out[c++] = m.triangles.length;
+      out[c++] = m.opacity;
+      if (Array.isArray(triangles)) triangles.push(m.triangles);
+      else triangles.set(m.triangles, at);
+      at += m.triangles.length;
+    }
+    for (const k of g.clouds ?? []) {
+      if (typeof k.name !== "string" || !(k.xyz instanceof Float32Array) || k.xyz.length % 3 !== 0) return null;
+      const points = k.xyz.length / 3;
+      if (k.rgb && !(k.rgb instanceof Uint8Array && k.rgb.length === 3 * points)) return null;
+      text += k.name;
+      out[c++] = k.name.length;
+      out[c++] = k.origin[0];
+      out[c++] = k.origin[1];
+      out[c++] = k.origin[2];
+      out[c++] = points;
+      out[c++] = k.rgb ? 1 : 0;
+      xyz.push(k.xyz);
+      rgb.push(k.rgb ?? new Uint8Array(0));
+    }
+  }
+  return [text, out, triangles, xyz, rgb];
+}
+
 /** glbFlat sends each mesh's triangles as they are, not copied into one array, where the meshes average this many numbers. */
 const FLAT_COPY_MAX_PER_MESH = 4096;
 
@@ -378,12 +460,24 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
  * it wins (moduleWritesGlb), else the TypeScript (glbBytes). The same bytes either way (gltfWriteWasm.check.ts).
  */
 export function writeGlb(scene: GlbScene): Uint8Array<ArrayBuffer> {
-  if (wasm.inUse() && !scene.groups.some((g) => g.clouds?.length)) {
-    const { floats, meshes } = glbSceneSize(scene);
-    if (moduleWritesGlb(floats, meshes)) {
-      const flat = glbFlat(scene);
-      const out = flat ? wasm.call(6, flat) : NO_WASM;
-      if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+  if (wasm.inUse()) {
+    const points = glbCloudPoints(scene);
+    if (points === 0) {
+      const { floats, meshes } = glbSceneSize(scene);
+      if (moduleWritesGlb(floats, meshes)) {
+        const flat = glbFlat(scene);
+        const out = flat ? wasm.call(6, flat) : NO_WASM;
+        if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+      }
+    } else if (points >= MODULE_GLB_CLOUD_MIN_POINTS) {
+      // input (the triangles and the clouds' positions and colours) and the output's estimate (the binary chunk: eight a
+      // mesh float, twenty a point)
+      const { floats } = glbSceneSize(scene);
+      if (4 * floats + 15 * points + 8 * floats + 20 * points <= MODULE_GLB_SAFE_BYTES) {
+        const flat = glbCloudsFlat(scene);
+        const out = flat ? wasm.call(7, flat) : NO_WASM;
+        if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+      }
     }
   }
   return glbBytes(scene);
