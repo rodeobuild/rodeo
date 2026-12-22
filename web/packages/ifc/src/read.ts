@@ -24,6 +24,7 @@ import { LoopAreas, surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "@rodeo.build/codecs";
 import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
+import { propertyLines } from "./ifcProperties.ts";
 import { type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 type WebIfc = typeof import("web-ifc");
@@ -601,6 +602,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       lineCache.set(id, out);
       return out;
     };
+    // the property lines ifc.wasm reads exactly, in one pass over the bytes (ifcProperties.ts): web-ifc reads the others
+    for (const [id, obj] of propertyLines(bytes) ?? []) lineCache.set(id, obj as Line);
     const ids = (type: number, inherited = false): number[] => {
       const v = api.GetLineIDsWithType(model, type, inherited);
       const out: number[] = [];
