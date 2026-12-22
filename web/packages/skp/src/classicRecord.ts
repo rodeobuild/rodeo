@@ -32,39 +32,39 @@ const PLACING_KEYS = new Set(["name", "layer", "translation", "matrix3x3"]);
 
 type Vec = [number, number, number];
 
+/** Numbers in a stream's part: a part is this many (1 MB), so a stream never grows or copies what it has */
+const PART = 1 << 17;
+
 /**
- * A stream of numbers the module reads as bytes: a Float64Array that grows by half, so a big drawing's stream is never
- * a JavaScript array of boxed numbers, and is handed over as the view of its own bytes (no copy made for the call).
+ * A stream of numbers the module reads as bytes, held in parts of PART numbers: a big drawing's stream is never a
+ * JavaScript array of boxed numbers, is never copied to grow (no slack beyond its last part), and is handed over as
+ * one byte view a part (the module reads the parts in place; no copy is made for the call).
  */
 class Stream {
-  private buf: Float64Array;
+  private parts: Float64Array[] = [];
   private n = 0;
-
-  constructor(cap: number) {
-    this.buf = new Float64Array(cap);
-  }
 
   get length(): number {
     return this.n;
   }
 
   push(...xs: number[]): number {
-    if (this.n + xs.length > this.buf.length) {
-      const next = new Float64Array(Math.max(this.n + xs.length, Math.ceil(this.buf.length * 1.5)));
-      next.set(this.buf.subarray(0, this.n));
-      this.buf = next;
+    for (let i = 0; i < xs.length; i++) {
+      const part = Math.floor(this.n / PART);
+      if (part === this.parts.length) this.parts.push(new Float64Array(PART));
+      this.parts[part]![this.n % PART] = xs[i]!;
+      this.n++;
     }
-    for (let i = 0; i < xs.length; i++) this.buf[this.n++] = xs[i]!;
     return this.n;
   }
 
   set(at: number, v: number): void {
-    this.buf[at] = v;
+    this.parts[Math.floor(at / PART)]![at % PART] = v;
   }
 
-  /** the stream's bytes (little-endian doubles, as the module reads them), a view: nothing is copied */
-  bytes(): Uint8Array {
-    return new Uint8Array(this.buf.buffer, 0, this.n * 8);
+  /** the stream's bytes (little-endian doubles, as the module reads them), one view a part: nothing is copied */
+  bytes(): Uint8Array[] {
+    return this.parts.map((part, i) => new Uint8Array(part.buffer, 0, Math.min(PART, this.n - i * PART) * 8));
   }
 }
 
@@ -285,8 +285,8 @@ export class RecDef implements Into<RecDef> {
 
 /** Records write.ts's calls on openskp's builder; `toBytes` has the module write the file from them. */
 export class ClassicRecorder implements Builder<RecDef> {
-  private readonly ops = new Stream(1 << 16);
-  private readonly fl = new Stream(1 << 16);
+  private readonly ops = new Stream();
+  private readonly fl = new Stream();
   private readonly names: string[] = [];
   /** where each GUID's 16 bytes sit in `ops`, in the order they are drawn, and whether openskp puts them in its byte order */
   private readonly guids: { at: number; reorder: boolean }[] = [];

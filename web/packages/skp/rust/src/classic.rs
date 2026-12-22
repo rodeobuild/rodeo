@@ -34,7 +34,7 @@ use rodeo_format::{
     wasm::{encoded, to_typescript},
     Value,
 };
-use crate::fast::{take_stream, FxMap, FxSet};
+use crate::fast::{take_parts, FxMap, FxSet, Parts};
 
 type V3 = [f64; 3];
 type VKey = [u64; 3];
@@ -1397,22 +1397,15 @@ impl Builder {
 /** A stream's reader: ints from `ops`, floats from `fl` (each a list of little-endian doubles as the bytes the
  *  TypeScript recorder hands over), names by index */
 struct Cursor {
-    ops: Vec<u8>,
-    fl: Vec<u8>,
+    ops: Parts,
+    fl: Parts,
     o: usize,
     f: usize,
 }
 
-/** The double at element `i` of a list of little-endian doubles, if there is one */
-fn double_at(b: &[u8], i: usize) -> Option<f64> {
-    let at = i.checked_mul(8)?;
-    let bytes: [u8; 8] = b.get(at..at + 8)?.try_into().ok()?;
-    Some(f64::from_le_bytes(bytes))
-}
-
 impl Cursor {
     fn int(&mut self) -> Result<i64, String> {
-        let v = double_at(&self.ops, self.o).ok_or_else(|| err("the stream ends in an op"))?;
+        let v = self.ops.at(self.o).ok_or_else(|| err("the stream ends in an op"))?;
         self.o += 1;
         if v.fract() != 0.0 || !v.is_finite() {
             return Err(err("a stream int is not whole"));
@@ -1421,7 +1414,7 @@ impl Cursor {
     }
 
     fn float(&mut self) -> Result<f64, String> {
-        let v = double_at(&self.fl, self.f).ok_or_else(|| err("the stream ends in a float"))?;
+        let v = self.fl.at(self.f).ok_or_else(|| err("the stream ends in a float"))?;
         self.f += 1;
         Ok(v)
     }
@@ -1457,8 +1450,8 @@ impl Cursor {
  *  bytes), `ops` (Nums), `fl` (Float64s), `names` (strings). Returns the file's bytes as Bytes. */
 pub fn write(mut input: Value) -> Result<Value, String> {
     // the stream is most of the input: taken out, not copied (hundreds of MB on a big drawing)
-    let ops = take_stream(&mut input, "ops").ok_or_else(|| err("no ops"))?;
-    let fl = take_stream(&mut input, "fl").unwrap_or_default();
+    let ops = take_parts(&mut input, "ops").ok_or_else(|| err("no ops"))?;
+    let fl = take_parts(&mut input, "fl").unwrap_or_else(Parts::empty);
     let input = &input;
     let tpl = input.get("tpl").as_bytes().ok_or_else(|| err("no template"))?.to_vec();
     let head = input.get("head").nums().ok_or_else(|| err("no template fields"))?;
@@ -1515,7 +1508,7 @@ pub fn write(mut input: Value) -> Result<Value, String> {
     let mut c = Cursor { ops, fl, o: 0, f: 0 };
     let mut b = Builder::new(tpl, h, tail_refs, scaffold, model_guid);
     let name_at = |i: i64| -> Result<Vec<u16>, String> { names.get(i as usize).cloned().ok_or_else(|| err("no such name")) };
-    while c.o < c.ops.len() / 8 {
+    while c.o < c.ops.doubles() {
         b.make_room();
         let code = c.int()?;
         match code {

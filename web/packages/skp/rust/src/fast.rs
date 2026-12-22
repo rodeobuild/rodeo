@@ -122,3 +122,66 @@ pub fn take_vals(input: &mut Value, key: &str) -> Vals {
     }
     Vals::Plain(take_nums(input, key).unwrap_or_default())
 }
+
+/// A stream of little-endian doubles in parts: every part but the last is `part_bytes` long, so an element is found by
+/// its place. The recorder hands its stream over as a list of byte views, one a part, so nothing is grown or copied on
+/// the JavaScript side; a single byte view is one part.
+pub struct Parts {
+    parts: Vec<Vec<u8>>,
+    part_bytes: usize,
+}
+
+impl Parts {
+    pub fn new(parts: Vec<Vec<u8>>) -> Parts {
+        let part_bytes = if parts.len() > 1 { parts[0].len().max(8) } else { usize::MAX };
+        Parts { parts, part_bytes }
+    }
+
+    pub fn empty() -> Parts {
+        Parts::new(Vec::new())
+    }
+
+    /// how many doubles there are
+    pub fn doubles(&self) -> usize {
+        self.parts.iter().map(|p| p.len()).sum::<usize>() / 8
+    }
+
+    /// the double at element `i`, if there is one
+    pub fn at(&self, i: usize) -> Option<f64> {
+        let at = i.checked_mul(8)?;
+        let part = self.parts.get(at / self.part_bytes)?;
+        let off = at % self.part_bytes;
+        let bytes: [u8; 8] = part.get(off..off + 8)?.try_into().ok()?;
+        Some(f64::from_le_bytes(bytes))
+    }
+}
+
+/// The stream at `key` of an object, taken out of it in parts: a list of byte views (one part each), a single byte view,
+/// or a plain list or Float64Array (converted, one part); None where there is none
+pub fn take_parts(input: &mut Value, key: &str) -> Option<Parts> {
+    if let Value::Obj(kv) = input {
+        if let Some((_, v)) = kv.iter_mut().find(|(k, _)| k.as_str() == key) {
+            match v {
+                Value::Bytes(_) => {
+                    if let Value::Bytes(b) = v.take() {
+                        return Some(Parts::new(vec![b]));
+                    }
+                }
+                Value::Arr(_) => {
+                    if let Value::Arr(items) = v.take() {
+                        let parts = items
+                            .into_iter()
+                            .filter_map(|x| match x {
+                                Value::Bytes(b) => Some(b),
+                                _ => None,
+                            })
+                            .collect();
+                        return Some(Parts::new(parts));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    take_stream(input, key).map(|b| Parts::new(vec![b]))
+}
