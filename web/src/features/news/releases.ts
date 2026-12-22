@@ -44,6 +44,7 @@ export const RELEASES: readonly Release[] = [
 - OBJ and Sweet Home 3D files open up to twice as fast.
 - Models with many textures open in under two thirds of the time.
 - IFC buildings open in the editor about 15% sooner.
+- The editor stays usable while a big Rhino file or a laser scan is read.
 - Autosaving a big drawing no longer makes it pause.
 - Closing a drawing gives its memory back: up to 700 MB for a big model.
 - Copying and pasting many objects of a big model takes a third of the time.

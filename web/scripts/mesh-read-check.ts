@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { createServer } from "vite";
 
-const FORMAT: Record<string, string> = { glb: "gltf", gml: "citygml", usdz: "usd", usda: "usd", usdc: "usd", x3d: "wrl", xml: "landxml", att: "", nwc: "nwd", ma: "maya", mb: "maya", kmz: "dae", bgeo: "houdini", geo: "houdini" };
+const FORMAT: Record<string, string> = { las: "las", laz: "las", "3dm": "3dm", glb: "gltf", gml: "citygml", usdz: "usd", usda: "usd", usdc: "usd", x3d: "wrl", xml: "landxml", att: "", nwc: "nwd", ma: "maya", mb: "maya", kmz: "dae", bgeo: "houdini", geo: "houdini" };
 const files = process.argv.slice(2);
 if (!files.length) throw new Error("npx tsx scripts/mesh-read-check.ts <file>...");
 const pw = createRequire(execSync("npm root -g").toString().trim() + "/")("playwright") as { chromium: { launch(o: object): Promise<any> } };
@@ -42,28 +42,44 @@ const compare = (i: number, format: string, name: string, beside: string[]): str
   const { readMeshAside, ASIDE_FROM } = await import("/src/app/meshRead.ts");
   const { loadCsgWasm } = await import("/src/app/csgWasm.ts");
   await loadCsgWasm();
-  const reader = meshReader(${JSON.stringify(format)});
+  // a Rhino file: the page's own read (rhino3dm, its steps, OpenCascade for the breps with no render mesh) against rhinoRead.ts
+  const rhino3dm = ${JSON.stringify(format === "3dm")};
+  const reader = rhino3dm ? { read: null } : meshReader(${JSON.stringify(format)});
   if (!reader) return "no reader for ${format}";
   const get = async (k) => new Uint8Array(await (await fetch("/__check/${i}/" + k)).arrayBuffer());
   const whole = await get(-1);
   const siblings = await Promise.all(${JSON.stringify(beside)}.map(async (n, k) => new File([await get(k)], n)));
   // big enough for the worker, whatever the file's size: File.size is what readMeshAside asks
   const asked = (bytes) => { const f = new File([bytes], ${JSON.stringify(name)}); if (f.size < ASIDE_FROM) Object.defineProperty(f, "size", { value: ASIDE_FROM }); return f; };
-  const differ = (a, b, at) => {
+  const rhinoPage = async (bytes) => {
+    const { read3dmAll } = await import("/packages/rhino/src/read.ts");
+    const rhino = await (await import("/src/app/rhino3dm.ts")).rhinoLib();
+    const { occtLib } = await import("/src/app/occtLib.ts");
+    return read3dmAll(bytes, rhino, ${JSON.stringify(name)}, async () => {
+      const [{ bodyMesher }, { RHINO_MESHING }] = await Promise.all([import("/packages/brep/src/index.ts"), import("/packages/rhino/src/rhinoBrep.ts")]);
+      return bodyMesher(await occtLib(), RHINO_MESHING);
+    });
+  };
+  const rhinoAside = async (bytes) => (await (await import("/src/app/rhinoRead.ts")).readRhinoAside(asked(bytes), undefined)) ?? (() => { throw new Error("the worker did not start"); })();
+  // a Rhino object with no id in its file gets a new one at each read (rhino3dm makes it): those two ids are told apart from
+  // the rest only when both reads' ids are ids of this form, which the page's own two reads are checked to give too (rhinoTwice)
+  const idOf = (x) => typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+  const differ = (a, b, at, ids = rhino3dm) => {
     if (Object.is(a, b)) return "";
+    if (ids && idOf(a) && idOf(b)) return "";
     if (typeof a !== "object" || typeof b !== "object" || !a || !b) return at + ": " + String(a).slice(0, 60) + " / " + String(b).slice(0, 60);
     if (Object.prototype.toString.call(a) !== Object.prototype.toString.call(b)) return at + ": kinds differ";
     if (ArrayBuffer.isView(a)) { if (a.length !== b.length) return at + ": lengths " + a.length + " / " + b.length; for (let k = 0; k < a.length; k++) if (!Object.is(a[k], b[k])) return at + "[" + k + "]"; return ""; }
-    if (a instanceof Map) return differ([...a], [...b], at);
+    if (a instanceof Map) return differ([...a], [...b], at, ids);
     const ka = Object.keys(a), kb = Object.keys(b);
     if (ka.join() !== kb.join()) return at + ": keys " + ka.join().slice(0, 80) + " / " + kb.join().slice(0, 80);
-    for (const k of ka) { const d = differ(a[k], b[k], at + "." + k); if (d) return d; }
+    for (const k of ka) { const d = differ(a[k], b[k], at + "." + k, ids); if (d) return d; }
     return "";
   };
   const one = async (bytes) => {
     const say = (e) => ({ failed: e.name + ": " + e.message });
-    const aside = await readMeshAside(${JSON.stringify(format)}, reader, asked(bytes), siblings).catch(say);
-    const here = await readMesh(reader, new File([bytes], "x"), ${JSON.stringify(name)}, siblings).catch(say);
+    const aside = rhino3dm ? await rhinoAside(bytes).catch(say) : await readMeshAside(${JSON.stringify(format)}, reader, asked(bytes), siblings).catch(say);
+    const here = rhino3dm ? await rhinoPage(bytes).catch(say) : await readMesh(reader, new File([bytes], "x"), ${JSON.stringify(name)}, siblings).catch(say);
     return { d: differ(here, aside, "model"), failed: here.failed, pictures: here.textures ?? [] };
   };
   const a = await one(whole), b = await one(whole.slice(0, whole.length >> 1));
@@ -84,7 +100,9 @@ const compare = (i: number, format: string, name: string, beside: string[]): str
     if (worst > 2) pictures ||= "previews " + worst + " apart";
   }
   if (pictures) a.d ||= pictures;
-  return (a.d || b.d ? "DIFFERENT " + a.d + " | " + b.d : "same") + (a.failed ? "  whole fails: " + a.failed.slice(0, 70) : "") + (a.pictures.length ? "  " + a.pictures.length + " pictures, previews within " + worst : "") + "  half: " + (b.failed ?? "opens").slice(0, 70);
+  // the page's own two reads of a Rhino file: if their ids differ too, the ids are the reader's, not a difference
+  const twice = rhino3dm ? differ(await rhinoPage(whole), await rhinoPage(whole), "model", false) : "";
+  return (a.d || b.d ? "DIFFERENT " + a.d + " | " + b.d : "same") + (rhino3dm ? "  (page twice: " + (twice ? twice.slice(0, 60) : "same") + ")" : "") + (a.failed ? "  whole fails: " + a.failed.slice(0, 70) : "") + (a.pictures.length ? "  " + a.pictures.length + " pictures, previews within " + worst : "") + "  half: " + (b.failed ?? "opens").slice(0, 70);
 })()`;
 
 let bad = 0;
