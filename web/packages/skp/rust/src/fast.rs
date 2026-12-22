@@ -55,3 +55,28 @@ pub fn take_nums(input: &mut Value, key: &str) -> Option<Vec<f64>> {
     }
     input.get(key).nums()
 }
+
+/// The little-endian doubles at `key` of an object, taken out of it: the bytes a call's message gives over (a Uint8Array of
+/// the stream), or a plain list or Float64Array (converted), so a stream is copied at most once into the module
+pub fn take_stream(input: &mut Value, key: &str) -> Option<Vec<u8>> {
+    if let Value::Obj(kv) = input {
+        if let Some((_, v)) = kv.iter_mut().find(|(k, _)| k.as_str() == key) {
+            if matches!(v, Value::Bytes(_)) {
+                return match v.take() {
+                    Value::Bytes(b) => Some(b),
+                    _ => None,
+                };
+            }
+        }
+    }
+    take_nums(input, key).map(|n| n.iter().flat_map(|x| x.to_le_bytes()).collect())
+}
+
+/// The doubles at `key` of an object, taken out of it: a byte view's bytes (little-endian doubles, as the TypeScript sends a
+/// typed array of them) converted once, or a plain list or Float64Array as it is; empty where there is none
+pub fn take_f64s(input: &mut Value, key: &str) -> Vec<f64> {
+    match take_stream(input, key) {
+        Some(bytes) => bytes.chunks_exact(8).map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])).collect(),
+        None => Vec::new(),
+    }
+}

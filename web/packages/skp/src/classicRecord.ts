@@ -32,6 +32,42 @@ const PLACING_KEYS = new Set(["name", "layer", "translation", "matrix3x3"]);
 
 type Vec = [number, number, number];
 
+/**
+ * A stream of numbers the module reads as bytes: a Float64Array that grows by half, so a big drawing's stream is never
+ * a JavaScript array of boxed numbers, and is handed over as the view of its own bytes (no copy made for the call).
+ */
+class Stream {
+  private buf: Float64Array;
+  private n = 0;
+
+  constructor(cap: number) {
+    this.buf = new Float64Array(cap);
+  }
+
+  get length(): number {
+    return this.n;
+  }
+
+  push(...xs: number[]): number {
+    if (this.n + xs.length > this.buf.length) {
+      const next = new Float64Array(Math.max(this.n + xs.length, Math.ceil(this.buf.length * 1.5)));
+      next.set(this.buf.subarray(0, this.n));
+      this.buf = next;
+    }
+    for (let i = 0; i < xs.length; i++) this.buf[this.n++] = xs[i]!;
+    return this.n;
+  }
+
+  set(at: number, v: number): void {
+    this.buf[at] = v;
+  }
+
+  /** the stream's bytes (little-endian doubles, as the module reads them), a view: nothing is copied */
+  bytes(): Uint8Array {
+    return new Uint8Array(this.buf.buffer, 0, this.n * 8);
+  }
+}
+
 /** openskp's normalize3 */
 function normalize3(v: Vec): Vec {
   const length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -74,14 +110,21 @@ function arcPoints(center: Vec, radius: number, numSegments: number, u: Vec, w: 
  * openskp's planeFromPolygon and writeFace's hole check, as a yes or no: a face (its outer boundary `points` and `holes`)
  * openskp takes, where it would throw SkpWriteError instead for a degenerate or non-planar face, or a hole off its plane.
  */
-function faceAccepted(points: readonly Vec[], holes: readonly (readonly Vec[])[]): boolean {
+function faceAccepted(points: readonly Point3[], holes: readonly (readonly Point3[])[]): boolean {
+  // the corners as numbers (Number, as the points were copied into the stream), read in place: no array made per corner
   const n = points.length;
   let nx = 0;
   let ny = 0;
   let nz = 0;
   for (let i = 0; i < n; i++) {
-    const [x0, y0, z0] = points[i];
-    const [x1, y1, z1] = points[(i + 1) % n];
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const x0 = Number(a[0]);
+    const y0 = Number(a[1]);
+    const z0 = Number(a[2]);
+    const x1 = Number(b[0]);
+    const y1 = Number(b[1]);
+    const z1 = Number(b[2]);
     nx += (y0 - y1) * (z0 + z1);
     ny += (z0 - z1) * (x0 + x1);
     nz += (x0 - x1) * (y0 + y1);
@@ -103,15 +146,18 @@ function faceAccepted(points: readonly Vec[], holes: readonly (readonly Vec[])[]
   let maxZ = -Infinity;
   for (let i = 0; i < n; i++) {
     const p = points[i];
-    sx += p[0];
-    sy += p[1];
-    sz += p[2];
-    minX = Math.min(minX, p[0]);
-    maxX = Math.max(maxX, p[0]);
-    minY = Math.min(minY, p[1]);
-    maxY = Math.max(maxY, p[1]);
-    minZ = Math.min(minZ, p[2]);
-    maxZ = Math.max(maxZ, p[2]);
+    const x = Number(p[0]);
+    const y = Number(p[1]);
+    const z = Number(p[2]);
+    sx += x;
+    sy += y;
+    sz += z;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
   }
   const cx = sx / n;
   const cy = sy / n;
@@ -122,12 +168,12 @@ function faceAccepted(points: readonly Vec[], holes: readonly (readonly Vec[])[]
   const tol = Math.max(span, 1) * 1e-6;
   for (let i = 0; i < n; i++) {
     const p = points[i];
-    if (Math.abs(nx * p[0] + ny * p[1] + nz * p[2] - d) > tol) return false;
+    if (Math.abs(nx * Number(p[0]) + ny * Number(p[1]) + nz * Number(p[2]) - d) > tol) return false;
   }
   for (const hole of holes) {
     if (hole.length < 3) return false;
     for (const p of hole) {
-      if (Math.abs(nx * p[0] + ny * p[1] + nz * p[2] - d) > tol) return false;
+      if (Math.abs(nx * Number(p[0]) + ny * Number(p[1]) + nz * Number(p[2]) - d) > tol) return false;
     }
   }
   return true;
@@ -239,8 +285,8 @@ export class RecDef implements Into<RecDef> {
 
 /** Records write.ts's calls on openskp's builder; `toBytes` has the module write the file from them. */
 export class ClassicRecorder implements Builder<RecDef> {
-  private readonly ops: number[] = [];
-  private readonly fl: number[] = [];
+  private readonly ops = new Stream(1 << 16);
+  private readonly fl = new Stream(1 << 16);
   private readonly names: string[] = [];
   /** where each GUID's 16 bytes sit in `ops`, in the order they are drawn, and whether openskp puts them in its byte order */
   private readonly guids: { at: number; reorder: boolean }[] = [];
@@ -408,12 +454,11 @@ export class ClassicRecorder implements Builder<RecDef> {
   /** a face of the open definition: its loops, its material and layer, and the flags its new edges take */
   face(target: RecDef, points: readonly Point3[], options: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void {
     if (this.open !== target) throw new NotRouted("a face outside its definition");
-    const outer = points.map((p) => [Number(p[0]), Number(p[1]), Number(p[2])] as Vec);
-    if (outer.length < 3) throw new SkpWriteError("a face needs at least 3 points");
-    const holes = (options.holes ?? []).map((h) => h.map((p) => [Number(p[0]), Number(p[1]), Number(p[2])] as Vec));
+    if (points.length < 3) throw new SkpWriteError("a face needs at least 3 points");
+    const holes = options.holes ?? [];
     const flags = this.flags ?? [];
     this.flags = null;
-    if (!faceAccepted(outer, holes)) throw new SkpWriteError("face points are not coplanar");
+    if (!faceAccepted(points, holes)) throw new SkpWriteError("face points are not coplanar");
     // openskp's scalePins by the material's applied size, then its texture positioning: a face whose pins openskp
     // would refuse is refused here too, so the writer takes it as the same SkpWriteError
     let pins: [Vec, [number, number]][] | null = null;
@@ -423,11 +468,12 @@ export class ClassicRecorder implements Builder<RecDef> {
       pins = options.frontUv.map(([p, [u, v]]) => [[Number(p[0]), Number(p[1]), Number(p[2])], scale ? [u * size![0], v * size![1]] : [u, v]] as [Vec, [number, number]]);
       if (!uvAccepted(pins)) throw new SkpWriteError("the 3 texture-positioning points map to collinear (u, v) coordinates - cannot determine a texture mapping from them");
     }
-    const loops = [outer, ...holes];
-    this.ops.push(OP.FACE, this.handle(options.material), this.handle(options.backMaterial), this.handle(options.layer), 0, flags.length, ...flags, loops.length);
-    for (const l of loops) this.ops.push(l.length);
+    this.ops.push(OP.FACE, this.handle(options.material), this.handle(options.backMaterial), this.handle(options.layer), 0, flags.length, ...flags, 1 + holes.length);
+    this.ops.push(points.length);
+    for (const h of holes) this.ops.push(h.length);
     this.ops.push(pins === null ? 0 : 1);
-    for (const l of loops) for (const p of l) this.fl.push(p[0], p[1], p[2]);
+    for (const p of points) this.fl.push(Number(p[0]), Number(p[1]), Number(p[2]));
+    for (const h of holes) for (const p of h) this.fl.push(Number(p[0]), Number(p[1]), Number(p[2]));
     if (pins !== null) for (const [p, [u, v]] of pins) this.fl.push(p[0], p[1], p[2], u, v);
   }
 
@@ -463,7 +509,7 @@ export class ClassicRecorder implements Builder<RecDef> {
     // to openskp after a refusal by the module replays them and writes the bytes openskp writes alone
     for (const g of this.guids) {
       const b = randomGuid(g.reorder, this.draws);
-      for (let i = 0; i < 16; i++) this.ops[g.at + i] = b[i];
+      for (let i = 0; i < 16; i++) this.ops.set(g.at + i, b[i]!);
     }
     const out = wasm.call(CLASSIC_OP, this.callInput());
     if (out === NO_WASM || !(out instanceof Uint8Array)) throw new NotRouted("the module gave nothing back");
@@ -508,8 +554,8 @@ export class ClassicRecorder implements Builder<RecDef> {
       scNames: Object.keys(s.scaffoldClassSlot),
       scSlots: Object.values(s.scaffoldClassSlot),
       guid: modelGuid,
-      ops: this.ops,
-      fl: Float64Array.from(this.fl),
+      ops: this.ops.bytes(),
+      fl: this.fl.bytes(),
       names: this.names,
       img,
     };

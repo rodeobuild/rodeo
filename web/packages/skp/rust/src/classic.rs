@@ -34,8 +34,7 @@ use rodeo_format::{
     wasm::{encoded, to_typescript},
     Value,
 };
-use crate::fast::{take_nums, FxMap};
-use std::collections::{HashMap, HashSet};
+use crate::fast::{take_stream, FxMap, FxSet};
 
 type V3 = [f64; 3];
 type VKey = [u64; 3];
@@ -121,11 +120,16 @@ fn units(s: &str) -> Vec<u16> {
 
 /** openskp's span: the largest extent of the points along any axis */
 fn span_of(points: &[V3]) -> f64 {
-    max_of((0..3).map(|i| {
-        let hi = max_of(points.iter().map(|p| p[i]));
-        let lo = min_of(points.iter().map(|p| p[i]));
-        hi - lo
-    }))
+    // each axis's largest and smallest, folded in the points' order as max_of and min_of fold them (one pass)
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut lo = [f64::INFINITY; 3];
+    for p in points {
+        for i in 0..3 {
+            hi[i] = rodeo_format::js::max(hi[i], p[i]);
+            lo[i] = rodeo_format::js::min(lo[i], p[i]);
+        }
+    }
+    max_of((0..3).map(|i| hi[i] - lo[i]))
 }
 
 /** openskp's planeFromPolygon: the unit normal and d of a face's points, or an error where openskp throws (degenerate,
@@ -287,7 +291,7 @@ impl Spec {
 pub struct Arch {
     pub bytes: Vec<u8>,
     pub next_slot: i64,
-    pub classes: HashMap<String, i64>,
+    pub classes: FxMap<String, i64>,
     pub next_pid: u64,
     attr_slot: i64,
     ccam_slot: i64,
@@ -295,7 +299,7 @@ pub struct Arch {
 
 impl Arch {
     /** openskp's `new ArchiveWriter(nextSlot, classSlot, nextPid)` */
-    fn new(next_slot: i64, classes: HashMap<String, i64>, next_pid: u64, attr_slot: i64, ccam_slot: i64) -> Arch {
+    fn new(next_slot: i64, classes: FxMap<String, i64>, next_pid: u64, attr_slot: i64, ccam_slot: i64) -> Arch {
         Arch { bytes: Vec::new(), next_slot, classes, next_pid, attr_slot, ccam_slot }
     }
 
@@ -378,22 +382,23 @@ impl Arch {
         }
     }
 
-    /** openskp's encodePid: a mask of the bytes that are not zero, then those bytes */
-    fn pid_bytes(pid: u64) -> Vec<u8> {
+    /** openskp's encodePid: a mask of the bytes that are not zero, then those bytes (written in place) */
+    fn push_pid(&mut self, pid: u64) {
         let mut mask = 0u8;
-        let mut digits = Vec::new();
+        let mut digits = [0u8; 8];
+        let mut n = 0;
         let mut p = pid;
         for bit in 0..8 {
             let byte = (p % 256) as u8;
             p /= 256;
             if byte != 0 {
                 mask |= 1 << bit;
-                digits.push(byte);
+                digits[n] = byte;
+                n += 1;
             }
         }
-        let mut out = vec![mask];
-        out.extend(digits);
-        out
+        self.bytes.push(mask);
+        self.bytes.extend_from_slice(&digits[..n]);
     }
 
     /** openskp's preamble(pid, realAttrs): the attribute container (or null), then the persistent id (allocated when not
@@ -412,8 +417,7 @@ impl Arch {
             Some(p) => p,
             None => self.alloc_pid(),
         };
-        let bytes = Arch::pid_bytes(real);
-        self.bytes.extend_from_slice(&bytes);
+        self.push_pid(real);
     }
 
     /** openskp's writeStr: a length (one byte under 255; else 255 and a u16; else 255, 65535 and a u32), then the UTF-16
@@ -564,8 +568,7 @@ impl Arch {
         self.u32(0);
         self.null();
         let pid = self.alloc_pid();
-        let bytes = Arch::pid_bytes(pid);
-        self.bytes.extend_from_slice(&bytes);
+        self.push_pid(pid);
     }
 
     /** openskp's writeMaterial, colour only (no attributes) */
@@ -592,8 +595,7 @@ impl Arch {
         self.write_str(name);
         let pid2 = if with_pids { self.alloc_pid() } else { 0 };
         self.bytes.extend_from_slice(&[hidden as u8, 0, 0]);
-        let pb = Arch::pid_bytes(pid2);
-        self.bytes.extend_from_slice(&pb);
+        self.push_pid(pid2);
         let mut tag: Vec<u16> = units("Layer_");
         tag.extend_from_slice(name);
         self.write_str(&tag);
@@ -688,12 +690,14 @@ impl Arch {
             return Err(err("a chain needs 2 points"));
         }
         let pair_count = if closed { n } else { n - 1 };
-        let mut spec: Vec<Option<Spec>> = (0..pair_count).map(|_| None).collect();
-        if curve.is_some() || poly_edges.is_some() {
+        // the per-segment curve runs: made only for a curve or a polyline (a face's loops have none)
+        let curved = curve.is_some() || poly_edges.is_some();
+        let mut spec: Vec<Option<Spec>> = if curved { (0..pair_count).map(|_| None).collect() } else { Vec::new() };
+        if curved {
             // openskp's simulation of which segments are new, as runs, each run one curve
             let mut temp: FxMap<VKey, i64> = FxMap::default();
             let mut next_temp: i64 = -1;
-            let mut added: HashSet<(i64, i64)> = HashSet::new();
+            let mut added: FxSet<(i64, i64)> = FxSet::default();
             let mut seg_new = vec![false; pair_count];
             for i in 0..pair_count {
                 let k1 = vkey(pts[i]);
@@ -792,6 +796,7 @@ impl Arch {
             if k1 == k2 {
                 continue;
             }
+            // each corner's slot is looked up once here: a corner's own write below takes it from here (k1 != k2)
             let v1 = m.vertex.get(&k1).copied();
             let v2 = m.vertex.get(&k2).copied();
             if let (Some(a), Some(b)) = (v1, v2) {
@@ -813,16 +818,29 @@ impl Arch {
                 _ => (soft, smooth),
             };
             self.drawbase(0, edge_layer, hidden, s_f, m_f);
-            for (pt, vk) in [(p1, k1), (p2, k2)] {
-                match m.vertex.get(&vk).copied() {
-                    None => {
-                        let s = self.vertex(pt);
-                        m.vertex.insert(vk, s);
-                    }
-                    Some(known) => self.backref(known),
+            let s1 = match v1 {
+                None => {
+                    let s = self.vertex(p1);
+                    m.vertex.insert(k1, s);
+                    s
                 }
-            }
-            match &spec[i] {
+                Some(known) => {
+                    self.backref(known);
+                    known
+                }
+            };
+            let s2 = match v2 {
+                None => {
+                    let s = self.vertex(p2);
+                    m.vertex.insert(k2, s);
+                    s
+                }
+                Some(known) => {
+                    self.backref(known);
+                    known
+                }
+            };
+            match spec.get(i).and_then(Option::as_ref) {
                 None => self.null(),
                 Some(sp) => {
                     let run = sp.run();
@@ -841,8 +859,6 @@ impl Arch {
             edge_slots.push(edge);
             senses.push(0);
             new_entities += 1;
-            let s1 = m.vertex[&k1];
-            let s2 = m.vertex[&k2];
             m.edges.insert(edge_key(s1, s2), (edge, s1));
         }
         Ok((edge_slots, senses, new_entities))
@@ -1038,7 +1054,7 @@ pub struct Builder {
     tpl: Vec<u8>,
     h: Head,
     tail_refs: Vec<usize>,
-    scaffold: HashMap<String, i64>,
+    scaffold: FxMap<String, i64>,
     model_guid: Option<[u8; 16]>,
     material_writer: Arch,
     material_count: i64,
@@ -1061,8 +1077,8 @@ pub struct Builder {
 
 impl Builder {
     /** openskp's SkpBuilder constructor, on the blank template */
-    fn new(tpl: Vec<u8>, h: Head, tail_refs: Vec<usize>, scaffold: HashMap<String, i64>, model_guid: Option<[u8; 16]>) -> Builder {
-        let material_writer = Arch::new(h.base, HashMap::new(), h.pid_start, h.attr_slot, h.ccam_slot);
+    fn new(tpl: Vec<u8>, h: Head, tail_refs: Vec<usize>, scaffold: FxMap<String, i64>, model_guid: Option<[u8; 16]>) -> Builder {
+        let material_writer = Arch::new(h.base, FxMap::default(), h.pid_start, h.attr_slot, h.ccam_slot);
         Builder {
             tpl,
             h,
@@ -1111,13 +1127,13 @@ impl Builder {
     }
 
     /** openskp's materialShiftedClassSlot */
-    fn material_shifted_classes(&self) -> HashMap<String, i64> {
+    fn material_shifted_classes(&self) -> FxMap<String, i64> {
         let shift = self.material_shift();
         self.scaffold.iter().map(|(k, v)| (k.clone(), v + shift)).collect()
     }
 
     /** openskp's postLayerClassSlot */
-    fn post_layer_classes(&self) -> HashMap<String, i64> {
+    fn post_layer_classes(&self) -> FxMap<String, i64> {
         match &self.layer_writer {
             Some(w) => w.classes.clone(),
             None => self.material_shifted_classes(),
@@ -1125,7 +1141,7 @@ impl Builder {
     }
 
     /** openskp's postDefinitionClassSlot */
-    fn post_def_classes(&self) -> HashMap<String, i64> {
+    fn post_def_classes(&self) -> FxMap<String, i64> {
         match &self.def_writer {
             Some(w) => w.classes.clone(),
             None => self.post_layer_classes(),
@@ -1378,17 +1394,25 @@ impl Builder {
     }
 }
 
-/** A stream's reader: ints from `ops`, floats from `fl`, names by index */
+/** A stream's reader: ints from `ops`, floats from `fl` (each a list of little-endian doubles as the bytes the
+ *  TypeScript recorder hands over), names by index */
 struct Cursor {
-    ops: Vec<f64>,
-    fl: Vec<f64>,
+    ops: Vec<u8>,
+    fl: Vec<u8>,
     o: usize,
     f: usize,
 }
 
+/** The double at element `i` of a list of little-endian doubles, if there is one */
+fn double_at(b: &[u8], i: usize) -> Option<f64> {
+    let at = i.checked_mul(8)?;
+    let bytes: [u8; 8] = b.get(at..at + 8)?.try_into().ok()?;
+    Some(f64::from_le_bytes(bytes))
+}
+
 impl Cursor {
     fn int(&mut self) -> Result<i64, String> {
-        let v = *self.ops.get(self.o).ok_or_else(|| err("the stream ends in an op"))?;
+        let v = double_at(&self.ops, self.o).ok_or_else(|| err("the stream ends in an op"))?;
         self.o += 1;
         if v.fract() != 0.0 || !v.is_finite() {
             return Err(err("a stream int is not whole"));
@@ -1397,7 +1421,7 @@ impl Cursor {
     }
 
     fn float(&mut self) -> Result<f64, String> {
-        let v = *self.fl.get(self.f).ok_or_else(|| err("the stream ends in a float"))?;
+        let v = double_at(&self.fl, self.f).ok_or_else(|| err("the stream ends in a float"))?;
         self.f += 1;
         Ok(v)
     }
@@ -1433,8 +1457,8 @@ impl Cursor {
  *  bytes), `ops` (Nums), `fl` (Float64s), `names` (strings). Returns the file's bytes as Bytes. */
 pub fn write(mut input: Value) -> Result<Value, String> {
     // the stream is most of the input: taken out, not copied (hundreds of MB on a big drawing)
-    let ops = take_nums(&mut input, "ops").ok_or_else(|| err("no ops"))?;
-    let fl = take_nums(&mut input, "fl").unwrap_or_default();
+    let ops = take_stream(&mut input, "ops").ok_or_else(|| err("no ops"))?;
+    let fl = take_stream(&mut input, "fl").unwrap_or_default();
     let input = &input;
     let tpl = input.get("tpl").as_bytes().ok_or_else(|| err("no template"))?.to_vec();
     let head = input.get("head").nums().ok_or_else(|| err("no template fields"))?;
@@ -1472,7 +1496,7 @@ pub fn write(mut input: Value) -> Result<Value, String> {
     if sc_names.len() != sc_slots.len() {
         return Err(err("scaffold names and slots differ"));
     }
-    let scaffold: HashMap<String, i64> = sc_names.into_iter().zip(sc_slots.iter().map(|v| *v as i64)).collect();
+    let scaffold: FxMap<String, i64> = sc_names.into_iter().zip(sc_slots.iter().map(|v| *v as i64)).collect();
     // no guid (an empty list): the drawing keeps its own document guid bytes, as openskp's modelGuid = null does
     let model_guid: Option<[u8; 16]> = match input.get("guid").nums() {
         Some(v) if v.len() == 16 => {
@@ -1491,7 +1515,7 @@ pub fn write(mut input: Value) -> Result<Value, String> {
     let mut c = Cursor { ops, fl, o: 0, f: 0 };
     let mut b = Builder::new(tpl, h, tail_refs, scaffold, model_guid);
     let name_at = |i: i64| -> Result<Vec<u16>, String> { names.get(i as usize).cloned().ok_or_else(|| err("no such name")) };
-    while c.o < c.ops.len() {
+    while c.o < c.ops.len() / 8 {
         b.make_room();
         let code = c.int()?;
         match code {
@@ -1753,5 +1777,7 @@ pub fn write(mut input: Value) -> Result<Value, String> {
         }
     }
     drop(c);
+    // the root's vertex and edge maps are done with (the answer is made from the sections): freed before the file is written
+    b.root = Maps::default();
     Ok(encoded(b.to_bytes()?))
 }

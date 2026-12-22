@@ -18,7 +18,7 @@
 //! pin being corner, u, v), `lines` (Nums: each polyline, its count then its corners).
 
 use rodeo_format::{js, Obj, Value};
-use crate::fast::{take_nums, FxMap, FxSet};
+use crate::fast::{take_f64s, FxMap, FxSet};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -175,11 +175,24 @@ struct Face {
     uv: Option<Rc<Uv>>,
 }
 
-/** A triangle with (u, v) at each corner when its piece is textured by its own map. */
+/** A triangle with (u, v) at each corner when its piece is textured by its own map: `uv` is its entry in the piece's
+ *  pool of (u, v) triples (NO_UV for none), so a triangle is 20 bytes where the triples were 72 */
 #[derive(Clone, Copy)]
 struct Tri {
     k: [u32; 3],
-    uv: Option<[[f64; 2]; 3]>,
+    uv: u32,
+}
+
+/** A triangle's `uv` when it has none */
+const NO_UV: u32 = u32::MAX;
+
+/** The (u, v) triple of a triangle in its piece's pool, if it has one */
+fn uv_of(pool: &[[[f64; 2]; 3]], t: &Tri) -> Option<[[f64; 2]; 3]> {
+    if t.uv == NO_UV {
+        None
+    } else {
+        Some(pool[t.uv as usize])
+    }
 }
 
 /** the (u, v) of a number list at `i`, NaN past its end (a JavaScript undefined in arithmetic) */
@@ -307,7 +320,7 @@ fn mesh_face(c: &mut Corners, piece: usize, corners: &[f64], uvs: Option<&[f64]>
 }
 
 /** Triangles split where a corner of another lies along one of their edges, so neighbours share whole edges. */
-fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
+fn healed(c: &Corners, tris: &[Tri], pool: &mut Vec<[[f64; 2]; 3]>) -> Option<Vec<Tri>> {
     let mut uses: FxMap<(u32, u32), u32> = FxMap::default();
     for t in tris {
         for q in 0..3 {
@@ -329,7 +342,7 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
         }
     }
     if lone.is_empty() {
-        return tris.to_vec();
+        return None;
     }
     // the candidates by x (a stable sort, as the TypeScript's)
     let mut by_x = lone;
@@ -348,9 +361,16 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
         lo
     };
     let mut out: Vec<Tri> = Vec::new();
-    let mut todo: Vec<Tri> = tris.to_vec();
-    while let Some(t) = todo.pop() {
+    // the stack is the input's triangles last to first, with the splits pushed on top (as a Vec popped from its end): the
+    // input is read in place, and only the splits are held
+    let mut todo: Vec<Tri> = Vec::new();
+    let mut next = tris.len();
+    while let Some(t) = todo.pop().or_else(|| {
+        next = next.checked_sub(1)?;
+        Some(tris[next])
+    }) {
         let mut split = false;
+        let tuv = uv_of(pool, &t);
         for q in 0..3 {
             if split {
                 break;
@@ -395,7 +415,7 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
             // a fan from the opposite corner over the edge's pieces, each turning the triangle's way
             let o = t.k[(q + 2) % 3];
             let lerp = |s: f64| -> [f64; 2] {
-                let uv = t.uv.expect("a healed triangle has uvs when its piece is textured");
+                let uv = tuv.expect("a healed triangle has uvs when its piece is textured");
                 let [ua, va] = uv[q];
                 let [ub, vb] = uv[(q + 1) % 3];
                 [ua + (ub - ua) * s, va + (vb - va) * s]
@@ -407,7 +427,13 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
             for w in 0..run.len() - 1 {
                 let (s0, k0) = run[w];
                 let (s1, k1) = run[w + 1];
-                let uv = t.uv.map(|u| [lerp(s0), lerp(s1), u[(q + 2) % 3]]);
+                let uv = match tuv {
+                    Some(u) => {
+                        pool.push([lerp(s0), lerp(s1), u[(q + 2) % 3]]);
+                        (pool.len() - 1) as u32
+                    }
+                    None => NO_UV,
+                };
                 todo.push(Tri { k: [k0, k1, o], uv });
             }
             split = true;
@@ -416,7 +442,7 @@ fn healed(c: &Corners, tris: &[Tri]) -> Vec<Tri> {
             out.push(t);
         }
     }
-    out
+    Some(out)
 }
 
 /** The loops round a run of triangles: its outside first, then its holes; None when its edge touches itself. */
@@ -483,6 +509,7 @@ fn outline(c: &Corners, triangles: &[[u32; 3]], normal: V3) -> Option<Vec<Vec<u3
 /** Joins a piece's triangles into faces: each run of neighbours in the plane of the first, facing its way (and with
  * their (u, v) laid on its image as one), becomes a face of the loops round its edge. */
 fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<Face> {
+    let mut pool: Vec<[[f64; 2]; 3]> = Vec::new();
     let mut given: Vec<Tri> = Vec::new();
     let mut i = 0;
     while i + 8 < t.len() {
@@ -496,13 +523,28 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
                 }
                 w
             });
-            given.push(Tri { k, uv: uv3 });
+            let uv = match uv3 {
+                Some(w) => {
+                    pool.push(w);
+                    (pool.len() - 1) as u32
+                }
+                None => NO_UV,
+            };
+            given.push(Tri { k, uv });
         }
         i += 9;
     }
     // the triangles, with their normals (those with no area draw nothing)
     let mut tris: Vec<(Tri, V3)> = Vec::new();
-    for tri in healed(c, &given) {
+    // the input's triangles are done with once they are healed: freed before the piece's own lists are made
+    let healed_tris = match healed(c, &given, &mut pool) {
+        Some(v) => {
+            drop(given);
+            v
+        }
+        None => given,
+    };
+    for tri in healed_tris {
         let n = cross(sub(c.at[tri.k[1] as usize], c.at[tri.k[0] as usize]), sub(c.at[tri.k[2] as usize], c.at[tri.k[0] as usize]));
         let len = length(n);
         if len > SLIVER {
@@ -526,7 +568,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
         let (seed, normal) = tris[s];
         let d = dot(normal, c.at[seed.k[0] as usize]);
         let mut map_uv: Option<Uv> = if uv.is_some() { Some(Uv::default()) } else { None };
-        if let (Some(m), Some(w)) = (map_uv.as_mut(), seed.uv) {
+        if let (Some(m), Some(w)) = (map_uv.as_mut(), uv_of(&pool, &seed)) {
             for q in 0..3 {
                 m.insert(seed.k[q], w[q]);
             }
@@ -562,7 +604,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
                 }
                 if let Some(m) = &map_uv {
                     let Some(map) = &map else { continue };
-                    let Some(ow) = other.uv else { continue };
+                    let Some(ow) = uv_of(&pool, &other) else { continue };
                     let bad = (0..3).any(|i| {
                         let k = other.k[i];
                         !near(map.apply(c.at[k as usize]), ow[i]) || m.get(&k).is_some_and(|w| !near(*w, ow[i]))
@@ -573,7 +615,7 @@ fn joined(c: &mut Corners, piece: usize, t: &[f64], uv: Option<&[f64]>) -> Vec<F
                 }
                 taken[o] = true;
                 run.push(o);
-                if let (Some(m), Some(ow)) = (map_uv.as_mut(), other.uv) {
+                if let (Some(m), Some(ow)) = (map_uv.as_mut(), uv_of(&pool, &other)) {
                     for i in 0..3 {
                         m.insert(other.k[i], ow[i]);
                     }
@@ -671,25 +713,17 @@ fn pins(c: &Corners, lp: &[u32], uv: Option<&Uv>, normal: V3, tile: f64) -> [f64
     out
 }
 
-/** The numbers of a list, borrowed when the value is a typed array or a packed number list. */
-fn list(v: &Value) -> &[f64] {
-    match v {
-        Value::F64s(x) | Value::Nums(x) => x,
-        _ => &[],
-    }
-}
-
 /** write.ts's writeNode geometry for one node, as the output described in this file's header. */
 pub fn write_node(mut input: Value) -> Value {
-    // let go of once the faces are made: the most of a big node's input
-    let tri = take_nums(&mut input, "tri").unwrap_or_default();
-    let input = &input;
-    let meta = list(input.get("pieces"));
-    let uvs = list(input.get("uv"));
-    let faces = list(input.get("faces"));
-    let face_uv = list(input.get("faceUv"));
-    let face_meta = list(input.get("faceMeta"));
-    let lines = list(input.get("lines"));
+    // each list is taken out of the input (its bytes, a list of doubles, or a plain list), so a node's arrays are held once
+    let tri = take_f64s(&mut input, "tri");
+    let meta = take_f64s(&mut input, "pieces");
+    let uvs = take_f64s(&mut input, "uv");
+    let faces = take_f64s(&mut input, "faces");
+    let face_uv = take_f64s(&mut input, "faceUv");
+    let face_meta = take_f64s(&mut input, "faceMeta");
+    let lines = take_f64s(&mut input, "lines");
+    let (meta, uvs, faces, face_uv, face_meta, lines) = (&meta[..], &uvs[..], &faces[..], &face_uv[..], &face_meta[..], &lines[..]);
     let pieces = meta.len() / 13;
     let mut c = Corners::new();
 
@@ -847,9 +881,9 @@ pub fn write_node(mut input: Value) -> Value {
     }
     Obj::new()
         .set("pts", Value::F64s(pts))
-        .set("soft", Value::Nums(soft))
-        .set("inby", Value::Nums(in_by_all.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect()))
-        .set("faces", Value::Nums(out_faces))
-        .set("lines", Value::Nums(out_lines))
+        .set("soft", Value::F64s(soft))
+        .set("inby", Value::F64s(in_by_all.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect()))
+        .set("faces", Value::F64s(out_faces))
+        .set("lines", Value::F64s(out_lines))
         .into()
 }
