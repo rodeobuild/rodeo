@@ -8459,6 +8459,9 @@ export class Session implements EditSession {
     const polyHead = this.poly3dHead();
     const names = new Map(this.doc.names);
     const taken = new Set([...names.values(), ...this.doc.layerRecs.map((l) => this.doc.layerName(l))]);
+    // every part of the model that meshBlock makes the quick way, made in one op per elevation before any record is drawn
+    const topElevation = layerElevationOf(layer);
+    const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainModelParts(shell, cls, [...model.symbols.map((s) => ({ node: s.content, elevation: 0 })), { node: model.top, elevation: topElevation }]) : null;
     // a name's index, the first free of `name`, "name 2"…; 0 for none. Each name remembers where its numbers stopped:
     // no name is freed here, so the numbers below it are all taken (a model naming one thing thousands of times
     // tried "name 2", "name 3"… from the start each time, hundreds of millions of tries)
@@ -8494,12 +8497,13 @@ export class Session implements EditSession {
       let box: Box3 | null = null;
       if (n.parts?.length) {
         const partNames = n.names;
-        const made = this.meshBlock(shell, n.classes ?? cls, owner, n.parts, n.attrs, elevation, n, partNames && ((i) => nameOf(partNames[i] ?? "")));
+        const made = this.meshBlock(shell, n.classes ?? cls, owner, n.parts, n.attrs, elevation, n, partNames && ((i) => nameOf(partNames[i] ?? "")), plain?.get(n)?.get(elevation));
         // not a spread: a big mesh has more records than a call can take
         for (const r of made.block) recs.push(r);
         for (const r of made.roots) roots.push(r);
         meshes += made.roots.length;
-        box = growBoxParts(box, n.parts);
+        // the TypeScript loop: op 1430 needs every part's corners joined into a copy, 2x slower than this loop (measured 2026-12-22)
+        box = growBoxPartsTs(box, n.parts);
       }
       for (const q of n.lines ?? []) {
         if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
@@ -8878,6 +8882,8 @@ export class Session implements EditSession {
   ): { block: Uint8Array[]; roots: Uint8Array[] } {
     const block: Uint8Array[] = [];
     const roots: Uint8Array[] = [];
+    const quick = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS;
+    const sentAll = quick ? (plain ?? nodePlainParts(shell, cls, parts, attrs, maps, elevation)) : null;
     for (const [i, faces] of parts.entries()) {
       // the drawing's mesh's look, with the part's attributes over it, for the mesh and every face
       const like = shell.head.slice();
@@ -8886,10 +8892,10 @@ export class Session implements EditSession {
       const texture = maps?.textures?.[i];
       const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
       const partCls = typeof cls === "number" ? cls : cls[i];
-      if (quickPlacing && !uvs && !faces.nested && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
+      if (quick && !uvs && !faces.nested) {
         // a part without a texture: its records made in one pass (meshPlace.ts), the same bytes
-        // raised to the layer's elevation as it is made (liftRecord's); the call's own made in one op where it sent them (plainCallParts)
-        const sent = plain?.[i];
+        // raised to the layer's elevation as it is made (liftRecord's); made in one op per call where it is sent (plainCallParts, nodePlainParts)
+        const sent = sentAll?.[i];
         const t = sent !== undefined ? sent : plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation);
         if (!t) continue;
         const made = this.instantiate(t, owner, true);
@@ -10754,6 +10760,119 @@ function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none
     parts[i] = out[k];
   });
   return made;
+}
+
+/**
+ * plainMeshRecordsCall over `parts`, in calls of about PLAIN_CALL_NUMBERS numbers each (so the op's input and output
+ * are never a whole model's at once in the module's memory, which only grows): the parts' Templates in order, or null
+ * when vwx.wasm is not in use.
+ */
+const PLAIN_CALL_NUMBERS = 1 << 18;
+/** A part with more corner numbers than this is left to the TypeScript (see quickPart). */
+const PLAIN_PART_NUMBERS = 1 << 18;
+function plainCalls(shell: MeshShell, parts: readonly PlainPart[], dz: number): (Template | null)[] | null {
+  const out: (Template | null)[] = [];
+  for (let i = 0; i < parts.length; ) {
+    let j = i;
+    let numbers = 0;
+    while (j < parts.length && (j === i || numbers < PLAIN_CALL_NUMBERS)) numbers += parts[j++].xyz.length;
+    const got = plainMeshRecordsCall(shell, parts.slice(i, j), dz);
+    if (!got) return null;
+    for (const t of got) out.push(t);
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * The plain parts of every node of a model that has parts (its symbols' contents at elevation 0, its top at the layer's),
+ * made in one vwx op per elevation (925) before any record is drawn: by node and elevation, each part's Template, null
+ * when it makes no records, undefined for a part meshBlock makes itself (a textured one). Null when vwx.wasm is not in
+ * use or the model has under PLAIN_CALL_MIN_FACES faces. The records are instantiated in build's order, so the GUIDs
+ * drawn are the same (the op draws none).
+ */
+function plainModelParts(shell: MeshShell, cls: number, tops: readonly { node: MeshNode; elevation: number }[]): Map<MeshNode, Map<number, (Template | null | undefined)[]>> | null {
+  const list: { node: MeshNode; elevation: number }[] = [];
+  const walk = (n: MeshNode, elevation: number): void => {
+    if (n.parts?.length) list.push({ node: n, elevation });
+    for (const g of n.groups ?? []) walk(g, elevation);
+  };
+  for (const t of tops) walk(t.node, t.elevation);
+  let faceCount = 0;
+  for (const { node } of list) for (const f of node.parts!) faceCount += f.starts.length - 1;
+  if (faceCount < PLAIN_CALL_MIN_FACES) return null;
+  const byElevation = new Map<number, { parts: PlainPart[]; where: [MeshNode, number][] }>();
+  for (const { node: n, elevation } of list) {
+    for (const [i, faces] of n.parts!.entries()) {
+      const part = quickPart(shell, n.classes ?? cls, i, faces, n.attrs, n);
+      if (!part) continue;
+      let g = byElevation.get(elevation);
+      if (!g) byElevation.set(elevation, (g = { parts: [], where: [] }));
+      g.parts.push(part);
+      g.where.push([n, i]);
+    }
+  }
+  const made = new Map<MeshNode, Map<number, (Template | null | undefined)[]>>();
+  for (const [elevation, { parts, where }] of byElevation) {
+    const out = plainCalls(shell, parts, elevation);
+    if (!out) return null;
+    where.forEach(([n, i], k) => {
+      let byElev = made.get(n);
+      if (!byElev) made.set(n, (byElev = new Map()));
+      let row = byElev.get(elevation);
+      if (!row) byElev.set(elevation, (row = []));
+      row[i] = out[k];
+    });
+  }
+  return made;
+}
+
+/**
+ * One part of a node as the quick way makes it (meshBlock's test): its like (the shell's head with the part's attributes
+ * over it), its class and its faces, as a PlainPart; null for a part meshBlock makes itself, a textured one or one with a
+ * hole. `cls`, `attrs` and `maps` are the node's, as meshBlock reads them.
+ */
+function quickPart(
+  shell: MeshShell,
+  cls: number | readonly number[],
+  i: number,
+  faces: PartFaces,
+  attrs: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[] | undefined,
+  maps: Pick<MeshNode, "textures" | "uvs"> | undefined,
+): PlainPart | null {
+  const texture = maps?.textures?.[i];
+  const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
+  if (uvs || faces.nested) return null;
+  // a part too big for the op: its output (about three times its corners in records) and the module's copies of it grow the module's memory past what the TypeScript needs
+  if (faces.xyz.length > PLAIN_PART_NUMBERS) return null;
+  const like = shell.head.slice();
+  const a = Array.isArray(attrs) ? (attrs as readonly (Partial<Attributes> | undefined)[])[i] : (attrs as Partial<Attributes> | undefined);
+  if (a) writeAttrs(like, a);
+  return { cls: typeof cls === "number" ? cls : cls[i], like, xyz: faces.xyz, starts: faces.starts };
+}
+
+/**
+ * The quick parts of one node's parts, made in one vwx op (925) when the node has enough faces for the op to pay (null
+ * otherwise, or when vwx.wasm is not in use): by part index, each part's Template, null when it makes no records,
+ * undefined for a part left to meshBlock. Used when meshBlock is not given its plain parts (addMeshes and its kin).
+ */
+function nodePlainParts(shell: MeshShell, cls: number | readonly number[], parts: readonly PartFaces[], attrs: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[] | undefined, maps: Pick<MeshNode, "textures" | "uvs"> | undefined, elevation: number): (Template | null | undefined)[] | null {
+  let faceCount = 0;
+  for (const f of parts) faceCount += f.starts.length - 1;
+  if (faceCount < PLAIN_CALL_MIN_FACES) return null;
+  const list: PlainPart[] = [];
+  const where: number[] = [];
+  for (const [i, faces] of parts.entries()) {
+    const part = quickPart(shell, cls, i, faces, attrs, maps);
+    if (!part) continue;
+    list.push(part);
+    where.push(i);
+  }
+  const out = plainCalls(shell, list, elevation);
+  if (!out) return null;
+  const row: (Template | null | undefined)[] = [];
+  where.forEach((i, k) => (row[i] = out[k]));
+  return row;
 }
 
 /**
