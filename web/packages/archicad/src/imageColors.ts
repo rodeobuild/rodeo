@@ -50,12 +50,19 @@ export function textureKeysTs(r: ArchicadRead): Set<string> {
   return new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name ? [imageFileKey(s.texture.name)] : [])));
 }
 
-/** The library's image files whose names (by imageFileKey) are `wanted`, the first of each name. */
-export function libraryImages(r: ArchicadRead, wanted: ReadonlySet<string>): Map<string, { bytes: Uint8Array; mime: string }> {
-  const files = new Map<string, { bytes: Uint8Array; mime: string }>();
+/** The texture flag that has a picture's alpha make the surface see-through (GDL's DEFINE TEXTURE mask has the same bit). */
+export const ALPHA_CUTS = 1;
+
+/**
+ * The library's image files whose names (by imageFileKey) are `wanted`, the first of each name; `cutOut` where a surface shows it
+ * cut out by its alpha.
+ */
+export function libraryImages(r: ArchicadRead, wanted: ReadonlySet<string>): Map<string, { bytes: Uint8Array; mime: string; cutOut?: boolean }> {
+  const cut = new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name && s.texture.flags & ALPHA_CUTS ? [imageFileKey(s.texture.name)] : [])));
+  const files = new Map<string, { bytes: Uint8Array; mime: string; cutOut?: boolean }>();
   for (const f of r.library ?? []) {
     const key = imageFileKey(f.fileName);
-    if (wanted.has(key) && !files.has(key) && f.mime.startsWith("image/")) files.set(key, f);
+    if (wanted.has(key) && !files.has(key) && f.mime.startsWith("image/")) files.set(key, { bytes: f.bytes, mime: f.mime, ...(cut.has(key) ? { cutOut: true } : {}) });
   }
   return files;
 }

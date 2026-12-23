@@ -390,6 +390,7 @@ fn materials_run(case: &Tree) -> Tree {
                             transparency: arg(3).as_f64().unwrap_or(f64::NAN),
                             textured: bool_num(&arg(4)),
                             cut_out: bool_num(&arg(5)),
+                            picture: None,
                         };
                         Tree::Num(pm.define(&units_of(&arg(1)), m))
                     }
@@ -403,7 +404,7 @@ fn materials_run(case: &Tree) -> Tree {
                         ]),
                         None => Tree::Undefined,
                     },
-                    "defineTexture" => Tree::Num(pm.define_texture(&units_of(&arg(1)), arg(2).as_f64().unwrap_or(f64::NAN))),
+                    "defineTexture" => Tree::Num(pm.define_texture(&units_of(&arg(1)), arg(2).as_f64().unwrap_or(f64::NAN), None)),
                     "textureIndex" => pm.texture_index(&units_of(&arg(1))).map_or(Tree::Undefined, Tree::Num),
                     _ => pm.texture_mask(arg(1).as_f64().unwrap_or(f64::NAN)).map_or(Tree::Undefined, Tree::Num),
                 }

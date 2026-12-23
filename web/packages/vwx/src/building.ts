@@ -139,6 +139,10 @@ export interface Body extends FlatFaces {
   box?: boolean;
   /** the material it is drawn in, when it has one (its picture, where the material has a texture) */
   material?: number;
+  /** a picture of its own by the reader's key, one copy of it `width` × `height` mm, cut out by its alpha or not: laid on it when the picture is found */
+  picture?: { key: string; width: number; height: number; cutOut: boolean };
+  /** each face's place on the material's picture, (u, v) a corner as fractions of one copy; laid by the plane each face looks out of when left out */
+  uvs?: number[][];
 }
 
 /**

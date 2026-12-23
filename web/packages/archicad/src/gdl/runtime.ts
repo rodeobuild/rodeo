@@ -360,6 +360,18 @@ export interface DefinedMaterial {
   readonly transparency: number;
   readonly textured: boolean;
   readonly cutOut: boolean;
+  /** the picture that paints it, where its texture names one that can be found (DefinedPicture) */
+  readonly picture?: DefinedPicture;
+}
+
+/**
+ * A picture a script's texture shows. `key` is a file's name in the library, or for a picture packed in the library part
+ * itself, given by its number, "<the part's file name>#<number>". One copy of it is `width` × `height` metres.
+ */
+export interface DefinedPicture {
+  readonly key: string;
+  readonly width: number;
+  readonly height: number;
 }
 
 /**
@@ -373,6 +385,12 @@ export class PartMaterials {
   private readonly names = new Map<string, number>();
   private readonly textures = new Map<string, { index: number; mask: number }>();
   private readonly masks: number[] = [];
+  private readonly pictures: (DefinedPicture | undefined)[] = [];
+  /** how many macros deep the running script is: a picture's number is one of the running file's own, known for the part's */
+  macros = 0;
+
+  /** `file` is the library part's file name, whose own pictures its scripts give by number */
+  constructor(readonly file = "") {}
 
   /** The materials of a run the module made (its defined materials in their order, from BASE), for get: no names or textures, which a finished run doesn't read. */
   static fromDefined(list: readonly DefinedMaterial[]): PartMaterials {
@@ -394,9 +412,10 @@ export class PartMaterials {
     return index >= PartMaterials.BASE ? this.list[index - PartMaterials.BASE] : undefined;
   }
   /** DEFINE TEXTURE: its index (from 1) and its mask (bit 1: its picture's alpha cuts it out) */
-  defineTexture(name: string, mask: number): number {
+  defineTexture(name: string, mask: number, picture?: DefinedPicture): number {
     const index = this.masks.length + 1;
     this.masks.push(mask);
+    this.pictures.push(picture);
     this.textures.set(name.trim().toLowerCase(), { index, mask });
     return index;
   }
@@ -405,6 +424,9 @@ export class PartMaterials {
   }
   textureMask(index: number): number | undefined {
     return this.masks[index - 1];
+  }
+  texturePicture(index: number): DefinedPicture | undefined {
+    return this.pictures[index - 1];
   }
 }
 

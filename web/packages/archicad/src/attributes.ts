@@ -223,7 +223,7 @@ export interface ArchicadTexture {
   readonly height: number;
   /** degrees */
   readonly rotation: number;
-  /** raw texture flags (mirroring, alpha use…; not decoded) */
+  /** raw texture flags: bit 1 has the picture's alpha cut it out (imageColors.ts ALPHA_CUTS); the others (mirroring, bump…) are not decoded */
   readonly flags: number;
 }
 

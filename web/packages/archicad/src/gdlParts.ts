@@ -35,7 +35,7 @@ function at2(f: PartFrame, x: number, y: number): Pt {
   return { x: f.o[0] + (x * f.x[0] + y * f.y[0]) * M, y: f.o[1] + (x * f.x[1] + y * f.y[1]) * M };
 }
 
-/** How a material the part's own scripts defined looks. A painted one shows its colour, or grey when its colour is left to its picture (which isn't brought in); one whose picture is cut out by its alpha (a picture tree, a person) is a see-through card. */
+/** How a material the part's own scripts defined looks. A painted one shows its colour, or grey when its colour is left to its picture (which isn't brought in); one whose picture is cut out by its alpha (a picture tree, a person) is a see-through card, until its picture is laid on it (partPictures.ts). */
 function ownLook(m: DefinedMaterial): { color: Rgb; opacity?: number } {
   const dark = m.rgb.every((c) => c < 0.02);
   const [r, g, b] = m.textured && dark ? [0.6, 0.6, 0.6] : m.rgb;
@@ -90,7 +90,7 @@ export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun[
     const own = run.materials?.get(material);
     const l = own ? ownLook(own) : look(material);
     const m = "material" in l ? l.material : undefined;
-    return { ...flatFaces(faces), ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}) };
+    return { ...flatFaces(faces), ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}), ...(own?.picture ? { picture: { ...own.picture, width: own.picture.width * M, height: own.picture.height * M, cutOut: own.cutOut } } : {}) };
   });
 }
 

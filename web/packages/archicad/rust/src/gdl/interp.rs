@@ -15,7 +15,7 @@ use super::functions::{call_function, truthy, FnEnv, Param, RequestHost, Request
 use super::parser::{parse, Fail};
 use super::runtime::{
     num, rotation_axis, rotation_x, rotation_y, rotation_z, scaling, str_of, text, translation, AttrKind, Body, Command,
-    DefinedMaterial, Face, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, PlanItem, Rt, Runtime, ScriptKind, Units, Value,
+    DefinedMaterial, DefinedPicture, Face, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, PlanItem, Rt, Runtime, ScriptKind, Units, Value,
     IDENTITY,
 };
 use crate::jsx;
@@ -804,11 +804,13 @@ fn call_macro(
         (part.master.as_ref(), ScriptKind::Master)
     };
     f.m.depth += 1;
+    f.m.rt.materials.macros += 1;
     let ran = match prog {
         Some(p) => run_frame(&mut *f.m, &mut vars, p, kind),
         None => Ok(Vec::new()),
     };
     f.m.depth -= 1;
+    f.m.rt.materials.macros -= 1;
     f.m.rt.space.restore(depth);
     f.m.rt.space.base = base;
     f.m.rt.state = saved_state;
@@ -1218,13 +1220,22 @@ fn cmd_define_material(rt: &mut dyn Rt, args: &[Expr]) {
     } else {
         0.0
     };
+    let picture = match (mask, texture) {
+        (Some(_), Some(t)) => rt.rt().materials.texture_picture(t).cloned(),
+        _ => None,
+    };
     let m = DefinedMaterial {
         rgb: [clamp(v.first().copied()), clamp(v.get(1).copied()), clamp(v.get(2).copied())],
         transparency,
         textured: mask.is_some(),
         cut_out: mask.is_some_and(|mk| (js::to_int32(mk) & 1) == 1),
+        picture,
     };
     rt.rt().materials.define(&name, m);
+}
+/// A defined picture as the TypeScript's DefinedPicture.
+pub fn picture_tree(p: &DefinedPicture) -> Tree {
+    Tree::Obj(vec![("key".into(), Tree::Str16(p.key.clone())), ("width".into(), Tree::Num(p.width)), ("height".into(), Tree::Num(p.height))])
 }
 /// DEFINE TEXTURE name picture, width, height, mask, angle: a picture a material can be painted with.
 fn cmd_define_texture(rt: &mut dyn Rt, args: &[Expr]) {
@@ -1233,7 +1244,27 @@ fn cmd_define_texture(rt: &mut dyn Rt, args: &[Expr]) {
     }
     let name = rt.string(&args[0]);
     let mask = if args.len() > 4 { rt.number(&args[4]) } else { 0.0 };
-    rt.rt().materials.define_texture(&name, mask);
+    if args.len() < 4 {
+        rt.rt().materials.define_texture(&name, mask, None);
+        return;
+    }
+    let shown = rt.value(&args[1]);
+    let width = rt.number(&args[2]);
+    let height = rt.number(&args[3]);
+    let materials = &mut rt.rt().materials;
+    let key: Units = match &shown {
+        Value::Str(s) => jsx::trim(s).to_vec(),
+        Value::Num(n) if n.is_finite() && n.fract() == 0.0 && *n > 0.0 && !materials.file.is_empty() && materials.macros == 0 => {
+            let mut k = materials.file.clone();
+            k.push(b'#' as u16);
+            k.extend(js::num_to_string(*n).encode_utf16());
+            k
+        }
+        _ => Vec::new(),
+    };
+    let sized = |v: f64| v > 0.0 && v < 1e6;
+    let picture = (!key.is_empty() && sized(width) && sized(height)).then_some(DefinedPicture { key, width, height });
+    materials.define_texture(&name, mask, picture);
 }
 /// RESOL, TOLER and RADIUS each replace the others.
 fn cmd_resol(rt: &mut dyn Rt, args: &[Expr]) {
@@ -1682,12 +1713,16 @@ fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, 
                 mats.defined()
                     .iter()
                     .map(|d| {
-                        Tree::Obj(vec![
+                        let mut look = vec![
                             ("rgb".into(), Tree::Nums(d.rgb.to_vec())),
                             ("transparency".into(), Tree::Num(d.transparency)),
                             ("textured".into(), Tree::Bool(d.textured)),
                             ("cutOut".into(), Tree::Bool(d.cut_out)),
-                        ])
+                        ];
+                        if let Some(p) = &d.picture {
+                            look.push(("picture".into(), picture_tree(p)));
+                        }
+                        Tree::Obj(look)
                     })
                     .collect(),
             ),

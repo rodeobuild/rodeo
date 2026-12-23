@@ -563,6 +563,17 @@ pub struct DefinedMaterial {
     pub transparency: f64,
     pub textured: bool,
     pub cut_out: bool,
+    /// the picture that paints it, where its texture names one that can be found
+    pub picture: Option<DefinedPicture>,
+}
+
+/// A picture a script's texture shows. `key` is a file's name in the library, or for a picture packed in the library part itself,
+/// given by its number, "<the part's file name>#<number>". One copy of it is `width` × `height` metres.
+#[derive(Clone)]
+pub struct DefinedPicture {
+    pub key: Units,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// The materials and textures a part's scripts define, by name. Their indices lie above any attribute index (from BASE).
@@ -571,13 +582,18 @@ pub struct PartMaterials {
     names: HashMap<Units, f64>,
     textures: HashMap<Units, (f64, f64)>,
     masks: Vec<f64>,
+    pictures: Vec<Option<DefinedPicture>>,
+    /// how many macros deep the running script is: a picture's number is one of the running file's own, known for the part's
+    pub macros: usize,
+    /// the library part's file name, whose own pictures its scripts give by number
+    pub file: Units,
 }
 
 impl PartMaterials {
     pub const BASE: f64 = 1_000_000.0;
 
     pub fn new() -> PartMaterials {
-        PartMaterials { list: Vec::new(), names: HashMap::new(), textures: HashMap::new(), masks: Vec::new() }
+        PartMaterials { list: Vec::new(), names: HashMap::new(), textures: HashMap::new(), masks: Vec::new(), pictures: Vec::new(), macros: 0, file: Vec::new() }
     }
 
     pub fn define(&mut self, name: &[u16], m: DefinedMaterial) -> f64 {
@@ -600,9 +616,10 @@ impl PartMaterials {
     }
 
     /// DEFINE TEXTURE: its index (from 1) and its mask (bit 1: its picture's alpha cuts it out).
-    pub fn define_texture(&mut self, name: &[u16], mask: f64) -> f64 {
+    pub fn define_texture(&mut self, name: &[u16], mask: f64, picture: Option<DefinedPicture>) -> f64 {
         let index = self.masks.len() as f64 + 1.0;
         self.masks.push(mask);
+        self.pictures.push(picture);
         self.textures.insert(jsx::to_lower(&jsx::trim(name)), (index, mask));
         index
     }
@@ -613,6 +630,10 @@ impl PartMaterials {
 
     pub fn texture_mask(&self, index: f64) -> Option<f64> {
         js::index_of(index - 1.0, self.masks.len()).map(|i| self.masks[i])
+    }
+
+    pub fn texture_picture(&self, index: f64) -> Option<&DefinedPicture> {
+        js::index_of(index - 1.0, self.pictures.len()).and_then(|i| self.pictures[i].as_ref())
     }
 
     /// The materials defined, in the order they were defined (index BASE + position).
