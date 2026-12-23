@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-23T12:06:00Z",
+    "files-open-as-their-own",
+    "Double-click a file, get a tab",
+    `In the desktop app, a file opened from the Finder or Explorer gets a tab of its own, whatever is open.
+- Select several files and they all open.
+- Drop several files on a drawing and they all come into it.
+- A file that is open already comes to the front.`,
+    "desktop",
+  ),
+  release(
     "2026-12-23T12:00:00Z",
     "archicad-roofs-and-memory",
     "Archicad roofs, and several big projects at once",

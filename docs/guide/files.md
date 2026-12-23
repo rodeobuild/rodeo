@@ -28,7 +28,7 @@ The Start tab is in Rodeo's own layout and in Work Like AutoCAD. The other layou
 
 ### Open, Save and Open Recent
 
-**Open** opens any file Rodeo reads, and a file dropped on the window does too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
+**Open** opens any file Rodeo reads, and files dropped on the window with no drawing open do too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
 
 **Save** writes the drawing back in the format its name shows, when Rodeo writes that format: a `.3dm` as Rhino, a `.vwx` as Vectorworks. The first time, it asks **Overwrite the original file?**. Where the browser allows it (Chrome/Edge File System Access API) it writes back to the same file; otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file. A file Rodeo reads but doesn't write (DWG, Revit, Archicad, 3MF, Blender, CAD parts, pictures, Photoshop, spreadsheets) is named after the file, and **Save** asks where to write, starting on Rodeo's own `.rodeo` file, which keeps everything Rodeo read (see [Rodeo files](#rodeo-files)). If a file can't be read, the drawing named after it is not tied to that file, so **Save** can't write over it.
 
@@ -149,7 +149,9 @@ Editing together, cloud renders and connected drives are not in the app, and AI 
 
 Double-click a file to open it in Rodeo, or choose **Open With › Rodeo**. Rodeo offers itself as an editor for every format it writes, and as a viewer for the rest of the formats it reads. It takes none of them over from another app.
 
-Drop a file on the Rodeo window to open it. Every export and download asks where to save the file.
+A file opened this way gets a tab of its own, whatever is already open. Select several and they open one after another, a tab each. The parts of a model (an OBJ's `.mtl` and pictures, a glTF's `.bin`) go with it when they are selected with it. A file that is open already comes to the front.
+
+Drop files on a drawing to bring them into it, or on the start screen to open them. Vectorworks, Rodeo, Archicad, Revit and Photoshop files always open in tabs of their own. Every export and download asks where to save the file.
 
 ### Previews in Finder
 

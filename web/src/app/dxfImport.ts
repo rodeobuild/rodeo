@@ -301,6 +301,7 @@ async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, sc
   // a sheet with nothing in model space is read from its paper space, and the toast says so
   const from = drawing.space === "paper" ? " from its paper space" : "";
   // the pictures it shows (an SVG's images, given beside it or inside it)
+  takePictures(drawing, siblings);
   const pictures = await fitPictures(drawing, await decodePictures(drawing));
   const views = await namedViewsOf(drawing);
   const placed = await placedUnderlays(drawing, siblings);
@@ -411,6 +412,7 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   const read = await withXrefs(drawing, name, (xrefs) => reader.read(xrefs, images), options, reader.source);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
+  takePictures(meshed, options.siblings);
   const pictures = await fitPictures(meshed, await decodePictures(meshed));
   const views = await namedViewsOf(meshed);
   const placed = await placedUnderlays(meshed, options.siblings);
@@ -420,6 +422,24 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
   underlayNote(meshed, placed);
+}
+
+/** The files given beside a drawing that it took: its xrefs, the pictures it shows, the PDFs under it. */
+const taken = new WeakSet<Blob>();
+
+/** Whether a drawing read since took `file`, given beside it (one that didn't need it leaves it to open by itself). */
+export function wasTaken(file: Blob): boolean {
+  return taken.has(file);
+}
+
+/** Marks the pictures among `siblings` that `drawing` shows, in the model or on a sheet, as taken. */
+function takePictures(drawing: DxfDrawing, siblings: readonly File[] | undefined): void {
+  if (!siblings?.length) return;
+  const shown = new Set<string>();
+  for (const d of [drawing, ...(drawing.layouts ?? []).map((l) => l.paper)]) {
+    for (const e of d.entities) if (e.shape.kind === "picture") shown.add(fileNameOf(e.shape.file).toUpperCase());
+  }
+  for (const f of siblings) if (shown.has(f.name.toUpperCase())) taken.add(f);
 }
 
 /** The pictures among `files`, by upper-case base name, as the DXF reader looks an IMAGE's file up. */
@@ -952,6 +972,7 @@ async function sourcesFor(
     if (!file) continue;
     try {
       const source = await sourceOf(file, dxfSourceOf, dwgSourceOf);
+      taken.add(file.file);
       out.set(key, source);
       queue.push(...source.xrefs);
     } catch (err) {
@@ -998,7 +1019,13 @@ function missingXrefs(drawing: DxfDrawing, sources: ReadonlyMap<string, XrefSour
 async function placedUnderlays(drawing: DxfDrawing, siblings: readonly File[] | undefined): Promise<PlacedUnderlay[]> {
   if (!drawing.underlayFrames?.length) return [];
   const session = store.session;
-  return underlayPages(drawing, pdfFilesIn(siblings), drawing.mmPerUnit, { text: session?.canAdd("text") ?? false, pictures: session?.canAdd("image") ?? false });
+  const pdfs = pdfFilesIn(siblings);
+  const placed = await underlayPages(drawing, pdfs, drawing.mmPerUnit, { text: session?.canAdd("text") ?? false, pictures: session?.canAdd("image") ?? false });
+  for (const { frame } of placed) {
+    const pdf = pdfs.get(fileNameOf(frame.file).toUpperCase());
+    if (pdf) taken.add(pdf);
+  }
+  return placed;
 }
 
 /** The drawing without the clip outlines of the underlays whose pages are drawn (the pages take their place). */

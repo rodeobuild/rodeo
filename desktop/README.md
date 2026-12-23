@@ -176,7 +176,8 @@ node test/gates.mjs tauri --work /tmp/rodeo-gates --demo /tmp/rodeo-gates/demo.v
 - `test/mem.py` is how memory is counted: `phys_footprint` (Activity Monitor's Memory column) summed over every process macOS holds the app responsible for, which is what catches WebKit's helper processes.
 - The test build has its own identifier (`build.rodeo.desktop.test`), so its settings and recovery copies are apart from the real app's. Its window floats above others and never takes the keyboard, because a covered WebKit view draws nothing.
 - `test/update.mjs` runs an update for real on a Mac: an old copy of the test build refuses releases that are not what they say, then downloads a newer one, installs it over itself and starts again. Its head says how to make the two builds.
-- Unit checks: `cargo test` in `src-tauri`, and in `web/`: `npx tsx src/app/shellFiles.check.ts`, `src/app/recoveryShell.check.ts`, `src/platform/shell.check.ts`, `src/features/desktop/update.check.ts`.
+- `web/scripts/shell-check/opens.cjs` checks what becomes of files the shell hands the page, opened or dropped, one or several, through a stand-in shell and a dev editor. The shell marks a file let go over the window `dropped`; the page brings it into the drawing there, and opens any other as a drawing of its own.
+- Unit checks: `cargo test` in `src-tauri`, and in `web/`: `npx tsx src/app/shellFiles.check.ts`, `src/app/openGroups.check.ts`, `src/app/recoveryShell.check.ts`, `src/platform/shell.check.ts`, `src/features/desktop/update.check.ts`.
 
 Not automated: real keystrokes (⌘Q, ⌘S, ⌘Z, ⌘C/⌘V in a text field), the native Open and Save dialogs, a double click in the Finder, a drop on the window, and anything on Windows or Linux. Try those by hand before a release.
 

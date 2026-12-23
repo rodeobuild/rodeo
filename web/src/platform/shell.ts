@@ -179,8 +179,11 @@ export interface ShellCommands {
 
 /** What the shell tells the page. */
 export interface ShellEvents {
-  /** files to open: a double click in the file manager, a drop on the window or the app's icon, a second launch */
-  open: ShellFile[];
+  /**
+   * files to open: a double click in the file manager, a drop on the app's icon, a second launch; and, marked
+   * `dropped`, files let go over the window, which come into the drawing open there. (An older shell marks none.)
+   */
+  open: (ShellFile & { readonly dropped?: boolean })[];
   /** files are being dragged over the window (true) or have left it (false) */
   drag: boolean;
   /** the user asked to close the window; the page answers with window_close when that is fine */

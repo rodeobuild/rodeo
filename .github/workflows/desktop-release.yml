@@ -206,6 +206,7 @@ jobs:
           set -eu
           npx tsx src/platform/shell.check.ts
           npx tsx src/app/shellFiles.check.ts
+          npx tsx src/app/openGroups.check.ts
           npx tsx src/app/recoveryShell.check.ts
           npx tsx src/app/asleep.check.ts
           npx tsx src/features/desktop/update.check.ts

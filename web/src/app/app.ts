@@ -28,7 +28,7 @@ import { write3dmFile } from "./rhinoWrite.ts";
 import { writeModelFile } from "./modelWrite.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
-import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
+import { chooseSaveTarget, download, downloadBlob, type HandedFile, type HandedHow, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
 import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater, restInflaters } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
@@ -50,7 +50,7 @@ import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
 import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmFormatOf, warmRecentFormats } from "./formatWarm.ts";
 import { holdsPictures, warmPictures } from "./picturesWarm.ts";
-import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
+import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes, wasTaken } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
 import { drawOriginMarker } from "./origin.ts";
@@ -131,7 +131,8 @@ import { visualizationPalette } from "./panels/visualization.ts";
 import { Renderer } from "./renderer.ts";
 import { Scene } from "./scene.ts";
 import { composesByPage, pageFactor } from "./pageCompose.ts";
-import { asHandle, fileFor, readByShell, ShellHandle } from "./shellFiles.ts";
+import { type Opening, openingsOf } from "./openGroups.ts";
+import { asHandle, fileFor, readByShell, shellFileOf, ShellHandle } from "./shellFiles.ts";
 import { contourCurves } from "./siteModel.ts";
 import { installShortcuts } from "./shortcuts.ts";
 import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
@@ -437,6 +438,11 @@ function openTakesName(name: string): boolean {
   return formatOfName(name) !== null || importsIntoDrawing(name) || isImageName(name) || isRevitName(name) || isArchicadName(name) || exportAdvice(name) !== null || /\.(zip|bcf|bcfzip)$/i.test(name);
 }
 
+/** Whether a file is always a drawing of its own, never brought into the one open. */
+function opensAlone(name: string): boolean {
+  return isArchicadName(name) || isRevitModelName(name) || isRodeoName(name) || /\.(vwx|sta|mcd|psd|psb)$/i.test(name);
+}
+
 /**
  * A file whose name is no guide to what it is (a .vwx or .sta that isn't a Vectorworks drawing, no extension, or one
  * Open has no route for), judged by its bytes. When they are a format Rodeo reads: renamed for it, to be opened as it.
@@ -598,6 +604,12 @@ export class App {
   private detachSession: (() => void) | null = null;
   /** cancels the drawing being opened, while one is (see openReading) */
   private cancelOpening: (() => void) | null = null;
+  /** the files being opened from the menus, a list or a sleeping tab, for files handed over meanwhile to wait for */
+  private readonly underWay = new Set<Promise<unknown>>();
+  /** called when the opening under way is cancelled (untilOver) */
+  private readonly onCancel = new Set<() => void>();
+  /** the last of the files handed over (handedOver), or null when none has been */
+  private handed: Promise<void> | null = null;
   /** created the first time the 3D view is shown (three.js loads then) */
   private view3d: View3D | null = null;
   /** where each view pane's 3D view was left, by pane, while another has the live view */
@@ -1472,20 +1484,7 @@ export class App {
       menuBar.drawing(e.clientX, e.clientY, under, behind, coincident, pick);
     });
     installCoincidentKey(this.canvas, this.scene, this.view);
-    // pictures dropped on an open drawing are imported together, as Import Image File(s) does
-    installFileDrop((dropped, droppedHandle, all) => {
-      // an OBJ, 3DS, PLY, glTF, DXF, shapefile, VRML/X3D or Allplan file dropped with its other files (.mtl, .bin and pictures, .dbf and .prj, Inlines, animation.cfg) leads them
-      const lead = all.find((f) => /\.(obj|3ds|ply|gltf|dxf|shp|wrl|wrz|x3d|x3dv|x3dz|ndw)$/i.test(f.name));
-      const file = lead ?? dropped;
-      const handle = !lead || lead === dropped ? droppedHandle : Promise.resolve(null);
-      const pictures = all.filter((f) => isImageName(f.name));
-      // plug-ins for other CAD programs go to their installer (features/cadplugins)
-      if (filesTaken(all)) return;
-      if (store.session && isImageName(file.name) && !lead) void importImages(pictures, this.view);
-      else if (store.session) void this.openDropped(file, handle, all);
-      // with no drawing open, the file opens as a drawing of its own, named after it (also when the desktop app is handed it)
-      else void handle.then((h) => this.openNamed(file, file.name, h, null, all));
-    });
+    installFileDrop((files, how) => this.handedOver(files, how));
     void loadRecent();
     let carriedBack = (): void => {};
     this.carriedBack = new Promise<void>((resolve) => (carriedBack = resolve));
@@ -1964,7 +1963,7 @@ export class App {
    * read is refused by name.
    */
   private async openPicked(picked: PickedFile): Promise<void> {
-    await this.openNamed(picked.file, picked.name, picked.handle, null, []);
+    await this.during(this.openNamed(picked.file, picked.name, picked.handle, null, []));
   }
 
   /**
@@ -1973,7 +1972,7 @@ export class App {
    * the drawing's save target only when Rodeo writes the file's format. Resolves true when a drawing opened.
    */
   async openAnyFile(file: Blob, name: string, opts: { handle?: FileSystemFileHandle | null; source?: DocumentSource | null } = {}): Promise<boolean> {
-    return this.openNamed(file, name, opts.handle ?? null, opts.source ?? null, []);
+    return this.during(this.openNamed(file, name, opts.handle ?? null, opts.source ?? null, []));
   }
 
   /**
@@ -2017,8 +2016,8 @@ export class App {
     }
     const named = keptAs({ name, handle, source });
     // the file is already open in a tab: that tab comes to the front
-    if (named.handle && !inPlace) {
-      const open = await this.tabOfHandle(named.handle);
+    if (!inPlace) {
+      const open = (named.handle && (await this.tabOfHandle(named.handle))) || this.tabMadeFrom(file);
       if (open) {
         this.switchDrawing(open);
         toast(`${name} is open already.`, "info");
@@ -2433,6 +2432,94 @@ export class App {
     }
   }
 
+  /** `opening`, noted while it goes on, for files handed over meanwhile to wait for. */
+  private async during<T>(opening: Promise<T>): Promise<T> {
+    this.underWay.add(opening);
+    try {
+      return await opening;
+    } finally {
+      this.underWay.delete(opening);
+    }
+  }
+
+  /** Resolves when `work` is over, or is a reading that was cancelled (which may go on a while, unheard). */
+  private untilOver(work: Promise<unknown>): Promise<void> {
+    return new Promise((resolve) => {
+      const over = (): void => {
+        this.onCancel.delete(over);
+        resolve();
+      };
+      this.onCancel.add(over);
+      work.then(over, over);
+    });
+  }
+
+  /**
+   * Files dropped on the window, or opened from outside it (the Finder, Open With). Opened, each is a drawing of its
+   * own, as with File > Open. Dropped on an open drawing, each comes into that drawing, but for those that are always
+   * a drawing of their own (a project, a Vectorworks or Rodeo file). They open one at a time, after any handed over
+   * before and whatever is opening now: opening a drawing cancels the one that is.
+   */
+  private handedOver(files: readonly HandedFile[], how: HandedHow): void {
+    const into = how === "dropped" ? store.session : null;
+    // plug-ins for other CAD programs go to their installer (features/cadplugins), a picture dropped on a frame into it:
+    // asked at once, while the drop says where it was
+    const atHand = files.flatMap((f) => f.file ?? []);
+    if (atHand.length && filesTaken(atHand)) return;
+    this.handed = (this.handed ?? this.carriedBack)
+      .then(async () => {
+        while (this.underWay.size) await this.untilOver(Promise.all(this.underWay));
+        await this.openHanded(files, into);
+      })
+      .catch((err: unknown) => toast(`Could not open ${files[0].name}: ${errorMessage(err)}`));
+  }
+
+  /** Opens files handed over together, or brings them into `into`, the drawing they were dropped on; a file that belongs to another goes with it (openGroups.ts). */
+  private async openHanded(files: readonly HandedFile[], into: EditSession | null): Promise<void> {
+    type Loaded = Awaited<ReturnType<HandedFile["load"]>>;
+    const loading = new Map<HandedFile, Promise<Loaded | null>>();
+    const load = (f: HandedFile): Promise<Loaded | null> => {
+      const again = loading.get(f);
+      if (again) return again;
+      const got = f.load().catch((err: unknown) => {
+        toast(`Could not open ${f.name}: ${errorMessage(err)}`);
+        return null;
+      });
+      loading.set(f, got);
+      return got;
+    };
+    const filesOf = async (list: readonly HandedFile[]): Promise<File[]> => (await Promise.all(list.map(load))).flatMap((l) => l?.file ?? []);
+    // the app's plug-ins, whose files aren't at hand: none is named as a drawing is, so nothing big is read to ask
+    if (!files.some((f) => f.file || openTakesName(f.name)) && filesTaken(await filesOf(files))) return;
+
+    const openings = openingsOf(files, meshFormat);
+    const alone = openings.filter((o) => into && opensAlone(o.file.name));
+    const pictures = openings.filter((o) => into && isImageName(o.file.name));
+    const one = async ({ file, beside }: Opening<HandedFile>): Promise<void> => {
+      const got = await load(file);
+      // (let go of unless another takes it too: three big models aren't held at once)
+      if (!openings.some((o) => o.beside.includes(file))) loading.delete(file);
+      if (!got || (wasTaken(got.file) && (into || !/\.(dwg|dxf)$/i.test(file.name)))) return;
+      const all = [got.file, ...(await filesOf(beside))];
+      if (into && this.inFront(into)) await this.openDropped(got.file, Promise.resolve(got.handle), all);
+      else await this.openNamed(got.file, file.name, got.handle, null, all);
+    };
+    const inTurn = async (o: Opening<HandedFile>): Promise<void> => this.untilOver(one(o).catch((err: unknown) => toast(`Could not open ${o.file.name}: ${errorMessage(err)}`)));
+    for (const o of openings) if (!alone.includes(o) && !pictures.includes(o)) await inTurn(o);
+    // pictures come in together, as Import Image File(s) brings them
+    if (pictures.length && into && this.inFront(into)) await importImages((await filesOf(pictures.map((o) => o.file))).filter((f) => !wasTaken(f)), this.view);
+    else for (const o of pictures) await inTurn(o);
+    for (const o of alone) await inTurn(o);
+  }
+
+  /** Whether the drawing `session` is in front, brought there when another is; false when it was closed or can't be. */
+  private inFront(session: EditSession): boolean {
+    this.sync();
+    const d = this.drawings.find((o) => o.session === session);
+    if (d && store.session !== session) this.switchDrawing(d);
+    return store.session === session;
+  }
+
   /**
    * A file dropped on an open drawing (openFile). One that comes in as objects (a DXF, DWG, PDF, metafile or 3D model,
    * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in. An Archicad or
@@ -2579,15 +2666,15 @@ export class App {
   private async openRecent(entry: RecentEntry): Promise<void> {
     if (!isVectorworksName(entry.name)) {
       const read = await openRecentEntry(entry);
-      if (read) await this.openNamed(read.file, read.name, read.handle, null, []);
+      if (read) await this.during(this.openNamed(read.file, read.name, read.handle, null, []));
       return;
     }
     let file: Blob | null = null;
-    const opened = await this.openReading(entry.name, async () => {
+    const opened = await this.during(this.openReading(entry.name, async () => {
       const read = await openRecentEntry(entry);
       file = read?.file ?? null;
       return read && { data: read.file, name: read.name, handle: read.handle };
-    });
+    }));
     if (file) tellFileIn(file, entry.name, opened);
   }
 
@@ -2640,9 +2727,12 @@ export class App {
     let cancelled = false;
     const reading = new AbortController();
     const cancel = (): void => {
+      if (cancelled) return;
       cancelled = true;
       reading.abort();
       done();
+      this.underWay.clear();
+      for (const heard of [...this.onCancel]) heard();
     };
     const done = showLoading(`Opening ${label}…`, cancel);
     this.cancelOpening = cancel;
@@ -3068,7 +3158,7 @@ export class App {
       await handle.getFile();
       const file = await fileFor(handle.ref);
       this.waking = d;
-      if (!(await this.openNamed(file, file.name, d.handle ?? asHandle(handle), null, []))) return;
+      if (!(await this.during(this.openNamed(file, file.name, d.handle ?? asHandle(handle), null, [])))) return;
     } catch (err) {
       toast(`Could not open ${baseName(d.name)} again: ${errorMessage(err)}`);
       return;
@@ -4252,6 +4342,20 @@ export class App {
       }
     }
     return null;
+  }
+
+  /**
+   * The open drawing that is `file` as it is on disk now, asleep or not, if any: a file Rodeo doesn't write, so that the
+   * drawing has no handle. (One of another name only had the file come into it.) In an app only.
+   */
+  private tabMadeFrom(file: Blob): OpenDrawing | null {
+    const ref = shellFileOf(file);
+    if (!ref) return null;
+    this.sync();
+    return this.drawings.find((d) => {
+      const own = d === this.waking ? null : (d.asleep?.file ?? fileBehind(d.session, d.handle));
+      return d.name === ref.name && own?.id === ref.id && own.modified === ref.modified && own.size === ref.size;
+    }) ?? null;
   }
 
   private onDocChange(e: ChangeEvent): void {
