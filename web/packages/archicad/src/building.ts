@@ -42,7 +42,7 @@ import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from 
 import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
 import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
-import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
+import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Roof as ArchicadRoof, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
@@ -1236,6 +1236,8 @@ export function archicadCurtainWalls(
 export type RunOf = ((part: Placeable, key: string | null | (() => string | null)) => PartRun | null) & {
   /** Whether the project has a library (`r.library`): the stair and railing parts ask it, whether or not a run has built the TypeScript's copy yet. */
   hasLibrary(): boolean;
+  /** Whether the project packs its libraries (an archive) and the part isn't in them: Archicad has nothing to draw it by either. */
+  missing(part: Placeable): boolean;
 };
 /** The GDL parameter sets a placed part's properties are read into (archicadObjects' gdlSet). */
 type GdlSetOf = (name: string | undefined, params: readonly GdlParam[]) => PropertySets;
@@ -1455,7 +1457,8 @@ export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | nul
     else if (key !== null) runs.set(key, run);
     return run;
   };
-  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library });
+  const packed = r.library?.some((f) => f.library) ?? false;
+  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library, missing: (part: Placeable): boolean => packed && tsLibrary()?.find(part) === null });
 }
 
 /**
@@ -1771,6 +1774,12 @@ export function archicadPlacedObjects(
     }
     if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
       for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
+      continue;
+    }
+    if (!bodies.length && !run && runOf.missing(o)) {
+      // an archive packs every library part it has: one it lacks, Archicad doesn't draw in 3D either (a dot stands for it)
+      if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
+      skip("objects whose library part is missing from the archive");
       continue;
     }
     if (!bodies.length) boxed++;
@@ -3668,6 +3677,10 @@ const UNSEEN_MM3 = 1e6;
  * shows: one taken away only where a shown operator stands (a wall where another crosses it, or under the beam it
  * meets) stays a wall or slab; one made bodies takes its openings with it, cut through it. `walls`, `slabs` and
  * `openings` are changed in place (the walls and slabs left, the openings pointed at them).
+ *
+ * An element trimmed to a roof (its part under the roof kept) is cut last, by the roof from where it stops in it
+ * (trimReach) upwards. A wall its roofs don't divide (it runs out past their edges as high as they are: trimEnds) stays
+ * whole, as Archicad leaves it.
  */
 export function archicadSolidOperations(
   r: ArchicadRead,
@@ -3677,7 +3690,8 @@ export function archicadSolidOperations(
   slabAt: ReadonlyMap<string, { slab: number }>,
 ): void {
   const ops = r.solidOperations?.operations ?? [];
-  if (!ops.length) return;
+  const trims = (r.solidOperations?.trims ?? []).filter((t) => t.keep === "under" && t.target !== t.roof);
+  if (!ops.length && !trims.length) return;
   const { approx, categories, made } = setup;
   const { walls, slabs, objects, openings } = parts;
   // an element's own solid as it was made, before any operation cut it: an object's bodies (those drawn only as
@@ -3700,11 +3714,28 @@ export function archicadSolidOperations(
     return s;
   };
   for (const op of ops) solidOf(op.operator);
-  const byTarget = new Map<string, SolidOperation[]>();
+  for (const t of trims) solidOf(t.roof);
+  const byTarget = new Map<string, Cut[]>();
   for (const op of ops) if (op.target !== op.operator) (byTarget.get(op.target) ?? byTarget.set(op.target, []).get(op.target)!).push(op);
+  const roofs = new Map(r.construction.roofs.map((x) => [x.guid, x]));
+  const wallRead = new Map(r.construction.walls.map((w) => [w.guid, w]));
+  // the trims, after the operations, an element's together: the first carries what its roofs cut past their edges
+  const trimmed = new Map<string, Cut[]>();
+  for (const t of trims) {
+    const roof = roofs.get(t.roof);
+    if (!roof || !solidOf(t.roof)) continue;
+    const cut: Cut = { guid: t.guid, target: t.target, operator: t.roof, kind: "subtract", sweep: 1, lift: trimReach(roof, wallRead.get(t.target), setup) };
+    (trimmed.get(t.target) ?? trimmed.set(t.target, []).get(t.target)!).push(cut);
+  }
+  for (const [target, cuts] of trimmed) {
+    const wall = hosts.get(target)?.wall;
+    const ends = wall === undefined ? [] : trimEnds(wall, walls, cuts.map((c) => ({ tris: solidOf(c.operator)!.tris, lift: c.lift! })));
+    if (!ends) continue;
+    (byTarget.get(target) ?? byTarget.set(target, []).get(target)!).push({ ...cuts[0]!, ends }, ...cuts.slice(1));
+  }
 
   // each target's steps: its operators' solids (swept past its own extent), consecutive subtractions in one step
-  const stepsOf = (list: readonly SolidOperation[], tris: ArrayLike<number>): Step[] => {
+  const stepsOf = (list: readonly Cut[], tris: ArrayLike<number>): Step[] => {
     const box = boundsOf(tris);
     const reach = boxOf(tris);
     const steps: Step[] = [];
@@ -3721,8 +3752,10 @@ export function archicadSolidOperations(
       const closed = closedSolid(o.tris);
       let cutters: number[][];
       if (op.sweep) {
-        const ob = boundsOf(o.tris);
-        cutters = sweptSolids(o.tris, op.sweep, op.sweep > 0 ? Math.max(box.z1, ob.z1) + 1000 : Math.min(box.z0, ob.z0) - 1000, !closed);
+        const from = op.lift ? raised(o.tris, op.lift) : o.tris;
+        const ob = boundsOf(from);
+        cutters = sweptSolids(from, op.sweep, op.sweep > 0 ? Math.max(box.z1, ob.z1) + 1000 : Math.min(box.z0, ob.z0) - 1000, !closed);
+        if (op.ends) cutters.push(...op.ends);
       } else if (closed) cutters = [Array.from(o.tris)];
       else {
         approx("solid element operations by surfaces (not solids) are left out");
@@ -3838,6 +3871,146 @@ export function archicadSolidOperations(
     }
   }
   if (goneSlabs.size) slabs.splice(0, slabs.length, ...slabs.filter((_, i) => !goneSlabs.has(i)));
+}
+
+/** An operation, or an element trimmed to a roof as one: the roof, raised by `lift` (mm), swept up and taken away, and `ends` (trimEnds) with it. */
+interface Cut extends SolidOperation {
+  readonly lift?: number;
+  readonly ends?: readonly number[][];
+}
+
+/** A roof's top this thick (mm) is never cut into by what is trimmed to it, so that its covering always covers. */
+const ROOF_COVER_MM = 20;
+
+/**
+ * How far above a roof's underside (mm, straight up) an element trimmed to it stops: a wall goes up through the roof's
+ * skins, from the lowest, as long as one of its own building materials cuts theirs (the higher intersection priority), and
+ * never into the roof's top ROOF_COVER_MM. 0, the underside, for any other element.
+ */
+function trimReach(roof: ArchicadRoof, wall: ArchicadWall | undefined, setup: ArchicadSetup): number {
+  const { buildingMaterials, composites } = setup;
+  const priorityOf = (index: number): number => buildingMaterials.get(index)?.priority ?? 0;
+  const skinsOf = (e: ArchicadRoof | ArchicadWall): { priority: number; thickness: number }[] =>
+    e.structure === "composite" ? (composites.get(e.composite)?.skins ?? []).map((s) => ({ priority: priorityOf(s.buildingMaterial), thickness: s.thickness * M }))
+    : e.structure === "basic" ? [{ priority: priorityOf(e.buildingMaterial), thickness: e.thickness * M }]
+    : [];
+  if (!wall) return 0;
+  const skins = skinsOf(roof);
+  let reach = 0;
+  for (const own of skinsOf(wall)) {
+    let up = 0;
+    for (let i = skins.length - 1; i >= 0 && skins[i]!.priority < own.priority; i--) up += skins[i]!.thickness;
+    reach = Math.max(reach, up);
+  }
+  return Math.max(Math.min(reach, roof.thickness * M - ROOF_COVER_MM), 0) / Math.cos(roof.slope);
+}
+
+/** A roof an element is trimmed to: its solid, cutting the element `lift` (mm) above its underside. */
+interface TrimRoof {
+  readonly tris: ArrayLike<number>;
+  readonly lift: number;
+}
+
+/** How far apart (mm) a trimmed wall's centreline is looked at. */
+const TRIM_STEP_MM = 5;
+/** A stretch of a wall this long (mm) past its roofs' edges, as high as they are, joins its part above them to its part under them. */
+const STICKS_OUT_MM = 20;
+
+/**
+ * What the roofs a wall is trimmed to cut away beyond their edges, as cutters: nothing, but where the wall's end stands in
+ * another wall past the roof's edge (its reference line runs on to the other wall's), the roof's plane carried on over it.
+ * Null when the roofs don't divide the wall: it runs out past their edges, higher than they would be there, for more than
+ * STICKS_OUT_MM of its centreline that is not inside another wall.
+ */
+function trimEnds(wall: number, walls: readonly Wall[], roofs: readonly TrimRoof[]): number[][] | null {
+  const w = walls[wall]!;
+  const [dx, dy] = [w.end.x - w.start.x, w.end.y - w.start.y];
+  const long = Math.hypot(dx, dy);
+  if (!(long > 0)) return [];
+  const top = w.bottom + w.height;
+  // each roof's underside: its triangles that face down, and the plane of the largest (a corner, and its fall along x and y)
+  const unders = roofs.map(({ tris }) => {
+    const faces: number[][] = [];
+    let plane: number[] = [0, 0, Infinity, 0, 0];
+    let most = 0;
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      const t = [tris[i]!, tris[i + 1]!, tris[i + 2]!, tris[i + 3]!, tris[i + 4]!, tris[i + 5]!, tris[i + 6]!, tris[i + 7]!, tris[i + 8]!];
+      const [ux, uy, uz] = [t[3]! - t[0]!, t[4]! - t[1]!, t[5]! - t[2]!];
+      const [vx, vy, vz] = [t[6]! - t[0]!, t[7]! - t[1]!, t[8]! - t[2]!];
+      const nz = ux * vy - uy * vx;
+      if (!(nz < 0)) continue;
+      faces.push(t);
+      if (-nz > most) {
+        most = -nz;
+        plane = [t[0]!, t[1]!, t[2]!, (uy * vz - uz * vy) / nz, (uz * vx - ux * vz) / nz];
+      }
+    }
+    return { faces, plane };
+  });
+  const zOf = (k: number, x: number, y: number): number => {
+    const p = unders[k]!.plane;
+    return p[2]! - (x - p[0]!) * p[3]! - (y - p[1]!) * p[4]! + roofs[k]!.lift;
+  };
+  const over = (x: number, y: number): number =>
+    unders.findIndex((u) =>
+      u.faces.some((t) => {
+        const a = (t[3]! - t[0]!) * (y - t[1]!) - (t[4]! - t[1]!) * (x - t[0]!);
+        const b = (t[6]! - t[3]!) * (y - t[4]!) - (t[7]! - t[4]!) * (x - t[3]!);
+        const c = (t[0]! - t[6]!) * (y - t[7]!) - (t[1]! - t[7]!) * (x - t[6]!);
+        return a <= 0 && b <= 0 && c <= 0;
+      }),
+    );
+  // whether another wall holds a point's stretch from z up to this wall's top
+  const held = (x: number, y: number, z: number): boolean =>
+    walls.some((o, k) => {
+      if (k === wall || !(z > o.bottom && top < o.bottom + o.height + 1)) return false;
+      const [ex, ey] = [o.end.x - o.start.x, o.end.y - o.start.y];
+      const len = Math.hypot(ex, ey) || 1;
+      const along = ((x - o.start.x) * ex + (y - o.start.y) * ey) / len;
+      const across = ((y - o.start.y) * ex - (x - o.start.x) * ey) / len;
+      return along > 0 && along < len && Math.abs(across) < o.thickness / 2;
+    });
+  const n = Math.max(1, Math.ceil(long / TRIM_STEP_MM));
+  const at = (i: number): Pt => ({ x: w.start.x + (dx * (i + 0.5)) / n, y: w.start.y + (dy * (i + 0.5)) / n });
+  const roofAt: number[] = [];
+  for (let i = 0; i < n; i++) roofAt.push(over(at(i).x, at(i).y));
+  const cutters: number[][] = [];
+  let out = 0;
+  for (let i = 0; i < n; ) {
+    if (roofAt[i]! >= 0) {
+      i++;
+      continue;
+    }
+    // a stretch under none of the roofs, from sample i up to (not with) j: the roof beside it is the one carried on
+    let j = i;
+    while (j < n && roofAt[j]! < 0) j++;
+    const roof = i > 0 ? roofAt[i - 1]! : j < n ? roofAt[j]! : -1;
+    if (roof < 0) return [];
+    let higher = false;
+    for (let k = i; k < j; k++) {
+      const { x, y } = at(k);
+      const z = zOf(roof, x, y);
+      if (top <= z) continue;
+      higher = true;
+      if (!held(x, y, z)) out += long / n;
+    }
+    if (higher) {
+      const [a0, a1] = [(long * i) / n - TRIM_STEP_MM, (long * j) / n + TRIM_STEP_MM];
+      const h = w.thickness / 2 + 1;
+      const corner = (a: number, b: number): Pt => ({ x: w.start.x + (dx * a - dy * b) / long, y: w.start.y + (dy * a + dx * b) / long });
+      const ring = [corner(a0, -h), corner(a1, -h), corner(a1, h), corner(a0, h)];
+      cutters.push(Array.from(outward(facesToTriangles(prismFaces(ring, [], (p) => zOf(roof, p.x, p.y), () => top + 1000)), WELD_MM)));
+    }
+    i = j;
+  }
+  return out > STICKS_OUT_MM ? null : cutters;
+}
+
+/** Triangles raised by `by` (mm). */
+function raised(tris: ArrayLike<number>, by: number): number[] {
+  const out = Array.from(tris);
+  for (let i = 2; i < out.length; i += 3) out[i] = out[i]! + by;
+  return out;
 }
 
 /** One step of a target's operations: its operators' solids taken away from it, or only what it shares with them kept. */

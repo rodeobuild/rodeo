@@ -685,6 +685,17 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
                 continue;
             }
         }
+        if bodies.is_empty() && run.is_none() && runs.has_library() && runs.missing(&part_in(&record_of(o, false, src.table))) {
+            // an archive packs every library part it has: one it lacks, Archicad doesn't draw in 3D either (a dot stands for it)
+            if sized {
+                let ax = if a2 == 0.0 || a2.is_nan() { 1.0 } else { a2 };
+                let scaled = P { x: u[0] / ax, y: u[1] / ax };
+                let shape = Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(footprint(corner, scaled, n, a2, b2))).set("closed", true).0);
+                drawing.push(draw_row(&storey, &category, shape, outline.clone()));
+            }
+            setup.skip("objects whose library part is missing from the archive", 1.0);
+            continue;
+        }
         if bodies.is_empty() {
             boxed += 1.0;
         }

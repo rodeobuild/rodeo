@@ -1,6 +1,7 @@
 //! solidOperations.ts's reader, step for step: the Solid Element Operations of the file's objects (class 238ba247…, 144 bytes in 23
 //! to 29), each one's target, operator, kind (subtract or intersect) and sweep (1 up, -1 down, 0 none). A record of another length,
-//! link or kind is counted in `problems`. The stage that makes the cuts is building_solid.rs. Operation 506 answers the reader on a
+//! link or kind is counted in `problems`. The elements trimmed to roofs (class 67a3ba1d…, 124 bytes) are read with them. The stage
+//! that makes the cuts is building_solid.rs. Operation 506 answers the reader on a
 //! file's bytes (archicadSolidOperationsWasm.check.ts compares it with the TypeScript's readSolidOperations).
 
 use crate::objects::{f64, guid_text, hex, u32, Object, Objects};
@@ -25,9 +26,38 @@ pub struct SolidOperation {
     pub sweep: i32,
 }
 
-/// The file's operations, in stored order, and how many records couldn't be read.
+/// The class GUID of an element trimmed to a roof.
+pub const ROOF_TRIM_CLASS: &str = "67a3ba1d3d55e64c947c8c24a18df8da";
+/// The link type that names a trim's element and roof.
+const ROOF_TRIM_LINK: &str = "5247399d89aa96438c3d82238d47921e";
+
+/// An element trimmed to a roof, and what is kept of it: the part under the roof, or all of it.
+#[derive(Clone, Debug)]
+pub struct RoofTrim {
+    pub guid: String,
+    /// the element trimmed
+    pub target: String,
+    pub roof: String,
+    /// true: the part under the roof is kept; false: all of it
+    pub under: bool,
+}
+
+impl SolidOperations {
+    /// Whether nothing is cut: no operation, and no trim that keeps only the part under the roof.
+    pub fn cuts_nothing(&self) -> bool {
+        self.operations.is_empty() && !self.trims.iter().any(cuts)
+    }
+}
+
+/// Whether a trim cuts its element (building.ts's filter of the trims).
+pub fn cuts(t: &RoofTrim) -> bool {
+    t.under && t.target != t.roof
+}
+
+/// The file's operations and roof trims, in stored order, and how many records of either couldn't be read.
 pub struct SolidOperations {
     pub operations: Vec<SolidOperation>,
+    pub trims: Vec<RoofTrim>,
     pub problems: usize,
 }
 
@@ -41,7 +71,34 @@ pub fn read_solid_operations(objects: &Objects) -> Result<SolidOperations, Strin
             None => problems += 1,
         }
     }
-    Ok(SolidOperations { operations, problems })
+    let mut trims = Vec::new();
+    for o in objects.get(ROOF_TRIM_CLASS) {
+        match trim_of(objects, o)? {
+            Some(trim) => trims.push(trim),
+            None => problems += 1,
+        }
+    }
+    Ok(SolidOperations { operations, trims, problems })
+}
+
+fn trim_of(objects: &Objects, o: &Object) -> Result<Option<RoofTrim>, String> {
+    let payload = objects.payload(ROOF_TRIM_CLASS, o)?;
+    let d: &[u8] = &payload;
+    if d.len() < 39 || u32(d, 35) != 25 {
+        return Ok(None);
+    }
+    let sec: i64 = 64;
+    if sec + 59 > d.len() as i64 || u32(d, sec) < 55 || d[(sec + 4) as usize] != 1 || d[(sec + 5) as usize] != 0 || d[(sec + 6) as usize] != 0x04 {
+        return Ok(None);
+    }
+    if hex(d, sec + 7, 16) != ROOF_TRIM_LINK || u32(d, sec + 23) != 2 {
+        return Ok(None);
+    }
+    let keep = u32(d, 46);
+    if (keep != 0 && keep != 2) || u32(d, 50) != 2 {
+        return Ok(None);
+    }
+    Ok(Some(RoofTrim { guid: guid_text(&o.guid), target: hex(d, sec + 27, 16), roof: hex(d, sec + 43, 16), under: keep == 0 }))
 }
 
 fn operation_of(objects: &Objects, o: &Object) -> Result<Option<SolidOperation>, String> {
@@ -76,7 +133,8 @@ fn operation_of(objects: &Objects, o: &Object) -> Result<Option<SolidOperation>,
 }
 
 /// Operation 506: the reader on a file's bytes and the classes to gather (`wanted`, as readArchicad's list): the operations as
-/// { guid, target, operator, kind ("subtract" | "intersect"), sweep } in stored order, and `problems`.
+/// { guid, target, operator, kind ("subtract" | "intersect"), sweep } in stored order, the trims as { guid, target, roof, keep
+/// ("under" | "all") }, and `problems`.
 pub fn read_value(input: &Value) -> Result<Value, String> {
     let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
     let wanted = crate::objects::wanted_of(input.get("wanted"));
@@ -98,5 +156,19 @@ pub fn read_value(input: &Value) -> Result<Value, String> {
             )
         })
         .collect();
-    Ok(Value::Obj(Obj::new().set("operations", Value::Arr(ops)).set("problems", read.problems as f64).0))
+    let trims: Vec<Value> = read
+        .trims
+        .iter()
+        .map(|t| {
+            Value::Obj(
+                Obj::new()
+                    .set("guid", Value::Str(t.guid.clone()))
+                    .set("target", Value::Str(t.target.clone()))
+                    .set("roof", Value::Str(t.roof.clone()))
+                    .set("keep", Value::Str(if t.under { "under" } else { "all" }.to_string()))
+                    .0,
+            )
+        })
+        .collect();
+    Ok(Value::Obj(Obj::new().set("operations", Value::Arr(ops)).set("trims", Value::Arr(trims)).set("problems", read.problems as f64).0))
 }
