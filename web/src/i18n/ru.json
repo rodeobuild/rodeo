@@ -18518,7 +18518,7 @@
   "Illustrator › Menu › Window": "Окно",
   "Illustrator › Menu › Help": "Справка",
   "New Artboard": "Новая монтажная область",
-  "Draw and model in your browser.": "Рисуйте и моделируйте прямо в браузере.",
+  "CAD, set loose.": "CAD без рамок.",
   "Opens Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files. Free and open source.": "Открывает файлы Vectorworks, Revit, AutoCAD, SketchUp, Rhino и Archicad. Бесплатно и с открытым кодом.",
   "Work like the app you know": "Работать как в привычном приложении",
   "Rodeo lays out its menus, tools, words and shortcuts like the app you come from. Change it any time in View › Work Like.": "Rodeo размещает меню, инструменты, подписи и сочетания клавиш так, как в приложении, с которым вы работали раньше. Изменить можно в любое время: Вид › Работать как.",
@@ -24151,7 +24151,7 @@
   "Fits the selected objects, or every visible one.": "Вписывает выделенные объекты или все видимые.",
   "App {0} (iOS)": "Приложение {0} (iOS)",
   "App {0} (Android)": "Приложение {0} (Android)",
-  "Rodeo is a drawing and 3D modelling tool in your browser.": "Rodeo — редактор чертежей и 3D-моделей, который работает в браузере.",
+  "Draw, model and render in one app.": "Чертежи, модели и рендеринг в одном приложении.",
   "Fields and objects move to the second format, and the first is deleted.": "Поля и объекты переходят во второй формат, а первый удаляется.",
   "Ticked fields move to the new format, with their values.": "Отмеченные поля переходят в новый формат вместе со значениями.",
   "Export the assembly as STEP from its app, then import that": "Экспортируйте сборку в STEP из её программы, затем импортируйте этот файл",
@@ -25442,5 +25442,9 @@
   "If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.": "Если настольному приложению всё же не хватит памяти, чертежи вернутся на свои вкладки вместе с несохранёнными изменениями.",
   "The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.": "Цифровая клавиатура вводит длину, пока вы чертите, а в остальное время выбирает 3D-вид, без Tab.",
   "On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.": "На цифровой клавиатуре + и − меняют масштаб, . вписывает выбранное, * меняет проекцию, а с Ctrl вид снизу.",
-  "Zoom In and Zoom Out work in 3D.": "Увеличение и уменьшение масштаба работают в 3D."
+  "Zoom In and Zoom Out work in 3D.": "Увеличение и уменьшение масштаба работают в 3D.",
+  "A house, a stage and a gearbox": "Дом, сцена и редуктор",
+  "The front page and the start screen now play three projects, each from plan to model to render.": "Главная страница сайта и начальный экран теперь показывают три проекта, каждый от плана к модели и рендеру.",
+  "A different one comes first on the start screen each day.": "Каждый день на начальном экране первым идёт другой проект.",
+  "On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.": "На главной странице можно выбрать проект, посмотреть его как план, модель или рендер и повернуть перетаскиванием."
 }

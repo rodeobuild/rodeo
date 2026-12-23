@@ -229,7 +229,7 @@ export function embedPageExtras(url: URL): PageExtras | null {
   const t = live.token;
   const isEmbed = Boolean(embed);
   const title = displayName(live.file_name);
-  const desc = `Shared by ${live.owner_name} on Rodeo. Look around it in 2D and 3D in your browser, with no download or account.`;
+  const desc = `Shared by ${live.owner_name} on Rodeo. Look around it in 2D and 3D, with no download or account.`;
   const q = optionQuery(url.searchParams);
   const shareUrl = `${config.publicUrl}/?share=${t}`;
   const pageUrl = (isEmbed ? `${config.publicUrl}/?embed=${t}` : shareUrl) + (q ? `&${q}` : "");

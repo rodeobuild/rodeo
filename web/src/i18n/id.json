@@ -18777,7 +18777,7 @@
   "Illustrator › Scale…": "Scale…",
   "Illustrator › Workspace": "Workspace",
   "New Artboard": "Papan Gambar Baru",
-  "Draw and model in your browser.": "Gambar dan buat model di browser Anda.",
+  "CAD, set loose.": "CAD, bebas lepas.",
   "Opens Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files. Free and open source.": "Membuka file Vectorworks, Revit, AutoCAD, SketchUp, Rhino, dan Archicad. Gratis dan open source.",
   "Work like the app you know": "Bekerja seperti aplikasi yang Anda kenal",
   "Rodeo lays out its menus, tools, words and shortcuts like the app you come from. Change it any time in View › Work Like.": "Rodeo menata menu, alat, kata, dan pintasannya seperti aplikasi asal Anda. Ubah kapan saja di Tampilan › Bekerja Seperti.",
@@ -24462,7 +24462,7 @@
   "Fits the selected objects, or every visible one.": "Sesuaikan yang dipilih, atau semua objek yang terlihat.",
   "App {0} (iOS)": "Aplikasi {0} (iOS)",
   "App {0} (Android)": "Aplikasi {0} (Android)",
-  "Rodeo is a drawing and 3D modelling tool in your browser.": "Rodeo adalah alat gambar dan pemodelan 3D di browser Anda.",
+  "Draw, model and render in one app.": "Gambar, buat model, dan render dalam satu aplikasi.",
   "Fields and objects move to the second format, and the first is deleted.": "Bidang dan objek pindah ke format kedua, dan format pertama dihapus.",
   "Ticked fields move to the new format, with their values.": "Bidang yang dicentang pindah, beserta nilainya, ke format baru.",
   "Export the assembly as STEP from its app, then import that": "Ekspor rakitan sebagai STEP dari aplikasinya, lalu impor file itu",
@@ -25753,5 +25753,9 @@
   "If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.": "Jika aplikasi desktop tetap kehabisan memori, gambar Anda kembali di tabnya, termasuk perubahan yang belum disimpan.",
   "The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.": "Papan angka mengetik panjang saat Anda menggambar dan memilih tampilan 3D saat tidak, tanpa Tab.",
   "On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.": "Di papan angka, + dan − untuk zoom, . menyesuaikan ke pilihan, * mengganti proyeksi, dan Ctrl melihat dari bawah.",
-  "Zoom In and Zoom Out work in 3D.": "Perbesar dan Perkecil berfungsi di 3D."
+  "Zoom In and Zoom Out work in 3D.": "Perbesar dan Perkecil berfungsi di 3D.",
+  "A house, a stage and a gearbox": "Rumah, panggung, dan gearbox",
+  "The front page and the start screen now play three projects, each from plan to model to render.": "Halaman depan dan layar awal kini menampilkan tiga proyek, masing-masing dari denah ke model hingga render.",
+  "A different one comes first on the start screen each day.": "Setiap hari proyek yang berbeda tampil pertama di layar awal.",
+  "On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.": "Di halaman depan Anda dapat memilih salah satu, melihatnya sebagai denah, model, atau render, dan menyeret untuk memutarnya."
 }

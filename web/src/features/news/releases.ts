@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-23T12:07:00Z",
+    "house-stage-gearbox",
+    "A house, a stage and a gearbox",
+    `The front page and the start screen now play three projects, each from plan to model to render.
+- A different one comes first on the start screen each day.
+- On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.`,
+    "gears",
+  ),
+  release(
     "2026-12-23T12:06:00Z",
     "files-open-as-their-own",
     "Double-click a file, get a tab",

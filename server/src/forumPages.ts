@@ -195,7 +195,7 @@ function listPage(c: Context, categoryId: string | null): Page {
       : `<div class="f-empty"><p class="f-empty-title">Nothing here yet</p>${cat?.staffOnly ? "" : `<p class="f-empty-line">Be the first to post.</p>`}</div>`;
   return {
     title: cat ? cat.name : FORUM_NAME,
-    description: cat ? `${cat.blurb} The ${cat.name} category of the Rodeo forum.` : `${TAGLINE} The community forum for Rodeo, the free browser CAD app.`,
+    description: cat ? `${cat.blurb} The ${cat.name} category of the Rodeo forum.` : `${TAGLINE} The community forum for Rodeo, the free CAD app.`,
     path: withPage(base, page),
     main: `<div class="f-page" data-page="index"${cat ? ` data-category="${esc(cat.id)}"` : ""}>${hero}${categoriesHtml(cat?.id ?? null)}<div class="f-bar">${heading}${add}</div>${list}</div>`,
   };

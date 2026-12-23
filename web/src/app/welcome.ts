@@ -4,7 +4,7 @@
 // ones from the Start tab of the strip (docTabs.ts) or Window > Home Screen; a drawing's tab, Esc or
 // its Back button (where no strip shows the drawings) goes back. Its head says what Rodeo is and
 // holds the ways to start (open a file, or drop one anywhere, fileio.ts; a new drawing; a template)
-// beside the art, a short loop of a plan becoming a model and a render (startArt.ts). Under it, the
+// beside the art, projects going from plan to model to render (startArt.ts). Under it, the
 // drawings opened lately, and the blocks features register there (the free account for someone not
 // signed in, the latest news, the sponsor); then what Rodeo can be: the Work Like picker
 // (looks/picker.ts), whose choice rearranges the editor round the page; then the footer's links. It

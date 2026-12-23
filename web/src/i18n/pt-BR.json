@@ -18590,7 +18590,7 @@
   "Illustrator › Menu › Window": "Janela",
   "Illustrator › Menu › Help": "Ajuda",
   "New Artboard": "Nova prancheta",
-  "Draw and model in your browser.": "Desenhe e modele no seu navegador.",
+  "CAD, set loose.": "CAD sem rédeas.",
   "Opens Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files. Free and open source.": "Abre arquivos do Vectorworks, Revit, AutoCAD, SketchUp, Rhino e Archicad. Gratuito e de código aberto.",
   "Work like the app you know": "Trabalhar como no programa que você conhece",
   "Rodeo lays out its menus, tools, words and shortcuts like the app you come from. Change it any time in View › Work Like.": "O Rodeo organiza menus, ferramentas, nomes e atalhos como no programa de onde você vem. Mude isso quando quiser em Exibir › Trabalhar como.",
@@ -24230,7 +24230,7 @@
   "Fits the selected objects, or every visible one.": "Ajusta os objetos selecionados, ou todos os visíveis.",
   "App {0} (iOS)": "App {0} (iOS)",
   "App {0} (Android)": "App {0} (Android)",
-  "Rodeo is a drawing and 3D modelling tool in your browser.": "O Rodeo é uma ferramenta de desenho e modelagem 3D que roda no navegador.",
+  "Draw, model and render in one app.": "Desenhe, modele e renderize em um só aplicativo.",
   "Fields and objects move to the second format, and the first is deleted.": "Campos e objetos passam para o segundo formato, e o primeiro é excluído.",
   "Ticked fields move to the new format, with their values.": "Os campos marcados passam para o novo formato, com seus valores.",
   "Export the assembly as STEP from its app, then import that": "Exporte a montagem como STEP pelo aplicativo dela e importe esse arquivo",
@@ -25521,5 +25521,9 @@
   "If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.": "Se mesmo assim o app para computador ficar sem memória, seus desenhos voltam nas abas, inclusive com as alterações não salvas.",
   "The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.": "O teclado numérico digita um comprimento enquanto você desenha e escolhe uma vista 3D quando não está desenhando, sem Tab.",
   "On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.": "No teclado numérico, + e − dão zoom, . enquadra a seleção, * muda a projeção e Ctrl olha de baixo.",
-  "Zoom In and Zoom Out work in 3D.": "Mais zoom e Menos zoom funcionam em 3D."
+  "Zoom In and Zoom Out work in 3D.": "Mais zoom e Menos zoom funcionam em 3D.",
+  "A house, a stage and a gearbox": "Uma casa, um palco e uma caixa de engrenagens",
+  "The front page and the start screen now play three projects, each from plan to model to render.": "A página inicial do site e a tela de início agora mostram três projetos, cada um da planta ao modelo e à renderização.",
+  "A different one comes first on the start screen each day.": "A cada dia um projeto diferente aparece primeiro na tela de início.",
+  "On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.": "Na página inicial do site você pode escolher um, vê-lo como planta, modelo ou renderização e arrastar para girá-lo."
 }

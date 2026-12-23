@@ -248,7 +248,7 @@ async function serverPart(): Promise<void> {
       assert.match(r.csp, /frame-ancestors 'self'/);
       assert.equal(r.marker, "guide", "the service worker's marker");
       assert.ok(r.body.includes(`<link rel="canonical" href="${base}/guide" />`));
-      assert.ok(r.body.includes("<title>Rodeo user guide: draw, model and render in your browser</title>"));
+      assert.ok(r.body.includes("<title>Rodeo user guide: draw, model and render</title>"));
     });
 
     await check("GET /guide/files serves that page with its own canonical address", async () => {

@@ -1463,9 +1463,8 @@ async function aboutDialog(): Promise<void> {
     title: "About Rodeo",
     okLabel: "Close",
     body: [
-      h("p", {
-        text: "Rodeo is a drawing and 3D modelling tool in your browser.",
-      }),
+      h("p", { text: "CAD, set loose." }),
+      h("p", { cls: "muted", text: "Draw, model and render in one app." }),
       ...(build ? [h("p", { cls: "muted", text: `Rodeo ${build}` })] : []),
       ...(app ? [h("p", { cls: "muted", text: app })] : []),
       h("p", { cls: "muted", text: "Files you open stay on this computer unless you save them to the cloud." }),

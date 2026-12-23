@@ -18531,7 +18531,7 @@
   "Illustrator › Menu › Window": "窗口",
   "Illustrator › Menu › Help": "帮助",
   "New Artboard": "新建画板",
-  "Draw and model in your browser.": "在浏览器中绘图和建模。",
+  "CAD, set loose.": "CAD，挣脱束缚。",
   "Opens Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files. Free and open source.": "可打开 Vectorworks、Revit、AutoCAD、SketchUp、Rhino 和 Archicad 文件。免费且开源。",
   "Work like the app you know": "仿照你熟悉的软件工作",
   "Rodeo lays out its menus, tools, words and shortcuts like the app you come from. Change it any time in View › Work Like.": "Rodeo 会按你所用软件的方式安排菜单、工具、用语和快捷键。随时可在 视图 › 仿照软件 中更改。",
@@ -24230,7 +24230,7 @@
   "Fits the selected objects, or every visible one.": "适合所选对象，或适合所有可见对象。",
   "App {0} (iOS)": "应用 {0}（iOS）",
   "App {0} (Android)": "应用 {0}（Android）",
-  "Rodeo is a drawing and 3D modelling tool in your browser.": "Rodeo 是一款在浏览器中运行的图形和三维建模工具。",
+  "Draw, model and render in one app.": "绘图、建模和渲染，一个应用全搞定。",
   "Fields and objects move to the second format, and the first is deleted.": "第一个格式的字段和对象会转到第二个格式，然后删除第一个格式。",
   "Ticked fields move to the new format, with their values.": "勾选的字段连同其值会移到新格式中。",
   "Export the assembly as STEP from its app, then import that": "请在其应用程序中把装配体导出为 STEP，然后导入该文件",
@@ -25521,5 +25521,9 @@
   "If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.": "如果桌面应用仍然内存不足，您的图纸会回到各自的标签页，未保存的更改也会保留。",
   "The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.": "绘图时数字小键盘输入长度，不绘图时选择 3D 视图，无需按 Tab。",
   "On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.": "在数字小键盘上，+ 和 − 缩放，. 适合所选对象，* 切换投影，Ctrl 从下方看。",
-  "Zoom In and Zoom Out work in 3D.": "放大和缩小可在 3D 中使用。"
+  "Zoom In and Zoom Out work in 3D.": "放大和缩小可在 3D 中使用。",
+  "A house, a stage and a gearbox": "一座房子、一个舞台和一个齿轮箱",
+  "The front page and the start screen now play three projects, each from plan to model to render.": "网站首页和开始屏幕现在会播放三个项目，每个都从平面图到模型再到渲染。",
+  "A different one comes first on the start screen each day.": "开始屏幕每天先播放不同的项目。",
+  "On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.": "在首页可以选择一个项目，以平面图、模型或渲染方式查看，并拖动来旋转。"
 }
