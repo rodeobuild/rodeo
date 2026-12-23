@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-23T12:00:00Z",
+    "archicad-roofs-and-memory",
+    "Archicad roofs, and several big projects at once",
+    `From posts on the forum.
+- Archicad walls trimmed to a roof stop under it.
+- Archicad's photo trees, bushes and people show their photo, cut out.
+- The desktop app keeps your drawings when its window is left behind others: big ones you haven't changed go to sleep, and a click opens them again.
+- If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.
+- The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.
+- On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.
+- Zoom In and Zoom Out work in 3D.`,
+    "building",
+  ),
+  release(
     "2026-12-22T12:06:00Z",
     "opening-and-saving",
     "Opening and saving, more reliable",
