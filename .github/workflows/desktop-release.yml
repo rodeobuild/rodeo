@@ -1,5 +1,6 @@
 # Builds the Rodeo desktop installers (desktop/, a Tauri 2 app) and attaches them to a GitHub Release.
-# The nightly release (desktop-nightly.yml) does the steps below by itself each night the app changed.
+# The nightly release (desktop-nightly.yml) does the steps below by itself each night the app changed, and
+# desktop-release-retry.yml runs a failed release again.
 # To release: bump "version" in desktop/package.json, desktop/src-tauri/tauri.conf.json and the [package]
 # version in desktop/src-tauri/Cargo.toml, commit that to main, then tag that commit and push the tag:
 #   git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
@@ -96,7 +97,17 @@ jobs:
             name: linux
             args: "--bundles deb,appimage"
             rust_targets: ""
-    runs-on: ${{ matrix.os }}
+    # GitHub is often short of Apple Silicon Macs and drops a job that waits 15 minutes for one, so each further
+    # attempt (desktop-release-retry.yml, or Re-run failed jobs) asks for another kind: every one of them builds
+    # the same universal app
+    runs-on: >-
+      ${{ matrix.name != 'macos' && matrix.os
+      || github.run_attempt == 2 && 'macos-26-intel'
+      || github.run_attempt == 3 && 'macos-15'
+      || github.run_attempt == 4 && 'macos-15-intel'
+      || github.run_attempt == 6 && 'macos-26-intel'
+      || github.run_attempt == 8 && 'macos-15-intel'
+      || matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -447,8 +458,10 @@ jobs:
 
           {
             printf 'Rodeo desktop %s: the whole editor in one installer. It works with the network off, and there is no account.\n\n' "$VERSION"
-            # what changed since the release before this one, by the commits' Conventional Commits types
-            prev=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)
+            # what changed since the last version people could get, by the commits' Conventional Commits types:
+            # a tag whose build never came out is passed over, so its changes are listed here
+            gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' > released.txt
+            prev=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vxF "$TAG" | grep -xF -f released.txt | head -n 1 || true)
             if [ -n "$prev" ]; then
               changes=$(node desktop/scripts/release-version.mjs notes "$prev" "$TAG")
               if [ -n "$changes" ]; then
