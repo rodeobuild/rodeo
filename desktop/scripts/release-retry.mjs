@@ -5,6 +5,7 @@
 //
 //   node desktop/scripts/release-retry.mjs          runs the failed jobs of the newest release again when that can help
 //   node desktop/scripts/release-retry.mjs --dry    says what it would do
+//   node desktop/scripts/release-retry.mjs --wait   first lets a run that is just ending end (WAIT_MS at most)
 //
 // The newest desktop-v* tag is the one that counts: an older one that never came out is covered by it, and its
 // notes start at the last release that did come out (desktop-release.yml).
@@ -18,6 +19,9 @@ import { lastTag } from "./release-version.mjs";
 export const NO_RUNNER_ATTEMPTS = 8;
 /** Attempts in all when a step failed: one more, for a download that broke, then it is a person's to look at. */
 export const BUILD_ATTEMPTS = 2;
+
+/** How long --wait lets a release run finish: its last job starts this, so the run has seconds left. */
+export const WAIT_MS = 3 * 60_000;
 
 /** True for a job GitHub never gave a machine to: it ended without a runner or a step. */
 export const neverStarted = (job) => job.status === "completed" && job.conclusion !== "skipped" && job.conclusion !== "success" && !job.runner_id && (job.steps?.length ?? 0) === 0;
@@ -46,20 +50,29 @@ export const sayItNow = (run, now) => now - Date.parse(run.updated_at) < 75 * 60
 
 const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
 
-function main() {
+/** The newest release as GitHub has it now, for decide(). */
+function look(repo, tag) {
+  if (!tag) return { tag, released: false, run: null, jobs: [] };
+  const released = JSON.parse(gh("api", `repos/${repo}/releases?per_page=30`)).some((r) => r.tag_name === tag && !r.draft);
+  if (released) return { tag, released, run: null, jobs: [] };
+  const run = JSON.parse(gh("api", `repos/${repo}/actions/workflows/desktop-release.yml/runs?branch=${tag}&per_page=1`)).workflow_runs[0] ?? null;
+  const jobs = run ? JSON.parse(gh("api", `repos/${repo}/actions/runs/${run.id}/jobs?per_page=50`)).jobs : [];
+  return { tag, released, run, jobs };
+}
+
+async function main() {
   const repo = process.env.GH_REPO ?? "rodeobuild/rodeo";
   const tag = lastTag();
-  let released = false;
-  let run = null;
-  let jobs = [];
-  if (tag) {
-    released = JSON.parse(gh("api", `repos/${repo}/releases?per_page=30`)).some((r) => r.tag_name === tag && !r.draft);
-    if (!released) {
-      run = JSON.parse(gh("api", `repos/${repo}/actions/workflows/desktop-release.yml/runs?branch=${tag}&per_page=1`)).workflow_runs[0] ?? null;
-      if (run) jobs = JSON.parse(gh("api", `repos/${repo}/actions/runs/${run.id}/jobs?per_page=50`)).jobs;
+  let now = look(repo, tag);
+  if (process.argv.includes("--wait")) {
+    const until = Date.now() + WAIT_MS;
+    while (now.run && now.run.status !== "completed" && Date.now() < until) {
+      await new Promise((done) => setTimeout(done, 10_000));
+      now = look(repo, tag);
     }
   }
-  const { action, why } = decide({ tag, released, run, jobs });
+  const { run } = now;
+  const { action, why } = decide(now);
   const line = action === "rerun" ? `Trying again: ${why}` : action === "give-up" ? `Needs a look: ${why}` : `Nothing to do: ${why}`;
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
@@ -71,4 +84,4 @@ function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

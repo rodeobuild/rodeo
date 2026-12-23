@@ -508,3 +508,18 @@ jobs:
           else
             gh release create "$TAG" --title "Rodeo desktop $VERSION" --notes-file notes.md dist/*
           fi
+
+  # A release that didn't come out asks for another go (desktop-release-retry.yml). It is started from here because
+  # a run the nightly release started sets off no workflow_run event when it ends.
+  retry:
+    needs: [check, build, release]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.release.result != 'success' && startsWith(github.ref, 'refs/tags/desktop-v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start Desktop release retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run desktop-release-retry.yml --ref main -f wait=true
