@@ -287,6 +287,12 @@ export class Recovery {
     }
   }
 
+  /** A copy now of every drawing changed since its last one, whatever the interval: the window has gone out of sight. */
+  async copyPending(): Promise<void> {
+    if (!this.settings().enabled) return;
+    for (const e of [...this.entries.values()]) if (e.pending && !e.writing) await this.copy(e.session);
+  }
+
   async settled(): Promise<void> {
     await Promise.all([...this.entries.values()].map(e => e.chain));
   }

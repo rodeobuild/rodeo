@@ -259,6 +259,16 @@ export function inMobileShell(): boolean {
 }
 
 /**
+ * Whether the page runs in the system's WebKit (the app on a Mac, Linux, iPhone or iPad). WebKit ends a page that
+ * holds more than about 4 GB once its window has been out of sight for 8 minutes, whatever the computer has; in
+ * front it allows about 16 GB (WebKit's MemoryPressureHandler.cpp and PerformanceMonitor.cpp).
+ */
+export function inWebKitShell(): boolean {
+  const os = wire()?.os;
+  return os !== undefined && os !== "windows" && os !== "android";
+}
+
+/**
  * The origin of the Rodeo server the app calls ("https://rodeo.build"), or null: in a browser (whose
  * server is the page's own), or in a shell too old to say.
  */

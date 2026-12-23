@@ -133,6 +133,10 @@
   display: block;
 }
 
+.doc-tab.asleep .doc-tab-name {
+  color: var(--text-3);
+}
+
 /* the dot gives way to the close button where the pointer is */
 .doc-tab.dirty:hover .doc-tab-dot {
   display: none;

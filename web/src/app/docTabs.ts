@@ -32,6 +32,8 @@ export interface DocTab {
   readonly dirty: boolean;
   /** the drawing the window shows */
   readonly front: boolean;
+  /** its memory was let go: picking it opens it from its file again (asleep.ts) */
+  readonly asleep: boolean;
   /** features' marks, before the name */
   readonly marks: readonly TabMark[];
 }
@@ -53,6 +55,7 @@ export interface DocTabActions {
 
 const CLOSE_ICON = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
 const START_ICON = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 5.6 6 2l4.2 3.6"/><path d="M3 5v4.6h6V5"/></svg>`;
+const ASLEEP_ICON = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M10 7.2A4.3 4.3 0 1 1 4.8 2a3.5 3.5 0 0 0 5.2 5.2Z"/></svg>`;
 const NEW_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
 
 const SHOWN_KEY = "openvwx.docTabs";
@@ -294,11 +297,11 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
         e.stopPropagation();
         actions.close(i);
       });
-      const marks = t.marks.map((m) => h("span", { cls: `doc-tab-mark${m.cls ? ` ${m.cls}` : ""}`, html: m.html, attrs: { title: m.title } }));
-      const title = [t.title, ...t.marks.map((m) => m.title)].join("\n");
+      const marks = [...(t.asleep ? [{ html: ASLEEP_ICON, title: "Asleep to save memory" }] : []), ...t.marks].map((m: TabMark) => h("span", { cls: `doc-tab-mark${m.cls ? ` ${m.cls}` : ""}`, html: m.html, attrs: { title: m.title } }));
+      const title = [t.title, ...(t.asleep ? ["Asleep to save memory"] : []), ...t.marks.map((m) => m.title)].join("\n");
       const tab = h(
         "div",
-        { cls: `doc-tab${t.front ? " front" : ""}${t.dirty ? " dirty" : ""}`, attrs: { role: "tab", "aria-selected": String(t.front), tabindex: t.front ? "0" : "-1", title } },
+        { cls: `doc-tab${t.front ? " front" : ""}${t.dirty ? " dirty" : ""}${t.asleep ? " asleep" : ""}`, attrs: { role: "tab", "aria-selected": String(t.front), tabindex: t.front ? "0" : "-1", title } },
         ...marks,
         h("span", { cls: "doc-tab-name", text: names[i] ?? t.name, attrs: { translate: "no" } }),
         h("span", { cls: "doc-tab-dot", attrs: { title: "Unsaved changes" } }),

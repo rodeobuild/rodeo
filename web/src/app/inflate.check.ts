@@ -9,7 +9,7 @@ import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
 import { openVwx } from "@rodeo.build/vwx";
 import type { InflateReply, InflateRequest } from "./inflate.worker.ts";
 
-const cases = ["healthy", "unavailable", "startup", "partial-startup", "deflate-crash", "inflate-crash", "subarray-crash", "pending-crash", "post-throws", "file-save", "blob-save"];
+const cases = ["healthy", "unavailable", "startup", "partial-startup", "deflate-crash", "inflate-crash", "subarray-crash", "pending-crash", "post-throws", "let-go", "file-save", "blob-save"];
 const scenario = process.argv[2];
 if (!scenario) {
   // The pool lives for the page's lifetime: each child is a fresh page, without test-only reset hooks.
@@ -59,7 +59,7 @@ if (!scenario) {
   }
   Object.defineProperty(globalThis, "navigator", { value: { hardwareConcurrency: 3 }, configurable: true });
   Object.defineProperty(globalThis, "Worker", { value: scenario === "unavailable" ? undefined : TestWorker, configurable: true });
-  const { deflater, inflater } = await import("./inflate.ts");
+  const { deflater, inflater, restInflaters } = await import("./inflate.ts");
   const raw = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
   const compressed = deflateChunks(raw);
   const view = (bytes: Uint8Array): Uint8Array => {
@@ -109,15 +109,29 @@ if (!scenario) {
     await assert.rejects(deflater().deflate(raw.slice()), /postMessage refused/);
     mode = "healthy";
     same(await deflater().deflate(raw.slice()), compressed);
+  } else if (scenario === "let-go") {
+    // as a drawing is being read: its inflate was handed out before the workers were let go
+    const decode = inflater();
+    const slice = decode.inflate(compressed.slice(), 0, 0);
+    restInflaters();
+    assert.ok(instances.every((w) => !w.terminated), "at work they stay");
+    same(await slice, raw);
+    restInflaters();
+    assert.equal(instances.length, 2);
+    assert.ok(instances.every((w) => w.terminated), "idle they go");
+    same(await decode.inflate(compressed.slice(), 0, 0), raw);
+    assert.equal(instances.length, 4, "and start again for the next slice");
+    assert.equal(deflater().ahead, 4);
   } else {
     const session = openVwx(blankDrawing("mm"));
     session.addObjects(session.doc.layers()[0].id, Array.from({ length: 20 }, (_, i) => ({ kind: "line", a: { x: i, y: 0 }, b: { x: i + 1, y: 1 } })));
     const { documentBlob, writeToFile } = await import("./writeOut.ts");
     mode = "crash";
     if (scenario === "blob-save") {
-      await assert.rejects(documentBlob(session), /stopped partway/i);
-      const retry = openVwx(new Uint8Array(await (await documentBlob(session)).arrayBuffer()));
-      assert.equal(retry.doc.objects(retry.doc.layers()[0].id).length, 20);
+      // each run lost with its worker is compressed here instead, and the drawing is written whole
+      const written = openVwx(new Uint8Array(await (await documentBlob(session)).arrayBuffer()));
+      assert.ok(instances.length > 0 && instances.every((w) => w.terminated), "the workers were asked, and stopped");
+      assert.equal(written.doc.objects(written.doc.layers()[0].id).length, 20);
     } else {
       const original = blankDrawing("mm");
       let persisted: Uint8Array = original;

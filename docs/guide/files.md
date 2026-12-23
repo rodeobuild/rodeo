@@ -161,7 +161,14 @@ On a Mac with the desktop app installed, Finder shows the picture that a Revit, 
 
 The app keeps its autosave copies in a folder on the computer. They are streamed from the drawing, so a drawing of any size is copied, and the 150 MB limit of the browser does not apply. A drawing of 256 MB or more is copied at most every 15 minutes.
 
-After a crash, the copy is offered when Rodeo next starts.
+After a crash, the copy is offered when Rodeo next starts. A window out of sight for half a minute has its unsaved changes copied at once.
+
+### Big drawings and memory
+
+A Mac lets the window Rodeo runs in hold up to about 16 GB while it can be seen, and only about 4 GB once it has been hidden or covered for 8 minutes, however much memory the Mac has. Two or three big projects are more than that. So:
+
+- When the window has been out of sight for 3 minutes, big drawings (files of 10 MB or more) in the tabs behind the front one go to sleep. Their tabs stay, with a moon. Click one and Rodeo opens the drawing from its file again, at the layer and view you left. Only a drawing with nothing changed since it opened sleeps: one you have edited stays awake.
+- If Rodeo runs out of memory all the same, it restarts, says so, and puts your drawings back in their tabs. The one you were in opens again, unsaved changes come back from the autosave copies, and the others open when you click them.
 
 ### Updates
 
@@ -225,6 +232,7 @@ Each drawing opened goes in a tab of its own, so you can work on several at once
 - **File › Close All** closes them all (Cancel on one stops there).
 - **File › Quit Rodeo** (**Exit** on Windows and Linux) closes every drawing the same way and then the window. In a browser tab the browser may not let a page close itself: the tab then stays on the start screen.
 - **Window › Drawings** lists them.
+- In the desktop app, a moon on a tab means its drawing is asleep to save memory: a click opens it again (see [Big drawings and memory](#big-drawings-and-memory)).
 - **Window › Show Document Tabs** hides the strip.
 - **Window › Home Screen** brings [the Start tab's page](#the-start-screen) to the front, as a click on the Start tab does (a drawing's tab or <kbd>Esc</kbd> returns).
 
