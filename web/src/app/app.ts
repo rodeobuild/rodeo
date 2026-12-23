@@ -2435,9 +2435,15 @@ export class App {
 
   /**
    * A file dropped on an open drawing (openFile). One that comes in as objects (a DXF, DWG, PDF, metafile or 3D model,
-   * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in.
+   * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in. An Archicad or
+   * Revit project is a drawing of its own whatever is open, so it opens as one (openNamed) and is kept as the file it
+   * came from: the apps let it sleep on that file, and bring it back from it (asleep.ts).
    */
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
+    if (isArchicadName(file.name) || isRevitModelName(file.name)) {
+      await this.openNamed(file, file.name, await handle, null, all);
+      return;
+    }
     const keep = this.keepImported();
     warmFormatOf(file.name);
     noteFormatOpened(file.name);
@@ -3023,7 +3029,9 @@ export class App {
     }
     this.redrawTabs();
     restInflaters();
-    await giveBackMemory(gone);
+    const asked = await giveBackMemory(gone);
+    // (in the trail of a report: how many slept, and whether WebKit let them go)
+    if (gone.length > 0) note(`out of sight: ${gone.length} asleep, ${gone.filter((g) => !g.deref()).length} let go, ${asked / 2 ** 30} GB asked for`);
   }
 
   /** The file `d` can sleep on, or null when it stays awake: in front, small, edited, at work, or not a file's own. */

@@ -111,20 +111,23 @@ const GOES = { least: 3, most: 16 };
  * Has WebKit give back what the page has let go, `gone` with it. WebKit looks for that only as more room is asked
  * for, and a page out of sight asks for none, so what a sleeping drawing held would still count against
  * the page. The buffers asked for here are never written to, so they take up no memory themselves. It goes on
- * until `gone` is freed, or the window is back.
+ * until `gone` is freed, or the window is back. Resolves with the bytes asked for in all. (They are counted because
+ * a buffer nothing is done with is dead code to the minifier: it took the asking out, and only the built app showed it.)
  */
-export async function giveBackMemory(gone: readonly WeakRef<object>[]): Promise<void> {
+export async function giveBackMemory(gone: readonly WeakRef<object>[]): Promise<number> {
+  let asked = 0;
   for (let go = 0; go < GOES.most; go++) {
     if (go > 0) await new Promise((r) => setTimeout(r, 2000));
-    if (document.visibilityState !== "hidden") return;
-    if (go >= GOES.least && gone.every((g) => !g.deref())) return;
+    if (document.visibilityState !== "hidden") break;
+    if (go >= GOES.least && gone.every((g) => !g.deref())) break;
     try {
-      for (let i = 0; i < ROOM; i++) new ArrayBuffer(BUFFER);
+      for (let i = 0; i < ROOM; i++) asked += new ArrayBuffer(BUFFER).byteLength;
     } catch {
       // no room to ask for: WebKit has collected by now, trying to find some
-      return;
+      break;
     }
   }
+  return asked;
 }
 
 /** Resolves once the window can be seen (at once when it can be now). */

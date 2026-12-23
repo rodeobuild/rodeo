@@ -94,6 +94,24 @@ show("visible");
 await Promise.resolve();
 check(seen, "and what waits for the window goes on when it is back");
 
+// as the editor is built: the minifier once took out the buffers that make WebKit collect, being asked for and never used
+const { build } = await import("vite");
+const entry = "\0asleep-entry";
+const built = await build({
+  configFile: false,
+  logLevel: "silent",
+  build: { write: false, target: "es2022", rollupOptions: { input: entry } },
+  plugins: [
+    {
+      name: "entry",
+      resolveId: (id: string) => (id === entry ? id : null),
+      load: (id: string) => (id === entry ? `import { giveBackMemory } from ${JSON.stringify(new URL("./asleep.ts", import.meta.url).pathname)};\nvoid giveBackMemory([]);` : null),
+    },
+  ],
+});
+const code = [built].flat().flatMap((b) => ("output" in b ? b.output : [])).map((o) => ("code" in o ? o.code : "")).join("\n");
+check(code.includes("visibilityState") && /new ArrayBuffer\(/.test(code), "the built page still asks for the room that makes WebKit collect");
+
 console.log(failed ? `${failed} failed` : "all asleep checks passed");
 process.exit(failed ? 1 : 0);
 
