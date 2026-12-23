@@ -9,7 +9,7 @@ import { store } from "./state.ts";
 import { toolForKey } from "./toolKeys.ts";
 import type { View } from "./view.ts";
 import type { ToolController } from "./tools.ts";
-import { deleteObjects, moveObjects, redo, setSelection, ZOOM_STEP, zoomBy } from "./commands.ts";
+import { deleteObjects, moveObjects, redo, setSelection, ZOOM_STEP, zoomStep } from "./commands.ts";
 import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
@@ -130,10 +130,10 @@ function handleModified(e: KeyboardEvent, deps: ShortcutDeps): boolean {
       redo();
       return true;
     case "+":
-      zoomBy(deps.view, ZOOM_STEP);
+      zoomStep(deps.view, ZOOM_STEP);
       return true;
     case "_":
-      zoomBy(deps.view, 1 / ZOOM_STEP);
+      zoomStep(deps.view, 1 / ZOOM_STEP);
       return true;
     default:
       return false;

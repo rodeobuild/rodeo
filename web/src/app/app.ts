@@ -22,7 +22,7 @@ import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportGlb } from "@rodeo.build/gltf";
 import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
-import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
+import { attempt, reconcile, setActiveLayer, setSelection, setZoom3d, zoomStep, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { write3dmFile } from "./rhinoWrite.ts";
 import { writeModelFile } from "./modelWrite.ts";
@@ -1298,11 +1298,9 @@ export class App {
       show3d: async () => {
         if (!store.view3d) await this.focus3d();
       },
-      zoom: (factor) => {
-        if (store.view3d) this.view3d?.zoomBy(factor);
-        else zoomBy(this.view, factor);
-      },
+      zoom: (factor) => zoomStep(this.view, factor),
     });
+    setZoom3d((factor) => this.view3d?.zoomBy(factor));
     // the bars over the drawing: shown, moved and rolled up as the palettes' layout keeps them
     palettes.addBar("viewbar", byId("viewbar"));
     palettes.addBar("modebar", byId("modebar"));

@@ -58,7 +58,7 @@ import {
   undo,
   ungroupSelection,
   ZOOM_STEP,
-  zoomBy,
+  zoomStep,
   zoomToSelection,
   type AlignEdge,
   selectedInWalls,
@@ -775,8 +775,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
     {
       title: "View",
       rows: [
-        { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomBy(view, ZOOM_STEP) },
-        { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomBy(view, 1 / ZOOM_STEP) },
+        { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomStep(view, ZOOM_STEP) },
+        { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomStep(view, 1 / ZOOM_STEP) },
         { label: "Fit to Window", keys: "⌘0", enabled: hasDoc, run: () => actions.fit() },
         { label: "Fit to Objects", tip: "Fits the selected objects, or every visible one.", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
         { label: "Fit to Page Area", why: need.sheetActive, enabled: () => canFitToPage(scene), run: () => fitToPage(scene, view) },
