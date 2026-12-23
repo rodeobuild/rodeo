@@ -9,8 +9,9 @@
 // Window > Data Bar Options, as Vectorworks has them: the bar follows the cursor, or shows only
 // once Tab is pressed (and goes again when the object is placed or Esc is pressed); it sits below
 // the cursor or above it; and typing a number while it shows can start its first field (numbers
-// on the main keys and the keypad, the main keys only, or neither, Tab doing it). Kept in this
-// browser.
+// on the keypad only, at first; the main keys and the keypad, the main keys only, or neither, Tab
+// doing it). A keypad number is a value only once there is a point to measure from: before that,
+// and with no tool drawing, the keypad picks 3D views (padView.ts). Kept in this browser.
 //
 // A stage's fields are primary (the tool's own: L and A, ΔX and ΔY, R), secondary (ΔX and ΔY
 // where they aren't its own) or the cursor's location (X and Y). Data Bar Options shows the
@@ -61,8 +62,8 @@ const LOCATION: ReadonlySet<string> = new Set(["x", "y"]);
 /** Values by field key. Lengths are millimetres (world units), angles degrees. */
 export type BarValues = Record<string, number>;
 
-/** What typing a number does while the bar shows: start its first field from the main keys and the keypad, the main keys only, or nothing. */
-type Instant = "keypad" | "keyboard" | "none";
+/** What typing a number does while the bar shows: start its first field from the keypad only, the main keys and the keypad, the main keys only, or nothing. */
+type Instant = "pad" | "keypad" | "keyboard" | "none";
 
 /** The fields shown: the primary ones, those and the secondary ones, or all. */
 type Shown = "primary" | "secondary" | "all";
@@ -72,7 +73,8 @@ interface Options {
   readonly floating: boolean;
   /** above the cursor rather than below it */
   readonly above: boolean;
-  readonly instant: Instant;
+  /** null until chosen: see instantNow */
+  readonly instant: Instant | null;
   readonly fields: Shown;
   /** Tab past the last field shown brings out the others; otherwise it goes back to the first */
   readonly autoCycle: boolean;
@@ -81,8 +83,7 @@ interface Options {
 }
 
 const OPTIONS_KEY = "openvwx.dataBar";
-// typing a number does nothing unless chosen: the main keys' 3 shows the 3D view
-const DEFAULT_OPTIONS: Options = { floating: true, above: false, instant: "none", fields: "primary", autoCycle: true, afterDatum: false };
+const DEFAULT_OPTIONS: Options = { floating: true, above: false, instant: null, fields: "primary", autoCycle: true, afterDatum: false };
 
 let options: Options = loadOptions();
 
@@ -90,12 +91,20 @@ function loadOptions(): Options {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? "{}");
     const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-    const instant: Instant = r.instant === "keypad" || r.instant === "keyboard" ? r.instant : "none";
+    const instant = (["pad", "keypad", "keyboard", "none"] as const).find((i) => i === r.instant) ?? null;
     const fields: Shown = r.fields === "secondary" || r.fields === "all" ? r.fields : "primary";
     return { floating: r.floating !== false, above: r.above === true, instant, fields, autoCycle: r.autoCycle !== false, afterDatum: r.afterDatum === true };
   } catch {
     return DEFAULT_OPTIONS;
   }
+}
+
+/**
+ * What a typed number does now. Until one is chosen the keypad's start a value and the main keys' don't (3 shows
+ * the 3D view); laid out as Vectorworks neither does, as Vectorworks waits for Tab.
+ */
+function instantNow(): Instant {
+  return options.instant ?? (document.documentElement.dataset.look === "vectorworks" ? "none" : "pad");
 }
 
 function setOptions(next: Partial<Options>): void {
@@ -111,12 +120,13 @@ function setOptions(next: Partial<Options>): void {
 
 /** Window > Data Bar Options: a ticked toggle for each on/off option, and the three-way choices as a group of rows, the one in force ticked. */
 export function dataBarOptionRows(): Row[] {
-  const instant = (label: string, value: Instant): Row => ({ label, checked: () => options.instant === value, run: () => setOptions({ instant: value }) });
+  const instant = (label: string, value: Instant): Row => ({ label, checked: () => instantNow() === value, run: () => setOptions({ instant: value }) });
   const shown = (label: string, value: Shown): Row => ({ label, checked: () => options.fields === value, run: () => setOptions({ fields: value }) });
   return [
     { label: "Use Floating Data Bar Only When Tab Key Is Pressed", checked: () => !options.floating, run: () => setOptions({ floating: !options.floating }) },
     { label: "Show Floating Data Bar Above SmartCursor Cues", checked: () => options.above, run: () => setOptions({ above: !options.above }) },
     "-",
+    instant("Allow Only Numeric Keypad Entry for Instant Data Bar Activation", "pad"),
     instant("Allow Numeric Keypad Entry for Instant Data Bar Activation", "keypad"),
     instant("Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation", "keyboard"),
     instant("Do Not Allow Instant Data Bar Activation", "none"),
@@ -402,12 +412,14 @@ export class DataBar {
 
   /**
    * Instant activation: a number typed while the bar shows, and nothing in it has focus, starts
-   * its first field (keypad numbers too, when Data Bar Options allows them). True when it did.
+   * its first field, from the keys Data Bar Options allows. A keypad number only once the tool measures
+   * from a point: until then it picks a 3D view. True when it did.
    */
   instantKey(e: KeyboardEvent): boolean {
-    if (options.instant === "none" || !this.root || this.root.hidden || this.hasFocus()) return false;
+    const instant = instantNow();
+    if (instant === "none" || !this.root || this.root.hidden || this.hasFocus()) return false;
     if (e.metaKey || e.ctrlKey || e.altKey || !/^[0-9.,-]$/.test(e.key)) return false;
-    if (e.code.startsWith("Numpad") && options.instant !== "keypad") return false;
+    if (e.code.startsWith("Numpad") ? instant === "keyboard" || !this.measures() : instant === "pad") return false;
     const first = this.shownInputs()[0];
     if (!first) return false;
     first.focus();
@@ -415,6 +427,11 @@ export class DataBar {
     first.setSelectionRange(1, 1);
     first.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
+  }
+
+  /** Whether the tool asks for more than a place: a length, an angle, a size. */
+  private measures(): boolean {
+    return this.stage?.fields.some((f) => !LOCATION.has(f.key)) ?? false;
   }
 
   /**

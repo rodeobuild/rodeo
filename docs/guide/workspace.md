@@ -315,7 +315,7 @@ The data bar shows live coordinates, length and angle; <kbd>Tab</kbd> lets you t
 
 - **Use Floating Data Bar Only When Tab Key Is Pressed**, a toggle: ticked, the bar shows only once Tab is pressed
 - **Show Floating Data Bar Above SmartCursor Cues**, a toggle: off, the bar shows below the cursor
-- **Allow Numeric Keypad Entry for Instant Data Bar Activation**, **Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation** or **Do Not Allow Instant Data Bar Activation** (the default, so the 3 key keeps showing the 3D view): whether a number typed while the bar shows starts its first field, from keypad numbers too, the main keys only, or neither
+- Whether a number typed while the bar shows starts its first field, without <kbd>Tab</kbd>: **Allow Only Numeric Keypad Entry for Instant Data Bar Activation** (the default), **Allow Numeric Keypad Entry for Instant Data Bar Activation** (the main keys too), **Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation** (the main keys only) or **Do Not Allow Instant Data Bar Activation** (neither; the default laid out as Vectorworks). Keypad numbers are values only once a tool has its first point and asks for a length or a size. Before that, and with no tool drawing, they pick [3D views](3d-view-rendering.md)
 - **Show Only Primary Fields on Data Bar**, **Show Primary and Secondary Fields on Data Bar** or **Show Primary, Secondary, and Cursor Location Fields on Data Bar**: which fields it shows
 - **Auto Cycle to Non-Displayed Fields When Tabbing Past Last Field**, a toggle, on at first
 - **Show Floating Data Bar After Datum Creation**, a toggle, off at first
