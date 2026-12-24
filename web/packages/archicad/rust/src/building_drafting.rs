@@ -1543,7 +1543,8 @@ const PLAN_META_CLASS: &str = "ba0d826fd47cd743bec2f8c75b687d63";
 const PROJECT_INFO_CLASS: &str = "ea2d06e2fbcfe6488b07a0eefac20d71";
 
 /// An autotext at `at` (a '<') of `text`: its end (after the '>') and its key, when the text holds one there. The keys are
-/// <PROPERTY-…> (a hex GUID after it) or <[A-Z][A-Z0-9_]*>, as building.ts's AUTOTEXT pattern has them.
+/// <PROPERTY-…> (a hex GUID after it), <autotext-…> (letters, digits and dashes) or <[A-Z][A-Z0-9_]*>, as building.ts's AUTOTEXT
+/// pattern has them.
 fn autotext_at(text: &str, at: usize) -> Option<(usize, &str)> {
     let b = text.as_bytes();
     let start = at + 1;
@@ -1555,6 +1556,11 @@ fn autotext_at(text: &str, at: usize) -> Option<(usize, &str)> {
         if j > start + "PROPERTY-".len() && j < b.len() && b[j] == b'>' {
             return Some((j + 1, &text[start..j]));
         }
+    }
+    if text[start..].starts_with("autotext-") {
+        let from = start + "autotext-".len();
+        let end = b[from..].iter().position(|c| !c.is_ascii_alphanumeric() && *c != b'-').map(|n| from + n)?;
+        return (end > from && b[end] == b'>').then(|| (end + 1, &text[start..end]));
     }
     if start < b.len() && b[start].is_ascii_uppercase() {
         let mut j = start + 1;
@@ -1730,8 +1736,15 @@ fn title_blocks(sinks: &mut Sinks, d: &Value, project: &HashMap<String, String>,
     }
 }
 
-/// The autotexts of a view's texts filled by `fill`; `left` takes the keys it leaves.
+/// fillTexts (building.ts): the autotexts of a view's texts filled by `fill`; `left` takes the keys it leaves. A text left with nothing
+/// in it goes.
 fn fill_texts(view: &mut View, fill: &dyn Fn(&str) -> Option<String>, left: &mut Vec<String>) {
+    let is_empty = |text: &Value| match text {
+        Value::Str(s) => s.is_empty(),
+        Value::Str16(units) => units.is_empty(),
+        _ => false,
+    };
+    let mut empty = false;
     for item in view.items.iter_mut() {
         if !matches!(item.get("shape").get("kind"), Value::Str(k) if k == "text") {
             continue;
@@ -1742,7 +1755,11 @@ fn fill_texts(view: &mut View, fill: &dyn Fn(&str) -> Option<String>, left: &mut
             Value::Str16(units) => Value::Str16(fill_autotexts16(units, fill, left)),
             _ => continue,
         };
+        empty |= is_empty(&filled);
         set_shape_text(item, filled);
+    }
+    if empty {
+        view.items.retain(|item| !matches!(item.get("shape").get("kind"), Value::Str(k) if k == "text") || !is_empty(item.get("shape").get("text")));
     }
 }
 

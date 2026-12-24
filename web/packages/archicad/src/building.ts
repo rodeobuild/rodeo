@@ -2476,13 +2476,13 @@ export function draftingPictures(placed: readonly PlacedPicture[], setup: Archic
 
 /**
  * The autotexts a title block's texts hold, which Archicad replaces with values when it prints. The keys, in one place:
- *   - a Project Info key (PROJECTNAME, SITECITY…): its value, or empty when Project Info holds none;
+ *   - a Project Info key (PROJECTNAME, SITECITY…, autotext-SITE-1 for a custom field): its value, or empty when it has none;
  *   - LAYOUTID and LAYOUTNAME, on a layout's own sheet: the sheet's number and name (the navigator's "<number> <name>");
  *   - SHORTDATE: the day the file was saved, as day/month/year in UTC (a stand-in for the date Archicad prints on the sheet).
  * A key none of these fills stays as it is (and is listed in the approximation). <PROPERTY-…> keys (element properties) stay
  * as they are too. A master layout's own sheet fills only Project Info and SHORTDATE: the layout keys have no single layout.
  */
-const AUTOTEXT = /<(PROPERTY-[0-9A-Fa-f-]+|[A-Z][A-Z0-9_]*)>/g;
+const AUTOTEXT = /<(PROPERTY-[0-9A-Fa-f-]+|autotext-[0-9A-Za-z-]+|[A-Z][A-Z0-9_]*)>/g;
 
 /** The day a time falls on, day/month/year in UTC (SHORTDATE). */
 function shortDate(day: Date): string {
@@ -2528,6 +2528,18 @@ function fillAutotexts(text: string, fill: (key: string) => string | null, left:
     if (!left.includes(key)) left.push(key);
     return whole;
   });
+}
+
+/** A view's texts with their autotexts filled. One that is left with nothing in it prints nothing, so it goes: a drawing holds no empty text. */
+function fillTexts(view: ArchicadView, fill: (key: string) => string | null, left: string[]): void {
+  let empty = false;
+  for (const it of view.items) {
+    if (it.shape.kind !== "text") continue;
+    const text = fillAutotexts(it.shape.text, fill, left);
+    if (!text) empty = true;
+    it.shape = { ...it.shape, text };
+  }
+  if (empty) view.items = view.items.filter((it) => it.shape.kind !== "text" || it.shape.text !== "");
 }
 
 /** The approximation's list of the keys left as they are: each <KEY>, a property key as <PROPERTY-…>. */
@@ -2666,14 +2678,14 @@ export function archicadDrafting(
     if (kind !== "layout" && kind !== "masterLayout") continue;
     const sheet = kind === "layout" ? d.sheets.get(owner) : undefined;
     const fill = autotextFill(source, sheet ? { number: sheet.number ?? "", name: sheet.name } : null);
-    for (const it of v.items) if (it.shape.kind === "text") it.shape = { ...it.shape, text: fillAutotexts(it.shape.text, fill, left) };
+    fillTexts(v, fill, left);
   }
   if (r.drawingPictures) archicadPlacedPictures(r.drawingPictures, a.lineTypes, viewFor, setup, palette);
   // the project's autotexts in a view's picture too: an add-on's drawing keeps their keys
   for (const s of r.drawingPictures?.drawings ?? []) {
     if (!s.kind) continue;
-    const fill = autotextFill(source, null);
-    for (const it of views.get(s.guid)?.items ?? []) if (it.shape.kind === "text") it.shape = { ...it.shape, text: fillAutotexts(it.shape.text, fill, left) };
+    const view = views.get(s.guid);
+    if (view) fillTexts(view, autotextFill(source, null), left);
   }
   if (left.length) approx(`Some title-block autotexts aren't filled in: ${leftAutotexts(left)}`);
 

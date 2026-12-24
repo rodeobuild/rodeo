@@ -16,6 +16,8 @@
 // does not, with holes, with no area, with a picture missing; texts with several lines, none, or a run of no size; dimensions
 // (and a symbol fill over a 1,000 m square with 160 edges: its cells under MAX_SYMBOL_CELLS, its work past MAX_SYMBOL_WORK, drawn by neither)
 // with points on the line, shared points, no direction and a witness; level dimensions with and without a level; hotspots.
+// Made-up title blocks (a layout and its master) fill from the file's own Project Info, whose fields hold no values: keys with nothing
+// to print, a custom field's, ones it does not hold and near misses, and texts left empty, which go.
 // The TypeScript side runs with no module in use (wasm.use(null)). Run from web/:
 //   npx tsx packages/archicad/src/archicadDraftingLoopsWasm.check.ts </dev/null
 // A difference, a hand-off to the TypeScript, or a mismatch in throwing is reported and fails the check.
@@ -465,6 +467,37 @@ for (const path of madeUpOn) {
   const drawn = count(tsOut) - count(tsBase);
   const diff = firstDifference(mod, tsOut);
   check(drawn === 0 && diff === "", `${name}: a symbol fill over a 1,000 m square with 160 edges is drawn by neither (${drawn} TypeScript items${diff ? `; first difference ${diff}` : ""}; TypeScript ${ms(tsMs)}, module ${ms(modMs)})`);
+}
+
+// ---- title blocks: a layout and its master, their autotexts filled from the file's Project Info (its fields are all empty in both)
+for (const path of madeUpOn) {
+  const name = path.split("/").pop() ?? path;
+  const bytes = new Uint8Array(readFileSync(path));
+  const arch = await tsRead(bytes);
+  const [layout, master] = GUIDS as [string, string];
+  const contents = ["<PROJECTNAME>", "Notes: <NOTES>", "<autotext-SITE-1>", "Plot <autotext-SITE-1>, <autotext-SITE-2>", "<autotext-> <autotext-SITE_1> <autotext-SITE-1", "<LAYOUTID> <LAYOUTNAME>", "<NOTES>\r<KEYWORDS>", "<NOTONE>", "<PROPERTY-0A-1B><PROJECT_ID>"];
+  const texts = contents.flatMap((content, i) =>
+    [layout, master].map((owner) => ({
+      guid: GUIDS[2], story: null, layer: 0, order: null, sequence: i, owner, ownerKind: owner === layout ? "layout" : "masterLayout", floor: null, group: null,
+      content, paragraphs: [], runs: [], point: { x: i, y: 0 }, angle: 0, width: 1, height: 1,
+    })),
+  );
+  const d = {
+    lines: [], arcs: [], polylines: [], splines: [], fills: [], texts, dimensions: [], levelDimensions: [], hotspots: [], zones: [], cameras: [],
+    databases: new Map([[layout, "layout"], [master, "masterLayout"]]),
+    databaseNames: new Map([[layout, "A.01 Plan"], [master, "A3"]]),
+    sheets: new Map([[layout, { number: "A.01", name: "Plan", master }]]),
+  };
+  await wasm.use(null);
+  const tsOut = tsDrafting(tsChain(arch), arch, d, new Map(), new Map());
+  await wasm.use(compiled);
+  const mod = wasm.strict(350, { wanted: WANTED, file: bytes, drafting: d, imageFills: [] }) as any;
+  const diff = firstDifference(mod, tsOut);
+  const words = (sheet: string): string[] => (tsOut.views.find((v) => v.name === sheet)?.items ?? []).flatMap((it: any) => (it.shape.kind === "text" ? [it.shape.text as string] : []));
+  const [onLayout, onMaster] = [words("A.01 Plan"), words("A3")];
+  const wanted = ["Notes: ", "Plot , <autotext-SITE-2>", "<autotext-> <autotext-SITE_1> <autotext-SITE-1", "\r", "<NOTONE>", "<PROPERTY-0A-1B>"];
+  const right = onLayout.length === 14 && onMaster.length === 7 && wanted.every((t) => onLayout.includes(t) && onMaster.includes(t)) && onLayout.includes("A.01 Plan") && onMaster.includes("<LAYOUTID> <LAYOUTNAME>");
+  check(right && diff === "", `${name}: made-up title blocks fill the same, texts left empty gone (${onLayout.length} texts on the layout, ${onMaster.length} on its master${diff ? `; first difference ${diff}` : ""})`);
 }
 
 // ---- timing on the largest public project (the chain and the loops, both ways, best of five) --------------------

@@ -23,7 +23,7 @@ export interface PlnPreview {
   readonly height: number;
 }
 
-/** A Project Info field with a value, labelled as Archicad labels it. */
+/** A Project Info field with a value, labelled as the file labels it: by its key where it doesn't (Archicad 30's own fields). */
 export interface PlnField {
   readonly label: string;
   readonly value: string;
@@ -38,7 +38,7 @@ export interface PlnInfo {
   readonly started: Date | null;
   /** the preview Archicad shows when opening the project, when one was saved */
   readonly preview: PlnPreview | null;
-  /** Project Info's filled-in fields, in Archicad's order, then its custom ones */
+  /** Project Info's filled-in fields, in Archicad's order: the custom ones last, or from Archicad 30 last in their group */
   readonly fields: readonly PlnField[];
 }
 
@@ -508,10 +508,74 @@ function pairs(d: Uint8Array, o: number, empty: boolean): { list: [string, strin
   return { list, end: p };
 }
 
+/** A Project Info field as Archicad 30 saves it: its key, its value and its label ("" for Archicad's own, which has none). */
+interface InfoField {
+  readonly key: string;
+  readonly value: string;
+  readonly label: string;
+}
+
+/** The deepest a field is looked for in another's parts (Archicad's own go one deep). */
+const INFO_DEPTH = 8;
+
+/**
+ * A count (01 00, u32) then that many of Archicad 30's fields, from `o`, added to `out` in order, each before its parts;
+ * where they end, or null when the bytes there aren't fields. A field: 01 00, its key, its value, a u32 (1 on the name
+ * orders, else 0), a u32 that is 1 when it has a label, its parts (a count and fields again: the lines of a full address, the
+ * pieces of a full name), its label.
+ */
+function infoFields(d: Uint8Array, o: number, depth: number, out: InfoField[]): number | null {
+  if (depth > INFO_DEPTH || o + 6 > d.length || u16(d, o) !== 1) return null;
+  const n = u32(d, o + 2);
+  if (n > 10_000) return null;
+  let p = o + 6;
+  for (let i = 0; i < n; i++) {
+    if (p + 2 > d.length || u16(d, p) !== 1) return null;
+    const key = utf16(d, p + 2);
+    const value = key && utf16(d, key.end);
+    if (!value || value.end + 8 > d.length) return null;
+    const labelled = u32(d, value.end + 4);
+    if (labelled > 1) return null;
+    const at = out.push({ key: key.text, value: value.text, label: "" }) - 1;
+    const end = infoFields(d, value.end + 8, depth + 1, out);
+    if (end === null) return null;
+    p = end;
+    if (!labelled) continue;
+    const label = utf16(d, p);
+    if (!label) return null;
+    out[at] = { key: key.text, value: value.text, label: label.text };
+    p = label.end;
+  }
+  return p;
+}
+
+/**
+ * Project Info as Archicad 30 saves it: a count (01 00, u32) of groups (project, site, building, contact, client), each 02 00,
+ * its GUID, 01 00, its name, then its fields. All its fields in order, or null when no groups are found, by their shape.
+ */
+function infoGroups(d: Uint8Array): InfoField[] | null {
+  scan: for (let o = 16; o < Math.min(d.length, 4096); o++) {
+    if (o + 6 > d.length || u16(d, o) !== 1) continue;
+    const n = u32(d, o + 2);
+    if (!n || n > 10_000) continue;
+    const fields: InfoField[] = [];
+    let p = o + 6;
+    for (let i = 0; i < n; i++) {
+      if (p + 20 > d.length || u16(d, p) !== 2 || u16(d, p + 18) !== 1) continue scan;
+      const name = utf16(d, p + 20);
+      const end = name && infoFields(d, name.end, 0, fields);
+      if (end === null) continue scan;
+      p = end;
+    }
+    if (fields.length) return fields;
+  }
+  return null;
+}
+
 /**
  * Project Info: its fields as (label, key) pairs, then (key, value) pairs; then its custom fields
  * the same way. The lists are found by their shape: a run of label pairs whose keys the value
- * pairs that follow it all use.
+ * pairs that follow it all use. From Archicad 30 its groups (infoGroups).
  */
 function projectInfo(d: Uint8Array): PlnField[] | null {
   for (let o = 16; o < Math.min(d.length, 4096); o++) {
@@ -526,12 +590,13 @@ function projectInfo(d: Uint8Array): PlnField[] | null {
     if (customValues) fields.push(...filled(customLabels.list, customValues.list));
     return fields;
   }
-  return null;
+  const groups = infoGroups(d);
+  return groups && groups.map((f) => ({ label: f.label || f.key, value: f.value.trim() })).filter((f) => f.value !== "");
 }
 
 /**
  * Project Info's values by key, empty ones too: the autotext names a title block's texts hold (PROJECTNAME, SITECITY…,
- * autotexts.ts). The main list's values, then the custom fields', the same way as projectInfo; null when none is found.
+ * building.ts). The main list's values, then the custom fields', the same way as projectInfo; null when none is found.
  */
 export function projectInfoValues(d: Uint8Array): Map<string, string> | null {
   for (let o = 16; o < Math.min(d.length, 4096); o++) {
@@ -546,7 +611,8 @@ export function projectInfoValues(d: Uint8Array): Map<string, string> | null {
     if (customValues) for (const [key, value] of customValues.list) map.set(key, value.trim());
     return map;
   }
-  return null;
+  const groups = infoGroups(d);
+  return groups && new Map(groups.map((f) => [f.key, f.value.trim()] as [string, string]));
 }
 
 /** The autotext source of a file (autotexts in building.ts): Project Info's values by key and the day the file was last saved. */

@@ -716,6 +716,79 @@ fn filled(labels: &[Pair], values: &[Pair]) -> Vec<Field> {
     out
 }
 
+/// pln.ts's InfoField: a Project Info field as Archicad 30 saves it.
+struct InfoField {
+    key: Vec<u16>,
+    value: Vec<u16>,
+    /// empty for Archicad's own fields, which have none
+    label: Vec<u16>,
+}
+
+/// pln.ts's INFO_DEPTH: the deepest a field is looked for in another's parts.
+const INFO_DEPTH: usize = 8;
+
+/// pln.ts's infoFields: a count then that many of Archicad 30's fields, from `o`, added to `out`, each before its parts; where they
+/// end, or None when the bytes there aren't fields.
+fn info_fields(d: &[u8], o: i64, depth: usize, out: &mut Vec<InfoField>) -> Option<i64> {
+    let len = d.len() as i64;
+    if depth > INFO_DEPTH || o + 6 > len || u16(d, o) != 1 {
+        return None;
+    }
+    let n = u32(d, o + 2);
+    if n > 10_000 {
+        return None;
+    }
+    let mut p = o + 6;
+    for _ in 0..n {
+        if p + 2 > len || u16(d, p) != 1 {
+            return None;
+        }
+        let (key, key_end) = utf16_pln(d, p + 2)?;
+        let (value, value_end) = utf16_pln(d, key_end)?;
+        if value_end + 8 > len {
+            return None;
+        }
+        let labelled = u32(d, value_end + 4);
+        if labelled > 1 {
+            return None;
+        }
+        let at = out.len();
+        out.push(InfoField { key, value, label: Vec::new() });
+        p = info_fields(d, value_end + 8, depth + 1, out)?;
+        if labelled == 1 {
+            let (label, end) = utf16_pln(d, p)?;
+            out[at].label = label;
+            p = end;
+        }
+    }
+    Some(p)
+}
+
+/// pln.ts's infoGroups: Project Info as Archicad 30 saves it, all its groups' fields in order, or None when no groups are found.
+fn info_groups(d: &[u8]) -> Option<Vec<InfoField>> {
+    let len = d.len() as i64;
+    let groups_at = |o: i64| -> Option<Vec<InfoField>> {
+        if o + 6 > len || u16(d, o) != 1 {
+            return None;
+        }
+        let n = u32(d, o + 2);
+        if n == 0 || n > 10_000 {
+            return None;
+        }
+        let mut fields = Vec::new();
+        let mut p = o + 6;
+        for _ in 0..n {
+            if p + 20 > len || u16(d, p) != 2 || u16(d, p + 18) != 1 {
+                return None;
+            }
+            let (_, name_end) = utf16_pln(d, p + 20)?;
+            p = info_fields(d, name_end, 0, &mut fields)?;
+        }
+        (!fields.is_empty()).then_some(fields)
+    };
+    (16..len.min(4096)).find_map(groups_at)
+}
+
 /// pln.ts's projectInfo: the fields found by their shape, or None.
 fn project_info(d: &[u8]) -> Option<Vec<Field>> {
     let end = (d.len() as i64).min(4096);
@@ -738,7 +811,9 @@ fn project_info(d: &[u8]) -> Option<Vec<Field>> {
         }
         o += 1;
     }
-    None
+    let groups = info_groups(d)?;
+    let field = |f: InfoField| Field { value: trim_units(&f.value).to_vec(), label: if f.label.is_empty() { f.key } else { f.label } };
+    Some(groups.into_iter().map(field).filter(|f| !f.value.is_empty()).collect())
 }
 
 /// pln.ts's projectInfoValues: Project Info's values by key, empty ones too: the main list's values, then the custom fields'
@@ -769,7 +844,8 @@ fn project_values(d: &[u8]) -> Option<HashMap<String, String>> {
         }
         o += 1;
     }
-    None
+    let groups = info_groups(d)?;
+    Some(groups.iter().map(|f| (String::from_utf16_lossy(&f.key), String::from_utf16_lossy(trim_units(&f.value)))).collect())
 }
 
 /// pln.ts's planAutotextSource: Project Info's values by key (the last Project Info that decodes) and the time the file was last

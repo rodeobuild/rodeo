@@ -810,7 +810,7 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
         ],
         table,
       },
-      { guid: "pic4", kind: "TOCV", name: "Sheets", marks: [{ kind: "text", text: "<PROJECTNAME> <NOTONE>", lines: ["<PROJECTNAME> <NOTONE>"], ...mark }], table },
+      { guid: "pic4", kind: "TOCV", name: "Sheets", marks: ["<PROJECTNAME> <NOTONE>", "<NOTES>", "Plot <autotext-SITE-1> <autotext-SITE-2>"].map((text) => ({ kind: "text", text, lines: [text], ...mark })), table },
       { guid: "pic5", kind: "PERS", name: "Bird", marks: [{ kind: "image", box: Float64Array.of(0, 0, 0.4, 0.3), bytes: png, mime: "image/png", width: 40, height: 30 }], table: null },
       {
         guid: "pic6",
@@ -841,7 +841,7 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
     problems: 0,
   };
   const dashes = { guid: "dash", index: 1, name: "Dashed", kind: "dashed", scaled: false, defineScale: 1, period: 6, height: 0, segments: [{ start: 0, length: 4 }], symbol: null };
-  const shown = archicadBuilding({ ...read, attributes: { ...attributes, lineTypes: [dashes], layerCombinations: [combination] } as unknown as ArchicadAttributes, drafting: { ...drafting, databases: new Map([...databases, ["ies1", "iesCommon"], ["ies2", "iesCommon"], ["ies3", "iesCommon"]]), sheets, databaseNames: new Map([["lay", "A.01 Plan"], ["master", "A3"]]) } as Drafting, placedDrawings: listed, drawingPictures, planInfo: { project: new Map([["PROJECTNAME", "House"]]), saved: null } } as unknown as ArchicadRead, "Schedules.pla", palette);
+  const shown = archicadBuilding({ ...read, attributes: { ...attributes, lineTypes: [dashes], layerCombinations: [combination] } as unknown as ArchicadAttributes, drafting: { ...drafting, databases: new Map([...databases, ["ies1", "iesCommon"], ["ies2", "iesCommon"], ["ies3", "iesCommon"]]), sheets, databaseNames: new Map([["lay", "A.01 Plan"], ["master", "A3"]]) } as Drafting, placedDrawings: listed, drawingPictures, planInfo: { project: new Map([["PROJECTNAME", "House"], ["NOTES", ""], ["autotext-SITE-1", "12/3"]]), saved: null } } as unknown as ArchicadRead, "Schedules.pla", palette);
   const at0 = shown.views.findIndex((v) => v.name === "Door List");
   const door = shown.views[at0];
   const onSheet = shown.views.find((v) => v.name === "A.01 Plan")?.drawings ?? [];
@@ -858,6 +858,8 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   const [index, bird, pdf] = [seen("Sheets"), seen("Bird"), seen("plan.pdf")];
   const autotext = index.view?.items[0]?.shape;
   check(index.on.length === 1 && index.view?.table === table && autotext?.kind === "text" && !autotext.text.includes("<PROJECTNAME>") && autotext.text.includes("<NOTONE>"), `an index is a view with its table, the project's autotexts in it filled (${autotext?.kind === "text" ? autotext.text : "none"})`);
+  const words = index.view?.items.map((i) => (i.shape.kind === "text" ? i.shape.text : "none")) ?? [];
+  check(words.length === 2 && words[1] === "Plot 12/3 <autotext-SITE-2>", `a custom field's key fills too, one the project doesn't hold stays, and a text with nothing left in it goes (${words.join(" | ")})`);
   const [shot] = bird.view?.files ?? [];
   check(bird.on.length === 1 && bird.on[0]!.scale === 0.5 && bird.on[0]!.hidden === undefined && shot?.bytes === png && [shot.x0, shot.y0, shot.x1, shot.y1].join() === "0,0,400,300" && shot.width === 40, "a 3D view is a view with its picture in it, on the layout from its master, with no layers to hide");
   const [page] = pdf.view?.files ?? [];

@@ -420,8 +420,30 @@ function metaPayload(): Uint8Array {
   return d;
 }
 
-/** A payload of the Project Info class: its labelled fields, then the custom ones (sometimes none). */
+/** A list of Project Info fields as Archicad 30 saves them, some made of others (deeper than is read, now and then), some with a label. */
+function infoFieldList(depth: number): Uint8Array {
+  const n = depth > 9 ? 0 : depth && rand() < 0.02 ? 1 : int(depth ? 3 : 6);
+  const field = (i: number): Uint8Array => {
+    const labelled = rand() < 0.02 ? 2 : rand() < 0.3 ? 1 : 0;
+    const parts = depth < 2 || rand() < 0.5 ? infoFieldList(depth + 1) : cat([1, 0], le32(0));
+    return cat([1, 0], utf16(rand() < 0.1 ? "Same" : `KEY_${depth}_${i}`), utf16(rand() < 0.4 ? " " : ` value é ${int(99)}\r`), le32(int(2)), le32(labelled), parts, labelled ? utf16(rand() < 0.1 ? "" : `Label ${i}`) : []);
+  };
+  return cat([1, 0], le32(n), ...Array.from({ length: n }, (_, i) => field(i)));
+}
+
+/** A payload of the Project Info class as Archicad 30 saves it: groups of fields (sometimes none), cut short or changed now and then. */
+function infoGroupsPayload(): Uint8Array {
+  const n = int(5);
+  const group = (i: number): Uint8Array => cat([2, 0], new Uint8Array(16).fill(i + 1), [1, 0], utf16(`Group ${i}`), infoFieldList(0));
+  const d = cat(INFO, new Uint8Array(20 + int(80)), [1, 0], le32(n), ...Array.from({ length: n }, (_, i) => group(i)), madeUp(40, 2));
+  if (rand() < 0.15) return d.subarray(0, 16 + int(d.length - 16));
+  if (rand() < 0.15) d[16 + int(d.length - 16)] = int(256);
+  return d;
+}
+
+/** A payload of the Project Info class: its labelled fields, then the custom ones (sometimes none), or Archicad 30's groups. */
 function infoPayload(): Uint8Array {
+  if (rand() < 0.5) return infoGroupsPayload();
   const keys = ["Name", "Address", "Client", "Date", "Notes", "Code"];
   const labels: [string, string][] = keys.map((k, i) => [`Label ${i} ${k}`, k]);
   const values: [string, string][] = keys.map((k) => [k, rand() < 0.4 ? "  " : `value of ${k} é ${int(99)}`]);
@@ -557,6 +579,7 @@ function infoPayload(): Uint8Array {
 // decodePln: the payloads readPln's walk finds, decoded by the module and by the TypeScript.
 {
   let n = 0;
+  let grouped = 0;
   for (let k = 0; k < 1500; k++) {
     const previews = Array.from({ length: int(3) }, () => previewPayload(1 + int(4000), 1 + int(4000)));
     const metas = Array.from({ length: int(3) }, () => metaPayload());
@@ -572,9 +595,10 @@ function infoPayload(): Uint8Array {
       preview: r.preview,
       fields: r.fields,
     });
+    if (pln.decodePln([], [], infos).fields.some((f) => f.label.startsWith("KEY_"))) grouped++;
     same("decodePln", () => normal(pln.decodePln(previews, metas, infos)), mod(16, [previews, metas, infos]));
   }
-  check(families.get("decodePln")!.bad === 0, `readPln's decoding of the found payloads: ${n} sets, ${families.get("decodePln")!.compared} compared`);
+  check(families.get("decodePln")!.bad === 0 && grouped > 200, `readPln's decoding of the found payloads: ${n} sets, ${families.get("decodePln")!.compared} compared, ${grouped} with fields from Archicad 30's groups`);
 }
 
 // Every family, all to the bit (a family's first difference is printed if one differs).

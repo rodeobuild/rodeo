@@ -15,7 +15,8 @@
 
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { allocationPayload, blocksIn, expandGroup, isRof, qlzDecompress, qlzHeader, readPln, type ReadRange } from "./pln.ts";
+import { objectsInFileTs } from "./objects.ts";
+import { allocationPayload, blocksIn, expandGroup, isRof, projectInfoValues, qlzDecompress, qlzHeader, readPln, type ReadRange } from "./pln.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -245,6 +246,30 @@ function projectInfo(fields: [string, string, string][], custom: [string, string
   );
 }
 
+/** A Project Info field as Archicad 30 saves it: its key, its value, the fields it is made of, and a custom one's label. */
+interface Made {
+  readonly key: string;
+  readonly value?: string;
+  readonly parts?: readonly Made[];
+  readonly label?: string;
+}
+
+/** Project Info as Archicad 30 saves it: its groups, each with its name and fields. */
+function groupedInfo(groups: readonly (readonly [string, readonly Made[]])[]): Uint8Array {
+  const list = (fields: readonly Made[]): number[] => [1, 0, ...le32(fields.length), ...fields.flatMap(field)];
+  const field = (f: Made): number[] => [1, 0, ...str(f.key), ...str(f.value ?? ""), ...le32(f.key.endsWith("NAMEORDER") ? 1 : 0), ...le32(f.label ? 1 : 0), ...list(f.parts ?? []), ...(f.label ? str(f.label) : [])];
+  return cat(
+    fromHex(INFO_CLASS),
+    objectHead(),
+    [7, 0, 2, 1, 0x3b, 0, 0, 0, 1, 0, 0x83, 0, 3, 0, 0, 0],
+    new Uint8Array(51),
+    [1, 0, ...le32(groups.length)],
+    ...groups.map(([name, fields], i) => [2, 0, ...new Array<number>(16).fill(0xa0 + i), 1, 0, ...str(name), ...list(fields)]),
+    // what follows the groups in every file
+    [0x24, 0, 0, 0, 1, 0, ...new Array<number>(34).fill(0x5a)],
+  );
+}
+
 /** How many allocations `b` holds from `from` on, compressed groups' too, and how many fail to expand. */
 function sweep(b: Uint8Array, from: number): { allocations: number; failed: number } {
   let allocations = 0;
@@ -352,6 +377,36 @@ const grouped = fileOf([
 const inGroup = await readPln(ranges(grouped).read, grouped.length);
 check(inGroup.savedWith === 27 && inGroup.startedIn === 22 && inGroup.fields.length === 3 && inGroup.preview?.width === 1920, "found inside a compressed group when not outside one");
 
+// Project Info in Archicad 30's groups: a field made of others, one with no value, custom ones with their labels
+const groups: [string, Made[]][] = [
+  ["Projekt", [{ key: "PROJECTNAME", value: "House on the hill" }, { key: "NOTES" }, { key: "autotext-PROJECT-1", value: " Stage 3 ", label: "Phase" }]],
+  ["Grundstück", [{ key: "SITEFULLADDRESS", value: "1 High Street\rPenzance", parts: [{ key: "SITEADDRESS1", value: "1 High Street" }, { key: "SITEADDRESS2" }, { key: "SITECITY", value: "Penzance" }] }, { key: "autotext-SITE-1", label: "Plot" }]],
+  ["Gebäude", []],
+  ["Beauftragung durch", [{ key: "CLIENT_FULLNAME", value: "A. Client", parts: [{ key: "CLIENT_GIVENNAME", value: "A." }, { key: "CLIENT_NAMEORDER" }] }, { key: "CLIENTCOMPANY" }]],
+];
+const info30 = groupedInfo(groups);
+const file30 = fileOf([allocationOf(meta(30, 22, started, saved), "mask", 0x42), allocationOf(preview([picture]), "qlz", 0x0e, true), allocationOf(info30, "qlz", 0x11)]);
+const read30 = await readPln(ranges(file30).read, file30.length);
+check(
+  read30.savedWith === 30 && read30.fields.map((f) => `${f.label}=${f.value}`).join("|") === "PROJECTNAME=House on the hill|Phase=Stage 3|SITEFULLADDRESS=1 High Street\rPenzance|SITEADDRESS1=1 High Street|SITECITY=Penzance|CLIENT_FULLNAME=A. Client|CLIENT_GIVENNAME=A.",
+  "Archicad 30's Project Info: its groups' filled fields in order, a full address before its lines, custom ones by their label",
+);
+const values30 = projectInfoValues(info30);
+check(
+  [...(values30?.keys() ?? [])].join() === "PROJECTNAME,NOTES,autotext-PROJECT-1,SITEFULLADDRESS,SITEADDRESS1,SITEADDRESS2,SITECITY,autotext-SITE-1,CLIENT_FULLNAME,CLIENT_GIVENNAME,CLIENT_NAMEORDER,CLIENTCOMPANY" &&
+    values30?.get("autotext-PROJECT-1") === "Stage 3" && values30.get("CLIENTCOMPANY") === "" && values30.get("autotext-SITE-1") === "",
+  `every key of Archicad 30's Project Info, the empty ones too (${values30?.size})`,
+);
+const values29 = projectInfoValues(projectInfo(fields, custom));
+check(values29?.size === 5 && values29.get("PROJECTNUMBER") === "" && values29.get("CLIENT_FULLNAME") === "A. Client" && values29.get("autotext-PROJECT-1") === "Stage 3", "every key of an earlier Project Info, the empty ones too");
+// cut anywhere in its groups it is not taken for fields, and nested without end it is given up
+const tail = 40;
+const cuts = Array.from({ length: info30.length - tail - 107 }, (_, i) => projectInfoValues(info30.subarray(0, 107 + i)));
+let deep: Made = { key: "DEEP" };
+for (let i = 0; i < 300; i++) deep = { key: "K", parts: [deep] };
+check(cuts.every((v) => v === null) && projectInfoValues(info30.subarray(0, info30.length - tail))?.size === 12, `cut short, Archicad 30's groups give no fields (${cuts.length} cuts)`);
+check(projectInfoValues(groupedInfo([["Projekt", [deep]]])) === null, "fields nested hundreds deep are given up, not followed");
+
 // no preview saved
 const bare = fileOf([allocationOf(preview([]), "mask", 0x0e), allocationOf(meta(25, 23, started, saved), "mask", 0x42)]);
 const noPreview = await readPln(ranges(bare).read, bare.length);
@@ -385,7 +440,10 @@ if (folder) {
     const got = await readPln(read, size);
     const versions = got.savedWith !== null && got.startedIn !== null && got.savedWith >= 17 && got.startedIn <= got.savedWith && got.savedWith < 40;
     check(versions && !!got.saved && !!got.started && got.started <= got.saved, `file ${i + 1}: saved with Archicad ${got.savedWith}, started in ${got.startedIn}, dates in order`);
-    check(got.fields.length > 0 && got.fields.every((f) => f.label && f.value), `file ${i + 1}: ${got.fields.length} Project Info fields`);
+    // a project whose Project Info nobody filled in holds the keys with no values
+    const info = objectsInFileTs(await read(0, size), new Set([INFO_CLASS])).get(INFO_CLASS)?.at(-1);
+    const keys = info ? projectInfoValues(info.data) : null;
+    check((keys?.size ?? 0) >= 77 && got.fields.length <= keys!.size && got.fields.every((f) => f.label && f.value), `file ${i + 1}: ${got.fields.length} of ${keys?.size ?? 0} Project Info fields filled in`);
     const p = got.preview;
     check(!p || (p.width > 0 && p.height > 0 && p.png.length > 100), `file ${i + 1}: ${p ? `a ${p.width} x ${p.height} preview` : "no preview saved"}`);
     await handle.close();
