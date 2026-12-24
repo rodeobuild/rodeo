@@ -22,6 +22,27 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-25T00:31:00Z",
+    "archicad-layouts-whole",
+    "Whole Archicad layouts",
+    `More of what you placed on an Archicad layout now comes in, as Archicad last drew it.
+- Door, window and other schedules, and indexes, each also as a worksheet with its rows and columns.
+- 3D views, and the pictures, PDFs and DWGs placed on layouts.
+- Pasted pictures from Archicad 29 and 30 projects.
+- Texts are the size they are in Archicad, and sit where Archicad puts them. They came in about a quarter too small.
+- Title blocks fill in from an Archicad 30 project's Project Info.
+- Ellipses keep their proportions.`,
+    "sheet",
+  ),
+  release(
+    "2026-12-25T00:30:00Z",
+    "vectorworks-2020-files",
+    "Vectorworks 2020 files open right",
+    `Rectangles, texts, components and 3D parts of files saved by Vectorworks 2020 come in as they were drawn.
+- The first save asks where to write, so your 2020 file stays as it was.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-24T01:03:00Z",
     "tools-for-your-work",
     "Tools for the work you do",
@@ -100,18 +121,6 @@ export const RELEASES: readonly Release[] = [
 - Path Traced changes to Realistic on a graphics card that draws it black.
 - Large image exports use less memory, and say the highest dpi your browser can draw.`,
     "shapes",
-  ),
-  release(
-    "2026-12-22T12:06:00Z",
-    "archicad-layouts-whole",
-    "Schedules, 3D views and pictures on Archicad layouts",
-    `More of what you placed on an Archicad layout now comes in, as Archicad last drew it.
-- Door, window and other schedules, and indexes, each also as a worksheet with its rows and columns.
-- 3D views, and the pictures, PDFs and DWGs placed on layouts.
-- Pasted pictures from Archicad 29 and 30 projects.
-- Texts are the size they are in Archicad. They came in about a quarter too small.
-- Ellipses keep their proportions.`,
-    "sheet",
   ),
   release(
     "2026-12-22T12:05:00Z",
