@@ -2147,9 +2147,17 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
     const justify = t.paragraphs[0]?.justify;
     // a size of the drawing's own is in metres there, whatever its scale
     const unit = run && !t.onPaper ? M : out.scale;
+    // its lines start, centre or end on its point: moved there along its box from the anchor. Its height hangs from the anchor itself
+    const hAlign = justify === "center" ? 2 : justify === "right" ? 3 : 1;
+    const at = draftPoint(t.point.x, t.point.y);
+    const along = ((hAlign - 1 - t.anchorSide) / 2) * t.width * unit;
+    if (along) {
+      at.x += along * Math.cos(t.angle);
+      at.y += along * Math.sin(t.angle);
+    }
     out.put(
       categoryOf(t.layer),
-      { kind: "text", at: draftPoint(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * unit * FONT_SIZE), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
+      { kind: "text", at, text: t.content, height: Math.max(1, (run?.size ?? 2.5) * unit * FONT_SIZE), angle: deg(t.angle), hAlign, vAlign: 5 - 2 * t.anchorHeight },
       run ? penOf(run.pen) : undefined,
     );
   }

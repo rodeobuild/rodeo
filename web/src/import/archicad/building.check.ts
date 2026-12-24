@@ -661,7 +661,7 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
 {
   // Archicad's text sizes are its capitals' height, and an Arial capital is 35 pixels tall in a font of 48: each text's font is 48/35 of its size
   const word = (guid: string, size: number, onPaper: boolean, on: object): DraftText =>
-    ({ ...where, guid, content: guid, onPaper, paragraphs: [{ from: 0, count: guid.length, justify: "left", spacing: -1 }], runs: [{ from: 0, count: guid.length, font: "Arial", size, pen: 5, style: 0 }], point: { x: 1, y: 1 }, angle: 0, width: 1, height: 1, ...on }) as DraftText;
+    ({ ...where, guid, content: guid, onPaper, paragraphs: [{ from: 0, count: guid.length, justify: "left", spacing: -1 }], runs: [{ from: 0, count: guid.length, font: "Arial", size, pen: 5, style: 0 }], point: { x: 1, y: 1 }, anchorSide: 0, anchorHeight: 2, angle: 0, width: 1, height: 1, ...on }) as DraftText;
   const layout = { owner: "lay", ownerKind: "layout", floor: null, story: null };
   const texts = [word("plan", 2.5, true, {}), word("model", 0.25, false, {}), word("sheet", 3, true, layout), word("title", 0.002, false, layout)];
   const dimension = { ...where, guid: "dim", linePoint: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, points: [0, 2].map((x) => ({ guid: `p${x}`, point: { x, y: 0 }, onLine: { x, y: 0 }, element: null })) };
@@ -671,6 +671,19 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   const is = (text: string, mm: number): boolean => near(sized.get(text), (mm * 48) / 35);
   check(is("plan", 250) && is("sheet", 3), `a text's font is 48/35 of its size on paper, at its drawing's scale (${sized.get("plan")}, ${sized.get("sheet")})`);
   check(is("model", 250) && is("title", 2), `a text sized in metres of its drawing is that size there, whatever its scale (${sized.get("model")}, ${sized.get("title")})`);
+  // a text 4 mm wide on the plan at 1:100 is 400 mm there, and one 0.03 m wide on a layout 30 mm
+  const hung = (justify: string, anchorSide: number, anchorHeight: number, on: object = {}) => {
+    const one = { ...word("hung", 2.5, true, {}), paragraphs: [{ from: 0, count: 4, justify, spacing: -1 }], anchorSide, anchorHeight, width: 4, ...on };
+    const made = archicadBuilding({ ...read, drafting: { ...drafting, databases: new Map([...drafting.databases, ["lay", "layout"]]), texts: [one] } as unknown as Drafting } as ArchicadRead, "Hung.pla", palette);
+    const shape = [...made.drawing, ...made.views.flatMap((v) => v.items)].map((d) => d.shape).find((s) => s.kind === "text" && s.text === "hung");
+    return shape?.kind === "text" ? [Math.round(shape.at.x * 1000) / 1000, Math.round(shape.at.y * 1000) / 1000, shape.hAlign, shape.vAlign].join() : "none";
+  };
+  const own = [hung("left", 0, 2), hung("center", 1, 1), hung("right", 2, 0)];
+  check(own.join(" ") === "1000,1000,1,1 1000,1000,2,3 1000,1000,3,5", `a text hangs from its anchor: its top left, its middle, its bottom right (${own.join(" ")})`);
+  const across = [hung("center", 0, 2), hung("right", 0, 2), hung("left", 2, 1), hung("center", 2, 0), hung("full", 1, 2)];
+  check(across.join(" ") === "1200,1000,2,1 1400,1000,3,1 600,1000,1,3 800,1000,2,5 800,1000,1,1", `a text's lines start, centre and end in its box, whichever side its anchor is (${across.join(" ")})`);
+  const turned = [hung("center", 0, 2, { angle: Math.PI / 2 }), hung("right", 0, 2, { ...layout, onPaper: false, width: 0.03 })];
+  check(turned.join(" ") === "1000,1200,2,1 1030,1000,3,1", `a turned text's box is turned with it, and a layout's is in metres (${turned.join(" ")})`);
   check(is("2000", 200) && is("+1.50", 200) && is("B", 250) && is("A-A", 250), `dimensions', levels' and markers' texts are sized alike (${["2000", "+1.50", "B", "A-A"].map((k) => sized.get(k)).join()})`);
 }
 {

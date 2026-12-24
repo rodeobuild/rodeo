@@ -66,8 +66,8 @@
 //   cone in degrees 81 bytes after the name.
 // - Hotspot: c x, y, z, c+0x18 pen (u32). Group: its members as a multi-link, its parent group.
 // A text's record also holds two f64 that are 1 in every sample (its scale), its angle, and a 48-byte
-// block after its location, whose bytes 7 and 15 are the nine-point anchor (the ledger, pln.md: height 0
-// bottom to 2 top, side 0 left to 2 right). Not read: that anchor; the bold, italic and underline bits (the samples' style
+// block after its location, whose bytes 7 and 15 are the nine-point anchor (height 0 bottom to 2 top,
+// side 0 left to 2 right). Not read: the bold, italic and underline bits (the samples' style
 // words are 0 or 0x2000 only); Note (dimension and area text) contents; label geometry; zone
 // categories and stamps; hotlinked modules' transforms.
 
@@ -206,9 +206,14 @@ export interface DraftText extends Placement {
   readonly onPaper: boolean;
   readonly paragraphs: readonly TextParagraph[];
   readonly runs: readonly TextRun[];
-  /** the anchor point (which corner it is isn't decoded) */
+  /** the anchor point: the one of its box's nine points that `anchorSide` and `anchorHeight` name */
   readonly point: Point;
+  /** 0 the box's left, 1 its middle, 2 its right */
+  readonly anchorSide: number;
+  /** 0 the box's bottom, 1 its middle, 2 its top */
+  readonly anchorHeight: number;
   readonly angle: number;
+  /** its box, measured as its runs' sizes are (`onPaper`); it is as tall as the lines in it */
   readonly width: number;
   readonly height: number;
 }
@@ -888,7 +893,9 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
     need(p === loc - 8);
     const width = w.c(loc + 16);
     const height = w.c(loc + 24);
-    return { ...x.placement, content: content!.text, onPaper: d[c + 0x1e] !== 0, paragraphs, runs, point: w.pt(loc), angle: w.c(c + 6), width, height };
+    // its top left where the record says nothing else
+    const nth = (at: number, other: number): number => (at < d.length && d[at] <= 2 ? d[at] : other);
+    return { ...x.placement, content: content!.text, onPaper: d[c + 0x1e] !== 0, paragraphs, runs, point: w.pt(loc), anchorSide: nth(loc + 47, 0), anchorHeight: nth(loc + 39, 2), angle: w.c(c + 6), width, height };
   });
 
   const derivedPoints = new Map<string, Point>();

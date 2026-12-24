@@ -754,22 +754,31 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
         // a size of the drawing's own is in metres there, whatever its scale
         let unit = if run.is_some() && !truthy(t.get("onPaper")) { M } else { sinks.scale(&sink) };
         let point = t.get("point");
+        // its lines start, centre or end on its point: moved there along its box from the anchor. Its height hangs from the anchor itself
         let hal = match justify.as_str() {
             Some("center") => 2.0,
             Some("right") => 3.0,
             _ => 1.0,
         };
+        let angle = fnum(t.get("angle"));
+        let mut at = draft_point(field(point, "x"), field(point, "y"));
+        let along = ((hal - 1.0 - fnum(t.get("anchorSide"))) / 2.0) * fnum(t.get("width")) * unit;
+        if along != 0.0 && !along.is_nan() {
+            at.x += along * js::cos(angle);
+            at.y += along * js::sin(angle);
+        }
         let attrs = match run {
             Some(r) => setup.pen_of(r.get("pen")),
             None => Value::Undefined,
         };
         let shape = Obj::new()
             .set("kind", "text")
-            .set("at", pt_value(draft_point(field(point, "x"), field(point, "y"))))
+            .set("at", pt_value(at))
             .set("text", content)
             .set("height", js::max(1.0, size * unit * FONT_SIZE))
-            .set("angle", deg(fnum(t.get("angle"))))
-            .set("hAlign", hal);
+            .set("angle", deg(angle))
+            .set("hAlign", hal)
+            .set("vAlign", 5.0 - 2.0 * fnum(t.get("anchorHeight")));
         sinks.put_all(&sink, vec![record(&category, Value::from(shape), attrs, Value::Undefined, Value::Undefined)], &order);
     }
     // ---- dimensions: a witness line and a tick at each measured point, the line between the first and last, and each

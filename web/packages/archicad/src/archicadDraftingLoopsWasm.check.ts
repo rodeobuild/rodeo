@@ -249,7 +249,7 @@ function madeUp(rnd: () => number, pools: Pools) {
     const content = pick(["", "   ", "One line", "Two\rlines here", "A\rB\rC", "tail \r"]);
     const runs = rnd() < 0.2 ? [] : [{ from: 0, count: content.length, font: "Arial", size: pick([2.5, 0, 4, NaN, undefined]), pen: pen(), style: 0 }];
     const paragraphs = rnd() < 0.1 ? [] : [{ from: 0, count: content.length, justify: pick(["left", "center", "right", "full"]), spacing: -1 }];
-    return { ...place(), content, paragraphs, runs, point: pt2(), angle: pick([0, 0.5, 1.6, 3.2, -2, 7, NaN]), width: 1, height: 1 };
+    return { ...place(), content, paragraphs, runs, point: pt2(), anchorSide: int(3), anchorHeight: int(3), onPaper: rnd() < 0.7, angle: pick([0, 0.5, 1.6, 3.2, -2, 7, NaN]), width: pick([0, 1, 3.7, 0.0123]), height: 1 };
   });
   const shared = pt2();
   const dimensions = Array.from({ length: int(3) }, () => {

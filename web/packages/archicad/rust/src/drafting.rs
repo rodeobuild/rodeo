@@ -804,6 +804,11 @@ pub fn read_drafting(objects: &Objects) -> Value {
         let width = w.c(loc + 16)?;
         let height = w.c(loc + 24)?;
         let point = w.pt(loc)?;
+        // its top left where the record says nothing else
+        let nth = |at: i64, other: u32| -> f64 {
+            let v = if at < d.len() as i64 { byte(d, at) } else { other };
+            f64::from(if v <= 2 { v } else { other })
+        };
         let angle = w.c(c + 6)?;
         Ok(placement_with(
             x,
@@ -813,6 +818,8 @@ pub fn read_drafting(objects: &Objects) -> Value {
                 .set("paragraphs", Value::Arr(paragraphs))
                 .set("runs", Value::Arr(runs))
                 .set("point", point)
+                .set("anchorSide", nth(loc + 47, 0))
+                .set("anchorHeight", nth(loc + 39, 2))
                 .set("angle", angle)
                 .set("width", width)
                 .set("height", height),

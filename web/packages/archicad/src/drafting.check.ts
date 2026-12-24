@@ -270,7 +270,7 @@ add(HATCH, payload(HATCH, 25, (o) => {
 
 // a text: one paragraph, centred, one run (Archicad 25); and one sized in metres of its drawing, as a layout's can be
 const content = "Ab\rCd";
-const word = (onPaper: boolean, size: number, box: readonly number[]): string => add(WORD, payload(WORD, 25, (o) => {
+const word = (onPaper: boolean, size: number, box: readonly number[], anchorSide: number, anchorHeight: number): string => add(WORD, payload(WORD, 25, (o) => {
   const c = header(o, 25, 0, 4, 1);
   o.u8(1, 3);
   const lAt = o.at;
@@ -282,10 +282,10 @@ const word = (onPaper: boolean, size: number, box: readonly number[]): string =>
   o.u8(1, 1).u32(par.at).u8(...par.bytes);
   o.f64(1);
   o.patch32(lAt, o.at - (c + 6));
-  o.f64(5, 6, ...box).zeros(24);
+  o.f64(5, 6, ...box).zeros(7).u8(anchorHeight).zeros(7).u8(anchorSide).zeros(32);
 }, onPlan));
-word(true, 2.5, [3, 1.5]);
-word(false, 0.002, [0.003, 0.0063]);
+word(true, 2.5, [3, 1.5], 2, 1);
+word(false, 0.002, [0.003, 0.0063], 9, 9);
 
 // a dimension of two points (Archicad 25): one free point, one following an element
 const derivedA = add(DIM_ELEM_DERIVED, payload(DIM_ELEM_DERIVED, 25, (o) => o.zeros(16).f64(1, 3).zeros(80)));
@@ -373,6 +373,7 @@ check(!!fill23 && fill23.id === "F-23" && fill23.shape.ends.length === 2 && fill
 const text = r.texts[0];
 check(!!text && text.content === content && text.paragraphs[0]?.justify === "center" && text.runs[0]?.font === "Font" && near(text.runs[0].size, 2.5) && text.runs[0].pen === 14 && text.runs[0].style === 0x10, "a text's content, paragraph and run");
 check(!!text && near(text.point.x, 5) && near(text.width, 3) && near(text.height, 1.5) && near(text.angle, Math.PI / 6), "a text's place, size and angle");
+check(text?.anchorSide === 2 && text.anchorHeight === 1 && r.texts[1]?.anchorSide === 0 && r.texts[1].anchorHeight === 2, "a text's anchor: its box's right, half way up; and the top left where the record names none");
 check(!!text && text.paragraphs[0]?.spacing === -1 && text.paragraphs.length === 1, "a text's paragraph line spacing (f64 after its 24 zero bytes)");
 check(r.texts.length === 2 && !!text?.onPaper && r.texts[1]?.onPaper === false && near(r.texts[1].runs[0]?.size ?? 0, 0.002), "a text sized in millimetres of paper, and one in metres of its drawing");
 const d = r.dimensions[0];
@@ -481,6 +482,8 @@ if (folder) {
     // millimetres of paper are 0.2 and more in the public samples, metres of a layout 0.0015 to 0.004
     const units = r.texts.filter((x) => x.runs.every((run) => (x.onPaper ? run.size >= 0.1 : run.size < 0.1))).length;
     check(units === r.texts.length, `file ${i + 1}: texts sized in metres of their drawing are told from those in millimetres of paper (${units}/${r.texts.length}, ${r.texts.filter((x) => !x.onPaper).length} in metres)`);
+    const anchors = r.texts.filter((x) => x.width >= 0 && x.height > 0).length;
+    check(anchors === r.texts.length, `file ${i + 1}: texts have a box to hang by (${anchors}/${r.texts.length}, ${r.texts.filter((x) => x.anchorSide || x.anchorHeight !== 2).length} not by its top left)`);
     // the text records: justification, line spacing and run styles by value, the labels and the area texts
     const tally = (xs: readonly string[]): string => {
       const m = new Map<string, number>();
@@ -489,7 +492,7 @@ if (folder) {
     };
     const paras = r.texts.flatMap((x) => x.paragraphs);
     console.log(`  text records: ${r.texts.length} read; paragraphs ${paras.length}: justify ${tally(paras.map((p) => p.justify))}; spacing ${tally(paras.map((p) => p.spacing.toFixed(4)))}; run styles ${tally(r.texts.flatMap((x) => x.runs.map((run) => String(run.style))))}`);
-    console.log(`  notes: ${r.fills.filter((f) => f.areaText).length} fills with an area text; labels ${r.labels.length} (${r.labels.filter((l) => l.text && l.element).length} with a text and an element); anchors not decoded`);
+    console.log(`  notes: ${r.fills.filter((f) => f.areaText).length} fills with an area text; labels ${r.labels.length} (${r.labels.filter((l) => l.text && l.element).length} with a text and an element)`);
     check(paras.every((p) => Number.isFinite(p.spacing)), `file ${i + 1}: paragraph line spacing is finite`);
     check(runsCover === r.texts.length, `file ${i + 1}: text runs cover the paragraphs`);
 
