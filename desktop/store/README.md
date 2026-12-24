@@ -56,6 +56,31 @@ NODE_PATH=$(npm root -g) node tools/feature.cjs            # Google Play's featu
 They need Playwright (`npm i -g playwright`, then `npx playwright install chromium`) and `web/node_modules`
 (the fonts come from it).
 
+## Putting it in the stores
+
+Both tools need the app's record to exist first (App Store Connect and Play Console make it, by hand), and
+neither sends anything to review.
+
+```bash
+ASC_KEY_ID=… ASC_ISSUER_ID=… node tools/app-store.mjs all      # text, pictures, review notes; then `build` once a build is processed
+```
+
+```bash
+GOOGLE_PLAY_SERVICE_ACCOUNT=/path/key.json node tools/google-play.mjs listing
+```
+
+```bash
+GOOGLE_PLAY_SERVICE_ACCOUNT=/path/key.json node tools/google-play.mjs bundle Rodeo.aab internal draft
+```
+
+The builds: `npx tauri ios build --export-method app-store-connect --config '{"bundle":{"iOS":{"bundleVersion":"1"}}}'`
+with `APPLE_DEVELOPMENT_TEAM`, `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_PATH` set (a new
+`bundleVersion` for every upload), and `npx tauri android build --aab --target aarch64` after
+`scripts/android-prepare.mjs` has found the upload key ([../README.md](../README.md), "Android"). What the
+tools cannot do, and a person does in the stores' own pages: Apple's privacy labels and age rating, and
+Google's data safety form, content rating and declarations, all from `listing/privacy-answers.md` and
+`listing/review-notes.md`.
+
 ## Making the screens
 
 `capture/` holds the scripts that took the screens: a headless Chromium at each device's size, less the strips
