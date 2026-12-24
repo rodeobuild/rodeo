@@ -7,8 +7,13 @@ import { head, versionRow as row, type FormatSpec, type Support, type VersionRow
 /** The years exportForYear (yearExport.ts) can write, oldest first. */
 export const VWX_EXPORT_YEARS: readonly number[] = [2008, 2010, 2013, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024, 2025, 2026];
 
-/** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
-const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself";
+/** What every Vectorworks year Rodeo writes is checked by. */
+const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material";
+
+/** How far a written year has been tried in Vectorworks itself; a year not listed here has not been opened there. */
+const VW_OPENED: Readonly<Record<number, string>> = {
+  2026: "a Vectorworks 2026 user reported on 2026-12-18 that drawings saved by Vectorworks 2027 and exported for 2026 open there (what they held is not known); not opened in Vectorworks by Rodeo's own checks",
+};
 
 /** What each year below 2023 that Rodeo writes is checked by, and what it leaves out (oldYearExport.ts). */
 const OLD_WRITTEN: Readonly<Record<number, string>> = {
@@ -26,7 +31,7 @@ const OLD_WRITTEN: Readonly<Record<number, string>> = {
 /** The write column and note of a year Rodeo writes, or null when it doesn't. */
 function written(year: number): { write: Support; note: string } | null {
   if (!VWX_EXPORT_YEARS.includes(year)) return null;
-  return { write: "part", note: OLD_WRITTEN[year] ?? VW_WRITTEN };
+  return { write: "part", note: OLD_WRITTEN[year] ?? `${VW_WRITTEN}; ${VW_OPENED[year] ?? "not yet opened in Vectorworks itself"}` };
 }
 
 /** A Vectorworks year from 2018 on: written when VWX_EXPORT_YEARS has it. */

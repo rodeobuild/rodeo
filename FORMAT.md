@@ -572,7 +572,9 @@ makes a drawing the file Vectorworks itself writes with **File › Export ›
 Export Vectorworks 20xx**, for 2023, 2024, 2025 and 2026.
 
 **Status: matches Vectorworks' own exports record for record on the public
-rosetta corpus; not opened in Vectorworks.** No Vectorworks was at hand, so
+rosetta corpus; not opened in Vectorworks by these checks.** A Vectorworks
+2026 user reported on 2026-12-18 that 2027 drawings exported for 2026 open
+there; the other years have no such report. No Vectorworks was at hand, so
 every rule below was measured and then checked on files Vectorworks wrote:
 
 - **rosetta** ([github.com/lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta),
