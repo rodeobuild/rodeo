@@ -148,7 +148,7 @@ export function runScripted(run: () => void, values: Values, describe: boolean):
       resolve({ title: null, ran: false });
     }, 15_000);
     const steps = store.session?.recordedSteps ?? 0;
-    const dialogsBefore = new Set(document.querySelectorAll(".menu-dialog-backdrop"));
+    const dialogsBefore = new Set(document.querySelectorAll(".menu-dialog-backdrop:not([data-leaving])"));
     try {
       run();
     } catch (err) {
@@ -174,7 +174,7 @@ export function runScripted(run: () => void, values: Values, describe: boolean):
           return;
         }
       }
-      const own = [...document.querySelectorAll<HTMLElement>(".menu-dialog-backdrop")].filter((b) => !dialogsBefore.has(b));
+      const own = [...document.querySelectorAll<HTMLElement>(".menu-dialog-backdrop:not([data-leaving])")].filter((b) => !dialogsBefore.has(b));
       if (!own.length) return;
       if (!dialogSince) dialogSince = Date.now();
       if (Date.now() - dialogSince < 1000) return;

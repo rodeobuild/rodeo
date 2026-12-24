@@ -236,6 +236,12 @@
   padding-right: 22px;
 }
 
+/* a choice whose words are longer than the control's column (Solstices and equinoxes) takes the row under its name */
+.st-row:has(> select) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+}
+
 .st-row input[type="checkbox"] {
   justify-self: start;
 }
@@ -302,8 +308,17 @@
 
 .st-layer {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 56px 28px 28px;
+  grid-template-columns: minmax(0, 1fr) 56px 28px 28px;
   gap: var(--sp-1);
+}
+
+/* a material's name is longer than a third of the column: it takes the row under the name, whole */
+.st-layer-mat {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  padding-right: 22px;
 }
 
 .st-layers-box .btn.st-layer-btn {

@@ -6,9 +6,10 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "@rodeo.build/geom/geom";
+import { ownLayout } from "../ownLayout.ts";
 import { type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { CircleTool } from "./draw.ts";
+import { BASE_RADIUS, CircleTool } from "./draw.ts";
 
 const MIN_WORLD = 1e-9;
 /** the height a new cylinder starts with, in millimetres: a metre, as the Cone's */
@@ -23,9 +24,10 @@ async function askHeight(title: string, height: number): Promise<number | null> 
 /** The Cylinder tool: centre, then radius, then a circle extruded its height (mm) from Preferences. */
 export class CylinderTool extends CircleTool {
   override readonly id: ToolId = "cylinder";
-  private height = START_HEIGHT;
+  protected override rise: number = START_HEIGHT;
 
   override hint(): string {
+    if (this.start && ownLayout()) return BASE_RADIUS;
     return this.start
       ? "Click or release to set the base's radius · Tab radius"
       : "Click or drag from the base's centre · Tab X, Y";
@@ -33,14 +35,14 @@ export class CylinderTool extends CircleTool {
 
   /** Opens the Cylinder Preferences and keeps the height the user gives. */
   async preferences(): Promise<void> {
-    const h = await askHeight("Cylinder Preferences", this.height);
-    if (h !== null) this.height = h;
+    const h = await askHeight("Cylinder Preferences", this.rise);
+    if (h !== null) this.rise = h;
   }
 
   protected override commit(center: Pt, edge: Pt): void {
     const r = dist(center, edge);
     if (r <= MIN_WORLD) return;
-    const height = this.height;
+    const height = this.rise;
     addAndSelect({ kind: "arc", center, radius: r, startAngle: 0, sweepAngle: 360 }, undefined, (s, id) => s.extrudeObjects([id], height)[0]);
   }
 }

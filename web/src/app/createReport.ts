@@ -18,6 +18,7 @@ import { showDialog } from "./menubar.ts";
 import { MAX_REPORT_ROWS, reportColumns, reportSheet, type ReportColumn } from "./reportRows.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { toast } from "./toast.ts";
 import { editWorksheet } from "./worksheetEditor.ts";
 import "./createReport.css";
@@ -111,6 +112,9 @@ export async function createReportDialog(): Promise<void> {
     fieldChecks = fieldsOf(doc, objects).map((field) => ({ field, ...check(`${field.format}.${field.field}`, kept.has(`${field.format}\n${field.field}`)) }));
     fieldList.replaceChildren(...(fieldChecks.length ? fieldChecks.map((f) => f.row) : [h("p", { cls: "muted", text: "These objects hold no records." })]));
   };
+  // open on the first scope whose objects hold records to report, so the record fields are there to tick
+  const withRecords = ownLayout() ? scopes.find((s) => fieldsOf(doc, objectsOf(doc, s.id)).length > 0) : undefined;
+  if (withRecords) scope.value = withRecords.id;
   scope.addEventListener("change", refresh);
   only.box.addEventListener("change", () => (criteriaBox.hidden = !only.box.checked));
   refresh();

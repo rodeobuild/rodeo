@@ -15,12 +15,17 @@ import { confirmDialog } from "../menubar.ts";
 import { clickPicks, contextPicks, rowsActedOn, samePicks, type Picks } from "../rowSelection.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
-import { NEXT_VISIBILITY, visibilityButton, visibilityLabel } from "./common.ts";
+import { settle } from "../motion.ts";
+import { BIN_ICON, NEXT_VISIBILITY, PLUS_ICON, newDrawingSince, onLayoutChange, plainModeSelect, visibilityButton, visibilityLabel } from "./common.ts";
 import { displayOptionsRow } from "./layers.ts";
+import { ownLayout } from "../ownLayout.ts";
 import "./classTree.css";
 
 const NONE_CLASS = "None";
 const VISIBILITIES: readonly Visibility[] = ["visible", "grayed", "hidden"];
+
+/** a row's key in the list: its class, or its folder (which has no class of its own) */
+const rowKey = (row: HTMLElement): string | undefined => (row.dataset.index !== undefined ? `c${row.dataset.index}` : row.dataset.folder !== undefined ? `f${row.dataset.folder}` : undefined);
 
 export function mountClasses(root: HTMLElement): void {
   let filter = "";
@@ -37,16 +42,54 @@ export function mountClasses(root: HTMLElement): void {
     cls: "search",
     attrs: { type: "search", placeholder: "Filter classes", "aria-label": "Filter classes" },
   });
-  const btnNew = h("button", { cls: "btn", text: "+ Class", title: "New class" });
-  const btnDelete = h("button", { cls: "btn danger", text: "Delete", title: "Delete class" });
   const list = h("div", { cls: "list" });
+  // the buttons, the options row and the hierarchy switch differ in Rodeo's own layout (see arrange)
+  let btnNew: HTMLButtonElement;
+  let btnDelete: HTMLButtonElement;
+  let hierarchyBox: HTMLInputElement | null = null;
+  /** whether the controls are Rodeo's own (null: not built yet) */
+  let own: boolean | null = null;
+  /** the rows are built again, not settled, after the layout changed */
+  let rebuild = false;
 
-  // the hierarchy switch sits on the display options row, which is the list's options
-  const hierarchyBox = h("input", { checked: hierarchyOn(), attrs: { type: "checkbox", "aria-label": "Show the class hierarchy" } });
-  hierarchyBox.addEventListener("change", () => setClassHierarchy(hierarchyBox.checked));
-  const options = displayOptionsRow("classMode", "class");
-  options.append(h("label", { cls: "class-style-item", attrs: { title: "Names with hyphens as folders" } }, hierarchyBox, h("span", { text: "Hierarchy" })));
-  root.replaceChildren(options, h("div", { cls: "toolbar" }, search, btnNew, btnDelete), list);
+  /**
+   * The controls for the layout. Rodeo's own layout puts the list first, the other classes' option pinned
+   * under it, and the hierarchy switch in a "…" menu; a Work Like layout keeps the options row above.
+   */
+  const arrange = (): void => {
+    const now = ownLayout();
+    if (now === own) return;
+    own = now;
+    rebuild = true;
+    root.classList.toggle("nav-list", now);
+    if (now) {
+      btnNew = h("button", { cls: "btn", title: "New class" }, h("span", { html: PLUS_ICON }), "New Class");
+      btnDelete = h("button", { cls: "icon-btn del", html: BIN_ICON, title: "Delete class", attrs: { "aria-label": "Delete class" } });
+      const more = h("button", { cls: "icon-btn", html: UI_ICON.more, title: "More options", attrs: { type: "button", "aria-label": "More options" } });
+      more.addEventListener("click", () => {
+        const r = more.getBoundingClientRect();
+        openContextMenu([{ label: "Hierarchy", checked: () => hierarchyOn(), run: () => setClassHierarchy(!hierarchyOn()) }], r.left, r.bottom);
+      });
+      hierarchyBox = null;
+      const foot = h("div", { cls: "layer-foot" }, h("div", { cls: "toolbar sub layer-other" }, h("span", { cls: "muted", text: "Other classes" }), plainModeSelect("classMode", "Other classes")));
+      root.replaceChildren(h("div", { cls: "toolbar layer-top" }, btnNew, search, more, btnDelete), list, foot);
+    } else {
+      btnNew = h("button", { cls: "btn", text: "+ Class", title: "New class" });
+      btnDelete = h("button", { cls: "btn danger", text: "Delete", title: "Delete class" });
+      // the hierarchy switch sits on the display options row, which is the list's options
+      const box = h("input", { checked: hierarchyOn(), attrs: { type: "checkbox", "aria-label": "Show the class hierarchy" } });
+      box.addEventListener("change", () => setClassHierarchy(box.checked));
+      hierarchyBox = box;
+      const options = displayOptionsRow("classMode", "class");
+      options.append(h("label", { cls: "class-style-item", attrs: { title: "Names with hyphens as folders" } }, box, h("span", { text: "Hierarchy" })));
+      root.replaceChildren(options, h("div", { cls: "toolbar" }, search, btnNew, btnDelete), list);
+    }
+    btnNew.addEventListener("click", newClass);
+    btnDelete.addEventListener("click", () => {
+      const c = anchorClass();
+      if (c) void deleteClass(c);
+    });
+  };
 
   /** the class Delete and the menus' single-class rows act on: the one last clicked */
   const anchorClass = (): ClassInfo | undefined => {
@@ -98,25 +141,53 @@ export function mountClasses(root: HTMLElement): void {
 
     const twist = r.hasChildren ? twistButton(r) : gap();
     // a parent class's control sets it and every class under it; one of several picked sets them all
-    const vis = visibilityButton(c.visibility, () => {
-      const indexes = new Set(rowsActedOn(picks, c.index).flatMap((i) => below.get(i) ?? [i]));
-      setVisibility([...indexes], NEXT_VISIBILITY[c.visibility]);
-    });
+    const vis = visibilityButton(
+      c.visibility,
+      () => {
+        const indexes = new Set(rowsActedOn(picks, c.index).flatMap((i) => below.get(i) ?? [i]));
+        setVisibility([...indexes], NEXT_VISIBILITY[c.visibility]);
+      },
+      `c${c.index}`,
+    );
     const names = h("div", { cls: "names", title: "Double-click to rename" }, h("div", { cls: "name", text: r.label, attrs: { translate: "no" } }));
-    const count = h("span", { cls: "count", text: String(c.objectCount), title: "Objects in this class" });
+    // Rodeo's own layout: the object count in the tooltip, and a "…" for the menu (a right click does the same)
+    const bare = ownLayout();
+    const count = bare ? null : h("span", { cls: "count", text: String(c.objectCount), title: "Objects in this class" });
+    const more = bare ? h("button", { cls: "icon-btn row-more", html: UI_ICON.more, attrs: { type: "button", "aria-label": "More options", title: "More options" } }) : null;
     const classes = ["row", "class-row"];
     if (picks.picked.has(c.index)) classes.push("selected");
     if (c.index === store.activeClassIndex) classes.push("active");
-    const row = h("div", { cls: classes.join(" "), attrs: { "data-index": String(c.index) } }, twist, radio, vis, names, count);
+    const row = h(
+      "div",
+      { cls: classes.join(" "), attrs: { "data-index": String(c.index) }, title: bare ? `Objects in this class: ${c.objectCount}` : undefined },
+      twist,
+      radio,
+      vis,
+      names,
+      count,
+      more,
+    );
     indent(row, r.depth);
 
     row.addEventListener("click", (e) => pick(c.index, e));
-    row.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
+    const openMenu = (x: number, y: number, byKey = false): void => {
       picks = contextPicks(picks, c.index);
       render();
-      openContextMenu(classMenu(pickedClasses()), e.clientX, e.clientY);
+      // the rows are new: the keyboard goes back to this one's button
+      if (byKey) root.querySelector<HTMLElement>(`[data-index="${c.index}"] .row-more`)?.focus();
+      openContextMenu(classMenu(pickedClasses()), x, y, undefined, undefined, byKey);
+    };
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openMenu(e.clientX, e.clientY);
     });
+    if (more) {
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const r = more.getBoundingClientRect();
+        openMenu(r.left, r.bottom, e.detail === 0);
+      });
+    }
     names.addEventListener("dblclick", () => rename(c.index));
     return row;
   };
@@ -125,21 +196,25 @@ export function mountClasses(root: HTMLElement): void {
   const folderRow = (r: ClassTreeRow, byIndex: ReadonlyMap<number, ClassInfo>): HTMLElement => {
     const under = r.below.map((i) => byIndex.get(i)).filter((c): c is ClassInfo => c !== undefined);
     const state = rollupVisibility(under.map((c) => c.visibility));
-    const vis = visibilityButton(state ?? "visible", () => setVisibility(r.below, state === null ? "visible" : NEXT_VISIBILITY[state]));
+    const vis = visibilityButton(state ?? "visible", () => setVisibility(r.below, state === null ? "visible" : NEXT_VISIBILITY[state]), `f${r.key}`);
     if (state === null) {
       vis.classList.add("mixed");
       vis.title = "Some classes differ. Click to set all";
     }
-    const count = h("span", { cls: "count", text: String(under.reduce((n, c) => n + c.objectCount, 0)), title: "Objects in these classes" });
+    const total = under.reduce((n, c) => n + c.objectCount, 0);
+    const bare = ownLayout();
+    const count = bare ? null : h("span", { cls: "count", text: String(total), title: "Objects in these classes" });
+    const more = bare ? h("button", { cls: "icon-btn row-more", html: UI_ICON.more, attrs: { type: "button", "aria-label": "More options", title: "More options" } }) : null;
     const row = h(
       "div",
-      { cls: "row class-row folder-row" },
+      { cls: "row class-row folder-row", attrs: { "data-folder": r.key }, title: bare ? `Objects in these classes: ${total}` : undefined },
       twistButton(r),
       // where a class's radio is
       h("span", { cls: "tree-gap radio-gap" }),
       vis,
       h("div", { cls: "names" }, h("div", { cls: "name folder-name", text: r.label, attrs: { translate: "no" } })),
       count,
+      more,
     );
     indent(row, r.depth);
     row.addEventListener("click", () => toggleFolder(r.key));
@@ -147,6 +222,13 @@ export function mountClasses(root: HTMLElement): void {
       e.preventDefault();
       openContextMenu(visibilityItems(state, r.below), e.clientX, e.clientY);
     });
+    if (more) {
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const m = more.getBoundingClientRect();
+        openContextMenu(visibilityItems(state, r.below), m.left, m.bottom);
+      });
+    }
     return row;
   };
 
@@ -278,7 +360,13 @@ export function mountClasses(root: HTMLElement): void {
     return [...head, ...visibilityItems(current, indexes), "-", { label: "Edit Class…", enabled: () => cs.some((x) => x.attrs), run: () => void editClasses(cs) }, ...tail];
   };
 
-  function render(): void {
+  /**
+   * Builds the list again. A filter typed is not animated (its rows change on every key), and nor is
+   * a list whose rows are not the same rows as before.
+   */
+  const newDrawing = newDrawingSince();
+  function render(animate = true): void {
+    const fresh = newDrawing();
     const s = store.session;
     const all = s ? s.doc.classes() : [];
     const byIndex = new Map(all.map((c) => [c.index, c]));
@@ -293,10 +381,15 @@ export function mountClasses(root: HTMLElement): void {
     const rows = classRows(shown, { tree, collapsed });
     order = rows.flatMap((r) => (r.index === null ? [] : [r.index]));
     below = new Map(rows.flatMap((r) => (r.index === null ? [] : [[r.index, r.below] as const])));
-    list.replaceChildren(...rows.map((r) => (r.index === null ? folderRow(r, byIndex) : classRow(r, byIndex.get(r.index)!))));
-    if (rows.length === 0) {
-      list.append(h("div", { cls: "empty", text: all.length > 0 ? "No matching classes" : "No classes" }));
-    }
+    const build = (): void => {
+      list.replaceChildren(...rows.map((r) => (r.index === null ? folderRow(r, byIndex) : classRow(r, byIndex.get(r.index)!))));
+      if (rows.length === 0) {
+        list.append(h("div", { cls: "empty", text: all.length > 0 ? "No matching classes" : "No classes" }));
+      }
+    };
+    if (animate && !fresh && !rebuild) settle(list, build, rowKey);
+    else build();
+    rebuild = false;
     btnNew.disabled = !s;
     const sel = anchorClass();
     btnDelete.disabled = !sel || sel.name === NONE_CLASS;
@@ -304,20 +397,18 @@ export function mountClasses(root: HTMLElement): void {
 
   search.addEventListener("input", () => {
     filter = search.value.trim().toLowerCase();
-    render();
-  });
-
-  // new classes get a free default name and open straight into rename
-  btnNew.addEventListener("click", newClass);
-  btnDelete.addEventListener("click", () => {
-    const c = anchorClass();
-    if (c) void deleteClass(c);
+    render(false);
   });
 
   store.on(["session", "class"], render);
   onClassHierarchy(() => {
-    hierarchyBox.checked = hierarchyOn();
+    if (hierarchyBox) hierarchyBox.checked = hierarchyOn();
     render();
   });
+  onLayoutChange(() => {
+    arrange();
+    render(false);
+  });
+  arrange();
   render();
 }

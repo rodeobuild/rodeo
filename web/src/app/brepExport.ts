@@ -12,6 +12,7 @@ import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { writeBrepFile } from "./modelWrite.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { store } from "./state.ts";
 import { keepVersion, versionField } from "./exportVersion.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -45,8 +46,8 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   // step.wasm writes both; it is fetched and warmed while the options are asked (formatWarm.ts)
   void warmFormat("step");
   const v = await toolPrefs(
-    "Export Options",
-    [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
+    ownLayout() ? `Export ${f.name}` : "Export Options",
+    [{ kind: "check", key: "trimmed", label: ownLayout() ? "Solids as trimmed surfaces" : "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
     "Units are millimetres.",
   );
   if (!v || store.session !== session) return false;

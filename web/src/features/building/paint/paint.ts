@@ -22,6 +22,21 @@ export type { Material };
 let picked: Material | null = null;
 const pickListeners = new Set<() => void>();
 
+/** what taking up a material does in the editor: paints the selection, or hands over Paint Material (index.ts says) */
+let taker: (at: { readonly x: number; readonly y: number }) => void = () => {};
+
+export function setMaterialTaker(fn: typeof taker): void {
+  taker = fn;
+}
+
+/** Picks a material from a list (the Materials palette, a search in Resources) for use at once; `el` is the swatch pressed, where a menu of parts would open. */
+export function takeUpMaterial(m: Material, el: { getBoundingClientRect(): { readonly left: number; readonly bottom: number } }): void {
+  // the lists are drawn again as the material is picked: the swatch's place is read first
+  const r = el.getBoundingClientRect();
+  pickMaterial(m);
+  taker({ x: r.left, y: r.bottom + 4 });
+}
+
 /** The material the Paint Material tool paints, or null before one is picked. */
 export function pickedMaterial(): Material | null {
   return picked;

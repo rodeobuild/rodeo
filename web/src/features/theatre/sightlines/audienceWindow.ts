@@ -158,7 +158,7 @@ export function openAudience(): void {
   const update = (): void => {
     const a = audience();
     const seats = seatCount(a);
-    note.textContent = `${seats} seat${seats === 1 ? "" : "s"} in ${a.blocks.length} block${a.blocks.length === 1 ? "" : "s"}. Across is from CL, + stage left. Down is from PL.`;
+    note.textContent = `${seats} seat${seats === 1 ? "" : "s"} in ${a.blocks.length} block${a.blocks.length === 1 ? "" : "s"}. Across is from the centre line (CL), + stage left. Down is from the plaster line (PL).`;
     table.refresh();
   };
   refreshWindow = update;

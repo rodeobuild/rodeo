@@ -17,6 +17,7 @@ import { ExportCancelled, GIF_MAX_SECONDS, frameCount, renderTimelapse } from ".
 import { FrameRenderer, type LayerChoice, type Look, type Plan, type ViewState } from "./frames.ts";
 import { hasSavedState, savedRecording, sessionRecording } from "./record.ts";
 import { timelineFor, type Source, type Timeline } from "./timeline.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 const MB = 1024 * 1024;
 /** drawings over this take noticeably longer per frame */
@@ -453,7 +454,7 @@ class TimelapseDialog {
   private close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.backdrop.remove();
+    dismissDialog(this.backdrop);
   }
 }
 

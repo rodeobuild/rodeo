@@ -15,7 +15,9 @@ import type { MeshImportFormat } from "./meshImport.ts";
 import { h } from "./dom.ts";
 import { tabStops, uid } from "./a11y.ts";
 import { shell } from "../platform/shell.ts";
-import { IS_MAC, menuButton, openContextMenu, rowEnabled, setFallbackWhy, shortcutText, type Item, type Row } from "./menu.ts";
+import { IS_MAC, menuButton, openContextMenu, rowEnabled, setFallbackWhy, shortcutText, whyOff, type Item, type Row } from "./menu.ts";
+import { dismissDialog, shake } from "./motion.ts";
+import { setToolColumnWanted, toolColumnFits, toolColumnWanted } from "./toolColumnState.ts";
 import { NO_DRAWING, STEP, need, whyIn, whyNot } from "./menuReasons.ts";
 import { combinationOf, registerMenus, rowForKeys, withMenuKeys } from "./menuKeys.ts";
 import { arrangeMenus, registerMenuLayout } from "./menuLayout.ts";
@@ -280,6 +282,7 @@ import { savePalettePositions, workspaceRows } from "./workspaces.ts";
 import { openSmartOptions } from "./smartOptions.ts";
 import { extensionContextRows, extensionMenus } from "./ext.ts";
 import { toast } from "./toast.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { renderStyleRows } from "../features/render/styles.ts";
 import "./menubar.css";
 import "./dialogs.css";
@@ -1353,6 +1356,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Show View Bar Group Labels", checked: () => palettes.viewBarLabels, run: () => palettes.toggleViewBarLabels() },
           ],
         },
+        { label: "Tool Column", own: true, enabled: toolColumnFits, why: () => "Needs a wider window", checked: toolColumnWanted, run: () => setToolColumnWanted(!toolColumnWanted()) },
         { label: "Mode Bar", checked: () => palettes.barShown("modebar"), run: () => palettes.toggleBar("modebar") },
         { label: "Snapping Bar", checked: () => palettes.barShown("snapbar"), run: () => palettes.toggleBar("snapbar") },
         { label: "Reset Bars", why: () => "The bars are where they started", enabled: () => palettes.barsMoved(), run: () => palettes.resetBars() },
@@ -1556,7 +1560,7 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
     const titleId = uid("dialog-title");
     const finish = (value: T | null): void => {
       document.removeEventListener("keydown", onKeyOutside, true);
-      backdrop.remove();
+      dismissDialog(backdrop);
       if (returnFocus?.isConnected) returnFocus.focus();
       resolve(value);
     };
@@ -1600,7 +1604,8 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
       h(
         "div",
         { cls: "menu-dialog-actions" },
-        cancel,
+        // a box that only tells or works something out has nothing to cancel: one button closes it
+        spec.okLabel === "Close" && !spec.cancelLabel && ownLayout() ? null : cancel,
         h("button", { cls: "btn primary", text: spec.okLabel, attrs: { type: "submit" } }),
       ),
     );
@@ -1619,7 +1624,10 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
       }
       error.textContent = result.error;
       error.hidden = false;
-      if (result.focus) focusControl(result.focus);
+      if (result.focus) {
+        focusControl(result.focus);
+        shake(result.focus);
+      }
     });
     // every key stays inside the dialog, so the window shortcuts do not run under it
     backdrop.addEventListener("keydown", (e) => {
@@ -2174,6 +2182,11 @@ export function mountMenuBar(button: HTMLButtonElement, deps: MenuDeps): MenuBar
       if (!row) return false;
       // a key whose command does not apply now is still taken, so the browser's (Save Page, Print) does not run
       if (rowEnabled(row)) row.run?.();
+      else if (ownLayout() && !e.repeat) {
+        // the menu's greyed row says what it needs; pressed by its key, a command that does nothing says it too
+        const why = whyOff(row);
+        if (why) toast(why, "info");
+      }
       return true;
     },
   };

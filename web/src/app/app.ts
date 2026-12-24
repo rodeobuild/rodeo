@@ -56,11 +56,14 @@ import { drawRulers, installRulers } from "./rulers.ts";
 import { drawOriginMarker } from "./origin.ts";
 import { installAppearance } from "./appearance.ts";
 import { glide, glide3d, stopGlide } from "./glide.ts";
+import { still } from "./motion.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { mountToolColumn } from "./toolColumn.ts";
 import { syncPlanRotation } from "./planRotation.ts";
 import { AUTOSAVE_MAX_BYTES, keep3d, last3d, onPrefs, prefs, TURN_STEPS } from "./prefs.ts";
 import { type CarriedDrawing, keepAsRecoveryCopy, reloadCarrying, reloadingWithDrawings, takeCarried } from "./carry.ts";
 import { deleteBackupIfUnchanged, withRecovery } from "./recovery.ts";
-import { showLoading, slowLoading } from "./loading.ts";
+import { freezing, showLoading, slowLoading } from "./loading.ts";
 import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
 import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
@@ -114,6 +117,7 @@ import "./framePanels.css";
 import "./frameOverlays.css";
 import "./frameChrome.css";
 import "./frameDialogs.css";
+import "./motion.css";
 import "./cloudDriver.ts";
 // Rodeo's corner in every look: the layout switcher at the end of a look's menu or title bar, and in the top bar
 import "./looks/rodeoBar.ts";
@@ -134,6 +138,7 @@ import { contourCurves } from "./siteModel.ts";
 import { installShortcuts } from "./shortcuts.ts";
 import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
 import { Snapper } from "./snap.ts";
+import { installSelectOnClick } from "./selectOnClick.ts";
 import { setViz, store, type ToolId } from "./state.ts";
 import { mountDesignBar, mountSymbolBar, registerSymbolEditor } from "./symbolEdit.ts";
 import { beginCropEdit, finishCrop, viewportDrawing } from "./viewportCrop.ts";
@@ -342,7 +347,7 @@ import {
   type PaneKind,
 } from "./viewPanes.ts";
 import { mountModeBar, mountViewBar, STANDARD_VIEWS } from "./viewbar.ts";
-import type { CameraState, PaneLook, RenderMode, View3D, ViewPreset } from "./view3d.ts";
+import type { CameraState, PaneLook, PlanPose, RenderMode, View3D, ViewPreset } from "./view3d.ts";
 import { mountWelcome, recentSource } from "./welcome.ts";
 import {
   appStarted,
@@ -396,6 +401,8 @@ const REBUILD_3D_CHEAP_MS = 25;
 const PICTURE_DELAY_MS = 120;
 /** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
 const OPENING_FAR = 50;
+/** How much paper (mm) the window shows across when nothing is drawn, at the active layer's scale. */
+const EMPTY_PAGE_MM = 210;
 /** How many times larger a few stray objects must make everything drawn for a drawing to open without them (fitOpening, scene.mainBounds)… */
 const OPENING_STRAY = 4;
 /** …and the most of the drawn objects they may be */
@@ -1127,7 +1134,7 @@ export class App {
       },
       { id: "objectInfo", title: "Object Info", side: "right", icon: PALETTE_ICON.objectInfo, fill: true, weight: 420, body: panels.objectInfo, tabbed: "oip" },
       { id: "attributes", title: "Attributes", side: "right", icon: PALETTE_ICON.attributes, tabOf: "objectInfo", body: panels.attributes, menu: attributeUtilityRows },
-      { id: "navigation", title: "Navigation", side: "right", icon: PALETTE_ICON.navigation, fill: true, weight: 360, body: panels.navigation, tabbed: "navigation" },
+      { id: "navigation", title: "Navigation", side: "right", icon: PALETTE_ICON.navigation, fill: true, weight: 230, body: panels.navigation, tabbed: "navigation" },
       {
         id: "resources",
         title: "Resources",
@@ -1277,26 +1284,23 @@ export class App {
       fitObjects: () => this.fitObjects(),
       toggle3d: () => this.toggle3d(),
       planAlone: () => this.planAlone(),
-      view3dAlone: () => void this.view3dAlone(),
+      view3dAlone: () => void this.view3dAlone(true),
       standardView: (preset) => void this.standardView(preset),
       topPlan: () => this.topPlan(),
       renderMode: () => this.renderMode3d,
       setRenderMode: (mode) => this.chooseRenderMode(mode),
     });
+    mountToolColumn(setTool);
     mountModeBar(this.controller);
     mountStatusBar();
     // the Onscreen View Control: a cube in the drawing's corner, turned as the view is
     mountViewControl(byId("stage"), {
       view3d: () => this.view3d,
       standardView: (preset) => this.standardView(preset),
-      lookAlong: async (toward) => {
-        if (!store.view3d) await this.focus3d();
-        const v = this.view3d;
-        if (store.view3d && v) void glide3d(v, () => v.lookAlong(toward));
-      },
+      lookAlong: (toward) => this.enter3d(() => this.view3d?.lookAlong(toward)),
       topPlan: () => this.topPlan(),
       show3d: async () => {
-        if (!store.view3d) await this.focus3d();
+        if (!store.view3d) await this.enter3d();
       },
       zoom: (factor) => {
         if (store.view3d) this.view3d?.zoomBy(factor);
@@ -1436,6 +1440,7 @@ export class App {
       syncDocks();
       palettes.placeBars();
     });
+    installSelectOnClick();
     installShortcuts({
       controller: this.controller,
       view: this.view,
@@ -1918,6 +1923,10 @@ export class App {
     const change = (): void => {
       if (b) {
         this.view.fit(b);
+      } else if (ownLayout()) {
+        // nothing drawn: about what a sheet of paper shows at the layer's scale (21 m at 1:100), so a first wall fits in the window
+        const half = (EMPTY_PAGE_MM / 2) * (store.session?.doc.layers().find((l) => l.id === store.activeLayerId)?.scale || 1);
+        this.view.fit({ x0: -half, y0: -half * 0.7, x1: half, y1: half * 0.7 });
       } else {
         this.view.cx = 0;
         this.view.cy = 0;
@@ -2938,10 +2947,8 @@ export class App {
    */
   private async standardView(preset: ViewPreset): Promise<void> {
     if (multiPane() && store.session && livePane() < 0) return this.turnActivePane("3d", preset);
-    await this.focus3d();
-    const v = this.view3d;
     // the view swings round to it rather than jumping, as Preferences say view changes move
-    if (store.view3d && v) void glide3d(v, () => v.setView(preset));
+    await this.enter3d(() => this.view3d?.setView(preset));
   }
 
   /** Model > Cut 2D Section and Cut 3D Section: on the 2D drawing, the section tool takes the line and side clicked, then hands back. */
@@ -3009,7 +3016,9 @@ export class App {
       return;
     }
     if (!store.view3d) return;
-    this.view3d?.hide();
+    const seconds = this.standSeconds();
+    if (seconds > 0) this.view3d?.settle(this.planPose(), seconds * 1.2);
+    else this.view3d?.hide();
     store.view3d = false;
     store.emit("view3d");
     this.requestDraw();
@@ -3071,7 +3080,39 @@ export class App {
    */
   toggle3d(): void {
     if (store.view3d) this.topPlan();
-    else void this.focus3d();
+    else void this.enter3d();
+  }
+
+  /** What the plan shows, as the 3D view starts from and ends on it. */
+  private planPose(): PlanPose {
+    const v = this.view;
+    const { left, right } = this.view3d?.clearSides ?? { left: 0, right: 0 };
+    const at = v.toWorld((v.width + left - right) / 2, v.height / 2);
+    return { x: at.x, y: at.y, height: v.height / v.scale, rotation: v.rotation };
+  }
+
+  /** How long the plan takes to stand up into the 3D view and lie down again, seconds; 0: at once. */
+  private standSeconds(): number {
+    const p = prefs();
+    return still() || !p.animateViews ? 0 : p.viewSeconds;
+  }
+
+  /**
+   * The 3D view, shown for someone to look at: the plan stands up into it when it had the page, else
+   * the view swings to where `change` puts it.
+   */
+  private async enter3d(change?: () => void): Promise<void> {
+    const plan = ownLayout() && !store.view3d && !multiPane();
+    await this.focus3d();
+    const v = this.view3d;
+    if (!store.view3d || !v) return;
+    if (!plan) {
+      if (change) void glide3d(v, change);
+      return;
+    }
+    change?.();
+    const seconds = this.standSeconds();
+    if (seconds > 0) void v.rise(this.planPose(), seconds * 1.6);
   }
 
   /**
@@ -3116,15 +3157,15 @@ export class App {
     this.requestDraw();
   }
 
-  /** The top bar's 3D: the 3D view alone, in one pane (from several, the live 3D view, its camera kept). */
-  private async view3dAlone(): Promise<void> {
+  /** The top bar's 3D: the 3D view alone, in one pane (from several, the live 3D view, its camera kept); the plan stands up into it when someone is watching (`stand`). */
+  private async view3dAlone(stand = false): Promise<void> {
     if (multiPane() && livePane() >= 0 && this.view3d?.visible) {
       this.setActive3d(true);
       setPaneLayout("single");
       return;
     }
     if (multiPane()) setPaneLayout("single");
-    await this.focus3d();
+    await (stand ? this.enter3d() : this.focus3d());
   }
 
   /** View > Rendering and the render mode pop-up: with several panes, the live 3D view's pane made the active one first. */
@@ -3139,7 +3180,7 @@ export class App {
   private async show3d(): Promise<void> {
     if (!store.session) return;
     this.memory3dFull = false;
-    const done = showLoading("Building the 3D model…");
+    const done = freezing("Building the 3D model…");
     try {
       await nextPaint();
       const v = await this.create3d();
@@ -3186,7 +3227,7 @@ export class App {
   /** For a floating 3D pane: the 3D view with the drawing's current model, built if need be without being shown; null without WebGL. */
   private async model3d(): Promise<View3D | null> {
     if (!store.session) return null;
-    const done = this.stale3d ? showLoading("Building the 3D model…") : () => {};
+    const done = this.stale3d ? freezing("Building the 3D model…") : () => {};
     try {
       await nextPaint();
       const v = await this.create3d();

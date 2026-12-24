@@ -13,6 +13,8 @@ import { deleteObjects, moveObjects, redo, setSelection, ZOOM_STEP, zoomBy } fro
 import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { toast } from "./toast.ts";
 import { runMenuCommand } from "./menubar.ts";
 import { padView } from "./padView.ts";
 import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
@@ -160,6 +162,11 @@ function fieldCombination(e: KeyboardEvent, deps: ShortcutDeps): void {
   // the physical key, so a Cyrillic or Greek layout's Ctrl+Z is still Z
   const key = e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : keyOf(e);
   const text = isTextField(target);
+  // the data bar's field keeps the focus between corners: ⌘Z there takes the last one back, unless a size is being typed
+  if (key === "z" && !e.shiftKey && !e.altKey && target.matches(".databar-input:not(.is-locked)") && deps.controller.takeBack()) {
+    e.preventDefault();
+    return;
+  }
   if (text && FIELD_KEYS.has(key)) return;
   if (text && UNDO_KEYS.has(key) && hasUncommittedEdit(target)) return;
   const menu = deps.menuHasShortcut(e);
@@ -208,6 +215,12 @@ export function installShortcuts(deps: ShortcutDeps): void {
         e.preventDefault();
         return;
       }
+      // one Esc puts the tool down, what it drew still selected; the next lets go of that
+      if (ownLayout() && deps.controller.activeId !== "select") {
+        deps.controller.setTool("select");
+        e.preventDefault();
+        return;
+      }
       if (store.selection.size > 0) {
         setSelection([]);
         return;
@@ -231,7 +244,8 @@ export function installShortcuts(deps: ShortcutDeps): void {
       return;
     }
     if (e.metaKey || e.ctrlKey) {
-      if (handleModified(e, deps)) e.preventDefault();
+      const undoes = e.code === "KeyZ" && !e.shiftKey && !e.altKey;
+      if ((undoes && deps.controller.takeBack()) || handleModified(e, deps)) e.preventDefault();
       return;
     }
     if (e.altKey) return;
@@ -242,8 +256,8 @@ export function installShortcuts(deps: ShortcutDeps): void {
       return;
     }
 
-    // a number typed while the data bar shows starts its first field, if Data Bar Options allows it
-    if (dataBar.instantKey(e)) {
+    // a number typed while a shape is being drawn starts the data bar's first field, its length (Data Bar Options)
+    if (dataBar.instantKey(e, deps.controller.started())) {
       e.preventDefault();
       return;
     }
@@ -271,7 +285,8 @@ export function installShortcuts(deps: ShortcutDeps): void {
       case "Delete":
       case "Backspace":
         e.preventDefault();
-        deleteObjects([...store.selection]);
+        if (store.selection.size > 0) deleteObjects([...store.selection]);
+        else if (ownLayout() && store.session && !e.repeat) toast("Select one or more objects first", "info");
         return;
       case "ArrowLeft":
       case "ArrowRight":

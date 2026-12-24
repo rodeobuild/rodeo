@@ -63,3 +63,32 @@
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
+
+/* Rodeo's own layout: a tip is one quiet line under its control, its key in a cap */
+html:root:not([data-look]) .screen-tip {
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  animation: none;
+}
+
+html:root:not([data-look]) .screen-tip:has(.screen-tip-note, .screen-tip-detail) {
+  padding: 8px 10px;
+}
+
+html:root:not([data-look]) .screen-tip-head {
+  align-items: center;
+  gap: 8px;
+}
+
+html:root:not([data-look]) .screen-tip-title {
+  font-weight: var(--fw-medium);
+}
+
+html:root:not([data-look]) .screen-tip-key {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  background: var(--fill-strong);
+  line-height: 18px;
+}

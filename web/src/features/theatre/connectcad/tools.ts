@@ -12,7 +12,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../../../app/renderer.ts";
 import { store } from "../../../app/state.ts";
-import { toast } from "../../../app/toast.ts";
+import { firstStep, toast } from "../../../app/toast.ts";
+import { appContext } from "../../../app/ext.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { connectorsFor, loopPlan, rowSlots, SIDES, signalNames, signalNamed, slotEnd, slotFor, slotOn, type Side, type Socket, type SocketType } from "@rodeo.build/stage/ccadShapes";
@@ -21,7 +22,7 @@ import { groupOf, panelPlaceOf, panelTypes, type PanelKind } from "@rodeo.build/
 import { arrayPlaces, externalOutline, FACINGS, type Facing } from "@rodeo.build/stage/externalShapes";
 import { legendSettings, legendSize, placeLegend } from "./legend.ts";
 import { adapterRefusalAt, addSocket, addSocketRow, allConnectors, ccadSettings, circuitNear, circuitsIn, rerouteCircuits, reroutes, connectMany, connectSockets, daBox, daSplitAt, deviceAt, nextPanelLabel, panelBox, panelSplitAt, panelTypeNow, placeAdapter, placePanels, PANEL_TOOLS, endOf, externalBox, loopSockets, pitchOn, placeDAs, placeDevice, placeExternals, socketEditor, socketRefusal, toggleTerminator, toLocal, toWorld, type CircuitType, type Device, type SocketRef } from "./schematic.ts";
-import { connectorPanelsIn, pickUpDevice, plainDevice, transferDevice, transferRefusal, type DeviceCopy } from "./schematic.ts";
+import { devicesOn, connectorPanelsIn, pickUpDevice, plainDevice, transferDevice, transferRefusal, type DeviceCopy } from "./schematic.ts";
 import { MISSING_SOCKETS, type MissingSockets } from "@rodeo.build/stage/transferShapes";
 import { attempt, setEditGroup, setSelection } from "../../../app/commands.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
@@ -46,6 +47,30 @@ const ring = (g: Painter, at: Pt, px: number): void => {
   g.ctx.arc(q.x, q.y, px, 0, Math.PI * 2);
   g.ctx.stroke();
 };
+
+/**
+ * Every socket on the active layer as a dot, while Connect or Socket is the tool: a socket is small, and only the one
+ * under the pointer used to show, so the engineer could not see where to click.
+ */
+const allSockets = (g: Painter): void => {
+  const s = store.session;
+  const layerId = store.activeLayerId;
+  if (!s || !layerId) return;
+  g.ctx.save();
+  g.ctx.fillStyle = ACCENT;
+  for (const d of devicesOn(s, layerId)) {
+    for (const k of d.sockets) {
+      const q = g.toScreen(endOf(d, k).tip);
+      g.ctx.beginPath();
+      g.ctx.arc(q.x, q.y, 3, 0, Math.PI * 2);
+      g.ctx.fill();
+    }
+  }
+  g.ctx.restore();
+};
+
+/** Connect's hover ring is this many px: bigger than a socket's dot, so the one under the pointer stands out. */
+const HOVER_RING = 10;
 
 const under = (p: Pt): ReturnType<typeof deviceAt> => {
   const s = store.session;
@@ -868,6 +893,7 @@ abstract class SocketPlacing extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    allSockets(g);
     if (!this.pointer) return;
     g.ctx.save();
     g.ctx.strokeStyle = ACCENT;
@@ -945,7 +971,7 @@ export class SocketTool extends SocketPlacing {
   }
 
   protected singleOverlay(g: Painter, d: Device, socket: Socket | null, at: Pt): void {
-    if (socket) ring(g, endOf(d, socket).tip, 7);
+    if (socket) ring(g, endOf(d, socket).tip, HOVER_RING);
     else {
       const place = slotFor(d.box, toLocal(d, at), d.pitch, ccadSettings.side);
       if (place) ring(g, toWorld(d, slotEnd(d.box, place.side, place.slot, d.pitch).tip), 5);
@@ -1086,6 +1112,10 @@ export class ConnectTool extends BaseTool {
   }
 
   hint(): string {
+    const s = store.session;
+    const layerId = store.activeLayerId;
+    const devices = s && layerId ? devicesOn(s, layerId) : [];
+    if (!this.first && devices.length > 0 && devices.every((d) => d.sockets.length === 0)) return "Add a socket to each device first";
     if (!this.first) return this.multi ? "Click a socket on the first device. Its free ones of that signal join." : "Click the socket to connect from";
     const what = `${this.first.device.name} : ${this.first.socket.name}`;
     if (this.multi) return `Click the socket to join on the other device, from ${what} · Esc cancels`;
@@ -1126,7 +1156,13 @@ export class ConnectTool extends BaseTool {
     const picked: Picked | null = here?.socket ? { deviceId: here.device.rec.id, socketId: here.socket.id, device: here.device, socket: here.socket } : null;
     if (!this.first) {
       if (!picked) {
-        store.setHint("Click a socket. Add sockets with the Socket tool.");
+        // a device with no socket to connect from: say so, and offer the Socket tool in one press
+        const bare = here?.device && here.device.sockets.length === 0 ? here.device : null;
+        if (bare) {
+          firstStep(`Add a socket to ${bare.name} first.`, "Socket", () => appContext()?.setTool("ccsocket"));
+        } else {
+          store.setHint("Click a socket. Add sockets with the Socket tool.");
+        }
         return;
       }
       const why = socketRefusal(s, picked);
@@ -1152,10 +1188,11 @@ export class ConnectTool extends BaseTool {
 
   overlay(g: Painter): void {
     const here = this.pointer ? under(this.pointer) : null;
+    allSockets(g);
     g.ctx.save();
     g.ctx.strokeStyle = ACCENT;
     g.ctx.lineWidth = 2;
-    if (here?.socket) ring(g, endOf(here.device, here.socket).tip, 7);
+    if (here?.socket) ring(g, endOf(here.device, here.socket).tip, HOVER_RING);
     if (this.first) {
       ring(g, endOf(this.first.device, this.first.socket).tip, 5);
       if (this.multi && here && here.device.rec.id !== this.first.deviceId) outline(g, here.device);

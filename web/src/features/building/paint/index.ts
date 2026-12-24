@@ -10,6 +10,7 @@ import { toast } from "../../../app/toast.ts";
 import { appContext, on3d, onReady, registerMenu, registerPalette } from "../../../app/ext.ts";
 import { openContextMenu, type Row } from "../../../app/menu.ts";
 import { pickObject } from "../../../app/hittest.ts";
+import { ownLayout } from "../../../app/ownLayout.ts";
 import { store } from "../../../app/state.ts";
 import { BaseTool, type PointerInfo, type ToolEnv } from "../../../app/tools.ts";
 import type { FaceHit } from "../../../app/view3d.ts";
@@ -30,6 +31,7 @@ import {
   pickedMaterial,
   pickMaterial,
   preparedTexture,
+  setMaterialTaker,
   setPhotoTextures,
   targetKind,
   wantsPhoto,
@@ -50,6 +52,9 @@ const ICON =
 const DRAG_PX = 4;
 
 registerPalette({ id: "materials", title: "Materials", side: "right", icon: ICON, tabOf: "objectInfo", hidden: true, body: materialsPalette() });
+setMaterialTaker((at) => {
+  if (!paintSelected(at)) appContext()?.setTool("paintmaterial");
+});
 
 /** The tool on screen, for the 3D view's clicks. */
 let current: PaintTool | null = null;
@@ -85,6 +90,60 @@ function pickUp(spot: Spot): void {
   const m = materialUnder(s, spot.id, spot.colour);
   if (m) pickMaterial(m);
   else toast("Can't tell the material here", "info");
+}
+
+/**
+ * Paints the picked material on the selection, with Select in hand (Rodeo's own layout): one object as a
+ * click on it would be, its menu of parts at `at`; several in one step, those with parts to choose between
+ * left to the tool. False when there is nothing to paint that way, for the tool to be taken up instead.
+ */
+function paintSelected(at: { readonly x: number; readonly y: number }): boolean {
+  const s = store.session;
+  const ids = [...store.selection];
+  if (!s || !ownLayout() || store.tool !== "select" || !ids.length) return false;
+  appContext()?.view3d()?.showSelectedPlain();
+  if (ids.length === 1) {
+    void paintSpot({ id: ids[0], colour: null, at: null, x: at.x, y: at.y, pickUp: false });
+    return true;
+  }
+  const material = pickedMaterial();
+  if (!material) return false;
+  void (async () => {
+    if (wantsPhoto(material) && !preparedTexture(material.label)) await ensurePrepared(material);
+    if (store.session !== s) return;
+    const spec = wantsPhoto(material) ? preparedTexture(material.label) ?? null : null;
+    const kept: string[] = [];
+    let left = 0;
+    attempt("Paint Material", (s2) =>
+      s2.batch(() => {
+        for (const id of ids) {
+          if (!s2.doc.object(id)) continue;
+          const found = buildingOf(s2, id);
+          const type = found ? null : wallTypeOf(s2, id);
+          const fields = found ? materialFields(found.kind, found.values) : [];
+          const text = found ? found.values.Layers : type?.layers;
+          const decision: PaintDecision | null = fields.length ? fieldDecision(fields, null) : typeof text === "string" ? layerDecision(parseLayers(text), null, null) : null;
+          if (decision && !("auto" in decision)) {
+            left++;
+            kept.push(id);
+          } else if (decision && found) {
+            paintBuilding(s2, id, decision.auto, material);
+            kept.push(id);
+          } else if (decision) kept.push(paintWallLayers(s2, id, decision.auto, material));
+          else {
+            paintPlain(s2, id, material, spec);
+            kept.push(id);
+          }
+        }
+      }),
+    );
+    setSelection(kept);
+    if (left > 0) {
+      appContext()?.setTool("paintmaterial");
+      toast("Click the part to paint", "info");
+    }
+  })();
+  return true;
 }
 
 /** Paints the picked material onto what `spot` is, asking which part when the click can't tell. */
@@ -219,7 +278,10 @@ async function texturesForDrawing(): Promise<void> {
   for (const m of photos) await ensurePrepared(m);
   const ids = buildingsIn(s).map((b) => b.id);
   const walls = typedWalls(s);
-  if (!ids.length && !walls.length) return;
+  if (!ids.length && !walls.length) {
+    toast("No walls, roofs or slabs yet", "info");
+    return;
+  }
   const done = attempt("Texture Building Materials", (s2) =>
     s2.batch(() => {
       ids.forEach((id) => drawBuilding(s2, id));
@@ -229,6 +291,10 @@ async function texturesForDrawing(): Promise<void> {
   // photos show in the Textured rendering: a 3D view still Shaded turns to it
   const ctx = appContext();
   if (done && ctx && ctx.renderMode() === "shaded") ctx.setRenderMode("textured");
+  if (done) {
+    const n = ids.length + walls.length;
+    toast(`${n} ${n === 1 ? "object" : "objects"} textured`, "info");
+  }
 }
 
 /** Every straight wall of a type in the drawing. */

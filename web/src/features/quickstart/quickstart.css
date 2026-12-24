@@ -1,4 +1,4 @@
-/* Quick start (features/quickstart/index.ts): the tool chips centred over an empty drawing. The
+/* Quick start (features/quickstart/index.ts): the kinds of work and the chosen one's first tools, centred over an empty drawing. The
    container covers the drawing's card and lets presses through; only the chips take them. Colours
    and sizes are the design system's tokens (docs/DESIGN.md), like the heads-up pills in styles.css. */
 
@@ -7,12 +7,115 @@
   inset: 0 8px 8px;
   z-index: 3;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 24px;
   padding: 0 16px;
+  container-type: inline-size;
   pointer-events: none;
   cursor: default;
 }
+
+/* ---- the kinds of work ---- */
+
+.qs-work {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--pill-border);
+  border-radius: var(--r-lg);
+  background: var(--pill);
+  box-shadow: var(--shadow-1);
+  pointer-events: auto;
+  animation: rd-rise var(--dur-3) var(--ease-out);
+}
+
+.qs-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  /* seven in a row, a little narrower where the drawing is; below that they wrap */
+  width: clamp(84px, (100cqw - 34px) / 7, 100px);
+  height: 76px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-soft);
+  font: var(--fw-medium) var(--fs-sm) / 1.2 var(--font);
+  cursor: default;
+  transition:
+    background-color var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.qs-tile:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.qs-tile-icon svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+
+.qs-tile:active .qs-tile-icon svg {
+  transform: scale(0.86);
+}
+
+.qs-tile[aria-pressed="true"],
+.qs-tile[aria-pressed="true"]:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* the highlight slides from one kind of work to the next, as a tab strip's does (app/motion.css) */
+@supports (anchor-scope: --rd-on) {
+  @media not (forced-colors: active) {
+    .qs-work {
+      anchor-scope: --rd-on;
+    }
+
+    .qs-tile[aria-pressed="true"] {
+      anchor-name: --rd-on;
+    }
+
+    .qs-tile[aria-pressed="true"],
+    .qs-tile[aria-pressed="true"]:hover {
+      background: transparent;
+    }
+
+    .qs-work::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --rd-on;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      border-radius: var(--r-md);
+      background: var(--accent-soft);
+      transition:
+        top 220ms var(--ease-out),
+        left 220ms var(--ease-out);
+      pointer-events: none;
+    }
+  }
+}
+
+/* ---- its first tools ---- */
 
 .qs-row {
   display: flex;
@@ -22,7 +125,7 @@
   gap: 8px;
   max-width: 100%;
   pointer-events: none;
-  animation: rd-rise var(--dur-3) var(--ease-out);
+  animation: rd-rise var(--dur-3) var(--ease-out) 60ms backwards;
 }
 
 .qs-chip {

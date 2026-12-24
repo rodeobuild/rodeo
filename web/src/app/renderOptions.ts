@@ -53,6 +53,8 @@ export async function lineRenderOptionsDialog(): Promise<void> {
         label: "Dash Style",
         value: types.some((t) => t.style === o.dashStyle) ? String(o.dashStyle) : "0",
         options: [{ value: "0", label: "Default" }, ...types.map((t) => ({ value: String(t.style), label: t.name }))],
+        // with no dashed line type in the drawing there is nothing to choose: the tip says how to get one
+        why: "Make a dashed line type first",
       },
       { kind: "number", key: "shade", label: "Dash Shade", value: Math.round(o.dashShade * 100), min: 0, max: 100, unit: "%" },
     ],

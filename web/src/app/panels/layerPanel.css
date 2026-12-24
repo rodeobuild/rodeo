@@ -1,0 +1,152 @@
+/* Rodeo's own layout: the Layers, Classes and Sheets lists open on the list. The controls above it are
+   one row (New on the left, the bin at the right end); the foot under it (the active layer's scale and
+   elevation, the other layers' option) is pinned while the list scrolls. Every rule is scoped to
+   html:root:not([data-look]), and the classes exist only in Rodeo's own layout's DOM. */
+
+html:root:not([data-look]) .pal .nav-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+html:root:not([data-look]) .pal .nav-list > .list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* one row of controls: the button at the left edge, the bin (or the "…") at the right; both 8 px in */
+html:root:not([data-look]) .pal .layer-top.toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 8px;
+}
+
+html:root:not([data-look]) .pal .layer-top > .btn > span {
+  display: grid;
+}
+
+html:root:not([data-look]) .pal .layer-top > .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+html:root:not([data-look]) .pal .layer-top > .search {
+  flex: 1 1 auto;
+  min-width: 60px;
+  width: auto;
+}
+
+html:root:not([data-look]) .pal .layer-top > .del {
+  margin-left: auto;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+  border-radius: var(--r-sm);
+}
+
+html:root:not([data-look]) .pal .layer-top > .icon-btn.del:hover {
+  color: var(--danger);
+}
+
+html:root:not([data-look]) .pal .layer-top > .icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: none;
+}
+
+/* the foot: a hairline, then the fields and the option, each row's label at the left edge, its field at the right */
+html:root:not([data-look]) .pal .layer-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--divider);
+}
+
+/* .toolbar.toolbar: the list's own toolbar padding (framePanels) has more weight, so this doubles the class to win it */
+html:root:not([data-look]) .pal .layer-foot > .toolbar.toolbar {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+html:root:not([data-look]) .pal .layer-foot > .layer-fields > .muted:nth-child(3) {
+  margin-left: auto;
+}
+
+html:root:not([data-look]) .pal .layer-foot .scale-field {
+  height: var(--ctl-h);
+}
+
+html:root:not([data-look]) .pal .layer-foot .scale-field .num {
+  width: 64px;
+}
+
+html:root:not([data-look]) .pal .layer-other > .select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+
+/* a row: its eye, name and scale at the left, the scale as quiet text, the "…" at the end (it shows on hover or focus) */
+html:root:not([data-look]) .pal .layer-row,
+html:root:not([data-look]) .pal .class-row {
+  position: relative;
+}
+
+html:root:not([data-look]) .pal .layer-row > .grip {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
+  opacity: 0;
+  transition: opacity var(--dur-1) ease;
+}
+
+html:root:not([data-look]) .pal .layer-row:hover > .grip,
+html:root:not([data-look]) .pal .layer-row:focus-within > .grip {
+  opacity: 1;
+}
+
+html:root:not([data-look]) .pal .row-scale {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html:root:not([data-look]) .pal .row-more {
+  opacity: 0;
+  transition: opacity var(--dur-1) ease;
+}
+
+html:root:not([data-look]) .pal .row:hover > .row-more,
+html:root:not([data-look]) .pal .row:focus-within > .row-more,
+html:root:not([data-look]) .pal .row-more:focus-visible {
+  opacity: 1;
+}
+
+html:root:not([data-look]) .pal .row-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* a touch screen has no hover: the "…" is always there */
+@media (pointer: coarse) {
+  html:root:not([data-look]) .pal .row-more,
+  html:root:not([data-look]) .pal .layer-row > .grip {
+    opacity: 1;
+  }
+}

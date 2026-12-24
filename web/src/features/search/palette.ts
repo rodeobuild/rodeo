@@ -16,6 +16,7 @@ import { isScattered } from "@rodeo.build/search/fuzzy";
 import { namesOf } from "@rodeo.build/search/describe";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
+import { withSynonyms } from "./words.ts";
 import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItems, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
 import { ASK_ICON, SEARCH_ICON } from "./glyphs.ts";
 import { startSearchWasm } from "../../app/searchWasm.ts";
@@ -276,7 +277,8 @@ function sectionsFor(s: Session, query: string): Section[] {
     return out;
   }
   // every hit, in GROUP_ORDER, so that ties between equal scores keep the groups' order
-  let all: Scored[] = scoreItems(query, s.statics).filter((hit): hit is Scored => hit !== null);
+  // the names' own matches, and the synonyms a query calls for (words.ts): a name always scores above a synonym
+  let all: Scored[] = withSynonyms(query, s.statics, scoreItems(query, s.statics));
   // scattered letters ("Receptacle" for "rect") are a last resort: left out once anything matches as a word or a run
   if (all.some((hit) => hit.score > 0 && !isScattered(hit.score) && hit.ranges.length > 0)) all = all.filter((hit) => !isScattered(hit.score));
   if (doc) all.push(...objectSearch(s.ctx, doc, query, OBJECT_LIMIT));

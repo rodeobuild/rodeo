@@ -13,6 +13,7 @@
 // boundary, the area's own (Inner Boundary) or the outside of the outlines
 // round it (Outer Boundary); pausing over an area previews it.
 
+import { ownLayout } from "../ownLayout.ts";
 import { polylineOutline, type Pt, type VertexKind } from "@rodeo.build/vwx";
 import { innerBoundary, layerGraph, outerBoundary } from "../boundary.ts";
 import { addAndSelect } from "../commands.ts";
@@ -73,6 +74,18 @@ abstract class PolyTool extends BaseTool {
     return this.points.at(-1) ?? null;
   }
 
+  lastCorner(): Pt | null {
+    return this.points.at(-1) ?? null;
+  }
+
+  takeBack(): boolean {
+    if (this.points.length === 0) return false;
+    this.points.pop();
+    this.kinds.pop();
+    this.syncBar();
+    return true;
+  }
+
   /** the first vertex, offered as a snap of its own once three are placed (see snapsToFirst) */
   ownSnap(raw: Pt, view: View, snapped: SnapResult): Pt | null {
     const first = this.points[0];
@@ -86,7 +99,7 @@ abstract class PolyTool extends BaseTool {
   hint(): string {
     if (this.points.length === 0) return "Click the first point · Tab X, Y";
     const close = this.points.length >= CLOSE_MIN_VERTICES ? " · Click the first point to close" : "";
-    return `Click the next point${close} · Tab length, angle · Enter finishes`;
+    return ownLayout() ? `Click the next point, or type its length${close} · Tab angle · Enter finishes` : `Click the next point${close} · Tab length, angle · Enter finishes`;
   }
 
   down(p: PointerInfo): void {
@@ -298,7 +311,8 @@ export class PolygonTool extends PolyTool {
   }
 
   hint(): string {
-    if (this.mode === "vertices") return `${super.hint()} · 1–3 mode`;
+    // with a point placed, a digit is the next side's length
+    if (this.mode === "vertices") return this.snapFrom() && ownLayout() ? super.hint() : `${super.hint()} · 1–3 mode`;
     const which = this.mode === "inner" ? "its boundary" : "the outside of the outlines round it";
     return `Click inside an enclosed area for ${which} · 1–3 mode`;
   }

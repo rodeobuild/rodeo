@@ -1,0 +1,6 @@
+/* Object Info with nothing selected, in Rodeo's own layout (drawingInfo.ts): the Data and Render tabs say
+   what they show, once, centred and quiet */
+html:root:not([data-look]) .drawing-quiet {
+  text-align: center;
+  color: var(--text-2);
+}

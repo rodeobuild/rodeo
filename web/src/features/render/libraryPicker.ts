@@ -8,6 +8,7 @@ import "./libraryPicker.css";
 import { h } from "../../app/dom.ts";
 import { t } from "../../app/i18n.ts";
 import { LIBRARY, libraryUrl, type LibraryCategory } from "./library.ts";
+import { dismiss } from "../../app/motion.ts";
 
 /** Smallest gap kept between the popover and the window edges (CSS px). */
 const EDGE = 8;
@@ -138,7 +139,7 @@ function openLibraryPicker(anchor: HTMLElement, current: string | null, done: (i
     document.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("scroll", onMove, true);
     window.removeEventListener("resize", onMove);
-    pop.remove();
+    dismiss(pop);
     if (restoreFocus && anchor.isConnected) anchor.focus();
     done(picked ?? null);
   }

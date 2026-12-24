@@ -76,6 +76,12 @@ Move the selection by dragging or with the arrow keys. Scale it by the eight han
 
 Reshape an object by dragging its grips: line ends, polygon/polyline vertices, rectangle corners, and a circle's centre and radius. A curved polyline's grips are its own vertices, so its curves survive.
 
+### What to do next
+
+At the top of Object Info are up to four actions that suit what is selected: Add Door and Add Window for a wall, Push/Pull and Fillet Edge for a solid, Extrude for a flat shape, Focus Lights for lighting devices, Align and Group for several objects. Each is a tool or a menu command, and shows only while it applies.
+
+With nothing selected, Object Info shows the drawing's own settings: the layer and class new objects go on, the layer's scale and elevation, and the units and grid.
+
 ### Editing in Object Info
 
 You can also duplicate and delete objects, change their class, layer and attributes, and edit their text and coordinates in Object Info.

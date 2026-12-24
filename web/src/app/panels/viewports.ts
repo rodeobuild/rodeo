@@ -7,7 +7,9 @@ import { setActiveLayer, setSelection, zoomToSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { openContextMenu } from "../menu.ts";
 import type { Scene } from "../scene.ts";
+import { settle } from "../motion.ts";
 import { store } from "../state.ts";
+import { newDrawingSince } from "./common.ts";
 import type { View } from "../view.ts";
 
 interface Sheet {
@@ -87,7 +89,10 @@ export function mountViewports(root: HTMLElement, scene: Scene, view: View): voi
     return el;
   };
 
-  const render = (): void => {
+  const newDrawing = newDrawingSince();
+  /** the list is built again; typing a filter (every key) and another drawing's list are built, not moved */
+  const render = (animate = true): void => {
+    const fresh = newDrawing();
     cache ??= sheets();
     const rows: HTMLElement[] = [];
     for (const sheet of cache) {
@@ -99,7 +104,7 @@ export function mountViewports(root: HTMLElement, scene: Scene, view: View): voi
       rows.push(
         h(
           "div",
-          { cls: active ? "list-head active" : "list-head" },
+          { cls: active ? "list-head active" : "list-head", attrs: { "data-id": `sheet${sheet.id}` } },
           h("span", { cls: "name", text: sheet.name, attrs: { translate: "no" } }),
           sheet.title ? h("span", { cls: "sub", text: sheet.title }) : null,
         ),
@@ -110,17 +115,20 @@ export function mountViewports(root: HTMLElement, scene: Scene, view: View): voi
       const any = cache.length > 0;
       rows.push(h("div", { cls: "empty", text: any ? "No matching viewports" : "No viewports" }));
     }
-    list.replaceChildren(...rows);
+    if (animate && !fresh) settle(list, () => list.replaceChildren(...rows));
+    else list.replaceChildren(...rows);
   };
 
   search.addEventListener("input", () => {
     filter = search.value.trim().toLowerCase();
-    render();
+    render(false);
   });
   store.on("session", () => {
     cache = null;
     render();
   });
-  store.on(["layer", "selection"], render);
+  store.on("layer", () => render());
+  // a selection only marks the rows it holds: nothing moves, so the list is built without reading its layout
+  store.on("selection", () => render(false));
   render();
 }

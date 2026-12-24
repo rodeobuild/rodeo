@@ -8,6 +8,8 @@
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
+import { objectsWithRecord, withObjectsFirst } from "./recordOrder.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import "./mergeSplitRecords.css";
@@ -16,6 +18,12 @@ import "./mergeSplitRecords.css";
 function formats(): { format: number; name: string }[] {
   const doc = store.session?.doc;
   return doc ? doc.recordFormats().filter((f) => doc.recordFormatFields(f.format) !== null) : [];
+}
+
+/** The formats, with those that objects hold first: the dialogs open on the first. */
+function formatsWithObjectsFirst(): { format: number; name: string }[] {
+  const doc = store.session?.doc;
+  return doc && ownLayout() ? withObjectsFirst(formats(), (f) => objectsWithRecord(doc, f.format), (f) => f.name) : formats();
 }
 
 export function canMergeRecordFormats(): boolean {
@@ -34,14 +42,15 @@ function field(label: string, el: HTMLElement): HTMLElement {
 function formatSelect(label: string, list: readonly { format: number; name: string }[]): HTMLSelectElement {
   return h(
     "select",
-    { cls: "menu-dialog-input menu-dialog-select", attrs: { "aria-label": label } },
+    // a record's name is typed in full: the wide choice, not a 128 px one that cuts it off (Rodeo's own layout)
+    { cls: `menu-dialog-input menu-dialog-select${ownLayout() ? " wide" : ""}`, attrs: { "aria-label": label } },
     ...list.map((f) => h("option", { value: String(f.format), text: f.name })),
   );
 }
 
 /** Tools > Records > Merge Record Formats…: the format merged (and deleted), and the one that takes its fields. */
 export async function mergeRecordFormatsDialog(): Promise<void> {
-  const list = formats();
+  const list = formatsWithObjectsFirst();
   if (list.length < 2) {
     toast("Merging takes two record formats; this drawing has fewer.", "info");
     return;
@@ -73,7 +82,7 @@ export async function mergeRecordFormatsDialog(): Promise<void> {
 /** Tools > Records > Split Record Format…: the format, the fields ticked to move, and the new format's name. */
 export async function splitRecordFormatDialog(): Promise<void> {
   const doc = store.session?.doc;
-  const list = formats().filter((f) => (doc?.recordFormatFields(f.format)?.length ?? 0) >= 2);
+  const list = formatsWithObjectsFirst().filter((f) => (doc?.recordFormatFields(f.format)?.length ?? 0) >= 2);
   if (!doc || !list.length) {
     toast("Splitting takes a record format with two fields or more.", "info");
     return;

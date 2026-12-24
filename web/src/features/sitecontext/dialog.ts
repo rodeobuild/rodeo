@@ -31,6 +31,7 @@ import { currentUser, onUser, refreshUser } from "../../platform/api.ts";
 import type { EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { capturePointer, releasePointer } from "../../app/pointerCapture.ts";
 import { startSiteWasm } from "../../app/siteWasm.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 /** The kinds of context, in the order the checklist lists them. */
 const KINDS: readonly { cat: SiteCategory; label: string }[] = [
@@ -818,7 +819,7 @@ class SiteContextDialog {
     this.run?.abort();
     this.map?.remove();
     this.map = null;
-    this.backdrop?.remove();
+    if (this.backdrop) dismissDialog(this.backdrop);
     this.backdrop = null;
     this.returnFocus?.focus();
     this.done();

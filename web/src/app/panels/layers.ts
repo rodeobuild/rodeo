@@ -10,6 +10,8 @@ import { attempt, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
 import { extensionLayerMarks, extensionLayerRows } from "../ext.ts";
 import { openContextMenu, type Row } from "../menu.ts";
+import { ownLayout } from "../ownLayout.ts";
+import { UI_ICON } from "../icons.ts";
 import { DISPLAY_MODES } from "../displayModes.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
 import { clickPicks, contextPicks, rowsActedOn, samePicks, type Picks } from "../rowSelection.ts";
@@ -17,9 +19,11 @@ import { store, type DisplayMode } from "../state.ts";
 import { toast } from "../toast.ts";
 import { pageSetup } from "../pageSetup.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { NEXT_VISIBILITY, freeName, visibilityButton, visibilityLabel } from "./common.ts";
+import { BIN_ICON, NEXT_VISIBILITY, PLUS_ICON, freeName, newDrawingSince, onLayoutChange, plainModeSelect, visibilityButton, visibilityLabel } from "./common.ts";
 import { storyRows } from "./stories.ts";
 import { reorderDrag } from "../reorderDrag.ts";
+import { settle } from "../motion.ts";
+import "./layerPanel.css";
 
 /**
  * "Layer options" / "Class options" row: a select bound to store.layerMode or
@@ -55,19 +59,15 @@ interface LayerPanel {
   pickedLayers(): LayerInfo[];
 }
 
-/** Fills `root` with the list and controls for the layers of one kind. */
+/**
+ * Fills `root` with the list and controls for the layers of one kind. Rodeo's own layout opens on the
+ * list: New and Delete on one row above it, and below it the active layer's scale and elevation and the
+ * other layers' option, pinned. A Work Like layout keeps the controls it had (its own look copies another
+ * app). The layout can change under an open palette, so the controls are built again then.
+ */
 export function mountLayers(root: HTMLElement, kind: LayerInfo["kind"]): void {
   const design = kind === "design";
-  const btnNew = h("button", {
-    cls: "btn",
-    text: design ? "+ Design layer" : "+ Sheet layer",
-    title: design ? "New design layer (1:50)" : "New sheet layer",
-  });
-  const btnDelete = h("button", {
-    cls: "btn danger",
-    text: "Delete",
-    title: design ? "Delete the active design layer" : "Delete the active sheet layer",
-  });
+  const list = h("div", { cls: "list" });
   const scale = h("input", {
     cls: "num",
     attrs: { type: "number", min: "0.001", step: "any", "aria-label": "Scale of the active design layer" },
@@ -77,62 +77,73 @@ export function mountLayers(root: HTMLElement, kind: LayerInfo["kind"]): void {
     attrs: { type: "text", "aria-label": "Elevation of the active design layer", spellcheck: "false" },
   });
   const elevationUnit = h("span", { cls: "muted" });
-  const scaleRow = h(
-    "div",
-    { cls: "toolbar sub" },
-    h("span", { cls: "muted", text: "Scale" }),
-    h("span", { cls: "scale-field" }, h("span", { text: "1:" }), scale),
-    h("span", { cls: "muted", text: "Elevation" }),
-    h("span", { cls: "scale-field" }, elevation, elevationUnit),
-  );
-  const list = h("div", { cls: "list" });
-  root.replaceChildren(
-    ...(design ? [displayOptionsRow("layerMode", "layer")] : []),
-    h("div", { cls: "toolbar" }, btnNew, btnDelete),
-    ...(design ? [scaleRow] : []),
-    list,
-  );
+  /** the scale and elevation fields of the active layer (in a Work Like layout, on a row of their own) */
+  const fields = (own: boolean): HTMLElement =>
+    h(
+      "div",
+      { cls: own ? "toolbar sub layer-fields" : "toolbar sub" },
+      h("span", { cls: "muted", text: "Scale", attrs: { "data-i18n": "Drawing › Scale" } }),
+      h("span", { cls: "scale-field" }, h("span", { text: "1:" }), scale),
+      h("span", { cls: "muted", text: "Elevation" }),
+      h("span", { cls: "scale-field" }, elevation, elevationUnit),
+    );
+  let btnNew: HTMLButtonElement;
+  let btnDelete: HTMLButtonElement;
+  let modeSelect: HTMLSelectElement | null = null;
+  /** whether the controls are Rodeo's own (null: not built yet) */
+  let own: boolean | null = null;
+  /** the rows are built again, not settled, after the layout changed */
+  let rebuild = false;
 
-  const panel: LayerPanel = {
-    list,
-    render: () => render(),
-    order: [],
-    picks: { picked: new Set(), anchor: null },
-    pickedLayers: () => {
-      const s = store.session;
-      return (s ? s.doc.layers() : []).filter((l) => l.kind === kind && panel.picks.picked.has(l.id));
-    },
+  const arrange = (): void => {
+    const now = ownLayout();
+    if (now === own) return;
+    own = now;
+    rebuild = true;
+    root.classList.toggle("nav-list", now);
+    if (now) {
+      btnNew = h("button", { cls: "btn", title: design ? "New design layer (1:50)" : "New sheet layer" }, h("span", { html: PLUS_ICON }), design ? h("span", { text: "New Layer", attrs: { "data-i18n": "Drawing › New Layer" } }) : "New Sheet");
+      btnDelete = h("button", {
+        cls: "icon-btn del",
+        html: BIN_ICON,
+        title: design ? "Delete the active design layer" : "Delete the active sheet layer",
+        attrs: { "aria-label": design ? "Delete the active design layer" : "Delete the active sheet layer" },
+      });
+      const top = h("div", { cls: "toolbar layer-top" }, btnNew, btnDelete);
+      if (design) {
+        modeSelect = plainModeSelect("layerMode", "Other layers");
+        const foot = h("div", { cls: "layer-foot" }, fields(true), h("div", { cls: "toolbar sub layer-other" }, h("span", { cls: "muted", text: "Other layers" }), modeSelect));
+        root.replaceChildren(top, list, foot);
+      } else {
+        modeSelect = null;
+        root.replaceChildren(top, list);
+      }
+    } else {
+      btnNew = h("button", {
+        cls: "btn",
+        text: design ? "+ Design layer" : "+ Sheet layer",
+        title: design ? "New design layer (1:50)" : "New sheet layer",
+      });
+      btnDelete = h("button", {
+        cls: "btn danger",
+        text: "Delete",
+        title: design ? "Delete the active design layer" : "Delete the active sheet layer",
+      });
+      modeSelect = null;
+      root.replaceChildren(
+        ...(design ? [displayOptionsRow("layerMode", "layer")] : []),
+        h("div", { cls: "toolbar" }, btnNew, btnDelete),
+        ...(design ? [fields(false)] : []),
+        list,
+      );
+    }
+    btnNew.addEventListener("click", () => newLayer(kind, list, render));
+    btnDelete.addEventListener("click", () => {
+      const layer = activeLayer();
+      if (layer?.kind === kind) void deleteLayer(layer);
+    });
   };
 
-  const render = (): void => {
-    const s = store.session;
-    const all = s ? s.doc.layers() : [];
-    const layers = all.filter((l) => l.kind === kind);
-    const active = layers.find((l) => l.id === store.activeLayerId);
-    // a layer gone (undone, deleted) is no longer picked
-    const ids = new Set(layers.map((l) => l.id));
-    panel.picks = {
-      picked: new Set([...panel.picks.picked].filter((id) => ids.has(id))),
-      anchor: panel.picks.anchor !== null && ids.has(panel.picks.anchor) ? panel.picks.anchor : null,
-    };
-    panel.order = layers.map((l) => l.id);
-    list.replaceChildren(...layers.map((l) => layerRow(l, l.id === active?.id, panel)));
-    if (layers.length === 0) list.append(h("div", { cls: "empty", text: design ? "No design layers" : "No sheet layers" }));
-    btnNew.disabled = !s;
-    btnDelete.disabled = !active || all.length <= 1;
-    scale.disabled = !active;
-    scale.value = active && active.kind === "design" ? String(active.scale) : "";
-    const units = s?.doc.info.units;
-    elevation.disabled = active?.elevation === undefined;
-    elevation.value = active?.elevation === undefined ? "" : formatLengthValue(active.elevation, units);
-    elevationUnit.textContent = lengthSuffix(units);
-  };
-
-  btnNew.addEventListener("click", () => newLayer(kind, list, render));
-  btnDelete.addEventListener("click", () => {
-    const layer = activeLayer();
-    if (layer?.kind === kind) void deleteLayer(layer);
-  });
   scale.addEventListener("change", () => {
     const layer = activeLayer();
     if (!layer || layer.kind !== "design") return;
@@ -159,7 +170,55 @@ export function mountLayers(root: HTMLElement, kind: LayerInfo["kind"]): void {
     attempt("Set elevation", (s) => s.setLayerElevation(layer.id, z));
   });
 
+  const panel: LayerPanel = {
+    list,
+    render: () => render(),
+    order: [],
+    picks: { picked: new Set(), anchor: null },
+    pickedLayers: () => {
+      const s = store.session;
+      return (s ? s.doc.layers() : []).filter((l) => l.kind === kind && panel.picks.picked.has(l.id));
+    },
+  };
+
+  const newDrawing = newDrawingSince();
+  const render = (): void => {
+    const fresh = newDrawing();
+    const s = store.session;
+    const all = s ? s.doc.layers() : [];
+    const layers = all.filter((l) => l.kind === kind);
+    const active = layers.find((l) => l.id === store.activeLayerId);
+    // a layer gone (undone, deleted) is no longer picked
+    const ids = new Set(layers.map((l) => l.id));
+    panel.picks = {
+      picked: new Set([...panel.picks.picked].filter((id) => ids.has(id))),
+      anchor: panel.picks.anchor !== null && ids.has(panel.picks.anchor) ? panel.picks.anchor : null,
+    };
+    panel.order = layers.map((l) => l.id);
+    // the rows of another drawing are not these rows: they are built, not moved
+    const build = (): void => {
+      list.replaceChildren(...layers.map((l) => layerRow(l, l.id === active?.id, panel)));
+      if (layers.length === 0) list.append(h("div", { cls: "empty", text: design ? "No design layers" : "No sheet layers" }));
+    };
+    if (fresh || rebuild) build();
+    else settle(list, build);
+    rebuild = false;
+    btnNew.disabled = !s;
+    btnDelete.disabled = !active || all.length <= 1;
+    scale.disabled = !active;
+    scale.value = active && active.kind === "design" ? String(active.scale) : "";
+    const units = s?.doc.info.units;
+    elevation.disabled = active?.elevation === undefined;
+    elevation.value = active?.elevation === undefined ? "" : formatLengthValue(active.elevation, units);
+    elevationUnit.textContent = lengthSuffix(units);
+  };
+
   store.on(["session", "layer"], render);
+  onLayoutChange(() => {
+    arrange();
+    render();
+  });
+  arrange();
   render();
 }
 
@@ -180,19 +239,37 @@ function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLEle
   if (layer.kind === "sheet") {
     names.append(h("div", { cls: "sub", text: layer.title || "Untitled sheet" }));
   }
-  const vis = visibilityButton(layer.visibility, () => setVisibility(rowsActedOn(panel.picks, layer.id), NEXT_VISIBILITY[layer.visibility]));
-  const badge = h("span", {
-    cls: layer.kind === "design" ? "badge" : "badge sheet",
-    text: layer.kind === "design" ? `1:${layer.scale}` : "Sheet",
-  });
-  const count = h("span", { cls: "count", text: String(layer.objectCount), title: "Objects on this layer" });
+  const vis = visibilityButton(layer.visibility, () => setVisibility(rowsActedOn(panel.picks, layer.id), NEXT_VISIBILITY[layer.visibility]), layer.id);
   // what features say of the layer (who has it checked out, in a shared drawing)
   const marks = extensionLayerMarks(layer.id).map((m) => h("span", { cls: `layer-mark${m.cls ? ` ${m.cls}` : ""}`, html: m.html, title: m.title }));
   const grip = h("span", { cls: "grip", text: "⋮⋮", title: "Drag to reorder" });
   const classes = ["row", "layer-row"];
   if (active) classes.push("active");
   if (panel.picks.picked.has(layer.id)) classes.push("selected");
-  const row = h("div", { cls: classes.join(" "), attrs: { "data-id": layer.id } }, grip, vis, names, ...marks, badge, count);
+  // Rodeo's own layout: the scale as quiet text, the object count in the tooltip, and a "…" for the menu
+  // (a right click does the same); a Work Like layout keeps its badge and count columns
+  let more: HTMLButtonElement | null = null;
+  let tail: HTMLElement[];
+  if (ownLayout()) {
+    more = h("button", { cls: "icon-btn row-more", html: UI_ICON.more, attrs: { type: "button", "aria-label": "More options", title: "More options" } });
+    tail = [...(layer.kind === "design" ? [h("span", { cls: "row-scale", text: `1:${layer.scale}` })] : []), more];
+  } else {
+    const badge = h("span", {
+      cls: layer.kind === "design" ? "badge" : "badge sheet",
+      text: layer.kind === "design" ? `1:${layer.scale}` : "Sheet",
+    });
+    const count = h("span", { cls: "count", text: String(layer.objectCount), title: "Objects on this layer" });
+    tail = [badge, count];
+  }
+  const row = h(
+    "div",
+    { cls: classes.join(" "), attrs: { "data-id": layer.id }, title: ownLayout() ? `Objects on this layer: ${layer.objectCount}` : undefined },
+    grip,
+    vis,
+    names,
+    ...marks,
+    ...tail,
+  );
 
   row.addEventListener("click", (e) => {
     const toggle = e.metaKey || e.ctrlKey;
@@ -206,12 +283,25 @@ function layerRow(layer: LayerInfo, active: boolean, panel: LayerPanel): HTMLEle
     panel.render();
   });
   names.addEventListener("dblclick", rename);
-  row.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
+  const openMenu = (x: number, y: number, byKey = false): void => {
     panel.picks = contextPicks(panel.picks, layer.id);
     panel.render();
-    openContextMenu(layerMenu(layer, rename, panel), e.clientX, e.clientY);
+    // the rows are new: the keyboard goes back to this one's button
+    if (byKey) document.querySelector<HTMLElement>(`.nav-list [data-id="${CSS.escape(layer.id)}"] .row-more`)?.focus();
+    openContextMenu(layerMenu(layer, rename, panel), x, y, undefined, undefined, byKey);
+  };
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY);
   });
+  if (more) {
+    const moreBtn = more;
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = moreBtn.getBoundingClientRect();
+      openMenu(r.left, r.bottom, e.detail === 0);
+    });
+  }
 
   // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app
   reorderDrag(row, {

@@ -3,7 +3,7 @@
 //   npx tsx src/features/render/settings.check.ts
 // Nothing is read or written (no drawing is open, so nothing is kept).
 
-import { DEFAULT_RENDER, LOOKS, completeSettings, lookOf, withLook } from "./settings.ts";
+import { DEFAULT_RENDER, LOOKS, completeSettings, lookOf, materialLabel, withLook } from "./settings.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -66,6 +66,16 @@ console.log("library fields");
   const kept = completeSettings({ materials: { "tex:Oak": { preset: "wood", library: "oak-planks", scale: 2, bump: 0.5 } } });
   const oak = kept.materials["tex:Oak"];
   check(oak?.library === "oak-planks" && oak.scale === 2 && oak.bump === 0.5, "a library material keeps its library, scale and bump");
+}
+
+console.log("material names");
+{
+  // a colour a library material has is named by it; others by their nearest colour's word, never a hex code
+  const face = (color: string, opacity = 1) => ({ texture: -1, resource: null, color, opacity });
+  check(materialLabel(face("#2b2d30")) === "Aluminium Black", "a library colour takes the library's name");
+  check(materialLabel(face("#335533")) === "Green", "an unlisted colour takes its nearest word");
+  check(materialLabel(face("#cfe6f2", 0.3)) === "Glass", "a see-through library colour keeps the library's name");
+  check(!/#/.test(materialLabel(face("#8a6a4a"))), "no hex code is ever a material's name");
 }
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`);

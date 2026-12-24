@@ -263,3 +263,14 @@ export function slowLoading(label: string, onCancel?: () => void): { progress(fr
     },
   };
 }
+
+/**
+ * The overlay for one step that is quick for most drawings but freezes the page for a big one
+ * (building the 3D model). No timer can show it while the page is busy, so it is there from the start
+ * and the compositor brings it into view after a moment: a quick step never shows it.
+ */
+export function freezing(label: string): () => void {
+  const done = showLoading(label);
+  byId("canvas-wrap").lastElementChild?.classList.add("late");
+  return done;
+}

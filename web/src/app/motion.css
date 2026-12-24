@@ -1,0 +1,185 @@
+/* Motion in Rodeo's own layout that needs no script (motion.ts has the rest; docs/DESIGN.md, Motion). */
+
+/* a picture of what has just closed, fading where it was: nothing in it starts again or takes the pointer */
+[data-leaving],
+[data-leaving] * {
+  animation: none !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+/* the menu row that was chosen stays lit while its menu goes */
+[data-leaving] .menu-item[data-picked] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---- the highlight behind what is on slides to its new place ----
+   The strip draws one highlight, tied to its active button by CSS anchors. A browser without them
+   keeps the plain filled button. */
+
+@supports (anchor-scope: --rd-on) {
+  @media not (forced-colors: active) {
+    html:root:not([data-look]) :is(.seg, .pal-tabs) {
+      position: relative;
+      isolation: isolate;
+      anchor-scope: --rd-on;
+    }
+
+    html:root:not([data-look]) :is(.seg > .seg-btn, .pal-tabs > .pal-tab).active {
+      anchor-name: --rd-on;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    html:root:not([data-look]) :is(.seg, .pal-tabs):has(> .active)::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --rd-on;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      border-radius: var(--r-sm);
+      background: var(--fill-strong);
+      transition:
+        left 220ms var(--ease-out),
+        width 220ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    html:root:not([data-look]) .seg:has(> .active)::before {
+      background: var(--surface-3);
+      box-shadow: var(--shadow-1);
+    }
+  }
+}
+
+/* ---- panels: rows, eyes and folds (panels/*.ts) ---- */
+
+/* a row whose eye is shut dims its name, and one grayed eases part of the way (the easing only
+   where Reduce Motion is off; the dim itself is a state, not a motion) */
+@media (prefers-reduced-motion: no-preference) {
+  html:root:not([data-look]) .row > .names > .name {
+    transition: opacity var(--dur-1) ease;
+  }
+}
+
+html:root:not([data-look]) .row:has(> .vis-hidden) > .names > .name {
+  opacity: 0.45;
+}
+
+html:root:not([data-look]) .row:has(> .vis-grayed) > .names > .name {
+  opacity: 0.7;
+}
+
+/* the eye's own change is a fade of the icon (common.ts visibilityButton) */
+@media (prefers-reduced-motion: no-preference) {
+  html:root:not([data-look]) .icon-btn.vis {
+    transition: color var(--dur-1) ease;
+  }
+}
+
+/* ---- document tabs (docTabs.ts): the highlight behind the front tab slides to the next one, as .seg's does ---- */
+
+@supports (anchor-scope: --rd-doc) {
+  @media not (forced-colors: active) {
+    html:root:not([data-look]) .doc-tabs {
+      anchor-scope: --rd-doc;
+      isolation: isolate;
+    }
+
+    html:root:not([data-look]) .doc-tabs > .doc-tab.front {
+      anchor-name: --rd-doc;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      html:root:not([data-look]) .doc-tabs:has(> .doc-tab.front)::before {
+        transition:
+          left 220ms var(--ease-out),
+          width 220ms var(--ease-out);
+      }
+    }
+
+    html:root:not([data-look]) .doc-tabs:has(> .doc-tab.front)::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --rd-doc;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      border-radius: var(--r-md) var(--r-md) 0 0;
+      background: var(--surface-2);
+      pointer-events: none;
+    }
+  }
+}
+
+/* ---- swatches (colour picker): the ring that marks the one in use eases on, and a swatch under the pointer lifts a little ---- */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:root:not([data-look]) .cp-cell {
+    transition: box-shadow var(--dur-1) ease, transform var(--dur-1) ease;
+  }
+
+  html:root:not([data-look]) .cp-cell:hover {
+    transform: scale(1.08);
+  }
+}
+
+/* ---- Save: the brand's colour while there is something to save, quiet when there isn't, and a tick
+   drawn once when it has been (toolbar.ts) ---- */
+
+html:root:not([data-look]) #save-split .tb-btn.primary {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+
+html:root:not([data-look]) #save-split.nothing-new .tb-btn.primary:not(:disabled) {
+  background: var(--fill);
+  color: var(--text);
+}
+
+html:root:not([data-look]) #save-split.nothing-new .tb-btn.primary:hover:not(:disabled) {
+  background: var(--fill-strong);
+}
+
+html:root:not([data-look]) #save-split.nothing-new .tb-split-caret {
+  border-left-color: var(--divider);
+}
+
+html:root:not([data-look]) #btn-save {
+  position: relative;
+}
+
+html:root:not([data-look]) #save-split.just-saved #btn-save {
+  color: transparent;
+}
+
+/* a tick: two sides of a small box, turned */
+html:root:not([data-look]) #save-split.just-saved #btn-save::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 7px);
+  left: calc(50% - 3px);
+  box-sizing: border-box;
+  width: 6px;
+  height: 11px;
+  border: solid var(--text);
+  border-width: 0 1.75px 1.75px 0;
+  transform: rotate(45deg);
+  animation: rd-tick var(--dur-3) var(--ease-spring);
+}
+
+@keyframes rd-tick {
+  from {
+    opacity: 0;
+    transform: rotate(45deg) scale(0.4);
+  }
+}

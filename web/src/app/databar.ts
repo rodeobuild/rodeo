@@ -27,6 +27,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { byId, h } from "./dom.ts";
 import type { Row } from "./menu.ts";
 import { store } from "./state.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { formatLengthValue, formatLengthValues, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** What a field's value is: a length (millimetres), an angle (degrees) or a count. */
@@ -61,8 +62,11 @@ const LOCATION: ReadonlySet<string> = new Set(["x", "y"]);
 /** Values by field key. Lengths are millimetres (world units), angles degrees. */
 export type BarValues = Record<string, number>;
 
-/** What typing a number does while the bar shows: start its first field from the main keys and the keypad, the main keys only, or nothing. */
-type Instant = "keypad" | "keyboard" | "none";
+/**
+ * What typing a number does while the bar shows: start its first field once a shape is under way (its
+ * first point placed), at any time from the main keys and the keypad or the main keys only, or nothing.
+ */
+type Instant = "drawing" | "keypad" | "keyboard" | "none";
 
 /** The fields shown: the primary ones, those and the secondary ones, or all. */
 type Shown = "primary" | "secondary" | "all";
@@ -81,8 +85,8 @@ interface Options {
 }
 
 const OPTIONS_KEY = "openvwx.dataBar";
-// typing a number does nothing unless chosen: the main keys' 3 shows the 3D view
-const DEFAULT_OPTIONS: Options = { floating: true, above: false, instant: "none", fields: "primary", autoCycle: true, afterDatum: false };
+// a number typed with a shape under way is its length; before that the main keys' 3 shows the 3D view and a tool's own digits choose its modes
+const DEFAULT_OPTIONS: Options = { floating: true, above: false, instant: "drawing", fields: "primary", autoCycle: true, afterDatum: false };
 
 let options: Options = loadOptions();
 
@@ -90,7 +94,7 @@ function loadOptions(): Options {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? "{}");
     const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-    const instant: Instant = r.instant === "keypad" || r.instant === "keyboard" ? r.instant : "none";
+    const instant: Instant = r.instant === "keypad" || r.instant === "keyboard" || r.instant === "none" ? r.instant : "drawing";
     const fields: Shown = r.fields === "secondary" || r.fields === "all" ? r.fields : "primary";
     return { floating: r.floating !== false, above: r.above === true, instant, fields, autoCycle: r.autoCycle !== false, afterDatum: r.afterDatum === true };
   } catch {
@@ -117,6 +121,7 @@ export function dataBarOptionRows(): Row[] {
     { label: "Use Floating Data Bar Only When Tab Key Is Pressed", checked: () => !options.floating, run: () => setOptions({ floating: !options.floating }) },
     { label: "Show Floating Data Bar Above SmartCursor Cues", checked: () => options.above, run: () => setOptions({ above: !options.above }) },
     "-",
+    instant("Instant Data Bar Activation Once a Shape Is Started", "drawing"),
     instant("Allow Numeric Keypad Entry for Instant Data Bar Activation", "keypad"),
     instant("Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation", "keyboard"),
     instant("Do Not Allow Instant Data Bar Activation", "none"),
@@ -164,6 +169,9 @@ export const FIELD_ANGLE: BarField = { key: "angle", label: "A", suffix: "°", d
 export const FIELD_DX: BarField = { key: "dx", label: "ΔX", digits: 2, kind: "length" };
 export const FIELD_DY: BarField = { key: "dy", label: "ΔY", digits: 2, kind: "length" };
 export const FIELD_RADIUS: BarField = { key: "radius", label: "R", digits: 2, kind: "length" };
+
+/** What Rodeo's own layout calls the fields the others give a letter. */
+const WORDS: Readonly<Record<string, string>> = { L: "Length", A: "Angle", R: "Radius" };
 
 /** How far a field's values are from the drawing's own: X and Y are measured from the datum while one is set. */
 function datumOffset(key: string): number {
@@ -291,6 +299,9 @@ export class DataBar {
     this.revealed = false;
     const fields = stage.fields.map((f) => this.fieldEl(f));
     root.replaceChildren(h("span", { cls: "databar-caption", text: stage.caption }), ...fields);
+    // fields that say what they are need no caption before them (databar.css)
+    const own = stage.fields.filter((f) => !LOCATION.has(f.key) && !stage.secondary?.includes(f.key));
+    root.classList.toggle("named", ownLayout() && own.length > 0 && own.every((f) => (WORDS[f.label] ?? f.label).length > 2));
     this.restyle();
     this.refresh();
   }
@@ -298,6 +309,16 @@ export class DataBar {
   /** The keys typed into: those fields keep their typed values. */
   typed(): ReadonlySet<string> {
     return this.locked;
+  }
+
+  /** Whether a field holds a typed value with no sign. */
+  unsigned(key: string): boolean {
+    return this.locked.has(key) && !/^\s*[-+]/.test(this.inputs.get(key)?.value ?? "");
+  }
+
+  /** Whether a field holds a typed value with its own sign. */
+  signed(key: string): boolean {
+    return this.locked.has(key) && !this.unsigned(key);
   }
 
   /** Shows the fields Data Bar Options has shown (all of them once Tab has gone past the last). */
@@ -403,11 +424,13 @@ export class DataBar {
   /**
    * Instant activation: a number typed while the bar shows, and nothing in it has focus, starts
    * its first field (keypad numbers too, when Data Bar Options allows them). True when it did.
+   * `started`: the tool has placed a shape's first point. A Work Like layout keeps its program's own keys.
    */
-  instantKey(e: KeyboardEvent): boolean {
+  instantKey(e: KeyboardEvent, started: boolean): boolean {
     if (options.instant === "none" || !this.root || this.root.hidden || this.hasFocus()) return false;
+    if (options.instant === "drawing" && (!started || document.documentElement.dataset.look !== undefined)) return false;
     if (e.metaKey || e.ctrlKey || e.altKey || !/^[0-9.,-]$/.test(e.key)) return false;
-    if (e.code.startsWith("Numpad") && options.instant !== "keypad") return false;
+    if (e.code.startsWith("Numpad") && options.instant === "keyboard") return false;
     const first = this.shownInputs()[0];
     if (!first) return false;
     first.focus();
@@ -534,7 +557,7 @@ export class DataBar {
       },
     });
     this.inputs.set(f.key, input);
-    const label = h("label", { cls: "databar-field" }, h("span", { cls: "databar-label", text: f.label }), input, suffix);
+    const label = h("label", { cls: "databar-field" }, h("span", { cls: "databar-label", text: (ownLayout() && WORDS[f.label]) || f.label }), input, suffix);
     this.labels.set(f.key, label);
     return label;
   }

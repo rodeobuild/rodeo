@@ -36,6 +36,7 @@ import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.bui
 import { fillIndex as fillIndexRuns, lightTriangles as lightTriangleRuns, ownUvs as ownUvsInto } from "@rodeo.build/geom/viewIndex";
 import { cameraNear, clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
+import { GroundGrid, type GroundColours } from "./groundGrid.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
 import { capturePointer } from "./pointerCapture.ts";
@@ -200,6 +201,19 @@ export interface GlideOptions {
   readonly turn?: number;
 }
 
+/** What a plan shows, for the 3D view to start from or end on (View3D.rise, View3D.settle): the world point in the middle of the view, how much of the model its height covers, and how far the plan is turned (radians counter-clockwise). */
+export interface PlanPose {
+  readonly x: number;
+  readonly y: number;
+  readonly height: number;
+  readonly rotation: number;
+}
+
+/** The lens a perspective view looks at the plan through, degrees: so long that walls stand all but straight up, as a plan draws them. */
+const PLAN_LENS = 7;
+/** a rise or a settle whose frames take longer than this is cut short: the model is too heavy to move smoothly */
+const HEAVY_FRAME_MS = 140;
+
 /** A camera's place as an orbit of its target: which way the eye lies from it in plan, how high it is tilted, and how far off. */
 function orbitOf(s: CameraState): { bearing: number; tilt: number; distance: number; upright: boolean } {
   const x = s.position[0] - s.target[0];
@@ -298,6 +312,9 @@ const DOUBLE_TAP_PX = 24;
 const EMPTY = new Float32Array(0);
 
 /** camera direction from the model centre for each preset (z up). Top is a hair off vertical so the look-at stays defined; screen up is then +y. */
+/** the ground grid's lines on the view's own background, and on the night's */
+const GROUND_BY_DAY: GroundColours = { line: [0.2, 0.23, 0.3], minor: 0.1, major: 0.22 };
+const GROUND_AT_NIGHT: GroundColours = { line: [0.7, 0.76, 0.9], minor: 0.07, major: 0.16 };
 /** the working plane's grid, x axis and y axis */
 const PLANE_GRID_COLOR = 0x7f8a99;
 /** the edges and faces a tool has chosen */
@@ -542,6 +559,8 @@ export class View3D {
   private flatLines: THREE.LineSegments[] = [];
   /** faces, edges and content shown by the last visibility pass, for the "No 3D objects" message */
   private modelItems = 0;
+  /** the ground under the model, in the editor's own layout */
+  private readonly groundGrid = new GroundGrid();
   /** the working plane's grid and axes, when one is shown */
   private planeGrid: THREE.Group | null = null;
   /** the look's construction-plane grid (Rhino's viewports), built for the plane and size the view needs */
@@ -647,6 +666,8 @@ export class View3D {
   private highlightLines: THREE.LineSegments[] = [];
   private objectLayer: (string | undefined)[] = [];
   private objectVisible = new Uint8Array(0);
+  /** the selection's faces are left untinted (showSelectedPlain) */
+  private selectedPlain = false;
   /** the objects selected, with the objects inside them (setSelected) */
   private selected: ReadonlySet<string> = new Set();
   /** the highlight is to be gathered again before it is drawn: the selection, the model or the layers shown have changed */
@@ -681,6 +702,10 @@ export class View3D {
   private glideId = 0;
   private glideFrame = 0;
   private glideDone: ((landed: boolean) => void) | null = null;
+  /** where a rise from the plan ends: a hand that takes the view part-way takes it from there, not through the plan's long lens */
+  private riseTo: CameraState | null = null;
+  /** set while the view sinks back into the plan (settle): the plan has the page already, and this is the camera the view keeps */
+  private settling: { readonly keep: CameraState } | null = null;
   /** the press under way: where its first pointer went down, and whether another came down since (then it is no click) */
   private press: { id: number; x: number; y: number; touch: boolean; more: boolean } | null = null;
   /** the pointers down now */
@@ -868,12 +893,13 @@ export class View3D {
   }
 
   get visible(): boolean {
-    return this.shown;
+    return this.shown && !this.settling;
   }
 
   /** Shows the view, creating the WebGL context on first use. Throws when WebGL is unavailable. */
   show(): void {
     if (this.disposed) return;
+    if (this.settling) this.hide();
     this.ensureRenderer();
     this.shown = true;
     this.host.hidden = false;
@@ -888,6 +914,13 @@ export class View3D {
 
   hide(): void {
     this.stopGlide();
+    if (this.settling) {
+      this.placeCamera(this.settling.keep);
+      this.controls.update();
+      this.settling = null;
+    }
+    this.host.style.opacity = "";
+    this.host.inert = false;
     this.shown = false;
     this.host.hidden = true;
     if (this.frameId !== 0) {
@@ -1143,6 +1176,7 @@ export class View3D {
 
   /** The camera as it stands now (a view pane keeps it while another pane has the view). */
   cameraState(): CameraState {
+    if (this.settling) return this.settling.keep;
     const v3 = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
     return { position: v3(this.camera.position), target: v3(this.controls.target), zoom: this.ortho.zoom, half: this.orthoHalf, fov: this.persp.fov };
   }
@@ -1234,14 +1268,139 @@ export class View3D {
     });
   }
 
-  /** Stops a move under way (glide) where it is: the view was taken by a hand or by another change. */
+  /** Stops a move under way (glide) where it is: the view was taken by a hand or by another change. A rise from the plan ends where it was going. */
   stopGlide(): void {
     const done = this.glideDone;
     if (!done) return;
     this.glideId++;
     this.glideDone = null;
     cancelAnimationFrame(this.glideFrame);
+    const to = this.riseTo;
+    if (to) {
+      this.riseTo = null;
+      this.host.style.opacity = "";
+      this.placeCamera(to);
+      this.controls.update();
+      this.requestRender();
+    }
     done(false);
+  }
+
+  /** The camera over a plan, seeing what it shows: straight down through a long lens, the orbit point as high as `level`. */
+  private overPlan(plan: PlanPose, level: number): CameraState {
+    const half = Math.max(plan.height, 1e-6) / 2;
+    // as far back as the lens needs, within how far the camera may stand off this model
+    const lens = Math.max(PLAN_LENS, 2 * THREE.MathUtils.radToDeg(Math.atan(half / (0.9 * this.controls.maxDistance))));
+    const distance = half / Math.tan(THREE.MathUtils.degToRad(lens / 2));
+    // a hair toward the foot of the plan, which keeps its top at the top of the view
+    const lean = distance * 1e-4;
+    return {
+      position: [plan.x - Math.sin(plan.rotation) * lean, plan.y - Math.cos(plan.rotation) * lean, level + distance],
+      target: [plan.x, plan.y, level],
+      zoom: 1,
+      half,
+      fov: lens,
+    };
+  }
+
+  /**
+   * The plan stands up into the model: the view, just shown, starts straight over what the plan
+   * shows and swings to where it looks now over `seconds`, fading in over the plan as it leaves.
+   */
+  rise(plan: PlanPose, seconds: number): Promise<boolean> {
+    this.stopGlide();
+    const to = this.cameraState();
+    const from = this.overPlan(plan, to.target[2]);
+    this.riseTo = to;
+    // slow away from the plan, so the two stay in register while one fades into the other
+    const ease = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+    return this.swing(from, to, seconds, ease, (t) => {
+      this.host.style.opacity = t >= 0.4 ? "" : String(t / 0.4);
+    }).then((landed) => {
+      if (landed) this.riseTo = null;
+      return landed;
+    });
+  }
+
+  /**
+   * The model lies down into the plan, which has the page already: the view swings over what the plan
+   * shows and fades into it, then hides, its camera as it was. Hidden at once for all but the eye.
+   */
+  settle(plan: PlanPose, seconds: number): void {
+    this.stopGlide();
+    if (!this.shown || this.settling) return;
+    const from = this.cameraState();
+    this.settling = { keep: from };
+    this.host.inert = true;
+    // off at once and slow at the end, for the same reason
+    const ease = (t: number): number => 1 - (1 - t) ** 3;
+    void this.swing(from, this.overPlan(plan, from.target[2]), seconds, ease, (t) => {
+      this.host.style.opacity = t <= 0.55 ? "" : String(1 - (t - 0.55) / 0.45);
+    }).then((landed) => {
+      if (landed) this.hide();
+    });
+  }
+
+  /**
+   * Swings the camera from one place to another whose lenses may differ: what the view covers at the
+   * orbit point changes evenly in steps of scale, the eye standing as far off as its lens needs. The
+   * clock starts once the first frame is drawn, and a model too heavy to move smoothly lands early.
+   */
+  private swing(from: CameraState, to: CameraState, seconds: number, ease: (t: number) => number, each: (t: number) => void): Promise<boolean> {
+    const id = ++this.glideId;
+    const a = orbitOf(from);
+    const b = orbitOf(to);
+    const turn = Math.atan2(Math.sin(b.bearing - a.bearing), Math.cos(b.bearing - a.bearing));
+    const flat = this.camera === this.ortho;
+    const tan = (fov: number): number => Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    /** half of what the view covers at the orbit point, top to bottom */
+    const cover = (s: CameraState, distance: number): number => (flat ? s.half / s.zoom : distance * tan(s.fov));
+    const small = cover(from, a.distance);
+    const large = cover(to, b.distance);
+    const mix = (x: number, y: number, e: number): number => x + (y - x) * e;
+    const place = (e: number): void => {
+      const half = small * (large / small) ** e;
+      // the orbit point slides in step with the change of scale, so the two ends stay put
+      const k = Math.abs(large / small - 1) < 1e-6 ? e : (half - small) / (large - small);
+      const target: Vec3 = [mix(from.target[0], to.target[0], k), mix(from.target[1], to.target[1], k), mix(from.target[2], to.target[2], k)];
+      const fov = mix(from.fov, to.fov, e);
+      const distance = flat ? mix(a.distance, b.distance, e) : half / tan(fov);
+      const bearing = a.bearing + turn * e;
+      const tilt = mix(a.tilt, b.tilt, e);
+      const out = Math.cos(tilt) * distance;
+      this.placeCamera({ position: [target[0] + Math.cos(bearing) * out, target[1] + Math.sin(bearing) * out, target[2] + Math.sin(tilt) * distance], target, zoom: 1, half, fov });
+      this.controls.update();
+      this.requestRender();
+    };
+    place(0);
+    each(0);
+    return new Promise<boolean>((resolve) => {
+      this.glideDone = resolve;
+      let start = 0;
+      let last = 0;
+      let heavy = 0;
+      const step = (now: number): void => {
+        if (id !== this.glideId) return;
+        // the first frame drawn may have compiled shaders and sent the model to the GPU: the clock starts after it
+        if (last !== 0 && start === 0) start = now;
+        else if (start !== 0 && now - last > HEAVY_FRAME_MS) heavy++;
+        last = now;
+        const t = start === 0 ? 0 : heavy >= 2 ? 1 : Math.min(1, (now - start) / (seconds * 1000));
+        const e = ease(t);
+        each(t);
+        if (t < 1) {
+          place(e);
+          this.glideFrame = requestAnimationFrame(step);
+          return;
+        }
+        this.placeCamera(to);
+        this.controls.update();
+        this.requestRender();
+        this.glideDone = null;
+        resolve(true);
+      };
+      this.glideFrame = requestAnimationFrame(step);
+    });
   }
 
   /** Whether a move (glide) is under way. */
@@ -1353,7 +1512,8 @@ export class View3D {
     const realistic = isRealistic(this.mode) && this.hook !== null;
     if (!(realistic && this.hook?.picture?.(renderer, this.camera))) {
       if (realistic) this.pictureWaits = true;
-      renderer.render(this.scene, this.camera);
+      // a pane's picture has the ground as the view does; a picture made for a file has the model alone
+      this.withGround(() => renderer.render(this.scene, this.camera), size === undefined && clear === undefined);
       this.shadeCorners(renderer);
     }
     canvas.width = Math.round(w * scale);
@@ -1583,6 +1743,7 @@ export class View3D {
     this.offLookCanvas();
     this.dropLookGrid();
     this.dropLookAxes();
+    this.groundGrid.dispose();
     this.setFlatLines(null);
     cancelAnimationFrame(this.drawFrame);
     clearTimeout(this.lampTimer);
@@ -1821,8 +1982,9 @@ export class View3D {
       // the view drawn in full once it rests
       this.restSoon();
     } else {
-      this.renderer.render(this.scene, this.camera);
-      this.shadeCorners(this.renderer);
+      const { renderer } = this;
+      this.withGround(() => renderer.render(this.scene, this.camera), selection);
+      this.shadeCorners(renderer);
     }
     this.freeRetired();
     if (selection) this.drawSelection(this.renderer);
@@ -1856,6 +2018,31 @@ export class View3D {
       { ratio: renderer.getPixelRatio(), lines: this.viz.shaded.edges, distance: this.camera.position.distanceTo(this.controls.target) },
       cutOuts,
     );
+  }
+
+  /**
+   * Shows the ground grid on the plane at height `z` (null: none), its cells powers of ten of `base` mm. The
+   * editor's own layout has it, by the Show Grid switch; a page that only shows a model never asks for it.
+   */
+  setGround(z: number | null, base = 1): void {
+    if (this.groundGrid.height === z && this.groundGrid.base === base) return;
+    this.groundGrid.height = z;
+    this.groundGrid.base = base;
+    this.showEmpty();
+    this.requestRender();
+  }
+
+  /** Renders with the ground grid under the model, where `wanted`: in the modes that show a model, not one drawn on paper or lit as a photograph. */
+  private withGround(render: () => void, wanted: boolean): void {
+    if (!wanted || this.planeGrid || this.mode === "sketch" || isRealistic(this.mode)) {
+      render();
+      return;
+    }
+    const across =
+      this.camera === this.ortho
+        ? (this.orthoHalf * 2) / this.ortho.zoom
+        : 2 * this.camera.position.distanceTo(this.controls.target) * Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    this.groundGrid.with(this.scene, this.camera, this.controls.target, across, this.viz.sun === "off" ? GROUND_AT_NIGHT : GROUND_BY_DAY, render);
   }
 
   /** Whether the camera is moving: a drag that has moved it is under way, or it moved a moment ago. */
@@ -1908,7 +2095,7 @@ export class View3D {
     renderer.shadowMap.autoUpdate = false;
     const allPoints = this.clouds.lighter(detail);
     try {
-      renderer.render(this.scene, this.camera);
+      this.withGround(() => renderer.render(this.scene, this.camera), true);
     } finally {
       allPoints();
       renderer.shadowMap.autoUpdate = shadows;
@@ -2241,8 +2428,15 @@ export class View3D {
 
   /** The objects selected, with the objects inside them (ids of top-level objects and of objects in groups): drawn over the model in the selection's colour. */
   setSelected(ids: ReadonlySet<string>): void {
+    if (ids.size !== this.selected.size || [...ids].some((id) => !this.selected.has(id))) this.selectedPlain = false;
     this.selected = ids;
     this.selectionStale = true;
+    this.requestRender();
+  }
+
+  /** Shows what is selected in its own colours, only its edges marked, until something else is selected: a material just put on it can be seen. */
+  showSelectedPlain(): void {
+    this.selectedPlain = true;
     this.requestRender();
   }
 
@@ -2277,7 +2471,7 @@ export class View3D {
     else if (!outline) this.selectionScene.children.find((c) => this.clouds.isOutline(c))?.removeFromParent();
     if (!this.selectionHasFaces && !this.selectionHasEdges && !outline) return;
     const rendered = this.hook !== null && isRealistic(this.mode);
-    this.selectionTint.visible = this.selectionHasFaces && !rendered && this.mode !== "wireframe";
+    this.selectionTint.visible = this.selectionHasFaces && !this.selectedPlain && !rendered && this.mode !== "wireframe";
     this.selectionHidden.visible = this.selectionHasEdges && !rendered;
     this.selectionEdges.visible = this.selectionHasEdges;
     this.selectionLines.depthTest = !rendered;
@@ -2837,13 +3031,18 @@ export class View3D {
     this.requestRender();
   }
 
+  /** Whether the visible layers have no 3D objects. */
+  get bare(): boolean {
+    return this.modelItems === 0;
+  }
+
   /**
    * Says "No 3D objects" only when the view has nothing to show: no visible model, no 2D objects on
    * their planes, and no look grid or axes (Rhino's and SketchUp's give the empty view something to show).
    */
   private showEmpty(): void {
     const look = lookCanvas();
-    this.empty.hidden = this.modelItems > 0 || this.flatLines.length > 0 || look?.grid3d === true || look?.axes3d !== undefined;
+    this.empty.hidden = this.groundGrid.height !== null || this.modelItems > 0 || this.flatLines.length > 0 || look?.grid3d === true || look?.axes3d !== undefined;
   }
 
   /**
@@ -3088,7 +3287,7 @@ export class View3D {
     this.requestRender();
   }
 
-  /** Box of the visible layers' geometry; the whole model when none is visible; a 5 m cube when empty. */
+  /** Box of the visible layers' geometry; the 2D objects shown on their planes when there is none; else the whole model; a 5 m cube when empty. */
   private visibleBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const [layer, layerBox] of this.layerBoxes) {
@@ -3098,6 +3297,7 @@ export class View3D {
       if (this.isLayerVisible(c.layer)) box.union(c.box);
     }
     box.union(this.clouds.box((layer) => this.isLayerVisible(layer)));
+    if (box.isEmpty() && this.bare) for (const lines of this.flatLines) box.expandByObject(lines);
     if (box.isEmpty()) box.copy(this.wholeBox());
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(5000, 5000, 5000));
     return box;

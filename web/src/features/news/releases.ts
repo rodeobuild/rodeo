@@ -22,6 +22,40 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-23T12:03:00Z",
+    "tools-for-your-work",
+    "Tools for the work you do",
+    `A new column beside the drawing holds the tools for your kind of work, by name.
+- Choose Architecture, Theatre, Electrical, 3D Modelling, Site, Rendering or Drafting. Every other tool is still in the top bar and in More.
+- Select something and Object Info offers what usually comes next: a door for a wall, a fillet for a solid, a focus for a light.
+- With nothing selected, Object Info shows the drawing's own settings.
+- Search finds tools and commands by everyday words.
+- A command that can't run says why, on its key too.`,
+    "workspace",
+  ),
+  release(
+    "2026-12-23T12:02:00Z",
+    "draw-to-size",
+    "Easier to draw to size",
+    `What you draw by eye comes out at round sizes, and you can type an exact one at any time.
+- Start a wall or a box and type its length. Tab goes to the next size.
+- Undo while drawing takes back the last point. Esc puts the tool down and keeps what you drew selected.
+- The 3D view has a grid on the ground, and going between plan and 3D is one movement.
+- Click a material with something selected to paint it.`,
+    "snap",
+  ),
+  release(
+    "2026-12-23T12:01:00Z",
+    "calmer-panels",
+    "Clearer panels and dialogs",
+    `Panels open on their lists, and long dialogs are grouped with their fields in line.
+- Layers and classes are one tidy list, with the rest in each row's menu.
+- A light shows its gel's name and colour beside its number, and says when it isn't patched.
+- A menu that opens from a wide one, such as Modify › Align, is in front of it, with every row.
+- Rows slide to their new place, and menus and dialogs fade away when they close. Reduce Motion turns that off.`,
+    "layers",
+  ),
+  release(
     "2026-12-22T12:06:00Z",
     "opening-and-saving",
     "Opening and saving, more reliable",

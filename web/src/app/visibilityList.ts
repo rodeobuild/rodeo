@@ -10,6 +10,7 @@ import { h } from "./dom.ts";
 import { visibilityIcon } from "./icons.ts";
 import { visibilityLabel } from "./panels/common.ts";
 import { store } from "./state.ts";
+import { dismiss } from "./motion.ts";
 
 const STATES: readonly Visibility[] = ["visible", "grayed", "hidden"];
 /** gap kept between the list and the window's edges, px */
@@ -173,7 +174,7 @@ function open(anchor: HTMLElement, kind: ListKind): void {
     document.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("keydown", onEscape, true);
     window.removeEventListener("resize", place);
-    pop.remove();
+    dismiss(pop);
   }
   const entry = { anchor, close };
 

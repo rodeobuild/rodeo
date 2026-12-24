@@ -5,6 +5,7 @@
 
 import { h } from "../../app/dom.ts";
 import { inShell, shellServer } from "../../platform/shell.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 export interface ModalSpec {
   readonly title: string;
@@ -48,7 +49,7 @@ export function openModal(spec: ModalSpec): Modal {
     close() {
       if (!open) return;
       open = false;
-      backdrop.remove();
+      dismissDialog(backdrop);
       returnFocus?.focus();
       spec.onClose?.();
     },

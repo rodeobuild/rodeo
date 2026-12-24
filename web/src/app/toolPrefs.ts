@@ -5,8 +5,13 @@
 
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { screenTip } from "./screenTips.ts";
 import { store } from "./state.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
+
+/** a choice with a name longer than this many characters is a wide one: a narrow field would cut it off */
+const PHRASE = 13;
 
 interface FieldBase {
   readonly key: string;
@@ -46,6 +51,8 @@ interface ChoiceField extends FieldBase {
   readonly kind: "choice";
   /** for long option names; a choice with one option is shown disabled */
   readonly wide?: boolean;
+  /** why it is shown disabled, as a screen tip on its row: what to do first ("Make a dashed line type first") */
+  readonly why?: string;
   readonly value: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
 }
@@ -56,9 +63,14 @@ interface ColorField extends FieldBase {
   readonly value: string;
 }
 
-/** A title over the fields after it; it holds no value. */
+/** A heading over the fields after it, up to the next heading: a group of fields. It holds no value. */
 interface HeadingField extends FieldBase {
   readonly kind: "heading";
+}
+
+/** How a preferences dialog is laid out. `columns`: its groups side by side on a wide screen, so a long form needs no scrolling. */
+export interface PrefOptions {
+  readonly columns?: boolean;
 }
 
 export type PrefField = LengthField | NumberField | CheckField | TextField | ChoiceField | ColorField | HeadingField;
@@ -73,53 +85,77 @@ export interface PrefValues {
 
 type Read = { readonly value: number | boolean | string } | { readonly error: string; readonly focus: HTMLElement };
 
-/** Opens `title`'s preferences with `fields`; resolves to the values entered, or null when cancelled. */
-export async function toolPrefs(title: string, fields: readonly PrefField[], note?: string | ((v: PrefValues) => string)): Promise<PrefValues | null> {
+/**
+ * Opens `title`'s preferences with `fields`; resolves to the values entered, or null when cancelled.
+ * A heading starts a group: its fields sit under it, and a group's heading is a hairline's width apart from the one before.
+ */
+export async function toolPrefs(
+  title: string,
+  fields: readonly PrefField[],
+  note?: string | ((v: PrefValues) => string),
+  opts: PrefOptions = {},
+): Promise<PrefValues | null> {
   const units = store.session?.doc.info.units;
+  // every field's row, for the note to follow as they change
   const rows: HTMLElement[] = [];
+  // what the box shows: each group's heading and fields together, or a field before any heading alone
+  const body: HTMLElement[] = [];
+  let group: HTMLElement | null = null;
+  const place = (row: HTMLElement): void => {
+    rows.push(row);
+    if (group) group.append(row);
+    else body.push(row);
+  };
   const reads = new Map<string, () => Read>();
   for (const f of fields) {
     if (f.kind === "heading") {
-      rows.push(h("div", { cls: "menu-dialog-title menu-dialog-heading", text: f.label }));
+      group = h("div", { cls: "menu-dialog-group-box" }, h("div", { cls: "menu-dialog-title menu-dialog-heading menu-dialog-group", text: f.label }));
+      body.push(group);
       continue;
     }
     if (f.kind === "check") {
       const input = h("input", { checked: f.value, attrs: { type: "checkbox" } });
-      rows.push(h("label", { cls: "menu-dialog-check" }, input, f.label));
+      place(h("label", { cls: "menu-dialog-check" }, input, f.label));
       reads.set(f.key, () => ({ value: input.checked }));
       continue;
     }
     if (f.kind === "choice") {
       const select = h(
         "select",
-        { cls: `menu-dialog-input menu-dialog-select${f.wide ? " wide" : ""}`, attrs: { "aria-label": f.label } },
+        { cls: `menu-dialog-input menu-dialog-select${f.wide || (ownLayout() && f.options.some((o) => o.label.length > PHRASE)) ? " wide" : ""}`, attrs: { "aria-label": f.label } },
         ...f.options.map((o) => h("option", { value: o.value, text: o.label })),
       );
       select.value = f.value;
       // one option is shown, not offered: the person sees which one they get
       select.disabled = f.options.length === 1;
-      rows.push(field(f.label, select, ""));
+      const row = field(f.label, select, "");
+      // a reason for the grey: a tip on the row, so hovering the label says what to do
+      if (ownLayout() && select.disabled && f.why) screenTip(row, () => ({ title: f.why ?? "" }));
+      place(row);
       reads.set(f.key, () => ({ value: select.value }));
       continue;
     }
     if (f.kind === "color") {
       const input = h("input", { cls: "menu-dialog-input", value: f.value, attrs: { type: "color", "aria-label": f.label, style: "width: 64px; padding: 2px" } });
-      rows.push(field(f.label, input, ""));
+      place(field(f.label, input, ""));
       reads.set(f.key, () => ({ value: input.value }));
       continue;
     }
     if (f.kind === "text") {
       // a name is typed in full: on a finger it takes the choice lists' width (touch.css)
       const input = h("input", { cls: "menu-dialog-input prefs-text", value: f.value, attrs: { type: "text", "aria-label": f.label } });
-      rows.push(field(f.label, input, ""));
+      place(field(f.label, input, ""));
       reads.set(f.key, () => ({ value: input.value.trim() }));
       continue;
     }
     const shown = f.kind === "length" ? formatLengthValue(f.value, units) : String(f.value);
     const input = h("input", { cls: "menu-dialog-input", value: shown, attrs: { type: "text", inputmode: "decimal", "aria-label": f.label } });
-    rows.push(field(f.label, input, f.kind === "length" ? lengthSuffix(units) : (f.unit ?? "")));
+    place(field(f.label, input, f.kind === "length" ? lengthSuffix(units) : (f.unit ?? "")));
     reads.set(f.key, () => (f.kind === "length" ? (input.value === shown ? { value: f.value } : readLength(f, input, units)) : readNumber(f, input)));
   }
+  // in Rodeo's own layout a long form's groups sit side by side on a wide screen (frameDialogs.css)
+  // (the note flows with the groups, so the columns end level and the box keeps to the window)
+  const columns = opts.columns && ownLayout() && body.length > 1;
   const asValues = (values: Map<string, number | boolean | string>): PrefValues => ({
     num: (key) => Number(values.get(key)),
     flag: (key) => values.get(key) === true,
@@ -145,8 +181,10 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
   }
   const values = await showDialog<Map<string, number | boolean | string>>({
     title,
-    okLabel: "OK",
-    body: [...rows, noteEl].filter((r): r is HTMLElement => r !== null),
+    // the button says what it does where the title does ("Export DXF")
+    okLabel: ownLayout() && title.startsWith("Export ") ? "Export" : "OK",
+    cls: columns ? "tp-cols" : undefined,
+    body: columns ? [h("div", { cls: "menu-dialog-cols" }, ...body, ...(noteEl ? [noteEl] : []))] : [...body, noteEl].filter((r): r is HTMLElement => r !== null),
     check: () => {
       const out = new Map<string, number | boolean | string>();
       for (const [key, read] of reads) {
@@ -159,6 +197,15 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
   });
   if (!values) return null;
   return asValues(values);
+}
+
+/**
+ * A group of a dialog's fields under its heading, for a dialog built by hand (frameDialogs.css draws the hairline
+ * and gaps). In a Work Like layout the group is a plain box with no heading: those layouts keep their own words.
+ */
+export function dialogGroup(title: string, ...kids: Node[]): HTMLElement {
+  if (!ownLayout() || title === "") return h("div", { cls: "menu-dialog-group-box" }, ...kids);
+  return h("div", { cls: "menu-dialog-group-box" }, h("div", { cls: "menu-dialog-title menu-dialog-heading menu-dialog-group", text: title }), ...kids);
 }
 
 function field(label: string, input: HTMLElement, unit: string): HTMLElement {

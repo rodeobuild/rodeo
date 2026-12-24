@@ -8,6 +8,8 @@ This page covers design layers, sheet layers, stories and classes: making and ed
 
 Create design and sheet layers, rename them (double-click the name, or **Rename** on the right-click menu), set sheet titles, visibility (visible / grayed / hidden) and scale, drag them to reorder, and delete them.
 
+Navigation's **Layers**, **Classes** and **Sheets** tabs open on the list. **New** and the bin are over it; the active layer's scale and elevation, and what the other layers or classes do, are under it. Everything else is in a row's **…**, which is its right-click menu.
+
 ### Layer options
 
 Layer options, as Vectorworks has them:
@@ -19,7 +21,7 @@ Layer options, as Vectorworks has them:
 - **Show/Snap Others**
 - **Show/Snap/Modify Others**
 
-Only the /Snap ones let the pointer snap to other layers, and only the last selects on them. They are in **View › Layer Options**, the View bar, the Navigation palette and the drawing's right-click menu, keyed <kbd>⌥⌘3</kbd> to <kbd>⌥⌘8</kbd>.
+Only the /Snap ones let the pointer snap to other layers, and only the last selects on them. They are in **View › Layer Options**, the View bar, the Navigation palette and the drawing's right-click menu, keyed <kbd>⌥⌘3</kbd> to <kbd>⌥⌘8</kbd>. The Navigation palette says them plainly: **Hide**, **Gray**, **Gray and snap**, **Show**, **Show and snap** and **Show and edit**.
 
 ### Layer scale
 

@@ -38,6 +38,10 @@ import { h } from "./dom.ts";
 import { menuButton, openContextMenu, type Row } from "./menu.ts";
 import { roving, uid } from "./a11y.ts";
 import "./dock.css";
+import { arrive, leave, still } from "./motion.ts";
+import { currentLook } from "./looks/looks.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { onToolColumn, toolColumnOn, yieldToolColumn } from "./toolColumnState.ts";
 import { capturePointer } from "./pointerCapture.ts";
 
 export type DockSide = "left" | "right";
@@ -230,6 +234,8 @@ const MIN_FLOAT_W = 150;
 const MIN_FLOAT_H = 64;
 /** smallest height a filling palette is split down to */
 const MIN_FILL_PX = 72;
+/** the least height (CSS px) a palette opening in a dock leaves each there, in Rodeo's own layout */
+const MIN_SHARE = 320;
 const DEFAULT_WEIGHT = 300;
 /** a phone's width: no docks, and the palettes are one bottom sheet */
 const PHONE_QUERY = "(max-width: 560px)";
@@ -251,6 +257,9 @@ const MAX_FLOOR_SHARE = 0.35;
  * they have been opened, and wait in its More palettes menu till then.
  */
 const EVERYDAY: ReadonlySet<string> = new Set(["objectInfo", "attributes", "navigation", "resources", "snapping", "visualization", "workingPlanes", "agents", "basic", "toolsets"]);
+
+/** The palettes that hold the tools, which the tool column gives way to while either is open (toolColumn.ts). */
+const TOOL_PALETTES: ReadonlySet<string> = new Set(["basic", "toolsets"]);
 
 /** the drawer's pin: a drawing pin */
 const DRAWER_PIN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2h5l-.6 4.2 1.9 2.3H4.2l1.9-2.3zM8 8.5V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -355,7 +364,12 @@ function defaults(specs: readonly PaletteSpec[]): Layout {
 /** The saved arrangement in localStorage over the defaults. */
 function load(specs: readonly PaletteSpec[]): Layout {
   try {
-    return parse(specs, JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"));
+    const layout = parse(specs, JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"));
+    // heights never touched since Navigation had 360 to Object Info's 420: the shares they have now
+    const info = layout.palettes.objectInfo;
+    const nav = layout.palettes.navigation;
+    if (currentLook() === "rodeo" && info?.weight === 420 && nav?.weight === 360) nav.weight = specs.find((s) => s.id === "navigation")?.weight ?? nav.weight;
+    return layout;
   } catch {
     // unreadable or blocked storage: the defaults
     return defaults(specs);
@@ -532,6 +546,8 @@ export class Palettes {
   private zTop = 1;
   /** a phone's sheet: the palette in it (null for none), and its height stop (an index of SHEET_STOPS) */
   private sheetId: string | null = null;
+  /** the share a palette's group had before it was opened there, and the one it was given (lendRoom) */
+  private readonly lent = new Map<string, { readonly host: string; readonly was: number; readonly now: number }>();
   private sheetStop = SHEET_START;
   private readonly phoneQuery = window.matchMedia(PHONE_QUERY);
   private readonly drawerQuery = window.matchMedia(DRAWER_QUERY);
@@ -586,6 +602,13 @@ export class Palettes {
     this.docks = { left: this.buildDock("left"), right: this.buildDock("right") };
     this.shelves = { top: this.buildShelf("top"), bottom: this.buildShelf("bottom") };
     for (const s of all) this.els.set(s.id, this.buildPalette(s));
+    // the tool column came or went: the left rail's tool palettes give way to it, or come back
+    let column = toolColumnOn();
+    onToolColumn(() => {
+      if (column === toolColumnOn()) return;
+      column = toolColumnOn();
+      this.commit();
+    });
     this.sheet = h("section", { cls: "pal-sheet", attrs: { "aria-label": "Palette" }, hidden: true });
     this.grip.addEventListener("pointerdown", (e) => this.resizeSheet(e));
     host.append(
@@ -928,8 +951,17 @@ export class Palettes {
       this.commit();
       return;
     }
-    this.layout.away = false;
+    if (this.layout.away) {
+      // the docks come back first, so there is a height to measure
+      this.layout.away = false;
+      this.commit();
+    }
+    const beside = p.shown || p.group !== null ? null : this.crowdedOut(id);
     p.shown = true;
+    if (beside !== null) {
+      this.join(id, beside);
+      this.lendRoom(id);
+    }
     const host = this.layout.palettes[p.group ?? id];
     host.collapsed = false;
     if (p.group !== null) host.tab = id;
@@ -937,6 +969,36 @@ export class Palettes {
     if (isSide(host.where) && this.layout.folded[host.where]) this.open = { side: host.where, id: p.group ?? id };
     this.commit();
     for (const fn of this.showWatchers) fn(id);
+  }
+
+  /**
+   * Gives the group a palette opened into an equal share of its dock while it is open: what was just
+   * asked for is what is being worked in. `hide` gives the room back, unless the split has been dragged since.
+   */
+  private lendRoom(id: string): void {
+    const host = this.layout.palettes[id].group;
+    if (host === null) return;
+    const q = this.layout.palettes[host];
+    if (!isSide(q.where)) return;
+    const others = this.column(q.where, this.colOf(host), host).filter((o) => this.fills(o) && !this.layout.palettes[o].collapsed);
+    const equal = Math.max(...others.map((o) => this.layout.palettes[o].weight));
+    if (!(equal > q.weight)) return;
+    this.lent.set(id, { host, was: q.weight, now: equal });
+    q.weight = equal;
+  }
+
+  /**
+   * The palette `id` opens as a tab of when its dock has no room for one more (each would get less than
+   * MIN_SHARE of the height, and Object Info would shrink to a sliver): the lowest one open. Null when
+   * there is room, and in a look, which stacks its panels as its program does.
+   */
+  private crowdedOut(id: string): string | null {
+    const side = this.layout.palettes[id].where;
+    if (!ownLayout() || !isSide(side) || this.layout.folded[side]) return null;
+    const open = this.column(side, this.colOf(id), id).filter((o) => !this.layout.palettes[o].collapsed);
+    const height = this.docks[side].clientHeight;
+    if (open.length < 2 || height === 0 || height / (open.length + 1) >= MIN_SHARE) return null;
+    return open[open.length - 1];
   }
 
   /**
@@ -1303,6 +1365,8 @@ export class Palettes {
 
   /** Whether a palette's icon is on its rail: while it is open, for an everyday one, and once it has been opened. */
   private onRail(id: string): boolean {
+    // the tool column has their tools: closed, they wait in the Window menu
+    if (TOOL_PALETTES.has(id) && toolColumnOn()) return this.layout.palettes[id].shown;
     return this.layout.palettes[id].shown || EVERYDAY.has(id) || this.layout.opened[id] === true;
   }
 
@@ -1403,7 +1467,7 @@ export class Palettes {
       if (this.open?.side !== side || this.flyout.matches(":hover") || this.rails[side].matches(":hover")) return;
       const focus = document.activeElement;
       if (focus && this.flyout.contains(focus) && focus.matches("input, select, textarea")) return;
-      if (document.querySelector(".context-menu")) return;
+      if (document.querySelector(".context-menu:not([data-leaving])")) return;
       this.fly(null);
     }, HOVER_CLOSE_MS);
   }
@@ -1827,9 +1891,13 @@ export class Palettes {
     const p = this.layout.palettes[id];
     const next = tab === id ? null : tab;
     if (p.tab === next && !p.collapsed) return;
+    const tabs = this.tabs(id);
+    const ahead = tabs.indexOf(tab) - tabs.indexOf(this.front(id));
     p.tab = next;
     p.collapsed = false;
     this.commit();
+    // its panel comes in from the side its tab is on
+    if (ahead !== 0) arrive(this.specs.get(tab)!.body, ahead > 0 ? 8 : -8);
   }
 
   /** Closes a palette; a tab leaves its palette first, and the next tab takes over a palette that closes. */
@@ -1848,6 +1916,12 @@ export class Palettes {
         if (host.tab === id) host.tab = null;
       } else this.closeInDrawer(id);
       return;
+    }
+    const lent = this.lent.get(id);
+    if (lent) {
+      this.lent.delete(id);
+      const q = this.layout.palettes[lent.host];
+      if (q && q.weight === lent.now) q.weight = lent.was;
     }
     // a palette with tabs passes its place to its next tab, and comes back above it
     const heir = this.layout.palettes[id].group === null ? this.tabs(id)[1] : undefined;
@@ -2061,6 +2135,7 @@ export class Palettes {
 
   /** Puts every palette where the layout says, with its sizes and state. */
   private place(): void {
+    yieldToolColumn([...TOOL_PALETTES].some((id) => this.layout.palettes[id]?.shown === true));
     this.arrangeTabs();
     // a phone has no docks: its palette is in the sheet
     const away = this.layout.away || this.phone;
@@ -2070,7 +2145,9 @@ export class Palettes {
       const dock = this.docks[side];
       const narrow = this.narrow(side);
       dock.classList.toggle("folded", narrow);
-      dock.hidden = away || this.sided(side).length === 0 || (!this.railsOn && this.docked(side).length === 0);
+      // the left dock with no palette open and none on its rail makes room for the tool column
+      const bare = side === "left" && toolColumnOn() && this.docked(side).length === 0 && this.railed(side).length === 0;
+      dock.hidden = away || this.sided(side).length === 0 || (!this.railsOn && this.docked(side).length === 0) || bare;
       dock.classList.toggle("no-rail", !this.railsOn);
       this.drawn[side] = this.span(side);
       dock.style.width = `${this.drawn[side]}px`;
@@ -2545,8 +2622,22 @@ export class Palettes {
     }
     // while a narrow window has the palettes put away for its visit, the kept placements are what is saved
     save(this.kept ? { ...this.layout, ...this.kept } : this.layout);
+    const was = this.inSight();
+    // a floating palette closed fades where it was; a docked one gives its place to the drawing
+    for (const id of was) if (!this.layout.palettes[id]?.shown && this.layout.palettes[id]?.where === "float") leave(this.els.get(id)!);
     this.place();
+    for (const id of this.inSight()) {
+      if (was.has(id)) continue;
+      const { where } = this.layout.palettes[id];
+      arrive(this.els.get(id)!, where === "left" ? -12 : where === "right" ? 12 : 0, where === "float" ? 6 : 0);
+    }
     for (const fn of this.listeners) fn();
+  }
+
+  /** The palettes on screen now, for what comes and goes to move (none where nothing moves, or on a phone, whose sheet moves itself). */
+  private inSight(): Set<string> {
+    if (this.phone || still()) return new Set();
+    return new Set([...this.els].filter(([, el]) => el.isConnected && el.offsetParent !== null).map(([id]) => id));
   }
 
   // ---- gestures -----------------------------------------------------------
@@ -3332,6 +3423,7 @@ class TabStrip {
   /** Brings a tab in the strip to the front. */
   show(id: string): void {
     if (this.out.has(id) || !this.buttons.has(id)) return;
+    const from = this.front();
     this.active = id;
     try {
       localStorage.setItem(`openvwx.tab.${this.key}`, id);
@@ -3339,6 +3431,9 @@ class TabStrip {
       // storage blocked: the tab is not remembered
     }
     this.render();
+    // its panel comes in from the side its tab is on
+    const ids = this.inStrip();
+    if (from !== id) arrive(this.panel(id).body, ids.indexOf(id) > ids.indexOf(from) ? 8 : -8);
   }
 
   private panel(id: string): TabPanel {

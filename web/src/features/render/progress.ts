@@ -4,6 +4,7 @@
 import { h } from "../../app/dom.ts";
 import type { StillBox } from "./still.ts";
 import { cycleFocus } from "./viewer.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 /** The progress window's controls. */
 export interface ProgressBox extends StillBox {
@@ -58,7 +59,7 @@ export function showProgress(spec: ProgressSpec): ProgressBox {
   );
   const backdrop = h("div", { cls: "menu-dialog-backdrop" }, panel);
   keep.addEventListener("click", () => {
-    backdrop.remove();
+    dismissDialog(backdrop);
     spec.onKeepWorking?.();
   });
   // every key stays inside the window, so the editor's shortcuts do not run while it renders
@@ -91,7 +92,7 @@ export function showProgress(spec: ProgressSpec): ProgressBox {
       finish.disabled = false;
     },
     close() {
-      backdrop.remove();
+      if (backdrop.isConnected) dismissDialog(backdrop);
     },
   };
 }

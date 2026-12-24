@@ -14,6 +14,8 @@ import { graysOthers, setViz, store, type DisplayMode } from "../state.ts";
 import { toast } from "../toast.ts";
 import type { View } from "../view.ts";
 import { DISPLAY_MODES } from "../displayModes.ts";
+import { settle } from "../motion.ts";
+import { newDrawingSince } from "./common.ts";
 
 const STORAGE_PREFIX = "openvwx.views.";
 /** how long a single click waits for a second one (a double-click renames instead of opening) */
@@ -359,7 +361,7 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
       "Visibility",
     );
     const del = h("button", { cls: "icon-btn view-del", text: "×", title: "Delete this view", attrs: { "aria-label": `Delete ${v.name}` } });
-    const row = h("div", { cls: "row view-row", title: "Click to open this view" }, names, visLabel, del);
+    const row = h("div", { cls: "row view-row", title: "Click to open this view", attrs: { "data-id": v.name } }, names, visLabel, del);
 
     // a double-click renames, so a single click waits briefly before the view opens
     let openLater = 0;
@@ -381,16 +383,23 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
     return row;
   };
 
+  const newDrawing = newDrawingSince();
   function render(): void {
+    // a list loaded for another drawing is built, not moved: its views are other views
+    const fresh = newDrawing();
     const hasDrawing = store.session !== null;
     btnAdd.disabled = !hasDrawing;
-    if (!hasDrawing) {
-      list.replaceChildren(h("div", { cls: "empty", text: "No drawing open" }));
-    } else if (views.length === 0) {
-      list.replaceChildren(h("div", { cls: "empty", text: "No saved views" }));
-    } else {
-      list.replaceChildren(...views.map(viewRow));
-    }
+    const build = (): void => {
+      if (!hasDrawing) {
+        list.replaceChildren(h("div", { cls: "empty", text: "No drawing open" }));
+      } else if (views.length === 0) {
+        list.replaceChildren(h("div", { cls: "empty", text: "No saved views" }));
+      } else {
+        list.replaceChildren(...views.map(viewRow));
+      }
+    };
+    if (fresh) build();
+    else settle(list, build, (row) => row.dataset.id);
   }
 
   /**

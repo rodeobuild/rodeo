@@ -7,6 +7,9 @@
 
 import { h } from "./dom.ts";
 import { stepIndex, uid } from "./a11y.ts";
+import { aimsAt, type At } from "./menuAim.ts";
+import { dismiss } from "./motion.ts";
+import { ownLayout } from "./ownLayout.ts";
 
 /** A menu row, or "-" for a separator. */
 export type Row = Item | "-";
@@ -40,6 +43,8 @@ export interface Item {
   readonly heading?: true;
   /** how many columns its submenu's rows are laid out in, part by part; one when left out */
   readonly columns?: number;
+  /** for something only Rodeo's own layout has: a Work Like layout's menus leave it out */
+  readonly own?: true;
 }
 
 /** How a panel is laid out. */
@@ -87,6 +92,11 @@ let fallbackWhy: () => string | null = () => null;
 /** Sets the reason off rows without their own `why` give. */
 export function setFallbackWhy(why: () => string | null): void {
   fallbackWhy = why;
+}
+
+/** Why a row is off now: the one step that would make it work, or null when there is nothing to say. */
+export function whyOff(row: Item): string | null {
+  return (row.why ?? fallbackWhy)();
 }
 
 /** Whether a row's button is off: greyed, and a click only shows why. */
@@ -145,7 +155,8 @@ function place(el: HTMLElement, box: DOMRect, beside: boolean, wide: boolean): v
   el.style.maxHeight = "";
   const w = el.offsetWidth;
   // the whole height, which offsetHeight does not give once the panel is capped
-  const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
+  // (these are rounded: columns held to a fraction less than their height spill their last part past the panel's side)
+  const height = el.scrollHeight + el.offsetHeight - el.clientHeight + (el.hasAttribute("data-cols") ? 1 : 0);
   const below = beside ? box.top - 4 : box.bottom + 2;
   const roomBelow = window.innerHeight - gap - below;
   const roomAbove = box.top - 2 - gap;
@@ -171,7 +182,9 @@ function place(el: HTMLElement, box: DOMRect, beside: boolean, wide: boolean): v
     let left = beside ? box.right - 2 : box.left;
     // a menu with no room to open rightwards from its button hangs from the button's right edge instead
     // (a submenu opens on its row's other side), and only then is held inside the window
-    if (left + w > window.innerWidth - gap) left = beside ? box.left - w + 2 : Math.min(box.right - w, window.innerWidth - w - gap);
+    // with room on neither side, it stays right, over as little of the menu it opens from as it can
+    const most = window.innerWidth - w - gap;
+    if (left > most) left = !beside ? Math.min(box.right - w, most) : box.left - w + 2 >= gap ? box.left - w + 2 : most;
     el.style.left = `${Math.max(gap, left)}px`;
   }
 }
@@ -219,7 +232,7 @@ function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; up
     if (off) btn.setAttribute("aria-disabled", "true");
     else btn.removeAttribute("aria-disabled");
     btn.classList.remove("menu-why-shown");
-    const why = off ? (row.why ?? fallbackWhy)() : null;
+    const why = off ? whyOff(row) : null;
     if (why !== said) {
       said = why;
       reason.textContent = why ?? "";
@@ -240,6 +253,11 @@ function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; up
   };
   return { btn, reason, update };
 }
+
+/** how long the pointer may rest on a row it is crossing to an open submenu before the row takes over (ms) */
+const CROSS_MS = 180;
+/** how many of the pointer's last places say which way it is going */
+const TRAIL = 4;
 
 /** The row a submenu opens from, and what the submenu tells it when it closes. */
 interface Parent {
@@ -265,7 +283,46 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
   let sub: Panel | null = null;
   /** the row whose submenu is open */
   let subBtn: HTMLElement | null = null;
+  /** where the pointer has just been over the panel, the oldest first */
+  let trail: At[] = [];
+  /** what the row the pointer is crossing on its way to the open submenu would do, held back until it is clear it is staying */
+  let held: (() => void) | null = null;
+  let heldTimer = 0;
+  const letGo = (): void => {
+    window.clearTimeout(heldTimer);
+    held = null;
+  };
+  const doHeld = (): void => {
+    const act = held;
+    letGo();
+    act?.();
+  };
+  const aims = (e: PointerEvent): boolean =>
+    !!sub && trail.length > 0 && e.pointerType === "mouse" && ownLayout() && aimsAt(trail[0], { x: e.clientX, y: e.clientY }, el.getBoundingClientRect(), sub.el.getBoundingClientRect());
+  /** A row entered: what it does, now or, cutting across to the open submenu, only if the pointer stops there. */
+  const entered = (row: HTMLElement, act: () => void) => (e: PointerEvent): void => {
+    letGo();
+    if (row === subBtn || !aims(e)) {
+      act();
+      return;
+    }
+    held = act;
+    heldTimer = window.setTimeout(doHeld, CROSS_MS);
+  };
+  el.addEventListener("pointermove", (e) => {
+    if (held) {
+      window.clearTimeout(heldTimer);
+      if (aims(e)) heldTimer = window.setTimeout(doHeld, CROSS_MS);
+      else doHeld();
+    }
+    trail = [...trail, { x: e.clientX, y: e.clientY }].slice(-TRAIL);
+  });
+  el.addEventListener("pointerleave", () => {
+    letGo();
+    trail = [];
+  });
   const closeSub = (): void => {
+    letGo();
     sub?.close();
     sub = null;
     subBtn?.setAttribute("aria-expanded", "false");
@@ -333,7 +390,7 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
         if (onOpen) for (const type of ["pointerenter", "click"]) btn.addEventListener(type, () => isOff(btn) || onOpen());
         submenu(row.label, row.items, btn, row.columns);
       } else {
-        btn.addEventListener("pointerenter", closeSub);
+        btn.addEventListener("pointerenter", entered(btn, closeSub));
         btn.addEventListener("click", (e) => {
           if (isOff(btn)) {
             showWhy(btn);
@@ -341,6 +398,8 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
           }
           // a mouse press blurs the row as it always did; a key press keeps focus, so closing the menu returns it
           if (e.detail !== 0) btn.blur();
+          // lit in the picture the menu leaves as it goes (motion.ts)
+          btn.dataset.picked = "";
           done();
           row.run?.();
         });
@@ -376,11 +435,10 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       child?.open(btn, true);
       if (byKey) child?.focusFirst();
     };
-    btn.addEventListener("pointerenter", () => {
-      // a tap on a phone also enters the row first, so it must not open the submenu beside it
-      if (isPhone()) return;
-      openSub(false);
-    });
+    // a tap on a phone also enters the row first, so it must not open the submenu beside it
+    btn.addEventListener("pointerenter", entered(btn, () => {
+      if (!isPhone()) openSub(false);
+    }));
     btn.addEventListener("click", (e) => {
       if (isOff(btn)) {
         showWhy(btn);
@@ -506,11 +564,21 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
     },
     open(anchor: HTMLElement | DOMRect, beside: boolean, wide = false): void {
       home();
+      // a submenu is on the page before the menu it opens from, which would cover it where the two overlap
+      // (a row of a menu in columns opens over the next column): the one just opened goes on top
+      if (beside && el.nextElementSibling !== null) el.parentElement?.append(el);
       el.hidden = false;
       const placed: Placed = { box: anchor instanceof DOMRect ? anchor : anchor.getBoundingClientRect(), beside, wide };
       at = placed;
-      if (columns > 1) fitColumns(el, columns);
+      // a submenu has the room beside its row, so the menu it opens from stays in reach
+      if (columns > 1) fitColumns(el, columns, beside ? Math.max(window.innerWidth - placed.box.right, placed.box.left) - 4 : window.innerWidth - 16);
       place(el, placed.box, beside, wide);
+      // a window too small for the columns: one column, whose rows scroll
+      if (columns > 1 && el.scrollWidth > el.clientWidth + 1) {
+        el.style.columns = "auto";
+        el.style.setProperty("--menu-cols", "1");
+        place(el, placed.box, beside, wide);
+      }
     },
     focusFirst(): void {
       rowsShown()[0]?.focus();
@@ -521,9 +589,11 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       parent?.closed();
     },
     remove(): void {
+      letGo();
       for (const child of children) child.remove();
       for (const child of made) child()?.remove();
-      el.remove();
+      if (el.hidden) el.remove();
+      else dismiss(el);
     },
   };
   return api;
@@ -551,21 +621,22 @@ const COLUMN_MAX = 300;
 
 /**
  * Sizes a panel in columns: each column as wide as the panel's longest row, and as many columns as
- * it was asked for, or more where the window is too short for them, as long as the window is wide
- * enough; a phone has one (menubar.css).
+ * it was asked for, or more where the window is too short for them, as long as they fit in `width`; a
+ * phone has one (menubar.css).
  */
-function fitColumns(el: HTMLElement, asked: number): void {
+function fitColumns(el: HTMLElement, asked: number, width: number): void {
   // the longest row, measured with the rows in one column as wide as they like
   el.style.maxHeight = "";
   el.style.columns = "auto";
   el.style.width = "max-content";
   const pad = el.offsetWidth - el.clientWidth + 2 * parseFloat(getComputedStyle(el).paddingLeft || "0");
-  const column = Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, Math.ceil(el.offsetWidth - pad)));
+  // offsetWidth is rounded: a row a fraction of a pixel wider than it would lose its last letters to an ellipsis
+  const column = Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, Math.ceil(el.offsetWidth - pad) + (ownLayout() ? 1 : 0)));
   el.style.columns = "";
   el.style.width = "";
   el.style.setProperty("--menu-col", `${column}px`);
   const room = window.innerHeight - 16;
-  const most = Math.max(1, Math.floor((window.innerWidth - 16) / (column + 8)));
+  const most = Math.max(1, Math.floor(width / (column + 8)));
   let n = Math.min(asked, most);
   for (;;) {
     el.style.setProperty("--menu-cols", String(n));

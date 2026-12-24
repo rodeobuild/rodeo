@@ -26,6 +26,68 @@ html:root:not([data-look]):not([data-density="compact"]) .pal-htab {
   padding: 0 4px;
 }
 
+/* A palette's name is the first level and its sections the second, so they look it: the palettes sharing
+   a place are words over the title row's hairline, the front one bright with an accent line under it,
+   which slides to the next; the sections under them keep the filled highlight. */
+html:root:not([data-look]) .pal.tabbed .pal-head {
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+html:root:not([data-look]) .pal.tabbed .pal-title {
+  position: relative;
+  isolation: isolate;
+  align-self: stretch;
+  align-items: stretch;
+}
+
+html:root:not([data-look]) .pal.tabbed .pal-title > .pal-htab {
+  height: auto;
+  border-radius: 0;
+  color: var(--text-3);
+  font-weight: var(--fw-semi);
+}
+
+html:root:not([data-look]) .pal.tabbed .pal-title > .pal-htab:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+html:root:not([data-look]) .pal.tabbed .pal-title > .pal-htab.active {
+  background: transparent;
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+@supports (anchor-scope: --rd-on) {
+  @media not (forced-colors: active) {
+    html:root:not([data-look]) .pal.tabbed .pal-title {
+      anchor-scope: --rd-on;
+    }
+
+    html:root:not([data-look]) .pal.tabbed .pal-title > .pal-htab.active {
+      anchor-name: --rd-on;
+      box-shadow: none;
+    }
+
+    html:root:not([data-look]) .pal.tabbed .pal-title:has(> .active)::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      position-anchor: --rd-on;
+      bottom: 0;
+      left: calc(anchor(left) + 4px);
+      width: calc(anchor-size(width) - 8px);
+      height: 2px;
+      border-radius: 1px 1px 0 0;
+      background: var(--accent);
+      transition:
+        left 220ms var(--ease-out),
+        width 220ms var(--ease-out);
+      pointer-events: none;
+    }
+  }
+}
+
 /* the second tab row of a palette: 24 px tabs, 8 px under the title row (as every palette's first row sits)
    and 4 px above what follows; its tabs' highlights 4 px in and their names 8 px in, as the title's tabs */
 html:root:not([data-look]):not([data-density="compact"]) .pal-tabs {
@@ -191,7 +253,13 @@ html:root:not([data-look]):not([data-density="compact"]):not([data-res-view="lis
   text-align: left;
 }
 
-/* a check box or slider in a section, and a label of check boxes: a 24 px row, as the fields */
+/* a check box starts where the other fields do */
+  html:root:not([data-look]) .pal .field > input[type="checkbox"] {
+    justify-self: start;
+    margin-inline: 0 auto;
+  }
+
+  /* a check box or slider in a section, and a label of check boxes: a 24 px row, as the fields */
   html:root:not([data-look]):not([data-density="compact"]) .pal .viz-check,
   html:root:not([data-look]):not([data-density="compact"]) .pal .class-style-item {
     min-height: 24px;
@@ -281,6 +349,23 @@ html:root:not([data-look]) .pal.tabbed .pal-head {
     justify-content: center;
     min-width: 28px;
     padding: 0 6px;
+  }
+}
+
+/* four tabs or more in a dock of its usual width: the front one is named and the rest are icons */
+@container palhead (max-width: 330px) {
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(4)) .pal-htab:not(.active) .tab-label {
+    display: none;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(4)) .pal-htab:not(.active) .tab-icon {
+    display: inline-flex;
+  }
+
+  html:root:not([data-look]) .pal.tabbed .pal-title:has(> .pal-htab:nth-child(4)) .pal-htab:not(.active) {
+    flex-shrink: 0;
+    justify-content: center;
+    min-width: 28px;
   }
 }
 

@@ -18,6 +18,9 @@ import { store, type ToolId } from "./state.ts";
 import { onToolKeys, toolKeyLabel } from "./toolKeys.ts";
 import { screenTip, type ScreenTip } from "./screenTips.ts";
 import { SHELF, SLOT_GROUPS, groupOf, groupTools, type ShelfGroup } from "./toolShelf.ts";
+import { onToolColumn, toolColumnOn, workNow } from "./toolColumnState.ts";
+import { isCommand, PLAIN_NAME } from "./disciplines.ts";
+import { onLayoutChange, ownLayout } from "./ownLayout.ts";
 import { closeToolBrowser, openToolBrowser, toolBrowserOpenAt } from "./toolBrowser.ts";
 
 export interface ToolbarActions {
@@ -653,6 +656,28 @@ export interface ToolSetConfig {
 
 const ALL_TOOLS: readonly ToolDef[] = [...BASIC, ...TOOL_SETS.flatMap((s) => s.tools)];
 
+/** The trade's names of the tools Rodeo's own layout calls something plainer (disciplines.ts); a Work Like layout keeps them. */
+const tradeNames = new Map<ToolId, string>();
+for (const tool of ALL_TOOLS) {
+  const plain = PLAIN_NAME[tool.id];
+  if (plain === undefined || tradeNames.has(tool.id)) continue;
+  const trade = tool.label;
+  tradeNames.set(tool.id, trade);
+  Object.defineProperty(tool, "label", { get: () => (ownLayout() ? plain : trade), enumerable: true });
+}
+
+/** The trade's name of a tool shown under a plainer one now, else null. */
+export function tradeName(id: ToolId): string | null {
+  return ownLayout() ? (tradeNames.get(id) ?? null) : null;
+}
+
+/** An object kind's name as the tool that draws it is called now ("Receptacle" is a Power Outlet in Rodeo's own layout). */
+export function kindCalled(name: string): string {
+  if (!ownLayout()) return name;
+  for (const [id, trade] of tradeNames) if (trade === name) return PLAIN_NAME[id] ?? name;
+  return name;
+}
+
 /** Tools a command takes up for its clicks, on no palette. */
 const COMMAND_TOOLS: readonly ToolDef[] = [
   { id: "section2d", label: "Cut Section" },
@@ -829,6 +854,16 @@ function toolGrid(tools: readonly ToolDef[], setTool: (id: ToolId) => void): { e
     }
   };
   offs.push(store.on("tool", sync));
+  // a tool can have another name in another layout
+  offs.push(
+    onLayoutChange(() => {
+      for (const t of tools) {
+        const btn = buttons.get(t.id);
+        btn?.setAttribute("aria-label", t.label);
+        btn?.querySelector(".tool-name")?.replaceChildren(t.label);
+      }
+    }),
+  );
   sync();
   // one stop in the Tab order; the arrows move along the grid (a flat list, so Up and Down step as Left and Right)
   roving(grid, () => [...grid.querySelectorAll<HTMLElement>("button.tool")], { axis: "both" });
@@ -1056,7 +1091,11 @@ function mountTools(setTool: (id: ToolId) => void): void {
 function fitSlots(row: HTMLElement, slots: readonly HTMLElement[], all: { sync(): void }): void {
   const wrap = row.parentElement;
   if (!wrap) return;
-  for (const slot of slots) slot.hidden = false;
+  // the tool column has the kinds of work's tools to hand: the bar keeps the ones they share
+  const column = toolColumnOn();
+  for (const slot of slots) slot.hidden = column && KINDS.has(slot.dataset.group ?? "");
+  const rule = row.querySelector<HTMLElement>(":scope > .tb-sep");
+  if (rule) rule.hidden = column;
   if (PHONE?.matches) {
     wrap.dataset.names = "off";
     all.sync();
@@ -1072,6 +1111,9 @@ function fitSlots(row: HTMLElement, slots: readonly HTMLElement[], all: { sync()
   }
   all.sync();
 }
+
+/** The groups that are kinds of work, whose slots stand aside for the tool column (toolColumn.ts). */
+const KINDS: ReadonlySet<string> = new Set(["building", "model", "site", "stage"]);
 
 /**
  * The order slots leave a bar too narrow for them all: the kinds of work from the last, then moving
@@ -1125,6 +1167,7 @@ function scrollTools(row: HTMLElement, fit: () => void): void {
     refit();
   }).observe(row.parentElement ?? row);
   PHONE?.addEventListener("change", refit);
+  onToolColumn(refit);
   // a slot's name in another language is another width: fitted again as the names are translated, and once the font is in
   new MutationObserver(() => requestAnimationFrame(refit)).observe(row, { characterData: true, subtree: true });
   document.fonts?.ready.then(refit).catch(() => {});
@@ -1181,7 +1224,8 @@ function mountAllTools(setTool: (id: ToolId) => void, slots: readonly HTMLElemen
   });
   const sync = (): void => {
     const group = groupOf(store.tool);
-    const shown = group ? slots.some((s) => !s.hidden && s.dataset.group === group.id) : true;
+    const column = toolColumnOn() && workNow().parts.some((part) => part.some((i) => !isCommand(i) && i.tools.includes(store.tool)));
+    const shown = !group || column || slots.some((s) => !s.hidden && s.dataset.group === group.id);
     btn.classList.toggle("active", !shown);
   };
   store.on("tool", sync);
@@ -1222,6 +1266,9 @@ function saveCaretRows(): Row[] {
   return out;
 }
 
+/** how long the Save button's tick shows once a drawing is saved (ms) */
+const SAID_MS = 1600;
+
 /** The top bar: the file's name and whether it has unsaved changes, the tools, and Save with its menu. */
 export function mountTopBar(actions: ToolbarActions, setTool: (id: ToolId) => void): void {
   mountTools(setTool);
@@ -1234,8 +1281,29 @@ export function mountTopBar(actions: ToolbarActions, setTool: (id: ToolId) => vo
   saveMore.innerHTML = CHEVRON;
   menuButton(saveMore, saveCaretRows);
 
+  // Save is the brand's colour while there is something to save, and says once when it has been
+  // (motion.css); undoing back to the saved drawing is quiet
+  const split = byId("save-split");
+  let was: { readonly session: typeof store.session; readonly dirty: boolean; readonly redo: boolean } | null = null;
+  let said = 0;
+  const saveState = (): void => {
+    const s = store.session;
+    const now = { session: s, dirty: !!s?.dirty, redo: !!s?.canRedo() };
+    if (was && s && was.session === s && was.dirty && !now.dirty && was.redo === now.redo) {
+      split.classList.add("just-saved");
+      window.clearTimeout(said);
+      said = window.setTimeout(() => split.classList.remove("just-saved"), SAID_MS);
+    } else if (now.dirty || was?.session !== s) {
+      window.clearTimeout(said);
+      split.classList.remove("just-saved");
+    }
+    split.classList.toggle("nothing-new", !!s && !s.dirty);
+    was = now;
+  };
+
   const sync = (): void => {
     const s = store.session;
+    saveState();
     const name = byId("file-name");
     name.textContent = s ? baseName(store.fileName) : "Rodeo";
     name.title = s ? store.fileName : "";

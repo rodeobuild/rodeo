@@ -99,8 +99,8 @@ export function cameraTab(): HTMLElement {
   // ---- Shots: what Render takes
   const shotRows = new Map<string, HTMLButtonElement>();
   const shotList = h("div", { cls: "rs-camera-shots", attrs: { role: "group", "aria-label": "Shots" } });
-  const lookHint = note("Click a Renderworks camera to look through it.");
-  const noCameras = note("The drawing has no Renderworks cameras. Render takes the current view.");
+  const lookHint = note("Click a camera to look through it.");
+  const noCameras = note("No cameras in this drawing.");
   let cams: readonly CameraInfo[] = [];
   let shotsKey: string | null = null;
 

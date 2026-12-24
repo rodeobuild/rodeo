@@ -5,6 +5,7 @@
 import { h } from "./dom.ts";
 import { shell } from "../platform/shell.ts";
 import { toast } from "./toast.ts";
+import { dismissDialog } from "./motion.ts";
 
 /** What a link that the desktop app won't open gets, instead. */
 const HTTP_REFUSED = "Rodeo's desktop app only opens https links";
@@ -58,7 +59,7 @@ function showText(title: string, text: string): void {
   pre.style.userSelect = "text";
   const close = h("button", { cls: "btn primary", text: "Close", attrs: { type: "button" } });
   const backdrop = h("div", { cls: "menu-dialog-backdrop" });
-  const finish = (): void => backdrop.remove();
+  const finish = (): void => dismissDialog(backdrop);
   close.addEventListener("click", finish);
   // every key stays inside the dialog, so the window shortcuts do not run under it
   backdrop.addEventListener("keydown", (e) => {

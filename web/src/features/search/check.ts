@@ -37,6 +37,97 @@ function finish(): void {
   console.log("all checks passed");
 }
 
+// ---- synonyms (words.ts): what people call a thing finds the tool or command ------
+
+import { DISCIPLINES } from "../../app/disciplines.ts";
+import { SYNONYMS, SYNONYM_SCORE, isSynonymOf, lastPart, synonymTargetsFor, withSynonyms, type SynonymTarget } from "./words.ts";
+
+console.log("synonyms");
+const targetName = (t: SynonymTarget): string => ("tool" in t ? `tool:${t.tool}` : `command:${t.command}`);
+const reaches = (query: string, want: string): boolean => synonymTargetsFor(query).some((t) => targetName(t) === want);
+const synonymCases: [string, string][] = [
+  ["outlet", "tool:receptacle"],
+  ["socket", "tool:receptacle"],
+  ["wall socket", "tool:receptacle"],
+  ["power point", "tool:receptacle"],
+  ["breaker", "tool:distributor"],
+  ["distribution board", "tool:distributor"],
+  ["consumer unit", "tool:distributor"],
+  ["wiring", "tool:cable"],
+  ["circuit", "tool:ccconnect"],
+  ["electrical", "tool:eleccomponent"],
+  ["sofa", "tool:furniture"],
+  ["couch", "tool:furniture"],
+  ["toilet", "tool:sanitary"],
+  ["shower", "tool:bathshower"],
+  ["floor", "tool:slab"],
+  ["room", "tool:space"],
+  ["area", "tool:space"],
+  ["lamp", "tool:incandescent"],
+  ["lamp", "tool:light"],
+  ["fitting", "tool:incandescent"],
+  ["curtain", "tool:softgoods"],
+  ["legs", "tool:softgoods"],
+  ["gel", "command:Paperwork…"],
+  ["truss", "tool:trussstraight"],
+  ["motor", "tool:hoist"],
+  ["chain hoist", "tool:hoist"],
+  ["box", "tool:extrect"],
+  ["cube", "tool:extrect"],
+  ["bevel", "tool:chamferedge"],
+  ["round corner", "tool:filletedge"],
+  ["push pull", "tool:pushpull"],
+  ["texture", "tool:paintmaterial"],
+  ["material", "command:Texture Building Materials"],
+  ["shadow", "command:Shadow Plan…"],
+  ["sun", "command:Sun Path…"],
+  ["daylight", "command:Set Sun Position…"],
+  ["screenshot", "command:Export Image File…"],
+  ["export picture", "command:Export Image File…"],
+  ["section", "tool:secline"],
+  ["elevation", "tool:secmarker"],
+  ["schedule", "command:Create Schedule…"],
+  ["bom", "command:Create Schedule…"],
+];
+for (const [query, want] of synonymCases) {
+  check(reaches(query, want), `"${query}" reaches ${want}`);
+}
+check(synonymTargetsFor("xyzzy plugh").length === 0, "a query with no synonym reaches nothing");
+check(synonymTargetsFor("").length === 0, "an empty query reaches nothing");
+check(reaches("outlets of the rooms", "tool:receptacle") && reaches("outlets of the rooms", "tool:space"), "every phrase in a query contributes");
+console.log(`  ${SYNONYMS.length} phrases, ${new Set(SYNONYMS.flatMap((e) => e.targets.map(targetName))).size} distinct targets`);
+
+// every kind of work (disciplines.ts) has a phrase that reaches one of its own tools or commands
+const toolsOf = (d: (typeof DISCIPLINES)[number]): Set<string> => {
+  const out = new Set<string>();
+  for (const part of d.parts) {
+    for (const item of part) {
+      if ("tools" in item) for (const id of item.tools) out.add(`tool:${id}`);
+      else out.add(`command:${lastPart(item.run)}`);
+    }
+  }
+  return out;
+};
+for (const d of DISCIPLINES) {
+  const mine = toolsOf(d);
+  const reached = SYNONYMS.some((e) => e.targets.some((t) => mine.has(targetName(t))));
+  check(reached, `a synonym reaches the kind of work ${d.id}`);
+}
+
+// names rank first: a name's own match is kept above a synonym, and a synonym never lowers a name
+const fake = [
+  { id: "tool:receptacle", group: "Tools", label: "Receptacle" },
+  { id: "tool:hvacoutlet", group: "Tools", label: "HVAC Outlet" },
+];
+const synRanked = withSynonyms("outlet", fake, [null, { score: 4000, ranges: [[5, 11]] }]);
+const hvac = synRanked.find((r) => r.item.id === "tool:hvacoutlet");
+check(hvac?.score === 4000 && (synRanked.find((r) => r.item.id === "tool:receptacle")?.score ?? 0) < 4000, "a name's word match stays above a synonym");
+check(synRanked.find((r) => r.item.id === "tool:receptacle")?.score === SYNONYM_SCORE, "a synonym scores at the synonym score");
+const exactFirst = withSynonyms("outlet", [{ id: "tool:outlet", group: "Tools", label: "Outlet" }, ...fake], [{ score: 7000, ranges: [[0, 6]] }, null, null]);
+check(exactFirst[0]?.score === 7000, "an exact name keeps its score");
+check(isSynonymOf({ id: "cmd:Studies › Sun › Sun Path…", group: "Commands", label: "Studies › Sun › Sun Path…" }, { command: "Sun Path…" }), "a command matches by its last part");
+check(!isSynonymOf({ id: "tool:sun", group: "Tools", label: "Sun Path…" }, { command: "Sun Path…" }), "a tool is not a command");
+
 // ---- drawing: only with a path to a .vwx file -------------------------------------
 
 const file = process.argv[2];

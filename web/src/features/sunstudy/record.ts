@@ -20,6 +20,7 @@ import type { View3D } from "../../app/view3d.ts";
 import { pausePlayback } from "./bar.ts";
 import { monthDay } from "./sun.ts";
 import "./sunstudy.css";
+import { dismissDialog } from "../../app/motion.ts";
 
 const MAX_WIDTH = 960;
 const MAX_FRAMES = 300;
@@ -310,7 +311,7 @@ function showProgress(total: number, onCancel: () => void): { update(done: numbe
       bar.value = done;
     },
     close(): void {
-      backdrop.remove();
+      dismissDialog(backdrop);
     },
   };
 }

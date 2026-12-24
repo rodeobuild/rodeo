@@ -9,6 +9,7 @@
 import { h } from "./dom.ts";
 import { numberText } from "./engineeringProperties.ts";
 import { showDialog } from "./menubar.ts";
+import { dialogGroup } from "./toolPrefs.ts";
 import "./calculators.css";
 import { conduitFor, suggestedFill, type ConduitAnswer } from "@rodeo.build/geom/conduitSizing";
 
@@ -200,17 +201,19 @@ export async function conduitSizingDialog(): Promise<void> {
     title: "Conduit Sizing Calculator",
     okLabel: "Close",
     cls: "props-dialog",
+    // the groups: the conductors, the conduit they go in, then the answer
     body: [
-      field("Type", wire),
-      field("Size", size),
-      field("Number of conductors", count),
-      field("C-S Area of conductor in sq inches", area),
-      h("div", { cls: "conduit-buttons" }, add, remove, clear),
-      h("label", { cls: "menu-dialog-field conduit-list-field" }, h("span", { cls: "menu-dialog-label", text: "Conductors Currently in Conduit" }), list),
-      field("Conduit Type", kind),
-      field("Number of conduits", conduits),
-      field("Conduit fill percentage", fill),
-      holder,
+      dialogGroup(
+        "Conductors",
+        field("Type", wire),
+        field("Size", size),
+        field("Number of conductors", count),
+        field("C-S Area of conductor in sq inches", area),
+        h("div", { cls: "conduit-buttons" }, add, remove, clear),
+        h("label", { cls: "menu-dialog-field conduit-list-field" }, h("span", { cls: "menu-dialog-label", text: "Conductors Currently in Conduit" }), list),
+      ),
+      dialogGroup("Conduit", field("Conduit Type", kind), field("Number of conduits", conduits), field("Conduit fill percentage", fill)),
+      dialogGroup("Result", holder),
       h("p", { cls: "muted", text: "Areas and fill from the NEC's Chapter 9, Tables 1, 4 and 5. Check them against the code edition that applies." }),
     ],
     check: () => ({ value: true }),

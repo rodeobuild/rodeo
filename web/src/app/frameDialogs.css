@@ -45,19 +45,38 @@ html:root:not([data-look]) .menu-dialog :is(input[type="checkbox"], input[type="
    A row is its label, then its field at the row's end. The fields were 96 px (numbers), 128 px
    (choices) and ended 36 px short wherever a unit followed, so their left and right edges were ragged
    down the dialog. Now every number field and choice is one width and ends on the box's edge, and a
-   unit ("mm", "°", "%") sits inside its field's end. (A choice among phrases, .wide, keeps its width.) */
+   unit ("mm", "°", "%") sits inside its field's end. A dialog with a choice among phrases (.wide) takes
+   the wider column for all its fields, and two fields on one row share it. */
 html:root:not([data-look]) .menu-dialog .menu-dialog-field {
+  --field-w: 128px;
   position: relative;
 }
 
-html:root:not([data-look]) .menu-dialog .menu-dialog-field > :is(.menu-dialog-input, .menu-dialog-select:not(.wide)) {
+html:root:not([data-look]) .menu-dialog:has(.menu-dialog-field > .wide) .menu-dialog-field {
+  --field-w: 196px;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-field > :is(.menu-dialog-input, .menu-dialog-select) {
   flex: none;
-  width: 128px;
+  width: var(--field-w);
+}
+
+html:root:not([data-look]) .menu-dialog:has(.menu-dialog-field > .wide) .menu-dialog-field > .menu-dialog-input:has(~ .menu-dialog-input) {
+  width: calc(var(--field-w) - 72px);
+}
+
+html:root:not([data-look]) .menu-dialog:has(.menu-dialog-field > .wide) .menu-dialog-field > .menu-dialog-input ~ .menu-dialog-input {
+  width: 64px;
 }
 
 /* room for a unit as long as "kN/m" or "mm²" */
 html:root:not([data-look]) .menu-dialog .menu-dialog-field > .menu-dialog-input:has(+ .menu-dialog-unit:last-child) {
   padding-right: 46px;
+}
+
+/* and for one longer than that ("lb/in²", "N/mm²") */
+html:root:not([data-look]) .menu-dialog .menu-dialog-field > .menu-dialog-input:has(+ .menu-dialog-unit.long:last-child) {
+  padding-right: 58px;
 }
 
 html:root:not([data-look]) .menu-dialog .menu-dialog-field > .menu-dialog-input + .menu-dialog-unit:last-child {
@@ -119,4 +138,61 @@ html:root:not([data-look]) .menu-dialog select {
 html:root:not([data-look]) .menu-dialog .org-actions > .org-note {
   align-self: center;
   margin: 0 0 0 auto;
+}
+
+/* ---- a long form's groups (toolPrefs headings; a custom dialog's own) -----------------------------
+   A group is a box: its heading, then its fields. A group after the first sits 16 px below a hairline,
+   16 px from the heading's text (the same gap either side of the rule). Two columns (`.tp-cols`, the
+   Columns option of toolPrefs) take the groups side by side on a wide screen: no hairline there, a
+   16 px gap under each group, so the column tops stay level. */
+html:root:not([data-look]) .menu-dialog .menu-dialog-group {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-group-box + .menu-dialog-group-box {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--divider);
+}
+
+html:root:not([data-look]) .menu-dialog.tp-cols {
+  --dialog-w: 780px;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-cols {
+  column-count: 2;
+  column-gap: 24px;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-cols > .menu-dialog-group-box {
+  break-inside: avoid;
+  margin-bottom: 16px;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-cols > .menu-dialog-group-box + .menu-dialog-group-box {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+html:root:not([data-look]) .menu-dialog .menu-dialog-cols > .menu-dialog-group-box:last-child {
+  margin-bottom: 0;
+}
+
+/* a check box row a dialog folds away (unfold, Export USD's Combine objects): the row's own display would out-rank the hidden attribute */
+html:root:not([data-look]) .menu-dialog .menu-dialog-check[hidden] {
+  display: none;
+}
+
+/* a dialog that starts with its on/off tick (Georeferencing): the groups it governs stand clear of it */
+html:root:not([data-look]) .menu-dialog .menu-dialog-check + .menu-dialog-group-box {
+  margin-top: 16px;
+}
+
+/* the list of conductors in the conduit has its row to itself, under its name */
+html:root:not([data-look]) .menu-dialog .menu-dialog-field.conduit-list-field > .conduit-list {
+  width: 100%;
 }

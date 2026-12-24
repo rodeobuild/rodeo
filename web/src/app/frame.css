@@ -60,6 +60,26 @@ html:root:not([data-look]) .topbar :is(.tb-icon, .bar-btn) {
   min-width: var(--top-ctl);
 }
 
+/* how the 3D view is drawn, named beside 2D, 3D and Split; Render comes after it */
+html:root:not([data-look]) .topbar .rs-topbtn {
+  order: 1;
+}
+
+html:root:not([data-look]) .topbar .view-mode {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+html:root:not([data-look]) .topbar .view-mode[hidden] {
+  display: none;
+}
+
+@media (max-width: 1240px) {
+  html:root:not([data-look]) .topbar .view-mode {
+    display: none;
+  }
+}
+
 /* 2D, 3D and Split: the group is the control, its three parts 2 px inside it */
 html:root:not([data-look]) .topbar .seg {
   box-sizing: border-box;
@@ -366,6 +386,11 @@ html:root:not([data-look]) .stage .hud .mode-tool {
   padding: 0 6px 0 calc((var(--bar-ctl) - 14px) / 2);
 }
 
+html:root:not([data-look]) .stage .hud .modebar.unnamed .mode-tool > span {
+  display: none;
+}
+
+html:root:not([data-look]) .stage .hud .modebar.unnamed .mode-tool,
 html:root:not([data-look]) .stage .hud .modebar.compact .mode-tool {
   justify-content: center;
   width: var(--bar-ctl);

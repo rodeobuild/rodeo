@@ -11,6 +11,8 @@ import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
+import { withObjectsFirst } from "./recordOrder.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatArea, formatLengthValue } from "@rodeo.build/vwx/units";
@@ -56,7 +58,8 @@ export function databaseText(names: readonly string[] | null, rows: readonly Rec
 
 export async function exportDatabaseDialog(): Promise<void> {
   const doc = store.session?.doc;
-  const list = doc ? formats(doc) : [];
+  // the formats with objects first (Rodeo's own layout): the dialog opens on one with something to export
+  const list = doc ? (ownLayout() ? withObjectsFirst(formats(doc), (f) => databaseRows(doc, f.format).length, (f) => f.name) : formats(doc)) : [];
   if (!doc || !list.length) {
     toast("This drawing has no record formats to export.", "info");
     return;

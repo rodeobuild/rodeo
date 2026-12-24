@@ -15,6 +15,8 @@ import { h } from "./dom.ts";
 import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
+import { unfold } from "./motion.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -57,11 +59,17 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOu
   combine.checked = last.combine;
   const [records, recordsRow] = checkRow("Include record data");
   records.checked = last.records;
-  const follow = (): void => {
-    combine.disabled = organization.value !== "texture";
-  };
-  organization.addEventListener("change", follow);
-  follow();
+  // Combine objects is for By texture only: Rodeo's own layout folds it away for By layer; a Work Like layout greys it
+  if (ownLayout()) {
+    combineRow.hidden = organization.value !== "texture";
+    organization.addEventListener("change", () => unfold(combineRow, organization.value === "texture"));
+  } else {
+    const follow = (): void => {
+      combine.disabled = organization.value !== "texture";
+    };
+    organization.addEventListener("change", follow);
+    follow();
+  }
   const field = (label: string, control: HTMLElement): HTMLElement => h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), control);
   const v = await showDialog<typeof last>({
     title: "Export USD",

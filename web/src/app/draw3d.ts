@@ -15,6 +15,7 @@ import { dataBar } from "./databar.ts";
 import { byId } from "./dom.ts";
 import { hiddenObjects, onHiddenChange } from "./hiddenObjects.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
+import { ownLayout } from "./ownLayout.ts";
 import type { Scene } from "./scene.ts";
 import { store, type ToolId } from "./state.ts";
 import type { Painter, ToolController } from "./tools.ts";
@@ -67,6 +68,7 @@ export const DRAWS_IN_3D: ReadonlySet<ToolId> = new Set<ToolId>([
 const FLAT_TYPES: ReadonlySet<number> = new Set([2, 3, 5, 6, 13, 21]);
 /** at most this many 2D objects show in the 3D view, the active layer's first */
 const MAX_FLAT = 20_000;
+const FOOT = 304.8;
 /** where a marker whose point is behind the camera goes: off the canvas */
 const OFF: Pt = { x: -1e5, y: -1e5 };
 
@@ -207,6 +209,13 @@ export function installDraw3d(d: Draw3dDeps): void {
     queueFlat();
   };
 
+  /** The ground under the model: the plane the tools draw on, by the plan's own Show Grid switch, in Rodeo's own layout (a look has its program's). */
+  const ground = (): void => {
+    const s = store.session;
+    const feet = /feet|inch|yard|mile/i.test(s?.doc.info.units ?? "");
+    d.view3d()?.setGround(s && store.showGrid && ownLayout() ? elevation() : null, feet ? FOOT : 1);
+  };
+
   let flatQueued = false;
   let flatShown = false;
   const queueFlat = (): void => {
@@ -218,12 +227,13 @@ export function installDraw3d(d: Draw3dDeps): void {
     });
   };
 
-  /** The visible design layers' 2D objects as lines on their planes, while a tool draws in 3D or the look opens in 3D. */
+  /** The visible design layers' 2D objects as lines on their planes, while a tool draws in 3D, the look opens in 3D or there is nothing in 3D to see. */
   const showFlat = (): void => {
     const v = d.view3d();
     const s = store.session;
     if (!v) return;
-    const wanted = !!s && (lookCanvas()?.start3d === true || DRAWS_IN_3D.has(store.tool));
+    // a drawing with nothing in 3D yet lies on the ground as it is drawn, for its shapes to be found and pulled up
+    const wanted = !!s && (lookCanvas()?.start3d === true || DRAWS_IN_3D.has(store.tool) || (ownLayout() && v.visible && v.bare));
     if (!s || !wanted) {
       if (flatShown) v.setFlatLines(null);
       flatShown = false;
@@ -251,10 +261,27 @@ export function installDraw3d(d: Draw3dDeps): void {
     flatShown = segments.length + chosen.length > 0;
   };
 
+  /** the drawings whose plan has been shown on the ground */
+  const laidOut = new WeakSet<object>();
+  /** A drawing with nothing in 3D yet: its first 3D view is of the plan on the ground, framed before the view rises from it. */
+  const layOut = (): void => {
+    const v = d.view3d();
+    const s = store.session;
+    if (!v?.visible || !s || !ownLayout() || !v.bare || laidOut.has(s)) return;
+    laidOut.add(s);
+    showFlat();
+    if (flatShown) v.setView("iso");
+  };
+
   // the 3D view is made the first time it is shown, before "view3d" says so
+  store.on("view3d", layOut);
   store.on(["tool", "session", "layer", "view3d"], sync);
+  store.on(["session", "layer", "view3d", "snap"], ground);
   store.on("selection", queueFlat);
-  onLookCanvas(queueFlat);
+  onLookCanvas(() => {
+    queueFlat();
+    ground();
+  });
   onHiddenChange(queueFlat);
 }
 

@@ -159,14 +159,28 @@ export async function numberCables(): Promise<void> {
   const which = select("Number", ["All circuits in the layer", "Only selected circuits"], anySelected ? "Only selected circuits" : "All circuits in the layer");
   const direction = select("Numbering Direction", NUMBERING_DIRECTIONS, numbering.direction);
   const digits = h("input", { cls: "menu-dialog-input", value: String(numbering.digits), attrs: { type: "number", min: "1", max: "6", step: "1", "aria-label": "Number Format (digits)" } });
+  // the numbers the chosen system, direction and digits make, for three circuits in a row: shown as it changes
+  const example = h("p", { cls: "muted" });
+  const showExample = (): void => {
+    const digitsNow = Math.round(Number(digits.value));
+    if (!(digitsNow >= 1 && digitsNow <= 6)) return void (example.textContent = "");
+    const sample = [0, 1, 2].map((i) => ({ id: `sample${i}`, signal: "SDI", sourceDevice: "CAM", sourceSocket: "OUT", at: { x: i, y: 0 } }));
+    const made = cableNumbers(sample, system.value as NumberingSystem, direction.value as NumberingDirection, digitsNow, new Set());
+    example.textContent = `Example: ${sample.map((c) => made.get(c.id) ?? "").join(", ")}`;
+  };
+  for (const el of [system, direction, digits]) el.addEventListener("change", showExample);
+  digits.addEventListener("input", showExample);
+  showExample();
   const chosen = await showDialog<{ ids: string[] }>({
     title: "Number Cables",
     okLabel: "OK",
+    cls: "ccad-dialog ccad-numbering-dialog",
     body: [
       field("Numbering System", system),
       field("Number", which),
       field("Numbering Direction", direction),
       field("Number Format (digits)", digits),
+      example,
     ],
     check: () => {
       const n = Math.round(Number(digits.value));

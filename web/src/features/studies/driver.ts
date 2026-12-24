@@ -31,15 +31,22 @@ function clockOffset(): number {
   return -new Date().getTimezoneOffset() / 60;
 }
 
+/**
+ * The place last used: the one the Sun Study bar keeps (SUN_STUDY_KEY, which the studies write too, so
+ * the two agree), else the one kept here, else the kind's own starting place. The time zone kept here
+ * goes with the place kept here: another place's is this computer's until it is set.
+ */
 function savedPlace(): Record<string, RecordValue> {
   try {
     const own = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as Record<string, unknown> | null;
-    if (own && typeof own.Latitude === "number" && typeof own.Longitude === "number") {
-      return { Place: typeof own.Place === "string" ? own.Place : "", Latitude: own.Latitude, Longitude: own.Longitude, UtcOffset: typeof own.UtcOffset === "number" ? own.UtcOffset : clockOffset() };
-    }
+    const zone = typeof own?.UtcOffset === "number" ? own.UtcOffset : clockOffset();
     const sun = JSON.parse(localStorage.getItem(SUN_STUDY_KEY) ?? "null") as { latitude?: unknown; longitude?: unknown; name?: unknown } | null;
     if (sun && typeof sun.latitude === "number" && typeof sun.longitude === "number") {
-      return { Place: typeof sun.name === "string" ? sun.name.split(",")[0] : "", Latitude: sun.latitude, Longitude: sun.longitude, UtcOffset: clockOffset() };
+      const same = own?.Latitude === sun.latitude && own.Longitude === sun.longitude;
+      return { Place: typeof sun.name === "string" ? sun.name.split(",")[0] : "", Latitude: sun.latitude, Longitude: sun.longitude, UtcOffset: same ? zone : clockOffset() };
+    }
+    if (own && typeof own.Latitude === "number" && typeof own.Longitude === "number") {
+      return { Place: typeof own.Place === "string" ? own.Place : "", Latitude: own.Latitude, Longitude: own.Longitude, UtcOffset: zone };
     }
   } catch {
     // nothing kept, or storage is off: the kind's own starting place
@@ -52,6 +59,8 @@ export function rememberPlace(values: Readonly<Record<string, RecordValue>>): vo
   if (typeof values.Latitude !== "number" || typeof values.Longitude !== "number") return;
   try {
     localStorage.setItem(PLACE_KEY, JSON.stringify(Object.fromEntries(PLACE_FIELDS.map((f) => [f, values[f]]))));
+    const name = typeof values.Place === "string" ? values.Place : "";
+    localStorage.setItem(SUN_STUDY_KEY, JSON.stringify({ latitude: values.Latitude, longitude: values.Longitude, name }));
   } catch {
     // storage is off: the next study starts at the kind's own place
   }

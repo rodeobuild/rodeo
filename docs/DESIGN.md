@@ -85,14 +85,14 @@ names above.
     tooltips) or `rd-rise var(--dur-3) var(--ease-out)` (dialogs, cards); an element placed with
     its own `transform`, and any backdrop, uses `rd-fade` instead. The keyframes are in
     `styles.css`. Nothing loops except a progress indicator. Don't animate the drawing or anything
-    that follows the pointer.
+    that follows the pointer. What CSS can't do alone is in `motion.ts`: see [Motion](#motion).
 11. **Pointers.** `cursor: default` on controls. `pointer` only on text links. The open hand only
     on what drags.
 12. **Sizes of things you press.** At least 24 px tall (28 px is the norm); 40 px under
     `@media (pointer: coarse)`. Keep the existing coarse-pointer rules.
 13. **Spacing.** Multiples of 4 px where you touch a value; don't re-lay-out a panel to get there.
-14. **Words.** Don't add, remove or reword any text the interface shows: the translations are keyed
-    by the English text.
+14. **Words.** In a restyle, don't add, remove or reword any text the interface shows: the translations
+    are keyed by the English text.
 
 ## What not to touch in a restyle
 
@@ -118,6 +118,74 @@ names above.
   8 px in for a chip and 12 px for a card, and never over a strip.
 - A phone keeps its bars floating, each a card 8 px in from the drawing's edges; a finger gets
   `--bar-h` 44 and `--bar-ctl` 40.
+
+## Motion
+
+`web/src/app/motion.ts` is the one place for movement that CSS can't do alone, and `motion.css` for the
+strips' sliding highlight. It moves things only to say where they came from or went:
+
+- `leave` / `dismiss` / `dismissDialog`: what closes fades where it was. The thing itself is out of the page
+  at once (nothing waits for a fade); what fades is an inert picture of it, named by `data-leaving`.
+- `arrive`: what appears comes from the side it belongs to (a dock's palette from its edge).
+- `settle(list, change)`: rows that change place slide to it, new ones fade in, removed ones leave.
+- `unfold`: a section or folder opens and shuts by its height.
+- `nod` / `shake`: something already on screen that is asked for again; a field that can't take its value.
+
+Rules for using it:
+
+- Ask `still()` before any movement of your own. It is true in a Work Like layout, on a hidden page and
+  under Reduce Motion, and none of those moves.
+- Use `QUICK`, `SHORT` and `LONG` (the token durations), never a number.
+- Changing between the plan and the 3D view is one camera move, not a cut: the plan tips up into the view
+  the 3D opens at, and lies down again on the way back.
+
+## Finding things
+
+- **The tool column** (`toolColumn.ts`) holds the everyday tools of one kind of work, named, in the order the
+  work goes (`disciplines.ts`). The top bar keeps the tools every kind of work shares. A tool is filed once in
+  `toolShelf.ts`; a kind of work only brings it to hand. Until one is chosen, the drawing in front decides
+  (`workOf`). `disciplines.check.ts` checks each tool and menu path.
+- **Submenus** (`menu.ts`) open in front of the menu they come from, inside the window, with every row in reach. A menu
+  in columns takes only as many as fit beside its row, and one scrolling column where even those are too tall.
+- **Words in other languages** are longer, and one English word can have two meanings. A label that is a word used
+  elsewhere in another sense gets a key of its own (`data-i18n`: "Drawing › Scale", "Work › Rendering"). The tool column
+  is 188 px wide in other languages (152 in English). Look at a new screen in German, Russian and Japanese before showing it.
+- **Say what comes next.** Object Info offers up to four actions that suit the selection (`suggest.ts`). Each is
+  a tool or menu command that already exists, shown only while it applies.
+- **Plain names.** A tool is called what a newcomer would call it (Wall, not Straight Wall). The names the
+  Vectorworks layout shows are its own; search finds a tool by either, and by everyday words
+  (`features/search/words.ts`).
+- **A screen tip on everything.** A plain `title` shows as one in Rodeo's own layout. Use `screenTip(el, …)`
+  when there is more to say than a name. An icon on its own always has one.
+- **A command that can't run says why**, in its menu row, in its tip, and when its key is pressed.
+- **With nothing selected**, Object Info shows the drawing's own settings (`panels/drawingInfo.ts`) rather than
+  an empty panel. An empty list says what would fill it and has the button that does.
+
+## Panels and dialogs
+
+- **The list comes first.** A panel opens on what it lists, with one row of controls over it at most. The rest
+  is in the row's own menu or the panel's ⋯ (`panels/layerPanel.css`).
+- **Tabs** in a palette's title are words with an underline. Four or more in a narrow dock become icons, and
+  only the front one keeps its name.
+- **A full dock takes a palette as a tab** of its lowest group rather than squeezing every palette
+  (`crowdedOut` in `dock.ts`).
+- **A dialog's fields** line up in one column of one width (`--field-w`); long forms are grouped under
+  headings. A field that doesn't apply is hidden, or greyed with the reason in its tip.
+- **A form says Cancel and what it will do** (Export, Create, Apply). A dialog that has already done its work
+  says Close, with no Cancel beside it.
+- **Say what a number means.** A colour, a universe or an address with a name shows it beside its field
+  (`FieldMeaning` in `ext.ts`), and an empty value says so in words (Not patched), not as 0.
+
+## Drawing by eye and by number
+
+- A corner placed by eye lands a round distance from the last one (`roundPoint.ts`): the step follows the zoom
+  and stays within a few pixels of the pointer. Snaps win over it.
+- While something is being drawn, typing a number goes to its length; <kbd>Tab</kbd> goes to the next measure. A
+  shape with a height asks for it the same way.
+- <kbd>Esc</kbd> steps back once at a time: the point being placed, then the tool, then the selection.
+- Undo while drawing takes back the last point, not the last object.
+- The 3D view has a ground grid (`groundGrid.ts`) at the active layer's height, and a drawing with nothing in 3D
+  yet shows its plan lying on it.
 
 ## Spacing that measures
 
@@ -149,3 +217,6 @@ comment), not left to be ignored.
   `:root[data-look]`, which outweighs a rule like `.menu-dialog.x-dialog { padding: 0 }` in every
   Work Like layout. State such a change again at the end of its file under `html:root[data-look]`.
 - Run `npx tsx src/app/looks/restate.check.ts` from `web/`: it finds both and prints the line to add.
+- **What is Rodeo's own stays Rodeo's own.** A new habit, name or control of Rodeo's layout asks
+  `ownLayout()` in code and starts `html:root:not([data-look])` in CSS, so a Work Like layout keeps its
+  program's words and behaviour. A reworded label keeps the old words for the layout that used them.

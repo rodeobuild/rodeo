@@ -187,6 +187,13 @@ export interface LayerExtension {
   rows?(layerId: string): readonly Row[];
 }
 
+/** What a field's value is, said beside it: `colour` (#rrggbb) shows as a chip called `name`; `none` stands in an empty field for a value that means nothing is set. */
+export interface FieldMeaning {
+  readonly colour?: string;
+  readonly name?: string;
+  readonly none?: string;
+}
+
 /**
  * A kind of plug-in object a feature can draw from its parameters (an installed Vectorworks plug-in),
  * known by the name of its parameters' record format. The Plug-in Insertion tool offers it, and
@@ -218,7 +225,9 @@ export interface PluginDriver {
   /** a popup's or radio button's choices: the value kept and the name shown; undefined for other fields */
   choices(field: string): readonly { readonly value: string; readonly label: string }[] | undefined;
   /** a text parameter's common values, offered as suggestions (Object Info's list); the user may type any other text */
-  suggestions?(field: string): readonly string[] | undefined;
+  suggestions?(field: string): readonly (string | { readonly value: string; readonly label: string })[] | undefined;
+  /** what a field's value is, beside the value itself: a colour for a chip and its name, or the word for a value that means none (Rodeo's own layout) */
+  meaning?(field: string, value: RecordValue): FieldMeaning | undefined;
   /**
    * Places a new one on `layerId` with its origin at `at`, turned `angle` degrees; `size` is a drag's
    * length (linear) or width and height (rect), in mm, or null for a click.

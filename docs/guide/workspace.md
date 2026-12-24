@@ -15,11 +15,27 @@ Side panels flank the drawing, with one sidebar on the right packed as Vectorwor
 - Object Info (Shape, Data and Render tabs), with Attributes as a tab of it.
 - Below it, Navigation (Layers, Classes, Stories, Sheets, Viewports and Saved Views tabs), with Resources and Agents as its tabs.
 
-The left side is down to its rail of palette icons, so the drawing has the rest of the window. **Window › Workspaces › Two Sidebars** puts Navigation back on the left and Attributes under Object Info.
+The left side has the [tool column](#the-tool-column) and no palettes, so the drawing has the rest of the window. **Window › Workspaces › Two Sidebars** puts Navigation back on the left and Attributes under Object Info.
+
+### The tool column
+
+Down the drawing's left edge is a column of tools for the kind of work you do, each with its name and one press away. The first drawing you open brings its own: a lighting plan the Theatre tools, a house the Architecture ones. Click the heading to choose another, which is then kept:
+
+- **Architecture**: walls, doors, windows, slabs, roofs, stairs, rooms and furniture
+- **Theatre**: decks, soft goods, seating, lights and their positions, truss and hoists, screens and sound, Paperwork and Load Check
+- **Electrical**: outlets, switches and light fixtures, and ConnectCAD's devices, sockets and connections
+- **3D Modelling**: boxes, cylinders and spheres, Push/Pull and fillets, and adding and subtracting solids
+- **Site**: planting, paving, roads and parking, levels and irrigation
+- **Rendering**: materials, lights, cameras, sun studies and the render modes
+- **Drafting**: lines and shapes, text and dimensions, and the tools that change them
+
+A tool with others of its kind behind it has a chevron: Wall has Curved Wall, Curtain Wall, Pilaster and Join. Click the chevron, hold the button down or right-click it to choose one, and the button keeps it. Every other tool is still in the top bar's [groups](#the-tool-groups) and in **More**.
+
+The arrow at the column's foot folds it to icons. Right-click its heading for **Show Names** and **Hide Tool Column**; **Window › Tool Column** brings it back. It is part of Rodeo's own layout, not of a Work Like layout.
 
 ### An empty drawing
 
-A drawing with nothing in it shows a row of the tools most drawings start with (Line, Rectangle, Circle, Wall, Dimension, Text), each with its key, and Search Everything. Click one to pick it up. The row goes away as soon as you pick a tool, draw or click in the drawing, and shows again only for another empty drawing. It is part of Rodeo's own layout, not of a Work Like layout.
+A drawing with nothing in it asks what you are drawing. Choose a kind of work and the tool column is laid out for it, with the tools such a drawing starts with shown as tiles; click one to pick it up. The tiles go away as soon as you pick a tool, draw or click in the drawing.
 
 ### Using the keyboard
 
@@ -38,6 +54,10 @@ The top bar holds:
 - **Undo** and **Redo**
 - **Fit to Window** and the zoom (type a percentage of the 2D plan)
 - **Save**, with a caret that holds Save As, Export, Share, Publish and Print
+
+When the right side is full, a palette you open joins the lowest one as a tab instead of squeezing the others.
+
+With the 3D view on screen, View options' button names the look it is drawn in (Shaded, Realistic).
 
 A greyed-out row in a menu says why under it while the pointer rests on it (on a phone, once it is tapped), and its tooltip says the same.
 
@@ -108,7 +128,7 @@ The Mode bar shows the active tool, its modes, its preferences, the step to take
 - Connect/Combine's single, dual and combining modes, chosen by number keys
 - the Selection tool's rectangle, polygon or lasso marquee and interactive scaling
 
-When the canvas is too narrow for every mode, the tool shows its icon alone and each mode group drops its modes from one button. When the step has no room for its hint, the hint's key chips go first, from the last, and then the step ends in an ellipsis. The whole hint is the bar's tooltip.
+When the bar is too narrow for it all, the hint's key chips go first, from the last, then the tool's name, and then each group of modes drops from one button. Only then does the step end in an ellipsis. The whole hint is the bar's tooltip.
 
 ### Notification Center
 
@@ -309,13 +329,15 @@ Each kind of snap turns on and off in the Snapping palette, whose **Snap Setting
 
 ### The data bar
 
-The data bar shows live coordinates, length and angle; <kbd>Tab</kbd> lets you type exact values.
+The data bar shows live coordinates, length and angle. Once a shape is started, type a number for its length or width; <kbd>Tab</kbd> goes to the next value and <kbd>Enter</kbd> places it.
+
+Drawn by eye, a corner lands a round distance from the one before (3500 mm, not 3487), to a step that follows the zoom. Snaps come first.
 
 **Window › Data Bar Options** has:
 
 - **Use Floating Data Bar Only When Tab Key Is Pressed**, a toggle: ticked, the bar shows only once Tab is pressed
 - **Show Floating Data Bar Above SmartCursor Cues**, a toggle: off, the bar shows below the cursor
-- **Allow Numeric Keypad Entry for Instant Data Bar Activation**, **Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation** or **Do Not Allow Instant Data Bar Activation** (the default, so the 3 key keeps showing the 3D view): whether a number typed while the bar shows starts its first field, from keypad numbers too, the main keys only, or neither
+- **Instant Data Bar Activation Once a Shape Is Started** (the default), **Allow Numeric Keypad Entry for Instant Data Bar Activation**, **Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation** or **Do Not Allow Instant Data Bar Activation**: whether a number typed while the bar shows starts its first field, only after a shape's first point, at any time from the keypad too, at any time from the main keys only, or never. In a Work Like layout the default is never, so the 3 key keeps showing the 3D view
 - **Show Only Primary Fields on Data Bar**, **Show Primary and Secondary Fields on Data Bar** or **Show Primary, Secondary, and Cursor Location Fields on Data Bar**: which fields it shows
 - **Auto Cycle to Non-Displayed Fields When Tabbing Past Last Field**, a toggle, on at first
 - **Show Floating Data Bar After Datum Creation**, a toggle, off at first
@@ -725,7 +747,7 @@ This section covers the Tools and Text menu commands not described elsewhere on 
 
 ### Quick Search
 
-<kbd>F</kbd> opens Quick Search (Tools menu), as Vectorworks keys it: Search Everything, which finds the menus' commands, the tools and the Quick Preferences (set in place there) with the drawing's layers, classes, views, symbols and objects. A command that can't run yet (one that needs a selection) is listed greyed with what makes it work, and picking it says so.
+<kbd>F</kbd> opens Quick Search (Tools menu), as Vectorworks keys it: Search Everything, which finds the menus' commands, the tools and the Quick Preferences (set in place there) with the drawing's layers, classes, views, symbols and objects. An everyday word finds the tool it means: *socket* finds Power Outlet, *breaker* finds Distributor. A command that can't run yet (one that needs a selection) is listed greyed with what makes it work, and picking it says so.
 
 What you type is matched as a whole name first ("wall" gives the Wall tool), then as the start of a word, then as the first letters of words ("dl" gives Double Line and Design Layers). The five closest results are listed first under Best Match, tools before commands of the same name, with the rest under their kinds.
 

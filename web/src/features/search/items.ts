@@ -14,7 +14,7 @@ import { shownMenus } from "../../app/menubar.ts";
 import { readingMenus } from "../../app/picturesWarm.ts";
 import { savedViews } from "../../app/panels/views.ts";
 import { store } from "../../app/state.ts";
-import { allTools } from "../../app/toolbar.ts";
+import { allTools, tradeName } from "../../app/toolbar.ts";
 import { toolKeyLabel } from "../../app/toolKeys.ts";
 import { fuzzyMatch, fuzzyMatchEach, type FuzzyMatch } from "@rodeo.build/search/fuzzy";
 import { isDerivedId, kindName, labelOf, namesOf, textOf, type Names } from "@rodeo.build/search/describe";
@@ -108,11 +108,13 @@ export function toolItems(ctx: AppContext): Item[] {
     if (seen.has(t.id)) continue;
     seen.add(t.id);
     const key = toolKeyLabel(t.id);
+    // a tool under a plainer name is found by the trade's too
+    const trade = tradeName(t.id);
     out.push({
       id: `tool:${t.id}`,
       group: "Tools",
       label: t.label,
-      detail: key ? `Tool · ${key}` : "Tool",
+      detail: ["Tool", trade, key].filter(Boolean).join(" · "),
       icon: TOOL_ICON[t.id],
       run: () => ctx.setTool(t.id),
     });

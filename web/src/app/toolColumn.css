@@ -1,0 +1,349 @@
+/* The tool column (toolColumn.ts): the tools of one kind of work down the drawing's left edge, in
+   Rodeo's own layout only. It is flush, as the side panels are: a hairline divides it from the drawing. */
+
+:root {
+  --toolcol-w: 0px;
+}
+
+html:root:not([data-look])[data-tool-column="icons"] {
+  --toolcol-w: 37px;
+}
+
+html:root:not([data-look])[data-tool-column="named"] {
+  --toolcol-w: 152px;
+}
+
+/* most languages' words are longer than English ones */
+html:root:not([data-look], :lang(en))[data-tool-column="named"] {
+  --toolcol-w: 188px;
+}
+
+@media (pointer: coarse) {
+  html:root:not([data-look])[data-tool-column="icons"] {
+    --toolcol-w: 49px;
+  }
+
+  html:root:not([data-look])[data-tool-column="named"] {
+    --toolcol-w: 172px;
+  }
+
+  html:root:not([data-look], :lang(en))[data-tool-column="named"] {
+    --toolcol-w: 204px;
+  }
+}
+
+html:root:not([data-look]) :is(.workspace > .stage, .workspace > .shelf) {
+  left: calc(var(--dock-left, 0px) + var(--toolcol-w));
+}
+
+.toolcol {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--dock-left, 0px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: var(--toolcol-w);
+  border-right: 1px solid var(--chrome-border);
+  background: var(--chrome);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html:root[data-look] .toolcol {
+  display: none;
+}
+
+/* ---- the kind of work, level with the strip over the drawing ---- */
+
+.tc-head,
+.tc-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--bar-h);
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: var(--fw-semi) var(--fs-sm) / 1 var(--font);
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tc-head {
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+.tc-head:hover,
+.tc-foot:hover {
+  background: var(--fill-hover);
+}
+
+.tc-head .tc-caret,
+.tc-head .tc-caret svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+
+.tc-head .tc-name {
+  flex: 1 1 auto;
+}
+
+.toolcol:not(.named) .tc-caret {
+  display: none;
+}
+
+/* names on or off: the chevron points the way the column will go */
+.tc-foot {
+  justify-content: flex-end;
+  border-top: 1px solid var(--chrome-border);
+  color: var(--text-3);
+}
+
+.tc-foot svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+  transition: transform var(--dur-3) var(--ease-out);
+}
+
+.toolcol.named .tc-foot svg {
+  transform: rotate(90deg);
+}
+
+.toolcol:not(.named) :is(.tc-head, .tc-foot) {
+  justify-content: center;
+  padding: 0;
+}
+
+/* ---- the tools ---- */
+
+.tc-list {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.tc-part {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tc-part + .tc-part {
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--divider);
+}
+
+.tc-item {
+  position: relative;
+  display: flex;
+  flex: none;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--text-soft);
+}
+
+.tc-tool {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tc-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.tc-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+
+.tc-tool:active .tc-icon svg {
+  transform: scale(0.86);
+}
+
+.tc-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-key {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.tc-key:empty,
+.toolcol:not(.named) :is(.tc-name, .tc-key) {
+  display: none;
+}
+
+.toolcol:not(.named) .tc-tool {
+  justify-content: center;
+  padding: 0;
+}
+
+.tc-item:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.tc-item.active {
+  color: var(--accent);
+}
+
+.tc-item.active,
+.tc-item.active:hover {
+  background: var(--accent-soft);
+}
+
+.tc-item.active .tc-key {
+  color: inherit;
+}
+
+.tc-command[aria-disabled="true"] {
+  color: var(--text-3);
+}
+
+.tc-command.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* the rest of a button's kind: a chevron at its end, or a corner when only the icon shows */
+.tc-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text-3);
+  cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.tc-more svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+}
+
+.named .tc-item.has-more .tc-tool {
+  padding-right: 0;
+}
+
+.tc-more:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.toolcol:not(.named) .tc-more {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.toolcol:not(.named) .tc-more svg {
+  width: 9px;
+  height: 9px;
+  transform: rotate(-45deg);
+}
+
+@media (pointer: coarse) {
+  .tc-item {
+    height: 40px;
+  }
+
+  .tc-more {
+    width: 32px;
+  }
+
+  .toolcol:not(.named) .tc-more {
+    display: none;
+  }
+}
+
+.toolcol :is(.tc-tool, .tc-more, .tc-head, .tc-foot):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* the highlight slides from tool to tool (motion.css has the same for tabs) */
+@supports (anchor-scope: --rd-on) {
+  @media not (forced-colors: active) {
+    .tc-list {
+      anchor-scope: --rd-on;
+    }
+
+    .tc-item.active {
+      anchor-name: --rd-on;
+    }
+
+    .tc-item.active,
+    .tc-item.active:hover {
+      background: transparent;
+    }
+
+    .tc-list:has(.tc-item.active)::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --rd-on;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      border-radius: var(--r-sm);
+      background: var(--accent-soft);
+      transition: top 220ms var(--ease-out);
+      pointer-events: none;
+    }
+  }
+}

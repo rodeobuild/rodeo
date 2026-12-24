@@ -18,6 +18,8 @@ import { displayModeRows } from "./displayModes.ts";
 import type { SavedViews } from "./panels/views.ts";
 import type { Scene } from "./scene.ts";
 import type { Oblique } from "./heliodon.ts";
+import { onLookChange } from "./looks/looks.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { onPrefs, prefs as appPrefs } from "./prefs.ts";
 import { setViz, store } from "./state.ts";
 import { lineRenderOptionsDialog, shadedOptionsDialog } from "./renderOptions.ts";
@@ -402,6 +404,18 @@ export function mountViewBar(deps: ViewBarDeps): void {
     ],
     2,
   );
+  // while a 3D view is on screen the menu is called by how it is drawn ("Shaded"), so the other ways can be
+  // found: Rodeo's own layout (frame.css)
+  const drawnAs = h("span", { cls: "view-mode" });
+  viewBtn.querySelector("svg")?.after(drawnAs);
+  const syncDrawnAs = (): void => {
+    drawnAs.hidden = !ownLayout() || !threeDOnScreen();
+    drawnAs.textContent = RENDER_MODES.find(([mode]) => mode === deps.renderMode())?.[1] ?? "";
+  };
+  store.on(["view3d", "session"], syncDrawnAs);
+  onPanes(syncDrawnAs);
+  onLookChange(syncDrawnAs);
+  syncDrawnAs();
   // the plan's rotation, typed: in the bar only while the plan is rotated
   const planAngle = h("input", {
     cls: "zoom-field plan-angle",
@@ -578,6 +592,10 @@ export function mountModeBar(controller: ToolController): void {
     tool.append(h("span", { text: def?.label ?? store.tool }));
   };
   let compact = false;
+  /** the modes are menus so the tool's hint can be read whole; it lasts while the tool does, so its next step moves nothing */
+  let forHint = false;
+  /** a tool has just been taken up: its first hint is the one its modes make room for, not the last tool's still showing */
+  let firstHint = false;
   const segOf = (m: ToolModes): HTMLElement => {
     const seg = h("div", { cls: "seg", attrs: { role: "group", "aria-label": m.label ?? "Tool modes" } });
     const tool = toolDef(store.tool)?.label ?? store.tool;
@@ -782,14 +800,15 @@ export function mountModeBar(controller: ToolController): void {
     modes.hidden = groups.length === 0;
     modes.replaceChildren(...groups.map((m) => (fields === "menus" ? fieldOf(m) : compact ? menuOf(m) : segOf(m))));
   };
-  // the look changes while the bar is up: its groups redraw as fields or as they were
+  // the look changes while the bar is up: its groups redraw as fields or as they were, under its program's names
   new MutationObserver(() => {
     syncModes();
     fit();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lk-mode-fields"] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lk-mode-fields", "data-look"] });
   /**
-   * Fits the hint to the room the Mode bar leaves it: its key chips go first, from the last, and only
-   * once none is left does the step end in an ellipsis (the whole hint is its tooltip).
+   * Fits the hint to the room the Mode bar leaves it: its key chips go first, from the last, then the
+   * tool's name and then the modes become menus (Rodeo's own layout: a step cut short tells nobody what to
+   * do), and only then does the step end in an ellipsis (the whole hint is its tooltip).
    */
   const fitHint = (): void => {
     const step = hint.querySelector<HTMLElement>(".mode-step");
@@ -800,15 +819,24 @@ export function mountModeBar(controller: ToolController): void {
       if (step.scrollWidth <= step.clientWidth) return;
       k.hidden = true;
     }
+    if (compact || !ownLayout() || step.scrollWidth <= step.clientWidth || modes.hidden) return;
+    // the tool's name goes before its modes do: the top bar shows which tool is in hand
+    if (!bar.classList.contains("unnamed")) {
+      bar.classList.add("unnamed");
+      return fitHint();
+    }
+    forHint = true;
+    fit();
   };
   /** Shows every mode when they fit, else goes compact; the hint then takes the room left. */
   const fit = (): void => {
+    if (!forHint) bar.classList.remove("unnamed");
     if (compact) {
       compact = false;
       bar.classList.remove("compact");
       syncModes();
     }
-    if (bar.scrollWidth > bar.clientWidth + 1) {
+    if (forHint || bar.scrollWidth > bar.clientWidth + 1) {
       compact = true;
       bar.classList.add("compact");
       syncModes();
@@ -825,9 +853,16 @@ export function mountModeBar(controller: ToolController): void {
       ...keys.map((k) => h("span", { cls: "mode-key", text: k })),
     );
     // once its words are translated (i18n.ts translates new text as its mutation observer sees it)
-    queueMicrotask(fitHint);
+    queueMicrotask(() => {
+      if (!firstHint) return fitHint();
+      firstHint = false;
+      forHint = false;
+      fit();
+    });
   };
   store.on("tool", () => {
+    forHint = false;
+    firstHint = true;
     syncTool();
     syncModes();
     fit();
@@ -852,7 +887,11 @@ export function mountModeBar(controller: ToolController): void {
   syncHint();
   fit();
   // the canvas narrows and widens with the window and the docked palettes
-  if (bar.parentElement) new ResizeObserver(fit).observe(bar.parentElement);
+  if (bar.parentElement)
+    new ResizeObserver(() => {
+      forHint = false;
+      fit();
+    }).observe(bar.parentElement);
   // the hint's room changes with the bars beside it too (the cursor's position widening), not only the canvas
   new ResizeObserver(fitHint).observe(hint);
   // rolled up by its grip, or unrolled

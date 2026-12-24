@@ -13,10 +13,10 @@ import { firstFree, NEW_SHEET } from "../../../app/createViewport.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { downloadBlob } from "../../../app/fileio.ts";
-import { showDialog } from "../../../app/menubar.ts";
+import { runMenuCommand, showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
-import { errorMessage, toast } from "../../../app/toast.ts";
+import { errorMessage, firstStep, toast } from "../../../app/toast.ts";
 import { exportPdf } from "@rodeo.build/pdf/write";
 import { baseOf } from "../../../app/saveFormats.ts";
 import { pageOutlines } from "@rodeo.build/stage/labelSheet";
@@ -407,7 +407,8 @@ export async function createLabels(): Promise<void> {
   if (!doc) return;
   const sheets = worksheetsIn(doc);
   if (!sheets.length) {
-    toast("No worksheet. Make one with a ConnectCAD report first.", "info");
+    // the next step is the report that makes a worksheet, one press away
+    firstStep("No worksheet. Make one with a ConnectCAD report first.", "Circuit Report", () => void runMenuCommand("Stage › ConnectCAD › Current Layer Circuit Report"));
     return;
   }
   const sheetLayers = doc.layers().filter((l) => l.kind === "sheet");
@@ -558,7 +559,7 @@ export async function editLabel(id: string): Promise<void> {
   l.items.forEach(addRow);
   const w = l.sheet.labelWidth;
   const add = (label: string, make: () => LabelItem): HTMLElement => {
-    const b = h("button", { cls: "menu-dialog-button", text: label, attrs: { type: "button" } });
+    const b = h("button", { cls: "btn menu-dialog-button", text: label, attrs: { type: "button" } });
     b.addEventListener("click", () => addRow(make()));
     return b;
   };

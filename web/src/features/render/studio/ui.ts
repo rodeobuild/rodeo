@@ -5,7 +5,13 @@
 // keep every control in step with the settings. Classes start "rs-" (studio.css). No three.js here.
 
 import { h } from "../../../app/dom.ts";
+import { screenTip } from "../../../app/screenTips.ts";
 import "./studio.css";
+
+/** A screen tip on a control: its name, and a line on what it is for (when the name alone is not enough). */
+export function tip(el: HTMLElement, title: string, note?: string): void {
+  screenTip(el, () => ({ title, note }));
+}
 
 /** 16 px line icons (stroke currentColor), as inline SVG. */
 export const ICONS = {
@@ -359,11 +365,20 @@ export interface NumberRow {
   set(n: number): void;
 }
 
-/** A labelled number box with its unit: it takes Enter or leaving it, clamps to min..max, and anything else shows the value again. */
-export function number(label: string, unit: string, min: number, max: number, onChange: (n: number) => void, hint?: string): NumberRow {
+/**
+ * A labelled number box with its unit: it takes Enter or leaving it, clamps to min..max, and anything else shows
+ * the value again. `none` (a word, say "None") stands in the empty box for 0, which reads as no limit, and
+ * emptying the box sets 0.
+ */
+export function number(label: string, unit: string, min: number, max: number, onChange: (n: number) => void, hint?: string, none?: string): NumberRow {
   const input = h("input", { cls: "rs-number", attrs: { type: "number", min: String(min), max: String(max), step: "any", "aria-label": label } });
   let shown = "";
   input.addEventListener("change", () => {
+    if (none !== undefined && !input.validity.badInput && input.value.trim() === "") {
+      onChange(min);
+      input.value = shown;
+      return;
+    }
     const n = Number(input.value);
     if (input.value.trim() !== "" && Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
     input.value = shown;
@@ -374,8 +389,10 @@ export function number(label: string, unit: string, min: number, max: number, on
     el: row(label, h("span", { cls: "rs-number-wrap" }, input, unit ? h("span", { cls: "rs-unit", text: unit }) : null), hint),
     input,
     set(n) {
-      shown = String(n);
+      const blank = none !== undefined && n === 0;
+      shown = blank ? "" : String(n);
       if (document.activeElement !== input) input.value = shown;
+      input.placeholder = blank ? none : "";
     },
   };
 }

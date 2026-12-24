@@ -7,11 +7,15 @@
 // wall is a copy of a straight wall the drawing has, square-ended with nothing set in it, stretched
 // along the new line: its style, thickness, heights and components are that wall's (Preferences
 // chooses which, one per style). It goes on the active layer in the active class, each wall one
-// undo step, and the last placed is selected.
+// undo step, and the last placed is selected. The data bar shows each wall's length and angle as it is
+// drawn and takes typed ones: a number typed after the first corner is the wall's length, Enter places
+// it, and the bar is ready for the next.
 
+import { ownLayout } from "../ownLayout.ts";
 import type { ObjectInfo, Pt, WallJoin, WallTemplate } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
+import { dataBar, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_LENGTH, FIELD_X, FIELD_Y, typedPoint, type BarStage, type BarValues } from "../databar.ts";
+import { ANGLE_STEP_DEG, dist, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
@@ -20,6 +24,11 @@ import { wallSourceOf, wallSources } from "../wallSources.ts";
 
 /** a click this close (CSS px) to a run's start closes it */
 const CLOSE_PX = 6;
+/** a typed corner this close (mm) to a wall or the run's start is on it */
+const TYPED_MM = 0.5;
+
+const WALL_START: BarStage = { key: "wall-start", caption: "Start", fields: [FIELD_X, FIELD_Y] };
+const WALL_END: BarStage = { key: "wall-end", caption: "Wall", fields: [FIELD_LENGTH, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y], secondary: ["dx", "dy"] };
 
 export class WallTool extends BaseTool {
   readonly id = "wall";
@@ -34,8 +43,12 @@ export class WallTool extends BaseTool {
   private walls: string[] = [];
   /** a wall already drawn that the run's start is on, which its first wall joins */
   private startJoin: string | null = null;
-  /** last pointer event; the preview follows it */
+  /** last pointer event; the preview and the data bar follow it */
   private pointer: PointerInfo | null = null;
+  private readonly barHandlers = {
+    commit: (values: BarValues) => this.onBarCommit(values),
+    edit: () => this.env.requestDraw(),
+  };
 
   async preferences(): Promise<void> {
     const kinds = this.kinds();
@@ -61,6 +74,18 @@ export class WallTool extends BaseTool {
 
   snapFrom(): Pt | null {
     return this.points.at(-1) ?? null;
+  }
+
+  lastCorner(): Pt | null {
+    return this.points.at(-1) ?? null;
+  }
+
+  /** Before its first wall a run is only the tool's; after that its walls are the drawing's to undo (catchUp). */
+  takeBack(): boolean {
+    if (this.points.length === 0 || this.walls.length > 0) return false;
+    this.reset();
+    this.syncBar();
+    return true;
   }
 
   /** Create Similar Object: new walls copy one of this wall's style, thickness and height. */
@@ -94,26 +119,46 @@ export class WallTool extends BaseTool {
     const what = wallLabel(k, store.session?.doc.info.units);
     return this.points.length === 0
       ? `Click the wall's start, or a wall's end or side to join it · ${what}`
-      : `Click the next corner or a wall to join · Enter ends · Shift ${ANGLE_STEP_DEG}°`;
+      : `${ownLayout() ? "Click the next corner, or type its length" : "Click the next corner or a wall to join"} · Enter ends · Shift ${ANGLE_STEP_DEG}°`;
+  }
+
+  /** Undo in the middle of a run took its last walls away: the run goes on from where they started. */
+  private catchUp(): void {
+    const doc = store.session?.doc;
+    while (this.walls.length > 0 && !doc?.wall(this.walls.at(-1)!)) {
+      this.walls.pop();
+      this.points.pop();
+    }
   }
 
   move(p: PointerInfo): void {
     this.pointer = p;
+    this.catchUp();
+    this.syncBar();
   }
 
   down(p: PointerInfo): void {
     this.pointer = p;
+    this.catchUp();
+    this.place(this.placement(p), p.detail >= 2, dataBar.hasLocks());
+    this.syncBar();
+  }
+
+  /** Places a corner at `at`: the run's start, or its next wall. `ends` ends the run there; a `typed` corner is kept where it was typed. */
+  private place(at: Pt, ends: boolean, typed: boolean): void {
     const k = this.current();
     const layerId = store.activeLayerId;
     if (!k || !layerId) return;
-    let at = this.cursorPoint(p);
+    dataBar.unlock();
+    // a typed corner is on a wall or the start only when it is really there, not merely near it on the screen
+    const near = typed ? TYPED_MM : CLOSE_PX / this.env.view.scale;
     const last = this.points.at(-1);
     const first = this.points[0];
     // back on the run's start, once it has two walls, closes it
-    const closes = this.walls.length >= 2 && dist(at, first) * this.env.view.scale <= CLOSE_PX;
+    const closes = this.walls.length >= 2 && dist(at, first) <= near;
     if (closes) at = first;
     // a wall already drawn there: its end (a corner) or its side (a tee)
-    const join = closes ? null : this.joinAt(layerId, at);
+    const join = closes ? null : this.joinAt(layerId, at, near);
     if (join) at = join.at;
     // a double-click's second press lands on the corner the first placed
     if (last && dist(last, at) > this.tolerance()) {
@@ -138,26 +183,84 @@ export class WallTool extends BaseTool {
       const ids = [...this.walls];
       attempt("Add Wall", (s) => s.batch(() => wallSources().forEach((src) => src.closed?.(s, ids))));
     }
-    if (closes || p.detail >= 2 || (last && join)) this.reset();
+    if (closes || ends || (last && join)) this.reset();
   }
 
   cancel(): void {
     this.reset();
     this.pointer = null;
+    dataBar.reset();
   }
 
   key(e: KeyboardEvent): boolean {
+    if (e.key === "Tab") {
+      if (!this.pointer || !ownLayout()) return false;
+      this.syncBar();
+      return dataBar.focusField(e.shiftKey);
+    }
     if (this.points.length === 0 || (e.key !== "Enter" && e.key !== "Escape")) return false;
     this.reset();
+    this.syncBar();
     this.env.requestDraw();
     return true;
   }
 
+  /** Enter in the data bar: the typed corner, the bar ready for the next; with nothing typed it ends the run, as on the drawing. */
+  private onBarCommit(values: BarValues): void {
+    if (!this.pointer) return;
+    this.catchUp();
+    if (!dataBar.hasLocks() && this.points.length > 0) {
+      dataBar.release();
+      this.reset();
+      this.syncBar();
+      this.env.requestDraw();
+      return;
+    }
+    this.place(this.pointFrom(values), false, true);
+    this.syncBar();
+    if (this.points.length > 0) dataBar.keepFocus();
+    else dataBar.release();
+    this.env.requestDraw();
+  }
+
+  /** The corner a click or Enter places: the typed values while the bar holds any, else the cursor. */
+  private placement(p: PointerInfo): Pt {
+    const cursor = this.cursorPoint(p);
+    const values = dataBar.hasLocks() ? dataBar.resolve(this.valuesAt(cursor)) : null;
+    return values ? this.pointFrom(values) : cursor;
+  }
+
+  private valuesAt(cursor: Pt): BarValues {
+    const last = this.points.at(-1);
+    if (!last) return { x: cursor.x, y: cursor.y };
+    const { length, angle } = polarOf(last, cursor);
+    return { length, angle, dx: cursor.x - last.x, dy: cursor.y - last.y, x: cursor.x, y: cursor.y };
+  }
+
+  private pointFrom(values: BarValues): Pt {
+    const last = this.points.at(-1);
+    if (!last) return { x: values.x, y: values.y };
+    return typedPoint(values, last) ?? polar(last, values.length, values.angle);
+  }
+
+  private syncBar(): void {
+    const p = this.pointer;
+    // the Work Like layouts' wall tools have no bar
+    if (!p || !this.current() || !ownLayout()) return;
+    dataBar.show();
+    dataBar.setStage(this.points.length === 0 ? WALL_START : WALL_END, this.barHandlers);
+    const cursor = this.cursorPoint(p);
+    dataBar.update(this.valuesAt(cursor));
+    dataBar.position(this.env.view.toScreen(cursor), this.env.view);
+  }
+
   overlay(g: Painter): void {
+    this.catchUp();
+    if (this.pointer) dataBar.position(g.toScreen(this.cursorPoint(this.pointer)), g);
     const last = this.points.at(-1);
     const k = this.current();
     if (!last || !k || !this.pointer) return;
-    const at = this.cursorPoint(this.pointer);
+    const at = this.placement(this.pointer);
     const length = dist(last, at);
     if (!(length > 0)) return;
     // the wall's outline as the copy will lie: its faces either side of the line it runs along
@@ -194,9 +297,9 @@ export class WallTool extends BaseTool {
     return 2 / this.env.view.scale;
   }
 
-  /** The wall already drawn that a click at `at` joins: not one of this run's, which join by its corners. */
-  private joinAt(layerId: string, at: Pt): WallJoin | null {
-    const join = store.session?.wallJoinAt(layerId, at, CLOSE_PX / this.env.view.scale) ?? null;
+  /** The wall already drawn, within `near` of `at`, that a corner there joins: not one of this run's, which join by its corners. */
+  private joinAt(layerId: string, at: Pt, near: number): WallJoin | null {
+    const join = store.session?.wallJoinAt(layerId, at, near) ?? null;
     return join && !this.walls.includes(join.id) ? join : null;
   }
 

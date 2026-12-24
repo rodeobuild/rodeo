@@ -4,7 +4,7 @@
 // callers map the hit to the object they select with scene.unitOf().
 
 import type { BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
-import type { Scene } from "./scene.ts";
+import type { LayerIndex, Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import {
   bboxInside,
@@ -12,12 +12,14 @@ import {
   // The per-object helpers below run their TypeScript bodies: a call into geom.wasm costs more than the work (see
   // packages/geom/src/geom.ts, and the Done table in per-item-crossings.md). The module versions stay for other callers.
   bboxOfPointsTs as bboxOfPoints,
+  pointInPolygonTs as pointInPolygon,
   ellipsePointsTs as ellipsePoints,
 } from "@rodeo.build/geom/geom";
 import { hitShapes } from "@rodeo.build/geom/hitShapes";
 import { boxesInPolygon, planLinesHit } from "@rodeo.build/geom/hitTests";
 import { cloudHit } from "./planClouds.ts";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
+import { ownLayout } from "./ownLayout.ts";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
 import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
@@ -66,16 +68,114 @@ function pickInLayer(
   // a Space covers the walls it is kept to (its gross boundary runs to their middles), so under a
   // click on a wall the Space is passed over for the wall, and wins only where nothing else is
   let space: ObjectInfo | null = null;
-  for (let i = objects.length - 1; i >= 0; i--) {
+  let top: ObjectInfo | null = null;
+  for (let i = objects.length - 1; i >= 0 && !top; i--) {
     if (!hit[i]) continue;
-    if (objects[i].type !== PLUGIN_TYPE || scene.document?.pluginNameOf(objects[i].id) !== "Space") return objects[i];
-    space ??= objects[i];
+    if (objects[i].type !== PLUGIN_TYPE || scene.document?.pluginNameOf(objects[i].id) !== "Space") top = objects[i];
+    else space ??= objects[i];
   }
-  return space;
+  if (top && !isFloor(scene, top)) return top;
+  // a Work Like layout takes what is on top, as its program does
+  if (!ownLayout()) return top ?? space;
+  // over nothing but floor: the door or window whose gap this is, then the wall
+  const opening = openingAt(scene, layerId, p, tol, accept, anyClass);
+  if (opening) return opening;
+  for (let i = objects.length - 1; i >= 0 && top; i--) {
+    if (!hit[i]) continue;
+    const unit = scene.pickedUnitOf(objects[i], null);
+    if (unit !== null && scene.document?.object(unit)?.type === WALL_TYPE) return objects[i];
+  }
+  // on bare paper an outline is still only its edges, so a box can be dragged out inside one
+  if (!top && !space) return null;
+  // then what stands there drawn in outline only (a chair, a window's tag), pressed inside it; then the room
+  return insideOutline(scene, objects, near, p, accept, anyClass) ?? space ?? top;
+}
+
+/** The topmost thing smaller than a floor whose outline goes round `p`, or else the room: an unfilled one has only its edges to hit. */
+function insideOutline(
+  scene: Scene,
+  objects: readonly ObjectInfo[],
+  near: ArrayLike<number>,
+  p: Pt,
+  accept: ((obj: ObjectInfo) => boolean) | undefined,
+  anyClass: boolean,
+): ObjectInfo | null {
+  let room: ObjectInfo | null = null;
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i];
+    if (near[i] !== 1 || o.parentId === null || !o.shape || o.shape.points.length < 3 || !isClosedShape(o.shape) || !pickable(scene, o, accept, anyClass)) continue;
+    const unit = scene.pickedUnitOf(o, null);
+    if (unit === null || scene.document?.object(unit)?.type !== PLUGIN_TYPE) continue;
+    const isRoom = scene.document.pluginNameOf(unit) === "Space";
+    if ((isRoom ? room !== null : isFloor(scene, o)) || !pointInPolygon(p, o.shape.points)) continue;
+    if (!isRoom) return o;
+    room = o;
+  }
+  return room;
+}
+
+/**
+ * Whether a hit is ground that other things stand on: the area of a room, a slab, paving or a lawn. They
+ * are drawn after the walls as often as before them, so by drawing order alone they would take every click
+ * meant for a window. A plain shape is never floor (one drawn over a plan is over it on purpose), nor is
+ * anything small enough to stand on a floor itself.
+ */
+function isFloor(scene: Scene, hit: ObjectInfo): boolean {
+  if (hit.parentId === null || !hit.shape || !isClosedShape(hit.shape)) return false;
+  const unit = scene.pickedUnitOf(hit, null);
+  const type = unit === null ? undefined : scene.document?.object(unit)?.type;
+  if (type !== PLUGIN_TYPE && type !== EXTRUDE_TYPE) return false;
+  const box = bboxOfPoints(hit.shape.points);
+  return box !== null && Math.min(box.x1 - box.x0, box.y1 - box.y0) >= FLOOR_MM;
+}
+
+/** the least a floor measures across, mm: more than a table or a door's leaf, less than a small room */
+const FLOOR_MM = 1500;
+
+/** The door or window whose gap in its wall holds `p`, as something it draws: between a window's lines, or in a doorway, there may be nothing of its own to hit. */
+function openingAt(
+  scene: Scene,
+  layerId: string,
+  p: Pt,
+  tol: number,
+  accept: ((obj: ObjectInfo) => boolean) | undefined,
+  anyClass: boolean,
+): ObjectInfo | null {
+  const doc = scene.document;
+  if (!doc) return null;
+  const idx = scene.index(layerId);
+  for (const { id, wall, bbox } of openingsOf(scene, layerId)) {
+    if (!bbox || p.x < bbox.x0 - tol || p.x > bbox.x1 + tol || p.y < bbox.y0 - tol || p.y > bbox.y1 + tol) continue;
+    const w = doc.wall(wall);
+    if (!w) continue;
+    // in the wall's own band, so a door's swing across a room is still the room
+    const dx = w.end.x - w.start.x;
+    const dy = w.end.y - w.start.y;
+    const across = Math.abs((p.x - w.start.x) * dy - (p.y - w.start.y) * dx) / (Math.hypot(dx, dy) || 1);
+    if (across > w.thickness / 2 + tol) continue;
+    const queue = [...(idx.children.get(id) ?? [])];
+    for (let o = queue.shift(); o; o = queue.shift()) {
+      if (pickable(scene, o, accept, anyClass)) return o;
+      queue.push(...(idx.children.get(o.id) ?? []));
+    }
+  }
+  return null;
+}
+
+/** each layer's openings, while its objects stay the same ones */
+const openings = new WeakMap<LayerIndex, ReturnType<Scene["openingEntries"]>>();
+
+function openingsOf(scene: Scene, layerId: string): ReturnType<Scene["openingEntries"]> {
+  const idx = scene.index(layerId);
+  let found = openings.get(idx);
+  if (!found) openings.set(idx, (found = scene.openingEntries(layerId)));
+  return found;
 }
 
 /** Vectorworks' plug-in object type (space/model.ts PLUGIN), under which a Space is named */
 const PLUGIN_TYPE = 86;
+const WALL_TYPE = 68;
+const EXTRUDE_TYPE = 24;
 
 /** Every drawable object under a screen point that a click could pick, topmost first, the layers in the order given. */
 export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: readonly string[], accept?: (obj: ObjectInfo) => boolean): ObjectInfo[] {

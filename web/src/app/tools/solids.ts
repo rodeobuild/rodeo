@@ -10,9 +10,10 @@
 import type { EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "@rodeo.build/geom/geom";
+import { ownLayout } from "../ownLayout.ts";
 import { type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { boxOf, CircleTool, RectTool } from "./draw.ts";
+import { BASE_RADIUS, boxOf, CircleTool, RectTool } from "./draw.ts";
 import { PolygonTool } from "./poly.ts";
 
 const MIN_WORLD = 1e-9;
@@ -109,15 +110,16 @@ export class HemisphereTool extends CircleTool {
 
 export class ConeTool extends CircleTool {
   override readonly id: ToolId = "cone";
-  private height = START_HEIGHT;
+  protected override rise: number = START_HEIGHT;
 
   override hint(): string {
+    if (ownLayout()) return this.start ? BASE_RADIUS : "Click or drag from the base's centre · Tab X, Y";
     return this.start ? "Click or release to set the base's radius · Tab radius" : "Click or drag from the base's centre · Tab X, Y · height in Preferences";
   }
 
   async preferences(): Promise<void> {
-    const h = await askHeight("Cone Preferences", this.height);
-    if (h !== null) this.height = h;
+    const h = await askHeight("Cone Preferences", this.rise);
+    if (h !== null) this.rise = h;
   }
 
   protected override commit(center: Pt, edge: Pt): void {
@@ -125,7 +127,7 @@ export class ConeTool extends CircleTool {
     if (r <= MIN_WORLD) return;
     // a right triangle: the base along the bottom, the upright side on the axis
     const { x, y } = center;
-    const h = this.height;
+    const h = this.rise;
     addAndSelect(
       {
         kind: "polygon",
@@ -144,20 +146,21 @@ export class ConeTool extends CircleTool {
 
 export class ExtrudedRectTool extends RectTool {
   override readonly id: ToolId = "extrect";
-  private height = START_HEIGHT;
+  protected override rise: number = START_HEIGHT;
 
   override hint(): string {
+    if (ownLayout()) return this.start ? "Click or release at the opposite corner, or type its sides and height · Tab next · Shift square" : "Click or drag to draw the box's base · Tab X, Y";
     return `${super.hint().replace("draw a rectangle", "draw the extrude's footprint")} · the height is in Preferences`;
   }
 
   async preferences(): Promise<void> {
-    const h = await askHeight("Extruded Rectangle Preferences", this.height);
-    if (h !== null) this.height = h;
+    const h = await askHeight(ownLayout() ? "3D Box Preferences" : "Extruded Rectangle Preferences", this.rise);
+    if (h !== null) this.rise = h;
   }
 
   protected override commit(a: Pt, b: Pt): void {
     const box = boxOf(a, b);
-    if (box) addAndSelect({ kind: "rect", ...box }, undefined, extrude(this.height));
+    if (box) addAndSelect({ kind: "rect", ...box }, undefined, extrude(this.rise));
   }
 }
 

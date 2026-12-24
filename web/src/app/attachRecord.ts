@@ -7,6 +7,8 @@
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
+import { withObjectsFirst } from "./recordOrder.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
@@ -30,7 +32,9 @@ export async function attachRecordDialog(): Promise<void> {
   const doc = store.session?.doc;
   if (!doc) return;
   const ids = [...store.selection];
-  const formats = doc.recordFormats().filter((f) => !isInternalRecord(f.name));
+  // the formats the selection can take, first (Rodeo's own layout); a dialog opens on the last one attached, else the first that isn't a hidden NNA_ record
+  const all = doc.recordFormats().filter((f) => !isInternalRecord(f.name));
+  const formats = ownLayout() ? withObjectsFirst(all, (f) => without(ids, f.format), (f) => f.name) : all;
   if (!ids.length || !formats.length) {
     toast(formats.length ? "Select the objects to attach a record to first." : "No record formats here. Make one with Tools > Records > New Record Format…", "info");
     return;
@@ -40,7 +44,10 @@ export async function attachRecordDialog(): Promise<void> {
     { cls: "menu-dialog-input menu-dialog-select", attrs: { "aria-label": "Record format" } },
     ...formats.map((f) => h("option", { attrs: { translate: "no" }, text: f.name, value: String(f.format) })),
   );
-  if (lastFormat !== null && formats.some((f) => f.format === lastFormat)) select.value = String(lastFormat);
+  if (ownLayout()) {
+    const start = formats.find((f) => f.format === lastFormat) ?? formats.find((f) => !f.name.startsWith("NNA_")) ?? formats[0];
+    select.value = String(start.format);
+  } else if (lastFormat !== null && formats.some((f) => f.format === lastFormat)) select.value = String(lastFormat);
   const note = h("p", { cls: "muted" });
   const sync = (): void => {
     const n = without(ids, Number(select.value));

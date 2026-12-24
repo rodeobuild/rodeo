@@ -141,7 +141,7 @@ function pieceColumns(refresh: () => void): Column<ShopPiece>[] {
 function piecesTab(): HTMLElement {
   let picked: string | null = null;
   const table = dataTable<ShopPiece>(pieceColumns(() => table.refresh()), () => shopPieces(), {
-    empty: "No pieces yet. Use Stage > Scene Shop > New Flat… or New Platform….",
+    empty: "No pieces yet. Use Stage > Scene Shop > New Flat or New Platform.",
     rowClass: (p) => (p.id === picked ? "shop-picked" : undefined),
     onRow: (p) => {
       picked = p.id;

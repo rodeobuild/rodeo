@@ -251,7 +251,7 @@ export const moonPhases: StudyKind = {
       group: "Calendar",
       when: (v) => v.pick("Span") === "month",
     },
-    { name: "UtcOffset", label: "Clock ahead of UTC (h)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Calendar" },
+    { name: "UtcOffset", label: "Time zone (UTC+)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Calendar" },
     { name: "Southern", label: "Seen from the southern hemisphere", type: "bool", value: false, group: "Calendar" },
     { name: "Events", label: "Name the phases", type: "bool", value: true, group: "Calendar" },
   ],

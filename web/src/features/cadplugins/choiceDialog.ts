@@ -2,6 +2,7 @@
 // the editor's own dialog style. Esc gives the button marked `cancel`, Enter the one marked `primary`.
 
 import { h } from "../../app/dom.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 export interface Choice<T> {
   readonly label: string;
@@ -20,7 +21,7 @@ export function chooseButton<T>(title: string, text: string, choices: readonly C
     const titleId = `guest-choice-${++counter}`;
     const finish = (value: T): void => {
       document.removeEventListener("keydown", onKey, true);
-      backdrop.remove();
+      dismissDialog(backdrop);
       if (returnFocus?.isConnected) returnFocus.focus();
       resolve(value);
     };

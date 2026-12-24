@@ -45,13 +45,14 @@ import type {
 } from "@rodeo.build/vwx";
 import { TEXT_STYLE_BY_CLASS, TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import { isLightingDevice } from "@rodeo.build/vwx/lightingDevice";
+import { gelMeaning, patchMeaning } from "../lightFields.ts";
 import { attempt, moveObjects, setActiveClass, setSelection } from "../commands.ts";
 import { classMenuItems, hierarchyOn } from "../classTree.ts";
 import { toast } from "../toast.ts";
 import { dimensionValue, measureShape } from "../dimension.ts";
 import { showTab, tabbed } from "../dock.ts";
 import { h } from "../dom.ts";
-import { emptyInfoSections, infoSections, pluginDriver, type PluginDriver, type PluginWidget } from "../ext.ts";
+import { emptyInfoSections, infoSections, pluginDriver, type FieldMeaning, type PluginDriver, type PluginWidget } from "../ext.ts";
 import { bboxOfPoints, clamp } from "@rodeo.build/geom/geom";
 import { MONTHS, dayOfYear, hourLabel, readHour } from "../heliodon.ts";
 import { TAB_ICON } from "../icons.ts";
@@ -61,6 +62,10 @@ import { openContextMenu } from "../menu.ts";
 import { isDerivedId } from "../scene.ts";
 import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerTypeOf, diametersAfterResize, diametersForEdit, sameDiameters } from "./roundRectCorners.ts";
 import { layerInfo, setViz, store } from "../state.ts";
+import { onLayoutChange, ownLayout } from "../ownLayout.ts";
+import { drawingKey, drawingPanel, quietLine, type DrawingPanel } from "./drawingInfo.ts";
+import { suggestRow } from "../suggestRow.ts";
+import { kindCalled } from "../toolbar.ts";
 import { H_ALIGN, INSTALLED_FONT, MM_PER_PT, V_ALIGN, chooseInstalledFonts, followClassStyle, followStyle, fontChoices, fontOf, installedFontOption, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
 import { DRAWING_STAMP, PARAMETERS, linkOf, setTextLink, type LinkPlace } from "../textFields.ts";
@@ -74,6 +79,8 @@ import { cropVisible, graphicsOf, setCropVisible } from "../viewportOverrides.ts
 import { clipOf } from "../viewportGrips.ts";
 import { isInternalRecord } from "@rodeo.build/vwx/viewportGraphics";
 import { foldAll, foldingSection } from "./sections.ts";
+import { checkBox, field, infoRow, section, selectInput } from "./infoFields.ts";
+import { arrive } from "../motion.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
 import { onActivePane } from "../viewPanes.ts";
 import { wallSourceOf, wallSources } from "../wallSources.ts";
@@ -105,17 +112,84 @@ export function mountObjectInfo(root: HTMLElement): void {
       { id: "render", label: "Render", title: "Textures", icon: TAB_ICON.render, body: render },
     ]),
   );
-  const paint = (): void =>
+  // what kind of thing is selected, as the panel last showed it: only a change of kind fades the new body in
+  let shownKind: string | null = null;
+  let pressed = false;
+  // Rodeo's own layout, with nothing selected: the drawing's panel (drawingInfo.ts), kept while its controls are the same
+  let shownDrawing: DrawingPanel | null = null;
+  let shownDoc: VwxDocument | null = null;
+  // a rebuild the panel put off while a control in it had focus; done when focus leaves the panel
+  let drawingPending = false;
+  window.addEventListener("pointerdown", () => (pressed = true), true);
+  window.addEventListener("pointerup", () => (pressed = false), true);
+  window.addEventListener("pointercancel", () => (pressed = false), true);
+  const fadeIn = (changed: boolean): void => {
+    // a fade, never a move, and never under a pointer that is dragging or a field being typed in
+    const focused = document.activeElement;
+    const typing = root.contains(focused) && (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement);
+    if (changed && !pressed && !typing) {
+      for (const body of [shape, data, render]) arrive(body, 0, 0, FADE_MS);
+    }
+  };
+  /** Rodeo's own layout with nothing selected: the drawing's settings. Set in place while they are the same controls; rebuilt only when not in a field. */
+  const paintDrawing = (doc: VwxDocument, changed: boolean): void => {
+    const key = drawingKey(doc);
+    // another drawing's panel reads and sets that drawing, whatever the two have in common
+    if (shownDoc !== doc) shownDrawing = null;
+    if (shownDrawing && shownDrawing.key === key) {
+      shownDrawing.sync();
+      return;
+    }
+    if (shownDrawing && root.contains(document.activeElement)) {
+      // a field or open menu has focus: its rebuild waits until focus leaves the panel
+      drawingPending = true;
+      shownDrawing.sync();
+      return;
+    }
+    drawingPending = false;
+    closeColorPicker();
+    const d = drawingPanel(doc);
+    shape.replaceChildren(d.el);
+    data.replaceChildren(quietLine("Select an object to see its data"));
+    render.replaceChildren(quietLine("Select an object to see its look"));
+    shownDrawing = d;
+    shownDoc = doc;
+    fadeIn(changed);
+  };
+  const paint = (): void => {
+    const kind = selectionKind();
+    const changed = shownKind !== null && kind !== shownKind;
+    shownKind = kind;
+    const s = store.session;
+    if (ownLayout() && kind === "none" && s) {
+      paintDrawing(s.doc, changed);
+      return;
+    }
+    shownDrawing = null;
     keepFocus(root, () => {
       closeColorPicker();
       const c = content();
       shape.replaceChildren(c.shape);
       data.replaceChildren(c.data);
       render.replaceChildren(c.render);
+      // a fade, never a move, and never under a pointer that is dragging or a field being typed in
+      fadeIn(changed);
     });
+  };
   // a Tab press that commits a field moves on from it, even though the commit repaints the panel
   root.addEventListener("keydown", noteTabKey);
   store.on(["session", "selection", "class", "layer", "attrs"], paint);
+  // the grid and snap switches are the drawing's settings, shown with nothing selected
+  store.on("snap", () => {
+    if (ownLayout()) paint();
+  });
+  root.addEventListener("focusout", () => {
+    if (!drawingPending) return;
+    requestAnimationFrame(() => {
+      if (drawingPending && !root.contains(document.activeElement)) paint();
+    });
+  });
+  onLayoutChange(paint);
   // with nothing selected the panel can describe the active view pane (the Rhino look's Viewport and Camera
   // sections), so it follows the pane made active or maximized, once a frame
   let queued = false;
@@ -128,6 +202,19 @@ export function mountObjectInfo(root: HTMLElement): void {
     });
   });
   paint();
+}
+
+/** a change of what is selected fades the Object Info body in over this long */
+const FADE_MS = 110;
+
+/** The kind of the selection, for Object Info: none, several, or one kind of object (a wall, a door, a symbol…). */
+function selectionKind(): string {
+  const s = store.session;
+  if (!s) return "none";
+  const objs = selectedObjects(s.doc);
+  if (objs.length === 0) return "none";
+  if (objs.length > 1) return "many";
+  return `${objs[0].kind}/${objs[0].type}`;
 }
 
 export function mountAttributes(root: HTMLElement): void {
@@ -257,15 +344,12 @@ function note(text: string): HTMLElement {
   return h("div", { cls: "note", text });
 }
 
+/** A plug-in's name as Rodeo's own layout says it: its own kinds without the program's name ("Rodeo Stair" is a stair). */
+function plainName(name: string): string {
+  return ownLayout() ? kindCalled(name.replace(/^Rodeo /, "")) : name;
+}
+
 const LOCUS3D = 9;
-
-function section(title: string, ...children: Node[]): HTMLElement {
-  return foldingSection("objectInfo", title, ...children);
-}
-
-function field(label: string, control: Node): HTMLElement {
-  return h("label", { cls: "field" }, h("span", { cls: "field-label", text: label }), control);
-}
 
 function grid(...fields: HTMLElement[]): HTMLElement {
   return h("div", { cls: "grid" }, ...fields);
@@ -317,24 +401,6 @@ function lengthInput(mm: number, onChange: (mm: number) => void): HTMLInputEleme
     onChange(v);
   });
   return input;
-}
-
-function selectInput(
-  options: readonly { value: string; label: string; disabled?: boolean; own?: boolean }[],
-  current: string,
-  onChange: (v: string) => void,
-): HTMLSelectElement {
-  const sel = h(
-    "select",
-    { cls: "select" },
-    // `own`: a name from the drawing, shown as it is in any language
-    ...options.map((o) => h("option", { text: o.label, disabled: o.disabled, attrs: o.own ? { translate: "no", value: o.value } : { value: o.value } })),
-  );
-  sel.value = current;
-  sel.addEventListener("change", () => {
-    if (sel.value !== "") onChange(sel.value);
-  });
-  return sel;
 }
 
 /** The value shared by every item, or null when they differ. */
@@ -448,15 +514,18 @@ function singlePanel(doc: VwxDocument, o: ObjectInfo): { shape: HTMLElement; dat
   // a plug-in object goes by its plug-in's name (Lighting Device, Door), as Vectorworks shows it
   const plugin = o.typeName === "plug-in-object" ? doc.records(o.id).find((r) => r.parametric)?.name : undefined;
   const title = typeTitle(o.typeName);
+  const named = !plugin && ownLayout() ? o.name : undefined;
   const head = (): HTMLElement =>
     h(
       "div",
       { cls: "info-head" },
-      h("strong", { text: plugin || title || "Object" }),
-      // under a plug-in's name its kind; under an object openvwx has no name for, its record type
-      plugin ? h("span", { cls: "muted", text: "Plug-in Object" }) : title ? null : h("span", { cls: "muted", text: `Type ${o.type}` }),
+      // an object someone named goes by its name, its kind beside it (Rodeo's own layout)
+      named ? h("strong", { text: named, attrs: { translate: "no" } }) : h("strong", { text: (plugin && plainName(plugin)) || title || "Object" }),
+      named && title ? h("span", { cls: "muted", text: title }) : null,
+      // under a plug-in's name its kind, in a layout that copies a program that says so; under an object openvwx has no name for, its record type
+      plugin ? (ownLayout() ? null : h("span", { cls: "muted", text: "Plug-in Object" })) : title ? null : h("span", { cls: "muted", text: `Type ${o.type}` }),
     );
-  const shape = h("div", { cls: "info" }, head(), section("Object", classField(doc, [o]), layerField(doc, [o]), nameField(o)));
+  const shape = h("div", { cls: "info" }, head(), suggestRow(doc, [o]), section("Object", classField(doc, [o]), layerField(doc, [o]), nameField(o)));
   if (o.kind === "symbol") shape.append(symbolSection(doc, o));
   // what features put first (the Rhino look's Detail section, above the viewport's own fields)
   shape.append(...infoSections(doc, o, "first"));
@@ -856,6 +925,7 @@ function multiPanel(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
     "div",
     { cls: "info" },
     h("div", { cls: "info-head" }, h("strong", { text: `${objs.length} objects` }), h("span", { cls: "muted", text: summary })),
+    suggestRow(doc, objs),
     section("Selection", classField(doc, objs), layerField(doc, objs)),
     ...[measurementTotals(doc, objs)].filter((el): el is HTMLElement => el !== null),
     moveRow(objs.map((o) => o.id)),
@@ -951,7 +1021,7 @@ function sharedParameters(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLEl
   }
   if (rows.length === 0) return null;
   // as with one object, a long list gets the filter box
-  return section(`Parameters: ${first.name}`, note("Shared by the selected objects: a change goes to all of them."), ...filterableList(rows, keptState(`shared/${first.name}`)));
+  return section(ownLayout() ? "Parameters" : `Parameters: ${first.name}`, note("Shared by the selected objects: a change goes to all of them."), ...filterableList(rows, keptState(`shared/${first.name}`)));
 }
 
 /** The control for one shared parameter: its value when the objects agree (`same`), "Mixed" when they do not; null for a kind not edited here. */
@@ -1756,11 +1826,28 @@ function committedText(value: string, commit: (v: string) => boolean): HTMLInput
 let suggestionLists = 0;
 
 /** A text field offering `suggestions` in a list it drops down (any other text is still typed): the field and its list in one wrapper. */
-function withSuggestions(input: HTMLInputElement, suggestions: readonly string[]): HTMLElement {
+function withSuggestions(input: HTMLInputElement, suggestions: readonly (string | Choice)[]): HTMLElement {
   const id = `info-suggest-${++suggestionLists}`;
   input.setAttribute("list", id);
-  const list = h("datalist", { attrs: { id } }, ...suggestions.map((s) => h("option", { value: s })));
+  const list = h("datalist", { attrs: { id } }, ...suggestions.map((s) => (typeof s === "string" ? h("option", { value: s }) : h("option", { value: s.value, attrs: { label: s.label } }))));
   return h("span", { cls: "info-suggest" }, input, list);
+}
+
+/** Shows what a field's value means beside it: its colour as a chip, or the word for none in place of a 0 (Rodeo's own layout). */
+function showMeaning(row: HTMLElement, meaning: FieldMeaning | undefined): void {
+  const input = row.querySelector("input");
+  if (!meaning || !input || !ownLayout()) return;
+  if (meaning.none) {
+    input.value = "";
+    input.placeholder = meaning.none;
+  }
+  if (meaning.colour) {
+    const chip = h("span", { cls: "info-chip", attrs: { "aria-hidden": "true" } });
+    chip.style.background = meaning.colour;
+    row.classList.add("has-chip");
+    row.append(chip);
+    if (meaning.name) row.title = meaning.name;
+  }
 }
 
 /** A select that goes back to `current` when `commit` refuses the new choice. */
@@ -1789,23 +1876,8 @@ function visibilitySelect(current: Visibility, commit: (v: Visibility) => boolea
   return committedSelect(VISIBILITY, current, (v) => commit(v as Visibility));
 }
 
-function checkBox(checked: boolean, commit: (v: boolean) => boolean): HTMLInputElement {
-  const box = h("input", { attrs: { type: "checkbox" }, checked });
-  box.addEventListener("change", () => {
-    if (!commit(box.checked)) box.checked = checked;
-  });
-  return box;
-}
-
 function readOnly(text: string): HTMLElement {
   return h("span", { cls: "value", text });
-}
-
-/** A compact row: the name on the left, its control on the right. `cls` adds a row variant (a narrow control: info-row-vp). */
-function infoRow(name: string, control: Node, cls = ""): HTMLElement {
-  // a drop-down inside a label is named by its chosen option too ("Cable CAT6"): name it by the row, so it is found by that
-  if ((control instanceof HTMLSelectElement || control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) && !control.hasAttribute("aria-label")) control.setAttribute("aria-label", name);
-  return h("label", { cls: `info-row${cls ? ` ${cls}` : ""}` }, h("span", { cls: "info-name", text: name, title: name }), control);
 }
 
 /** "Layers (4 of 42 visible)", plus how many rows a filter leaves when it hides some. */
@@ -1988,7 +2060,7 @@ function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLEl
  */
 function recordPanel(doc: VwxDocument, id: string, rec: ObjectRecord, primary: boolean): HTMLElement {
   const key = `${id}/${rec.format}`;
-  const title = rec.parametric ? `Parameters: ${rec.name}` : `Record: ${rec.name}`;
+  const title = rec.parametric ? (ownLayout() ? "Parameters" : `Parameters: ${rec.name}`) : `Record: ${rec.name}`;
   const body = (): Node[] => recordBody(doc, id, rec, keptState(key));
   const driver = primary && rec.parametric ? pluginDriver(rec.name) : undefined;
   if (driver?.builtIn) {
@@ -2070,7 +2142,8 @@ function recordRows(doc: VwxDocument, id: string, rec: ObjectRecord, saved: Kept
   const layout = driver?.layout(relayout, rec);
   const rows = layout ? layoutRows(ctx, rec, layout) : rec.fields.map((f) => fieldRow(ctx, f));
   const out: Node[] = [];
-  if (rec.parametric) {
+  // what Rodeo draws itself needs no saying in its own layout
+  if (rec.parametric && !(ctx.driver?.builtIn && ownLayout() && !ctx.driver.note && !ctx.driver.noteFor?.(doc, id))) {
     out.push(
       note(
         ctx.driver?.noteFor?.(doc, id) ??
@@ -2110,11 +2183,14 @@ const DEVICE_LABELS: Readonly<Record<string, string>> = { "inst type": "Instrume
 function deviceRows(doc: VwxDocument, id: string, rec: ObjectRecord, saved: Kept): Node[] {
   const ctx: RecordCtx = { doc, id, format: rec.format, classNames: doc.classes().map((c) => c.name), layerNames: doc.layers().filter((l) => l.kind === "design").map((l) => l.name) };
   const byName = new Map(rec.fields.map((f): [string, RecordField] => [f.name.toLowerCase(), f]));
-  const out: Node[] = [note("Spotlight lighting device.")];
+  const out: Node[] = ownLayout() ? [] : [note("Spotlight lighting device.")];
   for (const group of DEVICE_GROUPS) {
     const rows = group.fields.flatMap((name) => {
       const f = byName.get(name.toLowerCase());
-      return f ? [fieldRow(ctx, f, DEVICE_LABELS[name.toLowerCase()]).el] : [];
+      if (!f) return [];
+      const row = fieldRow(ctx, f, DEVICE_LABELS[name.toLowerCase()]).el;
+      showMeaning(row, name === "Color" ? gelMeaning(String(f.value)) : name === "Universe" || name === "DMX Address" ? patchMeaning(f.value) : undefined);
+      return [row];
     });
     if (rows.length) out.push(h("div", { cls: "info-divider", text: group.title }), ...rows);
   }
@@ -2178,6 +2254,7 @@ function fieldRow(ctx: RecordCtx, f: RecordField, label = ctx.driver?.label(f.na
   const el = infoRow(f.kind === "angle" ? `${label} °` : label, fieldControl(ctx, f));
   const tip = ctx.driver?.tip?.(f.name);
   if (tip) el.title = tip;
+  showMeaning(el, ctx.driver?.meaning?.(f.name, f.value));
   return { name: label, el, internal: f.name.startsWith("__") };
 }
 

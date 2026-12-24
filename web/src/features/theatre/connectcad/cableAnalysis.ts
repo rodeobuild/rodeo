@@ -373,7 +373,7 @@ async function editCabling(s: EditSession, title: string, listed: readonly Cabli
 }
 
 const button = (label: string, run: () => void): HTMLButtonElement => {
-  const b = h("button", { cls: "menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
+  const b = h("button", { cls: "btn menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
   b.addEventListener("click", run);
   return b;
 };

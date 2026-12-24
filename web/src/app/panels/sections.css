@@ -29,6 +29,12 @@
   transition: transform 0.12s ease;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html:root:not([data-look]) .info-section.foldable > h3::after {
+    transition: transform var(--dur-2) var(--ease-out);
+  }
+}
+
 .info-section.foldable > h3:hover::after {
   opacity: 0.9;
 }
@@ -44,4 +50,25 @@
 
 .info-section.folded > :not(h3) {
   display: none;
+}
+
+/* a field whose value is a colour (a light's gel) shows it in the field, before the code */
+.info-row.has-chip > :nth-child(2),
+.info-row > .info-chip {
+  grid-area: 1 / 2;
+}
+
+.info-row.has-chip .info-text {
+  width: 100%;
+  padding-left: 28px;
+}
+
+.info-row > .info-chip {
+  justify-self: start;
+  width: 12px;
+  height: 12px;
+  margin-left: 8px;
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.5);
+  pointer-events: none;
 }

@@ -13,6 +13,8 @@ import { h } from "./dom.ts";
 import { appContext, registerOverlay } from "./ext.ts";
 import { dist } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
+import { unfold } from "./motion.ts";
+import { ownLayout } from "./ownLayout.ts";
 import type { Scene } from "./scene.ts";
 import { distanceFactor, isFactor, scaleObjectsIn, type ScaleBy } from "./scaleObjectsMath.ts";
 import { store } from "./state.ts";
@@ -88,10 +90,30 @@ async function ask(units: string | undefined): Promise<Ask | null> {
   const text = h("input", { checked: last.text, attrs: { type: "checkbox" } });
   const entire = h("input", { checked: last.entire, attrs: { type: "checkbox" } });
 
-  // only the fields of the chosen way are used, so the others are greyed out
+  const field = (label: string, input: HTMLElement, unit: string): HTMLElement =>
+    h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), input, unit ? h("span", { cls: "menu-dialog-unit", text: unit }) : null);
+
+  // the fields of the chosen way are shown; the others fold away (unfold eases the dialog's height)
   const chosen = (): ScaleBy => (radios.find((r) => r.checked)?.value as ScaleBy | undefined) ?? "factor";
+  // Rodeo's own layout folds the others away; a Work Like layout greys them (as its program does), in place
+  const own = ownLayout();
+  const factorBlock = h("div", { hidden: own && last.by !== "factor" }, field("Factor", factor, ""));
+  const axesBlock = h("div", { hidden: own && last.by !== "axes" }, field("X Factor", fx, ""), field("Y Factor", fy, ""));
+  const distanceBlock = h(
+    "div",
+    { hidden: own && last.by !== "distance" },
+    field("Current Distance", current, suffix),
+    h("div", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label" }), pickBtn),
+    field("New Distance", next, suffix),
+  );
   const sync = (): void => {
     const by = chosen();
+    if (own) {
+      unfold(factorBlock, by === "factor");
+      unfold(axesBlock, by === "axes");
+      unfold(distanceBlock, by === "distance");
+      return;
+    }
     factor.disabled = by !== "factor";
     fx.disabled = by !== "axes";
     fy.disabled = by !== "axes";
@@ -100,10 +122,8 @@ async function ask(units: string | undefined): Promise<Ask | null> {
     pickBtn.disabled = by !== "distance";
   };
   for (const r of radios) r.addEventListener("change", sync);
-  sync();
+  if (!own) sync();
 
-  const field = (label: string, input: HTMLElement, unit: string): HTMLElement =>
-    h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), input, unit ? h("span", { cls: "menu-dialog-unit", text: unit }) : null);
   const factorOf = (el: HTMLInputElement): number => Number(el.value.trim().replace(",", "."));
 
   return showDialog<Ask>({
@@ -111,12 +131,9 @@ async function ask(units: string | undefined): Promise<Ask | null> {
     okLabel: "OK",
     body: [
       ...BY.map((o, i) => h("label", { cls: "menu-dialog-check" }, radios[i], o.label)),
-      field("Factor", factor, ""),
-      field("X Factor", fx, ""),
-      field("Y Factor", fy, ""),
-      field("Current Distance", current, suffix),
-      h("div", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label" }), pickBtn),
-      field("New Distance", next, suffix),
+      factorBlock,
+      axesBlock,
+      distanceBlock,
       h("label", { cls: "menu-dialog-check" }, text, "Scale Text"),
       h("label", { cls: "menu-dialog-check" }, entire, "Entire Drawing"),
     ],

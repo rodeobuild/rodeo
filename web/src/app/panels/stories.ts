@@ -13,12 +13,17 @@ import { attempt, setActiveLayer } from "../commands.ts";
 import { h } from "../dom.ts";
 import { openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
+import { settle } from "../motion.ts";
 import { store } from "../state.ts";
+import { newDrawingSince } from "./common.ts";
 import { levelsEditor } from "../storyLevels.ts";
 import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** the floor height a new story is put above the top one at, when the drawing doesn't show one (mm) */
 const FLOOR_HEIGHT = 3000;
+
+/** a story's row and a layer's row in the list are keyed apart: a story and a layer may share a number */
+const storyKey = (row: HTMLElement): string | undefined => (row.dataset.story !== undefined ? `s${row.dataset.story}` : row.dataset.id !== undefined ? `l${row.dataset.id}` : undefined);
 
 export function mountStories(root: HTMLElement): void {
   let selected: number | null = null;
@@ -28,17 +33,23 @@ export function mountStories(root: HTMLElement): void {
   const list = h("div", { cls: "list" });
   root.replaceChildren(h("div", { cls: "toolbar" }, btnNew, btnEdit, btnDelete), list);
 
+  const newDrawing = newDrawingSince();
   const render = (): void => {
+    const fresh = newDrawing();
     const s = store.session;
     const stories = s?.doc.stories() ?? [];
     const layers = new Map((s?.doc.layers() ?? []).map((l) => [l.id, l]));
     if (!stories.some((st) => st.index === selected)) selected = null;
-    list.replaceChildren(
-      ...stories.flatMap((st) => [storyRow(st), ...st.layers.map((id) => layers.get(id)).filter((l): l is LayerInfo => !!l).map((l) => layerRow(st, l))]),
-    );
-    if (stories.length === 0) list.append(h("div", { cls: "empty", text: "No stories" }));
-    const off = (s?.doc.layers() ?? []).filter((l) => l.kind === "design" && !l.story).length;
-    if (stories.length && off) list.append(h("div", { cls: "empty", text: `${off} design layer${off === 1 ? "" : "s"} on no story` }));
+    const build = (): void => {
+      list.replaceChildren(
+        ...stories.flatMap((st) => [storyRow(st), ...st.layers.map((id) => layers.get(id)).filter((l): l is LayerInfo => !!l).map((l) => layerRow(st, l))]),
+      );
+      if (stories.length === 0) list.append(h("div", { cls: "empty", text: "No stories" }));
+      const off = (s?.doc.layers() ?? []).filter((l) => l.kind === "design" && !l.story).length;
+      if (stories.length && off) list.append(h("div", { cls: "empty", text: `${off} design layer${off === 1 ? "" : "s"} on no story` }));
+    };
+    if (fresh) build();
+    else settle(list, build, storyKey);
     btnNew.disabled = !s;
     btnEdit.disabled = btnDelete.disabled = selected === null;
   };

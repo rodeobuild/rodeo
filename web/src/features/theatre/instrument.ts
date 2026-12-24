@@ -17,7 +17,8 @@ import { mapSolid } from "@rodeo.build/geom/solids3d";
 import { DEFAULT_TYPE, editValues, FIELD, FIXTURE_TYPES, fixtureType, foreignValues, INSTRUMENT, instrumentFields, patchText, readFixtures, type Fixture, type FixtureEdit } from "@rodeo.build/stage/fixture";
 import type { LegendField } from "./devices/legendBook.ts";
 import { legendNamed, readLegends } from "./devices/legendData.ts";
-import { colorOf, hexOf } from "@rodeo.build/stage/gels";
+import { colorOf, GELS, hexOf } from "@rodeo.build/stage/gels";
+import { gelMeaning, patchMeaning } from "../../app/lightFields.ts";
 import { levelOf, onLevels } from "./levels.ts";
 import { perDrawing } from "../../app/perDrawing.ts";
 
@@ -243,6 +244,14 @@ const driver: PluginDriver = {
   builtIn: true,
   label: (field) => LABELS[field],
   readOnly: () => false,
+  // the Color field is free text, so the gel library's codes are offered as suggestions (any other text is still kept)
+  suggestions(field) {
+    return field === FIELD.color ? GELS.map((g) => ({ value: g.code, label: `${g.code} ${g.name}` })) : undefined;
+  },
+  meaning(field, value) {
+    if (field === FIELD.color) return gelMeaning(String(value));
+    return field === FIELD.universe || field === FIELD.address ? patchMeaning(value) : undefined;
+  },
   choices(field) {
     if (field === FIELD.type) return TYPE_CHOICES;
     if (field === FIELD.legend) return [{ value: "", label: "Rodeo default" }, ...readLegends().legends.map((l) => ({ value: l.name, label: l.name }))];

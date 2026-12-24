@@ -38,6 +38,7 @@ import { escapeLeavesGroup } from "../exitGroup.ts";
 import { dataBar, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y, type BarHandlers, type BarStage } from "../databar.ts";
 import { isPluginPartText } from "./textPart.ts";
 import { clipOf, dragGrip, selectedCropGrips, withoutVertex, type CropGrip, type CropGrips } from "../viewportGrips.ts";
+import { ownLayout } from "../ownLayout.ts";
 import {
   ALT_KEY,
   BaseTool,
@@ -221,9 +222,10 @@ export class SelectTool extends BaseTool {
       {
         label: "Interactive scaling",
         options: [
-          { id: "scale-off", label: "No Scaling" },
-          { id: "scale-single", label: "Single Object" },
-          { id: "scale-multiple", label: "Multiple Objects" },
+          // Vectorworks' own names say what is scaled, not what the choice is for
+          { id: "scale-off", label: ownLayout() ? "Fixed Size" : "No Scaling" },
+          { id: "scale-single", label: ownLayout() ? "Resize One" : "Single Object" },
+          { id: "scale-multiple", label: ownLayout() ? "Resize All" : "Multiple Objects" },
         ],
         active: this.scaling,
       },

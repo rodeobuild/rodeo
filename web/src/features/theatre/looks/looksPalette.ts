@@ -126,6 +126,9 @@ function refreshLooks(): void {
   sync();
 }
 
+/** The look New Look has just made: its name field takes focus (and the text) once its row is drawn. */
+let nameFocus: string | null = null;
+
 /** New Look: keeps the sliders' levels as a look after the others, and shows it as up. */
 function newLook(): void {
   if (!haveDrawing()) return;
@@ -138,6 +141,8 @@ function newLook(): void {
   const look: Look = { id: newId(), name: `Look ${list.length + 1}`, levels: snapshot(chans), fadeSeconds: NEW_FADE_SECONDS };
   if (!writeShow("New Look", LOOKS_KEY, [...list, look])) return;
   current = look.id;
+  // its name field takes focus, selected, so the next typing names the look
+  nameFocus = look.id;
   refreshLooks();
 }
 
@@ -263,6 +268,21 @@ function exportCues(): void {
 function lookRow(look: Look, i: number, count: number): HTMLLIElement {
   const name = h("input", { cls: "th-cell looks-name", value: look.name, attrs: { type: "text", "aria-label": "Look name" } });
   name.addEventListener("change", () => renameLook(look.id, name.value));
+  // Enter commits the name and leaves the field; the keys typed in it stay out of the drawing's shortcuts
+  name.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      name.blur();
+    }
+  });
+  if (nameFocus === look.id) {
+    nameFocus = null;
+    queueMicrotask(() => {
+      name.focus();
+      name.select();
+    });
+  }
   const fade = h("input", {
     cls: "th-cell looks-fade",
     value: String(look.fadeSeconds),
@@ -294,7 +314,7 @@ function lookRow(look: Look, i: number, count: number): HTMLLIElement {
 
 function renderLooks(list: readonly Look[]): void {
   if (!list.length) {
-    listBox.replaceChildren(h("li", { cls: "looks-empty", text: store.session ? "No looks yet. Set the channels, then press New Look." : "" }));
+    listBox.replaceChildren(h("li", { cls: "looks-empty", text: "No looks yet. Set the channels, then press New Look." }));
     return;
   }
   listBox.replaceChildren(...list.map((look, i) => lookRow(look, i, list.length)));

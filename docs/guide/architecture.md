@@ -196,13 +196,13 @@ Slabs, roofs, stairs, columns, beams, railings, curved walls, curtain walls, chi
 
 ### Materials and Paint Material
 
-**Building › Materials** opens the Materials palette: every material as a swatch, with a search box and its groups (Masonry, Concrete, Timber, Metal, Glass, Roofing, Finishes, Insulation, Ground). Click a swatch and the **Paint Material** tool is taken up; then click what to paint, in plan or in the 3D view:
+**Building › Materials** opens the Materials palette: every material as a swatch, with a search box and a list of its groups (Masonry, Concrete, Timber, Metal, Glass, Roofing, Finishes, Insulation, Ground). With something selected, click a swatch and the selection takes that material, all of it in one undo step. With nothing selected, the **Paint Material** tool is taken up; then click what to paint, in plan or in the 3D view:
 
 - **A building object**: the part clicked takes the material (a stair's treads, a roof's covering, a slab's top layer). Where the click can't tell which part, as in plan, a menu lists the object's materials to choose from, with All.
 - **A wall of a wall type**: the layer clicked takes it, in 3D; in plan a menu lists its layers. The wall becomes a Custom wall and keeps its doors and windows.
 - **Anything else**: its fill takes the material's colour.
 
-<kbd>⇧</kbd>-click picks up the material under the pointer instead. <kbd>Esc</kbd> returns to the Select tool. Each paint is one undo step.
+A search in **Resources** finds these materials too. <kbd>⇧</kbd>-click picks up the material under the pointer instead. <kbd>Esc</kbd> returns to the Select tool. Each paint is one undo step.
 
 Nineteen materials have a photo (the bricks, stone, render, plaster, concrete, oak, cedar, slate, clay tile and more). With **Photo Textures** ticked at the foot of the palette, a part painted in one takes its photo as a texture, which the Textured, Realistic and rendered views show, and which is kept in the drawing as a texture resource named after the material. **Building › Texture Building Materials** puts the photos on every building object and wall layer made of such a material, and turns a Shaded 3D view to Textured; **Building › Remove Material Textures** takes them off.
 
@@ -467,7 +467,7 @@ Each member is a group of its plan and a solid.
 
 ### Wall Framer…
 
-**Building › Framing › Wall Framer…** frames the walls on the layers ticked: studs the spacing apart, plates, and king and jack studs, headers, cripples and sills round each door and window, with each wall class's own spacing and lumber.
+**Building › Framing › Wall Framer…** frames the walls on the layers ticked: studs the spacing apart, plates, and king and jack studs, headers, cripples and sills round each door and window, with each wall class's own spacing and lumber. The lumber's **Size** is its short side **by** its long side, across the wall. **Fire Blocking** runs blocks between the studs at the sheet's height, or halfway up a lower wall. The model goes on layers named after it, and framing it again redraws it there.
 
 They're drawn on the framing model's own layers in 3D, in plan and as a diagram of each wall, with take-off and wall info worksheets.
 

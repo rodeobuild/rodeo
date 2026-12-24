@@ -15,6 +15,7 @@ import { store } from "../../app/state.ts";
 import type { Visibility } from "@rodeo.build/vwx";
 import { applyCells, cellAt, gridData, nextVisibility, type CellWrite, type GridData, type GridTab } from "./grid.ts";
 import "./visgrid.css";
+import { dismissDialog } from "../../app/motion.ts";
 
 const ROW_H = 24;
 const CELL_W = 26;
@@ -534,7 +535,7 @@ function buildGrid(): { close(): void } {
     window.removeEventListener("keydown", onWindowKey, true);
     ro.disconnect();
     if (frame) cancelAnimationFrame(frame);
-    backdrop.remove();
+    dismissDialog(backdrop);
     current = null;
     returnFocus?.focus();
   }

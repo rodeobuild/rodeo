@@ -19,6 +19,11 @@
   background: color-mix(in srgb, var(--viewport) 72%, transparent);
 }
 
+/* a step that is usually over before anyone could read this (freezing) */
+.loading.late {
+  animation: rd-fade var(--dur-2) 260ms both;
+}
+
 .loading-card {
   display: grid;
   gap: 12px;

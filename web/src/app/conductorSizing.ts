@@ -11,6 +11,10 @@
 import { h } from "./dom.ts";
 import { numberText } from "./engineeringProperties.ts";
 import { showDialog } from "./menubar.ts";
+import { dialogGroup } from "./toolPrefs.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { store } from "./state.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./calculators.css";
 import {
   approxAwg,
@@ -83,7 +87,14 @@ export async function conductorSizingDialog(): Promise<void> {
   const alpha = input("Alpha", last.alpha);
   const temp = input("Temperature (c)", last.temp);
   const amps = input("Amps", last.amps);
-  const length = input("Length (ft.)", last.length);
+  // the run is worked in feet (the formula's L); a metric drawing types and reads its own units, converted at 304.8 mm to the foot
+  const units = store.session?.doc.info.units;
+  const metric = ownLayout() && lengthSuffix(units) !== "";
+  const FOOT_MM = 304.8;
+  const feetOf = (el: HTMLInputElement): number => (metric ? (parseLength(el.value.trim(), units) ?? NaN) / FOOT_MM : num(el));
+  const shownFeet = (ft: number): string => (metric ? formatLengthValue(ft * FOOT_MM, units) : numberText(ft));
+  const lengthUnit = metric ? lengthSuffix(units) : "ft.";
+  const length = input(`Length (${lengthUnit})`, Number.isFinite(Number(last.length)) && last.length !== "" ? shownFeet(Number(last.length)) : "");
   const dropBy = select("Voltage Drop", [
     ["pct", "Percentage"],
     ["abs", "Absolute"],
@@ -120,7 +131,7 @@ export async function conductorSizingDialog(): Promise<void> {
     size.disabled = c === "size";
     const pct = dropBy.value === "pct";
     const kt = kAt(num(k75), num(alpha) || 0, Number.isFinite(num(temp)) ? num(temp) : 75);
-    const v: Partial<Conductor> = { phase: num(phase), k: kt, cm: num(cmil), amps: num(amps), length: num(length), voltage: num(voltage) };
+    const v: Partial<Conductor> = { phase: num(phase), k: kt, cm: num(cmil), amps: num(amps), length: feetOf(length), voltage: num(voltage) };
     // the drop in volts: a percentage of the voltage, or as typed
     v.drop = pct ? (num(drop) / 100) * num(voltage) : num(drop);
     if (c === "voltage" && !pct) return void holder.replaceChildren(h("p", { cls: "muted", text: "Voltage needs the Voltage Drop as a Percentage of it." }));
@@ -144,10 +155,13 @@ export async function conductorSizingDialog(): Promise<void> {
       drop.value = numberText(pct ? (r / num(voltage)) * 100 : r);
       rows.push(["Voltage Drop", `${numberText(r)} V`]);
       if (Number.isFinite(num(voltage)) && num(voltage) > 0) rows.push(["Percentage of the voltage", `${numberText((r / num(voltage)) * 100)}%`]);
+    } else if (c === "length") {
+      length.value = shownFeet(r);
+      rows.push([CONDUCTOR_CALCS.find(([id]) => id === c)![1], `${shownFeet(r)} ${lengthUnit}`]);
     } else {
       const el = target[c]!;
       el.value = numberText(r);
-      const unit = c === "voltage" ? " V" : c === "amps" ? " A" : c === "length" ? " ft" : "";
+      const unit = c === "voltage" ? " V" : c === "amps" ? " A" : "";
       rows.push([CONDUCTOR_CALCS.find(([id]) => id === c)![1], `${numberText(r)}${unit}`]);
     }
     holder.replaceChildren(h("dl", { cls: "props-list" }, ...rows.flatMap(([k, val]) => [h("dt", { text: k }), h("dd", { text: val })])));
@@ -158,22 +172,39 @@ export async function conductorSizingDialog(): Promise<void> {
     title: "Conductor Sizing Calculator",
     okLabel: "Close",
     cls: "props-dialog",
-    body: [
-      field("Calculate", calc),
-      field("Phase Factor", phase),
-      h("p", { cls: "muted", text: "2 for a single-phase run, 1.732 (√3) for three-phase." }),
-      field("Type", material),
-      field("Size", size),
-      field("Sectional area, cmil", cmil),
-      field("Resistance at 75 °C", k75),
-      field("Alpha", alpha),
-      field("Temperature (°C)", temp),
-      field("Amps", amps),
-      field("Length (ft.)", length),
-      field("Voltage Drop", dropBy, drop),
-      field("Voltage", voltage),
-      holder,
-    ],
+    // Rodeo's own layout groups the fields (what to work out, the wire, the circuit, then the answer); a Work Like
+    // layout keeps its own order and words
+    body: ownLayout()
+      ? [
+          dialogGroup("", field("Calculate", calc), field("Phase Factor", phase), h("p", { cls: "muted", text: "2 for a single-phase run, 1.732 (√3) for three-phase." })),
+          dialogGroup(
+            "Wire",
+            field("Type", material),
+            field("Size", size),
+            field("Sectional area, cmil", cmil),
+            field("Resistance at 75 °C", k75),
+            field("Alpha", alpha),
+            field("Temperature (°C)", temp),
+          ),
+          dialogGroup("Circuit", field("Amps", amps), field(`Length (${lengthUnit})`, length), field("Voltage Drop", dropBy, drop), field("Voltage", voltage)),
+          dialogGroup("Result", holder),
+        ]
+      : [
+          field("Calculate", calc),
+          field("Phase Factor", phase),
+          h("p", { cls: "muted", text: "2 for a single-phase run, 1.732 (√3) for three-phase." }),
+          field("Type", material),
+          field("Size", size),
+          field("Sectional area, cmil", cmil),
+          field("Resistance at 75 °C", k75),
+          field("Alpha", alpha),
+          field("Temperature (°C)", temp),
+          field("Amps", amps),
+          field(`Length (${lengthUnit})`, length),
+          field("Voltage Drop", dropBy, drop),
+          field("Voltage", voltage),
+          holder,
+        ],
     check: () => ({ value: true }),
   });
   Object.assign(last, {
@@ -186,7 +217,7 @@ export async function conductorSizingDialog(): Promise<void> {
     alpha: alpha.value,
     temp: temp.value,
     amps: amps.value,
-    length: length.value,
+    length: String(feetOf(length)),
     dropBy: dropBy.value,
     drop: drop.value,
     voltage: voltage.value,

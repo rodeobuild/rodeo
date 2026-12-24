@@ -14,6 +14,21 @@
   max-width: none;
 }
 
+/* Number Cables: each choice's name on a line of its own, its full width, so "Signal and Sequence" is read whole */
+.menu-dialog.ccad-numbering-dialog .menu-dialog-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+/* frameDialogs.css gives every field one column; this dialog's fields fill its width */
+html:root:not([data-look]) .menu-dialog.ccad-numbering-dialog .menu-dialog-field > .menu-dialog-input,
+html:root:not([data-look]) .menu-dialog.ccad-numbering-dialog .menu-dialog-field > .menu-dialog-select.wide {
+  flex: none;
+  width: 100%;
+  max-width: none;
+}
+
 .ccad-scroll {
   max-height: 50vh;
   overflow: auto;

@@ -14,6 +14,8 @@ import { h } from "./dom.ts";
 import { checkRow, numberText, placeTextAtClick } from "./engineeringProperties.ts";
 import { appContext } from "./ext.ts";
 import { showDialog } from "./menubar.ts";
+import { dialogGroup } from "./toolPrefs.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { LB_IN_PER_N_MM, mpaOfPsi, psiOfMpa, PSI_LB_PER_MPA_N, solveSpring, SPRING_CALC_ENDS, SPRING_MATERIALS, SPRING_METHODS, type Spring, type SpringMethod } from "./springCalc.ts";
 import { handSpring } from "./springHandoff.ts";
 import type { SpringEnds } from "@rodeo.build/machine/springShapes";
@@ -580,7 +582,7 @@ export async function springCalculatorDialog(): Promise<void> {
   const material = select("Material", [...SPRING_MATERIALS.map((m): [string, string] => [m.name, m.name]), ["", "Other"]], "calc-wide");
   material.value = spring.material;
   const modulus = input("Shear Modulus (G)", spring.modulus);
-  const modulusUnit = h("span", { cls: "menu-dialog-label" });
+  const modulusUnit = h("span", { cls: ownLayout() ? "menu-dialog-unit long" : "menu-dialog-label" });
   const holder = h("div", { cls: "props-holder" });
   const [place2d, row2d] = checkRow("Place 2D spring on drawing");
   const [place3d, row3d] = checkRow("Place 3D spring on drawing");
@@ -659,18 +661,39 @@ export async function springCalculatorDialog(): Promise<void> {
     title: "Spring Calculator",
     okLabel: "OK",
     cls: "props-dialog spring-dialog",
-    body: [
-      field("Units", unitSelect).el,
-      field("Method", method).el,
-      ...names.map((n) => field(labels[n], inputs[n]).el),
-      h("div", { cls: "menu-dialog-field spring-ends" }, h("span", { cls: "menu-dialog-label", text: "Type of Ends" }), h("div", {}, ...ends.map((x) => x.row))),
-      field("Material", material).el,
-      field("Shear Modulus (G)", modulus, modulusUnit).el,
-      holder,
-      h("p", { cls: "muted", text: "Moduli are for spring wire. Type another for other wire." }),
-      row2d,
-      row3d,
-    ],
+    // Rodeo's own layout groups the fields in the order a spring is specified: the spring, its ends, its material, then
+    // the result; a Work Like layout keeps its own order and words
+    body: ownLayout()
+      ? [
+          dialogGroup(
+            "Spring",
+            field("Units", unitSelect).el,
+            field("Method", method).el,
+            ...names.map((n) => field(labels[n], inputs[n]).el),
+          ),
+          dialogGroup("Ends", h("div", { cls: "menu-dialog-field spring-ends" }, h("span", { cls: "menu-dialog-label", text: "Type of Ends" }), h("div", {}, ...ends.map((x) => x.row)))),
+          dialogGroup(
+            "Wire",
+            field("Material", material).el,
+            field("Shear Modulus (G)", modulus, modulusUnit).el,
+            h("p", { cls: "muted", text: "Moduli are for spring wire. Type another for other wire." }),
+          ),
+          dialogGroup("Result", holder),
+          row2d,
+          row3d,
+        ]
+      : [
+          field("Units", unitSelect).el,
+          field("Method", method).el,
+          ...names.map((n) => field(labels[n], inputs[n]).el),
+          h("div", { cls: "menu-dialog-field spring-ends" }, h("span", { cls: "menu-dialog-label", text: "Type of Ends" }), h("div", {}, ...ends.map((x) => x.row))),
+          field("Material", material).el,
+          field("Shear Modulus (G)", modulus, modulusUnit).el,
+          holder,
+          h("p", { cls: "muted", text: "Moduli are for spring wire. Type another for other wire." }),
+          row2d,
+          row3d,
+        ],
     check: () => ((place2d.checked || place3d.checked) && !solved ? { error: "Solve the spring first: its values aren't complete." } : { value: place2d.checked ? "2d" : place3d.checked ? "3d" : "none" }),
   });
   Object.assign(spring, {

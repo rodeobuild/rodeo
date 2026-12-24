@@ -68,7 +68,7 @@ export function levelsParam(): Param {
       const sel = h("select", { cls: "menu-dialog-input rs-choice", attrs: { "aria-label": "Channel" } });
       for (const c of CHANNELS) sel.append(h("option", { text: c.label, attrs: { value: c.id } }));
       sel.value = st.channel;
-      const auto = h("button", { cls: "menu-dialog-button", text: "Auto", attrs: { type: "button" } });
+      const auto = h("button", { cls: "btn menu-dialog-button", text: "Auto", attrs: { type: "button" } });
 
       const cur = (): LevelSet => st.sets[st.channel];
       const put = (patch: Partial<LevelSet>): void => {

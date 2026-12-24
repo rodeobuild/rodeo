@@ -11,6 +11,9 @@ import type { TextEditor } from "./tools/text.ts";
 import { ACCENT, SNAP_COLOR } from "./renderer.ts";
 import { IS_MAC } from "./menu.ts";
 import { orthoOn, orthoPoint } from "./ortho.ts";
+import { ownLayout } from "./ownLayout.ts";
+import { drawStep, roundFrom } from "./roundPoint.ts";
+import { unitLabel } from "@rodeo.build/vwx/units";
 import { stopGlide } from "./glide.ts";
 import { prefs } from "./prefs.ts";
 import { SnapLoupe } from "./loupe.ts";
@@ -195,6 +198,14 @@ export interface Tool {
   preferences?(): void | Promise<void>;
   /** the point the tool draws from now (a line's start), for tangent and perpendicular snaps */
   snapFrom?(): Pt | null;
+  /**
+   * For a tool that draws shapes by their corners: the last corner placed, or null before the first.
+   * With one placed a typed digit is a length (databar.ts), and corners placed by eye fall on round
+   * distances from it (roundPoint.ts).
+   */
+  lastCorner?(): Pt | null;
+  /** Undo while a shape is under way: takes back its last corner, still only the tool's own; false leaves the undo to the drawing. */
+  takeBack?(): boolean;
   /**
    * A point the tool offers as a snap of its own, given the snapper's result for `raw` (a polyline's
    * first vertex, once three are placed). It wins over the snapper's point when it is in the snap radius
@@ -464,6 +475,9 @@ function drawSmartPoints(g: Painter, pts: readonly Pt[]): void {
  * from every visible layer and makes the clicked object's layer active.
  */
 /** Tools that only change the view: they work without a drawing and show no snap markers. */
+/** the short names of the units drawn to in inches (roundPoint.ts) */
+const IMPERIAL: ReadonlySet<string> = new Set(["in", "ft", "yd", "mi"]);
+
 const VIEW_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(["pan", "zoom"]);
 
 function blockedReason(env: ToolEnv, tool: Tool): string | null {
@@ -684,6 +698,37 @@ export class ToolController implements ToolOverlay {
     this.env.requestDraw();
   }
 
+  /** Whether the active tool has a shape under way: its first corner is placed. */
+  started(): boolean {
+    return (this.active.lastCorner?.() ?? null) !== null;
+  }
+
+  /** ⌘Z while a shape is under way takes its last corner back first (a layout that copies a program undoes as that program does). */
+  takeBack(): boolean {
+    if (!ownLayout() || !this.active.takeBack?.()) return false;
+    this.afterEvent();
+    return true;
+  }
+
+  /**
+   * `s` where a tool draws corners by eye in Rodeo's own layout: a round distance from the last one, or
+   * from the origin for the first. A snap keeps its point, though one along a guide is rounded along it.
+   */
+  private rounded(s: SnapResult, view: View): Pt {
+    const { active } = this;
+    if (!active.lastCorner || !store.snapObjects || !ownLayout()) return s.pos;
+    // with the grid snapped to, a point along a guide is on it already
+    if (s.kind !== null && (store.snapGrid || !(s.kind === "align" && s.guides?.length === 1))) return s.pos;
+    const step = drawStep(view.scale, IMPERIAL.has(unitLabel(store.session?.doc.info.units)));
+    const q = view.toPlan(s.pos);
+    const round = roundFrom(q, view.toPlan(active.lastCorner() ?? { x: 0, y: 0 }), step);
+    if (s.kind === null) return view.fromPlan(round);
+    // on a guide: only along it
+    const guide = view.toPlan(s.guides![0]);
+    const upright = Math.abs(guide.x - q.x) < Math.abs(guide.y - q.y);
+    return view.fromPlan(upright ? { x: q.x, y: round.y } : { x: round.x, y: q.y });
+  }
+
   /** Lets the active tool consume a key. Returns true when consumed. */
   handleKey(e: KeyboardEvent): boolean {
     // Escape closes the Snap Loupe before it reaches the tool
@@ -804,9 +849,9 @@ export class ToolController implements ToolOverlay {
     // Ortho: from the tool's last point the point runs level or upright. An object snap still wins,
     // and Shift held turns Ortho off for that moment.
     if (anchor && !shift && orthoOn() && (s.kind === null || s.kind === "grid")) {
-      return { raw, pos: orthoPoint(anchor, s.pos), snap: null, guides: undefined };
+      return { raw, pos: orthoPoint(anchor, this.rounded(s, view)), snap: null, guides: undefined };
     }
-    return { raw, pos: s.pos, snap: s.kind, guides: s.guides };
+    return { raw, pos: this.rounded(s, view), snap: s.kind, guides: s.guides };
   }
 
   /**

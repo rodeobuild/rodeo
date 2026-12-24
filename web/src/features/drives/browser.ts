@@ -9,6 +9,7 @@ import { type SaveFormat, defaultSaveFormat, rodeoOpens } from "../../app/saveFo
 import { type SavePick, drawingName } from "./names.ts";
 import { ICON_FILE, ICON_FOLDER } from "./icons.ts";
 import { type OneDriveItem, listFolder, rootId, searchOneDrive } from "./onedrive.ts";
+import { dismissDialog } from "../../app/motion.ts";
 
 /** Where a drawing is to be saved: a folder in the OneDrive, and the file name and format it is saved as. */
 export interface SaveTarget extends SavePick {
@@ -105,7 +106,7 @@ function browse(spec: { clientId: string; save: boolean; defaultName: string; fa
     const backdrop = h("div", { cls: "menu-dialog-backdrop" }, form);
 
     const finish = (result: Result | null): void => {
-      backdrop.remove();
+      dismissDialog(backdrop);
       returnFocus?.focus();
       resolve(result);
     };

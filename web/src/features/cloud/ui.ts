@@ -7,6 +7,7 @@ import { toast } from "../../app/toast.ts";
 import { files } from "../../platform/api.ts";
 import type { CloudFile } from "../../platform/protocol.ts";
 import "./cloud.css";
+import { dismissDialog } from "../../app/motion.ts";
 
 const PLACEHOLDER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M4 7.5 12 12l8-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 
@@ -35,7 +36,7 @@ export function openModal(title: string, cls: string, onClose?: () => void): Mod
   const close = (): void => {
     if (!open) return;
     open = false;
-    backdrop.remove();
+    dismissDialog(backdrop);
     returnFocus?.focus();
     onClose?.();
   };

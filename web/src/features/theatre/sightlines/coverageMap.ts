@@ -7,14 +7,14 @@
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
 import { setViz, store } from "../../../app/state.ts";
-import { toast } from "../../../app/toast.ts";
+import { firstStep, toast } from "../../../app/toast.ts";
 import type { Painter } from "../../../app/tools.ts";
 import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShow } from "../show.ts";
 import { fromStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
-import { audience } from "./audienceWindow.ts";
+import { audience, openAudience } from "./audienceWindow.ts";
 import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "@rodeo.build/stage/sightlineCoverage";
 import { seatCount, seatsOf, type Seat } from "@rodeo.build/stage/sightlineSeats";
 import { venue } from "./shared.ts";
@@ -169,7 +169,8 @@ export function toggleCoverage(): void {
   }
   if (!store.session) return;
   if (seatCount(audience()) === 0) {
-    toast("Add an audience first: Stage > Sightlines > Audience…", "info");
+    // the audience is the next step: its window opens from the button (the window it replaces stays one window)
+    firstStep("Add an audience first.", "Audience…", openAudience);
     return;
   }
   mapOn = true;

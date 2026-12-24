@@ -12,6 +12,7 @@ import type { NewSheetCell, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { CHAR_WIDTH } from "@rodeo.build/stage/markerShapes";
 import { placeAtNextClick } from "./placeAt.ts";
 import { store } from "./state.ts";
@@ -171,9 +172,14 @@ async function sheetListDialog(doc: VwxDocument): Promise<SheetEntry[] | null> {
   const shown = h("span", { cls: "sl-shown muted" });
   const no = h("input", { cls: "menu-dialog-input", attrs: { type: "text", "aria-label": "Sheet No." } });
   const title = h("input", { cls: "menu-dialog-input", attrs: { type: "text", "aria-label": "Title" } });
-  const fill = (sel: HTMLSelectElement, entries: readonly SheetEntry[], at: number): void => {
+  const fill = (sel: HTMLSelectElement, entries: readonly SheetEntry[], at: number, empty: string): void => {
+    // an empty list says what is missing, in its own first line, not as an entry to pick (Rodeo's own layout)
+    if (!entries.length) {
+      sel.replaceChildren(...(ownLayout() ? [h("option", { text: empty, attrs: { disabled: "", value: "" } })] : []));
+      return;
+    }
     sel.replaceChildren(...entries.map((e, i) => h("option", { text: label(e), attrs: { translate: "no", value: String(i) } })));
-    if (entries.length) sel.selectedIndex = Math.max(0, Math.min(at, entries.length - 1));
+    sel.selectedIndex = Math.max(0, Math.min(at, entries.length - 1));
   };
   const picked = (): SheetEntry | undefined => proposed[right.selectedIndex];
   const refresh = (): void => {
@@ -185,8 +191,8 @@ async function sheetListDialog(doc: VwxDocument): Promise<SheetEntry[] | null> {
     no.disabled = title.disabled = !p;
   };
   const redraw = (l: number, r: number): void => {
-    fill(left, available, l);
-    fill(right, proposed, r);
+    fill(left, available, l, "No title blocks yet");
+    fill(right, proposed, r, "Nothing yet: try New…");
     refresh();
   };
   const button = (text: string, run: () => void | Promise<void>): HTMLButtonElement => {

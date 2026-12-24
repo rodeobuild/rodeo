@@ -4,6 +4,7 @@
 
 import { h } from "../../app/dom.ts";
 import type { Pt } from "@rodeo.build/vwx";
+import { dismiss } from "../../app/motion.ts";
 
 export type PopoverKind = "thread" | "pin" | "redline";
 
@@ -55,7 +56,7 @@ export function closePopover(): void {
   kind = null;
   anchorAt = null;
   onHide = null;
-  node?.remove();
+  if (node) dismiss(node);
   hide?.();
 }
 

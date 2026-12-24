@@ -15,6 +15,7 @@ import { store } from "./state.ts";
 import { currentSpec } from "./looks/looks.ts";
 import { density as pixelsPerUnit, imageBox, layerImages, ppiOf, readRaster, targetImage } from "./raster/pixels.ts";
 import "./docTabs.css";
+import { EASE_OUT, SHORT, still } from "./motion.ts";
 import { quickMaskPicture } from "./raster/quickMask.ts";
 
 /** Whether the strip begins with the Start tab: in Rodeo's own layout, and in a look that has one (AutoCAD: its data-lk-start-tab is "on"). */
@@ -219,6 +220,49 @@ export function setDocTabsShown(on: boolean): void {
   redraw();
 }
 
+/** how long a tab takes to grow in or shrink away */
+const TAB_MS = SHORT;
+
+/**
+ * Animates a strip rebuilt from `before` (each tab's key, its width and a copy of it as it was): a
+ * tab new to the strip grows in from no width, and a tab gone from it stays as its copy, shrinking
+ * away where it stood. The tabs between slide with the width that comes and goes, as the strip's
+ * own layout moves them.
+ */
+function animateStrip(strip: HTMLElement, before: ReadonlyMap<string, { width: number; copy: HTMLElement }>): void {
+  if (still()) return;
+  const now = new Set<string>();
+  for (const el of strip.querySelectorAll<HTMLElement>(":scope > [data-key]")) {
+    const key = el.dataset.key!;
+    now.add(key);
+    if (before.has(key)) continue;
+    const width = el.offsetWidth;
+    el.style.overflow = "hidden";
+    const done = (): void => {
+      el.style.removeProperty("overflow");
+    };
+    el.animate([{ maxWidth: "0px", opacity: 0 }, { maxWidth: `${width}px`, opacity: 1 }], { duration: TAB_MS, easing: EASE_OUT }).finished.then(done, done);
+  }
+  const order = [...before.keys()];
+  for (const key of order) {
+    if (now.has(key)) continue;
+    const i = order.indexOf(key);
+    const next = order.slice(i + 1).find((k) => now.has(k));
+    const gone = before.get(key)!;
+    const copy = gone.copy;
+    copy.dataset.leaving = "";
+    copy.inert = true;
+    copy.setAttribute("aria-hidden", "true");
+    copy.removeAttribute("role");
+    const at = next !== undefined ? strip.querySelector(`:scope > [data-key="${CSS.escape(next)}"]`) : strip.querySelector(":scope > .doc-tab-new");
+    strip.insertBefore(copy, at ?? null);
+    copy.style.overflow = "hidden";
+    const remove = (): void => copy.remove();
+    copy.animate([{ maxWidth: `${gone.width}px`, opacity: 1 }, { maxWidth: "0px", opacity: 0 }], { duration: TAB_MS, easing: EASE_OUT, fill: "forwards" }).finished.then(remove, remove);
+    window.setTimeout(remove, 400);
+  }
+}
+
 /** Mounts the strip at the top of the stage; returns a function that draws it again (after a tab closes behind the front one, or a mark changes). */
 export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => void {
   const strip = h("div", { cls: "doc-tabs", attrs: { role: "tablist", "aria-label": "Open drawings" } });
@@ -271,6 +315,13 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
     const shown = wanted && (start || tabs.length >= 1);
     stage.classList.toggle("has-tabs", shown);
     strip.hidden = !shown;
+    // the tabs as they were: a tab that opens grows in, one that closes shrinks away (animateStrip)
+    const before = new Map<string, { width: number; copy: HTMLElement }>();
+    for (const el of allTabs()) {
+      if (!el.dataset.key || el.dataset.leaving !== undefined) continue;
+      // a copy as it stands, for a tab that goes: the element itself is taken out below
+      before.set(el.dataset.key, { width: el.offsetWidth, copy: el.cloneNode(true) as HTMLElement });
+    }
     strip.replaceChildren();
     if (!shown) return;
     // the Start tab leads the strip: in front while no drawing is, and never closed
@@ -282,11 +333,19 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
         // its own key: "Start" alone is a start point elsewhere (Japanese 始点)
         h("span", { cls: "doc-tab-name", text: "Start", attrs: { "data-i18n": "Tab › Start" } }),
       );
+      home.dataset.key = "start";
       home.addEventListener("pointerdown", (e) => {
         if (e.button === 0) actions.showStart();
       });
       strip.append(home);
     }
+    // two drawings can share a name: the second's key says so
+    const named = new Map<string, number>();
+    const keyFor = (title: string): string => {
+      const n = (named.get(title) ?? 0) + 1;
+      named.set(title, n);
+      return `t:${title}#${n}`;
+    };
     tabs.forEach((t, i) => {
       const close = h("button", { cls: "doc-tab-close", attrs: { type: "button", title: "Close", "aria-label": `Close ${t.name}` } });
       close.innerHTML = CLOSE_ICON;
@@ -298,7 +357,7 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
       const title = [t.title, ...t.marks.map((m) => m.title)].join("\n");
       const tab = h(
         "div",
-        { cls: `doc-tab${t.front ? " front" : ""}${t.dirty ? " dirty" : ""}`, attrs: { role: "tab", "aria-selected": String(t.front), tabindex: t.front ? "0" : "-1", title } },
+        { cls: `doc-tab${t.front ? " front" : ""}${t.dirty ? " dirty" : ""}`, attrs: { role: "tab", "aria-selected": String(t.front), tabindex: t.front ? "0" : "-1", title, "data-key": keyFor(t.title) } },
         ...marks,
         h("span", { cls: "doc-tab-name", text: names[i] ?? t.name, attrs: { translate: "no" } }),
         h("span", { cls: "doc-tab-dot", attrs: { title: "Unsaved changes" } }),
@@ -319,6 +378,8 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
     add.innerHTML = NEW_ICON;
     add.addEventListener("click", (e) => newMenu(add, e.detail === 0));
     strip.append(add);
+    // as many as before: a drawing renamed or marked, not one opened or closed
+    if (before.size > 0 && strip.querySelectorAll(":scope > [data-key]").length !== before.size) animateStrip(strip, before);
     strip.querySelector(".doc-tab.front")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 

@@ -7,6 +7,7 @@
 
 import { h } from "./dom.ts";
 import "./nudge.css";
+import { dismiss } from "./motion.ts";
 
 export interface Nudge {
   /** a picture at its start: SVG markup (a look's picture, an icon) */
@@ -52,7 +53,7 @@ export function withdraw(n: Nudge): void {
 }
 
 function close(): void {
-  card?.remove();
+  if (card) dismiss(card, "down");
   card = null;
   shownNudge = null;
   next();

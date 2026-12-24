@@ -65,7 +65,7 @@ export async function animateScenes(): Promise<void> {
   startSel.addEventListener("change", fill);
   endSel.addEventListener("change", fill);
   const editButton = (sel: HTMLSelectElement): HTMLButtonElement => {
-    const b = h("button", { cls: "menu-dialog-button", text: "Edit Scene…", attrs: { type: "button" } }) as HTMLButtonElement;
+    const b = h("button", { cls: "btn menu-dialog-button", text: "Edit Scene…", attrs: { type: "button" } }) as HTMLButtonElement;
     b.addEventListener("click", async () => {
       const scenes = lightScenes();
       const i = Number(sel.value);
@@ -78,7 +78,7 @@ export async function animateScenes(): Promise<void> {
     });
     return b;
   };
-  const videoButton = h("button", { cls: "menu-dialog-button", text: "Video Settings…", attrs: { type: "button" } });
+  const videoButton = h("button", { cls: "btn menu-dialog-button", text: "Video Settings…", attrs: { type: "button" } });
   videoButton.addEventListener("click", async () => {
     const v = await toolPrefs("Video Settings", [
       { kind: "choice", key: "fps", label: "Frames per second", value: video.fps, options: FPS.map((n) => ({ value: String(n), label: String(n) })) },

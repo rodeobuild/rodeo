@@ -15,6 +15,7 @@ import { runMenuCommand } from "./app/menubar.ts";
 import { designableViewport, editDesignLayer, returnToViewport } from "./app/symbolEdit.ts";
 import { store } from "./app/state.ts";
 import { prefs, setPrefs } from "./app/prefs.ts";
+import { titleTips } from "./app/screenTips.ts";
 import { installShellLinks } from "./app/shellLinks.ts";
 import { renderStatus } from "./features/render/bridge.ts";
 import { patchRender, renderSettings } from "./features/render/settings.ts";
@@ -39,6 +40,7 @@ if (inShell()) installShellLinks();
 // the interface's language first, so the editor isn't seen in English before it
 void startLanguage().then(() => {
   new App().start();
+  titleTips();
   // the start screen is up: the readers of the recent formats (or vwx, dwg and dxf) warm at idle, before a file is dropped
   warmStartFormats();
   // The desktop app's test bridge and the measuring scripts drive the editor through this; nothing

@@ -8,6 +8,9 @@ import { moveBy, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
 import { destination, drawingToGeo, formatDegrees, geoToDrawing, parseDegrees, georefThrough, systemName, systemOfEpsg, unprojected, type GeoSystem, type Georef, type LatLon } from "@rodeo.build/site/geoShapes";
 import { showDialog } from "./menubar.ts";
+import { dialogGroup } from "./toolPrefs.ts";
+import { screenTip } from "./screenTips.ts";
+import { ownLayout } from "./ownLayout.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
@@ -119,7 +122,7 @@ export async function georeferencingDialog(): Promise<Georef | null> {
   const on = h("input", { checked: true, attrs: { type: "checkbox" } });
   const system = h(
     "select",
-    { cls: "menu-dialog-input", attrs: { "aria-label": "Coordinate System", style: "width: 200px" } },
+    ownLayout() ? { cls: "menu-dialog-input wide", attrs: { "aria-label": "Coordinate system" } } : { cls: "menu-dialog-input", attrs: { "aria-label": "Coordinate System", style: "width: 200px" } },
     ...SYSTEMS.map(({ value, label }) => {
       const o = h("option", { text: label, attrs: { value } });
       o.selected = value === (was?.system ?? "local");
@@ -127,20 +130,33 @@ export async function georeferencingDialog(): Promise<Georef | null> {
     }),
   );
   const startEpsg = was?.system === "utm" && was.zone ? String((was.south ? 32700 : 32600) + was.zone) : "";
+  // Rodeo's own layout puts the place first, with short labels and units; a Work Like layout keeps its own
+  const own = ownLayout();
   const epsg = textInput("EPSG code", startEpsg);
-  const lat = textInput("Latitude", degreeText(was?.lat ?? 0));
-  const lon = textInput("Longitude", degreeText(was?.lon ?? 0));
-  const north = textInput("Angle to True North", String(was?.north ?? 0));
+  // an EPSG code is an alternative to the system above: the codes Rodeo knows, on the row's tip
+  const epsgRow = fieldOf(own ? "EPSG code" : "Or EPSG Code (3857, 326xx, 327xx)", epsg);
+  if (own) screenTip(epsgRow, () => ({ title: "Or a code: 3857, 326xx or 327xx" }));
+  const lat = textInput(own ? "Origin latitude" : "Latitude", degreeText(was?.lat ?? 0));
+  const lon = textInput(own ? "Origin longitude" : "Longitude", degreeText(was?.lon ?? 0));
+  const north = textInput(own ? "North angle" : "Angle to True North", String(was?.north ?? 0));
   const v = await showDialog<Georef | "off">({
     title: "Document Georeferencing",
     okLabel: "OK",
     body: [
       h("label", { cls: "menu-dialog-check" }, on, "Georeference this drawing"),
-      fieldOf("Coordinate System", system),
-      fieldOf("Or EPSG Code (3857, 326xx, 327xx)", epsg),
-      fieldOf("Internal Origin's Latitude", lat),
-      fieldOf("Internal Origin's Longitude", lon),
-      fieldOf("Angle to True North", north, "°"),
+      ...(own
+        ? [
+            // where the drawing is first, then which way is north, then how its coordinates are written
+            dialogGroup("Place", fieldOf("Origin latitude", lat, "°"), fieldOf("Origin longitude", lon, "°"), fieldOf("North angle", north, "°")),
+            dialogGroup("Coordinates", fieldOf("Coordinate system", system), epsgRow),
+          ]
+        : [
+            fieldOf("Coordinate System", system),
+            epsgRow,
+            fieldOf("Internal Origin's Latitude", lat),
+            fieldOf("Internal Origin's Longitude", lon),
+            fieldOf("Angle to True North", north, "°"),
+          ]),
     ],
     check: () => {
       if (!on.checked) return { value: "off" };

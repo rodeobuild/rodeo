@@ -10,6 +10,7 @@ import { h } from "../../app/dom.ts";
 import { colorSwatch } from "../../app/panels/colorPicker.ts";
 import { store } from "../../app/state.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
+import { dismissDialog } from "../../app/motion.ts";
 
 /** A control as the vs module keeps it (lengths in mm). */
 interface Item {
@@ -278,7 +279,7 @@ class LayoutDialog {
   close(): void {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
-    this.backdrop.remove();
+    dismissDialog(this.backdrop);
     this.returnFocus?.focus();
   }
 

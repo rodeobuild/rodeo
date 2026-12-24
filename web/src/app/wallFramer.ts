@@ -15,6 +15,7 @@ import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { formatArea, formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { countPieces, frameWall, LUMBER, PIECE_LABEL, pieceLength, wallInfo, type ClassOptions, type Lumber, type Opening, type Piece, type PieceKind } from "@rodeo.build/building/wallFramerShapes";
 
@@ -124,7 +125,7 @@ async function askOptions(layers: readonly LayerInfo[], classes: readonly string
     { kind: "check", key: "three", label: "3D Model", value: was?.three ?? true },
     { kind: "check", key: "two", label: "2D Model", value: was?.two ?? true },
     { kind: "check", key: "sheets", label: "Worksheets", value: was?.sheets ?? true },
-    { kind: "heading", key: "", label: "Frame the following layers" },
+    { kind: "heading", key: "", label: ownLayout() ? "Layers" : "Frame the following layers" },
     ...layers.map((l): PrefField => ({ kind: "check", key: `layer:${l.id}`, label: l.name, value: chosen.has(l.id) })),
   ];
   classes.forEach((name, i) => {
@@ -147,7 +148,10 @@ async function askOptions(layers: readonly LayerInfo[], classes: readonly string
   const v = await toolPrefs(
     "Wall Framing",
     fields,
-    `The walls on the layers ticked are framed by their class's options: plates top and bottom (cut at the longest plate and through doors), end studs, studs the spacing apart from each wall's start, and round each door and window (its reach along the wall and up it, from what it shows in 3D) kings, jacks, a header twice the lumber's long side tall, cripples, and under a window a sill. Fire Blocking runs blocks between the studs at the sheet's height, or halfway up a lower wall. The lumber's Size is its short side and "by" its long side, across the wall; choosing another Nominal takes its sizes unless they've been typed. The model's layers are "<name>", "<name> Plan" and "<name> Diagram"; a model framed again is redrawn there.`,
+    ownLayout()
+      ? undefined
+      : `The walls on the layers ticked are framed by their class's options: plates top and bottom (cut at the longest plate and through doors), end studs, studs the spacing apart from each wall's start, and round each door and window (its reach along the wall and up it, from what it shows in 3D) kings, jacks, a header twice the lumber's long side tall, cripples, and under a window a sill. Fire Blocking runs blocks between the studs at the sheet's height, or halfway up a lower wall. The lumber's Size is its short side and "by" its long side, across the wall; choosing another Nominal takes its sizes unless they've been typed. The model's layers are "<name>", "<name> Plan" and "<name> Diagram"; a model framed again is redrawn there.`,
+    { columns: true },
   );
   if (!v) return null;
   const model = v.choice("model").trim();

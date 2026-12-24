@@ -5,6 +5,7 @@
 // the same items the drawing gets (preview.ts), so it is what will be placed.
 
 import { h } from "../../app/dom.ts";
+import { screenTip } from "../../app/screenTips.ts";
 import { NEEDS_INTERNET, online } from "../../app/online.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
@@ -196,7 +197,9 @@ function buildEditor(kind: StudyKind, start: Vals, changed: (patch: Vals) => voi
     }
     const chips = h("div", { cls: "st-chips", attrs: { role: "group", "aria-label": "Palette" } });
     for (const p of PALETTES) {
-      const b = h("button", { cls: values.Palette === p.key ? "st-chip on" : "st-chip", title: p.label, attrs: { type: "button", "aria-label": `${p.label} palette`, "aria-pressed": String(values.Palette === p.key) } });
+      const b = h("button", { cls: values.Palette === p.key ? "st-chip on" : "st-chip", attrs: { type: "button", "aria-label": `${p.label} palette`, "aria-pressed": String(values.Palette === p.key) } });
+      // a swatch has no words: its screen tip is its name
+      screenTip(b, () => ({ title: p.label }));
       // the palette's own colours: its page, its ink and its accent
       b.style.background = `linear-gradient(135deg, ${ground(p)} 0 50%, ${p.accent} 50% 75%, ${p.ink} 75%)`;
       b.addEventListener("click", () => {

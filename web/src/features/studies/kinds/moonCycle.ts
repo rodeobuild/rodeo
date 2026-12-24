@@ -165,7 +165,7 @@ export const moonCycle: StudyKind = {
   fields: [
     { name: "Date", label: "Date", type: "date", value: "2026-06-21", group: "Moon", today: true },
     { name: "Time", label: "Clock time", type: "time", value: "21:00", group: "Moon" },
-    { name: "UtcOffset", label: "Clock ahead of UTC (h)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Moon" },
+    { name: "UtcOffset", label: "Time zone (UTC+)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Moon" },
     { name: "ShowDate", label: "Mark the date", type: "bool", value: true, group: "Moon" },
     { name: "Southern", label: "Faces as seen from the southern hemisphere", type: "bool", value: false, group: "Moon" },
   ],

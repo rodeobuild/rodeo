@@ -160,7 +160,7 @@ function onKey(e: KeyboardEvent): void {
   if (e.key !== "Escape" || e.defaultPrevented) return;
   const t = e.target;
   if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select"))) return;
-  if (document.querySelector(".menu-dialog-backdrop, .render-viewer-backdrop, .lib-pop, .menu-panel:not([hidden]), .rs-hud-pop:not([hidden])")) return;
+  if (document.querySelector(".menu-dialog-backdrop:not([data-leaving]), .render-viewer-backdrop, .lib-pop:not([data-leaving]), .menu-panel:not([hidden]), .rs-hud-pop:not([hidden])")) return;
   // a pick on the model (focus, a material) takes Esc to stop
   if (appContext()?.view3d()?.onFacePick) return;
   e.preventDefault();

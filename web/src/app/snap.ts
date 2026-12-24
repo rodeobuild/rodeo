@@ -29,6 +29,7 @@ import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { niceStep } from "@rodeo.build/geom/geom";
 import {
   edgeSnap,
@@ -185,7 +186,7 @@ export class Snapper {
         return { pos: { x: hit.x, y: hit.y }, kind: hit.kind };
       }
       this.resting = null;
-      const aligned = smart ? this.align(raw, r, view) : null;
+      const aligned = smart ? this.align(raw, r, view, from) : null;
       if (aligned) return aligned;
     }
     if (store.snapGrid) {
@@ -241,19 +242,26 @@ export class Snapper {
    * Lines `raw` up with the nearest smart point in x, in y, or both, within `r`;
    * the other coordinate stays free (on the grid when grid snapping is on). Or,
    * when nearer, puts it on the extension of an edge ending at a smart point.
-   * Null when no smart point is in line.
+   * Null when no smart point is in line. In Rodeo's own layout the point a tool draws from (`from`) is
+   * one too, so a line comes out level or upright without holding a key.
    */
-  private align(raw: Pt, r: number, view: View): SnapResult | null {
+  private align(raw: Pt, r: number, view: View, from: Pt | null): SnapResult | null {
     let vx: { a: Pt; d: number } | null = null;
     let hy: { a: Pt; d: number } | null = null;
     let ext: { a: Pt; at: Pt; d: number } | null = null;
     const datum = store.datum;
     // lined up along the screen's axes: a rotated plan's
     const q = view.toPlan(raw);
-    for (const a of datum ? [...this.acquired, { x: datum.x, y: datum.y, dirs: [] }] : this.acquired) {
+    const own = from !== null && ownLayout() ? { x: from.x, y: from.y, dirs: [] } : null;
+    const points = [...this.acquired];
+    if (datum) points.push({ x: datum.x, y: datum.y, dirs: [] });
+    if (own) points.push(own);
+    for (const a of points) {
       const qa = view.toPlan(a);
       const dx = Math.abs(q.x - qa.x);
       const dy = Math.abs(q.y - qa.y);
+      // still on the point it draws from: nothing to line up yet
+      if (a === own && dx <= r && dy <= r) continue;
       if (dx <= r && (!vx || dx < vx.d)) vx = { a, d: dx };
       if (dy <= r && (!hy || dy < hy.d)) hy = { a, d: dy };
       for (const u of a.dirs) {

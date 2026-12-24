@@ -416,9 +416,10 @@ export function askRender(cams: readonly CameraInfo[], cloud: RenderTerms | null
   qualitySel.value = start.quality;
   const minutes = h("input", {
     cls: "menu-dialog-input",
-    value: String(start.minutes),
-    title: "0 for no limit",
-    attrs: { type: "number", step: "any", "aria-label": "Stop after, in minutes" },
+    // no limit is a blank box that says so, not a 0 to know the meaning of
+    value: start.minutes > 0 ? String(start.minutes) : "",
+    placeholder: "None",
+    attrs: { type: "number", step: "any", "aria-label": "Time limit, in minutes" },
   });
   const denoise = h("input", { attrs: { type: "checkbox" }, checked: start.denoise });
   const formatSel = h(
@@ -441,7 +442,7 @@ export function askRender(cams: readonly CameraInfo[], cloud: RenderTerms | null
   const customRows = [field("Width", width, "px"), field("Height", height, "px")];
   const pathRows = [
     field("Quality", qualitySel),
-    field("Stop after (0 for no limit)", minutes, "min"),
+    field("Time limit", minutes, "min"),
     h("label", { cls: "menu-dialog-check" }, denoise, "Denoise"),
   ];
 
@@ -522,8 +523,8 @@ export function askRender(cams: readonly CameraInfo[], cloud: RenderTerms | null
     if (why) return { error: why, focus: engineSel };
     const path = tracing();
     const mins = Number(minutes.value);
-    const minutesOk = minutes.value.trim() !== "" && mins >= 0 && mins <= MAX_MINUTES;
-    if (path && !minutesOk) return { error: `Stop after: from 0 to ${MAX_MINUTES} minutes (0 for no limit).`, focus: minutes };
+    const minutesOk = !minutes.validity.badInput && mins >= 0 && mins <= MAX_MINUTES;
+    if (path && !minutesOk) return { error: `Time limit: up to ${MAX_MINUTES} minutes.`, focus: minutes };
 
     const engine = via ? pick<Engine>(baseSel.value, ENGINE_IDS, "realistic") : pick<Engine>(engineSel.value, ENGINE_IDS, "pathtraced");
     const options: Record<string, OptionValues> = { ...start.options };

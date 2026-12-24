@@ -12,6 +12,7 @@ import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type 
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { ownLayout } from "./ownLayout.ts";
 import { startBuildingWasm } from "./buildingWasm.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
@@ -109,7 +110,7 @@ async function askSettings(start: Settings): Promise<Settings | null> {
       { kind: "choice", key: "rSurface", label: "Set top of Rafters to", value: r.surface, options: SURFACES, wide: true },
       { kind: "check", key: "rMatch", label: "Match Rafters across Ridges/Hips/Valleys", value: r.match },
       classField("rafters"),
-      { kind: "heading", key: "", label: "Ridges" },
+      { kind: "heading", key: "", label: ownLayout() ? "Ridges, Hips and Valleys" : "Ridges" },
       { kind: "check", key: "ridges", label: "Create Ridges", value: start.on.ridges },
       { kind: "length", key: "gWidth", label: "Ridge Width", value: g.width },
       { kind: "length", key: "gHeight", label: "Ridge Height", value: g.height },
@@ -117,7 +118,7 @@ async function askSettings(start: Settings): Promise<Settings | null> {
       { kind: "length", key: "gNotch", label: "Notch Depth", value: g.notch, zero: true },
       { kind: "length", key: "gAff", label: "AFF", value: g.aff, signed: true },
       classField("ridges"),
-      { kind: "heading", key: "", label: "Hips/Valleys" },
+      ...(ownLayout() ? [] : [{ kind: "heading", key: "", label: "Hips/Valleys" } as PrefField]),
       { kind: "check", key: "hips", label: "Create Hips and Valleys", value: start.on.hips },
       { kind: "length", key: "hWidth", label: "Hip/Valley Width", value: hv.width },
       { kind: "length", key: "hHeight", label: "Hip/Valley Height", value: hv.height },
@@ -167,6 +168,7 @@ async function askSettings(start: Settings): Promise<Settings | null> {
       classField("plates"),
     ],
     "The selected roofs are framed from their 3D faces: rafters down each slope, spaced from Minimum to Maximum apart along its eave (the fewest that fit no more than Maximum apart, or Minimum apart from one end when they're the same); ridges, hips and valleys where slopes meet; purlins level across the slopes, their elevations above the layer (the Last Purlin's top is that far below the roof's top); plates along each eave under the rafters, their outer face the Plate Inset in from the eave. Elevations above finished floor are above the roof's layer. Each member is a group of its plan and its solid, in its class.",
+    { columns: true },
   );
   if (!v) return null;
   const cls = (key: string): number => Number(v.choice(`${key}Class`)) || 0;

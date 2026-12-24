@@ -88,7 +88,7 @@ interface Draft {
 const field = (label: string, el: HTMLElement): HTMLElement => h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), el);
 const note = (text: string): HTMLElement => h("p", { cls: "muted", text });
 const button = (label: string, run: () => void): HTMLElement => {
-  const b = h("button", { cls: "menu-dialog-button", text: label, attrs: { type: "button" } });
+  const b = h("button", { cls: "btn menu-dialog-button", text: label, attrs: { type: "button" } });
   b.addEventListener("click", run);
   return b;
 };

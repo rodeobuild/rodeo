@@ -15,6 +15,10 @@ import type { BBox, ResourceInfo, ResourceKind, Shape, SymbolInfo, VwxDocument }
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
+import { MATERIALS, type Material } from "../../features/building/materials.ts";
+import { takeUpMaterial } from "../../features/building/paint/paint.ts";
+import { materialChip } from "../../features/building/paint/palette.ts";
+import { ownLayout } from "../ownLayout.ts";
 import { menuButton, openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
 import { editSymbol } from "../symbolEdit.ts";
@@ -32,6 +36,7 @@ import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store, type ToolId } from "../state.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import "./resources.css";
+import { unfold } from "../motion.ts";
 
 /** A definition's outline in symbol coordinates (y up), with its bounds. */
 export interface SymbolGeometry {
@@ -270,6 +275,18 @@ interface Group {
   };
 }
 
+/** A building material as a tile; picking it does what its swatch in the Materials palette does. */
+function matTile(m: Material): HTMLElement {
+  const el = h(
+    "button",
+    { cls: "res-tile", title: m.label, attrs: { type: "button" } },
+    h("span", { cls: "res-thumb" }, materialChip(m, "res-mat")),
+    h("span", { cls: "res-label", text: m.label }),
+  );
+  el.addEventListener("click", () => takeUpMaterial(m, el));
+  return el;
+}
+
 export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void): void {
   const search = h("input", {
     cls: "search",
@@ -298,6 +315,11 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
   );
   const list = h("div", { cls: "list" });
   const noMatch = h("div", { cls: "empty", text: "No matches", hidden: true });
+  const noneYet = h("div", { cls: "empty", text: "No resources" });
+  // the Materials palette's materials (building materials, not the drawing's own): a search finds them here too
+  const matGrid = h("div", { cls: "res-grid" });
+  const matGroup = h("div", { cls: "res-group", hidden: true }, h("div", { cls: "res-folder" }, h("span", { cls: "res-name", text: KIND_LABEL.material })), matGrid);
+  for (const m of MATERIALS) matGrid.append(matTile(m));
   root.replaceChildren(h("div", { cls: "toolbar" }, search, kindSelect, newButton), detail, list);
 
   /** the document the list was built for; undefined before the first sync */
@@ -593,12 +615,21 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
     kindSelect.value = keep === "all" || counts.has(keep as ResourceKind) ? keep : "all";
   };
 
-  const applyFilter = (): void => {
-    if (entries.length === 0) return;
+  /** `fold`: a folder the user opened or shut slides open or shut; a search that opens folders does not */
+  const applyFilter = (fold = false): void => {
     const q = search.value.trim().toLowerCase();
-    const kind = kindSelect.value;
+    // a drawing with no resources has no kinds to choose from
+    const kind = entries.length === 0 ? "all" : kindSelect.value;
     const filtering = q !== "";
     let shown = 0;
+    // a search names the building materials it finds, under the resources it finds
+    let mats = 0;
+    for (const tile of matGrid.children) {
+      const m = filtering && ownLayout() && (kind === "all" || kind === "material") && (tile.textContent ?? "").toLowerCase().includes(q);
+      (tile as HTMLElement).hidden = !m;
+      if (m) mats++;
+    }
+    matGroup.hidden = mats === 0;
     for (const g of groups) {
       let n = 0;
       for (const e of g.entries) {
@@ -611,13 +642,15 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
       if (g.head) {
         // a search opens every folder, so its matches are visible
         const open = filtering || !collapsed.has(g.folder);
-        g.body.hidden = !open;
+        if (fold) unfold(g.body, open);
+        else g.body.hidden = !open;
         g.head.button.setAttribute("aria-expanded", String(open));
         g.head.caret.textContent = open ? "▾" : "▸";
         g.head.count.textContent = String(n);
       }
     }
-    noMatch.hidden = shown > 0;
+    noMatch.hidden = shown > 0 || mats > 0;
+    noneYet.hidden = mats > 0;
   };
 
   const build = (): void => {
@@ -672,7 +705,8 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
     }
     if (built.length === 0) {
       kindSelect.replaceChildren();
-      list.replaceChildren(h("div", { cls: "empty", text: "No resources" }));
+      list.replaceChildren(noneYet, matGroup);
+      applyFilter();
       return;
     }
     entries = built.sort(
@@ -708,12 +742,12 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
       button.addEventListener("click", () => {
         if (collapsed.has(folder)) collapsed.delete(folder);
         else collapsed.add(folder);
-        applyFilter();
+        applyFilter(true);
       });
       const el = h("div", { cls: "res-group" }, button, body);
       groups.push({ folder, el, body, entries: items, head: { button, caret, count } });
     }
-    list.replaceChildren(...groups.map((g) => g.el), noMatch);
+    list.replaceChildren(...groups.map((g) => g.el), matGroup, noMatch);
     fillKinds();
     applyFilter();
     markPressed();
@@ -780,8 +814,8 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
     e.el.focus();
     return true;
   });
-  search.addEventListener("input", applyFilter);
-  kindSelect.addEventListener("change", applyFilter);
+  search.addEventListener("input", () => applyFilter());
+  kindSelect.addEventListener("change", () => applyFilter());
   store.on("session", sync);
   store.on("symbol", markPressed);
   viewListeners.add(() => {

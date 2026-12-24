@@ -8,10 +8,10 @@
 import type { NewSheetCell, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
-import { showDialog } from "../../../app/menubar.ts";
+import { runMenuCommand, showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { chooseFile, loadTable } from "../../../app/surveyInput.ts";
-import { toast } from "../../../app/toast.ts";
+import { firstStep, toast } from "../../../app/toast.ts";
 import { editWorksheet } from "../../../app/worksheetEditor.ts";
 import { parseDelimited } from "@rodeo.build/worksheet";
 import { ringAround, type Issue } from "./ccadChecks.ts";
@@ -55,7 +55,7 @@ async function chooseList(title: string, files: boolean): Promise<ListSource | n
   if (!doc) return null;
   const sheets = doc.resources().filter((r) => r.kind === "worksheet");
   if (!sheets.length && !files) {
-    toast("No worksheet. Make one with a report command first.", "info");
+    firstStep("No worksheet. Make one with a report command first.", "Circuit Report", () => void runMenuCommand("Stage › ConnectCAD › Current Layer Circuit Report"));
     return null;
   }
   const select = h(

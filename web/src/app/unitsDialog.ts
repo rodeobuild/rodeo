@@ -43,6 +43,12 @@ export async function unitsDialog(): Promise<void> {
     ],
     check: () => ({ value: unit.value }),
   });
-  if (value === null || value === current) return;
+  if (value === null) return;
+  setDrawingUnits(value);
+}
+
+/** Sets the document's length unit (one undoable step, nothing moves); the same as the dialog's OK, and Object Info's Units. */
+export function setDrawingUnits(value: string): void {
+  if (value === store.session?.doc.info.units) return;
   attempt("Units", (s) => s.setUnits(value));
 }

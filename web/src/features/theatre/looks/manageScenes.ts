@@ -19,7 +19,7 @@ import { deviceStateOf, LIGHT_SCENES_KEY, parseSeconds, sceneChanges, scenesOf, 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 const button = (label: string, run: () => void, disabled = false): HTMLButtonElement => {
-  const b = h("button", { cls: "menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
+  const b = h("button", { cls: "btn menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
   b.disabled = disabled;
   b.addEventListener("click", run);
   return b;
@@ -109,7 +109,7 @@ export async function manageScenes(): Promise<void> {
     list.replaceChildren(
       scenes.length
         ? h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["", "Number", "Scene Name", "Up", "Down", "Saved"].map((t) => h("th", { text: t })))), h("tbody", {}, ...rows))
-        : h("p", { cls: "muted", text: "No scenes yet. Set a look, then Save…." }),
+        : h("p", { cls: "muted", text: "No scenes yet. Set a look, then save it." }),
     );
     const none = picked < 0;
     actions.replaceChildren(

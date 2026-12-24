@@ -44,7 +44,7 @@ import {
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { placedDrawing } from "./circulation.ts";
-import { layerScale, PlaceTool, type Part } from "./detailing.ts";
+import { freeName, layerScale, PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
 
@@ -160,6 +160,12 @@ export class StageDeckTool extends PlaceTool {
   readonly id = "stagedeck";
   readonly cursor = "crosshair";
   protected readonly label = "Stage Deck";
+
+  /** Drawn as plain 2D objects: its name is what says what it is. */
+  protected objectName(): string {
+    return freeName(this.label);
+  }
+
   protected readonly clickAngle = -FACING;
   private d: StageDeck = {
     shape: "rect",
@@ -264,6 +270,12 @@ export class StageStepsTool extends PlaceTool {
   readonly id = "stagesteps";
   readonly cursor = "crosshair";
   protected readonly label = "Stage Steps";
+
+  /** Drawn as plain 2D objects: its name is what says what it is. */
+  protected objectName(): string {
+    return freeName(this.label);
+  }
+
   protected readonly clickAngle = -FACING;
   private s: Omit<StageSteps, "textHeight"> = {
     structure: "simple",
@@ -349,6 +361,12 @@ export class StageRampTool extends PlaceTool {
   readonly id = "stageramp";
   readonly cursor = "crosshair";
   protected readonly label = "Stage Ramp";
+
+  /** Drawn as plain 2D objects: its name is what says what it is. */
+  protected objectName(): string {
+    return freeName(this.label);
+  }
+
   protected readonly clickAngle = -FACING;
   private r: Omit<StageRamp, "textHeight"> = {
     structure: "simple",

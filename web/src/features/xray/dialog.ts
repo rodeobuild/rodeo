@@ -16,6 +16,7 @@ import { Model } from "@rodeo.build/vwx/model";
 import type { BBox } from "@rodeo.build/vwx/types";
 import { type CategoryId, CATEGORY_ORDER, type XrayFinding, type XrayReport, type XrayTarget, analyse } from "./analyse.ts";
 import "./xray.css";
+import { dismissDialog } from "../../app/motion.ts";
 
 /** Segment colours by category (CATEGORY_ORDER); they read on both themes. */
 const PALETTE: readonly string[] = [
@@ -75,7 +76,7 @@ export async function openXray(ctx: AppContext): Promise<void> {
   };
   const backdrop = build(ctx, state);
   const close = (): void => {
-    backdrop.remove();
+    dismissDialog(backdrop);
     shown = null;
     returnFocus?.focus();
   };

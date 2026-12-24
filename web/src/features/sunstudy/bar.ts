@@ -38,6 +38,18 @@ interface Place {
   name: string;
 }
 
+/**
+ * The place a study starts at when none was kept: London, the drawing's default latitude's city (the
+ * Studies windows start at it too, so the two agree). A drawing keeps only its latitude, not a longitude.
+ */
+const DEFAULT_PLACE: Place = { latitude: 51.5, longitude: -0.13, name: "London" };
+
+/** The place shown: the kept one, else the default when the latitude is the default's, else the latitude alone. */
+function placeFor(latitude: number): Spot {
+  if (spot) return spot;
+  return Math.abs(latitude - DEFAULT_PLACE.latitude) < 1e-9 ? { ...DEFAULT_PLACE } : { latitude, longitude: null, name: "" };
+}
+
 interface Ui {
   root: HTMLElement;
   date: HTMLInputElement;
@@ -83,6 +95,8 @@ export async function toggleStudy(): Promise<void> {
     const view = await ctx.show3d();
     if (!view || !store.session) return;
     ui ??= build();
+    // a study placed since then may have kept another place
+    spot = readSpot() ?? spot;
     byId("view3d-host").append(ui.root);
     saved = { sun: store.viz3d.sun, shadows: store.viz3d.shadows };
     on = true;
@@ -180,8 +194,11 @@ function refresh(): void {
   u.northOut.textContent = `${Math.round(v.north)}°`;
   u.dial.setAttribute("aria-valuenow", String(Math.round(v.north)));
   if (document.activeElement !== u.lat) u.lat.value = v.latitude.toFixed(2);
-  if (document.activeElement !== u.lon) u.lon.value = spot?.longitude != null ? spot.longitude.toFixed(2) : "";
-  u.place.textContent = spot && Math.abs(spot.latitude - v.latitude) < 1e-9 ? spot.name : "";
+  const here = placeFor(v.latitude);
+  if (document.activeElement !== u.lon) u.lon.value = here.longitude != null ? here.longitude.toFixed(2) : "";
+  // the place's name when the latitude is still its place's; else the two numbers together
+  const named = Math.abs(here.latitude - v.latitude) < 1e-9;
+  u.place.textContent = named && here.name !== "" ? here.name : here.longitude != null ? `${v.latitude.toFixed(2)}, ${here.longitude.toFixed(2)}` : "";
   u.playDay.textContent = playing?.kind === "day" ? "Stop Day" : "Play Day";
   u.playYear.textContent = playing?.kind === "year" ? "Stop Year" : "Play Year";
   u.playDay.setAttribute("aria-pressed", String(playing?.kind === "day"));
@@ -259,8 +276,10 @@ function build(): Ui {
       refresh();
       return;
     }
+    // the longitude kept with the old latitude goes with the new one
+    const longitude = placeFor(store.viz3d.latitude).longitude;
     setLatitude(n);
-    rememberSpot(spot?.longitude ?? null, "", n);
+    rememberSpot(longitude, "", n);
     refresh();
   });
   lon.addEventListener("change", () => {

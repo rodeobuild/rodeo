@@ -155,7 +155,7 @@ function showHidden(ctx: Ctx, entry: OwnEntry): null {
   const { modal, state } = ctx;
   modal.body.append(
     note(state.reason ?? "Rodeo took this drawing out of the gallery."),
-    note("Questions? Use Help › Send Feedback."),
+    note("Questions? Use Help › Report a Bug…"),
     h("div", { cls: "gallery-danger" }, button("Unpublish", "danger", () => void unpublish(modal, entry))),
     actions(button("Close", "", modal.close)),
   );

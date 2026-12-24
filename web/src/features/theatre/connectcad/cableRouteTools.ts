@@ -32,13 +32,13 @@ async function editHeights(units: string | undefined): Promise<number[] | null> 
   const list = h("div", { cls: "ccad-heights" });
   const row = (mm: number | null): HTMLElement => {
     const input = h("input", { cls: "menu-dialog-input", value: mm === null ? "" : formatLengthValue(mm, units), attrs: { type: "text", inputmode: "decimal", "aria-label": "Cable height" } });
-    const remove = h("button", { cls: "menu-dialog-button", text: "Delete", attrs: { type: "button" } });
+    const remove = h("button", { cls: "btn menu-dialog-button", text: "Delete", attrs: { type: "button" } });
     const line = h("label", { cls: "menu-dialog-field" }, input, suffix ? h("span", { cls: "menu-dialog-unit", text: suffix }) : null, remove);
     remove.addEventListener("click", () => line.remove());
     return line;
   };
   for (const mm of routeSettings.heights) list.append(row(mm));
-  const add = h("button", { cls: "menu-dialog-button", text: "Add", attrs: { type: "button" } });
+  const add = h("button", { cls: "btn menu-dialog-button", text: "Add", attrs: { type: "button" } });
   add.addEventListener("click", () => {
     const line = row(null);
     list.append(line);

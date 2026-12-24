@@ -6,6 +6,7 @@
 
 import type { ModelFace } from "../../app/view3d.ts";
 import { store } from "../../app/state.ts";
+import { MATERIALS, type Material } from "../building/materials.ts";
 
 export type SkyKind = "physical" | "gradient" | "color" | "studio";
 export type ToneMap = "agx" | "aces" | "neutral";
@@ -287,11 +288,67 @@ export function materialKey(face: Pick<ModelFace, "texture" | "resource" | "colo
   return `col:${face.color.toLowerCase()}|${Math.round(face.opacity * 100)}`;
 }
 
-/** What the palette calls a material: its texture's name, or its colour (and opacity when see-through). */
+/** The colours a material with no name of its own is called by: the word of the nearest one. */
+const COLOUR_WORDS: readonly (readonly [string, readonly [number, number, number]])[] = [
+  ["White", [245, 245, 242]],
+  ["Grey", [140, 140, 140]],
+  ["Black", [25, 25, 25]],
+  ["Brown", [120, 85, 55]],
+  ["Beige", [210, 190, 150]],
+  ["Red", [180, 60, 50]],
+  ["Orange", [220, 120, 50]],
+  ["Yellow", [230, 200, 80]],
+  ["Green", [70, 120, 70]],
+  ["Blue", [60, 100, 160]],
+];
+
+/** A #rrggbb colour as its channels, or null when it is not one. */
+function rgbOf(css: string): readonly [number, number, number] | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(css.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Within how far (per channel, summed) a face's colour counts as a library material's. */
+const LIBRARY_NEAR = 12;
+
+/**
+ * The material's name for the palette, without a hex code: the library material of its colour when
+ * there is one (an untextured face), else its texture's name, else the nearest colour's word; a
+ * see-through face adds its opacity.
+ */
 export function materialLabel(face: Pick<ModelFace, "texture" | "resource" | "color" | "opacity">): string {
   if (face.texture >= 0 && face.resource) return face.resource.name;
   const pct = Math.round(face.opacity * 100);
-  return pct < 100 ? `${face.color.toLowerCase()} at ${pct} %` : face.color.toLowerCase();
+  const rgb = rgbOf(face.color);
+  if (rgb) {
+    // the nearest library colour of the same opacity, if it is near enough
+    let lib: Material | null = null;
+    let near = LIBRARY_NEAR + 1;
+    for (const m of MATERIALS) {
+      const c = rgbOf(m.color);
+      if (c === null || Math.abs((m.opacity ?? 1) - face.opacity) >= 0.05) continue;
+      const d = Math.abs(c[0] - rgb[0]) + Math.abs(c[1] - rgb[1]) + Math.abs(c[2] - rgb[2]);
+      if (d < near) {
+        near = d;
+        lib = m;
+      }
+    }
+    if (lib && near <= LIBRARY_NEAR) return lib.label;
+  }
+  let word = "Grey";
+  if (rgb) {
+    let best = Infinity;
+    for (const [name, c] of COLOUR_WORDS) {
+      const d = (c[0] - rgb[0]) ** 2 + (c[1] - rgb[1]) ** 2 + (c[2] - rgb[2]) ** 2;
+      if (d < best) {
+        best = d;
+        word = name;
+      }
+    }
+  }
+  return pct < 100 ? `${word} at ${pct} %` : word;
 }
 
 // ---- the store ----------------------------------------------------------------

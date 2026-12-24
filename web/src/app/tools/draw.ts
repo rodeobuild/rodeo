@@ -16,11 +16,13 @@ import {
   FIELD_RADIUS,
   FIELD_X,
   FIELD_Y,
+  type BarField,
   type BarStage,
   type BarValues,
   typedPoint,
 } from "../databar.ts";
 import { ANGLE_STEP_DEG, dist, normalizeRect, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
+import { ownLayout } from "../ownLayout.ts";
 import { store, type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -37,8 +39,16 @@ const LINE_START: BarStage = { key: "line-start", caption: "Start", fields: [FIE
 const LINE_END: BarStage = { key: "line-end", caption: "Segment", fields: [FIELD_LENGTH, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y], secondary: ["dx", "dy"] };
 const RECT_START: BarStage = { key: "rect-start", caption: "Corner", fields: [FIELD_X, FIELD_Y] };
 const RECT_END: BarStage = { key: "rect-end", caption: "Opposite", fields: [FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y] };
+/** the same sides as Rodeo's own layout names them, a rectangle's and a solid's base's */
+const RECT_SIDES: BarStage = { ...RECT_END, key: "rect-sides", fields: [{ ...FIELD_DX, label: "Width" }, { ...FIELD_DY, label: "Height" }, FIELD_X, FIELD_Y] };
+const BASE_SIDES: BarStage = { ...RECT_END, key: "base-sides", fields: [{ ...FIELD_DX, label: "Width" }, { ...FIELD_DY, label: "Depth" }, FIELD_X, FIELD_Y] };
+/** how high a solid drawn from its base rises */
+const FIELD_RISE: BarField = { key: "rise", label: "Height", digits: 2, kind: "length" };
 const CIRCLE_START: BarStage = { key: "circle-start", caption: "Centre", fields: [FIELD_X, FIELD_Y] };
 const CIRCLE_END: BarStage = { key: "circle-end", caption: "Radius", fields: [FIELD_RADIUS, FIELD_X, FIELD_Y] };
+
+/** the hint of a solid whose base is being drawn out from its centre */
+export const BASE_RADIUS = "Click or release to set the radius, or type it and the height · Tab next";
 
 abstract class TwoPointTool extends BaseTool {
   protected start: Pt | null = null;
@@ -53,6 +63,11 @@ abstract class TwoPointTool extends BaseTool {
 
   protected abstract readonly firstStage: BarStage;
   protected abstract readonly secondStage: BarStage;
+  /** how high the solid drawn from this base rises, typed after the base's own values in Rodeo's own layout; null for a flat shape */
+  protected rise: number | null = null;
+  /** a height typed for the shape being drawn, kept once it is made */
+  private typedRise: number | null = null;
+  private risingStage: BarStage | null = null;
 
   down(p: PointerInfo): void {
     this.pointer = p;
@@ -74,6 +89,17 @@ abstract class TwoPointTool extends BaseTool {
     // a plain click keeps the start point and waits for the second click
     if (dist(p.screen, this.pressScreen) < CLICK_PX) return;
     this.apply(this.placement(p), false);
+  }
+
+  lastCorner(): Pt | null {
+    return this.start;
+  }
+
+  takeBack(): boolean {
+    if (this.start === null) return false;
+    this.reset();
+    this.syncBar();
+    return true;
   }
 
   cancel(): void {
@@ -102,10 +128,34 @@ abstract class TwoPointTool extends BaseTool {
     this.start = null;
     this.pressScreen = null;
     this.dragging = false;
+    this.typedRise = null;
   }
 
   protected endPoint(p: PointerInfo, _from: Pt): Pt {
     return p.pos;
+  }
+
+  /** The second stage, with the solid's height after its base's values. */
+  private endStage(): BarStage {
+    const stage = this.secondStage;
+    if (this.rise === null || !ownLayout()) return stage;
+    if (this.risingStage?.key !== `${stage.key}-rise`) {
+      const place = (f: BarField): boolean => f === FIELD_X || f === FIELD_Y;
+      this.risingStage = { ...stage, key: `${stage.key}-rise`, fields: [...stage.fields.filter((f) => !place(f)), FIELD_RISE, ...stage.fields.filter(place)] };
+    }
+    return this.risingStage;
+  }
+
+  /** The bar's values for a cursor point, a solid's height with them. */
+  private liveValues(cursor: Pt): BarValues {
+    const values = this.valuesAt(cursor, this.start);
+    return this.start && this.rise !== null ? { ...values, rise: this.rise } : values;
+  }
+
+  /** The point typed values define; a height among them is kept for the shape. */
+  private typedPlace(values: BarValues, cursor: Pt): Pt {
+    this.typedRise = values.rise > 0 ? values.rise : null;
+    return this.pointFromValues(values, this.start, cursor);
   }
 
   /** Bar values for a cursor point; `start` is null while the first point is being placed. */
@@ -126,6 +176,7 @@ abstract class TwoPointTool extends BaseTool {
       return;
     }
     const a = this.start;
+    if (this.typedRise !== null) this.rise = this.typedRise;
     this.reset();
     dataBar.release();
     this.commit(a, at);
@@ -135,15 +186,16 @@ abstract class TwoPointTool extends BaseTool {
   private onBarCommit(values: BarValues): void {
     const p = this.pointer;
     if (!p) return;
-    this.apply(this.pointFromValues(values, this.start, this.cursorPoint(p)), true);
+    this.apply(this.typedPlace(values, this.cursorPoint(p)), true);
   }
 
   /** The point a click or Enter places: the typed values while the bar holds any, else the cursor. */
   private placement(p: PointerInfo): Pt {
     const cursor = this.cursorPoint(p);
+    this.typedRise = null;
     if (!dataBar.hasLocks()) return cursor;
-    const values = dataBar.resolve(this.valuesAt(cursor, this.start));
-    return values ? this.pointFromValues(values, this.start, cursor) : cursor;
+    const values = dataBar.resolve(this.liveValues(cursor));
+    return values ? this.typedPlace(values, cursor) : cursor;
   }
 
   /** The cursor point: snapped, and constrained once the first point is set. */
@@ -152,11 +204,11 @@ abstract class TwoPointTool extends BaseTool {
   }
 
   private syncBar(): void {
-    dataBar.setStage(this.start ? this.secondStage : this.firstStage, this.barHandlers);
+    dataBar.setStage(this.start ? this.endStage() : this.firstStage, this.barHandlers);
     const p = this.pointer;
     if (!p) return;
     const cursor = this.cursorPoint(p);
-    dataBar.update(this.valuesAt(cursor, this.start));
+    dataBar.update(this.liveValues(cursor));
     // placed here as well as in overlay, so a freshly shown bar never flashes at its default spot
     dataBar.position(this.env.view.toScreen(cursor), this.env.view);
   }
@@ -177,7 +229,7 @@ export class LineTool extends TwoPointTool {
 
   hint(): string {
     return this.start
-      ? `Click or release at the end point · Tab length, angle · Shift ${ANGLE_STEP_DEG}°`
+      ? `${ownLayout() ? "Click or release at the end point, or type its length · Tab angle" : "Click or release at the end point · Tab length, angle"} · Shift ${ANGLE_STEP_DEG}°`
       : "Click or drag to draw a line · Tab X, Y";
   }
 
@@ -213,11 +265,15 @@ export class RectTool extends TwoPointTool {
   readonly id: ToolId = "rect";
   readonly cursor = "crosshair";
   protected readonly firstStage = RECT_START;
-  protected readonly secondStage = RECT_END;
+  protected get secondStage(): BarStage {
+    return !ownLayout() ? RECT_END : this.rise === null ? RECT_SIDES : BASE_SIDES;
+  }
 
   hint(): string {
     return this.start
-      ? "Click or release at the opposite corner · Tab ΔX, ΔY · Shift square"
+      ? ownLayout()
+        ? "Click or release at the opposite corner, or type its sides · Tab next side · Shift square"
+        : "Click or release at the opposite corner · Tab ΔX, ΔY · Shift square"
       : "Click or drag to draw a rectangle · Tab X, Y";
   }
 
@@ -235,12 +291,17 @@ export class RectTool extends TwoPointTool {
 
   protected valuesAt(cursor: Pt, start: Pt | null): BarValues {
     if (!start) return { x: cursor.x, y: cursor.y };
-    return { dx: cursor.x - start.x, dy: cursor.y - start.y, x: cursor.x, y: cursor.y };
+    // Rodeo's own layout reads the sides as sizes; which way they go is the pointer's
+    const side = (d: number): number => (ownLayout() ? Math.abs(d) : d);
+    return { dx: side(cursor.x - start.x), dy: side(cursor.y - start.y), x: cursor.x, y: cursor.y };
   }
 
-  protected pointFromValues(values: BarValues, start: Pt | null): Pt {
+  protected pointFromValues(values: BarValues, start: Pt | null, cursor: Pt): Pt {
     if (!start) return { x: values.x, y: values.y };
-    return typedPoint(values, start) ?? { x: start.x + values.dx, y: start.y + values.dy };
+    // a side goes the way the pointer has it, unless it was typed with a sign
+    const towards = (key: "dx" | "dy", way: number): number => (ownLayout() && !dataBar.signed(key) && way < 0 ? -values[key] : values[key]);
+    const v = { ...values, dx: towards("dx", cursor.x - start.x), dy: towards("dy", cursor.y - start.y) };
+    return typedPoint(v, start) ?? { x: start.x + v.dx, y: start.y + v.dy };
   }
 
   protected commit(a: Pt, b: Pt): void {
@@ -367,7 +428,9 @@ export class CircleTool extends TwoPointTool {
 
   hint(): string {
     return this.start
-      ? "Click or release to set the radius · Tab radius"
+      ? ownLayout()
+        ? "Click or release to set the radius, or type it"
+        : "Click or release to set the radius · Tab radius"
       : "Click or drag from the centre · Tab X, Y";
   }
 

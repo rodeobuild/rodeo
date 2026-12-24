@@ -278,7 +278,7 @@ export function placeFields(group = "Place"): FieldDef[] {
     { name: "Place", label: "Place name", type: "text", value: "London", group },
     { name: "Latitude", label: "Latitude (°, north +)", type: "number", value: 51.5, min: -89.9, max: 89.9, step: 0.1, group },
     { name: "Longitude", label: "Longitude (°, east +)", type: "number", value: -0.13, min: -180, max: 180, step: 0.1, group },
-    { name: "UtcOffset", label: "Clock ahead of UTC (h)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group },
+    { name: "UtcOffset", label: "Time zone (UTC+)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group },
   ];
 }
 

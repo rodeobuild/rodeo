@@ -47,7 +47,7 @@ import {
   type SizeId,
   type Where,
 } from "./output.ts";
-import { button, chips, group, note, number, row, segmented, select, slider, toggle, type Choice } from "./ui.ts";
+import { button, chips, group, note, number, row, segmented, select, slider, tip, toggle, type Choice } from "./ui.ts";
 import "./outputTab.css";
 
 type PathTracer = RenderSettings["quality"]["engine"];
@@ -256,9 +256,9 @@ export function outputTab(): HTMLElement {
     (q) => setOutput({ quality: q }),
   );
   const samplesNote = note("");
-  const minutes = number("Stop after", "min", 0, MAX_MINUTES, (n) => setOutput({ minutes: n }), "Minutes a picture may take");
-  const minutesNote = note("0: no limit");
+  const minutes = number("Time limit", "min", 0, MAX_MINUTES, (n) => setOutput({ minutes: n }), "Minutes a picture may take", "None");
   const denoise = toggle("Denoise", (on) => setOutput({ denoise: on }));
+  tip(denoise.el, "Denoise", "Smooths the grain of a picture with few samples");
 
   // ---- File: the format (not for an engine's own pictures)
   const formatPick = segmented<OutputFormat>(
@@ -306,6 +306,7 @@ export function outputTab(): HTMLElement {
 
   // ---- Live view: the 3D view's own quality, as the old palette's Quality section
   const liveSamples = select<number>("Preview samples", SAMPLE_OPTIONS, (n) => patchRender("quality", { previewSamples: n }));
+  tip(liveSamples.el, "Preview samples", "Passes the live picture refines to before it rests");
   const liveBounces = slider("Bounces", {
     min: 2,
     max: 12,
@@ -315,15 +316,18 @@ export function outputTab(): HTMLElement {
     reset: DEFAULT_RENDER.quality.bounces,
   });
   const liveDenoise = toggle("Denoise the view", (on) => patchRender("quality", { denoise: on }));
+  tip(liveDenoise.el, "Denoise the view", "Smooths the grain of the live picture");
   const liveEngine = select<PathTracer>("Path tracer", PATH_TRACERS, (e) => patchRender("quality", { engine: e }));
+  tip(liveEngine.el, "Path tracer", "The engine that traces the light");
   const liveNoWebgpu = note(NO_WEBGPU);
   const liveMotion = select<Motion>("While moving", MOTIONS, (m) => patchRender("quality", { motion: m }));
+  tip(liveMotion.el, "While moving", "What the live picture shows while the view moves");
 
   // ---- the groups
   const shotsGroup = group("Shots", { key: "output.shots" }, shotsHolder);
   const sizeGroup = group("Size", { key: "output.size" }, sizeChips.el, width.el, height.el, swapRow, sizeLine);
   const engineGroup = group("Engine", { key: "output.engine" }, engineHolder, engineNote, startRow, fieldsHolder);
-  const qualityGroup = group("Quality", { key: "output.quality" }, qualityPick.el, samplesNote, minutes.el, minutesNote, denoise.el);
+  const qualityGroup = group("Quality", { key: "output.quality" }, qualityPick.el, samplesNote, minutes.el, denoise.el);
   const fileGroup = group("File", { key: "output.file" }, formatPick.el);
   const layersGroup = group("Layers", { key: "output.layers" }, layersOn.el, layerChips.el, layersFileRow, layersNote);
   const whereGroup = group("Render on", { key: "output.where" }, whereSeg.el, whereNote);

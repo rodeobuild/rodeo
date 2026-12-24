@@ -119,7 +119,8 @@ export function statusOf(p: LiveProgress): LiveStatus {
   const mode = appContext()?.renderMode();
   if (!store.session) return { text: "Open a drawing to render it.", phase: "idle", fraction: null, busy: false };
   if (!store.view3d || (mode !== "realistic" && mode !== "pathtraced" && mode !== "ai")) {
-    return { text: "The 3D view isn't rendering: pick a mode.", phase: "idle", fraction: null, busy: false };
+    // no words: the modes above say what to pick, and a first open is not an error
+    return { text: "", phase: "idle", fraction: null, busy: false };
   }
   if (p.phase === "paused" || (mode === "pathtraced" && renderBusy())) return { text: "Paused while Render makes pictures", phase: "paused", fraction: null, busy: false };
   if (p.phase === "preparing") return { text: "Preparing the scene…", phase: "preparing", fraction: null, busy: true };
@@ -215,6 +216,7 @@ export function renderPanel(): HTMLElement {
     studioBtn.classList.toggle("active", on);
     const st = statusOf(liveProgress());
     statusText.textContent = st.text;
+    status.hidden = st.text === "";
     status.dataset.phase = st.phase;
     meter.hidden = st.fraction === null && !st.busy;
     if (st.fraction === null) meter.setAttribute("data-indeterminate", "");

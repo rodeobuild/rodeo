@@ -177,7 +177,7 @@ function wholeMenus(menus: readonly Menu[], entries: Map<string, Entry>): void {
  * of its own leaves out, so its menus are the ones its application's users know.
  */
 export function arrangeMenus(menus: readonly Menu[]): Menu[] {
-  if (!active()) return document.documentElement.dataset.look ? [...menus] : arrangeDefault(menus).menus;
+  if (!active()) return document.documentElement.dataset.look ? menus.map((m) => ({ title: m.title, rows: m.rows.filter((r) => r === "-" || !r.own) })) : arrangeDefault(menus).menus;
   const entries = entriesOf(menus);
   wholeMenus(menus, entries);
   const { menus: arranged, hidden } = effective(menus, entries);

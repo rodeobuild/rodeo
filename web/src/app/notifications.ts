@@ -9,6 +9,7 @@ import "./notifications.css";
 import { h } from "./dom.ts";
 import { UI_ICON } from "./icons.ts";
 import { onToast, type ToastKind } from "./toast.ts";
+import { dismiss } from "./motion.ts";
 
 interface Alert {
   readonly message: string;
@@ -119,7 +120,7 @@ export function openNotificationCenter(): void {
 
 export function closeNotificationCenter(): void {
   if (!panel) return;
-  panel.el.remove();
+  dismiss(panel.el, "down");
   panel = null;
   bell?.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", onPointerDown, true);

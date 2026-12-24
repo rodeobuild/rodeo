@@ -113,7 +113,10 @@ export function addPart(s: EditSession, layerId: string, part: Part): string {
 export function addPieces(label: string, pieces: readonly (readonly Part[])[], name?: string, groupClass?: number, finish?: (s: EditSession, id: string) => void): void {
   const only = pieces.length === 1 && pieces[0].length === 1 ? pieces[0][0] : null;
   if (only && !("shape" in only)) {
-    addAndSelect(only, undefined, finish);
+    addAndSelect(only, undefined, (s, id) => {
+      if (name) s.setObjectName(id, name);
+      finish?.(s, id);
+    });
     return;
   }
   const layerId = store.activeLayerId;
@@ -123,7 +126,7 @@ export function addPieces(label: string, pieces: readonly (readonly Part[])[], n
       pieces.map((parts) => {
         const ids = parts.map((part) => addPart(s, layerId, part));
         const group = ids.length === 1 ? ids[0] : s.groupObjects(ids);
-        if (ids.length > 1 && name && pieces.length === 1) s.setObjectName(group, name);
+        if (name && pieces.length === 1) s.setObjectName(group, name);
         if (ids.length > 1 && groupClass !== undefined) s.setObjectClass([group], groupClass);
         if (pieces.length === 1) finish?.(s, group);
         return group;
@@ -137,6 +140,15 @@ export function addPieces(label: string, pieces: readonly (readonly Part[])[], n
 /** Adds what a tool draws: one object selected, or several grouped and the group selected. */
 function addShapes(label: string, shapes: readonly Part[], name?: string, finish?: (s: EditSession, id: string) => void): void {
   addPieces(label, [shapes], name, undefined, finish);
+}
+
+/** "Stage Deck 1", "Stage Deck 2" …: the first no layer or object has, as Vectorworks keeps names to one each. */
+export function freeName(label: string): string {
+  const doc = store.session?.doc;
+  const taken = new Set(doc?.layers().flatMap((l) => [l.name, ...doc.objects(l.id).map((o) => o.name)]));
+  let n = 1;
+  while (taken.has(`${label} ${n}`)) n++;
+  return `${label} ${n}`;
 }
 
 /** A drawing's outlines, lines and circles as shapes. */

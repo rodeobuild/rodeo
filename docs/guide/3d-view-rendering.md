@@ -25,6 +25,12 @@ Large models (3–4 million triangles) build in a few seconds. After a change, o
 
 While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: first without the soft shade where faces meet, then at fewer pixels, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
 
+### The ground
+
+The 3D view has a grid on the ground, at the active layer's height, with lines a round distance apart that follow the zoom. **View › Show Grid** turns it off. It isn't in renders, exports or prints.
+
+A drawing with nothing in 3D yet shows its plan lying on the ground, so you can see where a wall or a box will stand. Going from the plan to 3D, the plan tips up into the view; going back, it lies down again.
+
 ### Solids drawn from their Parasolid data
 
 Vectorworks saves a solid's faces as Parasolid data beside its edges. Most solids' faces are made from their edges alone, but a curved or free-form face isn't, so the 3D view first shows such a solid with only the faces its edges make. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0) then reads the Parasolid data beside the page and gives the solid its real faces, a batch of solids at a time, and the view fills them in as they come. The reader (under 1 MB to download) loads only when a drawing has such solids. The drawing stays usable meanwhile: the Dover Dam demo's 450 such solids take about a minute, and the view is drawn again every few seconds while they arrive. On that demo, chairs, sofas, lamps and appliances that showed only their edges are drawn solid. The file converter, on the web and `rodeo convert`, waits for them, so its 3D formats include them.

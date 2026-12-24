@@ -5,8 +5,9 @@
 
 import "./connectcad.css";
 import { attempt } from "../../../app/commands.ts";
+import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
-import { toast } from "../../../app/toast.ts";
+import { firstStep, toast } from "../../../app/toast.ts";
 import { editWorksheet } from "../../../app/worksheetEditor.ts";
 import { circuitRows, connectionRows, deviceRows, freeName, partRows, reportSheet, type ReportRow } from "./ccadReports.ts";
 import { reportFacts } from "./schematic.ts";
@@ -29,7 +30,11 @@ const facts = (current: boolean) => {
 export async function circuitReport(current: boolean): Promise<void> {
   const f = facts(current);
   if (!f) return;
-  if (!f.circuits.length) return toast(current ? "There are no ConnectCAD circuits on the active layer." : "There are no ConnectCAD circuits in this drawing.", "info");
+  if (!f.circuits.length) {
+    // a report needs a circuit: the Connect tool draws one, one press away
+    firstStep(current ? "There are no ConnectCAD circuits on the active layer." : "There are no ConnectCAD circuits in this drawing.", "Connect", () => appContext()?.setTool("ccconnect"));
+    return;
+  }
   await report(current ? "Current Layer Circuit Report" : "All Layers Circuit Report", circuitRows(f.circuits, !current));
 }
 

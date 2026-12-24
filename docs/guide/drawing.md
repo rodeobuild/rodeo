@@ -10,7 +10,7 @@ The **Line**, **Rectangle**, **Circle**, **Oval** (<kbd>B</kbd>) and **Regular P
 
 **Limits:** the file keeps the diameters and no corner type, so Proportional lasts only while Rodeo stays open: reopened, a rounded rectangle reads as Symmetrical or Unconstrained by its diameters.
 
-**Esc** gives up what a drawing tool is part-way through (a corner placed, a polygon's vertices), and keeps what is already drawn. Pressed again with nothing selected and nothing under way, it ends the tool and returns to Select.
+**Esc** gives up what a drawing tool is part-way through (a corner placed, a polygon's vertices), and keeps what is already drawn. Pressed again, it puts the tool down and returns to Select, with what you drew still selected; once more, and nothing is selected. **Undo** while a shape is under way takes back its last point.
 
 ### Polygon
 

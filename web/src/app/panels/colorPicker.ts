@@ -13,6 +13,7 @@ import { h } from "../dom.ts";
 import { store } from "../state.ts";
 import { typedHex } from "./typedHex.ts";
 import "./colorPicker.css";
+import { dismiss } from "../motion.ts";
 
 /** Palette indices of the classic entries, always listed first. */
 const WHITE = 256;
@@ -263,7 +264,7 @@ function openPopover(anchor: HTMLElement, opts: ColorSwatchOptions): void {
     document.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("scroll", onMove, true);
     window.removeEventListener("resize", onMove);
-    pop.remove();
+    dismiss(pop);
     if (restoreFocus && anchor.isConnected) anchor.focus();
   }
   const picker: OpenPicker = { anchor, close };

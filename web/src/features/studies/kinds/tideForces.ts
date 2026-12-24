@@ -280,7 +280,7 @@ export const tideForces: StudyKind = {
     { name: "View", label: "Show", type: "choice", value: "date", choices: [{ value: "date", label: "On a date" }, { value: "springneap", label: "Springs and neaps side by side" }], group: "Tide" },
     { name: "Date", label: "Date", type: "date", value: "2026-06-25", group: "Tide", today: true, when: onDate },
     { name: "Time", label: "Clock time", type: "time", value: "12:00", group: "Tide", when: onDate },
-    { name: "UtcOffset", label: "Clock ahead of UTC (h)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Tide", when: onDate },
+    { name: "UtcOffset", label: "Time zone (UTC+)", type: "number", value: 0, min: -12, max: 14, step: 0.5, group: "Tide", when: onDate },
     { name: "Bulges", label: "Show the moon's and the sun's own bulges", type: "bool", value: true, group: "Diagram" },
     { name: "Arrows", label: "Show the pulls", type: "bool", value: true, group: "Diagram" },
   ],

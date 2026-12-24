@@ -10,6 +10,7 @@ import { roving } from "./a11y.ts";
 import { TOOL_ICON } from "./icons.ts";
 import { store, type ToolId } from "./state.ts";
 import { SHELF, groupOf, groupTools, twinOf, type ShelfGroup, type ShelfPart } from "./toolShelf.ts";
+import { dismiss } from "./motion.ts";
 
 export interface ToolBrowserDeps {
   /** a tool's name */
@@ -201,7 +202,7 @@ export function openToolBrowser(anchor: HTMLElement, deps: ToolBrowserDeps, grou
     window.removeEventListener("resize", close);
     window.removeEventListener("blur", close);
     const hadFocus = panel.contains(document.activeElement);
-    panel.remove();
+    dismiss(panel);
     anchor.setAttribute("aria-expanded", "false");
     open = null;
     if (hadFocus && anchor.isConnected) anchor.focus();

@@ -2,6 +2,7 @@
 // Properties…): a labelled number box, a check box, a drop-down and a 3×3 anchor grid, built with
 // the menu dialog's own classes so they look like run.ts's dialogs.
 
+import { ownLayout } from "../ownLayout.ts";
 import { h } from "../dom.ts";
 // the bitmap dialogs' width and fields, shared with the adjustments and filters (run.ts)
 import "./run.css";
@@ -64,7 +65,7 @@ export function anchorGrid(start: { col: number; row: number }): { readonly el: 
   el.style.gridTemplateColumns = "repeat(3, 2.2rem)";
   el.style.gap = "4px";
   names.forEach((name, i) => {
-    const b = h("button", { cls: "menu-dialog-button", attrs: { type: "button", "aria-label": name, title: name } });
+    const b = h("button", { cls: ownLayout() ? "btn menu-dialog-button" : "menu-dialog-button", attrs: { type: "button", "aria-label": name, title: name } });
     b.addEventListener("click", () => {
       at = { col: i % 3, row: Math.floor(i / 3) };
       paint();

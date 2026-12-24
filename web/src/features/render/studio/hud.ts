@@ -234,6 +234,7 @@ export function mountHud(view: View3D): () => void {
   const syncStatus = (): void => {
     const st = statusOf(liveProgress());
     statusText.textContent = st.text;
+    status.hidden = st.text === "";
     status.dataset.phase = st.phase;
     meter.hidden = st.fraction === null && !st.busy;
     meter.toggleAttribute("data-indeterminate", st.fraction === null);

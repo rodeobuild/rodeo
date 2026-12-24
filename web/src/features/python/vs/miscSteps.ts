@@ -13,6 +13,7 @@ import { store } from "../../../app/state.ts";
 import type { LineMarker, MarkerStyle, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx/types";
 import { registerHost, registerObjectSnapshot, registerResult, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
 import { offsetPath } from "@rodeo.build/geom/scriptOffset";
+import { dismissDialog } from "../../../app/motion.ts";
 
 export { offsetPath };
 
@@ -78,7 +79,7 @@ function alertChoice(args: readonly string[]): Promise<number> {
     const finish = (code: number): void => {
       if (done) return;
       done = true;
-      backdrop.remove();
+      dismissDialog(backdrop);
       returnFocus?.focus();
       resolve(code);
     };

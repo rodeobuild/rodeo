@@ -8,6 +8,7 @@ import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
+import { ownLayout } from "../../../app/ownLayout.ts";
 import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, fixtureType, FOCUS_PLANE_MM } from "@rodeo.build/stage/fixture";
 import { placeInstrument } from "../instrument.ts";
 import { fromStage } from "@rodeo.build/stage/stageFrame";
@@ -41,6 +42,8 @@ let last: WashSpec = {
 };
 let shown: OpenPanel | null = null;
 
+const heading = (label: string): PrefField => ({ kind: "heading", key: "", label });
+
 /** Asks for the wash, plans it and shows the plan (Place adds it to the drawing). */
 export async function openWashPlanner(): Promise<void> {
   if (!store.session) {
@@ -49,8 +52,17 @@ export async function openWashPlanner(): Promise<void> {
   }
   // the plan it replaces would sit over the dialog
   shown?.close();
-  const fields: readonly PrefField[] = [
+  const instrument: PrefField[] = [
     { kind: "choice", key: "type", label: "Instrument", value: last.typeKey, options: FIXTURE_TYPES.map((t) => ({ value: t.key, label: t.label })) },
+  ];
+  const colour: PrefField[] = [
+    { kind: "text", key: "color", label: "Colour 1", value: last.color },
+    { kind: "check", key: "mcc", label: "Two-colour McCandless", value: last.mccandless },
+    { kind: "text", key: "color2", label: "Colour 2 (McCandless)", value: last.color2 },
+    { kind: "text", key: "position", label: "Position", value: last.position },
+    { kind: "text", key: "purpose", label: "Purpose", value: last.purpose },
+  ];
+  const area: PrefField[] = [
     { kind: "length", key: "width", label: "Area Across", value: last.width },
     { kind: "length", key: "depth", label: "Area Up", value: last.depth },
     { kind: "length", key: "upFront", label: "Downstage Edge (up from PL)", value: last.upFront, signed: true },
@@ -58,16 +70,17 @@ export async function openWashPlanner(): Promise<void> {
     { kind: "length", key: "height", label: "Lens Height", value: last.heightMm },
     { kind: "length", key: "plane", label: "Focus Height", value: last.planeMm, zero: true },
     { kind: "number", key: "overlap", label: "Overlap (0 to 0.8)", value: last.overlap, min: 0, max: 0.8 },
-    { kind: "text", key: "color", label: "Colour 1", value: last.color },
-    { kind: "check", key: "mcc", label: "Two-colour McCandless", value: last.mccandless },
-    { kind: "text", key: "color2", label: "Colour 2 (McCandless)", value: last.color2 },
-    { kind: "text", key: "position", label: "Position", value: last.position },
-    { kind: "text", key: "purpose", label: "Purpose", value: last.purpose },
+  ];
+  const patch: PrefField[] = [
     { kind: "number", key: "unit", label: "First Unit Number", value: last.startUnit, min: 1, max: 9999, integer: true },
     { kind: "number", key: "channel", label: "First Channel", value: last.startChannel, min: 1, max: 9999, integer: true },
     { kind: "check", key: "perCell", label: "One Channel per Focus Point", value: last.oneChannelPerCell },
   ];
-  const v = await toolPrefs("Wash Planner", fields, NOTE);
+  // Rodeo's own layout heads its groups; a Work Like layout has them one after another, the area first
+  const fields: readonly PrefField[] = ownLayout()
+    ? [heading("Fixture and Colour"), ...instrument, ...colour, heading("Area and Hang"), ...area, heading("Patch"), ...patch]
+    : [...instrument, ...area, ...colour, ...patch];
+  const v = await toolPrefs("Wash Planner", fields, NOTE, { columns: true });
   if (!v) return;
   last = {
     typeKey: v.choice("type"),

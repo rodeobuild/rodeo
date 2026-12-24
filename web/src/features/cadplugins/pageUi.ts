@@ -132,7 +132,7 @@ function onKey(e: KeyboardEvent): void {
   const a = active;
   if (!a) return;
   // a dialog over the drawing has the keys
-  if (document.querySelector(".menu-dialog-backdrop, dialog[open]")) return;
+  if (document.querySelector(".menu-dialog-backdrop:not([data-leaving]), dialog[open]")) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -383,7 +383,7 @@ export function nextPageEvent(o: { readonly track: boolean }): Promise<PageEvent
   if (!app) return Promise.resolve({ kind: "cancel" });
   if (!events) {
     const key = (e: KeyboardEvent): void => {
-      if (document.querySelector(".menu-dialog-backdrop, dialog[open]") || e.metaKey || e.ctrlKey) return;
+      if (document.querySelector(".menu-dialog-backdrop:not([data-leaving]), dialog[open]") || e.metaKey || e.ctrlKey) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
       e.preventDefault();
       e.stopPropagation();

@@ -234,7 +234,7 @@ export function pageToolSide(call: Call, endTool: () => void): Partial<RubySide>
 
   function onKeyDown(e: KeyboardEvent): void {
     const a = active;
-    if (!a || document.querySelector(".menu-dialog-backdrop, dialog[open]") || (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]"))) return;
+    if (!a || document.querySelector(".menu-dialog-backdrop:not([data-leaving]), dialog[open]") || (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]"))) return;
     if (e.metaKey || e.ctrlKey) return;
     e.stopPropagation();
     if (e.key === "Escape") {

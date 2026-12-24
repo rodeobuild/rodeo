@@ -8,6 +8,7 @@ import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
+import { ownLayout } from "../../../app/ownLayout.ts";
 import { addPieces, type Part } from "../../../app/tools/detailing.ts";
 import { readShow, writeShow } from "../show.ts";
 import { fromStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
@@ -79,19 +80,25 @@ function defaults(): Form {
   };
 }
 
+/** A group heading for the Masking Solver's own layout; a Work Like layout keeps its fields as they were. */
+const heading = (label: string): PrefField[] => (ownLayout() ? [{ kind: "heading", key: "", label }] : []);
+
 function fields(f: Form): PrefField[] {
   return [
+    ...heading("Proscenium"),
     { kind: "length", key: "prosWidth", label: "Proscenium Width", value: f.prosWidth },
     { kind: "length", key: "prosHeight", label: "Proscenium Height", value: f.prosHeight },
     { kind: "length", key: "depth", label: "Stage Depth to Back Wall", value: f.depth },
     { kind: "number", key: "legs", label: "Leg Pairs", value: f.legs, min: 1, max: 12, integer: true },
     { kind: "length", key: "firstLeg", label: "First Leg Upstage of PL", value: f.firstLeg },
+    ...heading("Opening"),
     { kind: "length", key: "performingWidth", label: "Performing Width (Clear Opening)", value: f.performingWidth },
     { kind: "length", key: "performingHeight", label: "Performing Height", value: f.performingHeight },
     { kind: "length", key: "wing", label: "Wing Width to Hide", value: f.wing },
     { kind: "length", key: "minLeg", label: "Minimum Leg Width", value: f.minLeg },
     { kind: "length", key: "wantedTrim", label: "Wanted Border Trim", value: f.wantedTrim },
     { kind: "length", key: "grid", label: "Grid Height", value: f.grid },
+    ...heading("Sightline"),
     { kind: "length", key: "seatAcross", label: "Critical Seat Off CL", value: f.seatAcross, zero: true },
     { kind: "length", key: "seatDown", label: "Critical Seat into House from PL", value: f.seatDown },
     { kind: "length", key: "frontEye", label: "Front Row Eye above Stage Floor", value: f.frontEye },

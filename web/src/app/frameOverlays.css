@@ -90,6 +90,42 @@ html:root:not([data-look]) .databar .databar-input {
   border-radius: var(--r-xs);
 }
 
+/* one row, each unit inside its field's end; no caption where the fields say what they are */
+html:root:not([data-look]) .databar {
+  max-width: min(560px, calc(100% - 12px));
+  gap: 4px 10px;
+}
+
+html:root:not([data-look]) .databar.named .databar-caption {
+  display: none;
+}
+
+html:root:not([data-look]) .databar-field {
+  position: relative;
+  gap: 6px;
+}
+
+html:root:not([data-look]) .databar-label {
+  min-width: 0;
+}
+
+html:root:not([data-look]) .databar .databar-input:has(+ .databar-suffix) {
+  padding-right: 30px;
+}
+
+html:root:not([data-look]) .databar-input + .databar-suffix {
+  position: absolute;
+  right: 6px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  html:root:not([data-look]) .databar {
+    max-width: min(240px, calc(100% - 80px));
+  }
+}
+
 /* a finger's quick keys (features/touch): a bar of the bars' height, its keys the bars' controls */
 html:root:not([data-look]) .stage .touch-quickbar {
   padding: calc(var(--bar-inset) - 1px);

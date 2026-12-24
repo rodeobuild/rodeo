@@ -280,7 +280,7 @@ export function mountLoftBar(wrap: HTMLElement): void {
       if (!active || !store.view3d) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       // a dialog of ours is open
-      if (document.querySelector(".menu-dialog")) return;
+      if (document.querySelector(".menu-dialog-backdrop:not([data-leaving])")) return;
       if (e.key === "Enter" && ready()) {
         e.preventDefault();
         e.stopPropagation();

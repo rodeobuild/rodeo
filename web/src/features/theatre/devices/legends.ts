@@ -25,7 +25,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 const DEFAULT_LABEL = "Rodeo default";
 
 const button = (label: string, run: () => void, disabled = false): HTMLButtonElement => {
-  const b = h("button", { cls: "menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
+  const b = h("button", { cls: "btn menu-dialog-button", text: label, attrs: { type: "button" } }) as HTMLButtonElement;
   b.disabled = disabled;
   b.addEventListener("click", run);
   return b;
