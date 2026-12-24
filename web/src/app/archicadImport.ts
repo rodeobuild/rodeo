@@ -2,7 +2,7 @@
 // (@rodeo.build/archicad/read), turned into a building model (@rodeo.build/archicad/building) and written
 // into a blank millimetre drawing (buildingWrite.ts), handed back as a .vwx file's bytes. Drafting
 // in views that aren't a story's plan goes on a layer per view after that: a hidden design layer
-// for each detail, worksheet, section and elevation, a sheet layer for each layout, with a viewport for
+// for each detail, worksheet, section and elevation, and for each schedule, 3D view and file on a layout, a sheet layer for each layout, with a viewport for
 // each drawing Archicad places on it (archicadLayouts.ts). A file the
 // module's gate takes (32 to 128 MB: @rodeo.build/archicad/buildingRoute) is read whole and made into
 // the same model in one archicad.wasm call instead, faster on its first call and warm. No DOM,
@@ -24,6 +24,8 @@ import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { isTrialLocked, readLegacyHead } from "@rodeo.build/archicad/legacy";
 import { placeDrawings } from "./archicadLayouts.ts";
+import { scheduleSheet } from "./archicadSchedules.ts";
+import { addViewFiles, readViewFiles } from "./archicadViewFiles.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
 
@@ -98,8 +100,9 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
   for (const item of model.drawing) if (item.lineType) item.attrs = { ...item.attrs, lineStyle: styleOf(item.lineType, planScale) };
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
+    const files = await readViewFiles(s, model.views, () => progress?.("Reading the placed pictures"));
     progress?.("Drawing the views");
-    written.drawing += writeViews(s, model.views, model.categories, written, styleOf);
+    written.drawing += writeViews(s, model.views, files, model.categories, written, styleOf);
   }
   progress?.("Saving the drawing");
   return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras, lines: model.lineCounts };
@@ -159,12 +162,14 @@ function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => num
 }
 
 /**
- * Each view's drafting on a layer of its own, in its categories' classes, then the layouts' drawings as viewports of those
- * layers and the storeys' (`written`), as one change; how many objects were made.
+ * Each view's drafting on a layer of its own, in its categories' classes, over its pictures and PDF pages (`files`), with a
+ * worksheet of a schedule's or an index's table, then the
+ * layouts' drawings as viewports of those layers and the storeys' (`written`), as one change; how many objects were made.
  */
 function writeViews(
   s: EditSession,
   views: readonly ArchicadView[],
+  files: Awaited<ReturnType<typeof readViewFiles>>,
   categories: readonly { name: string }[],
   written: Pick<BuildingWritten, "layers" | "failed">,
   styleOf: (line: DashedLine, scale: number) => number,
@@ -176,27 +181,44 @@ function writeViews(
   const viewLayers: string[] = [];
   let made = 0;
   const gradients = new Map<string, number>();
+  // a layer's or a worksheet's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another
+  // layer's: a view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
+  const named = <T>(base: string, make: (name: string) => T): T => {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base} (${n})`;
+      if (taken.has(name)) continue;
+      taken.add(name);
+      try {
+        return make(name);
+      } catch (err) {
+        if (n > 1000 || !/already (used|a layer name)/.test(String(err))) throw err;
+      }
+    }
+  };
   s.batch(() => {
     for (const view of views) {
       // a view placed on a layout is drawn for the scale it is placed at (a detail at 1:10 has texts for 1:10)
       const scale = view.scale ?? planScale;
-      // a layer's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another layer's: a
-      // view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
-      let created: string | null = null;
-      for (let n = 1; created === null; n++) {
-        const name = n === 1 ? view.name : `${view.name} (${n})`;
-        if (taken.has(name)) continue;
+      // a schedule's or an index's table is a worksheet too, made first so that it has its name
+      if (view.table) {
         try {
-          created = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
-        } catch (err) {
-          if (n > 1000 || !/already (used|a layer name)/.test(String(err))) throw err;
+          const { table } = view;
+          named(view.name, (name) => s.createWorksheet(scheduleSheet(name, table)));
+        } catch {
+          failed["schedules' worksheets"] = (failed["schedules' worksheets"] ?? 0) + 1;
         }
-        taken.add(name);
       }
-      const layer: string = created;
+      const layer = named(view.name, (name) => s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale));
       viewLayers.push(layer);
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
+      // its pictures and PDF pages lie under its lines and texts
+      const placedFiles = files.get(view);
+      if (placedFiles) {
+        const put = addViewFiles(s, layer, scale, placedFiles, classes.get("Archicad Layer") ?? classes.get("None"));
+        made += put.made;
+        if (put.failed) failed["pictures and PDFs on layouts"] = (failed["pictures and PDFs on layouts"] ?? 0) + put.failed;
+      }
       // the view's items in drawing order (@rodeo.build/archicad/building sorts them): a run is consecutive items of one
       // category and one stacking level, written as one change, so nothing is written across a change of level; a
       // gradient item is written on its own, where it stands

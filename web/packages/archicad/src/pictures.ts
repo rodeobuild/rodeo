@@ -1,11 +1,11 @@
 // Archicad's placed pictures (a logo pasted or placed on a worksheet, layout or plan): the placed record (class db598755…)
-// and the picture's data record (class 057dc524…) that holds its bytes. Checked on Archicad 25 (CH03_25, DEMO_26) and 27
-// (hillside), and on Archicad 23 (a private sample).
+// and the picture's data record (class 057dc524…) that holds its bytes. Checked on public samples of Archicad 25 to 30, and on
+// Archicad 23 (a private sample).
 //
-// The placed record: its element data starts at D (drafting.ts's frameOf, the same header as a drawn element): the drawing
-// order u8 at D, the layer i32 at D+3, the story i16 at D+7, the sequence u32 at D+0x1b (Archicad 25 and 23) or D+0x11 (27).
+// The placed record: its header H is the drawn elements' (drafting.ts), at D (frameOf), 24 bytes after it in the 29 chain: the
+// drawing order u8 at H, the layer i32 at H+3, the story i16 at H+7, the sequence u32 at H+0x1b (the 25 chain) or H+0x11.
 // The box is four f64 (metres of the owner's paper or plan): x0, y0, x1, y1 (the picture's lower-left and upper-right
-// corners), at D+39 in the 25 chain (Archicad 23 is the 25 chain too) and D+29 in the 27 chain. The picture's width and
+// corners), at H+39 in the 25 chain (Archicad 23 is the 25 chain too) and H+29 in the 27 and 29 chains. The picture's width and
 // height are x1-x0 and y1-y0; on the public Archicad 25 and 27 samples the box keeps the image's aspect (512x512 in a
 // 24 mm square; 2511x433 in 0.0566 by 0.0098). Not decoded: rotation and mirroring (no value in the samples varies with
 // them; the box is never turned); the f64 at 304 in the private sample (-758.16; unknown).
@@ -24,8 +24,14 @@ export const PICTURE_DATA_CLASS = "057dc524136d20458ffae7542785ab12";
 /** The classes the pictures read (gathered with the other decoders' classes). */
 export const PICTURE_CLASSES: ReadonlySet<string> = new Set([PICTURE_CLASS, PICTURE_DATA_CLASS]);
 
-/** The box's offset from D, by the chain's generation (the layouts the samples show); other generations are not placed. */
-const BOX_AT: Partial<Record<ArchicadLayout, number>> = { 25: 39, 27: 29 };
+/** The header's offset from D, and the box's and the sequence's from the header, by the chain's generation; others are not placed. */
+const PLACED_AT: Partial<Record<ArchicadLayout, { head: number; box: number; sequence: number }>> = {
+  25: { head: 0, box: 39, sequence: 0x1b },
+  27: { head: 0, box: 29, sequence: 0x11 },
+  29: { head: 24, box: 29, sequence: 0x11 },
+};
+/** The furthest a box's corner stands from the origin, m: a picture pasted on a worksheet can be a metre to a pixel. */
+const FURTHEST = 100_000;
 
 export interface PictureImage {
   readonly mime: "image/png" | "image/jpeg";
@@ -116,19 +122,20 @@ export function readPictures(objects: ObjectsByClass): Pictures {
   for (const o of placedList) {
     const d = o.data;
     const frame = frameOf(d);
-    const at = frame ? BOX_AT[frame.gen] : undefined;
-    if (!frame || at === undefined || frame.D + at + 32 > d.length) {
+    const at = frame ? PLACED_AT[frame.gen] : undefined;
+    if (!frame || !at || frame.D + at.head + at.box + 32 > d.length) {
       problems++;
       continue;
     }
-    const D = frame.D;
+    const H = frame.D + at.head;
+    const box0 = H + at.box;
     const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-    const x0 = v.getFloat64(D + at, true);
-    const y0 = v.getFloat64(D + at + 8, true);
-    const x1 = v.getFloat64(D + at + 16, true);
-    const y1 = v.getFloat64(D + at + 24, true);
+    const x0 = v.getFloat64(box0, true);
+    const y0 = v.getFloat64(box0 + 8, true);
+    const x1 = v.getFloat64(box0 + 16, true);
+    const y1 = v.getFloat64(box0 + 24, true);
     const box = [x0, y0, x1, y1];
-    if (!box.every((n) => Number.isFinite(n) && Math.abs(n) < 1000) || !(x1 > x0) || !(y1 > y0)) {
+    if (!box.every((n) => Number.isFinite(n) && Math.abs(n) < FURTHEST) || !(x1 > x0) || !(y1 > y0)) {
       problems++;
       continue;
     }
@@ -136,17 +143,16 @@ export function readPictures(objects: ObjectsByClass): Pictures {
     const owner = links.find((l) => l.kind === DRAFTING_LINKS.owner && l.tag !== 0x01 && l.tag !== 0x02)?.target ?? null;
     const data = links.map((l) => l.target).find((t) => dataByGuid.has(t)) ?? null;
     const image = data ? pictureImageOf(dataByGuid.get(data)!) : null;
-    const sequence = frame.gen === 27 ? u32(d, D + 0x11) : u32(d, D + 0x1b);
     placed.push({
       guid: o.guid,
       owner,
       ownerKind: owner ? ownerKind.get(owner) ?? null : null,
-      order: d[D]!,
-      layer: i32(d, D + 3),
-      story: owner === null || ownerKind.get(owner) === "floorPlan" ? (u16(d, D + 7) << 16) >> 16 : null,
+      order: d[H]!,
+      layer: i32(d, H + 3),
+      story: owner === null || ownerKind.get(owner) === "floorPlan" ? (u16(d, H + 7) << 16) >> 16 : null,
       floor: null,
       group: null,
-      sequence,
+      sequence: u32(d, H + at.sequence),
       x0,
       y0,
       x1,

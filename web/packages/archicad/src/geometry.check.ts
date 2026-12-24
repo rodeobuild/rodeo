@@ -1,6 +1,6 @@
 // Checks the reader of Archicad's stored element drawings (./geometry.ts) on VirtSy payloads built
 // here from made-up values, laid out as Archicad 29 and Archicad 25 lay them out: a hotspot, lines,
-// a circle, a polyline with a rounded corner and a fill with an arc edge and a hole come back in
+// a circle, an ellipse's arc, a polyline with a rounded corner and a fill with an arc edge and a hole come back in
 // the view's coordinates (the drawing's origin added), with their pens and colour, the element,
 // view, holder and group they belong to (the closing list with a GUID list and a 0x11 entry in
 // it), the view's kind and the element's frame (none when stored as zeros; a skewed one kept).
@@ -93,14 +93,14 @@ interface Content {
   readonly extraLineCount?: number;
 }
 
-/** A vector image: one hotspot, two lines, a circle, a polyline with a rounded corner, a fill with an arc edge and a hole. */
+/** A vector image: one hotspot, two lines, a circle, an ellipse's arc, a polyline with a rounded corner, a fill with an arc edge and a hole. */
 function vectorImage(c: Payload): Bytes {
   // Archicad 23's fills: version 2, the coordinate count 4 bytes earlier, no 7 bytes after the repeated GUID
   const fill23 = c.layout === 23;
   const counts = new Array<number>(12).fill(0);
   counts[0] = 1;
   counts[1] = 2 + (c.extraLineCount ?? 0);
-  counts[2] = 1;
+  counts[2] = 2;
   counts[4] = 1;
   counts[9] = c.texts ? 1 : 0;
   counts[10] = 1;
@@ -123,6 +123,9 @@ function vectorImage(c: Payload): Bytes {
   // a circle of radius 0.5 around (1, 1)
   at = v.u8(4).u32(120).length;
   v.u8(1, 0).u16(9).padTo(at, 14).u8(1).f64(1, 1, 0.5, 0, 1, 0, 0, 1.5, 1, 1.5, 1).padTo(at, 107);
+  // a quarter of an ellipse around (1, 1), 1 along x and 0.25 across it
+  at = v.u8(4).u32(120).length;
+  v.u8(1, 0).u16(10).padTo(at, 14).u8(0).f64(1, 1, 1, 0, 4, 0, Math.PI / 2, 2, 1, 1, 1.25).padTo(at, 107);
   // the fill's reference
   at = v.u8(6).u32(24).length;
   v.u8(1, 0, 0, 0).guid(FILL);
@@ -231,8 +234,8 @@ function drawingChecks(name: string, d: ViewDrawing | undefined, ox: number, oy:
   const want = [ox, oy, ox + 3, oy, ox + 3, oy, ox + 3, oy + 2];
   check(l.length === 8 && l.every((v, i) => near(v, want[i])) && d.linePens.join() === "7,8", `${name}: lines and pens`);
   const a = [...d.arcs];
-  const wantArc = [ox + 1, oy + 1, 0.5, 1, 0, 0, 0];
-  check(a.length === 7 && a.every((v, i) => near(v, wantArc[i])) && d.arcPens[0] === 9, `${name}: circle`);
+  const wantArc = [ox + 1, oy + 1, 0.5, 1, 0, 0, 0, ox + 1, oy + 1, 1, 0.25, 0, 0, Math.PI / 2];
+  check(a.length === 14 && a.every((v, i) => near(v, wantArc[i])) && d.arcPens.join() === "9,10", `${name}: a circle, and an ellipse's arc with its second radius over its first`);
   const pl = d.polylines;
   const n = pl.starts[1] - pl.starts[0];
   const pts = pl.points;

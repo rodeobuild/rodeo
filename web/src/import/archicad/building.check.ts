@@ -20,9 +20,10 @@ import { memberSection } from "@rodeo.build/archicad/bodies";
 import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
-import type { DraftFill, DraftLine, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
+import type { DraftArc, DraftFill, DraftLine, DraftText, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
 import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
 import { BACK_NONE, BACK_OWN, BACK_WINDOW, type ViewDrawing } from "@rodeo.build/archicad/geometry";
+import type { DrawnPictures } from "@rodeo.build/archicad/drawingPictures";
 import type { PlacedDrawing } from "@rodeo.build/archicad/placedDrawings";
 import { railingPartsOnTheirLine, type ArchicadRead } from "@rodeo.build/archicad/read";
 import type { Beam, Column, Structure } from "@rodeo.build/archicad/structure";
@@ -653,6 +654,26 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 {
+  const arc = { ...where, guid: "oval", pen: 5, lineType: 1, center: { x: 90, y: 0 }, radius: 2, axisAngle: 0, ratio: 0.5, beginAngle: 0, endAngle: 0, reflected: false, whole: true } as DraftArc;
+  const oval = archicadBuilding({ ...read, drafting: { ...drafting, arcs: [arc] } } as ArchicadRead, "Oval.pla", palette).drawing.find((d) => d.shape.kind === "arc" && near(d.shape.center.x, 90000))?.shape;
+  check(oval?.kind === "arc" && near(oval.radius, 2000) && near(oval.radiusY, 1000), "an ellipse is as long and as wide as its first and second radius");
+}
+{
+  // Archicad's text sizes are its capitals' height, and an Arial capital is 35 pixels tall in a font of 48: each text's font is 48/35 of its size
+  const word = (guid: string, size: number, onPaper: boolean, on: object): DraftText =>
+    ({ ...where, guid, content: guid, onPaper, paragraphs: [{ from: 0, count: guid.length, justify: "left", spacing: -1 }], runs: [{ from: 0, count: guid.length, font: "Arial", size, pen: 5, style: 0 }], point: { x: 1, y: 1 }, angle: 0, width: 1, height: 1, ...on }) as DraftText;
+  const layout = { owner: "lay", ownerKind: "layout", floor: null, story: null };
+  const texts = [word("plan", 2.5, true, {}), word("model", 0.25, false, {}), word("sheet", 3, true, layout), word("title", 0.002, false, layout)];
+  const dimension = { ...where, guid: "dim", linePoint: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, points: [0, 2].map((x) => ({ guid: `p${x}`, point: { x, y: 0 }, onLine: { x, y: 0 }, element: null })) };
+  const level = { ...where, guid: "level", point: { x: 0, y: 0 }, level: 1.5, levelFloor: null, element: null };
+  const m = archicadBuilding({ ...read, drafting: { ...drafting, databases: new Map([...drafting.databases, ["lay", "layout"]]), texts, dimensions: [dimension], levelDimensions: [level] } as unknown as Drafting } as ArchicadRead, "Texts.pla", palette);
+  const sized = new Map([...m.drawing, ...m.views.flatMap((v) => v.items)].flatMap((d) => (d.shape.kind === "text" ? [[d.shape.text, d.shape.height] as const] : [])));
+  const is = (text: string, mm: number): boolean => near(sized.get(text), (mm * 48) / 35);
+  check(is("plan", 250) && is("sheet", 3), `a text's font is 48/35 of its size on paper, at its drawing's scale (${sized.get("plan")}, ${sized.get("sheet")})`);
+  check(is("model", 250) && is("title", 2), `a text sized in metres of its drawing is that size there, whatever its scale (${sized.get("model")}, ${sized.get("title")})`);
+  check(is("2000", 200) && is("+1.50", 200) && is("B", 250) && is("A-A", 250), `dimensions', levels' and markers' texts are sized alike (${["2000", "+1.50", "B", "A-A"].map((k) => sized.get(k)).join()})`);
+}
+{
   // Archicad's own drawings in a view (geometry.ts): each fill's colour, the palette here being a colour's red. Fill 8 is empty, 9 is 25 % solid
   const kinds = [...attributes.fills, { ...attributes.fills[0], index: 8, name: "Empty", kind: "empty" as const, percent: 0 }, { ...attributes.fills[0], index: 9, name: "25 %", percent: 0.25 }];
   // [fill, pen, background, stored red]: pens 1, 5 and 9 have reds 0, 255 and 128
@@ -679,6 +700,11 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   check(looks[3] === "128" && looks[4] === "255", "a solid fill in a view is its pen's colour, a hatch its background pen's");
   check(looks[5] === "0 at 25 %" && looks[6] === "150", "a 25 % fill in a view is see-through over a transparent background, and mixed with one that shows");
   check(items.slice(0, 7).every((i) => i.shape.kind === "polygon") && items.slice(7).every((i) => i.shape.kind === "line"), "every drawing's fills are under every drawing's lines");
+  // pictures pasted in the view: a sky at a picture's own level or lower is behind the building, one brought to the front over it
+  const pasted = (order: number, sequence: number) => ({ guid: `p${sequence}`, owner: "sec", ownerKind: "section", order, layer: 1, story: null, floor: null, group: null, sequence, x0: 0, y0: 0, x1: 4, y1: 3, data: "d", image: { mime: "image/png", bytes: Uint8Array.of(sequence), width: 4, height: 3 } });
+  const skies = archicadBuilding({ ...read, pictures: { placed: [pasted(14, 1), pasted(5, 3), pasted(5, 2), pasted(1, 4)], problems: 0 }, geometry: { drawings, byElement: new Map(), problems: {} } } as unknown as ArchicadRead, "Skies.pla", palette).views.find((v) => v.name === "Section 1")!.items;
+  const stack = skies.map((i) => (i.shape.kind === "image" ? i.shape.bytes[0] : "-")).join("");
+  check(/^423-+1-*$/.test(stack), `pictures behind the building go under Archicad's drawing of it, by level and sequence, one in front over it (${stack})`);
   const other = drawnIn("c", [[8, 1, BACK_OWN, 77]], true);
   const has77 = (list: readonly ViewDrawing[]) => drawnOf(list).some((i) => i.attrs?.fillBack === 77);
   check(!has77([other, ...drawings]) && drawnOf([other, ...drawings]).length === drawnOf(drawings).length, "a drawing its view doesn't show is left out");
@@ -747,7 +773,85 @@ check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.
   check(key?.view === laid.views.findIndex((v) => v.name === "Section 1") && key.name === "Key" && key.scale === 100 && at(key.at, 0, 0) && key.hidden === undefined, "a section anchored by its own origin, turned, by the view it shows");
   check(first?.unsized === 5 && plan?.unsized === undefined, "a frame Archicad hasn't fitted to its drawing yet is marked");
   check(laid.views.find((v) => v.name === "Section 1")?.scale === 100, "a view is drawn for the scale of the first drawing placed of it");
-  check(laid.skipped["schedules and indexes on layouts"] === 1 && laid.skipped["3D views on layouts"] === 1 && laid.skipped["placed drawings whose view isn't drawn"] === 1, "a schedule, a 3D view and a drawing with no view are left out and counted");
+  check(laid.skipped["schedules and indexes on layouts"] === 1 && laid.skipped["3D views on layouts"] === 1 && laid.skipped["placed drawings whose view isn't drawn"] === 1, "a schedule with no picture, a 3D view and a drawing with no view are left out and counted");
+  // the same schedule placed twice, cropped the second time, by two pictures of it; one whose picture isn't among those read; an
+  // index with an autotext in it; a 3D view, on the master layout, magnified; a PDF page with no view; and an add-on's view whose
+  // picture shows nothing
+  const black = { r: 0, g: 0, b: 0 };
+  const pen = { color: black, weight: 0.25 };
+  const table = { widths: [40, 60], heights: [10, 10], rows: [[{ text: "Doors", justify: "center" as const }, null], [{ text: "D-01", justify: "left" as const }, { text: "900", justify: "right" as const }]], merges: [[0, 0, 0, 1] as [number, number, number, number]] };
+  const png = Uint8Array.of(1, 2, 3);
+  const mark = { corner: [0.001, -0.008] as const, along: [0.098, 0] as const, up: [0, 0.006] as const, size: 3, color: black, justify: "left" as const };
+  const drawingPictures: DrawnPictures = {
+    drawings: [
+      {
+        guid: "pic1",
+        kind: "IESV",
+        name: "Door List",
+        marks: [
+          { kind: "fill" as const, shape: { points: Float64Array.of(0, 0, 0.1, 0, 0.1, -0.01, 0, -0.01), ends: Uint32Array.of(4), arcs: new Float64Array(0) }, color: { r: 200, g: 200, b: 200 }, opacity: 50 },
+          { kind: "path" as const, points: Float64Array.of(0, -0.01, 0.1, -0.01), pen, line: "Dashed" },
+          { kind: "path" as const, points: Float64Array.of(0, 0, 0.1, 0, 0.1, -0.02, 0, -0.02, 0, 0), pen, line: null },
+          { kind: "arc" as const, arc: Float64Array.of(0.05, -0.015, 0.004, 1, 0, 0, Math.PI / 2), reflected: true, pen, line: null },
+          { kind: "text" as const, text: "Doors", lines: ["Doors"], justify: "center" as const, corner: [0.001, -0.008] as const, along: [0.098, 0] as const, up: [0, 0.006] as const, size: 3, color: black },
+        ],
+        table,
+      },
+      { guid: "pic4", kind: "TOCV", name: "Sheets", marks: [{ kind: "text", text: "<PROJECTNAME> <NOTONE>", lines: ["<PROJECTNAME> <NOTONE>"], ...mark }], table },
+      { guid: "pic5", kind: "PERS", name: "Bird", marks: [{ kind: "image", box: Float64Array.of(0, 0, 0.4, 0.3), bytes: png, mime: "image/png", width: 40, height: 30 }], table: null },
+      {
+        guid: "pic6",
+        kind: "",
+        name: "plan.pdf",
+        marks: [
+          { kind: "pdf", box: Float64Array.of(-0.2, -0.1, 0.2, 0.1), bytes: png },
+          { kind: "curve", shape: { points: Float64Array.of(0, 0, 0.1, 0), ends: Uint32Array.of(2), arcs: Float64Array.of(0, 1, Math.PI) }, pen, line: null },
+        ],
+        table: null,
+      },
+      { guid: "pic7", kind: "APIM", name: "Empty", marks: [], table: null },
+    ],
+    shownBy: new Map([["pic1", "pic1"], ["pic2", "pic1"], ["pic4", "pic4"], ["pic5", "pic5"], ["pic6", "pic6"], ["pic7", "pic7"]]),
+    problems: 0,
+  };
+  const list = { ...section, name: "Door List", kind: "IESV", source: null };
+  const listed = {
+    placed: [
+      put({ view: list, picture: "pic1", scale: 1, anchor: 1, x: 0.1, y: 0.2, model: [0, -0.02, 0.1, 0] }),
+      put({ sequence: 2, view: list, picture: "pic2", scale: 1, magnification: 0.5, anchor: 1, x: 0.1, y: 0.2, model: [0, -0.02, 0.1, 0] }),
+      put({ view: list, picture: "pic3" }),
+      put({ sequence: 3, view: { ...list, name: "Sheets", kind: "TOCV" }, picture: "pic4", scale: 1 }),
+      put({ owner: "master", ownerKind: "masterLayout", view: { ...list, name: "Bird", kind: "PERS", layerCombination: "Plans" }, picture: "pic5", scale: 1, magnification: 2, model: [0, 0, 0.4, 0.3] }),
+      put({ sequence: 4, view: null, file: "plan.pdf", picture: "pic6", scale: 1, model: [-0.2, -0.1, 0.2, 0.1] }),
+      put({ sequence: 5, view: { ...list, name: "Empty", kind: "APIM" }, picture: "pic7" }),
+    ],
+    problems: 0,
+  };
+  const dashes = { guid: "dash", index: 1, name: "Dashed", kind: "dashed", scaled: false, defineScale: 1, period: 6, height: 0, segments: [{ start: 0, length: 4 }], symbol: null };
+  const shown = archicadBuilding({ ...read, attributes: { ...attributes, lineTypes: [dashes], layerCombinations: [combination] } as unknown as ArchicadAttributes, drafting: { ...drafting, databases: new Map([...databases, ["ies1", "iesCommon"], ["ies2", "iesCommon"], ["ies3", "iesCommon"]]), sheets, databaseNames: new Map([["lay", "A.01 Plan"], ["master", "A3"]]) } as Drafting, placedDrawings: listed, drawingPictures, planInfo: { project: new Map([["PROJECTNAME", "House"]]), saved: null } } as unknown as ArchicadRead, "Schedules.pla", palette);
+  const at0 = shown.views.findIndex((v) => v.name === "Door List");
+  const door = shown.views[at0];
+  const onSheet = shown.views.find((v) => v.name === "A.01 Plan")?.drawings ?? [];
+  const placedOn = onSheet.filter((v) => v.name === "Door List");
+  check( door?.name === "Door List" && door.scale === 1 && !door.sheet && door.table === table, "a schedule on a layout is one view at its size on paper, with its table");
+  check(placedOn.length === 2 && placedOn.every((v) => v.view === at0) && placedOn[0]!.scale === 1 && placedOn[1]!.scale === 2, `each drawing of it shows that view, at its own scale (${placedOn.map((v) => v.scale).join()})`);
+  const kinds = door?.items.map((i) => i.shape.kind).join() ?? "";
+  const bow = door?.items.find((i) => i.shape.kind === "arc")?.shape;
+  const title = door?.items.find((i) => i.shape.kind === "text")?.shape;
+  check(kinds === "polygon,polygon,arc,line,text" && door?.items[0]?.attrs?.fillOpacity === 50 && !!door?.items[3]?.lineType, `its fills and solid lines, then its dashed lines and texts (${kinds})`);
+  check(bow?.kind === "arc" && near(bow.center.x, 50) && near(bow.center.y, -15) && near(bow.startAngle, 0) && near(bow.sweepAngle, -270), `an arc stored clockwise runs the long way round (${bow?.kind === "arc" ? `${bow.startAngle} ${bow.sweepAngle}` : "none"})`);
+  check(title?.kind === "text" && title.text === "Doors" && near(title.at.x, 50) && near(title.at.y, -5) && title.height === 3 && title.hAlign === 2, "a text stands in the middle of its box, by its side");
+  const seen = (name: string) => ({ view: shown.views.find((v) => v.name === name), on: onSheet.filter((v) => v.name === name) });
+  const [index, bird, pdf] = [seen("Sheets"), seen("Bird"), seen("plan.pdf")];
+  const autotext = index.view?.items[0]?.shape;
+  check(index.on.length === 1 && index.view?.table === table && autotext?.kind === "text" && !autotext.text.includes("<PROJECTNAME>") && autotext.text.includes("<NOTONE>"), `an index is a view with its table, the project's autotexts in it filled (${autotext?.kind === "text" ? autotext.text : "none"})`);
+  const [shot] = bird.view?.files ?? [];
+  check(bird.on.length === 1 && bird.on[0]!.scale === 0.5 && bird.on[0]!.hidden === undefined && shot?.bytes === png && [shot.x0, shot.y0, shot.x1, shot.y1].join() === "0,0,400,300" && shot.width === 40, "a 3D view is a view with its picture in it, on the layout from its master, with no layers to hide");
+  const [page] = pdf.view?.files ?? [];
+  const bent = pdf.view?.items[0]?.shape;
+  check(pdf.on.length === 1 && page?.mime === "application/pdf" && [page.x0, page.y0, page.x1, page.y1].join() === "-200,-100,200,100" && bent?.kind === "polygon" && bent.points.length > 4, `a PDF placed from a file has a view of its own; a line with an arc is drawn round it (${bent?.kind === "polygon" ? bent.points.length : "none"} points)`);
+  check(!shown.views.some((v) => v.name === "Empty") && shown.skipped["placed drawings whose view isn't drawn"] === 1, "a drawing whose picture shows nothing is counted as left out");
+  check(shown.skipped.schedules === 2 && shown.skipped["schedules and indexes on layouts"] === 1, `the schedules brought in aren't counted as left out (${shown.skipped.schedules}, ${shown.skipped["schedules and indexes on layouts"]})`);
 }
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");

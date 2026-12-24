@@ -30,6 +30,7 @@ import {
   skylightOpenings,
   type DrawFn,
 } from "./building.ts";
+import { FONT_SIZE } from "./geometry.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { wasm } from "./wasm.ts";
@@ -85,7 +86,7 @@ function closuresOf(r: ArchicadRead, setup: ReturnType<typeof archicadSetup>) {
       const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
       return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
     },
-    textHeight: 2 * PLAN_SCALE,
+    textHeight: 2 * PLAN_SCALE * FONT_SIZE,
   };
   const gridMarker = (o: any, scale: number) => gridMarkerShapes(o, scale, penOf);
   const objectFrame = (o: any, origin: any, run: any) => {

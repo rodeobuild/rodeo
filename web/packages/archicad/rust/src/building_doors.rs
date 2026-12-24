@@ -20,6 +20,7 @@ use crate::building_walls::{along_wall, footprint, length_row, opening_centre, w
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
+use crate::geometry::FONT_SIZE;
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::{arch_read_of, files_of, host_read_of, host_read_without_objects, record_of};
 use crate::libparts::{owned_library, OwnedLibFile};
@@ -33,9 +34,9 @@ use rodeo_vwx::wall_cut3d::{Frame as CutFrame, Opening as CutOpening};
 
 type R<T> = Result<T, String>;
 
-/// building.ts's M (millimetres in a metre) and PLAN_SCALE * 2 (the plan's text height).
+/// building.ts's M (millimetres in a metre) and 2 * PLAN_SCALE * FONT_SIZE (the plan's text height).
 const MM: f64 = 1000.0;
-const TEXT_HEIGHT: f64 = 200.0;
+const TEXT_HEIGHT: f64 = 200.0 * FONT_SIZE;
 
 /// building.ts's round: Math.round to three decimals.
 fn round3(v: f64) -> f64 {

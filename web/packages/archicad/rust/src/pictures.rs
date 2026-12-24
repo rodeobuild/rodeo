@@ -16,14 +16,18 @@ pub const PICTURE_DATA_CLASS: &str = "057dc524136d20458ffae7542785ab12";
 /// drafting.ts's DRAFTING_LINKS.owner: the link kind a placed picture uses for its owner database.
 const K_OWNER_GUID: Guid = objects::g("0b279bbd4703cf4d92cfd2d872117ba1");
 
-/// The box's offset from D by the chain's generation; other generations are not placed.
-fn box_at(gen: u32) -> Option<i64> {
+/// The header's offset from D, and the box's and the sequence's from the header, by the chain's generation; others are not placed.
+fn placed_at(gen: u32) -> Option<(i64, i64, i64)> {
     match gen {
-        25 => Some(39),
-        27 => Some(29),
+        25 => Some((0, 39, 0x1b)),
+        27 => Some((0, 29, 0x11)),
+        29 => Some((24, 29, 0x11)),
         _ => None,
     }
 }
+
+/// The furthest a box's corner stands from the origin, m.
+const FURTHEST: f64 = 100_000.0;
 
 /// A picture's image: its MIME type, its bytes' range in the data record and its pixel size.
 struct Image {
@@ -113,11 +117,11 @@ pub fn read_pictures(objects: &Objects) -> Value {
             problems += 1;
             continue;
         };
-        let Some(at) = box_at(frame.gen) else {
+        let Some((head, at, sequence_at)) = placed_at(frame.gen) else {
             problems += 1;
             continue;
         };
-        let base = frame.d;
+        let base = frame.d + head;
         if base + at + 32 > d.len() as i64 {
             problems += 1;
             continue;
@@ -128,7 +132,7 @@ pub fn read_pictures(objects: &Objects) -> Value {
             continue;
         };
         let (x0, y0, x1, y1) = (c[0], c[1], c[2], c[3]);
-        let sane = c.iter().all(|n| n.is_finite() && n.abs() < 1000.0);
+        let sane = c.iter().all(|n| n.is_finite() && n.abs() < FURTHEST);
         if !sane || !(x1 > x0) || !(y1 > y0) {
             problems += 1;
             continue;
@@ -141,7 +145,7 @@ pub fn read_pictures(objects: &Objects) -> Value {
             picture_image_of(dd).map(|im| (im, dd))
         });
         let kind: Option<&str> = owner.and_then(|ow| owner_kind.iter().find(|(g, _)| *g == ow).map(|(_, k)| *k));
-        let sequence = if frame.gen == 27 { u32(d, base + 0x11) } else { u32(d, base + 0x1b) };
+        let sequence = u32(d, base + sequence_at);
         let story = if owner.is_none() || kind == Some("floorPlan") { Value::Num((u16(d, base + 7) as u16 as i16) as f64) } else { Value::Null };
         let image_value = match image {
             Some((im, dd)) => Value::Obj(

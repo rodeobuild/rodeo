@@ -102,6 +102,18 @@ export const RELEASES: readonly Release[] = [
     "shapes",
   ),
   release(
+    "2026-12-22T12:06:00Z",
+    "archicad-layouts-whole",
+    "Schedules, 3D views and pictures on Archicad layouts",
+    `More of what you placed on an Archicad layout now comes in, as Archicad last drew it.
+- Door, window and other schedules, and indexes, each also as a worksheet with its rows and columns.
+- 3D views, and the pictures, PDFs and DWGs placed on layouts.
+- Pasted pictures from Archicad 29 and 30 projects.
+- Texts are the size they are in Archicad. They came in about a quarter too small.
+- Ellipses keep their proportions.`,
+    "sheet",
+  ),
+  release(
     "2026-12-22T12:05:00Z",
     "smoother-big-models",
     "Smoother with big models",

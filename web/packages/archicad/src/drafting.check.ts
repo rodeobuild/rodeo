@@ -32,6 +32,7 @@ import {
   ROOM,
   SPLINE,
   WORD,
+  type DraftArc,
   type Drafting,
   type Polygon,
 } from "./drafting.ts";
@@ -43,6 +44,22 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, e = 1e-9): boolean => Math.abs(a - b) <= e;
+
+/** How far from the ends an arc's record stores (four f64 after its angles) the arc read from it begins and ends, m; null for one that stores none (a whole one). */
+function offItsEnds(data: Uint8Array, a: DraftArc): number | null {
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let g = 0;
+  while (g + 0x58 <= data.length && !(v.getFloat64(g, true) === a.center.x && v.getFloat64(g + 8, true) === a.center.y && v.getFloat64(g + 16, true) === a.radius)) g++;
+  if (g + 0x58 > data.length) return Infinity;
+  const [bx, by, ex, ey] = [0x38, 0x40, 0x48, 0x50].map((o) => v.getFloat64(g + o, true)) as [number, number, number, number];
+  if (a.whole || (!bx && !by && !ex && !ey)) return null;
+  const off = (angle: number, x: number, y: number): number => {
+    const t = angle - a.axisAngle;
+    const [p, q] = [a.radius * Math.cos(t), a.radius * a.ratio * Math.sin(t)];
+    return Math.hypot(a.center.x + p * Math.cos(a.axisAngle) - q * Math.sin(a.axisAngle) - x, a.center.y + p * Math.sin(a.axisAngle) + q * Math.cos(a.axisAngle) - y);
+  };
+  return Math.max(off(a.beginAngle, bx, by), off(a.endAngle, ex, ey));
+}
 
 // ---- building payloads -----------------------------------------------------------------------------
 
@@ -193,8 +210,13 @@ const line26 = add(LINE, payload(LINE, 26, (o) => { const c = header(o, 26, 0, 4
 const line25own = add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 2, 1); o.f64(-3, 1, -5, 2).u8(0); }, onPlan, 3));
 // a broken line: its geometry is cut short
 add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 7, 3); o.u8(1, 2); }));
-// an arc: quarter of an ellipse, clockwise
-add(ARC, payload(ARC, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 5, 1); o.f64(10, 20, 2, 0.5, 0.5, 0, Math.PI / 2).zeros(32).u8(1, 0); }, onPlan));
+// an arc: a piece of an ellipse 2 m along its axis and 1 m across it, clockwise, with its ends
+const ellipse = add(ARC, payload(ARC, 25, (o) => {
+  const c = header(o, 25, 0, 4, 2);
+  drawn(o, 25, c, 5, 1);
+  const end = (t: number): [number, number] => [10 + 2 * Math.cos(t) * Math.cos(0.5) - Math.sin(t) * Math.sin(0.5), 20 + 2 * Math.cos(t) * Math.sin(0.5) + Math.sin(t) * Math.cos(0.5)];
+  o.f64(10, 20, 2, 0.5, 2, 0, Math.PI / 2, ...end(-0.5), ...end(Math.PI / 2 - 0.5)).u8(1, 0);
+}, onPlan));
 // a polyline with a curved middle edge (Archicad 27)
 add(POLYLINE, payload(POLYLINE, 27, (o) => { const c = header(o, 27, 0, 4, 1); drawn(o, 27, c, 6, 2); o.u16(3).u16(0x39).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 2, 1, 3, 1]], [[1, 2, -Math.PI / 3]], true); o.zeros(12); }, onPlan));
 // a polyline of three straight edges (Archicad 26)
@@ -246,22 +268,24 @@ add(HATCH, payload(HATCH, 25, (o) => {
   o.u8(11, 0).u16(0xfffe).u16(1).u32(5).u8(1, 0).u16(1).u32(3).u8(12, 0).u16(0xfffe).u16(0xffff).to(t + 61);
 }, onPlan));
 
-// a text: one paragraph, centred, one run (Archicad 25)
+// a text: one paragraph, centred, one run (Archicad 25); and one sized in metres of its drawing, as a layout's can be
 const content = "Ab\rCd";
-add(WORD, payload(WORD, 25, (o) => {
+const word = (onPaper: boolean, size: number, box: readonly number[]): string => add(WORD, payload(WORD, 25, (o) => {
   const c = header(o, 25, 0, 4, 1);
   o.u8(1, 3);
   const lAt = o.at;
-  o.u32(0).f64(Math.PI / 6, 1, 1).u8(0).u32(11).str(content).u32(1);
+  o.u32(0).f64(Math.PI / 6, 1, 1).u8(onPaper ? 1 : 0).u32(11).str(content).u32(1);
   const par = new Out();
   par.u32(0).u32(content.length).u32(1).zeros(24).f64(-1).u32(1).u32(content.length - 1).u32(1);
-  par.u16(1).u32(0).u32(content.length).u16(1).u32(0x10).u16(1).u32(0).str("Font").str("").str("Font").u32(0).u16(1).u32(1).u32(11).f64(2.5).u32(14);
+  par.u16(1).u32(0).u32(content.length).u16(1).u32(0x10).u16(1).u32(0).str("Font").str("").str("Font").u32(0).u16(1).u32(1).u32(11).f64(size).u32(14);
   par.u32(0).u32(1).f64(3);
   o.u8(1, 1).u32(par.at).u8(...par.bytes);
   o.f64(1);
   o.patch32(lAt, o.at - (c + 6));
-  o.f64(5, 6, 3, 1.5).zeros(24);
+  o.f64(5, 6, ...box).zeros(24);
 }, onPlan));
+word(true, 2.5, [3, 1.5]);
+word(false, 0.002, [0.003, 0.0063]);
 
 // a dimension of two points (Archicad 25): one free point, one following an element
 const derivedA = add(DIM_ELEM_DERIVED, payload(DIM_ELEM_DERIVED, 25, (o) => o.zeros(16).f64(1, 3).zeros(80)));
@@ -332,6 +356,7 @@ const l25own = ln(line25own);
 check(!!l25own && l25own.pen === 2 && near(l25own.begin.x, -3) && near(l25own.end.y, 2), "a 25 line with its drawn part's version (3) written keeps its points at c+0x18");
 const arc = r.arcs[0];
 check(!!arc && near(arc.center.y, 20) && near(arc.radius, 2) && near(arc.ratio, 0.5) && near(arc.endAngle, Math.PI / 2) && arc.reflected && !arc.whole, "an arc of an ellipse, clockwise");
+check(!!arc && near(offItsEnds(objects.get(ARC)!.find((o) => o.guid === ellipse)!.data, arc) ?? 1, 0), "its second radius is its first over the ratio stored: it runs between the ends its record keeps");
 const pl = r.polylines[0];
 check(!!pl && pl.shape.points.length === 8 && pl.shape.ends[0] === 4 && pl.shape.arcs.length === 3 && pl.shape.arcs[0] === 1 && near(pl.shape.arcs[2], -Math.PI / 3) && !pl.closed, "a polyline with a curved edge (Archicad 27)");
 const pl26 = r.polylines[1];
@@ -349,6 +374,7 @@ const text = r.texts[0];
 check(!!text && text.content === content && text.paragraphs[0]?.justify === "center" && text.runs[0]?.font === "Font" && near(text.runs[0].size, 2.5) && text.runs[0].pen === 14 && text.runs[0].style === 0x10, "a text's content, paragraph and run");
 check(!!text && near(text.point.x, 5) && near(text.width, 3) && near(text.height, 1.5) && near(text.angle, Math.PI / 6), "a text's place, size and angle");
 check(!!text && text.paragraphs[0]?.spacing === -1 && text.paragraphs.length === 1, "a text's paragraph line spacing (f64 after its 24 zero bytes)");
+check(r.texts.length === 2 && !!text?.onPaper && r.texts[1]?.onPaper === false && near(r.texts[1].runs[0]?.size ?? 0, 0.002), "a text sized in millimetres of paper, and one in metres of its drawing");
 const d = r.dimensions[0];
 check(!!d && d.points.length === 2 && d.points[0].guid === elemB && d.points[0].element === line25 && near(d.points[1].point.x, 1) && near(d.points[0].onLine?.x ?? 0, 4) && near(d.linePoint.y, 3) && near(d.direction.x, 1), "a dimension's points in order, projected onto its line");
 const lv = r.levelDimensions[0];
@@ -436,6 +462,10 @@ if (folder) {
     check(pens === penN, `file ${i + 1}: pens are 1..255 (${pens}/${penN})`);
     const radii = r.arcs.filter((x) => x.radius > 0 && x.radius < 1e5 && x.ratio > 0 && x.ratio < 100).length;
     check(radii === r.arcs.length, `file ${i + 1}: arc radii and ratios are sane (${radii}/${r.arcs.length})`);
+    const arcData = new Map((objs.get(ARC) ?? []).map((o) => [o.guid, o.data]));
+    const ends = r.arcs.flatMap((x) => { const off = offItsEnds(arcData.get(x.guid)!, x); return off === null ? [] : [{ off, ellipse: Math.abs(x.ratio - 1) > 1e-6 }]; });
+    const off = ends.filter((e) => e.off > 1e-6);
+    check(off.length === 0, `file ${i + 1}: arcs run between the ends their records keep (${ends.length - off.length}/${ends.length}, ${ends.filter((e) => e.ellipse).length} of ellipses; the furthest off ${Math.max(0, ...ends.map((e) => e.off))} m)`);
 
     // the runs cover the paragraphs; the break between paragraphs (and sometimes one at the end) isn't in a run.
     // A break is \r, or \r\n (Graphisoft Japan's structural sample has CRLF breaks, two characters, and the app
@@ -448,6 +478,9 @@ if (folder) {
     const sizes = r.texts.filter((x) => x.runs.every((run) => run.size > 0 && run.size < 1000 && run.font.length > 0)).length;
     console.log(`  texts: ${runsCover}/${r.texts.length} with runs covering the text, ${sizes}/${r.texts.length} with sane sizes and fonts`);
     check(sizes === r.texts.length, `file ${i + 1}: text sizes and fonts are sane`);
+    // millimetres of paper are 0.2 and more in the public samples, metres of a layout 0.0015 to 0.004
+    const units = r.texts.filter((x) => x.runs.every((run) => (x.onPaper ? run.size >= 0.1 : run.size < 0.1))).length;
+    check(units === r.texts.length, `file ${i + 1}: texts sized in metres of their drawing are told from those in millimetres of paper (${units}/${r.texts.length}, ${r.texts.filter((x) => !x.onPaper).length} in metres)`);
     // the text records: justification, line spacing and run styles by value, the labels and the area texts
     const tally = (xs: readonly string[]): string => {
       const m = new Map<string, number>();
