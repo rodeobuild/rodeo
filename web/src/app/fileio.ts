@@ -4,7 +4,7 @@
 import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "@rodeo.build/dxf/read";
 import { h } from "./dom.ts";
 import { warmFormatsOfTypes, warmRecentFormats } from "./formatWarm.ts";
-import { inMobileShell, shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
+import { inMobileShell, shell, type Shell, type ShellEvents, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
 import { askSaveFormat } from "./saveFormatDialog.ts";
@@ -495,12 +495,23 @@ interface HandleItem {
   getAsFileSystemHandle?(): Promise<FileSystemHandle | null>;
 }
 
+/** A file handed to the page, read when its turn to open comes. */
+export interface HandedFile {
+  readonly name: string;
+  /** the file, when it is at hand already (one dropped in a browser) */
+  readonly file?: File;
+  load(): Promise<{ readonly file: File; readonly handle: FileSystemFileHandle | null }>;
+}
+
+/** How files came: "dropped" on the window, or "opened" from outside it (a double click in the file manager). */
+export type HandedHow = "dropped" | "opened";
+
 /**
- * Calls onFile for the first file dropped anywhere in the window, with its handle
- * where the browser offers one (null otherwise) and every file dropped with it. Shows the drop
- * overlay while dragging.
+ * Calls onFiles with the files dropped together anywhere in the window, each with its handle where the
+ * browser offers one, and in the desktop app with those the system hands over too. Shows the drop overlay
+ * while dragging.
  */
-export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]) => void): void {
+export function installFileDrop(onFiles: (files: readonly HandedFile[], how: HandedHow) => void): void {
   const overlay = document.getElementById("drop-overlay");
   let depth = 0;
   const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
@@ -532,13 +543,19 @@ export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemF
     e.preventDefault();
     depth = 0;
     setOverlay(false);
-    const item = e.dataTransfer?.items[0] as (DataTransferItem & HandleItem) | undefined;
-    const handle = (item?.getAsFileSystemHandle?.() ?? Promise.resolve(null)).then(
-      (h) => (h?.kind === "file" ? (h as FileSystemFileHandle) : null),
-      () => null,
-    );
-    const all = [...(e.dataTransfer?.files ?? [])];
-    if (all[0]) onFile(all[0], handle, all);
+    // the handles are asked for now, all of them: once the event is over the browser gives none
+    const handles = [...(e.dataTransfer?.items ?? [])]
+      .filter((item) => item.kind === "file")
+      .map((item) => ((item as DataTransferItem & HandleItem).getAsFileSystemHandle?.() ?? Promise.resolve(null)).catch(() => null));
+    const files = [...(e.dataTransfer?.files ?? [])].map((file, i): HandedFile => ({
+      name: file.name,
+      file,
+      load: async () => {
+        const handle = await handles[i];
+        return { file, handle: handle?.kind === "file" && handle.name === file.name ? (handle as FileSystemFileHandle) : null };
+      },
+    }));
+    if (files.length) onFiles(files, "dropped");
   });
 
   const sh = shell();
@@ -549,22 +566,12 @@ export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemF
     if (on) warmRecentFormats();
     setOverlay(on);
   });
-  const deliver = async (refs: readonly ShellFile[]): Promise<void> => {
-    const got: { name: string; file: File; handle: FileSystemFileHandle }[] = [];
-    for (const ref of refs) {
-      try {
-        got.push(await picked(ref));
-      } catch (err) {
-        console.error(err);
-        toast(`Could not open ${ref.name}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    const first = got[0];
-    if (first) onFile(first.file, Promise.resolve(first.handle), got.map((g) => g.file));
+  const deliver = (refs: ShellEvents["open"]): void => {
+    if (!refs.length) return;
+    const files = refs.map(({ dropped: _, ...ref }): HandedFile => ({ name: ref.name, load: () => picked(ref) }));
+    onFiles(files, refs.some((ref) => ref.dropped) ? "dropped" : "opened");
   };
-  sh.on("open", (refs) => {
-    void deliver(refs);
-  });
+  sh.on("open", deliver);
   // the files the app was started with, or handed over before the page was ready: after the listener above
   sh.call("pending_take", {}).then(deliver, (err: unknown) => console.error(err));
 }

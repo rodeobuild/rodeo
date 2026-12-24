@@ -11,6 +11,7 @@ import { archicadBuildingOfFile, routesBuilding } from "./buildingRoute.ts";
 import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "./attributes.ts";
 import { imageFillKeys, libraryImages, textureKeys } from "./imageColors.ts";
+import { withPartPictures } from "./partPictures.ts";
 import { isRof, type ReadRange } from "./pln.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -20,6 +21,8 @@ import { readArchicad } from "./read.ts";
 export interface LibraryPicture {
   bytes: Uint8Array;
   mime: string;
+  /** its alpha cuts it out (a leaf, a photo tree): the texture image gets a mask where the picture is see-through at all */
+  cutOut?: boolean;
 }
 
 /**
@@ -101,5 +104,5 @@ export async function readArchicadModel(read: ReadRange, size: number, fileName:
   progress?.("Sorting the elements");
   const imageColors = (await pictures?.imageFillColors(libraryImages(r, imageFillKeys(r)))) ?? new Map<string, Rgb>();
   const textureImages = (await pictures?.surfaceTextureImages(libraryImages(r, textureKeys(r)))) ?? new Map<string, TextureImage>();
-  return archicadBuilding(r, fileName, paletteOf(openVwx(blankDrawing("mm"))), imageColors, textureImages);
+  return withPartPictures(archicadBuilding(r, fileName, paletteOf(openVwx(blankDrawing("mm"))), imageColors, textureImages), () => r.library ?? [], pictures);
 }

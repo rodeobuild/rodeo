@@ -554,19 +554,30 @@ h3 {
   }
 }
 
-/* Plan | Model | Render: what the drawing behind shows */
+/* what the drawing behind shows: the project, then Plan | Model | Render */
 .modes {
   position: absolute;
   left: 50%;
   bottom: 36px;
   display: flex;
-  gap: 2px;
+  gap: 4px;
   padding: 4px;
   transform: translateX(-50%);
   background: var(--chrome);
   border: 1px solid var(--chrome-border);
   border-radius: 14px;
   box-shadow: var(--shadow-1);
+}
+
+.modes-set {
+  display: flex;
+  gap: 2px;
+}
+
+.modes-rule {
+  width: 1px;
+  margin: 6px 0;
+  background: var(--divider);
 }
 
 .modes button {
@@ -580,6 +591,23 @@ h3 {
   transition:
     background var(--dur-2) ease,
     color var(--dur-2) ease;
+}
+
+.modes button[data-project] {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+}
+
+.modes svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .modes button:hover {

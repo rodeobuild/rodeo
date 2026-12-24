@@ -14,7 +14,7 @@ import { loadTemplate } from "./template.ts";
 /** The guide's index page: README.md, under this key (its lower-case name without .md). */
 const INDEX = "readme";
 const GUIDE_NAME = "Rodeo user guide";
-const INDEX_TITLE = "Rodeo user guide: draw, model and render in your browser";
+const INDEX_TITLE = "Rodeo user guide: draw, model and render";
 const EDIT_BASE = "https://github.com/rodeobuild/rodeo/blob/main/docs/guide/";
 /** the longest meta description, in characters; longer ones are cut at a word */
 const DESCRIPTION_MAX = 155;

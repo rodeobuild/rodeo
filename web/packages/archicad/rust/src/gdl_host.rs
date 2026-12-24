@@ -451,6 +451,11 @@ impl<'a> Library<'a> {
     }
 
     /// host.ts's find(part): the file a placed part uses, by content GUID, main or revision GUID, ancestry, then name.
+    /// Whether the project packs its libraries (an archive) and the part isn't in them (building.ts's runOf.missing).
+    pub fn missing(&self, part: &PartIn) -> bool {
+        self.files.iter().any(|f| f.library.as_ref().is_some_and(|l| !l.is_empty())) && self.find(part).is_none()
+    }
+
     fn find(&self, part: &PartIn) -> Option<Found<'_, 'a>> {
         let u = part.lib.as_ref()?;
         if let Some(c) = self.content_of(&u.file_name, &u.main) {
@@ -895,6 +900,7 @@ fn drawing(
     let Some(prog) = prog else { return Ok(out) };
     let script = if kind_3d { ScriptKind::ThreeD } else { ScriptKind::TwoD };
     let mut rt = Runtime::new(script);
+    rt.materials.file = file.file_name.clone();
     let mut state_vars = copy_vars(vars);
     let globals = globals_for(lib, part, file, context, owned, angle);
     let macro_of = |n: &[u16]| lib.macro_for(n, file.library.as_ref());
@@ -984,11 +990,14 @@ pub fn part_run_tree(run: &PartRun) -> Tree {
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let look = Obj::new()
+                let mut look = Obj::new()
                     .set("rgb", Tree::Nums(m.rgb.to_vec()))
                     .set("transparency", m.transparency)
                     .set("textured", m.textured)
                     .set("cutOut", m.cut_out);
+                if let Some(p) = &m.picture {
+                    look = look.set("picture", crate::gdl::interp::picture_tree(p));
+                }
                 Tree::Arr(vec![Tree::Num(PartMaterials::BASE + i as f64), look.into()])
             })
             .collect(),

@@ -272,7 +272,7 @@ pub fn start_opened(app: &AppHandle) {
             return;
         };
         let paths: Vec<PathBuf> = uris.iter().filter_map(|uri| adopt(&app, uri)).collect();
-        crate::deliver(&app, paths);
+        crate::deliver(&app, paths, crate::Handed::Opened);
     });
 }
 

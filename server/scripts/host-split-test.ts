@@ -268,7 +268,7 @@ try {
     assert.ok(!r.body.includes("EDITOR-PAGE"));
     assert.ok(r.body.includes(`<meta name="rodeo-app" content="http://${APP}">`));
     assert.ok(r.body.includes(`<link rel="canonical" href="http://${SITE}/">`));
-    assert.ok(r.body.includes("<title>Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files</title>"));
+    assert.ok(r.body.includes("<title>Rodeo: free CAD that opens Vectorworks, DWG and Revit files</title>"));
   });
 
   await check("site /: the landing page's headers keep it out of the editor's offline copy", async () => {

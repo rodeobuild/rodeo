@@ -11,6 +11,9 @@ import { averageOf } from "@rodeo.build/archicad/imageColors";
 /** the longest side a texture's picture keeps; a bigger one is shrunk to it */
 const MAX_TEXTURE = 2048;
 
+/** the share of a picture that must be clear for its alpha to cut it out */
+const CLEAR_SHARE = 0.002;
+
 /** the square an image is shrunk to before its pixels are averaged */
 const SAMPLE = 64;
 
@@ -18,6 +21,8 @@ const SAMPLE = 64;
 export interface LibraryPicture {
   bytes: Uint8Array;
   mime: string;
+  /** its alpha cuts it out */
+  cutOut?: boolean;
 }
 
 /** Whether pictures can be decoded here (a canvas: in a page or a worker, not under Node). */
@@ -51,7 +56,7 @@ export async function imageFillColors(files: ReadonlyMap<string, LibraryPicture>
 /**
  * Each surface texture's picture (by imageFileKey) as a texture image: a PNG or JPEG kept as it is,
  * any other picture the browser opens as a PNG, one over MAX_TEXTURE pixels shrunk to it; with its
- * average colour and its previews.
+ * average colour and its previews, and one cut out by its alpha with its mask.
  */
 export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, TextureImage>> {
   const out = new Map<string, TextureImage>();
@@ -63,13 +68,15 @@ export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPic
         const k = Math.min(1, MAX_TEXTURE / Math.max(bitmap.width, bitmap.height));
         const width = Math.max(1, Math.round(bitmap.width * k));
         const height = Math.max(1, Math.round(bitmap.height * k));
-        const mime = f.mime === "image/jpeg" ? "image/jpeg" : "image/png";
-        const image = k === 1 && mime === f.mime ? f.bytes : await drawn(bitmap, width, height, mime);
+        const mask = f.cutOut ? await maskOf(bitmap, width, height) : null;
+        const mime = mask || f.mime === "image/jpeg" ? "image/jpeg" : "image/png";
         const sample = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true })!;
         sample.imageSmoothingQuality = "high";
         sample.drawImage(bitmap, 0, 0, 16, 16);
         const c = averageOf(sample.getImageData(0, 0, 16, 16).data) ?? { r: 128, g: 128, b: 128 };
-        out.set(key, { image, mime, width, height, color: [c.r, c.g, c.b], previews: { large: await preview(bitmap, 256), small: await preview(bitmap, 64) } });
+        // a cut-out picture's clear part takes its average colour, so its edges show no dark rim
+        const image = k === 1 && mime === f.mime && !mask ? f.bytes : await drawn(bitmap, width, height, mime, mask ? `rgb(${c.r} ${c.g} ${c.b})` : undefined);
+        out.set(key, { image, mime, width, height, ...(mask ? { mask } : {}), color: [c.r, c.g, c.b], previews: { large: await preview(bitmap, 256), small: await preview(bitmap, 64) } });
       } finally {
         bitmap.close();
       }
@@ -80,10 +87,34 @@ export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPic
   return out;
 }
 
-/** The picture drawn `width` × `height` and encoded as `mime`. */
-async function drawn(bitmap: ImageBitmap, width: number, height: number, mime: TextureImage["mime"]): Promise<Uint8Array> {
+/** A picture's alpha as a mask `width` × `height`, white where it is solid; null where hardly any of it is clear. */
+async function maskOf(bitmap: ImageBitmap, width: number, height: number): Promise<NonNullable<TextureImage["mask"]> | null> {
+  const c = new OffscreenCanvas(width, height);
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bitmap, 0, 0, width, height);
+  const pixels = g.getImageData(0, 0, width, height);
+  const px = pixels.data;
+  let clear = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3]!;
+    if (a < 128) clear++;
+    px[i] = px[i + 1] = px[i + 2] = a;
+    px[i + 3] = 255;
+  }
+  if (clear < CLEAR_SHARE * width * height) return null;
+  g.putImageData(pixels, 0, 0);
+  return { image: new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer()), mime: "image/png", width, height };
+}
+
+/** The picture drawn `width` × `height` and encoded as `mime`, over `ground` where it is see-through. */
+async function drawn(bitmap: ImageBitmap, width: number, height: number, mime: TextureImage["mime"], ground?: string): Promise<Uint8Array> {
   const c = new OffscreenCanvas(width, height);
   const g = c.getContext("2d")!;
+  if (ground) {
+    g.fillStyle = ground;
+    g.fillRect(0, 0, width, height);
+  }
   g.imageSmoothingQuality = "high";
   g.drawImage(bitmap, 0, 0, width, height);
   return new Uint8Array(await (await c.convertToBlob({ type: mime, quality: 0.9 })).arrayBuffer());

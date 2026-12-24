@@ -490,6 +490,8 @@ function callMacro(c: Extract<Ins, { op: "call" }>, env: Env): void {
   // for the caller to GET (m_DSProfiles puts a downspout's outline for the gutter that calls it).
   const buffer = ctx.opts.buffer;
   const callersBuffer = buffer.splice(0);
+  const { materials } = ctx.opts;
+  if (materials) materials.macros++;
   try {
     // The macro's script of the caller's kind, which holds its master in front of it (see MacroPart);
     // from a master script, or when it has no script of that kind, only the master runs.
@@ -497,6 +499,7 @@ function callMacro(c: Extract<Ins, { op: "call" }>, env: Env): void {
     else if (env.kind === "2d" && part.script2d) rets = runScript(part.script2d, "2d");
     else if (part.master) rets = runScript(part.master, "master");
   } finally {
+    if (materials) materials.macros--;
     space.restore(depth);
     space.base = base;
     Object.assign(state, savedState);
@@ -740,17 +743,27 @@ registerCommands({
     const general = kind === 0;
     const texture = general ? (type >= 10 ? v[18] : undefined) : type >= 10 ? v[5] : undefined;
     const mask = texture !== undefined && texture > 0 ? rt.materials.textureMask(texture) : undefined;
+    const picture = mask !== undefined ? rt.materials.texturePicture(texture!) : undefined;
     rt.materials.define(name, {
       rgb: [clamp(v[0]), clamp(v[1]), clamp(v[2])],
       transparency: general ? clamp(v[6]) : kind === 4 ? 0.7 : 0,
       textured: mask !== undefined,
       cutOut: mask !== undefined && (mask & 1) === 1,
+      ...(picture ? { picture } : {}),
     });
   },
   // DEFINE TEXTURE name picture, width, height, mask, angle: a picture a material can be painted with
   "DEFINE TEXTURE": (rt, args) => {
     if (args.length < 1) return;
-    rt.materials.defineTexture(rt.string(args[0]), args.length > 4 ? rt.number(args[4]) : 0);
+    const name = rt.string(args[0]);
+    const mask = args.length > 4 ? rt.number(args[4]) : 0;
+    if (args.length < 4) return void rt.materials.defineTexture(name, mask);
+    const shown = rt.value(args[1]);
+    const width = rt.number(args[2]);
+    const height = rt.number(args[3]);
+    const { file, macros } = rt.materials;
+    const key = typeof shown === "string" ? shown.trim() : typeof shown === "number" && Number.isInteger(shown) && shown > 0 && file && !macros ? `${file}#${shown}` : "";
+    rt.materials.defineTexture(name, mask, key && width > 0 && width < 1e6 && height > 0 && height < 1e6 ? { key, width, height } : undefined);
   },
   "SET MATERIAL": (rt, args) => {
     if (args.length) rt.state.material = indexOrName(rt, args[0], "material");

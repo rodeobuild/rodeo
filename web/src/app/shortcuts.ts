@@ -5,18 +5,18 @@
 // sets it (menubar.ts, menuKeys.ts), also while a field has focus: a field keeps
 // its own editing keys (see fieldCombination).
 
-import { store } from "./state.ts";
+import { setViz, store } from "./state.ts";
 import { toolForKey } from "./toolKeys.ts";
 import type { View } from "./view.ts";
 import type { ToolController } from "./tools.ts";
-import { deleteObjects, moveObjects, redo, setSelection, ZOOM_STEP, zoomBy } from "./commands.ts";
+import { deleteObjects, moveObjects, redo, setSelection, ZOOM_STEP, zoomStep } from "./commands.ts";
 import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
 import { ownLayout } from "./ownLayout.ts";
 import { toast } from "./toast.ts";
 import { runMenuCommand } from "./menubar.ts";
-import { padView } from "./padView.ts";
+import { padCommand, padView } from "./padView.ts";
 import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
 
 export interface ShortcutActions {
@@ -132,10 +132,10 @@ function handleModified(e: KeyboardEvent, deps: ShortcutDeps): boolean {
       redo();
       return true;
     case "+":
-      zoomBy(deps.view, ZOOM_STEP);
+      zoomStep(deps.view, ZOOM_STEP);
       return true;
     case "_":
-      zoomBy(deps.view, 1 / ZOOM_STEP);
+      zoomStep(deps.view, 1 / ZOOM_STEP);
       return true;
     default:
       return false;
@@ -244,6 +244,13 @@ export function installShortcuts(deps: ShortcutDeps): void {
       return;
     }
     if (e.metaKey || e.ctrlKey) {
+      // Ctrl and the number pad's corners or 5: the view from below, before Ctrl+5 as the menus have it
+      const below = e.ctrlKey && !e.metaKey ? padView(e) : null;
+      if (below !== null) {
+        e.preventDefault();
+        if (!e.repeat) runMenuCommand(below);
+        return;
+      }
       const undoes = e.code === "KeyZ" && !e.shiftKey && !e.altKey;
       if ((undoes && deps.controller.takeBack()) || handleModified(e, deps)) e.preventDefault();
       return;
@@ -267,6 +274,15 @@ export function installShortcuts(deps: ShortcutDeps): void {
     if (view !== null) {
       e.preventDefault();
       if (!lookKey(e) && !e.repeat) runMenuCommand(view);
+      return;
+    }
+    const pad = padCommand(e);
+    if (pad !== null || (e.code === "NumpadMultiply" && store.view3d)) {
+      e.preventDefault();
+      if (lookKey(e)) return;
+      if (pad !== null) runMenuCommand(pad);
+      // the lens stays as it was for when it changes back
+      else if (!e.repeat) setViz(store.viz3d.projection === "perspective" ? { projection: "orthogonal", oblique: null } : { projection: "perspective" });
       return;
     }
 

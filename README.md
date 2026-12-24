@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <b>Free, open-source CAD that runs in your browser and on your desktop.</b><br>
-  2D drafting, 3D modelling, sheets and rendering. Opens files from Vectorworks, AutoCAD, Revit, Archicad, SketchUp, Rhino and more, and works like the program you already know.
+  <b>CAD, set loose.</b><br>
+  Free and open source: 2D drafting, 3D modelling, sheets and rendering. Opens files from Vectorworks, AutoCAD, Revit, Archicad, SketchUp, Rhino and more, and works like the program you already know.
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 
 <p align="center">
   <a href="https://app.rodeo.build"><img src="docs/img/rodeo-editor.webp" alt="The Rodeo editor with a house model path traced in the 3D view and the Render palette open beside it" width="100%"></a>
-  <br><sub>A house opened from IFC and path traced on the graphics card, in a browser tab. Model: AC20-FZK-Haus, Karlsruhe Institute of Technology.</sub>
+  <br><sub>A house opened from IFC and path traced in Rodeo on the graphics card. Model: AC20-FZK-Haus, Karlsruhe Institute of Technology.</sub>
 </p>
 
 ## What is Rodeo?
 
-Rodeo is a CAD app for drawing and modelling buildings, sites, interiors, stages and parts. It has the tools of a full desktop CAD program (walls, doors and windows, dimensions, sheets and viewports, worksheets and schedules, 3D solids, rendering) and runs in a browser tab, with no install and no account.
+Rodeo is a CAD app for drawing and modelling buildings, sites, interiors, stages and parts. It has the tools of a full desktop CAD program (walls, doors and windows, dimensions, sheets and viewports, worksheets and schedules, 3D solids, rendering), free, on the web and on the desktop, with no account.
 
 It opens the files of the programs people already use and saves to them, so you can open a drawing someone sent you without owning the program it came from, change it, and send it back. Files you open stay on your computer unless you save them to the cloud.
 
@@ -85,7 +85,7 @@ The byte-level notes for Vectorworks are in [FORMAT.md](FORMAT.md), and the `.ro
 
 ## Get Rodeo
 
-- **In the browser:** [app.rodeo.build](https://app.rodeo.build). No account needed.
+- **On the web:** [app.rodeo.build](https://app.rodeo.build). Nothing to install, no account needed.
 - **Desktop:** download "Rodeo desktop" for macOS, Windows or Linux from the [releases page](https://github.com/rodeobuild/rodeo/releases). It works with the network off ([desktop/README.md](desktop/README.md)).
 - **Convert files** without opening them at [rodeo.build/convert](https://rodeo.build/convert), or from a terminal:
 

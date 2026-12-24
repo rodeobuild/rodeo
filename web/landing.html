@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files</title>
+    <title>Rodeo: free CAD that opens Vectorworks, DWG and Revit files</title>
     <meta name="theme-color" content="#0b0c0e" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
@@ -27,7 +27,7 @@
   <body>
     <a class="skip" href="#main">Skip to the page</a>
 
-    <!-- the one 3D drawing behind the top of the page: a plan that stands up, is rendered and lands on its site (scene/) -->
+    <!-- the 3D drawing behind the top of the page: a plan that stands up and is rendered, one project after another (scene/) -->
     <canvas class="stage" id="stage" aria-hidden="true"></canvas>
 
     <header class="nav" id="nav">
@@ -70,23 +70,37 @@
     </header>
 
     <main id="main">
-      <!-- ---- the hero: the building draws itself, stands up and is rendered ---- -->
+      <!-- ---- the hero: a house, a stage and a gearbox draw themselves, stand up and are rendered ---- -->
       <section class="hero" id="top">
         <div class="hero-copy">
           <a class="pill" href="https://github.com/rodeobuild/rodeo"><span class="pill-dot" aria-hidden="true"></span>Free and open source</a>
           <h1 class="display">CAD,<br />set&nbsp;loose.</h1>
-          <p class="lede">One free app that opens Vectorworks, AutoCAD, Revit, SketchUp and Rhino files. Draw, model and render in your browser.</p>
+          <p class="lede">Draw a house, a stage or a gearbox in one free app. It opens Vectorworks, AutoCAD, Revit, SketchUp and Rhino files.</p>
           <div class="cta">
             <a class="btn primary big" data-app href="https://app.rodeo.build/">Open Rodeo<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
             <a class="btn quiet big" data-download href="#desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span data-download-label>Download</span></a>
           </div>
           <p class="fine">No account. Your files stay on your computer.</p>
         </div>
-        <!-- what the drawing behind is showing, and a way to choose it -->
-        <div class="modes" id="modes" role="group" aria-label="Show the building as">
-          <button type="button" data-mode="plan" aria-pressed="false">Plan</button>
-          <button type="button" data-mode="model" aria-pressed="false">Model</button>
-          <button type="button" data-mode="render" aria-pressed="true">Render</button>
+        <!-- what the drawing behind is showing: which project, and how -->
+        <div class="modes">
+          <div class="modes-set" id="projects" role="group" aria-label="Project">
+            <button type="button" data-project="house" aria-pressed="true" aria-label="House" title="House">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.2 10 3.4l7 5.8M5 7.8v8.7h10V7.8M8.4 16.5v-4.6h3.2v4.6" /></svg>
+            </button>
+            <button type="button" data-project="stage" aria-pressed="false" aria-label="Stage" title="Stage">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2.8h14M12 2.8v2.4" /><path transform="rotate(32 12 7.4)" d="M9.5 5.2h5v4.4h-5zM9.3 12l-1.7 5M12 12v5.4M14.7 12l1.7 5" /></svg>
+            </button>
+            <button type="button" data-project="gears" aria-pressed="false" aria-label="Gearbox" title="Gearbox">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.7 4.7L9 2.5L11 2.5L11.3 4.7L12.8 5.3L14.6 4L16 5.4L14.7 7.2L15.3 8.7L17.5 9L17.5 11L15.3 11.3L14.7 12.8L16 14.6L14.6 16L12.8 14.7L11.3 15.3L11 17.5L9 17.5L8.7 15.3L7.2 14.7L5.4 16L4 14.6L5.3 12.8L4.7 11.3L2.5 11L2.5 9L4.7 8.7L5.3 7.2L4 5.4L5.4 4L7.2 5.3Z" /><circle cx="10" cy="10" r="2.3" /></svg>
+            </button>
+          </div>
+          <span class="modes-rule" aria-hidden="true"></span>
+          <div class="modes-set" id="modes" role="group" aria-label="Show it as">
+            <button type="button" data-mode="plan" aria-pressed="false">Plan</button>
+            <button type="button" data-mode="model" aria-pressed="false">Model</button>
+            <button type="button" data-mode="render" aria-pressed="true">Render</button>
+          </div>
         </div>
         <div class="hud" id="hud" aria-hidden="true"><span>X <b id="hud-x">0</b></span><span>Y <b id="hud-y">0</b></span><span class="hud-snap" id="hud-snap"></span></div>
         <div class="scroll-cue" aria-hidden="true"><span></span></div>
@@ -111,7 +125,7 @@
         <article class="beat" data-beat="render">
           <div class="beat-card">
             <span class="tag"><b>03</b> Render</span>
-            <h2>Render in the tab.</h2>
+            <h2>Render where you draw.</h2>
             <p>Live shading and path tracing on your own graphics card. No farm, no queue.</p>
           </div>
         </article>
@@ -130,7 +144,7 @@
           <header class="band-head" data-reveal>
             <span class="tag"><b>05</b> Formats</span>
             <h2>Any file in. Any file out.</h2>
-            <p>Vectorworks, DWG, Revit, SketchUp, Rhino, Archicad, IFC, STEP and more, read in your browser and never uploaded.</p>
+            <p>Vectorworks, DWG, Revit, SketchUp, Rhino, Archicad, IFC, STEP and more, read on your own computer and never uploaded.</p>
           </header>
           <div class="fx fx-formats" data-fx="formats" data-reveal></div>
         </section>
@@ -270,7 +284,7 @@
           <div class="foot-grid">
             <div class="foot-col">
               <h4>Rodeo</h4>
-              <a data-app href="https://app.rodeo.build/">Open in the browser</a>
+              <a data-app href="https://app.rodeo.build/">Open Rodeo</a>
               <a href="#desktop">Desktop app</a>
               <a href="/gallery">Gallery</a>
               <a href="/guide">User guide</a>

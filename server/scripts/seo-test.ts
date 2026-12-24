@@ -195,7 +195,7 @@ try {
         assert.equal(home.status, 200);
         const title = titlesIn(home.body);
         assert.equal(title.count, 1);
-        assert.equal(title.text, "Rodeo: free browser CAD that opens Vectorworks (VWX) files");
+        assert.equal(title.text, "Rodeo: free CAD that opens Vectorworks (VWX) files");
         assert.equal(home.body.match(/rel="canonical"/g)?.length ?? 0, 1);
         assert.equal(home.body.match(/property="og:title"/g)?.length ?? 0, 1);
         assert.equal(jsonLdIn(home.body).length, 1);

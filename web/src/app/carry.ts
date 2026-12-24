@@ -19,7 +19,7 @@ export interface CarriedDrawing {
   /** the file it was read from or last saved to: read again when `bytes` isn't kept, and where Save writes */
   readonly handle?: FileSystemFileHandle;
   /** the drawing itself, when nothing else holds it as it is (unsaved changes, or no file) */
-  readonly bytes?: Uint8Array;
+  readonly bytes?: Uint8Array | Blob;
   /** it was view only (a share link's drawing): it comes back view only, under the same label */
   readonly viewOnly?: { readonly label?: string };
   /** where it came from, when it comes back without that link ("Google Drive") */
@@ -136,6 +136,6 @@ async function clearLeftBehind(keep: string | null): Promise<void> {
 
 /** Keeps a carried drawing's unsaved changes as a recovery copy, offered as one left by a crash (a browser's copies only). */
 export async function keepAsRecoveryCopy(c: CarriedDrawing, savedAt: number): Promise<void> {
-  if (shell() || !c.bytes) return;
+  if (shell() || !(c.bytes instanceof Uint8Array)) return;
   await writeBackup(c.backupKey ?? crypto.randomUUID(), { name: c.name, bytes: c.bytes, savedAt });
 }

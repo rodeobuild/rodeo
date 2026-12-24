@@ -14,7 +14,7 @@ use crate::building_placed::own_panel_object;
 use crate::building_geom::{fnum, pt_value, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
 use crate::building_solid::{solid_stage, split_mesh_surfaces, Parts};
-use crate::solid_operations::SolidOperation;
+use crate::solid_operations::SolidOperations;
 use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
 use crate::classifications::read_classifications_value;
@@ -650,7 +650,7 @@ pub(crate) fn objects_stages(
     drawing: &mut Vec<Value>,
     cut: u32,
     drafting: Option<DraftingIn<'_>>,
-    solid: Option<&[SolidOperation]>,
+    solid: Option<&SolidOperations>,
     mut stream: Option<&mut Streamed>,
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
@@ -687,7 +687,7 @@ pub(crate) fn objects_stages(
     }
     // archicadBuilding's meshes' surfaces split (building_solid.rs split_mesh_surfaces): after the solid operations when there are
     // some; with none, before the objects so far are streamed out below (a streamed model has no solid operations)
-    let solids_run = solid.is_some_and(|ops| !ops.is_empty());
+    let solids_run = solid.is_some_and(|ops| !ops.cuts_nothing());
     if !solids_run {
         split_mesh_surfaces(setup, objects);
     }
@@ -752,7 +752,7 @@ pub(crate) fn objects_stages(
     // archicadBuilding's solid element operations, after archicadObjects and before the drafting (building_solid.rs)
     if let Some(ops) = solid {
         let Stage { walls, hosts, .. } = &mut *stage;
-        solid_stage(setup, ops, Parts { walls, slabs: &mut *slabs, objects: &mut *objects, openings: &mut openings, hosts: hosts.as_slice(), slab_at })?;
+        solid_stage(setup, ops, Parts { walls, slabs: &mut *slabs, objects: &mut *objects, openings: &mut openings, hosts: hosts.as_slice(), slab_at, construction })?;
     }
     if solids_run {
         split_mesh_surfaces(setup, objects);

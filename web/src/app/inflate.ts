@@ -1,8 +1,8 @@
 // Decodes a drawing's chunks in workers as it opens (readContainerStream), several slices at once:
 // a large file opens in a fraction of the time, and the page keeps drawing and its Cancel works
 // meanwhile. The same workers compress the stream as a drawing is written out (writeVwx). They
-// start with the first drawing opened or saved and stay for the next. Where they cannot start,
-// the work is done on the page's thread as before.
+// start with the first drawing opened or saved and stay for the next, until the window is out of
+// sight for a while (asleep.ts). Where they cannot start, the work is done on the page's thread as before.
 
 import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
 import type { Deflate, Inflate } from "@rodeo.build/vwx";
@@ -59,6 +59,13 @@ function stop(pool: readonly Worker[]): void {
   workers = null;
 }
 
+/** Lets the workers go while they have nothing to do, with the memory they hold; the next drawing opened or saved starts them again. */
+export function restInflaters(): void {
+  if (jobs.size > 0 || !workers) return;
+  for (const w of workers) w.terminate();
+  workers = null;
+}
+
 class WorkerFailed extends Error {
   constructor() {
     super("Opening or saving stopped partway. Try again.");
@@ -110,7 +117,8 @@ function own(bytes: Uint8Array): Uint8Array {
 type Work = { chunks: Uint8Array; first: number; at: number } | { raw: Uint8Array };
 
 function post(work: Work): Promise<Uint8Array> {
-  const pool = workers;
+  // (they may have been let go since the drawing's last slice)
+  const pool = start();
   if (!pool) return Promise.reject(new WorkerFailed());
   const id = nextId++;
   const bytes = "raw" in work ? work.raw : work.chunks;

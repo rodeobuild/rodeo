@@ -179,8 +179,11 @@ export interface ShellCommands {
 
 /** What the shell tells the page. */
 export interface ShellEvents {
-  /** files to open: a double click in the file manager, a drop on the window or the app's icon, a second launch */
-  open: ShellFile[];
+  /**
+   * files to open: a double click in the file manager, a drop on the app's icon, a second launch; and, marked
+   * `dropped`, files let go over the window, which come into the drawing open there. (An older shell marks none.)
+   */
+  open: (ShellFile & { readonly dropped?: boolean })[];
   /** files are being dragged over the window (true) or have left it (false) */
   drag: boolean;
   /** the user asked to close the window; the page answers with window_close when that is fine */
@@ -256,6 +259,16 @@ export function inShell(): boolean {
 export function inMobileShell(): boolean {
   const os = wire()?.os;
   return os === "ios" || os === "android";
+}
+
+/**
+ * Whether the page runs in the system's WebKit (the app on a Mac, Linux, iPhone or iPad). WebKit ends a page that
+ * holds more than about 4 GB once its window has been out of sight for 8 minutes, whatever the computer has; in
+ * front it allows about 16 GB (WebKit's MemoryPressureHandler.cpp and PerformanceMonitor.cpp).
+ */
+export function inWebKitShell(): boolean {
+  const os = wire()?.os;
+  return os !== undefined && os !== "windows" && os !== "android";
 }
 
 /**

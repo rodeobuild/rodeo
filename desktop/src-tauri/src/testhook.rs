@@ -74,7 +74,9 @@ pub fn start(app: &AppHandle) {
                     (200, eval(&app, &body, timeout))
                 }
                 ("POST", "/open") => {
-                    crate::deliver(&app, vec![PathBuf::from(body.trim_end())]);
+                    // a path a line, opened together; ?drop lets go of them over the window
+                    let how = if query.contains("drop") { crate::Handed::Dropped } else { crate::Handed::Opened };
+                    crate::deliver(&app, body.lines().map(PathBuf::from).collect(), how);
                     (200, "{}".to_string())
                 }
                 // what the red close button does: the window's own close, which the page is asked about

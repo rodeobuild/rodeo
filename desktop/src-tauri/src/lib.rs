@@ -192,8 +192,28 @@ pub fn emit(app: &AppHandle, event: &str, payload: Value) {
     }
 }
 
-/// Hands files to the page: emitted as "open" when the page is ready, queued until then.
-pub fn deliver(app: &AppHandle, paths: Vec<PathBuf>) {
+/// How files came to the app. The page opens each file it is handed as a drawing of its own; one dropped on the
+/// window over a drawing is brought into that drawing instead, so a drop is marked.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Handed {
+    /// a double click, Open With, a drop on the app's icon, the command line, another app
+    Opened,
+    /// let go over the window
+    Dropped,
+}
+
+/// A file as the page hears of it in an "open" event: marked `dropped` when it was, and otherwise as pending_take gives it.
+fn as_handed(file: &ShellFile, how: Handed) -> Value {
+    let mut file = json!(file);
+    if how == Handed::Dropped {
+        file["dropped"] = json!(true);
+    }
+    file
+}
+
+/// Hands files to the page: emitted as "open" when the page is ready, queued until then (no drawing is
+/// open yet, so how they came no longer matters).
+pub fn deliver(app: &AppHandle, paths: Vec<PathBuf>, how: Handed) {
     let shell = app.state::<Shell>();
     let paths: Vec<PathBuf> = paths.into_iter().filter(|p| p.is_file()).collect();
     if paths.is_empty() {
@@ -207,7 +227,7 @@ pub fn deliver(app: &AppHandle, paths: Vec<PathBuf>) {
             return;
         }
     }
-    let files: Vec<ShellFile> = paths.iter().filter_map(|p| shell.describe_path(p).ok()).collect();
+    let files = paths.iter().filter_map(|p| shell.describe_path(p).ok()).map(|file| as_handed(&file, how)).collect::<Vec<_>>();
     emit(app, "open", json!(files));
 }
 
@@ -334,7 +354,7 @@ pub fn run() {
                 })
                 .filter_map(|path| std::fs::canonicalize(path).ok())
                 .collect();
-            deliver(app, paths);
+            deliver(app, paths, Handed::Opened);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -461,7 +481,7 @@ pub fn run() {
                     DragDropEvent::Leave => emit(&events_app, "drag", json!(false)),
                     DragDropEvent::Drop { paths, .. } => {
                         emit(&events_app, "drag", json!(false));
-                        deliver(&events_app, paths.clone());
+                        deliver(&events_app, paths.clone(), Handed::Dropped);
                     }
                     _ => {}
                 },
@@ -475,7 +495,7 @@ pub fn run() {
                     .skip(1)
                     .filter_map(|arg| std::fs::canonicalize(PathBuf::from(arg)).ok())
                     .collect();
-                deliver(&handle, startup);
+                deliver(&handle, startup, Handed::Opened);
             }
 
             #[cfg(feature = "testhook")]
@@ -559,7 +579,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {
                 let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
-                deliver(app, paths);
+                deliver(app, paths, Handed::Opened);
             }
             // iOS: a file opened from Files or handed over by another app. It comes with a grant
             // that must be taken up before the file can be read; that asks the system and waits,
@@ -574,7 +594,7 @@ pub fn run() {
                         .filter(|u| !auth::arrived(&app, u))
                         .filter_map(|u| ios::adopt(&app, u))
                         .collect();
-                    deliver(&app, paths);
+                    deliver(&app, paths, Handed::Opened);
                 });
             }
             // Quit the system asks for (the Dock, a log-out, an AppleScript quit where the window
@@ -596,7 +616,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, as_handed, Handed, ShellFile};
     use tauri::Url;
 
     fn allowed_url(text: &str) -> bool {
@@ -612,5 +632,14 @@ mod tests {
         assert!(!allowed_url("tauri://evil"));
         assert!(!allowed_url("file:///etc/passwd"));
         assert!(!allowed_url("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn only_a_file_let_go_over_the_window_is_marked_dropped() {
+        let file = ShellFile { id: "f1".into(), name: "a.dwg".into(), size: 3, modified: 1, folder: "Desktop".into() };
+        assert_eq!(as_handed(&file, Handed::Opened), serde_json::json!(file));
+        let dropped = as_handed(&file, Handed::Dropped);
+        assert_eq!(dropped["dropped"], true);
+        assert_eq!(dropped["name"], "a.dwg");
     }
 }

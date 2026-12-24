@@ -256,7 +256,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       return {
         parts: bodies.map((b) => ({ xyz: b.xyz, starts: b.starts })),
         attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
-        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : boxUvsOf(b, model.materials[b.material!].texture!))) } : {}),
+        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : (b.uvs ?? boxUvsOf(b, model.materials[b.material!].texture!)))) } : {}),
       };
     };
     // elements of one type whose bodies are alike in their own frames: a symbol for two or more. A

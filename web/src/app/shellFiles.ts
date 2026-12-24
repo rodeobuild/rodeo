@@ -428,12 +428,20 @@ export function readByShell(blob: Blob): boolean {
   return blob instanceof ShellBackedFile || blob instanceof ShellBlob;
 }
 
+/** The shell's file each File made here was read from. */
+const refs = new WeakMap<Blob, ShellFile>();
+
+/** The shell's file `blob` was read from, or null: how a drawing made from it can be opened again (asleep.ts). */
+export function shellFileOf(blob: Blob): ShellFile | null {
+  return refs.get(blob) ?? null;
+}
+
 /** The file as the editor reads it: on disk (a ShellBackedFile) when its reader takes slices (ON_DISK), anything else read into memory as a File. */
 export async function fileFor(ref: ShellFile): Promise<File> {
   const src = fileSource(ref);
-  if (ON_DISK.test(ref.name)) return new ShellBackedFile(src);
-  const bytes = await readRange(src, 0, ref.size);
-  return new File([bytes], ref.name, { lastModified: ref.modified });
+  const file = ON_DISK.test(ref.name) ? new ShellBackedFile(src) : new File([await readRange(src, 0, ref.size)], ref.name, { lastModified: ref.modified });
+  refs.set(file, ref);
+  return file;
 }
 
 /** A file the user chose, as the name, File and handle the browser's picker gives. */

@@ -18,6 +18,7 @@ import { imageFillKeys, libraryImages, textureKeys } from "@rodeo.build/archicad
 import type { DashedLine } from "@rodeo.build/archicad/lineTypes";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { decodesPictures, imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
+import { withPartPictures } from "@rodeo.build/archicad/partPictures";
 import { readArchicad } from "@rodeo.build/archicad/read";
 import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
@@ -131,7 +132,7 @@ async function typeScriptModel(read: ReadRange, size: number, fileName: string, 
   progress?.("Sorting the elements");
   const imageColors = await imageFillColors(libraryImages(r, imageFillKeys(r)));
   const textureImages = await surfaceTextureImages(libraryImages(r, textureKeys(r)));
-  return archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages);
+  return withPartPictures(archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages), () => r.library ?? [], decodesPictures() ? { surfaceTextureImages } : undefined);
 }
 
 /**

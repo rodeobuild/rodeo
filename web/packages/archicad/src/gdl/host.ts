@@ -531,7 +531,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
   // drawing, so the macros it calls run their script of the same kind.
   const drawing = (context: 2 | 3, kind: "3d" | "2d", stateVars: Map<string, Value>): { bodies: Body3[]; plan: PlanItem[]; materials: PartMaterials; lights: Vec3[] } => {
     const bodies: Body3[] = [];
-    const materials = new PartMaterials();
+    const materials = new PartMaterials(file.fileName);
     const plan: PlanItem[] = [];
     const lights: Vec3[] = [];
     const budget = { left: PART_BUDGET };

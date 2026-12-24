@@ -151,11 +151,11 @@ await check("the header's section links are the six, the same as the English pag
   assert.equal(nav(german), nav(source));
 });
 
-await check("the pages sitemap lists / with /de as its alternate, and keeps its four <url> entries", () => {
+await check("the pages sitemap lists / with /de as its alternate, and keeps its five <url> entries", () => {
   const xml = pagesSitemapXml(PUBLIC);
   assert.ok(xml.includes(`hreflang="de" href="${PUBLIC}/de"`), "/de as an alternate");
   assert.ok(xml.includes(`xmlns:xhtml="http://www.w3.org/1999/xhtml"`));
-  assert.equal((xml.match(/<url>/g) ?? []).length, 4);
+  assert.equal((xml.match(/<url>/g) ?? []).length, 5);
 });
 
 await check("/de and /de/ are landing paths; /de/convert is not", () => {
@@ -252,7 +252,7 @@ try {
     const e = await send(PORT, "/", SITE);
     assert.equal(e.status, 200);
     assert.ok(e.body.includes('<html lang="en">'));
-    assert.ok(e.body.includes("<title>Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files</title>"));
+    assert.ok(e.body.includes("<title>Rodeo: free CAD that opens Vectorworks, DWG and Revit files</title>"));
     assert.ok(e.body.includes(`hreflang="de" href="${PUBLIC}/de"`), "/ names /de");
   });
 

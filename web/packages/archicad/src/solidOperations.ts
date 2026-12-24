@@ -19,6 +19,22 @@
 //
 // then the links section: a u32 length (56), u16 1, tag 04, the link type 20682368…, a u32 count (2), the target's
 // GUID and the operator's, and a 00 byte. A record of another length, link or kind is counted in `problems`.
+//
+// An element trimmed to a roof (Trim Elements to Roof) is a record of its own, read here too as what cuts it, measured on
+// Graphisoft's 26, 27, 28 and 29 samples (124 bytes in every one): the class GUID and the object header (its first
+// section 25 bytes long), then
+//
+//   39  u16 1, u16 1, u16 3, 00         (not read: the same in every record)
+//   46  u32                            what is kept of the element: 0 the part under the roof, 2 all of it (a wall that
+//                                      stands on the roof). 1 was not seen: the part above it, if the numbers follow
+//                                      the API's APITrim_KeepInside, KeepOutside and KeepAll
+//   50  u32 2                           the same of the roof, it seems (all of it kept in every record)
+//   54  u16 1
+//   56  u32, u32                        who made it (0 outside Teamwork) and that user's count (not read)
+//
+// and the links section at 64, laid out as an operation's: link type 5247399d…, the element's GUID and the roof's. A
+// roof joined to a roof is the class c910879173f1ac4aa1d662aa7e7fab80 (link type c1d22f7d…, both u32s 1 or both 2), not
+// read: no sample has two that overlap.
 
 import { f64, hex, u32, type ObjectsByClass } from "./objects.ts";
 
@@ -40,13 +56,28 @@ export interface SolidOperation {
   readonly sweep: 1 | -1 | 0;
 }
 
-/** The file's operations, in stored order, and how many records couldn't be read. */
+/** The class GUID of an element trimmed to a roof. */
+export const ROOF_TRIM_CLASS = "67a3ba1d3d55e64c947c8c24a18df8da";
+/** The link type that names a trim's element and roof. */
+const ROOF_TRIM_LINK = "5247399d89aa96438c3d82238d47921e";
+
+/** An element trimmed to a roof, and what is kept of it: the part under the roof, or all of it. */
+export interface RoofTrim {
+  readonly guid: string;
+  /** the element trimmed */
+  readonly target: string;
+  readonly roof: string;
+  readonly keep: "under" | "all";
+}
+
+/** The file's operations and roof trims, in stored order, and how many records of either couldn't be read. */
 export interface SolidOperations {
   readonly operations: readonly SolidOperation[];
+  readonly trims: readonly RoofTrim[];
   readonly problems: number;
 }
 
-/** The Solid Element Operations of the file's objects (`objects` must hold SOLID_OPERATION_CLASS). */
+/** The Solid Element Operations and roof trims of the file's objects (`objects` must hold SOLID_OPERATION_CLASS and ROOF_TRIM_CLASS). */
 export function readSolidOperations(objects: ObjectsByClass): SolidOperations {
   const operations: SolidOperation[] = [];
   let problems = 0;
@@ -55,7 +86,23 @@ export function readSolidOperations(objects: ObjectsByClass): SolidOperations {
     if (op) operations.push(op);
     else problems++;
   }
-  return { operations, problems };
+  const trims: RoofTrim[] = [];
+  for (const o of objects.get(ROOF_TRIM_CLASS) ?? []) {
+    const trim = trimOf(o.data, o.guid);
+    if (trim) trims.push(trim);
+    else problems++;
+  }
+  return { operations, trims, problems };
+}
+
+function trimOf(d: Uint8Array, guid: string): RoofTrim | null {
+  if (d.length < 39 || u32(d, 35) !== 25) return null;
+  const sec = 64;
+  if (sec + 59 > d.length || u32(d, sec) < 55 || d[sec + 4] !== 1 || d[sec + 5] !== 0 || d[sec + 6] !== 0x04) return null;
+  if (hex(d, sec + 7, 16) !== ROOF_TRIM_LINK || u32(d, sec + 23) !== 2) return null;
+  const keep = u32(d, 46);
+  if ((keep !== 0 && keep !== 2) || u32(d, 50) !== 2) return null;
+  return { guid, target: hex(d, sec + 27, 16), roof: hex(d, sec + 43, 16), keep: keep === 0 ? "under" : "all" };
 }
 
 function operationOf(d: Uint8Array, guid: string): SolidOperation | null {

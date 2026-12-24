@@ -3,7 +3,7 @@
 
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
-import { inShell } from "../platform/shell.ts";
+import { inShell, inWebKitShell, type ShellFile } from "../platform/shell.ts";
 import { warmExportDxf } from "@rodeo.build/dxf/write";
 import type { FbxVersion } from "@rodeo.build/fbx/write";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
@@ -22,15 +22,15 @@ import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportGlb } from "@rodeo.build/gltf";
 import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
-import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
+import { attempt, reconcile, setActiveLayer, setSelection, setZoom3d, zoomStep, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { write3dmFile } from "./rhinoWrite.ts";
 import { writeModelFile } from "./modelWrite.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
-import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
+import { chooseSaveTarget, download, downloadBlob, type HandedFile, type HandedHow, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
 import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
-import { inflater } from "./inflate.ts";
+import { inflater, restInflaters } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
@@ -50,7 +50,7 @@ import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
 import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmFormatOf, warmRecentFormats } from "./formatWarm.ts";
 import { holdsPictures, warmPictures } from "./picturesWarm.ts";
-import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
+import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes, wasTaken } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
 import { drawOriginMarker } from "./origin.ts";
@@ -62,7 +62,9 @@ import { mountToolColumn } from "./toolColumn.ts";
 import { syncPlanRotation } from "./planRotation.ts";
 import { AUTOSAVE_MAX_BYTES, keep3d, last3d, onPrefs, prefs, TURN_STEPS } from "./prefs.ts";
 import { type CarriedDrawing, keepAsRecoveryCopy, reloadCarrying, reloadingWithDrawings, takeCarried } from "./carry.ts";
-import { deleteBackupIfUnchanged, withRecovery } from "./recovery.ts";
+import { backupKeys, deleteBackupIfUnchanged, withRecovery } from "./recovery.ts";
+import { COPY_AFTER_MS, fileBehind, fileToWakeFrom, giveBackMemory, inSight, keepOpenNote, NOTE_EVERY_MS, type NotedDrawing, SLEEP_AFTER_MS, SLEEP_FROM, takeOpenNote, whenOutOfSight } from "./asleep.ts";
+import { pageStopped, stoppedLine } from "./pageStopped.ts";
 import { freezing, showLoading, slowLoading } from "./loading.ts";
 import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
@@ -133,7 +135,8 @@ import { visualizationPalette } from "./panels/visualization.ts";
 import { Renderer } from "./renderer.ts";
 import { Scene } from "./scene.ts";
 import { composesByPage, pageFactor } from "./pageCompose.ts";
-import { readByShell } from "./shellFiles.ts";
+import { type Opening, openingsOf } from "./openGroups.ts";
+import { asHandle, fileFor, readByShell, shellFileOf, ShellHandle } from "./shellFiles.ts";
 import { contourCurves } from "./siteModel.ts";
 import { installShortcuts } from "./shortcuts.ts";
 import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
@@ -442,6 +445,11 @@ function openTakesName(name: string): boolean {
   return formatOfName(name) !== null || importsIntoDrawing(name) || isImageName(name) || isRevitName(name) || isArchicadName(name) || exportAdvice(name) !== null || /\.(zip|bcf|bcfzip)$/i.test(name);
 }
 
+/** Whether a file is always a drawing of its own, never brought into the one open. */
+function opensAlone(name: string): boolean {
+  return isArchicadName(name) || isRevitModelName(name) || isRodeoName(name) || /\.(vwx|sta|mcd|psd|psb)$/i.test(name);
+}
+
 /**
  * A file whose name is no guide to what it is (a .vwx or .sta that isn't a Vectorworks drawing, no extension, or one
  * Open has no route for), judged by its bytes. When they are a format Rodeo reads: renamed for it, to be opened as it.
@@ -568,8 +576,10 @@ interface OpenDrawing {
   readonly ref: DrawingRef;
   /** draws it while it is behind (an agent looking at it), made when first asked for */
   behindScene: Scene | null;
+  /** its drawing let go to save memory: `session` is an empty one, and picking the tab opens this file again (asleep.ts) */
+  asleep: { readonly file: ShellFile; readonly layer: string | null } | null;
   /** stops hearing of its edits made while it is behind */
-  readonly unlisten: () => void;
+  unlisten: () => void;
 }
 
 /** Tools a command takes up for its clicks: each hands back to the tool used before the command. */
@@ -577,6 +587,13 @@ const CLICK_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(["hatch", "dividing", "
 
 /** Where a drawing opening in 3D is seen from (toward the viewer): the front right, about 9° above the ground, under the 35° lens's top edge. */
 const START_3D_TOWARD: [number, number, number] = [1, -1, 0.22];
+
+/** The name of the layer active in `d`. */
+const layerNamed = (d: OpenDrawing): string | null => d.session.doc.layers().find((l) => l.id === d.layerId)?.name ?? null;
+
+/** What a sleeping drawing's tab holds in place of its drawing: one empty drawing, shared by all. */
+let empty: Promise<EditSession> | null = null;
+const emptySession = (): Promise<EditSession> => (empty ??= openVwxStream(bytesSource(blankDrawing("mm")), "", inflater()));
 
 export class App {
   readonly view = new View();
@@ -594,6 +611,12 @@ export class App {
   private detachSession: (() => void) | null = null;
   /** cancels the drawing being opened, while one is (see openReading) */
   private cancelOpening: (() => void) | null = null;
+  /** the files being opened from the menus, a list or a sleeping tab, for files handed over meanwhile to wait for */
+  private readonly underWay = new Set<Promise<unknown>>();
+  /** called when the opening under way is cancelled (untilOver) */
+  private readonly onCancel = new Set<() => void>();
+  /** the last of the files handed over (handedOver), or null when none has been */
+  private handed: Promise<void> | null = null;
   /** created the first time the 3D view is shown (three.js loads then) */
   private view3d: View3D | null = null;
   /** where each view pane's 3D view was left, by pane, while another has the live view */
@@ -640,6 +663,8 @@ export class App {
   private autosave: ReturnType<typeof installAutosave> | null = null;
   /** settles once the drawings a reload carried across have opened again (recovery copies are offered after) */
   private carriedBack: Promise<void> = Promise.resolve();
+  /** the tab the drawing now opening goes back in (wake) */
+  private waking: OpenDrawing | null = null;
   /** the drawing the window shows, one of `drawings`; null while the start page is in front */
   private shown: OpenDrawing | null = null;
   /** the drawing the Start tab was picked over, and its 3D camera if it showed in 3D: Back and Esc return to it as it was */
@@ -1302,11 +1327,9 @@ export class App {
       show3d: async () => {
         if (!store.view3d) await this.enter3d();
       },
-      zoom: (factor) => {
-        if (store.view3d) this.view3d?.zoomBy(factor);
-        else zoomBy(this.view, factor);
-      },
+      zoom: (factor) => zoomStep(this.view, factor),
     });
+    setZoom3d((factor) => this.view3d?.zoomBy(factor));
     // the bars over the drawing: shown, moved and rolled up as the palettes' layout keeps them
     palettes.addBar("viewbar", byId("viewbar"));
     palettes.addBar("modebar", byId("modebar"));
@@ -1466,20 +1489,7 @@ export class App {
       menuBar.drawing(e.clientX, e.clientY, under, behind, coincident, pick);
     });
     installCoincidentKey(this.canvas, this.scene, this.view);
-    // pictures dropped on an open drawing are imported together, as Import Image File(s) does
-    installFileDrop((dropped, droppedHandle, all) => {
-      // an OBJ, 3DS, PLY, glTF, DXF, shapefile, VRML/X3D or Allplan file dropped with its other files (.mtl, .bin and pictures, .dbf and .prj, Inlines, animation.cfg) leads them
-      const lead = all.find((f) => /\.(obj|3ds|ply|gltf|dxf|shp|wrl|wrz|x3d|x3dv|x3dz|ndw)$/i.test(f.name));
-      const file = lead ?? dropped;
-      const handle = !lead || lead === dropped ? droppedHandle : Promise.resolve(null);
-      const pictures = all.filter((f) => isImageName(f.name));
-      // plug-ins for other CAD programs go to their installer (features/cadplugins)
-      if (filesTaken(all)) return;
-      if (store.session && isImageName(file.name) && !lead) void importImages(pictures, this.view);
-      else if (store.session) void this.openDropped(file, handle, all);
-      // with no drawing open, the file opens as a drawing of its own, named after it (also when the desktop app is handed it)
-      else void handle.then((h) => this.openNamed(file, file.name, h, null, all));
-    });
+    installFileDrop((files, how) => this.handedOver(files, how));
     void loadRecent();
     let carriedBack = (): void => {};
     this.carriedBack = new Promise<void>((resolve) => (carriedBack = resolve));
@@ -1649,11 +1659,11 @@ export class App {
       writeDrawingAs: (format, out, ask, version) => this.writeDrawingAs(format, out, ask, version),
       keepDrawingIn: (name, source, saved) => this.keepDrawingIn(name, source, saved),
       frontDrawing: () => this.shown?.ref ?? null,
-      drawings: () => this.drawings.map((d) => d.ref),
+      drawings: () => this.drawings.filter((d) => !d.asleep).map((d) => d.ref),
       reload: () => this.reloadKeeping(),
     });
-    // a reload for a new version left its drawings to open again here (carry.ts)
-    void this.reopenCarried()
+    // a reload for a new version (carry.ts), or a page the system ended, left its drawings to open again here
+    void this.comeBack()
       .catch((err: unknown) => toast(`Could not open the drawings again: ${errorMessage(err)}`))
       .finally(carriedBack);
   }
@@ -1962,7 +1972,7 @@ export class App {
    * read is refused by name.
    */
   private async openPicked(picked: PickedFile): Promise<void> {
-    await this.openNamed(picked.file, picked.name, picked.handle, null, []);
+    await this.during(this.openNamed(picked.file, picked.name, picked.handle, null, []));
   }
 
   /**
@@ -1971,7 +1981,7 @@ export class App {
    * the drawing's save target only when Rodeo writes the file's format. Resolves true when a drawing opened.
    */
   async openAnyFile(file: Blob, name: string, opts: { handle?: FileSystemFileHandle | null; source?: DocumentSource | null } = {}): Promise<boolean> {
-    return this.openNamed(file, name, opts.handle ?? null, opts.source ?? null, []);
+    return this.during(this.openNamed(file, name, opts.handle ?? null, opts.source ?? null, []));
   }
 
   /**
@@ -2015,8 +2025,8 @@ export class App {
     }
     const named = keptAs({ name, handle, source });
     // the file is already open in a tab: that tab comes to the front
-    if (named.handle && !inPlace) {
-      const open = await this.tabOfHandle(named.handle);
+    if (!inPlace) {
+      const open = (named.handle && (await this.tabOfHandle(named.handle))) || this.tabMadeFrom(file);
       if (open) {
         this.switchDrawing(open);
         toast(`${name} is open already.`, "info");
@@ -2203,7 +2213,7 @@ export class App {
    * done, so nothing to undo, and not saved). Its tab, layer and view stay as they were.
    */
   private async detailRevit(d: OpenDrawing, drawing: RevitDrawing, count: number): Promise<void> {
-    const untouched = (): boolean => this.drawings.includes(d) && !d.handle && !d.session.canUndo() && !d.session.canRedo();
+    const untouched = (): boolean => this.drawings.includes(d) && !d.asleep && !d.handle && !d.session.canUndo() && !d.session.canRedo();
     const missed = (): void => {
       if (this.drawings.includes(d)) toast(`${count.toLocaleString()} more ${count === 1 ? "element" : "elements"} of ${baseName(d.name)} can now be drawn in full. Open the Revit file again.`, "info");
     };
@@ -2431,11 +2441,105 @@ export class App {
     }
   }
 
+  /** `opening`, noted while it goes on, for files handed over meanwhile to wait for. */
+  private async during<T>(opening: Promise<T>): Promise<T> {
+    this.underWay.add(opening);
+    try {
+      return await opening;
+    } finally {
+      this.underWay.delete(opening);
+    }
+  }
+
+  /** Resolves when `work` is over, or is a reading that was cancelled (which may go on a while, unheard). */
+  private untilOver(work: Promise<unknown>): Promise<void> {
+    return new Promise((resolve) => {
+      const over = (): void => {
+        this.onCancel.delete(over);
+        resolve();
+      };
+      this.onCancel.add(over);
+      work.then(over, over);
+    });
+  }
+
+  /**
+   * Files dropped on the window, or opened from outside it (the Finder, Open With). Opened, each is a drawing of its
+   * own, as with File > Open. Dropped on an open drawing, each comes into that drawing, but for those that are always
+   * a drawing of their own (a project, a Vectorworks or Rodeo file). They open one at a time, after any handed over
+   * before and whatever is opening now: opening a drawing cancels the one that is.
+   */
+  private handedOver(files: readonly HandedFile[], how: HandedHow): void {
+    const into = how === "dropped" ? store.session : null;
+    // plug-ins for other CAD programs go to their installer (features/cadplugins), a picture dropped on a frame into it:
+    // asked at once, while the drop says where it was
+    const atHand = files.flatMap((f) => f.file ?? []);
+    if (atHand.length && filesTaken(atHand)) return;
+    this.handed = (this.handed ?? this.carriedBack)
+      .then(async () => {
+        while (this.underWay.size) await this.untilOver(Promise.all(this.underWay));
+        await this.openHanded(files, into);
+      })
+      .catch((err: unknown) => toast(`Could not open ${files[0].name}: ${errorMessage(err)}`));
+  }
+
+  /** Opens files handed over together, or brings them into `into`, the drawing they were dropped on; a file that belongs to another goes with it (openGroups.ts). */
+  private async openHanded(files: readonly HandedFile[], into: EditSession | null): Promise<void> {
+    type Loaded = Awaited<ReturnType<HandedFile["load"]>>;
+    const loading = new Map<HandedFile, Promise<Loaded | null>>();
+    const load = (f: HandedFile): Promise<Loaded | null> => {
+      const again = loading.get(f);
+      if (again) return again;
+      const got = f.load().catch((err: unknown) => {
+        toast(`Could not open ${f.name}: ${errorMessage(err)}`);
+        return null;
+      });
+      loading.set(f, got);
+      return got;
+    };
+    const filesOf = async (list: readonly HandedFile[]): Promise<File[]> => (await Promise.all(list.map(load))).flatMap((l) => l?.file ?? []);
+    // the app's plug-ins, whose files aren't at hand: none is named as a drawing is, so nothing big is read to ask
+    if (!files.some((f) => f.file || openTakesName(f.name)) && filesTaken(await filesOf(files))) return;
+
+    const openings = openingsOf(files, meshFormat);
+    const alone = openings.filter((o) => into && opensAlone(o.file.name));
+    const pictures = openings.filter((o) => into && isImageName(o.file.name));
+    const one = async ({ file, beside }: Opening<HandedFile>): Promise<void> => {
+      const got = await load(file);
+      // (let go of unless another takes it too: three big models aren't held at once)
+      if (!openings.some((o) => o.beside.includes(file))) loading.delete(file);
+      if (!got || (wasTaken(got.file) && (into || !/\.(dwg|dxf)$/i.test(file.name)))) return;
+      const all = [got.file, ...(await filesOf(beside))];
+      if (into && this.inFront(into)) await this.openDropped(got.file, Promise.resolve(got.handle), all);
+      else await this.openNamed(got.file, file.name, got.handle, null, all);
+    };
+    const inTurn = async (o: Opening<HandedFile>): Promise<void> => this.untilOver(one(o).catch((err: unknown) => toast(`Could not open ${o.file.name}: ${errorMessage(err)}`)));
+    for (const o of openings) if (!alone.includes(o) && !pictures.includes(o)) await inTurn(o);
+    // pictures come in together, as Import Image File(s) brings them
+    if (pictures.length && into && this.inFront(into)) await importImages((await filesOf(pictures.map((o) => o.file))).filter((f) => !wasTaken(f)), this.view);
+    else for (const o of pictures) await inTurn(o);
+    for (const o of alone) await inTurn(o);
+  }
+
+  /** Whether the drawing `session` is in front, brought there when another is; false when it was closed or can't be. */
+  private inFront(session: EditSession): boolean {
+    this.sync();
+    const d = this.drawings.find((o) => o.session === session);
+    if (d && store.session !== session) this.switchDrawing(d);
+    return store.session === session;
+  }
+
   /**
    * A file dropped on an open drawing (openFile). One that comes in as objects (a DXF, DWG, PDF, metafile or 3D model,
-   * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in.
+   * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in. An Archicad or
+   * Revit project is a drawing of its own whatever is open, so it opens as one (openNamed) and is kept as the file it
+   * came from: the apps let it sleep on that file, and bring it back from it (asleep.ts).
    */
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
+    if (isArchicadName(file.name) || isRevitModelName(file.name)) {
+      await this.openNamed(file, file.name, await handle, null, all);
+      return;
+    }
     const keep = this.keepImported();
     warmFormatOf(file.name);
     noteFormatOpened(file.name);
@@ -2571,15 +2675,15 @@ export class App {
   private async openRecent(entry: RecentEntry): Promise<void> {
     if (!isVectorworksName(entry.name)) {
       const read = await openRecentEntry(entry);
-      if (read) await this.openNamed(read.file, read.name, read.handle, null, []);
+      if (read) await this.during(this.openNamed(read.file, read.name, read.handle, null, []));
       return;
     }
     let file: Blob | null = null;
-    const opened = await this.openReading(entry.name, async () => {
+    const opened = await this.during(this.openReading(entry.name, async () => {
       const read = await openRecentEntry(entry);
       file = read?.file ?? null;
       return read && { data: read.file, name: read.name, handle: read.handle };
-    });
+    }));
     if (file) tellFileIn(file, entry.name, opened);
   }
 
@@ -2632,9 +2736,12 @@ export class App {
     let cancelled = false;
     const reading = new AbortController();
     const cancel = (): void => {
+      if (cancelled) return;
       cancelled = true;
       reading.abort();
       done();
+      this.underWay.clear();
+      for (const heard of [...this.onCancel]) heard();
     };
     const done = showLoading(`Opening ${label}…`, cancel);
     this.cancelOpening = cancel;
@@ -2884,6 +2991,194 @@ export class App {
     }
   }
 
+  /**
+   * At start, the drawings the page before this one had open: carried across a reload, or left by a page the
+   * system ended (an app's, out of memory). Then keeps the note of what is open, for the next page.
+   */
+  private async comeBack(): Promise<void> {
+    const stopped = await pageStopped();
+    try {
+      if (stopped) await this.reopenStopped(stopped.working);
+      else await this.reopenCarried();
+    } finally {
+      this.watchMemory();
+    }
+  }
+
+  /**
+   * The system ended the page: every drawing it had open goes back in its tab. Those that are their files
+   * stay asleep until picked, so that coming back takes no memory; those with unsaved changes open from their
+   * recovery copies, and the one that was in front opens too, once the window can be seen. When a long job was
+   * running (a file opening), it is not tried again, and the kept copies are offered as after a crash.
+   */
+  private async reopenStopped(working: string | null): Promise<void> {
+    const note = takeOpenNote();
+    notice(stoppedLine(working), []);
+    if (!note) return;
+    const copies = new Set((await backupKeys().catch(() => [])).map(String));
+    const lost: string[] = [];
+    const later: { i: number; c: NotedDrawing }[] = [];
+    const place = new Map<OpenDrawing, number>();
+    let front: OpenDrawing | null = null;
+    for (const [i, c] of note.drawings.entries()) {
+      const copied = c.dirty && c.backupKey !== null && copies.has(c.backupKey);
+      if (copied || (!c.file && c.reopen)) {
+        if (!working) later.push({ i, c });
+      } else if (c.file) {
+        const d = await this.addAsleep(c, c.file);
+        place.set(d, i);
+        if (i === note.front) front = d;
+        if (c.dirty) lost.push(baseName(c.name));
+      } else if (c.dirty || !c.untitled) lost.push(baseName(c.name));
+    }
+    this.redrawTabs();
+    if (lost.length) toast(`Changes to ${lost.join(", ")} were not kept.`);
+    if (working) return;
+    await inSight();
+    for (const { i, c } of later) {
+      const d = await this.reopenKept(c).catch(() => null);
+      if (!d) toast(`Could not open ${baseName(c.name)} again.`);
+      else {
+        place.set(d, i);
+        if (i === note.front) front = d;
+      }
+    }
+    // the tabs in the order they had
+    this.drawings.sort((a, b) => (place.get(a) ?? Infinity) - (place.get(b) ?? Infinity) || 0);
+    this.redrawTabs();
+    if (!front) return;
+    if (front.asleep) await this.wake(front);
+    else if (front !== this.shown) this.switchDrawing(front);
+    if (note.camera3d && this.shown) {
+      await this.focus3d();
+      this.view3d?.setCameraState(note.camera3d);
+    }
+  }
+
+  /** Opens a drawing the last page had open from its recovery copy, or by its feature. */
+  private async reopenKept(c: NotedDrawing): Promise<OpenDrawing | null> {
+    const base = { name: c.name, dirty: c.dirty, untitled: c.untitled, layerId: c.layerId, view: c.view, backupKey: c.backupKey ?? undefined };
+    let d: OpenDrawing | "ask" | null = null;
+    if (c.backupKey && c.dirty) {
+      await withRecovery(c.backupKey, async (b) => {
+        d = await this.reopenOne({ ...base, bytes: "file" in b ? b.file : b.bytes, handle: c.file && c.saves ? asHandle(new ShellHandle(c.file)) : undefined });
+      });
+    } else if (c.reopen) d = await this.reopenOne({ ...base, reopen: c.reopen });
+    return d === "ask" ? null : d;
+  }
+
+  /** In an app: keeps the note of what is open, copies unsaved changes and lets big drawings sleep while the window is out of sight (asleep.ts). */
+  private watchMemory(): void {
+    if (!inShell()) return;
+    window.setInterval(() => this.noteOpen(), NOTE_EVERY_MS);
+    whenOutOfSight([
+      { after: COPY_AFTER_MS, run: () => void this.autosave?.copyPending() },
+      ...(inWebKitShell() ? [{ after: SLEEP_AFTER_MS, run: () => void this.sleepBehind() }] : []),
+    ]);
+  }
+
+  /** Brings the note of the open drawings up to date. */
+  private noteOpen(): void {
+    this.sync();
+    const drawings = this.drawings.map((d): NotedDrawing => {
+      const file = d.asleep?.file ?? fileBehind(d.session, d.handle);
+      const src = d.source;
+      return {
+        name: d.name,
+        file: src ? null : file,
+        saves: d.handle !== null,
+        reopen: src?.id !== undefined && reopenerOf(src.kind) ? { kind: src.kind, id: src.id } : undefined,
+        dirty: d.session.dirty,
+        untitled: d.untitled,
+        backupKey: this.autosave?.keyOf(d.session) ?? null,
+        layerId: d.layerId,
+        layer: d.asleep ? d.asleep.layer : layerNamed(d),
+        view: d.view,
+      };
+    });
+    const shown = this.shown ?? this.behindStart?.d ?? null;
+    keepOpenNote({
+      drawings,
+      front: shown ? this.drawings.indexOf(shown) : -1,
+      camera3d: this.shown && store.view3d && this.view3d ? this.view3d.cameraState() : null,
+    });
+  }
+
+  /** Lets go of each big drawing behind the front one that its file holds just as it is, and of what else the page no longer uses. */
+  private async sleepBehind(): Promise<void> {
+    const gone: WeakRef<object>[] = [];
+    for (const d of [...this.drawings]) {
+      if (document.visibilityState !== "hidden") return;
+      const file = this.fileToSleepOn(d);
+      if (!file) continue;
+      const empty = await emptySession();
+      // (an agent may have begun on it while the empty one was made)
+      if (this.fileToSleepOn(d) !== file) continue;
+      const { session } = d;
+      gone.push(new WeakRef(session));
+      d.unlisten();
+      d.unlisten = () => undefined;
+      stopDecodingXt(session.doc);
+      dropDrawingReads(session.doc);
+      void this.autosave?.forget(session);
+      d.asleep = { file, layer: layerNamed(d) };
+      d.session = empty;
+      d.behindScene = null;
+      d.selection = new Set<string>();
+    }
+    this.redrawTabs();
+    restInflaters();
+    const asked = await giveBackMemory(gone);
+    // (in the trail of a report: how many slept, and whether WebKit let them go)
+    if (gone.length > 0) note(`out of sight: ${gone.length} asleep, ${gone.filter((g) => !g.deref()).length} let go, ${asked / 2 ** 30} GB asked for`);
+  }
+
+  /** The file `d` can sleep on, or null when it stays awake: in front, small, edited, at work, or not a file's own. */
+  private fileToSleepOn(d: OpenDrawing): ShellFile | null {
+    if (d === this.shown || d === this.behindStart?.d || d.asleep || d.source || !this.drawings.includes(d) || closeQuestion(d.ref)) return null;
+    const file = fileToWakeFrom(d.session, d.handle);
+    return file && file.size >= SLEEP_FROM ? file : null;
+  }
+
+  /** A tab for a drawing the last page had open, asleep until it is picked. */
+  private async addAsleep(c: NotedDrawing, file: ShellFile): Promise<OpenDrawing> {
+    const d = this.newTab({
+      session: await emptySession(),
+      name: c.name,
+      handle: c.saves ? asHandle(new ShellHandle(file)) : null,
+      source: null,
+      fileSize: file.size,
+      untitled: c.untitled,
+      layerId: c.layerId,
+      view: c.view,
+      asleep: { file, layer: c.layer },
+    });
+    this.drawings.push(d);
+    return d;
+  }
+
+  /** Opens a sleeping drawing again from its file, in its own tab, in front, at the layer and view it was left at. */
+  private async wake(d: OpenDrawing): Promise<void> {
+    if (!d.asleep || this.waking) return;
+    const { layerId, view, classIndex, asleep } = d;
+    try {
+      const handle = new ShellHandle(asleep.file);
+      // (its size and time now: the file may have been written since)
+      await handle.getFile();
+      const file = await fileFor(handle.ref);
+      this.waking = d;
+      if (!(await this.during(this.openNamed(file, file.name, d.handle ?? asHandle(handle), null, [])))) return;
+    } catch (err) {
+      toast(`Could not open ${baseName(d.name)} again: ${errorMessage(err)}`);
+      return;
+    } finally {
+      this.waking = null;
+    }
+    if (classIndex !== null) store.activeClassIndex = classIndex;
+    const layers = store.session?.doc.layers() ?? [];
+    this.putBack((layers.find((l) => l.id === layerId) ?? layers.find((l) => l.name === asleep.layer))?.id ?? null, view);
+  }
+
   /** Opens one carried drawing again and puts it back as it was: the drawing, "ask" when its file needs the user's OK first, or null. */
   private async reopenOne(c: CarriedDrawing): Promise<OpenDrawing | "ask" | null> {
     if (c.reopen) {
@@ -2915,7 +3210,8 @@ export class App {
         session.markUnsaved();
         // it goes on keeping its copy where it was, brought up to date now
         if (c.backupKey) this.autosave?.adopt(session, c.backupKey);
-        void this.autosave?.copy(session);
+        // (a kept copy's file is what the drawing was read from: it is up to date)
+        if (c.bytes instanceof Uint8Array) void this.autosave?.copy(session);
       }
     } else if (c.handle) {
       const h = c.handle as FileSystemFileHandle & { queryPermission?(o: { mode: "read" }): Promise<PermissionState> };
@@ -3646,6 +3942,28 @@ export class App {
     setSelection(next);
   }
 
+  /**
+   * What a tab holds. Made here and not where its drawing is opened: its `ref` lives as long as the tab, and
+   * with it everything the function that made it holds, which must not be the session, or a drawing put to
+   * sleep keeps its memory.
+   */
+  private newTab(of: Pick<OpenDrawing, "session" | "name" | "handle" | "source" | "fileSize"> & Partial<OpenDrawing>): OpenDrawing {
+    const d: OpenDrawing = {
+      untitled: false,
+      overwriteConfirmed: false,
+      layerId: null,
+      classIndex: null,
+      selection: new Set<string>(),
+      view: null,
+      behindScene: null,
+      asleep: null,
+      unlisten: () => undefined,
+      ...of,
+      ref: this.drawingRef(() => d),
+    };
+    return d;
+  }
+
   /** A drawing just read and parsed: it goes in a tab of its own, or in place of `replacing` (when that is still open), and comes to the front fitted in the window. */
   private attach(
     session: EditSession,
@@ -3658,22 +3976,13 @@ export class App {
     if (source?.readOnly) session = readOnlySession(session, () => toast("This drawing is view only"));
     const before = { shown: this.shown, drawings: [...this.drawings] };
     this.stash();
-    const d: OpenDrawing = {
-      session,
-      name,
-      handle,
-      source,
-      fileSize,
-      untitled: false,
-      overwriteConfirmed: false,
-      layerId: null,
-      classIndex: null,
-      selection: new Set<string>(),
-      view: null,
-      ref: this.drawingRef(() => d),
-      behindScene: null,
-      unlisten: session.onChange((e) => this.changedBehind(d, e)),
-    };
+    const d = this.newTab({ session, name, handle, source, fileSize });
+    d.unlisten = session.onChange((e) => this.changedBehind(d, e));
+    // a drawing woken goes back in its own tab
+    if (!replacing && this.waking) {
+      replacing = this.waking;
+      this.waking = null;
+    }
     const at = replacing ? this.drawings.indexOf(replacing) : -1;
     if (at >= 0) {
       this.autosave?.forget(this.drawings[at].session);
@@ -3714,7 +4023,7 @@ export class App {
     this.autosave?.forget(session);
     d.unlisten();
     this.drawings.splice(0, this.drawings.length, ...before.drawings);
-    if (replacing && at >= 0) {
+    if (replacing && at >= 0 && !replacing.asleep) {
       // its listener was never removed; only its autosave was set aside
       this.autosave?.track(replacing.session, () => ({
         name: store.session === replacing.session ? store.fileName : replacing.name,
@@ -3904,6 +4213,7 @@ export class App {
       toast(why, "info");
       return;
     }
+    if (d.asleep) return void this.wake(d);
     this.stash();
     // the drawing the Start tab was picked over comes back in the 3D view it was left in
     const left = this.behindStart?.d === d ? this.behindStart : null;
@@ -3969,8 +4279,13 @@ export class App {
       return;
     }
     this.controller.cancel();
-    const next = this.drawings[Math.min(i, this.drawings.length - 1)];
-    if (next) {
+    // the tab to its right, or the one before; one that is awake first
+    const near = [...this.drawings.slice(i), ...this.drawings.slice(0, i).reverse()];
+    const next = near.find((n) => !n.asleep) ?? near[0];
+    if (next?.asleep) {
+      this.clearWindow();
+      void this.wake(next);
+    } else if (next) {
       try {
         this.present(next);
       } catch (err) {
@@ -4045,6 +4360,7 @@ export class App {
       title: d.source?.label ? `${d.name} · ${d.source.label}` : d.name,
       dirty: d.session.dirty,
       front: d === this.shown,
+      asleep: d.asleep !== null,
       marks: extensionTabMarks(d.ref),
     }));
   }
@@ -4059,6 +4375,7 @@ export class App {
   private async tabOfHandle(handle: FileSystemFileHandle): Promise<OpenDrawing | null> {
     this.sync();
     for (const d of this.drawings) {
+      if (d === this.waking) continue;
       try {
         if (d.handle && (await d.handle.isSameEntry(handle))) return d;
       } catch {
@@ -4066,6 +4383,20 @@ export class App {
       }
     }
     return null;
+  }
+
+  /**
+   * The open drawing that is `file` as it is on disk now, asleep or not, if any: a file Rodeo doesn't write, so that the
+   * drawing has no handle. (One of another name only had the file come into it.) In an app only.
+   */
+  private tabMadeFrom(file: Blob): OpenDrawing | null {
+    const ref = shellFileOf(file);
+    if (!ref) return null;
+    this.sync();
+    return this.drawings.find((d) => {
+      const own = d === this.waking ? null : (d.asleep?.file ?? fileBehind(d.session, d.handle));
+      return d.name === ref.name && own?.id === ref.id && own.modified === ref.modified && own.size === ref.size;
+    }) ?? null;
   }
 
   private onDocChange(e: ChangeEvent): void {

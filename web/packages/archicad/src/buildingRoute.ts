@@ -45,7 +45,9 @@ import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { LibraryPicture, ArchicadPictures } from "./model.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { archicadModelOf, archicadNotes, type ArchicadDrawingItem, type ArchicadModel, type ArchicadView, type PaletteOf } from "./building.ts";
-import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
+import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibraryFiles } from "./libparts.ts";
+import { objectsInFile } from "./objects.ts";
+import { withPartPictures } from "./partPictures.ts";
 import { ARCHICAD_CLASSES } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
@@ -56,6 +58,8 @@ export const ROUTE_MAX_BYTES = 320 * 1024 * 1024;
 
 /** The classes readArchicad gathers, as the module takes them. */
 const WANTED = [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS];
+/** The classes the project's library files are read from. */
+const LIBRARY = new Set([...LIBPART_CLASSES, LIBPART_CONTENT_CLASS]);
 
 /** Whether a file of `size` bytes goes to the module (archicadBuildingOfFile) rather than readArchicad and archicadBuilding. */
 export function routesBuilding(size: number): boolean {
@@ -144,9 +148,9 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
   if (m.pictureFiles) {
     if (!pictures) return null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const files: { key: string; mime: string; bytes: Uint8Array; fill: boolean; texture: boolean }[] = m.pictureFiles;
+    const files: { key: string; mime: string; bytes: Uint8Array; fill: boolean; texture: boolean; cutOut?: boolean }[] = m.pictureFiles;
     const fillFiles = new Map<string, LibraryPicture>(files.filter((f) => f.fill).map((f) => [f.key, { bytes: f.bytes, mime: f.mime }]));
-    const textureFiles = new Map<string, LibraryPicture>(files.filter((f) => f.texture).map((f) => [f.key, { bytes: f.bytes, mime: f.mime }]));
+    const textureFiles = new Map<string, LibraryPicture>(files.filter((f) => f.texture).map((f) => [f.key, { bytes: f.bytes, mime: f.mime, ...(f.cutOut ? { cutOut: true } : {}) }]));
     const imageColors = await pictures.decoder.imageFillColors(fillFiles);
     const textureImages = await pictures.decoder.surfaceTextureImages(textureFiles);
     const imageFills = [...imageColors].map(([key, c]) => ({ key, fill: pictures.paletteOf(c) }));
@@ -171,5 +175,6 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
   });
   const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured);
   sortByDrawOrder(drawing);
-  return archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, lights: m.lights ?? [], drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });
+  const model = archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, lights: m.lights ?? [], drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });
+  return withPartPictures(model, () => readLibraryFiles(objectsInFile(file, LIBRARY)).files, pictures?.decoder);
 }

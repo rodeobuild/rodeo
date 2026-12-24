@@ -20,17 +20,17 @@ import { loadLearn } from "./learn.ts";
 import { hreflangTags, landingSitemapUrls } from "./landingPages.ts";
 
 /** The title and description the editor's home page gets from the server. */
-const TITLE = "Rodeo: free browser CAD that opens Vectorworks (VWX) files";
+const TITLE = "Rodeo: free CAD that opens Vectorworks (VWX) files";
 /** the landing page's title (the site's root when APP_URL is set) */
-const LANDING_TITLE = "Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files";
+const LANDING_TITLE = "Rodeo: free CAD that opens Vectorworks, DWG and Revit files";
 const DESCRIPTION =
-  "Free CAD and 3D modelling in your browser. Open and edit Vectorworks (VWX) drawings, import DWG, Revit and IFC, and export to many formats. No install.";
+  "CAD, set loose. Draw, model and render in one free app. Open and edit Vectorworks (VWX) drawings, import DWG, Revit and IFC, and export to many formats.";
 const GITHUB = "https://github.com/rodeobuild/rodeo";
 const NPM = "https://www.npmjs.com/package/@rodeo.build/cli";
 const LICENCE = "https://www.gnu.org/licenses/agpl-3.0.html";
 const FEATURES = [
   "Open and edit Vectorworks (VWX) drawings",
-  "2D drawing and 3D modelling in the browser",
+  "2D drawing and 3D modelling in one app",
   "Import DWG, DXF and PDF drawings",
   "Import Revit, Archicad and IFC models",
   "Import SketchUp, Rhino, STEP and SolidWorks files",
@@ -107,7 +107,7 @@ function metaTags(home: string, title: string): string[] {
     `<meta property="og:image" content="${escapeHtml(image)}">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
-    `<meta property="og:image:alt" content="${escapeHtml("Rodeo: CAD and 3D modelling in your browser, with the Vectorworks, DWG and Revit formats")}">`,
+    `<meta property="og:image:alt" content="${escapeHtml("Rodeo: CAD, set loose. Opens VWX, DWG, RVT, IFC, SKP, 3DM, PDF and more")}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${escapeHtml(title)}">`,
     `<meta name="twitter:description" content="${escapeHtml(DESCRIPTION)}">`,
@@ -195,7 +195,7 @@ export function llmsTxt(
   return [
     "# Rodeo",
     "",
-    "> Rodeo is a free, open-source CAD and 3D modelling app that runs in the browser. It saves its own .rodeo files, which keep every file a drawing came from, opens and edits Vectorworks (VWX) drawings, imports DWG, DXF, PDF, Revit, Archicad, IFC, SketchUp, Rhino, STEP and SolidWorks files, exports many formats, renders 3D views, and saves to the cloud. It is also a desktop app and works offline once loaded. Licensed under AGPL-3.0.",
+    "> Rodeo is a free, open-source CAD and 3D modelling app. It saves its own .rodeo files, which keep every file a drawing came from, opens and edits Vectorworks (VWX) drawings, imports DWG, DXF, PDF, Revit, Archicad, IFC, SketchUp, Rhino, STEP and SolidWorks files, exports many formats, renders 3D views, and saves to the cloud. It runs on the web and as an app for macOS, Windows and Linux, and works offline once loaded. Licensed under AGPL-3.0.",
     "",
     ...(appUrl ? [`The editor itself is at ${appUrl}/; this site (${publicUrl}) holds the docs, tools and gallery.`, ""] : []),
     "## Docs",

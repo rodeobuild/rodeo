@@ -6,7 +6,7 @@ This page covers the start screen, opening and saving drawings, autosave, accoun
 
 Rodeo opens on its **Start** tab: a page in the drawing's place, with the bars and panels round it as they are round a drawing. The Start tab stays first in the strip of tabs, so a click on it shows the page again while drawings are open (they stay open in their tabs), and a click on a drawing's tab goes back to it as it was left. **Window › Home Screen** shows the page too, and <kbd>Esc</kbd> on it returns to the drawing.
 
-At its head, a short loop draws a plan, raises it into a model and renders it, beside the ways to start:
+At its head, a house, a stage and a gearbox take turns: each is drawn as a plan, raised into a model and rendered, beside the ways to start:
 
 - **Open file…** opens a drawing, and a file dropped anywhere on the window opens too. It takes Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others: see [Importing, exporting and printing](import-export.md).
 - **New drawing** and **From template…** start one. **Open from Cloud…** is there once you are signed in.
@@ -20,7 +20,7 @@ Before any drawing has been opened, these blocks share the row where Recent will
 
 Under them, **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Photoshop, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor rearranges itself round the page. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
 
-The links along the foot open What's new, the user guide, the gallery, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language. With reduced motion on in the system's settings, the loop at the head holds its last picture.
+The links along the foot open What's new, the user guide, the gallery, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language. With reduced motion on in the system's settings, the head shows one finished picture.
 
 The Start tab is in Rodeo's own layout and in Work Like AutoCAD. The other layouts show the same page before a drawing is open and from **Window › Home Screen**; where a layout has no strip of tabs (Rhino, SketchUp), **Back to drawing** on the page returns.
 
@@ -28,7 +28,7 @@ The Start tab is in Rodeo's own layout and in Work Like AutoCAD. The other layou
 
 ### Open, Save and Open Recent
 
-**Open** opens any file Rodeo reads, and a file dropped on the window does too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
+**Open** opens any file Rodeo reads, and files dropped on the window with no drawing open do too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
 
 **Save** writes the drawing back in the format its name shows, when Rodeo writes that format: a `.3dm` as Rhino, a `.vwx` as Vectorworks. The first time, it asks **Overwrite the original file?**. Where the browser allows it (Chrome/Edge File System Access API) it writes back to the same file; otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file. A file Rodeo reads but doesn't write (DWG, Revit, Archicad, 3MF, Blender, CAD parts, pictures, Photoshop, spreadsheets) is named after the file, and **Save** asks where to write, starting on Rodeo's own `.rodeo` file, which keeps everything Rodeo read (see [Rodeo files](#rodeo-files)). If a file can't be read, the drawing named after it is not tied to that file, so **Save** can't write over it.
 
@@ -149,7 +149,9 @@ Editing together, cloud renders and connected drives are not in the app, and AI 
 
 Double-click a file to open it in Rodeo, or choose **Open With › Rodeo**. Rodeo offers itself as an editor for every format it writes, and as a viewer for the rest of the formats it reads. It takes none of them over from another app.
 
-Drop a file on the Rodeo window to open it. Every export and download asks where to save the file.
+A file opened this way gets a tab of its own, whatever is already open. Select several and they open one after another, a tab each. The parts of a model (an OBJ's `.mtl` and pictures, a glTF's `.bin`) go with it when they are selected with it. A file that is open already comes to the front.
+
+Drop files on a drawing to bring them into it, or on the start screen to open them. Vectorworks, Rodeo, Archicad, Revit and Photoshop files always open in tabs of their own. Every export and download asks where to save the file.
 
 ### Previews in Finder
 
@@ -161,7 +163,14 @@ On a Mac with the desktop app installed, Finder shows the picture that a Revit, 
 
 The app keeps its autosave copies in a folder on the computer. They are streamed from the drawing, so a drawing of any size is copied, and the 150 MB limit of the browser does not apply. A drawing of 256 MB or more is copied at most every 15 minutes.
 
-After a crash, the copy is offered when Rodeo next starts.
+After a crash, the copy is offered when Rodeo next starts. A window out of sight for half a minute has its unsaved changes copied at once.
+
+### Big drawings and memory
+
+A Mac lets the window Rodeo runs in hold up to about 16 GB while it can be seen, and only about 4 GB once it has been hidden or covered for 8 minutes, however much memory the Mac has. Two or three big projects are more than that. So:
+
+- When the window has been out of sight for 3 minutes, big drawings (files of 10 MB or more) in the tabs behind the front one go to sleep. Their tabs stay, with a moon. Click one and Rodeo opens the drawing from its file again, at the layer and view you left. Only a drawing with nothing changed since it opened sleeps: one you have edited stays awake.
+- If Rodeo runs out of memory all the same, it restarts, says so, and puts your drawings back in their tabs. The one you were in opens again, unsaved changes come back from the autosave copies, and the others open when you click them.
 
 ### Updates
 
@@ -225,6 +234,7 @@ Each drawing opened goes in a tab of its own, so you can work on several at once
 - **File › Close All** closes them all (Cancel on one stops there).
 - **File › Quit Rodeo** (**Exit** on Windows and Linux) closes every drawing the same way and then the window. In a browser tab the browser may not let a page close itself: the tab then stays on the start screen.
 - **Window › Drawings** lists them.
+- In the desktop app, a moon on a tab means its drawing is asleep to save memory: a click opens it again (see [Big drawings and memory](#big-drawings-and-memory)).
 - **Window › Show Document Tabs** hides the strip.
 - **Window › Home Screen** brings [the Start tab's page](#the-start-screen) to the front, as a click on the Start tab does (a drawing's tab or <kbd>Esc</kbd> returns).
 

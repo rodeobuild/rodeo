@@ -217,8 +217,12 @@ async function tauri() {
     kind: "tauri",
     pid,
     eval: run,
-    open: async (path) => {
-      await fetch(`${base}/open`, { method: "POST", body: path });
+    // several files are handed over together, as a double click on a selection does
+    open: async (...paths) => {
+      await fetch(`${base}/open`, { method: "POST", body: paths.join("\n") });
+    },
+    drop: async (...paths) => {
+      await fetch(`${base}/open?drop`, { method: "POST", body: paths.join("\n") });
     },
     activate: () => activate(pid),
     close: async () => {

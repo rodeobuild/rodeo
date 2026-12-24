@@ -994,7 +994,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // `valueAnswer` (checks only: archicadWholeBytesWasm.check.ts) builds the same model as one Value instead, encoded by lib.rs's
     // call through to_bytes, so the Writer's bytes can be compared with to_bytes's on a real model (the input is held for 465 too)
     // with solid operations the objects are kept (the operation changes them by index), so the whole model is answered as Values
-    let no_solids = solid_read.as_ref().map_or(true, |r| r.operations.is_empty());
+    let no_solids = solid_read.as_ref().map_or(true, |r| r.cuts_nothing());
     let mut streamed = if whole && !truthy(input.get("valueAnswer")) && no_solids {
         let mut w = rodeo_format::value::Writer::with_capacity(1 << 20);
         w.obj_static(&WHOLE_KEYS);
@@ -1008,7 +1008,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     } else {
         None
     };
-    let solid_ops: Option<&[crate::solid_operations::SolidOperation]> = if whole { solid_read.as_ref().map(|r| r.operations.as_slice()) } else { None };
+    let solid_ops: Option<&SolidOperations> = if whole { solid_read.as_ref() } else { None };
     let out = objects_stages(
         &mut setup,
         &objects,
@@ -1143,10 +1143,16 @@ fn library_picture_files(objects: &Objects, attributes: &Value) -> Result<Vec<Va
         }
     }
     let mut textures: HashSet<String> = HashSet::new();
+    // those a surface shows cut out by their alpha (imageColors.ts's ALPHA_CUTS)
+    let mut cut_out: HashSet<String> = HashSet::new();
     for s in arr(attributes.get("surfaces")) {
         if let Some(name) = s.get("texture").get("name").as_str() {
             if !name.is_empty() {
-                textures.insert(crate::image_colors::image_file_key(name)?);
+                let key = crate::image_colors::image_file_key(name)?;
+                if js::to_int32(fnum(s.get("texture").get("flags"))) & 1 == 1 {
+                    cut_out.insert(key.clone());
+                }
+                textures.insert(key);
             }
         }
     }
@@ -1170,7 +1176,11 @@ fn library_picture_files(objects: &Objects, attributes: &Value) -> Result<Vec<Va
         if (!fill && !texture) || !seen.insert(key.clone()) {
             continue;
         }
-        let file = Obj::new().set("key", Value::Str(key)).set("mime", Value::Str(mime)).set("bytes", Value::Bytes(f.bytes.to_vec())).set("fill", Value::Bool(fill)).set("texture", Value::Bool(texture));
+        let cut = cut_out.contains(&key);
+        let mut file = Obj::new().set("key", Value::Str(key)).set("mime", Value::Str(mime)).set("bytes", Value::Bytes(f.bytes.to_vec())).set("fill", Value::Bool(fill)).set("texture", Value::Bool(texture));
+        if cut {
+            file = file.set("cutOut", Value::Bool(true));
+        }
         out.push(Value::Obj(file.0));
     }
     Ok(out)

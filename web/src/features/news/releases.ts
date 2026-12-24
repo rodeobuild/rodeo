@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-23T12:03:00Z",
+    "2026-12-24T01:03:00Z",
     "tools-for-your-work",
     "Tools for the work you do",
     `A new column beside the drawing holds the tools for your kind of work, by name.
@@ -34,7 +34,7 @@ export const RELEASES: readonly Release[] = [
     "workspace",
   ),
   release(
-    "2026-12-23T12:02:00Z",
+    "2026-12-24T01:02:00Z",
     "draw-to-size",
     "Easier to draw to size",
     `What you draw by eye comes out at round sizes, and you can type an exact one at any time.
@@ -45,7 +45,7 @@ export const RELEASES: readonly Release[] = [
     "snap",
   ),
   release(
-    "2026-12-23T12:01:00Z",
+    "2026-12-24T01:01:00Z",
     "calmer-panels",
     "Clearer panels and dialogs",
     `Panels open on their lists, and long dialogs are grouped with their fields in line.
@@ -54,6 +54,39 @@ export const RELEASES: readonly Release[] = [
 - A menu that opens from a wide one, such as Modify › Align, is in front of it, with every row.
 - Rows slide to their new place, and menus and dialogs fade away when they close. Reduce Motion turns that off.`,
     "layers",
+  ),
+  release(
+    "2026-12-23T12:07:00Z",
+    "house-stage-gearbox",
+    "A house, a stage and a gearbox",
+    `The front page and the start screen now play three projects, each from plan to model to render.
+- A different one comes first on the start screen each day.
+- On the front page you can pick one, see it as Plan, Model or Render, and drag to turn it.`,
+    "gears",
+  ),
+  release(
+    "2026-12-23T12:06:00Z",
+    "files-open-as-their-own",
+    "Double-click a file, get a tab",
+    `In the desktop app, a file opened from the Finder or Explorer gets a tab of its own, whatever is open.
+- Select several files and they all open.
+- Drop several files on a drawing and they all come into it.
+- A file that is open already comes to the front.`,
+    "desktop",
+  ),
+  release(
+    "2026-12-23T12:00:00Z",
+    "archicad-roofs-and-memory",
+    "Archicad roofs, and several big projects at once",
+    `From posts on the forum.
+- Archicad walls trimmed to a roof stop under it.
+- Archicad's photo trees, bushes and people show their photo, cut out.
+- The desktop app keeps your drawings when its window is left behind others: big ones you haven't changed go to sleep, and a click opens them again.
+- If the desktop app does run out of memory, your drawings come back in their tabs, unsaved changes too.
+- The number pad types a length while you are drawing and picks a 3D view when you aren't, with no Tab.
+- On the number pad, + and − zoom, . fits the selection, * changes the projection, and Ctrl looks from below.
+- Zoom In and Zoom Out work in 3D.`,
+    "building",
   ),
   release(
     "2026-12-22T12:06:00Z",

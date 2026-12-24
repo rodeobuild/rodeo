@@ -153,6 +153,10 @@ pub fn part_bodies(bodies: &[Body], materials: Option<&PartMaterials>, f: &Frame
         if let Some(mat) = m {
             o = o.set("material", mat);
         }
+        if let Some(p) = own.and_then(|d| d.picture.as_ref().map(|p| (p, d.cut_out))) {
+            let (p, cut_out) = p;
+            o = o.set("picture", Obj::new().set("key", Tree::Str16(p.key.clone())).set("width", p.width * M).set("height", p.height * M).set("cutOut", cut_out));
+        }
         out.push(o.into());
     }
     out

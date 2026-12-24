@@ -157,12 +157,13 @@ const ASKED = 4000;
 const NAMED = 300;
 
 /** the drawing last read for its kind of work: it is read as it comes to the front, not as it is drawn on */
-let read: typeof store.session = null;
+let read: WeakRef<NonNullable<typeof store.session>> | null = null;
 
 /** Until a kind of work is chosen, a drawing that opens brings its own tools: a lighting plan the theatre's. */
 function readDrawing(): void {
-  if (store.session === read || workChosen()) return;
-  read = store.session;
+  // held weakly: a drawing that is asleep or closed gives its memory back
+  if (workChosen() || store.session === (read?.deref() ?? null)) return;
+  read = store.session && new WeakRef(store.session);
   const doc = store.session?.doc;
   const kinds: { type: string; plugin?: string }[] = [];
   let plugins = 0;

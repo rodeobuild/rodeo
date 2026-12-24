@@ -1,11 +1,11 @@
 // The desktop app's page can be ended by the system: WebKit ends a page that takes more memory than
-// it allows, which a big import can. The shell then loads the page again (desktop/src-tauri/src/lib.rs)
-// and, asked once, says it did; the page says why in one line, naming the long job that was running.
-// The job is the loading card's first label ("Opening Plan.pla…"), noted as each card shows and goes
-// (loading.ts) in sessionStorage, which the page's new copy still has.
+// it allows, which a big import can, or several big drawings left behind other windows. The shell then
+// loads the page again (desktop/src-tauri/src/lib.rs) and, asked once, says it did; the page opens the
+// drawings again (app.ts comeBack, from asleep.ts's note) and says why in one line, naming the long job
+// that was running. The job is the loading card's first label ("Opening Plan.pla…"), noted as each card
+// shows and goes (loading.ts) in sessionStorage, which the page's new copy still has.
 
 import { inShell, shell } from "../platform/shell.ts";
-import { notice } from "./toast.ts";
 
 const KEY = "rodeo.working";
 
@@ -34,10 +34,10 @@ export function stoppedLine(working: string | null): string {
   return job ? `Rodeo ran out of memory ${job.charAt(0).toLowerCase()}${job.slice(1)} and restarted.` : "Rodeo ran out of memory and restarted.";
 }
 
-/** In the desktop app, at start: when the shell says the page before this one was ended, says so in a notice that stays. */
-export async function tellIfStopped(): Promise<void> {
+/** In an app, once, at start: whether the page before this one was ended by the system, with the job it was doing (null for none). */
+export async function pageStopped(): Promise<{ working: string | null } | null> {
   const s = shell();
-  if (!s) return;
+  if (!s) return null;
   let working: string | null = null;
   try {
     working = sessionStorage.getItem(KEY);
@@ -46,10 +46,9 @@ export async function tellIfStopped(): Promise<void> {
     // no storage: no job to name
   }
   try {
-    if (!(await s.call("page_stopped", {}))) return;
+    return (await s.call("page_stopped", {})) ? { working } : null;
   } catch {
     // a shell from before page_stopped
-    return;
+    return null;
   }
-  notice(stoppedLine(working), []);
 }

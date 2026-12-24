@@ -787,6 +787,19 @@ export function zoomBy(view: View, factor: number): void {
   store.emit("view");
 }
 
+let zoom3d: ((factor: number) => void) | null = null;
+
+/** Has Zoom In and Zoom Out move the 3D view (app.ts) while it is the view in use. */
+export function setZoom3d(zoom: (factor: number) => void): void {
+  zoom3d = zoom;
+}
+
+/** View > Zoom In and Zoom Out: the 3D view while it is in use, else the plan. */
+export function zoomStep(view: View, factor: number): void {
+  if (store.view3d && zoom3d) zoom3d(factor);
+  else zoomBy(view, factor);
+}
+
 /** Fits the window to the bounds of the selection. */
 export function zoomToSelection(scene: Scene, view: View): void {
   const box = selectionBounds(scene);

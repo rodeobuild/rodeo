@@ -1,0 +1,53 @@
+# Tries a failed desktop release again (desktop/scripts/release-retry.mjs).
+#
+# A Desktop release run ends without a release when GitHub has no Mac free within 15 minutes, and nobody is told:
+# the nightly release starts it, not a person. This looks at the newest desktop-v* tag after each such run, and
+# every hour. A run that a workflow started (the nightly's, or this one's) sets off no workflow_run event, as with
+# anything done with a workflow's own token, so a release that failed starts this itself, with `wait` (the last job
+# in desktop-release.yml). When the tag has no release it runs the failed jobs again, each time
+# on another kind of Mac (the build job's runs-on in desktop-release.yml). When it stops trying, this run fails,
+# which GitHub mails about.
+name: Desktop release retry
+
+on:
+  workflow_run:
+    workflows: ["Desktop release"]
+    types: [completed]
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      wait:
+        description: Let the release run that is just ending end first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: desktop-release-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      # main, whichever run called: its script, and every tag to find the newest release
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Run the newest release's failed jobs again when it isn't out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node desktop/scripts/release-retry.mjs ${{ inputs.wait && '--wait' || '' }}

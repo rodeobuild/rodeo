@@ -60,7 +60,7 @@ import {
   undo,
   ungroupSelection,
   ZOOM_STEP,
-  zoomBy,
+  zoomStep,
   zoomToSelection,
   type AlignEdge,
   selectedInWalls,
@@ -778,8 +778,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
     {
       title: "View",
       rows: [
-        { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomBy(view, ZOOM_STEP) },
-        { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomBy(view, 1 / ZOOM_STEP) },
+        { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomStep(view, ZOOM_STEP) },
+        { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomStep(view, 1 / ZOOM_STEP) },
         { label: "Fit to Window", keys: "⌘0", enabled: hasDoc, run: () => actions.fit() },
         { label: "Fit to Objects", tip: "Fits the selected objects, or every visible one.", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
         { label: "Fit to Page Area", why: need.sheetActive, enabled: () => canFitToPage(scene), run: () => fitToPage(scene, view) },
@@ -1394,7 +1394,8 @@ async function shortcutsDialog(): Promise<void> {
     ["Pan", "hold Space and drag, or drag with the middle button"],
     ["Zoom", "scroll or pinch (⌘-scroll when Preferences › Edit makes the wheel scroll); 0 fits the drawing"],
     ["3D view", "3 shows or hides it"],
-    ["Standard views", "the number pad: 5 Top, 2 4 6 8 the sides, 1 3 7 9 the corners, 0 the plan"],
+    ["Standard views", "the number pad: 5 Top, 2 4 6 8 the sides, 1 3 7 9 the corners, 0 the plan; with Ctrl from below"],
+    ["Number pad", "+ and − zoom, . fits the selection, * changes the projection"],
     ["Nudge", "arrow keys; with ⇧ ten times as far"],
     ["Context menus", "right-click the drawing, a layer or class, a viewport or a palette's title bar"],
     ["Palette tabs", "drop a palette's title bar on another's to make it a tab; drag a tab out to separate it"],
@@ -1466,9 +1467,8 @@ async function aboutDialog(): Promise<void> {
     title: "About Rodeo",
     okLabel: "Close",
     body: [
-      h("p", {
-        text: "Rodeo is a drawing and 3D modelling tool in your browser.",
-      }),
+      h("p", { text: "CAD, set loose." }),
+      h("p", { cls: "muted", text: "Draw, model and render in one app." }),
       ...(build ? [h("p", { cls: "muted", text: `Rodeo ${build}` })] : []),
       ...(app ? [h("p", { cls: "muted", text: app })] : []),
       h("p", { cls: "muted", text: "Files you open stay on this computer unless you save them to the cloud." }),
