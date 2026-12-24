@@ -5,6 +5,7 @@
 //! reader and the held parts stay TypeScript.
 
 use crate::legacy::{legacy_header, legacy_records, legacy_start};
+use crate::legacy_2020::{header_2020, is_2020, stream_2020};
 use crate::settings::units_name;
 use crate::snappy::{self, MAX_BLOCK};
 use rodeo_format::js;
@@ -255,6 +256,21 @@ pub fn read_container(data: &[u8]) -> Result<Value, String> {
         }
     }
     let (raw, chunks) = read_chunks(data, body).map_err(|_| to_typescript("a body that does not read as chunks is the TypeScript's to report"))?;
+    if is_2020(&data[..body]) {
+        let handed = |_| to_typescript("a 2020 file that does not convert is the TypeScript's to report");
+        let (header, units) = header_2020(&data[..body]).map_err(handed)?;
+        let raw = stream_2020(&raw).map_err(handed)?;
+        return Ok(Obj::new()
+            .set("header", Value::Bytes(header))
+            .set("createdWith", head.created_with)
+            .set("savedWith", head.saved_with)
+            .set("build", head.build as f64)
+            .set("raw", Value::Bytes(raw))
+            .set("chunkCount", chunks as f64)
+            .set("units", units)
+            .set("converted", "2020")
+            .into());
+    }
     let header = data[..body].to_vec();
     let units = find_units(&header);
     Ok(Obj::new()

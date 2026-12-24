@@ -2797,7 +2797,7 @@ export class App {
       await nextTask();
       if (cancelled) return "cancelled";
       done();
-      // a file in a layout from before Vectorworks 2020 opens converted to the current format: it keeps
+      // a file in a layout from before Vectorworks 2021 opens converted to the current format: it keeps
       // no file handle, so saving asks where to write and the original stays as Vectorworks wrote it.
       // The reader says so, not the saved-with version: a file a newer Vectorworks exported for an
       // older one names no version in its header ("VectorWorks 191" where a saved file has two).

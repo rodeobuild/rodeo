@@ -61,7 +61,7 @@ const VWX: readonly VersionRow[] = [
   old(2017, 2016, "VW22, format 191", "part", "record data, images, worksheets and textures are left out"),
   vw(2018, 2017, "VW23, format 195", "yes", "public files Vectorworks exported for 2018 read; three files saved by 2018 (VW23.0.2) read as well, 2026-12-08"),
   vw(2019, 2018, "VW24, format 199", "yes", "a public file saved by Vectorworks 2019 reads"),
-  vw(2020, 2019, "VW25, format 203", "yes", "a public file saved by Vectorworks 2020 reads (format 203); not written: its settings block is 4 bytes shorter than 2021's and where is not measured"),
+  vw(2020, 2019, "VW25, format 203", "yes", "a public file saved by Vectorworks 2020 reads, converted to 2021's records as it opens; not written: its settings block is 4 bytes shorter than 2021's and where is not measured"),
   vw(2021, 2020, "VW26, format 210", "yes", "a public file saved by Vectorworks 2021 reads"),
   vw(2022, 2021, "VW27, format 214", "yes"),
   vw(2023, 2022, "VW28, format 217", "yes"),

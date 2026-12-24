@@ -31,7 +31,8 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { concat, readAscii, setU32, setU32be, setU64, u32, u32be, u64 } from "./bytes.ts";
 import { CHECK_SPAN, ChunkTable, chunkSum, FileStream, HOLD_HEAD, HeldEntry, type HeldTable, type HoldPlan, Holder, TOKEN, expansion, heldPart } from "./held.ts";
-import { legacyHeader, type LegacyKind, type LegacyLayout, type LegacyRead, legacyRead, legacyStart, legacyStop, savedYear, unreadableMessage } from "./legacy.ts";
+import { legacyHeader, type LegacyKind, type LegacyLayout, type LegacyRead, legacyRead, legacyStart, legacyStop, savedYear, slabs, unreadableMessage } from "./legacy.ts";
+import { header2020, is2020, record2020, stream2020 } from "./legacy2020.ts";
 import { unitsName } from "./settings.ts";
 import { blockLength, compress, decompress, decompressInto } from "./snappy.ts";
 import { wasm } from "./wasm.ts";
@@ -53,7 +54,7 @@ export interface Container {
   units: string;
   /**
    * the records the body held when it was an older Vectorworks layout (legacy.ts) and came in
-   * converted, null for a 2018+ file: the header is then a new 2018+ one, so saving writes a
+   * converted (or 2020's, legacy2020.ts), null for a file of a later layout: the header is then a new 2018+ one, so saving writes a
    * different file from the one read. The saved-with version can't tell this: a file a newer
    * Vectorworks exported for an older one has "VectorWorks 191" where a saved file names its versions.
    */
@@ -190,6 +191,10 @@ export function readContainerTs(data: Uint8Array): Container {
     }
 
     const header = data.slice(0, body);
+    if (is2020(header)) {
+      const made = header2020(header);
+      return { header: made.header, createdWith, savedWith, build, raw: stream2020(concat(parts)), chunkCount: chunks, units: made.units, converted: "2020" };
+    }
     return {
       header,
       createdWith,
@@ -409,7 +414,9 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
   const header = start.slice(0, head.body);
   // the source gave fewer bytes than the header says the settings block needs
   if (header.length !== head.body) throw new Error("truncated settings block");
-  const table = options.hold ? new ChunkTable() : null;
+  // a 2020 file's records are converted, so none of their parts can be left in it
+  const older = is2020(header);
+  const table = options.hold && !older ? new ChunkTable() : null;
   const stream = table ? new FileStream(src, table, inflate, options.refresh ?? null) : null;
   const holder = stream ? new Holder(stream, options.holdMin) : null;
   const carver = new RecordCarver(holder);
@@ -444,6 +451,12 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
     const next = decoding.shift()!;
     carver.push(await next.stream);
     onProgress?.((next.end - head.body) / Math.max(1, size - head.body));
+  }
+  if (older) {
+    const made = header2020(header);
+    const room = slabs();
+    const records = carver.finish().map((r) => record2020(r, room.alloc));
+    return { header: made.header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records, runs: room.runs, chunkCount: chunks, units: made.units, converted: "2020", held: null };
   }
   return {
     header,

@@ -538,9 +538,34 @@ one), only the rule; the check says so. Before and after, per year, the same 187
 objects: 2019 and 2018 went from 157 to 187 (lost: arc 34, polygon 6, light 4, all now kept). 2017 went from
 147 to 149 (its 4 lights kept) and 2016 is unchanged at 74.
 
+### 1.4a The Vectorworks 2020 format (packages/vwx/src/legacy2020.ts)
+
+Format number 203 (u16 BE at 0x36). The body is packed as §2 (Snappy chunks,
+0x50-byte record headers), but most record bodies are still 2018 and 2019's
+(§1.4). Against 2021's:
+
+- Drawn objects have no u32 material slot at body +0x38 (record +0x88), so
+  every later field is 4 bytes early. Seen in types 3, 5, 11, 16, 18, 21, 24,
+  25, 31, 54, 56, 57, 60, 63, 65, 78, 84, 86 and 122; a rectangle is 184 bytes
+  and its frame starts at +0x88.
+- Text (10) also keeps two u16 point sizes per style run (a 26-byte run) where
+  2021 has two f64s (38 bytes).
+- Components (69) are 280-byte blocks, 284 in 2021.
+- 3D bodies (114) start 10 bytes later.
+- 3D polygons (25), symbol definitions (16) and plug-in objects (86) differ
+  from 2021's by the slot alone, unlike 2018's.
+- The name table, hatches, line types, record formats and the style lists (102,
+  107, 127, 74 bytes) are 2021's already.
+- The settings block is 0x9dc bytes, 4 fewer than 2021's; which 4 is unknown.
+
+Measured on one public save; it has no twin in another year. Rodeo converts the
+records to 2021's as the file opens and saves under format number 210. Files
+that Rodeo saved as 2020 before 2026-12-22 can hold some records in 2021's
+layout; they are told apart by size where the type allows it.
+
 ### 1.5 Saving for an older Vectorworks (packages/vwx/src/yearExport.ts)
 
-Every year from 2020 on uses the layout of §2 (Snappy chunks, 0x50-byte record
+Every year from 2021 on uses the layout of §2 (Snappy chunks, 0x50-byte record
 headers), but a few record types change shape from one year to the next, and
 a Vectorworks won't open a file whose header names a later year. `exportForYear`
 makes a drawing the file Vectorworks itself writes with **File › Export ›
@@ -574,7 +599,7 @@ every rule below was measured and then checked on files Vectorworks wrote:
 
 The format number is what tells a file's year: 175 (2013), 186 (2016), 191
 (2017), 195 (2018), 199 (2019), 210 (2021), 214 (2022), 217 (2023), 220
-(2024), 223 (2025), 228 (2026), 232 (2027); 2020's has not been seen. A file
+(2024), 223 (2025), 228 (2026), 232 (2027); 2020's is 203 (§1.4a). A file
 saved by Vectorworks carries it too (service packs keep it: 31.1.0 and 31.5.0
 are both 228), so `fileYear` reads a file's layout from it, and from the
 saved-with version where it is 0 (a drawing Rodeo started). 0x50 (the build)
@@ -644,8 +669,7 @@ What that leaves open:
   View settings (43) do not step: the 2018 export reads as 288 bytes against the
   2022 save's 283, with 14 bytes differing, and no 2021 body of the same drawing
   is known. **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
-  not found. Its records of several types are 4 bytes shorter than 2021's (the
-  list is in docs/formats/vwx.md under Next).
+  not found, so it is not written. Its record bodies are in §1.4a.
 - **The 2022 saves' other differences are data**: the name table (55) gains
   `NNA_IfcSlab` (+30 bytes) and one record format (47) with two records (48),
   as the 2023 saves gain their own; the pointer table (33), the tagged

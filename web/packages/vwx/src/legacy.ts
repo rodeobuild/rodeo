@@ -118,9 +118,10 @@ export function legacyStart(first: Uint8Array): LegacyLayout | null {
  * (2D and 3D), "2019" 0x48-byte headers over UTF-16 text, as Vectorworks 2018 and 2019 save (2D
  * and 3D), "2018" whole 2018+ records without compression (everything, as they are), "2010" the
  * 2013-style records of a file saved as Vectorworks 2010 (legacyOld.ts; see legacy2010), "2008" the same
- * records of Vectorworks 2008 (legacy2008).
+ * records of Vectorworks 2008 (legacy2008). "2020" is not one of these bodies: Snappy chunks of 2020's records, which
+ * container.ts has legacy2020.ts convert.
  */
-export type LegacyKind = "2008" | "2010" | "2013" | "2016" | "2017" | "2019" | "2018";
+export type LegacyKind = "2008" | "2010" | "2013" | "2016" | "2017" | "2019" | "2018" | "2020";
 
 /**
  * The whole body as 2018+ records, when it is the layout `layout` from its first record to its
@@ -582,7 +583,7 @@ const SLAB = 8 << 20;
  * buffer per record cost the Ladybug sample's 147,423 records an ArrayBuffer each, and a module a set each to take them
  * in (HeldMirror.open copies each run of records that lie back to back with one set).
  */
-function slabs(): { alloc: Alloc; runs: number[] } {
+export function slabs(): { alloc: Alloc; runs: number[] } {
   let slab = new Uint8Array(0);
   let used = 0;
   // the records given room so far, and whether the last went into the slab (the next one there then follows it)
