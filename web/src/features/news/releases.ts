@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-25T00:31:00Z",
+    "2026-12-25T02:31:00Z",
     "archicad-layouts-whole",
     "Whole Archicad layouts",
     `More of what you placed on an Archicad layout now comes in, as Archicad last drew it.
@@ -35,7 +35,7 @@ export const RELEASES: readonly Release[] = [
     "sheet",
   ),
   release(
-    "2026-12-25T00:30:00Z",
+    "2026-12-25T02:30:00Z",
     "vectorworks-2020-files",
     "Vectorworks 2020 files open right",
     `Rectangles, texts, components and 3D parts of files saved by Vectorworks 2020 come in as they were drawn.
