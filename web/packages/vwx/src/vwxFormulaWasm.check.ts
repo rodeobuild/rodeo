@@ -1334,7 +1334,13 @@ function databaseRowsTs(book: Book, rows: ReturnType<typeof rowsOf>): unknown[] 
   // timings, warm, copy in and out included: one call per worksheet (the module) against the same work in the TypeScript
   const runWasm = (op: number, inputs: { input: unknown[] }[]): (() => void) => {
     return () => {
-      for (const x of inputs) wasm.strict(op, x.input as never);
+      for (const x of inputs) {
+        try {
+          wasm.strict(op, x.input as never);
+        } catch (e) {
+          if (!(e instanceof HandedToTypeScript)) throw e; // a drawing with names outside ASCII: compared above, timed up to its handover
+        }
+      }
     };
   };
   const tsFormulas = (): void => {

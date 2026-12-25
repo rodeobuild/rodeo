@@ -314,9 +314,8 @@ async function checkSheet(s: Sample, rec: Rec, r: () => number): Promise<void> {
         order: row.order,
       };
       await same(`${s.name} buildBlock(row)`, 313, [row, next], () => I.buildBlock(row, next));
-      await same(`${s.name} buildBlock(null)`, 313, [null, { ...next, intColumns: Array.from({ length: cols }, () => r() < 0.5) }], () =>
-        I.buildBlock(null, { ...next, intColumns: Array.from({ length: cols }, () => r() < 0.5) }),
-      );
+      const fresh = { ...next, intColumns: Array.from({ length: cols }, () => r() < 0.5) };
+      await same(`${s.name} buildBlock(null)`, 313, [null, fresh], () => I.buildBlock(null, fresh));
     }
   }
   if (!model) return;
