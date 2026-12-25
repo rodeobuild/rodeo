@@ -165,11 +165,14 @@ function made(data: Uint8Array, children: Rec[] = [], parent: Rec | null = null)
   return r;
 }
 
+/** The shortest a record can be: its owner ends here (Rec reads it), so no cut goes below it. */
+const RECORD_HEAD = 0x2e;
+
 /** A copy of `r`'s data, changed by `edit`, as a record with `r`'s children (their parent is `r`, unchanged). */
 function withData(r: Rec, edit: (d: Uint8Array) => void, cut = 0): Rec {
   let d = r.data.slice();
   edit(d);
-  if (cut > 0 && cut < d.length) d = d.slice(0, d.length - cut);
+  if (cut > 0 && cut < d.length) d = d.slice(0, Math.max(RECORD_HEAD, d.length - cut));
   const m = new Rec(d);
   m.children = r.children;
   m.parent = r.parent;
