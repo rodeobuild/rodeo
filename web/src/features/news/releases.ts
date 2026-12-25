@@ -30,7 +30,7 @@ export const RELEASES: readonly Release[] = [
 - 3D views, and the pictures, PDFs and DWGs placed on layouts.
 - Pasted pictures from Archicad 29 and 30 projects.
 - Texts are the size they are in Archicad, and sit where Archicad puts them. They came in about a quarter too small.
-- Title blocks fill in from an Archicad 30 project's Project Info.
+- Title blocks show more of an Archicad 30 project's Project Info.
 - Ellipses keep their proportions.`,
     "sheet",
   ),
