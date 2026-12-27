@@ -482,7 +482,7 @@ export function ifcJsonToSpfWithNotesTs(text: string): Output {
   else notes.push("the file names no schema: IFC4 is assumed");
   const writer = new Writer(s);
   for (const e of entities) writer.number(e);
-  notes.push(...writer.notes);
+  for (const note of writer.notes) notes.push(note);
   const spf = writer.file(headerLines(schemaText || SCHEMA_NAMES[s], header));
   return { spf, notes: [...new Set(notes)] };
 }
@@ -757,9 +757,9 @@ export function ifcXmlToSpfWithNotesTs(text: string): Output {
   pendingBacks = [];
   const nodes = entities.map((c) => xmlNode(s, notes, c, entityName(s, c.name)));
   applyPendingBacks(nodes);
-  nodes.push(...unreachedEntities(s, doc, nodes, notes));
+  for (const n of unreachedEntities(s, doc, nodes, notes)) nodes.push(n);
   for (const n of nodes) writer.number(n);
-  notes.push(...writer.notes);
+  for (const note of writer.notes) notes.push(note);
   const spf = writer.file(headerLines(SCHEMA_NAMES[s], {}));
   return { spf, notes: [...new Set(notes)] };
 }
@@ -850,5 +850,8 @@ export function schemaTablesBlob(tables = schemaTables() as [[string, string[]][
     if (b.length > 0xff) throw new Error(`schemaTablesBlob: a name of ${b.length} bytes`);
     head.push(b.length, ...b);
   }
-  return Uint8Array.from([...head, ...body]);
+  const out = new Uint8Array(head.length + body.length);
+  out.set(head, 0);
+  out.set(body, head.length);
+  return out;
 }

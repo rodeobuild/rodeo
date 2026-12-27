@@ -592,7 +592,7 @@ export function gatherIfcSlim(doc: VwxDocument, layerIds: ReadonlySet<string>, f
     }
     if (!identified) continue;
     layerObjects.push({ layerId, objects: objects.map(layerObjectOf) });
-    plain.push(...others);
+    for (const id of others) plain.push(id); // not a spread: a drawing's objects on a layer can run past the arguments limit
   }
   const entries: IfcEntryInput[] = [];
   for (const id of wanted) {
