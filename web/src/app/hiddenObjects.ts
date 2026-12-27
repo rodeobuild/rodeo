@@ -38,6 +38,15 @@ export function changeHidden(hide: Iterable<string>, show: Iterable<string> | nu
   store.emit("display");
 }
 
+/**
+ * `doc` without the objects hidden in `session`, for an export of a drawing that may not be the open one (an agent
+ * exporting another open drawing). `doc` itself when nothing is hidden there.
+ */
+export function withoutHiddenIn(session: object, doc: VwxDocument): VwxDocument {
+  const hidden = bySession.get(session);
+  return hidden && hidden.size > 0 ? withoutHiddenIds(doc, hidden) : doc;
+}
+
 /** Calls `f` whenever objects are hidden or shown. */
 export function onHiddenChange(f: () => void): void {
   listeners.push(f);

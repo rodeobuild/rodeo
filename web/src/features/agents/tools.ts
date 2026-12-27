@@ -10,6 +10,7 @@ import { downloadBlob } from "../../app/fileio.ts";
 import { SAVE_FORMATS, baseOf } from "../../app/saveFormats.ts";
 import { documentBlob } from "../../app/writeOut.ts";
 import { withWasm } from "../../app/formatWasm.ts";
+import { withoutHiddenIn } from "../../app/hiddenObjects.ts";
 import type { Row } from "../../app/menu.ts";
 import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
@@ -555,7 +556,8 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     }
     case "glb": {
       const { exportGlb } = await import("@rodeo.build/gltf");
-      return { name: file, blob: new Blob([exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
+      // hidden objects are not exported (as File > Export), in the drawing they are hidden in
+      return { name: file, blob: new Blob([exportGlb(withoutHiddenIn(d.session, doc), new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
     }
     case "3ds": {
       const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
