@@ -281,6 +281,8 @@ pub struct Mesh {
     pub points: Vec<Point3>,
     pub ridges: Vec<Vec<f64>>,
     pub surfaces: [i64; 2],
+    pub overridden: [bool; 2],
+    pub building_material: i64,
     pub box3: Option<Box3>,
     pub cache_triangles: Option<Vec<Vec<Point3>>>,
 }
@@ -296,6 +298,10 @@ pub fn read_mesh(o: &Object, by_guid: &ByGuid) -> R<Mesh> {
     let end = h.frame.end;
     let level = f(d, e)?;
     let surfaces = [attr(d, e + 8)?, attr(d, e + 14)?];
+    // then 02 00 02 00, the building material, eight bytes, 01 00, a third surface and a flag for each of the three
+    let flagged = e + 47 <= end && u16(d, e + 20) == 2 && u16(d, e + 22) == 2 && u16(d, e + 24) == 1 && u16(d, e + 36) == 1 && u16(d, e + 38) == 1;
+    let building_material = if flagged { crate::objects::i32(d, e + 26) as i64 } else { -1 };
+    let overridden = [!flagged || byte(d, e + 44) != 0, !flagged || byte(d, e + 45) != 0];
     let skirt = f(d, e + 0x37)?;
     need(finite(&[level, skirt]), "mesh numbers")?;
     let outline = match crate::construction::polygon_at(d, e + 0x6a) {
@@ -398,6 +404,8 @@ pub fn read_mesh(o: &Object, by_guid: &ByGuid) -> R<Mesh> {
         points,
         ridges,
         surfaces,
+        overridden,
+        building_material,
         box3: box_at(d, end - 49),
         cache_triangles,
     })
@@ -484,7 +492,7 @@ pub fn body_at(d: &[u8], p: i64) -> R<Body> {
             for k in 0..ng as usize {
                 match overridable(d, r) {
                     Ok((s, end)) => {
-                        poly_surface[k] = s.index as i32;
+                        poly_surface[k] = if s.overridden { s.index as i32 } else { -1 };
                         r = end;
                     }
                     Err(_) => {
@@ -649,6 +657,7 @@ pub struct Morph {
     pub edges: Vec<u32>,
     pub triangles: Vec<u32>,
     pub triangle_surfaces: Vec<i32>,
+    pub building_material: i64,
     pub failed_polygons: i64,
 }
 
@@ -678,6 +687,8 @@ pub fn read_morph(o: &Object, by_guid: &ByGuid) -> R<Morph> {
         positions[k + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
         k += 3;
     }
+    // after the matrix: two u16s, 02 00 and the building material
+    let building_material = if e + 111 <= h.frame.end && u16(d, e + 105) == 2 { crate::objects::i32(d, e + 107) as i64 } else { -1 };
     Ok(Morph {
         base: base_of(&o.guid, &h),
         matrix: m,
@@ -686,6 +697,7 @@ pub fn read_morph(o: &Object, by_guid: &ByGuid) -> R<Morph> {
         edges: body.edges,
         triangles: body.triangles,
         triangle_surfaces: body.surfaces,
+        building_material,
         failed_polygons: body.failed,
     })
 }
@@ -742,6 +754,8 @@ pub fn mesh_value(m: &Mesh) -> Value {
         .set("points", Value::Arr(m.points.iter().map(point3_value).collect()))
         .set("ridges", Value::Arr(m.ridges.iter().map(|r| Value::Nums(r.clone())).collect()))
         .set("surfaces", Value::Nums(vec![m.surfaces[0] as f64, m.surfaces[1] as f64]))
+        .set("overridden", Value::Arr(m.overridden.iter().map(|&o| Value::Bool(o)).collect()))
+        .set("buildingMaterial", m.building_material as f64)
         .set("box", crate::construction::box3_value(&m.box3));
     if let Some(t) = &m.cache_triangles {
         o = o.set("cacheTriangles", Value::Arr(t.iter().map(|tv| Value::Arr(tv.iter().map(point3_value).collect())).collect()));
@@ -767,6 +781,7 @@ pub fn morph_value(m: &Morph) -> Value {
         .set("edges", Value::U32s(m.edges.clone()))
         .set("triangles", Value::U32s(m.triangles.clone()))
         .set("triangleSurfaces", Value::I32s(m.triangle_surfaces.clone()))
+        .set("buildingMaterial", m.building_material as f64)
         .set("failedPolygons", m.failed_polygons as f64)
         .into()
 }

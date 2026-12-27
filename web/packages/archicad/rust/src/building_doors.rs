@@ -9,7 +9,7 @@ use crate::building_placed::{out_value, placed_stage, placed_tail, ObjectSink, P
 use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
-use crate::building_frame::{curtain_walls_stage, frame_stages};
+use crate::building_frame::{curtain_parts, curtain_walls_stage, frame_stages};
 use crate::building_placed::own_panel_object;
 use crate::building_geom::{fnum, pt_value, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
@@ -677,12 +677,8 @@ pub(crate) fn objects_stages(
     });
     let mut runs = RunOf::new(lib.as_ref());
     // the curtain walls first (archicadObjects' order), with the runs their panels made by their own library parts need
-    let own_parts: Vec<(Value, Value)> = arr(arch.libparts.get("objects"))
-        .iter()
-        .filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel"))
-        .map(|o| (o.get("owner").get("guid").clone(), o.clone()))
-        .collect();
-    let drawn = curtain_walls_stage(setup, &arch.structure, &own_parts, &mut |setup, own, corners, seg, storey| own_panel_object(setup, &mut runs, own, corners, seg, storey, &arch.table), objects)?;
+    let own_parts = curtain_parts(arr(arch.libparts.get("objects")));
+    let drawn = curtain_walls_stage(setup, &arch.structure, &own_parts, &arch.table, &mut |setup, own, corners, seg, storey| own_panel_object(setup, &mut runs, own, corners, seg, storey, &arch.table), objects)?;
     if cut == 10 || cut == 11 || cut == 12 {
         return Ok(ObjectsOut::cut());
     }

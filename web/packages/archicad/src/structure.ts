@@ -43,9 +43,13 @@
 // f64, then at +0x1a 03 00 02 00 02 00 02 00, at +0x22 the building material (01 00 + i32; every
 // value of a rectangular or circular segment in all seven samples is a VBAttr::BuildingMaterial
 // index of its element's database; a complex profile's segment keeps an old value there, as its
-// materials are the profile's), two pen overrides, a u16, an attribute, and at +0x36 01 00 + a
-// VBAttr::Material (surface) index (every value but 0, none, is a surface index), repeated for the
-// faces after it. A segment owns its shape (306cb863…):
+// materials are the profile's), two pen overrides, a u16, an attribute, and from +0x36 surfaces,
+// each 01 00 + a VBAttr::Material index: two with a flag byte after each (+0x3c, +0x43), one that is
+// 0 (+0x44), and at +0x4a the faces' with its flag at +0x50. A beam segment then has u32 28, a surface
+// for each of its four faces (+0x55, 6 bytes each) and their four flags (+0x6d). A flag of 0 means the
+// surface is only the one the element would override with (Archicad's default is often a plaster), and
+// the building material's own shows; all 1,009 beam and column segments of four public projects read
+// so (2026-12-27). A segment owns its shape (306cb863…):
 // VBElem::RectangularAssemblySegmentShape (after u32 n and 01 00: width, height, both f64; in 29
 // after 12 more bytes first; when the shape carries its contour cache, "$mm" then the section's
 // bounding box minX,minY,maxX,maxY around the reference line), the same layout in a third class no
@@ -67,7 +71,8 @@
 //
 // Curtain wall. The header as above; it owns placed segments (e53f3a20…; 7484b6fb… is the default
 // one), frames (27130ae6…) and panels (db35bf66…), plus default frames/panels/junctions/accessories
-// it uses as templates. A CWSegment's header (no strings) is followed by 14 bytes and its reference
+// it uses as templates. A CWSegment's header (no strings) is followed by a byte, the segment's own ID
+// (01 00, a u32 length and UTF-16, empty in all but one public segment), 7 bytes and its reference
 // line as 3D begin and end points, z story-relative. A CWFrame's first section ends with: four f64
 // of section (the two halves of the width, the depth from and to), f64, u32, u32 kind, 6 bytes, six
 // f64 (a box: minX, minY, maxX, maxY, minZ, maxZ) and a 01 byte. With kind 3 the box is the frame
@@ -296,7 +301,7 @@ export interface AssemblySegment {
    * material of the element's database.
    */
   readonly material: number | null;
-  /** the first VBAttr::Material (surface) index the segment stores (the following face references are not split out) */
+  /** the surface (VBAttr::Material index) that overrides its building material's on most of its length; null when none does */
   readonly surface: number | null;
 }
 
@@ -678,11 +683,19 @@ function attrAt(d: Uint8Array, o: number, to: number): number | null {
   return v > 0 && v < 1 << 20 ? v : null;
 }
 
-/** A beam or column segment's building material and first surface (see the header comment). */
+/** A beam or column segment's building material, and the surface that overrides it on most of its length (see the header comment). */
 function segmentAttributes(d: Uint8Array, f: Frame): { material: number | null; surface: number | null } {
   const p = elementBlockEnd(d, f);
   if (p < 0 || p + 0x3e > f.end || u16(d, p + 0x1a) !== 3) return { material: null, surface: null };
-  return { material: attrAt(d, p + 0x22, f.end), surface: attrAt(d, p + 0x36, f.end) };
+  return { material: attrAt(d, p + 0x22, f.end), surface: segmentSurface(d, p, f.end) };
+}
+
+/** The overriding surface of a segment whose data starts at p: a column's faces', a beam's when two or more of its four faces have one (the first of them), else null. */
+function segmentSurface(d: Uint8Array, p: number, end: number): number | null {
+  if (hex(d, 0, 16) !== CLASS.beamSegment) return p + 0x51 <= end && d[p + 0x50] !== 0 ? attrAt(d, p + 0x4a, end) : null;
+  if (p + 0x71 > end) return null;
+  const faces = [0, 1, 2, 3].filter((k) => d[p + 0x6d + k] !== 0);
+  return faces.length > 1 ? attrAt(d, p + 0x55 + 6 * faces[0], end) : null;
 }
 
 function readSegment(guid: string, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): AssemblySegment | null {
@@ -998,11 +1011,15 @@ function readCWSegment(o: ArchicadObject): CWSegment | null {
   if (f?.version === 21) return readCWSegment21(o);
   const start = f && elementStart(d, f, false);
   if (!f || !start) return null;
-  // the sub-element header (no strings), 14 bytes, then the reference line's two 3D points
+  // the sub-element header (no strings), a byte, its ID (01 00, a u32 length and UTF-16; empty in most), 7 bytes, then the
+  // reference line's two 3D points
   const h = headerAt(d, start.header, f.end, f.version, 0);
   if (!h || h.end + 14 + 48 > f.end) return null;
-  const begin = pt3(d, h.end + 14);
-  const end = pt3(d, h.end + 38);
+  const id = u16(d, h.end + 1) === 1 ? 2 * u32(d, h.end + 3) : 0;
+  const line = h.end + 14 + id;
+  if (line + 48 > f.end) return null;
+  const begin = pt3(d, line);
+  const end = pt3(d, line + 24);
   if (!finite(begin.x, begin.y, begin.z, end.x, end.y, end.z)) return null;
   return { guid: o.guid, begin, end };
 }

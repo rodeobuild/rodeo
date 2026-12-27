@@ -175,7 +175,8 @@ pub fn roofs_stage(setup: &mut Setup, roofs: &[Value], cutters: &[(Value, Vec<Ve
         // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
         let roof_guid = roof.get("guid");
         let cut_rings: Option<&Vec<Vec<V3>>> = cutters.iter().find(|(g, _)| crate::building_setup::key_eq(g, roof_guid)).map(|(_, c)| c);
-        let paint = setup.paint_of(surface0(roof.get("surfaces"))?.get("index"))?;
+        let first = surface0(roof.get("surfaces"))?;
+        let paint = setup.top_paint(roof, first)?;
         let mut bodies: Vec<Value> = vec![body_value(faces.clone(), paint)];
         if let Some(cuts) = cut_rings.filter(|c| !c.is_empty()) {
             let heights: Vec<f64> = faces.iter().flat_map(|f| f.iter().enumerate().filter(|(i, _)| i % 3 == 2).map(|(_, &z)| z)).collect();
@@ -201,8 +202,7 @@ pub fn roofs_stage(setup: &mut Setup, roofs: &[Value], cutters: &[(Value, Vec<Ve
             ),
             &setup.classified(roof_guid)?,
         );
-        let structure = roof.get("structure");
-        let material = if strict_eq(structure, &Value::Str("basic".to_string())) { setup.material_of_building(roof.get("buildingMaterial")) } else { Value::Undefined };
+        let material = setup.top_material(roof, first);
         objects.push(Value::Obj(
             Obj::new()
                 .set("storey", storey.clone())
@@ -269,14 +269,21 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
             &setup.classified(m.get("guid"))?,
         );
         // a mesh's surfaces are plain numbers (a packed number list from the read, or an array): the top (the first) and the
-        // side (the second), or none
-        let surface_at = |k: usize| -> Value {
-            match m.get("surfaces").nums() {
+        // side (the second), or none; one that doesn't override gives way to the building material's
+        let surface_at = |setup: &Setup, k: usize| -> Value {
+            let stored = match m.get("surfaces").nums() {
                 Some(list) => list.get(k).map_or(Value::Undefined, |s| Value::Num(*s)),
                 None => m.get("surfaces").at(k).clone(),
+            };
+            if matches!(m.get("overridden").at(k), Value::Bool(false)) {
+                let own = setup.surface_of_building(m.get("buildingMaterial"));
+                if !matches!(own, Value::Undefined | Value::Null) {
+                    return own;
+                }
             }
+            stored
         };
-        let (top_surface, side_surface) = (surface_at(0), surface_at(1));
+        let (top_surface, side_surface) = (surface_at(setup, 0), surface_at(setup, 1));
         let paint = setup.paint_of(&top_surface)?;
         objects.push(Value::Obj(
             Obj::new()
@@ -366,7 +373,7 @@ pub fn meshes_morphs_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value
         let props = with_classified(Obj::new().set("Archicad Morph", Value::Arr(vec![text_row("Element ID", id.clone())])), &setup.classified(m.get("guid"))?);
         let mut bodies: Vec<Value> = Vec::new();
         for (s, faces) in by_surface {
-            let paint = setup.paint_of(&if s >= 0.0 { Value::Num(s) } else { Value::Undefined })?;
+            let paint = setup.paint_of(&if s >= 0.0 { Value::Num(s) } else { setup.surface_of_building(m.get("buildingMaterial")) })?;
             bodies.push(body_value(faces, paint));
         }
         objects.push(Value::Obj(
@@ -423,8 +430,9 @@ pub fn shells_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value>) -> R
             Obj::new().set("Archicad Shell", Value::Arr(vec![text_row("Element ID", sh.get("id").clone()), length_row("Thickness", field(sh, "thickness"))])),
             &setup.classified(sh.get("guid"))?,
         );
-        let material = if strict_eq(sh.get("structure"), &Value::Str("basic".to_string())) { setup.material_of_building(sh.get("buildingMaterial")) } else { Value::Undefined };
-        let paint = setup.paint_of(surface0(sh.get("surfaces"))?.get("index"))?;
+        let first = surface0(sh.get("surfaces"))?;
+        let material = setup.top_material(sh, first);
+        let paint = setup.top_paint(sh, first)?;
         objects.push(Value::Obj(
             Obj::new()
                 .set("storey", storey.clone())

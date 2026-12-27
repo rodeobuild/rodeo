@@ -579,6 +579,41 @@ impl Setup {
         })
     }
 
+    /// surfaceOfBuilding(index): a building material's surface, when the project has both.
+    pub fn surface_of_building(&self, index: &Value) -> Value {
+        let s = if nullish(index) { Value::Undefined } else { entries_get(&self.building_materials, index).map_or(Value::Undefined, |b| b.get("surface").clone()) };
+        if matches!(self.material_of_surface(&s), Value::Undefined) {
+            Value::Undefined
+        } else {
+            s
+        }
+    }
+
+    /// topPaint(x): a roof's or shell's paint: its first surface where that overrides, else its building material's (a
+    /// composite's first skin's).
+    pub fn top_paint(&self, x: &Value, first: &Value) -> Result<Value, String> {
+        if truthy(first.get("overridden")) {
+            return self.paint_of(first.get("index"));
+        }
+        let s = if strict_eq(x.get("structure"), &Value::Str("composite".into())) {
+            entries_get(&self.composites, x.get("composite")).map_or(Value::Undefined, |c| self.surface_of_building(c.get("skins").at(0).get("buildingMaterial")))
+        } else {
+            self.surface_of_building(x.get("buildingMaterial"))
+        };
+        self.paint_of(if nullish(&s) { first.get("index") } else { &s })
+    }
+
+    /// The material of a roof or shell: its first surface's where that overrides, else a basic one's building material's.
+    pub fn top_material(&self, x: &Value, first: &Value) -> Value {
+        if truthy(first.get("overridden")) {
+            self.material_of_surface(first.get("index"))
+        } else if strict_eq(x.get("structure"), &Value::Str("basic".into())) {
+            self.material_of_building(x.get("buildingMaterial"))
+        } else {
+            Value::Undefined
+        }
+    }
+
     /// componentsOf(structure, composite): a composite wall's skins as components; nothing for another structure or a
     /// composite with no skins.
     pub fn components_of(&self, structure: &Value, composite: &Value) -> Result<Value, String> {

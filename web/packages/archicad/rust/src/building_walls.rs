@@ -1213,7 +1213,7 @@ pub fn chain_probe(input: &Value) -> Result<Value, String> {
     // the frame stages on the structure the input sends (the file path reads it itself), when it sends one
     if !matches!(input.get("structure"), Value::Undefined) {
         frame_stages(&mut setup, input.get("structure"), setup_input.get("attributes").get("profiles"), &mut objects, &mut after.drawing)?;
-        curtain_walls_probe(&mut setup, input.get("structure"), arr(input.get("ownPanels")), &mut objects)?;
+        curtain_walls_probe(&mut setup, input.get("structure"), arr(input.get("ownParts")), &mut objects)?;
     }
     Ok(walls_answer(&setup, stage, objects, Some(after)))
 }

@@ -416,13 +416,30 @@ fn attr_at(d: &[u8], o: i64, to: i64) -> Option<i64> {
     }
 }
 
-/// A beam or column segment's building material and first surface (segmentAttributes).
+/// The overriding surface of a segment whose data starts at p (segmentSurface): a column's faces', a beam's when two or more
+/// of its four faces have one (the first of them), else none.
+fn segment_surface(d: &[u8], p: i64, end: i64) -> Option<i64> {
+    if d.get(..16) != Some(&CLASS_BEAM_SEGMENT[..]) {
+        return if p + 0x51 <= end && byte(d, p + 0x50) != 0 { attr_at(d, p + 0x4a, end) } else { None };
+    }
+    if p + 0x71 > end {
+        return None;
+    }
+    let faces: Vec<i64> = (0..4).filter(|k| byte(d, p + 0x6d + k) != 0).collect();
+    if faces.len() > 1 {
+        attr_at(d, p + 0x55 + 6 * faces[0], end)
+    } else {
+        None
+    }
+}
+
+/// A beam or column segment's building material, and the surface that overrides it on most of its length (segmentAttributes).
 fn segment_attributes(d: &[u8], f: &construction::Frame) -> (Option<i64>, Option<i64>) {
     let p = element_block_end(d, f);
     if p < 0 || p + 0x3e > f.end || u16(d, p + 0x1a) != 3 {
         return (None, None);
     }
-    (attr_at(d, p + 0x22, f.end), attr_at(d, p + 0x36, f.end))
+    (attr_at(d, p + 0x22, f.end), segment_surface(d, p, f.end))
 }
 
 /// The ByGuid of a file's structure objects: every class in STRUCTURE_CLASS_ORDER, a later object of a GUID replacing an earlier one.

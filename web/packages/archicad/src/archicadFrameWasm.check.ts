@@ -4,7 +4,7 @@
 // On the six public projects under ~/Desktop/openvwx-scratch/version-samples (pln and plan, recursively, never committed),
 // and on made-up structures over DEMO.pln's and Pavilion_Final.pla's reads: zero-length, slanted, curved, NaN and huge
 // coordinates, a profile that doesn't exist, a column on a missing story, zero-width sections, a curtain wall with no frames
-// or panels, a curtain panel made by its own library part (handed to the TypeScript). A curtain panel with its own library part
+// or panels, and curtain walls with their frames' and panels' library parts. A curtain panel with its own library part
 // in a public project is handed over too (it runs GDL, which is G6c's). Run from web/:
 //   npx tsx packages/archicad/src/archicadFrameWasm.check.ts </dev/null
 
@@ -65,8 +65,8 @@ function tsStage(stage: Stage, arch: ArchicadRead, ownParts: ReadonlyMap<string,
 }
 
 /** The module's answer on a read's structure (its attributes, classifications and properties as the setup takes them). */
-function modStage(stage: Stage, arch: ArchicadRead, structure: unknown, strict = true, ownPanels: unknown[] = []): any {
-  const input = { stage, attributes: arch.attributes, classifications: arch.classifications, properties: arch.properties, structure, ownPanels };
+function modStage(stage: Stage, arch: ArchicadRead, structure: unknown, strict = true, ownParts: readonly PlacedObject[] = []): any {
+  const input = { stage, attributes: arch.attributes, classifications: arch.classifications, properties: arch.properties, structure, ownParts: ownParts.map((o) => ({ owner: o.owner, params: o.params.map((p) => ({ name: p.name, value: p.value })) })) };
   return strict ? (wasm.strict(337, input) as any) : (wasm.call(337, input) as any);
 }
 
@@ -88,23 +88,19 @@ function firstDifference(mod: any, ts: ReturnType<typeof tsStage>): string {
   return "";
 }
 
-/** The curtain walls' panels made by their own library parts (the guids the TypeScript's panelPart map holds). */
-function ownPanelGuids(arch: ArchicadRead): string[] {
-  return arch.libparts.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => o.owner!.guid);
+/** The library parts of the curtain walls' frames and panels (as the TypeScript's curtainParts holds them). */
+function curtainParts(arch: ArchicadRead): PlacedObject[] {
+  return arch.libparts.objects.filter((o) => o.owner?.kind === "curtain wall panel" || o.owner?.kind === "curtain wall frame");
 }
+const byOwner = (parts: readonly PlacedObject[]): Map<string, PlacedObject> => new Map(parts.map((o) => [o.owner!.guid, o]));
 
-/** Runs one stage on one read through both; a hand-off on the module's side counts only where the TypeScript has its own panel. */
+/** Runs one stage on one read through both, the curtain walls with their frames' and panels' parts. */
 function compare(label: string, stage: Stage, arch: ArchicadRead, structure: unknown = arch.structure): void {
-  const own = ownPanelGuids(arch);
-  if (stage === "curtain" && own.length) {
-    const mod = modStage(stage, arch, structure, false, own);
-    check(mod === NO_WASM, `${label}: the curtain walls with ${own.length} panels of their own library parts are handed to the TypeScript`);
-    return;
-  }
-  const ts = tsStage(stage, arch);
-  const mod = modStage(stage, arch, structure);
+  const own = stage === "curtain" ? curtainParts(arch) : [];
+  const ts = tsStage(stage, arch, byOwner(own));
+  const mod = modStage(stage, arch, structure, true, own);
   const d = firstDifference(mod, ts);
-  check(d === "", `${label} ${stage}: ${ts.objects.length} objects, ${ts.drawing.length} drawing items agree${d ? ` first difference ${d}` : ""}`);
+  check(d === "", `${label} ${stage}: ${ts.objects.length} objects${own.length ? ` with ${own.length} parts` : ""}, ${ts.drawing.length} drawing items agree${d ? ` first difference ${d}` : ""}`);
 }
 
 // ---- the six public projects ------------------------------------------------------------------------------------------
@@ -229,10 +225,73 @@ if (demo && pavilion) {
     check(d === "", `${label} (${stage}): ${ts.objects.length} objects, ${ts.drawing.length} drawing items agree${d ? ` first difference ${d}` : ""}`);
   }
 
-  // a curtain wall panel of the library's own part, in the structure: the module hands the file over
-  const own = { ...pavilion, structure: { ...pavilion.structure, curtainWalls: [cw] } } as ArchicadRead;
-  const mod = modStage("curtain", own, own.structure, false, [cw.panels[0].guid]);
-  check(mod === NO_WASM, `a curtain wall whose panel has its own library part is handed to the TypeScript`);
+  // the same wall in the other project, with its frames' and panels' library parts: each surface its own or its building material's, frames with
+  // neither a part nor a body and panels with no part, and panels' outlines that fit, are a point, or aren't lists of points
+  const known = new Set(demo.attributes.surfaces.map((q) => q.index));
+  const material = demo.attributes.buildingMaterials.find((b) => known.has(b.surface));
+  const other = demo.attributes.surfaces.find((q) => q.index !== material?.surface)?.index ?? -1;
+  check(!!material && other >= 0, "the made-up curtain wall has a building material and another surface to show");
+  const bm = material?.index ?? -1;
+  const partOf = (kind: "curtain wall frame" | "curtain wall panel", guid: string, params: Record<string, unknown>): PlacedObject =>
+    ({ ...demo.libparts.objects[0], guid: `${guid}-part`, owner: { kind, guid }, params: Object.entries(params).map(([name, value]) => ({ name, value })) }) as unknown as PlacedObject;
+  const seg = { guid: "made-up-seg", begin: pt(1, 1), end: pt(3, 2) };
+  const [ux, uy] = [2 / Math.sqrt(5), 1 / Math.sqrt(5)];
+  // a panel's corners on that line, w wide and h high, leaning back by `lean`, wound either way
+  const corners = (w: number, h: number, lean = 0, back = false) => {
+    const up = [-uy * Math.sin(lean) * h, ux * Math.sin(lean) * h, Math.cos(lean) * h];
+    const list = [pt(1, 1, 0), pt(1 + ux * w, 1 + uy * w, 0), pt(1 + ux * w + up[0], 1 + uy * w + up[1], up[2]), pt(1 + up[0], 1 + up[1], up[2])];
+    return back ? list.reverse() : list;
+  };
+  const axes = (w: number, h: number) => [0, 0, w, 0, w, h, 0, h, 0, 0];
+  const inset = [0.05, 0.05, 1.15, 0.05, 1.15, 0.05, 1.15, 2.95, 0.6, 2.9, 0.05, 2.95, 0.05, 0.05];
+  const glass = { bOverrideOutSurf: true, outsideSurface: other, panelBMat: bm, ac_thickness: 0.03, AC_FrameAxisCoords: axes(1.2, 3), AC_PanelCoords: inset };
+  const madePanels: [string, ReturnType<typeof corners> | null, Record<string, unknown>][] = [
+    ["fits", corners(1.2, 3), glass],
+    ["leans", corners(1.2, 3, 0.35), glass],
+    ["is wound the other way", corners(1.2, 3, -0.2, true), glass],
+    ["outline runs clockwise", corners(1.2, 3), { ...glass, AC_PanelCoords: [0, 0, 0, 3, 1.2, 3, 1.2, 0] }],
+    ["shows its building material", corners(1.2, 3), { ...glass, bOverrideOutSurf: false }],
+    ["names a surface the project lacks", corners(1.2, 3), { ...glass, outsideSurface: 99999 }],
+    ["has a point for an outline", corners(1.2, 3), { ...glass, AC_PanelCoords: [0, 0] }],
+    ["isn't its axes' size", corners(1.5, 3), glass],
+    ["has no thickness", corners(1.2, 3), { ...glass, ac_thickness: 0 }],
+    ["has a thickness that isn't a number", corners(1.2, 3), { ...glass, ac_thickness: "thin" }],
+    ["has an odd list", corners(1.2, 3), { ...glass, AC_PanelCoords: [0, 0, 1] }],
+    ["has texts for an outline", corners(1.2, 3), { ...glass, AC_PanelCoords: ["a", "b", "c", "d", "e", "f"] }],
+    ["has an outline of no area", corners(1.2, 3), { ...glass, AC_PanelCoords: [0, 0, 1, 0, 0.5, 0] }],
+    ["is bent", [pt(1, 1, 0), pt(2, 1, 0), pt(2, 2, 3), pt(1, 1, 3)], glass],
+    ["lies flat", [pt(0, 0, 3), pt(1.2, 0, 3), pt(1.2, 3, 3), pt(0, 3, 3)], glass],
+    ["has only its frames", null, glass],
+  ];
+  const madeFrames = [
+    { ...cw.frames[0], guid: "f-own", segment: seg.guid },
+    { ...cw.frames[0], guid: "f-material", segment: seg.guid },
+    { ...cw.frames[0], guid: "f-invisible", segment: seg.guid, boundsOfBody: false },
+    { ...cw.frames[0], guid: "f-made", segment: seg.guid, boundsOfBody: false },
+    { ...cw.frames[0], guid: "f-box", segment: null, section: null },
+  ];
+  const frameParts = [
+    partOf("curtain wall frame", "f-own", { bOverrideSurface: true, matFrame: other, ac_CWFrameBuildMat: bm }),
+    partOf("curtain wall frame", "f-material", { bOverrideSurface: false, matFrame: other, ac_CWFrameBuildMat: bm }),
+    partOf("curtain wall frame", "f-made", { bOverrideSurface: true, matFrame: 99999 }),
+    partOf("curtain wall frame", "f-box", {}),
+  ];
+  for (const unread of [false, true]) {
+    for (const [what, polygon, params] of madePanels) {
+      // with every part the empty panel goes; with a body that has none (an Archicad 21 file) it stays
+      const frames = unread ? [...madeFrames, { ...cw.frames[0], guid: "f-unread", segment: seg.guid, boundsOfBody: true }] : madeFrames;
+      const panels = [
+        { ...cw.panels[0], guid: "p-made", segments: [seg.guid], frames: frames.map((f) => f.guid), polygon },
+        { ...cw.panels[0], guid: "p-empty", segments: [], frames: [], polygon: corners(1, 1) },
+      ];
+      const arch = { ...demo, structure: { ...demo.structure, curtainWalls: [{ ...cw, floor: column.floor, story: column.story, segments: [seg], frames, panels }] } } as ArchicadRead;
+      const own = [...frameParts, partOf("curtain wall panel", "p-made", params)];
+      const ts = tsStage("curtain", arch, byOwner(own));
+      const d = firstDifference(modStage("curtain", arch, arch.structure, true, own), ts);
+      const made = ts.objects.flatMap((o) => o.bodies);
+      check(d === "" && made.length > 0, `made-up curtain wall panel that ${what}${unread ? ", in a file whose parts aren't all read" : ""}: ${made.length} bodies agree${d ? ` first difference ${d}` : ""}`);
+    }
+  }
 }
 
 console.log(failures ? `${failures} FAILED` : "all frame checks agree");

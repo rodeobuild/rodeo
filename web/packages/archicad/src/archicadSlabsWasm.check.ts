@@ -230,6 +230,13 @@ if (demo) {
     revolved: { profile: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }], closed: true, angle: 2 * Math.PI, segments: 12 },
     ...over,
   });
+  // a building material and a composite whose surfaces the project has, and a surface neither shows
+  const known = new Set(base.attributes.surfaces.map((s) => s.index));
+  const material = base.attributes.buildingMaterials.find((b) => known.has(b.surface));
+  const bm = material?.index ?? -1;
+  const composite = base.attributes.composites.find((q) => q.skins.length)?.index ?? -1;
+  const painted = base.attributes.surfaces.find((s) => s.index !== material?.surface)?.index ?? -1;
+  check(bm >= 0 && composite >= 0 && painted >= 0, "the made-up project has a building material, a composite and a surface to show");
   const cases: [string, Record<string, unknown>][] = [
     ["a slab with a hole", { slabs: [slabWithHole, ...c.slabs.slice(1)] }],
     ["a roof with no planes", { roofs: [roofNoPlanes, ...c.roofs] }],
@@ -258,6 +265,25 @@ if (demo) {
     ["a shell with a slanted placement", { shells: [shellOf({ id: "made-up slanted shell", guid: "5".repeat(31) + "y", matrix: [0.6, -0.8, 0, 1, 0.8, 0.6, 0, 2, 0, 0, 1, 0] })] }],
     ["a shell with a NaN placement", { shells: [shellOf({ id: "made-up NaN shell", guid: "5".repeat(31) + "z", matrix: [NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] })] }],
     ["a composite shell (no material)", { shells: [shellOf({ id: "made-up composite shell", guid: "5".repeat(31) + "c", structure: "composite" })] }],
+    // whose surface shows: an overriding one's, else the building material's, a composite's first skin's, or the stored one where
+    // the project has neither
+    ...[true, false].flatMap((overridden): [string, Record<string, unknown>][] =>
+      [
+        { structure: "basic", buildingMaterial: bm },
+        { structure: "basic", buildingMaterial: 9999 },
+        { structure: "composite", composite: composite },
+        { structure: "composite", composite: 9999 },
+      ].map((of, k): [string, Record<string, unknown>] => [
+        `a roof and a shell ${k} whose surface ${overridden ? "overrides" : "doesn't override"}`,
+        { roofs: [{ ...flatRoof, ...of, surfaces: [{ index: painted, overridden }, { index: painted, overridden }] }], shells: [shellOf({ ...of, surfaces: [{ index: painted, overridden }] })] },
+      ]),
+    ),
+    ...[[true, true], [false, true], [true, false], [false, false]].map((overridden): [string, Record<string, unknown>] => [
+      `a mesh whose surfaces' flags are ${overridden.join()}`,
+      { meshes: [{ ...emptyMesh, outline: [square(0, 0, 4, 4).map((q) => ({ ...q, z: 0.5 }))], skirt: 1, surfaces: [painted, 9999], overridden, buildingMaterial: bm }] },
+    ]),
+    ["a mesh whose building material the project lacks", { meshes: [{ ...emptyMesh, outline: [square(0, 0, 4, 4).map((q) => ({ ...q, z: 0.5 }))], skirt: 1, surfaces: [painted, painted], overridden: [false, false], buildingMaterial: -1 }] }],
+    ["a morph of faces with and without a surface of their own", { morphs: [{ ...nanMorph, triangleSurfaces: new Int32Array([-1, painted]), buildingMaterial: bm }] }],
     ["a shell with no surface", { shells: [shellOf({ id: "made-up shell with no surface", guid: "5".repeat(31) + "s", surfaces: [] })] }],
   ];
   for (const [label, over] of cases) {

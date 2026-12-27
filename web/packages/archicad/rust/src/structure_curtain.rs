@@ -5,7 +5,7 @@
 
 use crate::construction;
 use std::collections::{HashMap, HashSet};
-use crate::objects::{byte, f64 as f64_at, guid_text, hex_of, u32, Guid, Objects};
+use crate::objects::{byte, f64 as f64_at, guid_text, hex_of, u16, u32, Guid, Objects};
 use crate::structure::{
     by_guid, element_start, finite, floor_of, frame_of_curtain, header_at, linked, linked_first, links_of, p3_value, pt3, text_or_null, ByGuid,
     Problems, P3, CLASS_CURTAIN_WALL, CLASS_CW_FRAME, CLASS_CW_PANEL, CLASS_CW_SEGMENT, LINK_CW_FRAMES, LINK_CW_PANELS, LINK_CW_SEGMENTS,
@@ -478,8 +478,14 @@ pub fn read_cw_segment(guid: Guid, d: &[u8]) -> R<Option<CwSegment>> {
     if h.end + 14 + 48 > f.end {
         return Ok(None);
     }
-    let begin = pt3(d, h.end + 14)?;
-    let end = pt3(d, h.end + 38)?;
+    // a byte, its ID (01 00, a u32 length and UTF-16; empty in most), 7 bytes, then the reference line's two 3D points
+    let id = if u16(d, h.end + 1) == 1 { 2 * u32(d, h.end + 3) as i64 } else { 0 };
+    let line = h.end + 14 + id;
+    if line + 48 > f.end {
+        return Ok(None);
+    }
+    let begin = pt3(d, line)?;
+    let end = pt3(d, line + 24)?;
     if !finite(&[begin.x, begin.y, begin.z, end.x, end.y, end.z]) {
         return Ok(None);
     }

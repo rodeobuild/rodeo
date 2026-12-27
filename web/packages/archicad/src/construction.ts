@@ -398,6 +398,10 @@ export interface Mesh extends ConstructionBase {
   readonly ridges: readonly (readonly number[])[];
   /** two surfaces, taken as top and sides (order not confirmed) */
   readonly surfaces: readonly [number, number];
+  /** whether each of those overrides the building material's surface */
+  readonly overridden: readonly [boolean, boolean];
+  /** -1 when it isn't where it's expected */
+  readonly buildingMaterial: number;
   /** the 3D box Archicad cached (absolute z) */
   readonly box: Box3 | null;
   /**
@@ -417,8 +421,10 @@ export interface Morph extends ConstructionBase {
   readonly positions: Float64Array;
   /** three vertex indices per triangle, counter-clockwise seen from outside */
   readonly triangles: Uint32Array;
-  /** the surface (VBAttr::Material index) per triangle, -1 when not stored */
+  /** the overriding surface (VBAttr::Material index) per triangle, -1 where the building material's shows */
   readonly triangleSurfaces: Int32Array;
+  /** -1 when it isn't where it's expected */
+  readonly buildingMaterial: number;
   /** two vertex indices per body edge (a morph made only of edges has no triangles) */
   readonly edges: Uint32Array;
   /** body polygons that couldn't be triangulated */
@@ -1497,6 +1503,10 @@ export function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
   const end = h.frame.end;
   const level = f64(d, E);
   const surfaces: [number, number] = [attr(d, E + 8), attr(d, E + 14)];
+  // then 02 00 02 00, the building material, eight bytes, 01 00, a third surface and a flag for each of the three
+  const flagged = E + 47 <= end && u16(d, E + 20) === 2 && u16(d, E + 22) === 2 && u16(d, E + 24) === 1 && u16(d, E + 36) === 1 && u16(d, E + 38) === 1;
+  const buildingMaterial = flagged ? i32(d, E + 26) : -1;
+  const overridden: [boolean, boolean] = [!flagged || d[E + 44] !== 0, !flagged || d[E + 45] !== 0];
   const skirt = f64(d, E + 0x37);
   need(finite(level, skirt), "mesh numbers");
   const outline = polygonAt(d, E + 0x6a) ?? findPolygon(d, E + 0x3f, end);
@@ -1564,6 +1574,8 @@ export function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
     points,
     ridges,
     surfaces,
+    overridden,
+    buildingMaterial,
     box: boxAt(d, end - 49),
     ...(cacheTriangles ? { cacheTriangles } : {}),
   };
@@ -1635,7 +1647,7 @@ export function bodyAt(d: Uint8Array, p: number): Body {
       try {
         for (let k = 0; k < nG; k++) {
           const s = overridable(d, r);
-          polySurface[k] = s.value.index;
+          polySurface[k] = s.value.overridden ? s.value.index : -1;
           r = s.end;
         }
       } catch {
@@ -1793,7 +1805,9 @@ export function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, Archica
     positions[k + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
     positions[k + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
   }
-  return { ...baseOf(o, h), matrix: m, body: bodyGuid, positions, edges: body.edges, triangles: body.triangles, triangleSurfaces: body.surfaces, failedPolygons: body.failed };
+  // after the matrix: two u16s, 02 00 and the building material
+  const buildingMaterial = E + 111 <= h.frame.end && u16(d, E + 105) === 2 ? i32(d, E + 107) : -1;
+  return { ...baseOf(o, h), matrix: m, body: bodyGuid, positions, edges: body.edges, triangles: body.triangles, triangleSurfaces: body.surfaces, buildingMaterial, failedPolygons: body.failed };
 }
 
 /** Where `pat` first is in d[from, to), or -1. */

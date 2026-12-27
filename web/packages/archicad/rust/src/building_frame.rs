@@ -4,10 +4,11 @@
 //! panel made by its own library part runs GDL (G6c's), so the module hands the whole file to the TypeScript then.
 //! Probe operation 337 (`probe`) runs one of the three over the input's `structure` and `stage`.
 
-use crate::bodies::{box_faces, clean_ring, contour_with_arcs, member_section_into, sheet_faces, P, V3};
+use crate::bodies::{area2, box_faces, clean_ring, contour_with_arcs, member_section_into, sheet_faces, P, V3};
 use crate::building_geom::{arc_points, cross, field, fnum, p3_of, panel_box, pt_of, pt_value, pts_value, truthy, M, P3};
 use crate::building_setup::{arr, entries_get, key_eq, nullish, round3, strict_eq, text_row, KeyedRefs, Setup};
 use crate::building_slabs::with_classified;
+use crate::libparts_read::{units_of, PartTable};
 use crate::building_walls::{body_value, body_value_flat, length_row, member_body, placer, section_name, section_outline};
 use rodeo_format::{js, Obj, Value};
 use std::collections::HashMap;
@@ -119,10 +120,11 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut Profil
     let section = seg.get("section");
     let surface = seg.get("surface");
     // materialOfSurface(seg.surface) !== undefined ? paintOf(seg.surface) : paintOf(buildingMaterials' surface of seg.material ?? -1)
-    let paint = if matches!(setup.material_of_surface(surface), Value::Undefined) {
-        setup.paint_of(&surface_of_segment_material(setup, seg.get("material")))?
-    } else {
-        setup.paint_of(surface)?
+    // (the segment's own surface, where it overrides, paints a profile's parts too)
+    let own = if matches!(setup.material_of_surface(surface), Value::Undefined) { None } else { Some(setup.paint_of(surface)?) };
+    let paint = match &own {
+        Some(p) => p.clone(),
+        None => setup.paint_of(&surface_of_segment_material(setup, seg.get("material")))?,
     };
     if strict_eq(section.get("kind"), &Value::Str("profile".to_string())) {
         // the segment's own copy of its profile (the section's parts), else the project's profile of that index, borrowed
@@ -148,9 +150,9 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut Profil
                     member_section_into(from, to, outline, holes, turn_by, &mut xyz, &mut starts);
                     if !starts.is_empty() {
                         // profile.parts[k].buildingMaterial, through the building materials
-                        let part_paint = match &part.paint {
-                            Some(p) => p.clone(),
-                            None => {
+                        let part_paint = match (&own, &part.paint) {
+                            (Some(p), _) | (None, Some(p)) => p.clone(),
+                            (None, None) => {
                                 let p = setup.paint_of(&surface_of_building(setup, &part.material))?;
                                 part.paint = Some(p.clone());
                                 p
@@ -411,10 +413,169 @@ fn polygon(points: Value, closed: bool) -> Value {
 /// units; None when none), the panel's segment and the storey. Its object, or None to draw the panel plainly.
 pub(crate) type OwnPanel<'f> = dyn FnMut(&mut Setup, &Value, Option<&[[f64; 3]]>, &Value, &Value) -> R<Option<Value>> + 'f;
 
-/// A curtain wall's frames and panels, as archicadCurtainWalls makes them. `own_parts` are the library parts that make a
-/// panel (the owner's guid and the part, the last of a guid winning as the TypeScript's Map does); a panel whose guid is one
-/// of them goes to `own_panel`, and is drawn there when that gives its object. Answers the guids of those parts drawn.
-pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(Value, Value)], own_panel: &mut OwnPanel<'_>, objects: &mut Vec<Value>) -> R<Vec<Value>> {
+/// A part's parameter of a name (the first one's value), undefined for none: read from the part's own list, not the whole of it.
+fn part_param(part: &Value, table: &PartTable, name: &str) -> Value {
+    match table.param_list(part) {
+        Some(list) => (0..list.len()).find(|&i| list.name(i) == name).map_or(Value::Undefined, |i| list.value(i)),
+        None => {
+            let want: Vec<u16> = name.encode_utf16().collect();
+            arr(part.get("params")).iter().find(|p| units_of(p.get("name")) == want).map_or(Value::Undefined, |p| p.get("value").clone())
+        }
+    }
+}
+
+/// surfaceParam: a parameter's value when it is a finite number, else undefined.
+fn number_param(part: &Value, table: &PartTable, name: &str) -> Value {
+    match part_param(part, table, name) {
+        Value::Num(x) if x.is_finite() => Value::Num(x),
+        _ => Value::Undefined,
+    }
+}
+
+/// pointsParam: a parameter that holds a list of points (a GDL array of pairs), when it is one.
+fn points_param(part: &Value, table: &PartTable, name: &str) -> Option<Vec<P>> {
+    let v = match part_param(part, table, name) {
+        Value::Nums(n) => n,
+        Value::Arr(a) => a.iter().map(|x| if let Value::Num(n) = x { *n } else { f64::NAN }).collect(),
+        _ => return None,
+    };
+    if v.is_empty() || v.len() % 2 != 0 || v.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    Some(v.chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect())
+}
+
+/// panelSlab: the slab of Archicad's own curtain wall panel, mm (its part's outline, as thick as its part says, half of it either
+/// side of the plane its frames' axes lie in). No faces for an outline of a single point; None when the part has no such
+/// outline, or the corners (metres) don't lie in one leaning or upright plane the size of its axes. See building.ts.
+fn panel_slab(part: &Value, table: &PartTable, corners: &[[f64; 3]], along: [f64; 2]) -> Option<Vec<Vec<f64>>> {
+    let outline = points_param(part, table, "AC_PanelCoords");
+    let axes = points_param(part, table, "AC_FrameAxisCoords");
+    let thickness = number_param(part, table, "ac_thickness");
+    if outline.as_ref().is_some_and(|o| o.len() < 3) {
+        return Some(Vec::new());
+    }
+    let (Some(outline), Some(axes), Value::Num(thickness)) = (outline, axes, thickness) else { return None };
+    if !(thickness > 0.0) || corners.len() < 3 {
+        return None;
+    }
+    let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
+    for (i, p) in corners.iter().enumerate() {
+        let q = corners[(i + 1) % corners.len()];
+        nx += (p[1] - q[1]) * (p[2] + q[2]);
+        ny += (p[2] - q[2]) * (p[0] + q[0]);
+        nz += (p[0] - q[0]) * (p[1] + q[1]);
+    }
+    let nl = (nx * nx + ny * ny + nz * nz as f64).sqrt();
+    let level = (nx * nx + ny * ny as f64).sqrt();
+    if !(nl > 1e-9) || level / nl < 0.01 {
+        return None;
+    }
+    let turn = if -ny * along[0] + nx * along[1] < 0.0 { -1.0 } else { 1.0 };
+    let x: V3 = [(-ny / level) * turn, (nx / level) * turn, 0.0];
+    let y: V3 = [(-nz * nx) / (level * nl), (-nz * ny) / (level * nl), level / nl];
+    let w: V3 = [x[1] * y[2], -x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    let on = |v: V3| -> [f64; 2] {
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in corners {
+            let t = p[0] * v[0] + p[1] * v[1] + p[2] * v[2];
+            lo = js::min(lo, t);
+            hi = js::max(hi, t);
+        }
+        [lo, hi]
+    };
+    let (u, v, d) = (on(x), on(y), on(w));
+    let (xs, ys): (Vec<f64>, Vec<f64>) = (axes.iter().map(|p| p.x).collect(), axes.iter().map(|p| p.y).collect());
+    let ax = [js::min_of(&xs), js::max_of(&xs)];
+    let ay = [js::min_of(&ys), js::max_of(&ys)];
+    if d[1] - d[0] > 0.01 || (u[1] - u[0] - (ax[1] - ax[0])).abs() > 0.01 || (v[1] - v[0] - (ay[1] - ay[0])).abs() > 0.01 {
+        return None;
+    }
+    // the ring, each point once, counter-clockwise seen from w
+    let mut ring: Vec<P> = Vec::new();
+    for p in &outline {
+        if ring.last().is_none_or(|last| (p.x - last.x).abs() > 1e-6 || (p.y - last.y).abs() > 1e-6) {
+            ring.push(*p);
+        }
+    }
+    while ring.len() > 1 && (ring[0].x - ring[ring.len() - 1].x).abs() <= 1e-6 && (ring[0].y - ring[ring.len() - 1].y).abs() <= 1e-6 {
+        ring.pop();
+    }
+    let area = area2(&ring);
+    if ring.len() < 3 || !(area.abs() > 1e-9) {
+        return None;
+    }
+    if area < 0.0 {
+        ring.reverse();
+    }
+    let middle = (d[0] + d[1]) / 2.0;
+    let at = |p: &P, side: f64| -> V3 {
+        let (a, b, c) = (u[0] - ax[0] + p.x, v[0] - ay[0] + p.y, middle + (side * thickness) / 2.0);
+        [(x[0] * a + y[0] * b + w[0] * c) * M, (x[1] * a + y[1] * b + w[1] * c) * M, (y[2] * b + w[2] * c) * M]
+    };
+    let front: Vec<V3> = ring.iter().map(|p| at(p, 1.0)).collect();
+    let back: Vec<V3> = ring.iter().map(|p| at(p, -1.0)).collect();
+    let mut faces: Vec<Vec<f64>> = vec![front.iter().flatten().copied().collect(), back.iter().rev().flatten().copied().collect()];
+    for i in 0..ring.len() {
+        let j = (i + 1) % ring.len();
+        faces.push([back[i], back[j], front[j], front[i]].concat());
+    }
+    Some(faces)
+}
+
+/// Faces by the paint they are in, in the order first met (building.ts's Painted).
+#[derive(Default)]
+struct Painted(Vec<(Value, Vec<Vec<f64>>)>);
+
+impl Painted {
+    /// paintIn: the faces of the paint with this one's material.
+    fn of(&mut self, paint: Value) -> &mut Vec<Vec<f64>> {
+        let at = match self.0.iter().position(|(q, _)| strict_eq(q.get("material"), paint.get("material"))) {
+            Some(i) => i,
+            None => {
+                self.0.push((paint, Vec::new()));
+                self.0.len() - 1
+            }
+        };
+        &mut self.0[at].1
+    }
+}
+
+/// paintOfPart: a part's surface where its flag says it overrides, else its building material's, else `plain`.
+fn paint_of_part(setup: &Setup, part: Option<&Value>, table: &PartTable, names: [&str; 3], plain: Value) -> R<Value> {
+    if let Some(part) = part {
+        let [flag, surface, material] = names;
+        let index = if matches!(part_param(part, table, flag), Value::Bool(true)) {
+            number_param(part, table, surface)
+        } else {
+            setup.surface_of_building(&number_param(part, table, material))
+        };
+        let p = setup.paint_of(&index)?;
+        if truthy(p.get("color")) {
+            return Ok(p);
+        }
+    }
+    Ok(Value::Obj(Obj::new().set("color", plain).0))
+}
+
+/// The library parts of a read's curtain walls' frames and panels, by their owner's guid (the last of a guid winning as the
+/// TypeScript's Map does).
+pub(crate) fn curtain_parts(objects: &[Value]) -> KeyedRefs<'_> {
+    let mut parts = KeyedRefs::default();
+    for o in objects {
+        let owner = o.get("owner");
+        if matches!(owner.get("kind").as_str(), Some("curtain wall panel" | "curtain wall frame")) {
+            parts.set(owner.get("guid").clone(), o);
+        }
+    }
+    parts
+}
+
+/// A curtain wall's frames and panels, as archicadCurtainWalls makes them. `own_parts` are the library parts of the frames and
+/// panels (curtain_parts; their parameters in `table`): a frame with neither a part nor a body and a panel with no part are not
+/// drawn. A panel with a part goes to `own_panel`, and is drawn there when that gives its object. Answers the guids of those
+/// parts drawn.
+pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &KeyedRefs<'_>, table: &PartTable, own_panel: &mut OwnPanel<'_>, objects: &mut Vec<Value>) -> R<Vec<Value>> {
     let mut drawn: Vec<Value> = Vec::new();
     let undef = Value::Undefined;
     let at = |p: &Value| -> V3 { [field(p, "x") * M, field(p, "y") * M, field(p, "z") * M] };
@@ -430,10 +591,19 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
             segments.set(s.get("guid").clone(), s);
         }
         let first_segment: &Value = segs.first().unwrap_or(&undef);
-        let mut frames: Vec<Vec<f64>> = Vec::new();
+        let mut frames = Painted::default();
         let mut frame_axis = KeyedRefs::default();
+        // a frame that has a body and no part: this file's parts aren't read
+        let mut unread = false;
         for f in strict_list(cw.get("frames"))? {
             frame_axis.set(f.get("guid").clone(), f.get("axis"));
+            let part = own_parts.get(f.get("guid"));
+            let has_body = truthy(f.get("boundsOfBody"));
+            if part.is_none() && !has_body {
+                continue;
+            }
+            unread |= part.is_none();
+            let paint = paint_of_part(setup, part, table, ["bOverrideSurface", "matFrame", "ac_CWFrameBuildMat"], rgb(0.55, 0.57, 0.6))?;
             // (f.segment && segments.get(f.segment)) || cw.segments[0]
             let found: Option<&Value> = if truthy(f.get("segment")) { segments.get(f.get("segment")).filter(|s| truthy(s)) } else { None };
             let seg: &Value = found.unwrap_or(first_segment);
@@ -459,22 +629,28 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
                 if !truthy(&Value::Num(depth)) || !truthy(&Value::Num(w)) {
                     continue;
                 }
-                frames.extend(box_faces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0.0]));
-            } else if truthy(f.get("boundsOfBody")) {
+                frames.of(paint).extend(box_faces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0.0]));
+            } else if has_body {
                 let bounds = need(f.get("bounds"))?;
                 let (lo, hi) = (at(bounds.get("min")), at(bounds.get("max")));
-                frames.extend(box_faces(lo, [hi[0] - lo[0], 0.0, 0.0], [0.0, hi[1] - lo[1], 0.0], [0.0, 0.0, hi[2] - lo[2]]));
+                frames.of(paint).extend(box_faces(lo, [hi[0] - lo[0], 0.0, 0.0], [0.0, hi[1] - lo[1], 0.0], [0.0, 0.0, hi[2] - lo[2]]));
             }
         }
 
-        let mut panels: Vec<Vec<f64>> = Vec::new();
+        let mut panels = Painted::default();
         let mut open = 0.0;
         for p in strict_list(cw.get("panels"))? {
-            let own = own_parts.iter().rev().find(|(g, _)| strict_eq(g, p.get("guid"))).map(|(_, o)| o);
-            if let Some(own) = own {
-                // the panel's corners (its polygon, else the rectangle its frames span), and its segment (or the first one)
-                let polygon = p.get("polygon");
-                let corners: Option<Vec<[f64; 3]>> = if matches!(polygon, Value::Undefined | Value::Null) {
+            let own = own_parts.get(p.get("guid"));
+            if own.is_none() && !unread {
+                continue;
+            }
+            // its corners; frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few mm)
+            // give the rectangle they span, where they lie in one plane
+            let polygon: Option<&[Value]> = if truthy(p.get("polygon")) { Some(strict_list(p.get("polygon"))?).filter(|q| q.len() >= 3) } else { None };
+            let corners: Option<Vec<[f64; 3]>> = match polygon {
+                Some(q) => Some(q.iter().map(|q| [field(q, "x"), field(q, "y"), field(q, "z")]).collect()),
+                None => {
+                    // the frames' axes, their ends (a frame with no axis is none)
                     let mut ends: Vec<P3> = Vec::new();
                     for g in strict_list(p.get("frames"))? {
                         if let Some(axis) = frame_axis.get(g).filter(|a| !matches!(a, Value::Undefined | Value::Null)) {
@@ -483,38 +659,34 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
                         }
                     }
                     panel_box(&ends).map(|c| c.iter().map(|q| [q.x, q.y, q.z]).collect())
-                } else {
-                    Some(strict_list(polygon)?.iter().map(|q| [field(q, "x"), field(q, "y"), field(q, "z")]).collect())
-                };
-                let seg_guid = arr(p.get("segments")).first().cloned().unwrap_or(Value::Undefined);
-                let seg: &Value = segments.get(&seg_guid).filter(|s| truthy(s)).unwrap_or(first_segment);
+                }
+            };
+            let seg_guid = arr(p.get("segments")).first().cloned().unwrap_or(Value::Undefined);
+            let seg: &Value = segments.get(&seg_guid).filter(|s| truthy(s)).unwrap_or(first_segment);
+            // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
+            if let Some(own) = own {
                 if let Some(made) = own_panel(setup, own, corners.as_deref(), seg, &storey)? {
                     objects.push(made);
                     drawn.push(own.get("guid").clone());
                     continue;
                 }
             }
-            if truthy(p.get("polygon")) && strict_list(p.get("polygon"))?.len() >= 3 {
-                let corners: Vec<V3> = strict_list(p.get("polygon"))?.iter().map(at).collect();
-                panels.extend(sheet_faces(&corners));
+            let Some(corners) = corners else {
+                open += 1.0;
                 continue;
-            }
-            // the frames' axes, their ends (a frame with no axis is none)
-            let mut ends: Vec<P3> = Vec::new();
-            for g in strict_list(p.get("frames"))? {
-                let axis = frame_axis.get(g).filter(|a| !matches!(a, Value::Undefined | Value::Null));
-                if let Some(axis) = axis {
-                    ends.push(p3_of(axis.get("begin")));
-                    ends.push(p3_of(axis.get("end")));
+            };
+            let slab = match own {
+                Some(own) if truthy(seg) => {
+                    let (from, to) = (seg.get("begin"), seg.get("end"));
+                    panel_slab(own, table, &corners, [field(to, "x") - field(from, "x"), field(to, "y") - field(from, "y")])
                 }
-            }
-            match panel_box(&ends) {
-                Some(corners) => {
-                    let c: Vec<V3> = corners.iter().map(|q| [q.x * M, q.y * M, q.z * M]).collect();
-                    panels.extend(sheet_faces(&c));
-                    setup.approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
-                }
-                None => open += 1.0,
+                _ => None,
+            };
+            let plain = slab.is_none();
+            let faces = slab.unwrap_or_else(|| sheet_faces(&corners.iter().map(|q| [q[0] * M, q[1] * M, q[2] * M]).collect::<Vec<V3>>()));
+            panels.of(paint_of_part(setup, own, table, ["bOverrideOutSurf", "outsideSurface", "panelBMat"], rgb(0.72, 0.84, 0.9))?).extend(faces);
+            if plain && polygon.is_none() {
+                setup.approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
             }
         }
         if open > 0.0 {
@@ -522,11 +694,10 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
         }
 
         let mut bodies: Vec<Value> = Vec::new();
-        if !frames.is_empty() {
-            bodies.push(body_value(frames, Value::Obj(Obj::new().set("color", rgb(0.55, 0.57, 0.6)).0)));
-        }
-        if !panels.is_empty() {
-            bodies.push(body_value(panels, Value::Obj(Obj::new().set("color", rgb(0.72, 0.84, 0.9)).0)));
+        for (paint, faces) in frames.0.into_iter().chain(panels.0) {
+            if !faces.is_empty() {
+                bodies.push(body_value(faces, paint));
+            }
         }
         if bodies.is_empty() {
             setup.skip("curtain walls with no frames or panels", 1.0);
@@ -565,20 +736,17 @@ pub fn frame_stages(setup: &mut Setup, structure: &Value, profiles: &Value, obje
     stairs_railings_stage(setup, structure, drawing)
 }
 
-/// The curtain walls stage for the probes (operations 337 and 470), which hand a file's panels made by their own library parts
-/// over to the TypeScript (`own_panels` are their owners' guids, as the probes' inputs give them).
-pub(crate) fn curtain_walls_probe(setup: &mut Setup, st: &Value, own_panels: &[Value], objects: &mut Vec<Value>) -> R<()> {
-    let own: Vec<(Value, Value)> = own_panels.iter().map(|g| (g.clone(), Value::Undefined)).collect();
-    let mut hand_over = |_: &mut Setup, _: &Value, _: Option<&[[f64; 3]]>, _: &Value, _: &Value| -> R<Option<Value>> {
-        Err(rodeo_format::wasm::to_typescript("a curtain wall panel made by its own library part"))
-    };
-    curtain_walls_stage(setup, st, &own, &mut hand_over, objects)?;
+/// The curtain walls stage for the probes (operations 337 and 470): `own_parts` are the library parts of the frames and panels
+/// (an input's records, each with its `owner` and `params`), and none of the panels' parts makes its own (`ownPanel` answers null).
+pub(crate) fn curtain_walls_probe(setup: &mut Setup, st: &Value, own_parts: &[Value], objects: &mut Vec<Value>) -> R<()> {
+    let mut none = |_: &mut Setup, _: &Value, _: Option<&[[f64; 3]]>, _: &Value, _: &Value| -> R<Option<Value>> { Ok(None) };
+    curtain_walls_stage(setup, st, &curtain_parts(own_parts), &PartTable::default(), &mut none, objects)?;
     Ok(())
 }
 
 /// Operation 337: one of the three stages (`stage`: "beams", "stairs" or "curtain") over the input's `structure`, with the setup
 /// built as operation 461 builds it (attributes, penColours, classifications, properties). Answers the objects, the drawing,
-/// the stairs drawn (for "stairs") and the setup's state. `ownPanels` are the guids of the panels their own library parts make.
+/// the stairs drawn (for "stairs") and the setup's state. `ownParts` are the library parts of the curtain walls' frames and panels.
 pub fn probe(input: &Value) -> R<Value> {
     let mut setup = Setup::new(input)?;
     let st = input.get("structure");
@@ -588,7 +756,7 @@ pub fn probe(input: &Value) -> R<Value> {
     match input.get("stage").as_str().unwrap_or("") {
         "beams" => beams_columns_stage(&mut setup, st, input.get("attributes").get("profiles"), &mut objects, &mut drawing)?,
         "stairs" => stairs = Value::Num(stairs_railings_stage(&mut setup, st, &mut drawing)?),
-        "curtain" => curtain_walls_probe(&mut setup, st, arr(input.get("ownPanels")), &mut objects)?,
+        "curtain" => curtain_walls_probe(&mut setup, st, arr(input.get("ownParts")), &mut objects)?,
         _ => return Err("no frame stage named".to_string()),
     }
     Ok(Value::Obj(

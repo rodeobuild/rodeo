@@ -108,7 +108,7 @@ const GRID_MARKER = "31759AEF-8A25-4BAC-A237-48E1094B43E7";
 /** The scale floor plan text and dimensions are drawn at (1:100), as model text sizes are paper sizes. */
 const PLAN_SCALE = 100;
 
-/** A colour for curtain wall glass and frames, which take theirs from parts not read here. */
+/** A colour for curtain wall panels and frames whose library part names no surface the project has. */
 const GLASS = { r: 0.72, g: 0.84, b: 0.9 };
 const FRAME = { r: 0.55, g: 0.57, b: 0.6 };
 
@@ -326,6 +326,14 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     const m = materialOfSurface(index);
     return m === undefined ? {} : { color: materials[m].color, material: m };
   };
+  /** a building material's surface, when the project has both */
+  const surfaceOfBuilding = (index: number | null | undefined): number | undefined => {
+    const s = index === null || index === undefined ? undefined : buildingMaterials.get(index)?.surface;
+    return materialOfSurface(s) === undefined ? undefined : s;
+  };
+  /** a roof's or shell's paint: its first surface where that overrides, else its building material's (a composite's first skin's) */
+  const topPaint = (x: { surfaces: readonly { index: number; overridden: boolean }[]; structure: string | null; composite: number; buildingMaterial: number }): Pick<Body, "color" | "material"> =>
+    paintOf(x.surfaces[0].overridden ? x.surfaces[0].index : (surfaceOfBuilding(x.structure === "composite" ? composites.get(x.composite)?.skins[0]?.buildingMaterial : x.buildingMaterial) ?? x.surfaces[0].index));
   const componentsOf = (structure: string | null, composite: number): Component[] | undefined => {
     const c = structure === "composite" ? composites.get(composite) : undefined;
     if (!c?.skins.length) return undefined;
@@ -459,7 +467,9 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     composites,
     materialOfSurface,
     materialOfBuilding,
+    surfaceOfBuilding,
     paintOf,
+    topPaint,
     componentsOf,
     typeOf,
     penOf,
@@ -834,7 +844,7 @@ export function archicadRoofs(
   roofCutters: Map<string, Vec[][]>,
   drawOutline: (storey: number, category: number, shape: NewShape) => void,
 ): void {
-  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, paintOf, materialOfBuilding } = setup;
+  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, topPaint, materialOfSurface, materialOfBuilding } = setup;
   const c = r.construction;
   for (const roof of c.roofs) {
     const storey = storeyOf(roof.floor, roof.story);
@@ -859,7 +869,7 @@ export function archicadRoofs(
     const faces = prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth);
     // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
     const cutters = roofCutters.get(roof.guid);
-    let bodies: Body[] = [{ ...flatFaces(faces), ...paintOf(roof.surfaces[0].index) }];
+    let bodies: Body[] = [{ ...flatFaces(faces), ...topPaint(roof) }];
     if (cutters?.length) {
       const heights = faces.flatMap((f) => f.filter((_, i) => i % 3 === 2));
       const [lo, hi] = [Math.min(...heights), Math.max(...heights)];
@@ -874,7 +884,7 @@ export function archicadRoofs(
       name: roof.id,
       type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
       properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)], ...classified(roof.guid) },
-      material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
+      material: roof.surfaces[0].overridden ? materialOfSurface(roof.surfaces[0].index) : roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies,
     });
     setup.madeAs(roof.guid, objects.length - 1);
@@ -888,7 +898,7 @@ export function archicadRoofs(
  * surface paints (splitMeshSurfaces' list).
  */
 export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): MeshSurfaces[] {
-  const { skip, approx, storeyOf, elevation, categoryOf, classified, paintOf } = setup;
+  const { skip, approx, storeyOf, elevation, categoryOf, classified, paintOf, surfaceOfBuilding } = setup;
   const c = r.construction;
   const meshSurfaces: MeshSurfaces[] = [];
   for (const m of c.meshes) {
@@ -907,17 +917,18 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       skip("meshes with no outline");
       continue;
     }
+    const [top, sideSurface] = m.surfaces.map((s, k) => (m.overridden?.[k] === false ? (surfaceOfBuilding(m.buildingMaterial) ?? s) : s));
     objects.push({
       storey,
       category: categoryOf(m.layer),
       name: m.id,
       type: "Mesh",
       properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
-      bodies: [{ ...flatFaces(faces), ...paintOf(m.surfaces[0]) }],
+      bodies: [{ ...flatFaces(faces), ...paintOf(top) }],
     });
     setup.madeAs(m.guid, objects.length - 1);
-    const side = paintOf(m.surfaces[1]);
-    if (m.surfaces[0] !== m.surfaces[1] && Object.keys(side).length) meshSurfaces.push({ object: objects.length - 1, top: paintOf(m.surfaces[0]), side });
+    const side = paintOf(sideSurface);
+    if (top !== sideSurface && Object.keys(side).length) meshSurfaces.push({ object: objects.length - 1, top: paintOf(top), side });
   }
 
   for (const m of c.morphs) {
@@ -953,7 +964,7 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       name: m.id,
       type: "Morph",
       properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
-      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : undefined) })),
+      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : surfaceOfBuilding(m.buildingMaterial)) })),
     });
     setup.madeAs(m.guid, objects.length - 1);
   }
@@ -994,7 +1005,7 @@ export function splitMeshSurfaces(objects: BuildingObject[], meshes: readonly Me
  * of its profile turned about its axis; an extruded or ruled one, or one on no story, is skipped.
  */
 export function archicadShells(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
-  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, materialOfBuilding, paintOf } = setup;
+  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, materialOfSurface, materialOfBuilding, topPaint } = setup;
   for (const sh of r.construction.shells) {
     const storey = storeyOf(sh.floor, sh.story);
     const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
@@ -1009,8 +1020,8 @@ export function archicadShells(r: ArchicadRead, setup: ArchicadSetup, objects: B
       name: sh.id,
       type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
       properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
-      material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
-      bodies: [{ ...flatFaces(faces), ...paintOf(sh.surfaces[0].index) }],
+      material: sh.surfaces[0].overridden ? materialOfSurface(sh.surfaces[0].index) : sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
+      bodies: [{ ...flatFaces(faces), ...topPaint(sh) }],
     });
     setup.madeAs(sh.guid, objects.length - 1);
   }
@@ -1034,7 +1045,9 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
   /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
   const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
     const section = seg?.section ?? null;
-    const paint = materialOfSurface(seg?.surface) !== undefined ? paintOf(seg?.surface) : paintOf(buildingMaterials.get(seg?.material ?? -1)?.surface);
+    // the segment's own surface where it overrides, else its materials'
+    const own = materialOfSurface(seg?.surface) !== undefined ? paintOf(seg?.surface) : null;
+    const paint = own ?? paintOf(buildingMaterials.get(seg?.material ?? -1)?.surface);
     if (section?.kind === "profile") {
       // the segment's own copy of its profile, as the element has it (stretched where the profile stretches,
       // there when the project no longer has the profile), else the project's
@@ -1048,7 +1061,7 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
         const bodies = parts
           .map((rings, k): Body => {
             const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
-            return { ...flatFaces(memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy)), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
+            return { ...flatFaces(memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy)), ...(own ?? paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface)) };
           })
           .filter((b) => faceCount(b) > 0);
         if (bodies.length) return bodies;
@@ -1188,7 +1201,11 @@ export function archicadStairsRailings(r: ArchicadRead, setup: ArchicadSetup, dr
 type CurtainSegment = ArchicadRead["structure"]["curtainWalls"][number]["segments"][number];
 
 /**
- * The curtain walls of archicadBuilding, after the parts' runs are set up: each one's frames and panels as boxes and sheets.
+ * The curtain walls of archicadBuilding, after the parts' runs are set up: each one's frames as boxes, its panels as slabs of
+ * their part's outline and thickness (a sheet where those aren't known), in their parts' surfaces. `ownParts` holds the library
+ * part of each frame and panel. A frame with no part and no body is an invisible one and a panel with no part an empty one:
+ * Archicad draws neither (no stored view that is up to date shows any of the 4,800 in six public projects), and such a frame's
+ * stored section is only a default. An Archicad 21 file's parts aren't read, so its panels stay.
  * A panel its own library part makes is `ownPanel`'s (the caller runs that part); the panels so made are returned (`panelPartsDrawn`).
  */
 export function archicadCurtainWalls(
@@ -1198,17 +1215,34 @@ export function archicadCurtainWalls(
   ownParts: ReadonlyMap<string, PlacedObject>,
   ownPanel: (own: PlacedObject, corners: readonly { x: number; y: number; z: number }[] | null, seg: CurtainSegment | undefined, storey: number) => BuildingObject | null,
 ): Set<string> {
-  const { skip, approx, storeyOf, categoryOf, classified } = setup;
+  const { skip, approx, storeyOf, categoryOf, classified, paintOf, surfaceOfBuilding } = setup;
   const st = r.structure;
   const panelPartsDrawn = new Set<string>();
+  /** a part's surface where its flag says it overrides, else its building material's, else `plain` */
+  const paintOfPart = (part: PlacedObject | undefined, flag: string, surface: string, material: string, plain: Rgb): Pick<Body, "color" | "material"> => {
+    if (!part) return { color: plain };
+    const overrides = part.params.find((p) => p.name === flag)?.value === true;
+    const p = paintOf(overrides ? surfaceParam(part.params, surface) : surfaceOfBuilding(surfaceParam(part.params, material)));
+    return p.color ? p : { color: plain };
+  };
+  /** faces by the paint they are in, in the order first met */
+  type Painted = { paint: Pick<Body, "color" | "material">; faces: number[][] }[];
+  const paintIn = (list: Painted, paint: Pick<Body, "color" | "material">): number[][] => {
+    let at = list.find((q) => q.paint.material === paint.material);
+    if (!at) list.push((at = { paint, faces: [] }));
+    return at.faces;
+  };
   for (const cw of st.curtainWalls) {
     const storey = storeyOf(cw.floor, cw.story);
     if (storey === null) continue;
     const segments = new Map(cw.segments.map((s) => [s.guid, s]));
     // frames' and panels' z are absolute (their segments' are above the story)
     const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
-    const frames: number[][] = [];
+    const frames: Painted = [];
     for (const f of cw.frames) {
+      const part = ownParts.get(f.guid);
+      if (!part && !f.boundsOfBody) continue;
+      const paint = paintOfPart(part, "bOverrideSurface", "matFrame", "ac_CWFrameBuildMat", FRAME);
       const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
       if (f.section && seg) {
         const [a, b] = [at(f.axis.begin), at(f.axis.end)];
@@ -1224,43 +1258,42 @@ export function archicadCurtainWalls(
         const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
         const depth = (f.section.depthTo - f.section.depthFrom) * M;
         if (!depth || !w) continue;
-        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
+        paintIn(frames, paint).push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
       } else if (f.boundsOfBody) {
         const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
-        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
+        paintIn(frames, paint).push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
       }
     }
-    const panels: number[][] = [];
+    const panels: Painted = [];
     const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
+    // a frame that has a body and no part: this file's parts aren't read
+    const unread = cw.frames.some((f) => f.boundsOfBody && !ownParts.has(f.guid));
     let open = 0;
     for (const p of cw.panels) {
-      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
-      // (frames that don't close round it: the rectangle they span)
       const own = ownParts.get(p.guid);
-      const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
+      if (!own && !unread) continue;
+      // its corners; frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
+      // mm) give the rectangle they span, where they lie in one plane
+      const corners = p.polygon && p.polygon.length >= 3 ? p.polygon : panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
       const seg = segments.get(p.segments[0]) ?? cw.segments[0];
+      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
       const made = own ? ownPanel(own, corners, seg, storey) : null;
       if (own && made) {
         objects.push(made);
         panelPartsDrawn.add(own.guid);
         continue;
       }
-      if (p.polygon && p.polygon.length >= 3) {
-        panels.push(...sheetFaces(p.polygon.map(at)));
+      if (!corners) {
+        open++;
         continue;
       }
-      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
-      // mm): the rectangle its frames span, where they lie in one plane
-      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
-      if (box) {
-        panels.push(...sheetFaces(box.map(at)));
-        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
-      } else open++;
+      const slab = own && seg ? panelSlab(own.params, corners, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }) : null;
+      paintIn(panels, paintOfPart(own, "bOverrideOutSurf", "outsideSurface", "panelBMat", GLASS)).push(...(slab ?? sheetFaces(corners.map(at))));
+      if (!slab && corners !== p.polygon) approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
     }
     if (open) approx("some curtain wall panels couldn't be placed");
     const bodies: Body[] = [];
-    if (frames.length) bodies.push({ ...flatFaces(frames), color: FRAME });
-    if (panels.length) bodies.push({ ...flatFaces(panels), color: GLASS });
+    for (const { faces, paint } of [...frames, ...panels]) if (faces.length) bodies.push({ ...flatFaces(faces), ...paint });
     if (!bodies.length) {
       skip("curtain walls with no frames or panels");
       continue;
@@ -1895,8 +1928,8 @@ export function archicadObjects(
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
   };
   // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
-  const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
-  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, panelPart, (own, corners, seg, storey) => {
+  const curtainParts = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel" || o.owner?.kind === "curtain wall frame").map((o) => [o.owner!.guid, o]));
+  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, curtainParts, (own, corners, seg, storey) => {
     const ownRun = corners ? runOf(own, () => objectRunKeyTs(own)) : null;
     const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
     if (!ownBodies.length) return null;
@@ -3518,6 +3551,88 @@ export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: Par
   const y: [number, number] = off < -1e-3 ? [-left[0], -left[1]] : left;
   const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
   return partBodies({ bodies, materials: run.materials }, { o: [a.x * M, a.y * M, a.z * M], x, y }, look);
+}
+
+/** A parameter that holds a list of points (a GDL array of pairs), when it is one. */
+function pointsParam(params: readonly GdlParam[], name: string): Pt[] | null {
+  const v = params.find((p) => p.name === name)?.value;
+  if (!Array.isArray(v) || !v.length || v.length % 2) return null;
+  const out: Pt[] = [];
+  for (let i = 0; i < v.length; i += 2) {
+    const [x, y] = [v[i], v[i + 1]];
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+/**
+ * The slab of Archicad's own curtain wall panel, mm: the outline its part keeps (AC_PanelCoords, metres in the panel's plane: x
+ * level the way the curtain wall runs, y up), as thick as ac_thickness, half of it either side of the plane its frames' axes lie
+ * in. AC_FrameAxisCoords, those axes in the same coordinates, place it on `corners` (metres). No faces for an outline of a
+ * single point: its frames leave the panel no room, and Archicad draws none. Null when the part has no such outline, or the
+ * corners don't lie in one leaning or upright plane the size of its axes.
+ */
+export function panelSlab(params: readonly GdlParam[], corners: readonly { x: number; y: number; z: number }[], along: { x: number; y: number }): number[][] | null {
+  const outline = pointsParam(params, "AC_PanelCoords");
+  const axes = pointsParam(params, "AC_FrameAxisCoords");
+  const thickness = surfaceParam(params, "ac_thickness");
+  if (outline && outline.length < 3) return [];
+  if (!outline || !axes || thickness === undefined || !(thickness > 0) || corners.length < 3) return null;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const p = corners[i];
+    const q = corners[(i + 1) % corners.length];
+    nx += (p.y - q.y) * (p.z + q.z);
+    ny += (p.z - q.z) * (p.x + q.x);
+    nz += (p.x - q.x) * (p.y + q.y);
+  }
+  const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  const level = Math.sqrt(nx * nx + ny * ny);
+  if (!(nl > 1e-9) || level / nl < 0.01) return null;
+  const turn = -ny * along.x + nx * along.y < 0 ? -1 : 1;
+  const x: Vec = [(-ny / level) * turn, (nx / level) * turn, 0];
+  const y: Vec = [(-nz * nx) / (level * nl), (-nz * ny) / (level * nl), level / nl];
+  const w: Vec = [x[1] * y[2], -x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  const on = (v: Vec): [number, number] => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of corners) {
+      const t = p.x * v[0] + p.y * v[1] + p.z * v[2];
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+    }
+    return [lo, hi];
+  };
+  const [u, v, d] = [on(x), on(y), on(w)];
+  const ax = [Math.min(...axes.map((p) => p.x)), Math.max(...axes.map((p) => p.x))];
+  const ay = [Math.min(...axes.map((p) => p.y)), Math.max(...axes.map((p) => p.y))];
+  if (d[1] - d[0] > 0.01 || Math.abs(u[1] - u[0] - (ax[1] - ax[0])) > 0.01 || Math.abs(v[1] - v[0] - (ay[1] - ay[0])) > 0.01) return null;
+  // the ring, each point once, counter-clockwise seen from w
+  let ring: Pt[] = [];
+  for (const p of outline) {
+    const last = ring[ring.length - 1];
+    if (!last || Math.abs(p.x - last.x) > 1e-6 || Math.abs(p.y - last.y) > 1e-6) ring.push(p);
+  }
+  while (ring.length > 1 && Math.abs(ring[0].x - ring[ring.length - 1].x) <= 1e-6 && Math.abs(ring[0].y - ring[ring.length - 1].y) <= 1e-6) ring.pop();
+  const area = area2(ring);
+  if (ring.length < 3 || !(Math.abs(area) > 1e-9)) return null;
+  if (area < 0) ring = ring.reverse();
+  const middle = (d[0] + d[1]) / 2;
+  const at = (p: Pt, side: number): Vec => {
+    const [a, b, c] = [u[0] - ax[0] + p.x, v[0] - ay[0] + p.y, middle + (side * thickness) / 2];
+    return [(x[0] * a + y[0] * b + w[0] * c) * M, (x[1] * a + y[1] * b + w[1] * c) * M, (y[2] * b + w[2] * c) * M];
+  };
+  const front = ring.map((p) => at(p, 1));
+  const back = ring.map((p) => at(p, -1));
+  const faces: number[][] = [front.flat(), [...back].reverse().flat()];
+  for (let i = 0; i < ring.length; i++) {
+    const j = (i + 1) % ring.length;
+    faces.push([...back[i], ...back[j], ...front[j], ...front[i]]);
+  }
+  return faces;
 }
 
 /**

@@ -435,7 +435,8 @@ function onFaces(w: Wall, eps = 0.02): number {
 {
   const mesh = element(CLASS.mesh, { version: 27, layer: 4, story: 0, id: "M-1" }, (w) => {
     const E = w.length;
-    w.f64(-1).attr(81).attr(82).to(E, 0x37).f64(0.5).to(E, 0x6a);
+    // its two surfaces, 02 00 02 00, the building material, the third surface, then which of them override
+    w.f64(-1).attr(81).attr(82).u16(2).u16(2).attr(7).zeros(6).u16(1).attr(83).u8(1).u8(0).u8(1).to(E, 0x37).f64(0.5).to(E, 0x6a);
     w.put(polygon([rect(0, 0, 10, 10)]));
     w.u32(4).u32(4).u32(1);
     // three level points; the first two make a ridge, the third stands alone
@@ -451,6 +452,7 @@ function onFaces(w: Wall, eps = 0.02): number {
   const m = c.meshes[0];
   check(c.meshes.length === 1 && Object.keys(c.problems).length === 0, "mesh: decodes");
   check(m !== undefined && near(m.level, -1) && near(m.skirt, 0.5) && m.surfaces[0] === 81, "mesh: level, skirt, surfaces");
+  check(m !== undefined && m.overridden.join() === "true,false" && m.buildingMaterial === 7, "mesh: which surface overrides, and the building material");
   check(m !== undefined && m.outline[0].map((p) => p.z).join(",") === "0.25,0.5,0.75,1", "mesh: outline heights by vertex id");
   check(m !== undefined && m.points.length === 3 && m.ridges.length === 1 && m.ridges[0].join(",") === "0,1", "mesh: level points and the ridge");
 }
@@ -499,13 +501,15 @@ function onFaces(w: Wall, eps = 0.02): number {
   body.u32(0).u32(F.length);
   F.forEach((_, k) => body.u16(2).zeros(18).i32(0).i32(4 * k).i32(4 * k + 3).zeros(8));
   body.u32(V.length).u8(0xff).u16(1).u32(F.length);
-  F.forEach((_, k) => body.surface(90 + k, false, 29));
+  // the last face's surface doesn't override
+  F.forEach((_, k) => body.surface(90 + k, k < 5, 29));
   body.u16(1).u32(edges.length);
   for (let k = 0; k < edges.length; k++) body.u16(1);
   // placed: turned a quarter about z and moved to (10, 20, 3)
   const morph = element(CLASS.morph, { version: 29, layer: 6, story: 2, id: "", links: [[0x11, LINK.body, [BODY]]] }, (w) => {
     w.u8(0).u16(1).u16(0);
     for (const v of [0, -1, 0, 10, 1, 0, 0, 20, 0, 0, 1, 3]) w.f64(v);
+    w.u16(0).u16(0).u16(2).i32(33);
   });
   const c = readConstruction(
     new Map([
@@ -515,7 +519,7 @@ function onFaces(w: Wall, eps = 0.02): number {
   );
   const m = c.morphs[0];
   check(c.morphs.length === 1 && Object.keys(c.problems).length === 0, "morph: decodes with its body");
-  check(m !== undefined && m.triangles.length === 36 && m.failedPolygons === 0 && m.triangleSurfaces[0] === 90 && m.triangleSurfaces[11] === 95, "morph: six faces, twelve triangles, a surface each");
+  check(m !== undefined && m.triangles.length === 36 && m.failedPolygons === 0 && m.triangleSurfaces[0] === 90 && m.triangleSurfaces[9] === 94 && m.triangleSurfaces[11] === -1 && m.buildingMaterial === 33, "morph: six faces, twelve triangles, each overriding face's surface, the building material");
   check(m !== undefined && m.edges.length === 24 && [...m.edges].every((v) => v < 8), "morph: twelve edges between its vertices");
   let volume = 0;
   let minX = Infinity;

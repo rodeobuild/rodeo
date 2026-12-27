@@ -15,7 +15,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "@rodeo.build/archicad/attributes";
-import { arcPoints, archicadBuilding, cutBodies, edgeChains, helperLayers, panelBox, panelPartBodies, revolvedFaces } from "@rodeo.build/archicad/building";
+import { arcPoints, archicadBuilding, cutBodies, edgeChains, helperLayers, panelBox, panelPartBodies, panelSlab, revolvedFaces } from "@rodeo.build/archicad/building";
 import { memberSection } from "@rodeo.build/archicad/bodies";
 import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
@@ -1002,6 +1002,88 @@ check(written.walls === 4 && written.slabs === 1 && written.openings === 2 && de
 check(!model.objects.some((o) => o.type === "Built-in Drawing Title") && model.skipped["drawing titles"] === 1, "a layout's drawing title isn't put in the model");
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
 
+// what each element is painted in: its own surface only where that overrides, else its building material's
+{
+  const surfaceOf = (index: number, name: string) => ({ ...attributes.surfaces[0], guid: `s${index}`, index, name });
+  const painted = {
+    ...attributes,
+    surfaces: [surfaceOf(1, "Paint"), surfaceOf(2, "Tiles"), surfaceOf(3, "Glass")],
+    buildingMaterials: [{ guid: "bm5", index: 5, name: "Clay", surface: 2 }],
+    composites: [{ guid: "c4", index: 4, name: "Layers", skins: [{ buildingMaterial: 5, thickness: 0.2 }] }],
+  } as unknown as ArchicadAttributes;
+  const roofOf = (id: string, overridden: boolean, extra: Partial<Roof> = {}) =>
+    ({ ...base(id, F0, 0, 1), thickness: 0.2, pivot: { begin: { x: 0, y: 0 }, end: { x: 10, y: 0 } }, side: 1, slope: 0, level: 3, outline: poly(square(0, 0, 10, 5)), structure: "basic", buildingMaterial: 5, composite: 0, surfaces: [{ index: 1, overridden }, surface], edges: [], openings: [], ...extra }) as unknown as Roof;
+  const meshOf = (id: string, overridden: [boolean, boolean]) =>
+    ({ ...base(id, F0, 0, 1), level: 0, skirt: 1, outline: [square(20, 0, 24, 4).map((q) => ({ ...q, z: 0 }))], outlinePolygon: poly(square(20, 0, 24, 4)), points: [], ridges: [], surfaces: [1, 3], overridden, buildingMaterial: 5, box: null }) as unknown as Construction["meshes"][number];
+  const morph = { ...base("morph", F0, 0, 1), matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], body: "mb", positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), triangles: new Uint32Array([0, 2, 1, 0, 1, 3]), triangleSurfaces: new Int32Array([1, -1]), buildingMaterial: 5, edges: new Uint32Array(0), failedPolygons: 0 } as unknown as Construction["morphs"][number];
+  const shellOf = (id: string, overridden: boolean) =>
+    ({ ...base(id, F0, 0, 1), thickness: 0.2, origin: null, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], structure: "basic", buildingMaterial: 5, composite: 0, surfaces: [{ index: 1, overridden }, surface], revolved: { profile: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 0 }], closed: true, angle: 2 * Math.PI, segments: 4 } }) as unknown as Construction["shells"][number];
+  const beamOf = (id: string, own: number | null) => {
+    const square4 = [{ x: -0.1, y: -0.1 }, { x: 0.1, y: -0.1 }, { x: 0.1, y: 0.1 }, { x: -0.1, y: 0.1 }, { x: -0.1, y: -0.1 }];
+    const part = { buildingMaterial: 5, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: square4, arcs: [] }] };
+    return { ...base(id, F0, 0, 1), begin: { x: 0, y: 30 }, end: { x: 4, y: 30 }, level: 2, slant: 0, arc: 0, anchor: 4, axis: null, segments: [{ guid: `${id}s`, section: { kind: "profile", profileObject: "p", profile: null, parts: [part] }, bounds: null, material: null, surface: own }] } as unknown as Beam;
+  };
+  // a curtain wall 2 m long and 3 m high: a frame whose part overrides its surface, one whose part doesn't, and one with
+  // neither a part nor a body, 0.2 m wide by default; a panel of 20 mm glass set 50 mm in from its frames' axes, one with
+  // no part and one whose frames leave it no room
+  const up = (x: number, guid: string, body: boolean, width = 0.05) =>
+    ({ guid, segment: "cs", axis: { begin: { x, y: 0, z: 0 }, end: { x, y: 0, z: 3 } }, bounds: { min: { x, y: 0, z: 0 }, max: { x, y: 0, z: 3 } }, boundsOfBody: body, section: { width, depthFrom: -0.05, depthTo: 0.05 }, template: null });
+  const sheet = (guid: string) => ({ guid, segments: ["cs"], frames: ["f1", "f2"], polygon: [{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, { x: 2, y: 0, z: 3 }, { x: 0, y: 0, z: 3 }], template: null });
+  const curtain = { ...base("cw", F0, 0, 1), segments: [{ guid: "cs", begin: { x: 0, y: 0, z: 0 }, end: { x: 2, y: 0, z: 0 } }], frames: [up(0, "f1", true), up(2, "f2", true), up(1, "f3", false, 0.2)], panels: [sheet("p1"), sheet("p2"), sheet("p3")] } as unknown as Structure["curtainWalls"][number];
+  const partOf = (kind: string, guid: string, params: Record<string, unknown>) => ({ ...placed, guid: `${guid}part`, floor: null, layer: 1, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind, guid }, params: Object.entries(params).map(([name, value]) => ({ name, type: "length", code: 2, value, dims: null, flags: 0 })) }) as unknown as PlacedObject;
+  const axes = [0, 0, 2, 0, 2, 3, 0, 3, 0, 0];
+  const glass = { bOverrideOutSurf: true, outsideSurface: 3, panelBMat: 5, ac_thickness: 0.02, AC_FrameAxisCoords: axes, AC_PanelCoords: [0.05, 0.05, 1.95, 0.05, 1.95, 2.95, 0.05, 2.95, 0.05, 0.05] };
+  const parts = [
+    partOf("curtain wall frame", "f1", { bOverrideSurface: true, matFrame: 1, ac_CWFrameBuildMat: 5 }),
+    partOf("curtain wall frame", "f2", { bOverrideSurface: false, matFrame: 1, ac_CWFrameBuildMat: 5 }),
+    partOf("curtain wall panel", "p1", glass),
+    partOf("curtain wall panel", "p3", { ...glass, AC_PanelCoords: [0, 0] }),
+  ];
+  const build = (withParts: boolean, wallOf = curtain) =>
+    archicadBuilding(
+      {
+        ...read,
+        attributes: painted,
+        construction: { ...construction, walls: [], slabs: [], openings: [], roofs: [roofOf("bare", false), roofOf("clad", true), roofOf("layered", false, { structure: "composite", composite: 4 } as Partial<Roof>)], meshes: [meshOf("ground", [true, false]), meshOf("lawn", [false, false])], morphs: [morph], shells: [shellOf("dome", false), shellOf("cap", true)] },
+        structure: { ...structure, beams: [beamOf("timber", null), beamOf("boxed", 1)], columns: [], curtainWalls: [wallOf] },
+        libparts: { ...libparts, doors: [], windows: [], objects: withParts ? parts : [] },
+      } as unknown as ArchicadRead,
+      "Painted.pla",
+      palette,
+    );
+  const m = build(true);
+  const inWhat = (of: typeof m, id: string) => (of.objects.find((o) => o.name === id)?.bodies ?? []).map((b) => (b.material === undefined ? "none" : of.materials[b.material].name)).join();
+  const rows: [string, string, string][] = [
+    ["BARE", "Tiles", "a roof whose surface doesn't override shows its building material's"],
+    ["CLAD", "Paint", "a roof whose surface overrides shows that"],
+    ["LAYERED", "Tiles", "a composite roof whose surface doesn't override shows its first skin's"],
+    ["GROUND", "Paint,Tiles", "a mesh's top overrides, its sides show the building material's"],
+    ["LAWN", "Tiles", "a mesh neither of whose surfaces overrides is one body in its building material's"],
+    ["MORPH", "Paint,Tiles", "a morph's faces each show their own surface or the building material's"],
+    ["DOME", "Tiles", "a shell whose surface doesn't override shows its building material's"],
+    ["CAP", "Paint", "a shell whose surface overrides shows that"],
+    ["TIMBER", "Tiles", "a profiled beam with no surface of its own shows its profile's"],
+    ["BOXED", "Paint", "a profiled beam with a surface of its own shows that"],
+    ["CW", "Paint,Tiles,Glass", "a curtain wall's frames and panels show their own parts' surfaces"],
+  ];
+  for (const [id, want, what] of rows) check(inWhat(m, id) === want, `${what} (${inWhat(m, id)})`);
+  check(m.objects.find((o) => o.name === "CLAD")?.material !== m.objects.find((o) => o.name === "BARE")?.material, "and a roof's own material is the one it shows");
+  const wallBodies = (of: typeof m) => of.objects.find((o) => o.name === "CW")?.bodies ?? [];
+  const spans = (b: Parameters<typeof facesOf>[0]) => [0, 1, 2].map((k) => facesOf(b).flatMap((f) => f.filter((_, i) => i % 3 === k))).map((v) => `${Math.round(Math.min(...v))}..${Math.round(Math.max(...v))}`).join(" ");
+  const counts = wallBodies(m).map((b) => facesOf(b).length).join();
+  check(counts === "6,6,6", `a frame with no part and no body, a panel with no part and one its frames leave no room aren't drawn (${counts} faces)`);
+  check(spans(wallBodies(m)[2]) === "50..1950 -10..10 50..2950", `a panel is its part's outline, half its thickness either side of its frames' axes (${spans(wallBodies(m)[2])})`);
+  // Archicad 21, whose frames all have bodies and whose parts aren't read: every panel as it was
+  const old = build(false, { ...curtain, frames: curtain.frames.map((f) => ({ ...f, boundsOfBody: true })) });
+  const drawn = wallBodies(old).map((b) => `${b.material ?? "plain"}:${facesOf(b).length}`).join();
+  check(wallBodies(old).length === 2 && facesOf(wallBodies(old)[0]).length === 18 && facesOf(wallBodies(old)[1]).length >= 3, `a curtain wall whose parts the file doesn't give keeps every frame and panel (${drawn})`);
+  // a panel leaning back on a wall that runs toward -x, and one whose axes aren't its corners' size
+  const params = (partOf("curtain wall panel", "x", glass) as PlacedObject).params;
+  const lean = panelSlab(params, [{ x: 5, y: 1, z: 0 }, { x: 3, y: 1, z: 0 }, { x: 3, y: 1 + 3 * Math.sin(0.3), z: 3 * Math.cos(0.3) }, { x: 5, y: 1 + 3 * Math.sin(0.3), z: 3 * Math.cos(0.3) }], { x: -1, y: 0 });
+  const volume = lean ? solidVolume(facesTriangles(lean)) : 0;
+  check(!!lean && near(volume, 1900 * 2900 * 20, 1), `a leaning panel is as thick as an upright one (${(volume / 1e9).toFixed(4)} m³)`);
+  check(panelSlab(params, [{ x: 0, y: 0, z: 0 }, { x: 1.5, y: 0, z: 0 }, { x: 1.5, y: 0, z: 3 }, { x: 0, y: 0, z: 3 }], { x: 1, y: 0 }) === null, "a panel whose axes aren't the size of its corners has no slab");
+}
 // a revolved shell: a closed profile turned about its local z, through its matrix
 {
   const matrix = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 0.5];

@@ -123,6 +123,26 @@ function add(cls: string, guid: string, data: Uint8Array): void {
 
 // ---- beams in all four layouts --------------------------------------------------------------------
 
+/**
+ * A segment's own data: its building material at +0x22, a surface with its flag at +0x36 and +0x3d, one that is 0, and at +0x4a
+ * the faces' (a beam's, then four faces' and their flags).
+ */
+function segmentData(material: number, faces: number, overridden: boolean, four?: { surfaces: number[]; flags: number[] }): Out {
+  const o = new Out().u32(77).zeros(0x16).u16(3).zeros(6).u16(1).u32(material).zeros(0x0e);
+  o.u16(1).u32(8).u8(0).u16(1).u32(8).u8(0).u16(1).u32(0).u16(1).u32(faces).u8(overridden ? 1 : 0);
+  if (!four) return o.zeros(8);
+  o.u32(28);
+  for (const s of four.surfaces) o.u16(1).u32(s);
+  return o.u8(...four.flags).zeros(8);
+}
+/** The surfaces a beam's four faces store, which of them override, and the one the segment is read with. */
+const FACES = {
+  25: { surfaces: [9, 9, 9, 9], flags: [1, 1, 1, 1], surface: 9 },
+  27: { surfaces: [21, 9, 22, 23], flags: [0, 1, 1, 0], surface: 9 },
+  28: { surfaces: [9, 9, 9, 9], flags: [0, 0, 0, 0], surface: null },
+  29: { surfaces: [9, 9, 9, 9], flags: [0, 0, 1, 0], surface: null },
+};
+
 const FLOOR = g();
 const pt = (x: number, y: number, z: number): Out => new Out().f64(x, y, z);
 
@@ -143,8 +163,7 @@ function beam(v: Version, withCache: boolean, lead?: Out): { guid: string; segme
       [0x11, LINK.beamSegment, [segment]],
     ]),
   );
-  // the segment: material at +0x22, a surface at +0x36 (from its u32)
-  const seg = new Out().u32(77).zeros(0x16).u16(3).zeros(6).u16(1).u32(4).zeros(0x0e).u16(1).u32(9).zeros(8);
+  const seg = segmentData(4, 9, false, FACES[v]);
   add(
     CLASS.beamSegment,
     segment,
@@ -170,6 +189,7 @@ const TOP_FLOOR = g();
 const INDIRECTION = g();
 {
   const segment = g();
+  const capital = g();
   const shape = g();
   const block = new Out().zeros(1).u32(4).zeros(12).u8(1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0).u8(...pt(3, 3, 0.25).bytes, ...pt(3, 3, 3.25).bytes, ...pt(3, 3, 0.25).bytes, ...pt(3, 3, 3.25).bytes).f64(0, 3);
   const post = new Out()
@@ -185,11 +205,15 @@ const INDIRECTION = g();
       [0x12, LINK.floor, [FLOOR]],
       [0x12, LINK.columnTop, [INDIRECTION]],
       [0x11, LINK.columnSegment, [segment]],
+      [0x11, LINK.columnSegment, [capital]],
     ]),
   );
   add(CLASS.floorIndirection, INDIRECTION, payload(CLASS.floorIndirection, null, (o) => o.zeros(8), [[0x12, LINK.indirectionFloor, [TOP_FLOOR]]]));
-  const seg = new Out().u32(77).zeros(0x16).u16(3).zeros(6).u16(1).u32(6).zeros(0x0e).u16(1).u32(11).zeros(8);
-  add(CLASS.columnSegment, segment, payload(CLASS.columnSegment, 27, (o) => o.u8(...seg.bytes), [[0x12, LINK.columnSegment, [COLUMN]], [0x11, LINK.shape, [shape]]]));
+  // a segment whose surface is only the one it would override with, then one that does
+  for (const [guid, overridden] of [[segment, false], [capital, true]] as const) {
+    const seg = segmentData(6, 11, overridden);
+    add(CLASS.columnSegment, guid, payload(CLASS.columnSegment, 27, (o) => o.u8(...seg.bytes), [[0x12, LINK.columnSegment, [COLUMN]], [0x11, LINK.shape, [shape]]]));
+  }
   add(CLASS.circleShape, shape, payload(CLASS.circleShape, 27, (o) => o.u32(9).u16(1).f64(0.35, 0.35).zeros(8), [[0x12, LINK.shape, [segment]]]));
 }
 
@@ -199,13 +223,14 @@ const CW = g();
 const frames = [g(), g(), g(), g()];
 const PANEL = g();
 const CW_SEGMENT = g();
+const CW_NAMED = g();
 {
   add(
     CLASS.curtainWall,
     CW,
     payload(CLASS.curtainWall, 27, (o) => element(o, 27, null, ["CW-1"], 5, 1, new Out().zeros(16)), [
       [0x12, LINK.floor, [FLOOR]],
-      [0x01, LINK.cwSegments, [CW_SEGMENT]],
+      [0x01, LINK.cwSegments, [CW_SEGMENT, CW_NAMED]],
       [0x01, LINK.cwFrames, frames],
       [0x01, LINK.cwPanels, [PANEL]],
     ]),
@@ -214,6 +239,12 @@ const CW_SEGMENT = g();
     CLASS.cwSegment,
     CW_SEGMENT,
     payload(CLASS.cwSegment, 27, (o) => element(o, 27, null, [], 5, -42, new Out().zeros(14).f64(0, 0, 0, 4, 0, 0).zeros(8)), [[0x12, LINK.cwSegments, [CW]]]),
+  );
+  // a segment with an ID of its own, which stands before its line
+  add(
+    CLASS.cwSegment,
+    CW_NAMED,
+    payload(CLASS.cwSegment, 27, (o) => element(o, 27, null, [], 5, -42, new Out().u8(0).str("CWS-1").zeros(7).f64(4, 0, 0, 4, 3, 0).zeros(8)), [[0x12, LINK.cwSegments, [CW]]]),
   );
   // the frames' tail: section (halves of the width, depth from/to), a f64, u32, u32 kind, 6 bytes, the box, 01
   const boxes: [number[], number][] = [
@@ -514,7 +545,7 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       b.segments.length === 1 &&
       b.segments[0].guid === beams[i].segment &&
       b.segments[0].material === 4 &&
-      b.segments[0].surface === 9 &&
+      b.segments[0].surface === FACES[v].surface &&
       b.segments[0].section?.kind === "rectangular" &&
       near(b.segments[0].section.width, 0.2) &&
       near(b.segments[0].section.height, 0.4) &&
@@ -538,15 +569,17 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       near(c.rotation, 0.3) &&
       c.segments[0]?.section?.kind === "circular" &&
       near(c.segments[0].section.diameter, 0.35) &&
-      c.segments[0].material === 6,
-    "column: origin, offsets, stored and cached height, top story through its indirection, slant, rotation, circular section, material",
+      c.segments[0].material === 6 &&
+      c.segments[0].surface === null &&
+      c.segments[1]?.surface === 11,
+    "column: origin, offsets, stored and cached height, top story through its indirection, slant, rotation, circular section, material, a surface only where it overrides",
   );
   const w = r.curtainWalls[0];
   const poly = w?.panels[0]?.polygon ?? [];
   const has = (x: number, z: number): boolean => poly.some((p) => near(p.x, x, 1e-6) && near(p.y, 0, 1e-6) && near(p.z, z, 1e-6));
   check(
-    !!w && w.id === "CW-1" && w.story === 1 && w.segments.length === 1 && near(w.segments[0].end.x, 4) && w.frames.length === 4 && w.frames[2].boundsOfBody && !w.frames[0].boundsOfBody && w.frames[0].template === CW && near(w.frames[0].section?.width ?? 0, 0.05),
-    "curtain wall: segment line, four frames with their boxes, kinds, templates and sections",
+    !!w && w.id === "CW-1" && w.story === 1 && w.segments.length === 2 && near(w.segments[0].end.x, 4) && near(w.segments[1].begin.x, 4) && near(w.segments[1].end.y, 3) && w.frames.length === 4 && w.frames[2].boundsOfBody && !w.frames[0].boundsOfBody && w.frames[0].template === CW && near(w.frames[0].section?.width ?? 0, 0.05),
+    "curtain wall: segment lines (one after its own ID), four frames with their boxes, kinds, templates and sections",
   );
   check(
     w?.panels.length === 1 && w.panels[0].frames.length === 4 && w.panels[0].segments[0] === CW_SEGMENT && poly.length === 4 && has(0, 0) && has(2, 0) && has(2, 3) && has(0, 3),
