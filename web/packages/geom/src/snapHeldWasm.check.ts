@@ -49,7 +49,7 @@ function randFlat(rand: () => number, extent: number): FlatShape {
   const x0 = rand() * extent;
   const y0 = rand() * extent;
   const t = rand();
-  const none = { owner, kind: FLAT_NONE, xy: [] as number[], closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false };
+  const none = { owner, kind: FLAT_NONE, xy: [] as number[], closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false, extra: [] as number[] };
   if (t < 0.1) {
     const rx = rand() < 0.05 ? 0 : rand() * extent * 0.15;
     const ry = rand() < 0.8 ? rx : rand() * extent * 0.15;

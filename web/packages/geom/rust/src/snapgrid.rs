@@ -83,7 +83,9 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
     let flags = input.at(2).nums().ok_or("the shape flags are numbers")?;
     let xy = input.at(3).nums().ok_or("the points are numbers")?;
     let arcs = input.at(4).nums().ok_or("the arcs are numbers")?;
-    let Parts { out, point_at, edge_at } = parts(&kinds, &counts, &flags, &xy, &arcs, None)?;
+    let extra_counts = input.at(5).nums().ok_or("the extra point counts are numbers")?;
+    let extra_xy = input.at(6).nums().ok_or("the extra points are numbers")?;
+    let Parts { out, point_at, edge_at } = parts(&kinds, &counts, &flags, &xy, &arcs, &extra_counts, &extra_xy, None)?;
     Ok(Value::Arr(vec![
         Value::Nums(out.px),
         Value::Nums(out.po),
@@ -98,11 +100,21 @@ fn snaps_of(input: &Value) -> Result<Value, String> {
 }
 
 /// snapsOf's parts for flat shapes (the arrays of snaps_of). `owner_of` gives each flat's owner (its index when None).
-pub(crate) fn parts(kinds: &[f64], counts: &[f64], flags: &[f64], xy: &[f64], arcs: &[f64], owner_of: Option<&[f64]>) -> Result<Parts, String> {
+pub(crate) fn parts(
+    kinds: &[f64],
+    counts: &[f64],
+    flags: &[f64],
+    xy: &[f64],
+    arcs: &[f64],
+    extra_counts: &[f64],
+    extra_xy: &[f64],
+    owner_of: Option<&[f64]>,
+) -> Result<Parts, String> {
     let n = kinds.len();
-    if counts.len() != n || flags.len() != n || arcs.len() != 6 * n {
+    if counts.len() != n || flags.len() != n || arcs.len() != 6 * n || extra_counts.len() != n {
         return Err(to_typescript("the flat shapes do not line up"));
     }
+    let mut extra_at = 0usize;
     let mut out = Out::default();
     let mut point_at: Vec<f64> = Vec::with_capacity(n + 1);
     let mut edge_at: Vec<f64> = Vec::with_capacity(n + 1);
@@ -154,6 +166,11 @@ pub(crate) fn parts(kinds: &[f64], counts: &[f64], flags: &[f64], xy: &[f64], ar
                 }
                 out.point((ax + bx) / 2.0, (ay + by) / 2.0, 1.0, owner);
                 out.straight(ax, ay, bx, by, owner);
+            }
+            // a polyline's arc centres and quadrants (after its own points, as snapsOfFlatTs adds them)
+            for _ in 0..(extra_counts[i] as usize) {
+                out.point(extra_xy[2 * extra_at], extra_xy[2 * extra_at + 1], 2.0, owner);
+                extra_at += 1;
             }
         }
         start += count;

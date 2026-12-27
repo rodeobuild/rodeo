@@ -875,6 +875,27 @@ export function filletArcs(vertices: readonly { p: Pt; kind: VertexKind; radius?
   return out === NO_WASM ? filletArcsTs(vertices, closed) : (out as (FilletArc | null)[]);
 }
 
+/**
+ * The circles of a polyline's arc segments: its fillet vertices (filletArcs) and its through vertices (an arc from
+ * the previous vertex to the next), as flattenPolyline draws them. Open polylines' ends are corners, so they have none.
+ */
+export function polylineArcs(vertices: readonly { p: Pt; kind: VertexKind; radius?: number }[], closed: boolean): CircleArc[] {
+  const n = vertices.length;
+  const out: CircleArc[] = [];
+  const fillets = filletArcs(vertices, closed);
+  for (let i = 0; i < n; i++) {
+    const f = fillets[i];
+    if (f) {
+      out.push({ centre: f.centre, r: f.r, a0: Math.atan2(f.from.y - f.centre.y, f.from.x - f.centre.x), sweep: f.sweep });
+      continue;
+    }
+    if (vertices[i].kind !== "through" || (!closed && (i === 0 || i === n - 1))) continue;
+    const arc = throughArc(vertices[(i - 1 + n) % n].p, vertices[i].p, vertices[(i + 1) % n].p);
+    if (arc) out.push(arc);
+  }
+  return out;
+}
+
 /** filletArcs's TypeScript body (the fallback when the module is not in use). */
 export function filletArcsTs(vertices: readonly { p: Pt; kind: VertexKind; radius?: number }[], closed: boolean): (FilletArc | null)[] {
   const verts = vertices.map((v) => ({ p: v.p, kind: VERTEX_CODE[v.kind], visible: true, radius: v.radius ?? 0 }));
@@ -886,8 +907,16 @@ export function filletArcsTs(vertices: readonly { p: Pt; kind: VertexKind; radiu
   );
 }
 
-/** The arc from a through b to c, without its ends, or null when the three are in line. */
-function throughBend(a: Pt, b: Pt, c: Pt): Bend | null {
+/** A circle: centre, radius, start angle (radians) and signed sweep (radians, counterclockwise positive). */
+export interface CircleArc {
+  centre: Pt;
+  r: number;
+  a0: number;
+  sweep: number;
+}
+
+/** The circle through a, b and c, the arc from a through b to c, or null when the three are in line. */
+function throughArc(a: Pt, b: Pt, c: Pt): CircleArc | null {
   const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   const a2 = a.x * a.x + a.y * a.y;
   const b2 = b.x * b.x + b.y * b.y;
@@ -909,8 +938,21 @@ function throughBend(a: Pt, b: Pt, c: Pt): Bend | null {
     return s < 0 ? s + 2 * Math.PI : s;
   };
   const a0 = angle(a);
-  const total = around(a0, angle(c));
-  const atB = around(a0, angle(b));
+  return { centre, r, a0, sweep: dir * around(a0, angle(c)) };
+}
+
+/** The arc from a through b to c, without its ends, or null when the three are in line. */
+function throughBend(a: Pt, b: Pt, c: Pt): Bend | null {
+  const arc = throughArc(a, b, c);
+  if (!arc) return null;
+  const { centre, r, a0 } = arc;
+  const dir = arc.sweep >= 0 ? 1 : -1;
+  const total = Math.abs(arc.sweep);
+  const around = (to: Pt) => {
+    const s = (((Math.atan2(to.y - centre.y, to.x - centre.x) - a0) * dir) % (2 * Math.PI));
+    return s < 0 ? s + 2 * Math.PI : s;
+  };
+  const atB = around(b);
   const steps = Math.max(2, Math.ceil(total * ARC_POINTS_PER_RADIAN));
   const points: Pt[] = [];
   let lead = 0;

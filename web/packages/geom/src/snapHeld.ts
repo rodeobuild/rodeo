@@ -99,8 +99,8 @@ export class HeldSnaps {
   /** Makes the items of `flats` (snapsOf's answer, as ids). They are in no grid until update puts them there. Null when the module cannot answer. */
   items(flats: readonly FlatShape[]): HeldItems | null {
     const ownerOf = Float64Array.from(flats, (f) => this.ownerNumber(f.owner));
-    const [kinds, counts, flags, xy, arcs] = packFlats(flats);
-    const out = wasm.call(ITEMS_OP, [this.key, ownerOf, kinds, counts, flags, xy, arcs]);
+    const [kinds, counts, flags, xy, arcs, extraCounts, extraXy] = packFlats(flats);
+    const out = wasm.call(ITEMS_OP, [this.key, ownerOf, kinds, counts, flags, xy, arcs, extraCounts, extraXy]);
     if (typeof out === "number" || out === NO_WASM) return null;
     const [pid, pointAt, eid, edgeAt] = out as Float64Array[];
     return { points: Array.from(pid), pointAt: Int32Array.from(pointAt), edges: Array.from(eid), edgeAt: Int32Array.from(edgeAt) };

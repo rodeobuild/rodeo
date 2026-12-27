@@ -31,7 +31,7 @@ export { savedYear } from "./legacy.ts";
 export { clipboardHolds, expandClipboard } from "./edit.ts";
 export { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE } from "./texmap.ts";
 export { radiusVertices } from "./radiusPolyline.ts";
-export { arcBounds, type FilletArc, filletArcs, imageBytes, polylineOutline, roundedRectPoints, TEXT_ASCENT, TEXT_LINE_HEIGHT, TEXT_STYLE_BY_CLASS, textTop } from "./geometry.ts";
+export { type CircleArc, arcBounds, type FilletArc, filletArcs, imageBytes, polylineArcs, polylineOutline, roundedRectPoints, TEXT_ASCENT, TEXT_LINE_HEIGHT, TEXT_STYLE_BY_CLASS, textTop } from "./geometry.ts";
 export { BY_CLASS_KEYS, drawsPen, drawsPenTs, fillPatternBits, fillPatternBitsTs, PATTERN_BITS, PEN_PLAN, PEN_ROW, PEN_SHAPE, penFlags, penFlagsTs, shownFillColor, solidFillPatch, writePenRow } from "./attrs.ts";
 export { withContainers } from "./model.ts";
 export { placedPlanLines, planLinesBox } from "./planLines.ts";

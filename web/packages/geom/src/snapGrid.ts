@@ -3,7 +3,7 @@
 // snap.ts walks the drawn objects, flattens each shape with flatShape, and keeps the layers' caches. The
 // layout is computed by gridLayout, which geom.wasm's module 60 mirrors (../rust/src/snapgrid.rs).
 
-import type { Pt, Shape } from "@rodeo.build/vwx";
+import { polylineArcs, type CircleArc, type Pt, type Shape } from "@rodeo.build/vwx";
 import { degToRad } from "./geom.ts";
 import { arcRadii, isClosedShape, isFullArc } from "./appShapes.ts";
 import type { ArcSpan } from "./snapCore.ts";
@@ -147,12 +147,36 @@ export interface FlatShape {
   readonly startDeg: number;
   readonly sweepDeg: number;
   readonly full: boolean;
+  /** poly: the centre and quadrant points of its arc segments, as x, y pairs (they are snap points, not vertices) */
+  readonly extra: readonly number[];
 }
 
 const NO_XY: readonly number[] = [];
 
 function flatNone(owner: string): FlatShape {
-  return { owner, kind: FLAT_NONE, xy: NO_XY, closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false };
+  return { owner, kind: FLAT_NONE, xy: NO_XY, closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false, extra: NO_XY };
+}
+
+/**
+ * The snap points of a polyline's arc segments: each arc's centre, and the quadrant points (0, 90, 180, 270 degrees)
+ * that lie on its sweep, as x, y pairs.
+ */
+export function arcSnapXy(arcs: readonly CircleArc[]): number[] {
+  const out: number[] = [];
+  const turn = 2 * Math.PI;
+  const mod = (v: number): number => ((v % turn) + turn) % turn;
+  for (const a of arcs) {
+    if (!(a.r > 0) || !Number.isFinite(a.r)) continue;
+    out.push(a.centre.x, a.centre.y);
+    const span = Math.abs(a.sweep);
+    for (let k = 0; k < 4; k++) {
+      const t = (k * Math.PI) / 2;
+      const rel = a.sweep >= 0 ? mod(t - a.a0) : mod(a.a0 - t);
+      if (span < turn - 1e-9 && rel > span + 1e-9) continue;
+      out.push(a.centre.x + a.r * Math.cos(t), a.centre.y + a.r * Math.sin(t));
+    }
+  }
+  return out;
 }
 
 /**
@@ -168,6 +192,7 @@ export function flatShape(shape: Shape | null | undefined, owner: string): FlatS
     return {
       owner,
       kind: FLAT_ARC,
+      extra: NO_XY,
       xy: NO_XY,
       closed: false,
       rect: false,
@@ -182,7 +207,10 @@ export function flatShape(shape: Shape | null | undefined, owner: string): FlatS
   }
   const xy: number[] = [];
   for (const p of shape.points) xy.push(p.x, p.y);
-  return { owner, kind: FLAT_POLY, xy, closed: isClosedShape(shape), rect: shape.kind === "rect", cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false };
+  // a polyline's arc vertices are arcs too: their centres and quadrants are snap points
+  const arcs = shape.kind === "polyline" && shape.vertices?.some((v) => v.kind === "arc" || v.kind === "through") ? polylineArcs(shape.vertices, isClosedShape(shape)) : [];
+  const extra = arcs.length ? arcSnapXy(arcs) : NO_XY;
+  return { owner, kind: FLAT_POLY, xy, closed: isClosedShape(shape), rect: shape.kind === "rect", cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false, extra };
 }
 
 /** Where each flat shape's snaps start: points[pointAt[i]] up to points[pointAt[i + 1]], and likewise for edges. */
@@ -232,13 +260,22 @@ export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
   const counts = new Float64Array(n);
   const flags = new Float64Array(n);
   const arcs = new Float64Array(6 * n);
+  const extraCounts = new Float64Array(n);
   let total = 0;
-  for (let i = 0; i < n; i++) total += flats[i].xy.length;
+  let extraTotal = 0;
+  for (let i = 0; i < n; i++) {
+    total += flats[i].xy.length;
+    extraTotal += flats[i].extra.length;
+  }
   const xy = new Float64Array(total);
+  const extraXy = new Float64Array(extraTotal);
   let at = 0;
+  let extraAt = 0;
   for (let i = 0; i < n; i++) {
     const f = flats[i];
     const v = f.xy;
+    extraCounts[i] = f.extra.length / 2;
+    for (let j = 0; j < f.extra.length; j++) extraXy[extraAt++] = f.extra[j];
     kinds[i] = f.kind;
     counts[i] = v.length / 2;
     flags[i] = (f.closed ? 1 : 0) | (f.rect ? 2 : 0) | (f.full ? 4 : 0);
@@ -251,7 +288,7 @@ export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
     arcs[a + 5] = f.sweepDeg;
     for (let j = 0; j < v.length; j++) xy[at++] = v[j];
   }
-  return [kinds, counts, flags, xy, arcs];
+  return [kinds, counts, flags, xy, arcs, extraCounts, extraXy];
 }
 
 /** snapsOfFlat's TypeScript body (the answer of geom.wasm's op 6000 is the same, element for element). */
@@ -290,6 +327,7 @@ function addFlat(f: FlatShape, points: PointCand[], edges: Edge[]): void {
     addPoint(points, (ax + bx) / 2, (ay + by) / 2, "mid", f.owner);
     addStraight(edges, ax, ay, bx, by, f.owner);
   }
+  for (let k = 0; k < f.extra.length; k += 2) addPoint(points, f.extra[k], f.extra[k + 1], "center", f.owner);
 }
 
 function addArc(f: FlatShape, points: PointCand[], edges: Edge[]): void {

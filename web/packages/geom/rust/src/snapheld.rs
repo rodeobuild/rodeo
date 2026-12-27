@@ -451,7 +451,7 @@ fn update_held(input: &Value) -> Result<Value, String> {
     Ok(Value::Num(if done { 1.0 } else { -1.0 }))
 }
 
-/// items: input [key, owner of each flat, kinds, counts, flags, xy, arcs] (snapsOf's input). Makes the points and the
+/// items: input [key, owner of each flat, kinds, counts, flags, xy, arcs, extra counts, extra points] (snapsOf's input). Makes the points and the
 /// edges of the flats as items, without putting them in a grid (update does). Answer [point ids, pointAt, edge ids,
 /// edgeAt], or -1 when key is not kept.
 fn items_held(input: &Value) -> Result<Value, String> {
@@ -462,11 +462,13 @@ fn items_held(input: &Value) -> Result<Value, String> {
     let flags = nums_at(input, 4, "the shape flags")?;
     let xy = nums_at(input, 5, "the points")?;
     let arcs = nums_at(input, 6, "the arcs")?;
+    let extra_counts = nums_at(input, 7, "the extra point counts")?;
+    let extra_xy = nums_at(input, 8, "the extra points")?;
     if owner_of.len() != kinds.len() {
         return Err(to_typescript("the owners do not line up"));
     }
     ids_of(&owner_of)?;
-    let Parts { out, point_at, edge_at } = parts(&kinds, &counts, &flags, &xy, &arcs, Some(&owner_of))?;
+    let Parts { out, point_at, edge_at } = parts(&kinds, &counts, &flags, &xy, &arcs, &extra_counts, &extra_xy, Some(&owner_of))?;
     let made = HELD.with(|h| -> Option<(Vec<f64>, Vec<f64>)> {
         let mut m = h.borrow_mut();
         let g = m.get_mut(&key)?;
