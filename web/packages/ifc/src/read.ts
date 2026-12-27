@@ -255,7 +255,8 @@ function baseUnit(api: IfcAPI, model: number, id: number, power: number, depth: 
     const gram = power === 1 && name.toUpperCase() === "GRAM" ? 1e-3 : 1;
     return { factor: (PREFIX[prefix.toUpperCase()] ?? 1) ** power * gram, name: prefix ? `${prefix} ${name}` : name };
   }
-  if (/^IfcConversionBasedUnit$/i.test(type)) {
+  // WithOffset (IFC4) is the same scale plus an offset, which only temperatures use: a length's scale is the factor
+  if (/^IfcConversionBasedUnit(WithOffset)?$/i.test(type)) {
     // the factor is a measure with its base unit: its value, in that unit, times the base unit's factor
     const measureId = ref(l.ConversionFactor);
     if (measureId === null) return null;

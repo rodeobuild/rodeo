@@ -178,6 +178,7 @@ Code: `web/packages/ifc/src/write.ts` (`propertySets`, the Space sets); the read
 
 ### Coordinate frame and unit handling on read
 
+- [x] ✅ **Length unit as a conversion with an offset** — all — a file whose length unit is `IfcConversionBasedUnitWithOffset` (IFC4) was read as metres, the default; the reader now takes that subtype as the scale it is (2026-12-27, `ifc.check.ts`: an inch unit written that way is 25.4 mm)
 - [ ] 🟡 **Units and up axis on read** — all — Rodeo: reads — `parseIfc` returns web-ifc's geometry as metres, y up, with `frame` set to 1000 mm and y up, so the import doesn't ask. Checked: the check's wall (3.0 × 2.0 × 0.3 m, the 2 m height on y) and the 23 public files (MILLI, METRE and inch, all read)
 
 ## Open questions

@@ -72,10 +72,12 @@ function extents(mf: MeshFile): number[] {
 }
 
 /** A STEP file of IFC4 with one wall: a box of x, y and depth (file units), its property sets and quantities. */
-function wallFile(o: { units: "milli" | "inch"; box: [number, number, number]; thickness: number; length: number; area: number }): string {
+function wallFile(o: { units: "milli" | "inch" | "inchOffset"; box: [number, number, number]; thickness: number; length: number; area: number }): string {
   const units =
     o.units === "milli"
       ? `#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);\n#8=IFCUNITASSIGNMENT((#2,#3,#4));`
+      : o.units === "inchOffset"
+        ? `#20=IFCCONVERSIONBASEDUNITWITHOFFSET(#21,.LENGTHUNIT.,'inch',#22,#24);\n#21=IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);\n#22=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.0254),#23);\n#23=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#24=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.),#23);\n#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);\n#8=IFCUNITASSIGNMENT((#20,#3,#4));`
       : `#20=IFCCONVERSIONBASEDUNIT(#21,.LENGTHUNIT.,'inch',#22);\n#21=IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);\n#22=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.0254),#23);\n#23=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);\n#8=IFCUNITASSIGNMENT((#20,#3,#4));`;
   const [x, y, z] = o.box;
   return `ISO-10303-21;
@@ -361,6 +363,12 @@ END-ISO-10303-21;
   const ii = (mi.parts[0]?.extras as { ifc: IfcExtras }).ifc;
   check(ii.psets["Pset_WallCommon"]?.find((p) => p.name === "Thickness")?.value === 50.8, "an inch Thickness of 2 in is 50.8 mm");
   check(ii.psets["Qto_WallBaseQuantities"]?.find((p) => p.name === "Length")?.value === 3048, "an inch Length of 120 in is 3048 mm");
+
+  // a conversion-based unit with an offset (IFC4's IfcConversionBasedUnitWithOffset) is still a scale: an inch file
+  // written that way is 25.4 mm to the inch, not read as metres
+  const inchOff = enc(wallFile({ units: "inchOffset", box: [120, 8, 96], thickness: 2, length: 120, area: 6 }));
+  const luOff = ifcUnit(reader, api.OpenModel(inchOff, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT");
+  check(luOff?.name === "inch" && near(luOff.scale, 25.4, 1e-9), `an inch unit written WithOffset is still 25.4 mm (${luOff?.name}, ${luOff?.scale})`);
 
   // ---- containers ----------------------------------------------------------
   const zipped = parseIfc(zipFiles([["wall.ifc", milli]]), reader);
