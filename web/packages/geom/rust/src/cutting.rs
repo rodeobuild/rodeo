@@ -612,23 +612,37 @@ pub(crate) fn intersections_of<'a>(path: &Path, others: impl Iterator<Item = &'a
 }
 
 /// Parameters where a path crosses itself, sorted (selfCrossings in cutting.ts): both places of each crossing of two
-/// pieces that are not neighbours.
+/// pieces that are not neighbours, the pieces swept along the longer side of the path. A single arc has none.
 pub(crate) fn self_crossings(path: &Path) -> Vec<f64> {
-    let pcs = pieces_of(path);
     let closed = is_closed(path);
-    let n = pcs.len();
+    let mut pcs: Vec<(Piece, BBox)> = Vec::new();
+    for pc in pieces_of(path) {
+        if let Piece::Seg { a, b, .. } = &pc {
+            if dist(*a, *b) > LEN_TOL {
+                let bx = BBox { x0: a.x.min(b.x), y0: a.y.min(b.y), x1: a.x.max(b.x), y1: a.y.max(b.y) };
+                pcs.push((pc, bx));
+            }
+        }
+    }
+    if pcs.len() < 3 {
+        return Vec::new();
+    }
+    let all = bbox_of(path);
+    let across = all.x1 - all.x0 >= all.y1 - all.y0;
+    let from = |i: usize| if across { pcs[i].1.x0 } else { pcs[i].1.y0 };
+    let to = |i: usize| if across { pcs[i].1.x1 } else { pcs[i].1.y1 };
+    let mut order: Vec<usize> = (0..pcs.len()).collect();
+    order.sort_by(|&i, &j| from(i).partial_cmp(&from(j)).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j)));
     let mut found: Vec<f64> = Vec::new();
-    for i in 0..n {
-        for j in (i + 2)..n {
-            if closed && i == 0 && j == n - 1 {
+    let mut open: Vec<usize> = Vec::new();
+    for k in order {
+        open.retain(|&o| to(o) + BOX_TOL >= from(k));
+        for &o in &open {
+            let (i, j) = if o < k { (o, k) } else { (k, o) };
+            if j == i + 1 || (closed && i == 0 && j == pcs.len() - 1) || !overlaps(pcs[o].1, pcs[k].1) {
                 continue;
             }
-            let (a, b) = (&pcs[i], &pcs[j]);
-            if let (Some(ba), Some(bb)) = (piece_box(a), piece_box(b)) {
-                if !overlaps(ba, bb) {
-                    continue;
-                }
-            }
+            let (a, b) = (&pcs[i].0, &pcs[j].0);
             for h in piece_hits(a, b) {
                 if let Some(tb) = local_on(b, h.p) {
                     found.push(base_of(a) + h.ta);
@@ -636,16 +650,9 @@ pub(crate) fn self_crossings(path: &Path) -> Vec<f64> {
                 }
             }
         }
+        open.push(k);
     }
     normalise(&found, span_of(path), closed)
-}
-
-/// The box of a straight piece; None for an arc, which is not boxed.
-fn piece_box(pc: &Piece) -> Option<BBox> {
-    match pc {
-        Piece::Seg { a, b, .. } => Some(BBox { x0: a.x.min(b.x), y0: a.y.min(b.y), x1: a.x.max(b.x), y1: a.y.max(b.y) }),
-        Piece::Arc { .. } => None,
-    }
 }
 
 fn path_arg(v: &Value) -> Result<Path, String> {

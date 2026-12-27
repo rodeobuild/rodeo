@@ -293,32 +293,41 @@ const selfCrossingsCache = new WeakMap<CutPath, number[]>();
 
 /**
  * Parameters where a path crosses itself, sorted: both places of each crossing of two pieces that are not neighbours (a
- * neighbour pair meets at their shared vertex, which is not a crossing). Trim cuts at these too. Kept per path object.
+ * neighbour pair meets at the vertex they share, which is not a crossing, nor is a vertex the path holds twice). Trim cuts
+ * at these too. The pieces are swept along the longer side of the path, so a contour of thousands of points is quick.
+ * Kept per path object.
  */
 export function selfCrossings(path: CutPath): number[] {
   const known = selfCrossingsCache.get(path);
   if (known) return known;
-  const pcs = piecesOf(path);
+  const pcs = piecesOf(path).filter((pc) => pc.kind === "arc" || dist(pc.a, pc.b) > LEN_TOL);
+  const boxes = pcs.map(pieceBox);
+  const all = boxOf(path);
+  const across = all.x1 - all.x0 >= all.y1 - all.y0;
+  const from = (b: BBox): number => (across ? b.x0 : b.y0);
+  const to = (b: BBox): number => (across ? b.x1 : b.y1);
+  const order = pcs.map((_, i) => i).sort((i, j) => from(boxes[i]!) - from(boxes[j]!) || i - j);
   const found: number[] = [];
-  for (let i = 0; i < pcs.length; i++) {
-    for (let j = i + 2; j < pcs.length; j++) {
-      if (path.closed && i === 0 && j === pcs.length - 1) continue;
+  let open: number[] = [];
+  for (const k of order) {
+    const box = boxes[k]!;
+    open = open.filter((o) => to(boxes[o]!) + BOX_TOL >= from(box));
+    for (const o of open) {
+      const [i, j] = o < k ? [o, k] : [k, o];
+      if (j === i + 1 || (path.closed && i === 0 && j === pcs.length - 1) || !overlaps(boxes[o]!, box)) continue;
       const a = pcs[i]!;
       const b = pcs[j]!;
-      const ba = pieceBox(a);
-      const bb = pieceBox(b);
-      if (ba && bb && !overlaps(ba, bb)) continue;
       for (const h of pieceHits(a, b)) found.push(a.base + h.ta, b.base + h.tb);
     }
+    open.push(k);
   }
   const out = normalise(found, spanOf(path), path.closed);
   selfCrossingsCache.set(path, out);
   return out;
 }
 
-/** The box of a straight piece; null for an arc, which is not boxed. */
-function pieceBox(pc: Piece): BBox | null {
-  if (pc.kind !== "seg") return null;
+function pieceBox(pc: Piece): BBox {
+  if (pc.kind === "arc") return boxOf(pc.arc);
   return { x0: Math.min(pc.a.x, pc.b.x), y0: Math.min(pc.a.y, pc.b.y), x1: Math.max(pc.a.x, pc.b.x), y1: Math.max(pc.a.y, pc.b.y) };
 }
 
