@@ -304,6 +304,15 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     const whole = isBinaryDxf(bytes) || bytes.length <= MAX_WHOLE_DXF;
     drawing = await withPictures(options, (images) => parseDxf(whole ? bytes : dxfPieces(bytes), new Map(), images));
   }
+  // a drawing whose model space is empty is read from a sheet's paper space, as the DWG reader does when it has no sheet;
+  // the sheet's entities are already in millimetres about its centre
+  if (drawing.entities.length === 0) {
+    const sheet = drawing.layouts?.find((l) => l.paper.entities.length > 0);
+    if (sheet) {
+      notes.push("read from its paper space, as its model space is empty");
+      drawing = { ...drawing, entities: sheet.paper.entities, mmPerUnit: 1, skipped: { ...drawing.skipped, ...sheet.paper.skipped } };
+    }
+  }
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");
     drawing = await meshSolids(drawing, () => libraries().occt());
