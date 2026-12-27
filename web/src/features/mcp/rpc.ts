@@ -212,7 +212,6 @@ export async function serveStdio(
 
 // ---- helpers --------------------------------------------------------------------------
 
-/** tools/call: the tool's name and arguments, the progress context, and the tool's result or its error. */
 /**
  * An argument the tool's own schema does not declare, refused by name with the ones it takes. A schema that
  * forbids other properties is held to that: a misspelt argument used to be dropped without a word. Null when
@@ -230,6 +229,7 @@ async function undeclaredArgs(server: McpServer, name: string, args: Record<stri
   return `${name} has no argument ${extra.join(", ")}. It takes: ${known.join(", ")}.`;
 }
 
+/** tools/call: the tool's name and arguments, the progress context, and the tool's result or its error. */
 async function callTool(
   req: RpcRequest,
   server: McpServer,
