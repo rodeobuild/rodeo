@@ -238,5 +238,16 @@ if (process.env.POPPLER === "1") {
   console.log("skip poppler's pdftotext (set POPPLER=1 to read the file with it)");
 }
 
+// ---- letters shown one at a time, as some programs write them ---------------------------------------
+
+{
+  // each letter placed by its own Tm, the spaces between words shown on their own; Helvetica's widths, 10 points
+  const content = `BT /F 10 Tf ${[..."to be"].map((c, i) => `1 0 0 1 ${[20, 22.78, 28.34, 31.12, 36.68][i]} 50 Tm (${c}) Tj`).join(" ")} 1 0 0 1 20 20 Tm (far) Tj ET`;
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>", `<</Length ${content.length}>>\nstream\n${content}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 32/LastChar 116/Widths[278 " + Array.from({ length: 84 }, (_, i) => (i + 33 === 116 ? 278 : 556)).join(" ") + "]>>"];
+  const { texts } = await (await openPdf(new TextEncoder().encode(`%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join("")}trailer\n<</Size 6/Root 1 0 R>>\n%%EOF`))).page(0);
+  check(texts.length === 2 && texts[0].text === "to be", `a space shown on its own is kept between its words (${JSON.stringify(texts.map((x) => x.text))})`);
+  check(Math.abs((texts[0]?.width ?? 0) - 22.24) < 0.01, `and the line's width runs to its last letter's end (${texts[0]?.width?.toFixed(2)})`);
+}
+
 console.log(failures === 0 ? "all pdfText checks passed" : `${failures} pdfText check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -113,6 +113,10 @@ impl Walk {
             }
             if let Some(run) = p.run.as_mut() {
                 run.end = apply(&m1, 0.0, 0.0);
+                // a space shown on its own (each letter placed by itself) is written once a letter follows it
+                if !units.is_empty() {
+                    run.spaced = true;
+                }
             }
             return Ok(());
         }
@@ -155,25 +159,29 @@ impl Walk {
                 let along = dx * u.0 + dy * u.1;
                 let across = -dx * u.1 + dy * u.0;
                 if across.abs() < size * 0.2 && along > -size * 0.3 && along < size * 1.5 {
-                    let gap = along > size * 0.2 && last.text.text.last() != Some(&32) && str_units.first() != Some(&32);
+                    let gap = (last.spaced || along > size * 0.2) && last.text.text.last() != Some(&32) && str_units.first() != Some(&32);
                     if gap {
                         last.text.text.push(32);
                     }
                     last.text.text.extend_from_slice(&str_units);
                     last.end = end;
+                    last.spaced = false;
+                    last.text.width = js::hypot(&[end.x - last.text.at.x, end.y - last.text.at.y]);
                     let idx = last.index;
                     if let Some(entry) = p.texts.get_mut(idx) {
                         entry.text = last.text.text.clone();
+                        entry.width = last.text.width;
                     }
                     p.run = Some(last);
                     return Ok(());
                 }
             }
         }
-        let t = PdfText { at: start, angle, size, text: str_units, color, opacity, layer: p.layer_now(), face: None, bold: None, italic: None };
+        let width = js::hypot(&[end.x - start.x, end.y - start.y]);
+        let t = PdfText { at: start, angle, size, width, text: str_units, color, opacity, layer: p.layer_now(), face: None, bold: None, italic: None };
         let index = p.texts.len();
         p.texts.push(t.clone());
-        p.run = Some(Run { text: t, end, index });
+        p.run = Some(Run { text: t, end, index, spaced: false });
         Ok(())
     }
 

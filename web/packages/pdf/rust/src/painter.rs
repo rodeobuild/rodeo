@@ -69,6 +69,8 @@ pub struct PdfText {
     pub at: Pt,
     pub angle: f64,
     pub size: f64,
+    /// how far the text runs along its baseline
+    pub width: f64,
     pub text: Vec<u16>,
     pub color: PdfColor,
     pub opacity: Option<f64>,
@@ -230,6 +232,8 @@ pub struct Run {
     pub end: Pt,
     /// where the run's text sits in the Painter's texts (read.ts keeps one object for both)
     pub index: usize,
+    /// spaces followed it, not written yet
+    pub spaced: bool,
 }
 
 /// read.ts's MAX_FORM_DEPTH: the deepest Form XObject, Type 3 glyph or tiling pattern cell nesting that is followed.

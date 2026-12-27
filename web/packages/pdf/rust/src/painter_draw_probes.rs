@@ -33,6 +33,7 @@ pub fn text_value(t: &PdfText) -> V {
         .set("at", pt_value(&t.at))
         .set("angle", V::Num(t.angle))
         .set("size", V::Num(t.size))
+        .set("width", V::Num(t.width))
         .set("text", V::Str16(t.text.clone()))
         .set("color", colour_value(&Some(t.color)))
         .set_opt("opacity", t.opacity.map(V::Num))

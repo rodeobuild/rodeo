@@ -121,6 +121,8 @@ export interface PdfText {
   angle: number;
   /** points */
   size: number;
+  /** how far the text runs along its baseline, points, by the widths of the font it is set in (none from a reader that doesn't know them) */
+  width?: number;
   text: string;
   color: PdfColor;
   /** how opaque the text is, 0 to 1 (the fill's /ca, or the stroke's /CA for outlined text), absent when opaque */
@@ -2767,6 +2769,8 @@ export function startState(ctm: M6): GState {
 interface Run {
   text: PdfText;
   end: Pt;
+  /** spaces followed it, not written yet */
+  spaced?: boolean;
 }
 
 /** The interactive form's default resources and its NeedAppearances flag, from the catalogue's /AcroForm. */
@@ -4219,7 +4223,11 @@ export class Painter {
       if (!str.trim()) {
         // characters with no text behind them (a font without a character map), unless their glyphs are painted
         if (out.length > 0 && out.every((c) => c === "") && painted === 0) this.skip("unreadable text");
-        if (this.run) this.run.end = apply(m1, 0, 0);
+        if (this.run) {
+          this.run.end = apply(m1, 0, 0);
+          // a space shown on its own (each letter placed by itself) is written once a letter follows it
+          if (str) this.run.spaced = true;
+        }
         return;
       }
       const start = apply(m0, 0, 0);
@@ -4244,13 +4252,15 @@ export class Painter {
         const along = dx * u.x + dy * u.y;
         const across = -dx * u.y + dy * u.x;
         if (Math.abs(across) < size * 0.2 && along > -size * 0.3 && along < size * 1.5) {
-          const gap = along > size * 0.2 && !last.text.text.endsWith(" ") && !str.startsWith(" ");
+          const gap = (last.spaced || along > size * 0.2) && !last.text.text.endsWith(" ") && !str.startsWith(" ");
           last.text.text += (gap ? " " : "") + str;
           last.end = end;
+          last.spaced = false;
+          last.text.width = Math.hypot(end.x - last.text.at.x, end.y - last.text.at.y);
           return;
         }
       }
-      const t: PdfText = { at: start, angle, size, text: str, color, ...(opacity !== undefined ? { opacity } : {}), layer: this.layerNow() };
+      const t: PdfText = { at: start, angle, size, width: Math.hypot(end.x - start.x, end.y - start.y), text: str, color, ...(opacity !== undefined ? { opacity } : {}), layer: this.layerNow() };
       this.texts.push(t);
       this.run = { text: t, end };
     };
