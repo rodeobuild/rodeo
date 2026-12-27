@@ -32,6 +32,10 @@ export function contourAt(tris: ArrayLike<number>, axis: Axis, at: number): Cont
 
 /** contourAt in TypeScript: the reference the module is checked against (contoursWasm.check.ts). */
 export function contourAtTs(tris: ArrayLike<number>, axis: Axis, at: number): Contour[] {
+  // no corner of the body lies strictly past the plane: the body only touches it (a face on it, or its top), so no cut
+  let past = false;
+  for (let i = axis; i < tris.length && !past; i += 3) past = tris[i] > at;
+  if (!past) return [];
   const crossing = new Map<string, number[]>();
   const links = new Map<string, string[]>();
   const link = (a: string, b: string): void => {

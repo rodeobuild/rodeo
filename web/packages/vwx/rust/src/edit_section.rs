@@ -129,6 +129,10 @@ fn tidy(pts: &[[f64; 3]], closed: bool) -> Vec<[f64; 3]> {
 
 /// The chains where the plane `axis` = `at` cuts `tris` (9 numbers a triangle), contourAt step for step.
 pub fn contour_at(tris: &[f64], axis: usize, at: f64) -> Vec<Contour> {
+    // no corner of the body lies strictly past the plane: the body only touches it (a face on it, or its top), so no cut
+    if !(tris.iter().skip(axis).step_by(3).any(|&v| v > at)) {
+        return Vec::new();
+    }
     let mut crossing: OrderedMap<Name, [f64; 3]> = OrderedMap::new();
     let mut links: OrderedMap<Name, Vec<Name>> = OrderedMap::new();
     let link = |links: &mut OrderedMap<Name, Vec<Name>>, a: Name, b: Name| {
