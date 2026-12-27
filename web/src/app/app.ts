@@ -1509,7 +1509,7 @@ export class App {
       this.carriedBack,
     );
     // a lost graphics card: copy the drawings at once and say so (graphicsLoss.ts). Capturing, as three.js's own listener is on the canvas.
-    document.addEventListener("webglcontextlost", () => graphicsLost(this.autosave, (message) => toast(message, "info")), true);
+    document.addEventListener("webglcontextlost", (e) => graphicsLost(e.target as Element | null, this.autosave, (message) => toast(message, "info")), true);
     // the desktop window's title and unsaved mark, and its close (a no-op in a browser)
     installShellWindow({
       title: () => (store.session ? store.fileName : null),
