@@ -171,13 +171,20 @@ interface Entry {
   revision: number;
   lastEdit: number;
   lastCopy: number;
+  /** copies that failed in a row; reset by a copy that succeeds */
+  failures: number;
 }
+
+/** Consecutive failed copies after which the person is told once: a drawing with no copy is at risk. */
+const STUCK_AFTER = 3;
 
 export class Recovery {
   private readonly entries = new Map<EditSession, Entry>();
   constructor(
     private readonly settings: () => { enabled: boolean; minutes: number; maxBytes: number | null },
     private readonly now: () => number = Date.now,
+    /** Called once when a drawing's copies keep failing (storage full or blocked). */
+    private readonly stuck: () => void = () => {},
   ) {}
 
   track(session: EditSession, info: Entry["info"]): void {
@@ -195,6 +202,7 @@ export class Recovery {
       revision: 0,
       lastEdit: this.now(),
       lastCopy: this.now(),
+      failures: 0,
       off: () => {},
     };
     this.entries.set(session, e);
@@ -262,14 +270,21 @@ export class Recovery {
         return true;
       });
       if (written && revision === e.revision) e.pending = false;
+      if (written) e.failures = 0;
       return written;
     } catch {
       // Storage full/blocked: retain pending and retry next interval.
+      this.failed(e);
       return false;
     } finally {
       e.lastCopy = now;
       e.writing = false;
     }
+  }
+
+  private failed(e: Entry): void {
+    e.failures++;
+    if (e.failures === STUCK_AFTER) this.stuck();
   }
 
   async tick(): Promise<void> {

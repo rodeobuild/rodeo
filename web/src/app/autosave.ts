@@ -33,7 +33,7 @@ export function installAutosave(deps: AutosaveDeps, after: Promise<unknown> = Pr
     enabled: prefs().autosave,
     minutes: prefs().autosaveMinutes,
     maxBytes: autosaveLimit(),
-  }));
+  }), undefined, () => toast("Rodeo can't keep a copy of this drawing. Save it to be safe.", "error"));
   window.setInterval(() => void recovery.tick(), 15_000);
   if (!new URLSearchParams(location.search).has("embed")) {
     void after.catch(() => {}).then(() => offerRecovery(deps, recovery, false)).catch(() => {});

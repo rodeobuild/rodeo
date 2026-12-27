@@ -176,6 +176,23 @@ check((await keys()).length === 2, "the copy that succeeded is kept beside the f
 await r1.forget(sessionF);
 check((await keys()).join() === before, "closing that drawing removes its copy and leaves the first");
 
+// ---- a copy that keeps failing is reported once; a success starts the count again ----
+const sessionS = drawing();
+let stuck = 0;
+const rS = new Recovery(() => settings(1, null), () => clockNow.t, () => { stuck++; });
+rS.track(sessionS, () => ({ name: "Stuck.vwx", size: 1000 }));
+for (let i = 0; i < 2; i++) { failNextChunk = true; await rS.copy(sessionS); }
+check(stuck === 0, "two failed copies are not yet reported");
+failNextChunk = true; await rS.copy(sessionS);
+check(stuck === 1, "the third failed copy in a row is reported");
+for (let i = 0; i < 3; i++) { failNextChunk = true; await rS.copy(sessionS); }
+check(stuck === 1, "a copy that keeps failing is reported once, not on every try");
+check(await rS.copy(sessionS), "the copy succeeds once the disk takes it");
+for (let i = 0; i < 3; i++) { failNextChunk = true; await rS.copy(sessionS); }
+check(stuck === 2, "after a success, a new run of failures is reported again");
+failNextChunk = false;
+await rS.forget(sessionS);
+
 // ---- adoption: a drawing opened from its kept copy takes it over ----
 const r2 = new Recovery(() => settings(1, null), () => clockNow.t);
 const recovered = await (async () => {
