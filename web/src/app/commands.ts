@@ -107,7 +107,7 @@ export function pruneSelection(): void {
 
 /**
  * Takes out of the selection the objects a click can no longer pick under the layer options (on a layer that Show or Gray
- * leaves out), so Delete and a move don't reach them. Run when the display mode changes; undo and agents' selections are not
+ * leaves out), so Delete and a move don't reach them. Run when the layer option changes; undo and agents' selections are not
  * touched.
  */
 export function dropUnpickableFromSelection(scene: Scene): void {

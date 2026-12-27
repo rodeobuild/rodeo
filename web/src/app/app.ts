@@ -1531,8 +1531,14 @@ export class App {
 
     // display modes and the active class decide which objects can be snapped to
     store.on(["display", "class"], () => this.snap.invalidate());
-    // Show or Gray leaves other layers out of picking: what was selected on them leaves the selection too
-    store.on("display", () => dropUnpickableFromSelection(this.scene));
+    // Show or Gray leaves other layers out of picking: what was selected on them leaves the selection too. Only as the
+    // option changes: hiding, locking and saved views raise "display" as well, and a 3D selection can span layers
+    let layerMode = store.layerMode;
+    store.on("display", () => {
+      if (store.layerMode === layerMode) return;
+      layerMode = store.layerMode;
+      dropUnpickableFromSelection(this.scene);
+    });
     store.on(["session", "file", "selection", "layer", "class", "tool", "snap", "view", "display", "attrs"], () =>
       this.requestDraw(),
     );
