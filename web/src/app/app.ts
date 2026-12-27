@@ -1520,7 +1520,7 @@ export class App {
       this.requestDraw(),
     );
     store.on(["layer", "display"], () => {
-      this.view3d?.setVisibleLayers(this.layers3d());
+      this.view3d?.setVisibleLayers(this.layers3d(), this.scene.grayedLayers(store.activeLayerId));
       // the parts part by what is on show
       if (!exploded()) return;
       this.stale3d = true;
@@ -3875,7 +3875,7 @@ export class App {
     this.view3d.setLights(session.doc.lights3d());
     // the dash style's dashes, as this drawing has them
     this.view3d.setDashes(this.dashes3d());
-    this.view3d.setVisibleLayers(this.layers3d());
+    this.view3d.setVisibleLayers(this.layers3d(), this.scene.grayedLayers(store.activeLayerId));
     this.stale3d = false;
     if (!this.view3d.visible) this.unframed3d = true;
     if (floating3d()) redrawFloating("3d");

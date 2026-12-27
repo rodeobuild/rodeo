@@ -447,6 +447,13 @@ export class Scene {
     return layer.visibility === "grayed" ? GHOST_OPACITY : 1;
   }
 
+  /** The design layers drawn ghosted (layerOpacity), for the 3D view's lines. */
+  grayedLayers(activeId: string | null): Set<string> {
+    // on a sheet the layers' own visibility counts: none of them is the active one
+    const sheet = this.layers().some((l) => l.id === activeId && l.kind === "sheet");
+    return new Set(this.layers().flatMap((l) => (l.kind === "design" && (sheet ? l.visibility === "grayed" : this.layerOpacity(l, activeId) < 1) ? [l.id] : [])));
+  }
+
   /**
    * Layers a click can select objects on: the active layer first, then the
    * other drawn, visible layers from the top of the stack down. Only the

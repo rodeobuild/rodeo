@@ -39,6 +39,7 @@ import { h } from "./dom.ts";
 import { GroundGrid, type GroundColours } from "./groundGrid.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
+import { dropMeshEdgesRoom, meshEdges, type MeshEdges } from "./meshEdges.ts";
 import { capturePointer } from "./pointerCapture.ts";
 import { textureBitmap, tintOf } from "./textureTint.ts";
 
@@ -49,6 +50,8 @@ import { textureBitmap, tintOf } from "./textureTint.ts";
 export type RenderMode = "shaded" | "textured" | "wireframe" | "hidden" | "dashed" | "sketch" | RealisticMode;
 /** AI: the Realistic picture painted by the server's image model once the view rests (features/render/aiLive.ts) */
 export type RealisticMode = "realistic" | "pathtraced" | "ai";
+/** the modes whose picture is the model's lines */
+const isLineMode = (mode: RenderMode): boolean => mode === "wireframe" || mode === "hidden" || mode === "dashed" || mode === "sketch";
 /** the standard views; "iso" is Right Isometric */
 export type ViewPreset =
   | "top"
@@ -252,6 +255,8 @@ const BACKGROUND = 0xe6e7ea;
 /** behind the model with the sun off: a stage at night */
 const NIGHT_BACKGROUND = 0x0b0d12;
 const EDGE_COLOR = 0x2a2e36;
+/** how much of that colour a grayed layer's lines keep over the background */
+const GRAYED_LINES = 0.2;
 /** Sketch: a pencil grey on paper, each edge drawn twice, each stroke's ends moved up to this many CSS px */
 const PAPER = 0xfbfaf6;
 const PENCIL = 0x34373d;
@@ -474,7 +479,12 @@ interface FaceGroup {
    * (modelSerial). "none" when every object in the group is too small to draw less of.
    */
   light: { readonly geometry: THREE.BufferGeometry; readonly index: THREE.BufferAttribute; count: number; detail: number; serial: number } | "none" | null;
+  /** the lines of its meshes that hold no edges (meshEdges.ts), found the first time a line mode is on; freed with the group */
+  meshLines: readonly MeshLines[] | null;
 }
+
+/** Lines found for the meshes of a face group. */
+type MeshLines = Pick<EdgeGroup, "merged" | "index" | "runs" | "held"> & { readonly geometry: THREE.BufferGeometry; readonly kind: keyof MeshEdges };
 
 /** One merged edge set: every edge segment of one colour. */
 interface EdgeGroup {
@@ -484,6 +494,8 @@ interface EdgeGroup {
   readonly runs: Run[];
   /** the segments' runs and positions as the module keeps them under its key; dropped with the group */
   readonly held: KeyedRunSet;
+  /** which of a mesh's own lines these are, found from its faces (meshEdges.ts): shown in the line modes alone, the facets in Wireframe alone; null for edges the objects hold */
+  readonly found: keyof MeshEdges | null;
   /** the same segments drawn dashed where faces hide them (Dashed Hidden Line), made when first needed */
   dashed: THREE.LineSegments | null;
   /** the same segments as Sketch's pencil strokes, one per pass, made when first needed */
@@ -628,6 +640,8 @@ export class View3D {
   private readonly controls: OrbitControls;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
+  /** the pale lines of grayed layers; made before the others', as three draws a frame's opaque materials in the order they were made, so in Wireframe the others go over them */
+  private readonly grayedMaterial = new THREE.LineBasicMaterial({ color: EDGE_COLOR });
   private readonly edgeMaterial = new THREE.LineBasicMaterial({ color: EDGE_COLOR });
   private readonly resizeObserver: ResizeObserver;
   private readonly layerBoxes = new Map<string, THREE.Box3>();
@@ -687,6 +701,12 @@ export class View3D {
   private readonly selectionHidden = new THREE.LineSegments(this.selectionEdges.geometry, this.selectionThrough);
   /** the visible layers; null until setVisibleLayers is called, meaning all of them */
   private visibleLayers: ReadonlySet<string> | null = null;
+  /** those of them whose lines are pale in the line modes, as the plan ghosts them */
+  private grayedLayers: ReadonlySet<string> = new Set();
+  /** which objects are on one (applyVisibility), null when no visible object is */
+  private objectGrayed: Uint8Array | null = null;
+  /** the edge groups hold the grayed layers' lines apart (showLines) */
+  private linesGrayed = false;
   private renderer: THREE.WebGLRenderer | null = null;
   private mode: RenderMode = "shaded";
   private shown = false;
@@ -995,11 +1015,12 @@ export class View3D {
     this.renderer?.resetState();
   }
 
-  /** Hides the objects on layers that are not in `ids`. */
-  setVisibleLayers(ids: ReadonlySet<string>): void {
-    const was = this.visibleLayers;
-    if (was && was.size === ids.size && [...ids].every((id) => was.has(id))) return;
+  /** Hides the objects on layers that are not in `ids`; in the line modes those on `grayed` layers are drawn pale. */
+  setVisibleLayers(ids: ReadonlySet<string>, grayed: ReadonlySet<string> = new Set()): void {
+    const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
+    if (this.visibleLayers && same(this.visibleLayers, ids) && same(this.grayedLayers, grayed)) return;
     this.visibleLayers = new Set(ids);
+    this.grayedLayers = new Set(grayed);
     // what is visible is what the light objects' shadows are fitted to
     this.lampIds = "";
     this.applyVisibility();
@@ -1021,6 +1042,8 @@ export class View3D {
   }
 
   setMode(mode: RenderMode): void {
+    // a mesh's own lines are marked when it is selected in the line modes alone (buildSelection)
+    if (isLineMode(mode) !== isLineMode(this.mode)) this.selectionStale = true;
     this.mode = mode;
     this.lookSerial++;
     this.loadTextures(isRealistic(mode));
@@ -1753,6 +1776,7 @@ export class View3D {
     this.controls.dispose();
     this.clearModel();
     this.edgeMaterial.dispose();
+    this.grayedMaterial.dispose();
     this.dashedMaterial.dispose();
     for (const m of [...this.hiddenFaces, ...this.paperFaces, ...this.sketchMaterials]) m.dispose();
     this.selectionTint.geometry.dispose();
@@ -1964,6 +1988,7 @@ export class View3D {
     if (!this.renderer || !this.shown) return;
     this.shearOblique();
     this.renderer.setClearColor(this.background());
+    this.grayLines();
     this.placeSun();
     this.syncLookGrid();
     this.syncLookAxes();
@@ -2005,8 +2030,7 @@ export class View3D {
    * faces; a stage at night is left to its lights.
    */
   private shadeCorners(renderer: THREE.WebGLRenderer): void {
-    const lined = this.mode === "sketch" || this.mode === "hidden" || this.mode === "dashed" || this.mode === "wireframe";
-    if (lined || this.viz.sun === "off") return;
+    if (isLineMode(this.mode) || this.viz.sun === "off") return;
     if (!this.corners) {
       this.corners = new CornerShade();
       this.corners.setClipping(this.clipHelper.visible ? this.clipPlanes : null);
@@ -2083,7 +2107,7 @@ export class View3D {
   private renderLighter(renderer: THREE.WebGLRenderer, detail: number): void {
     const full = this.faces.map((g) => g.mesh.geometry);
     const lines = this.edges.map((e) => e.lines.visible);
-    const shaded = this.mode !== "sketch" && this.mode !== "hidden" && this.mode !== "dashed" && this.mode !== "wireframe";
+    const shaded = !isLineMode(this.mode);
     const shadows = renderer.shadowMap.autoUpdate;
     if (detail < 1) {
       for (const g of this.faces) {
@@ -2449,7 +2473,7 @@ export class View3D {
     for (let o = 0; o < chosen.length && ids.size > 0; o++) chosen[o] = this.objectVisible[o] === 1 && ids.has(this.objectIds[o]) ? 1 : 0;
     const pick: PickState = { visible: this.objectVisible, chosen, parts: Uint8Array.from(this.partIds, (id) => (ids.has(id) ? 1 : 0)) };
     // the picked runs' items (9 floats a triangle, 6 a segment), read from the groups the module keeps; none past the cap
-    const [faces, edges] = ids.size === 0 ? [EMPTY, EMPTY] : gatherSelectionKeyed(this.faces.map((g) => g.held), this.edges.map((e) => e.held), pick, SELECTION_CAP);
+    const [faces, edges] = ids.size === 0 ? [EMPTY, EMPTY] : gatherSelectionKeyed(this.faces.map((g) => g.held), this.edges.filter((e) => !e.found || isLineMode(this.mode)).map((e) => e.held), pick, SELECTION_CAP);
     this.selectionHasFaces = faces.length > 0;
     this.selectionHasEdges = edges.length > 0;
     this.selectionTint.geometry.dispose();
@@ -3411,8 +3435,11 @@ export class View3D {
     if (!later) this.freeRetired();
     for (const e of this.edges) {
       this.scene.remove(e.lines);
-      if (replacing) this.lastEdges.set(e.merged.key, e);
-      else freeEdges(e);
+      // lines found for a face group's meshes go with that group
+      if (!e.found) {
+        if (replacing) this.lastEdges.set(e.merged.key, e);
+        else freeEdges(e);
+      }
       if (e.dashed) this.scene.remove(e.dashed);
       for (const l of e.sketch ?? []) this.scene.remove(l);
     }
@@ -3572,7 +3599,7 @@ export class View3D {
   }
 
   /** A face group's geometry with what is worked out from it. */
-  private mergedFaces(key: string, fb: FaceBuild): Pick<FaceGroup, "merged" | "index" | "runs" | "pick" | "held" | "light"> & { geometry: THREE.BufferGeometry } {
+  private mergedFaces(key: string, fb: FaceBuild): Pick<FaceGroup, "merged" | "index" | "runs" | "pick" | "held" | "light" | "meshLines"> & { geometry: THREE.BufferGeometry } {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(fb.positions, 3));
     if (fb.uvs) geometry.setAttribute("uv", new THREE.BufferAttribute(fb.uvs, 2));
@@ -3584,12 +3611,12 @@ export class View3D {
     const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(geometry) }) };
     // the geometry goes from model to model with the module's copy, so it is what the copy lives as long as
     watchHeldSet(geometry, held.key);
-    return { geometry, index, runs, pick, held, light: null, merged: { key, meshes: fb.meshes, imageSize: this.imageSizeOf(fb.texture), boxes, whole: false } };
+    return { geometry, index, runs, pick, held, light: null, meshLines: null, merged: { key, meshes: fb.meshes, imageSize: this.imageSizeOf(fb.texture), boxes, whole: false } };
   }
 
   /** Puts a face group in the scene. Its mesh and materials are always new, so faces that lie on each other are drawn in the same order as in a model built whole. */
   private addFaces(key: string, fb: FaceBuild): void {
-    const { geometry, index, runs, pick, held, light, merged } = fb.kept ? { ...fb.kept, geometry: fb.kept.mesh.geometry } : this.mergedFaces(key, fb);
+    const { geometry, index, runs, pick, held, light, meshLines, merged } = fb.kept ? { ...fb.kept, geometry: fb.kept.mesh.geometry } : this.mergedFaces(key, fb);
     const shaded = faceMaterial(fb.color, fb.opacity, fb.recessed);
     const textured = fb.texture >= 0 ? faceMaterial(fb.color, fb.opacity, fb.recessed) : null;
     if (this.viz.shadows) this.giveNormals(geometry);
@@ -3601,7 +3628,7 @@ export class View3D {
     // glass takes no shade where faces meet, and what is seen through it keeps its own
     if (cutout) mesh.layers.enable(FRONT_LAYER);
     else if (fb.opacity >= 0.95) mesh.layers.enable(fb.edged ? SHADED_LAYER : UNLINED_LAYER);
-    const group: FaceGroup = { merged, mesh, index, runs, pick, held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light };
+    const group: FaceGroup = { merged, mesh, index, runs, pick, held, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light, meshLines };
     this.scene.add(mesh);
     this.faces.push(group);
     this.faceByMesh.set(mesh, group);
@@ -3623,14 +3650,8 @@ export class View3D {
 
   /** An edge set's geometry with what is worked out from it. */
   private mergedEdges(key: string, eb: EdgeBuild): Pick<EdgeGroup, "merged" | "index" | "runs" | "held"> & { geometry: THREE.BufferGeometry } {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(eb.positions, 3));
-    const index = new THREE.BufferAttribute(new Uint32Array(eb.segs * 2), 1);
-    geometry.setIndex(index);
-    boundBy(geometry, eb.boxes);
     const runs = eb.runs;
-    const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(geometry) }) };
-    watchHeldSet(geometry, held.key);
+    const { geometry, index, held } = lineGeometry(eb.positions, runs, eb.boxes);
     return { geometry, index, runs, held, merged: { key, meshes: eb.meshes, imageSize: null, boxes: eb.boxes, whole: false } };
   }
 
@@ -3638,8 +3659,27 @@ export class View3D {
     const { geometry, index, runs, held, merged } = eb.kept ? { ...eb.kept, geometry: eb.kept.lines.geometry } : this.mergedEdges(key, eb);
     const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
     this.scene.add(lines);
-    const edge: EdgeGroup = { merged, lines, index, runs, held, dashed: null, sketch: null };
-    this.edges.push(edge);
+    this.edges.push({ merged, lines, index, runs, held, found: null, dashed: null, sketch: null });
+  }
+
+  /**
+   * Puts the lines of the meshes that hold no edges in the scene, once a model's first line mode is on: a Vectorworks
+   * mesh and most imports are faces alone, and Wireframe, Hidden Line and Sketch would show nothing of them.
+   */
+  private addMeshLines(): void {
+    if (!isLineMode(this.mode) || this.edges.some((e) => e.found)) return;
+    for (const g of this.faces) {
+      g.meshLines ??= findMeshLines(g);
+      for (const { geometry, kind, merged, index, runs, held } of g.meshLines) {
+        const lines = new THREE.LineSegments(geometry, this.edgeMaterial);
+        this.scene.add(lines);
+        const edge: EdgeGroup = { merged, lines, index, runs, held, found: kind, dashed: null, sketch: null };
+        this.edges.push(edge);
+        this.showLines(edge);
+      }
+    }
+    dropMeshEdgesRoom();
+    this.selectionStale = true;
   }
 
   /**
@@ -3716,24 +3756,62 @@ export class View3D {
       g.mesh.geometry.setDrawRange(0, n);
       items += n / 3;
     }
-    for (const e of this.edges) {
-      const n = showRuns(e, 2, this.objectVisible);
-      e.lines.geometry.setDrawRange(0, n);
-      items += n / 2;
-    }
+    const grayed = this.grayedLayers.size > 0 ? Uint8Array.from(this.objectLayer, (l, o) => (l !== undefined && this.objectVisible[o] === 1 && this.grayedLayers.has(l) ? 1 : 0)) : null;
+    this.objectGrayed = grayed?.includes(1) ? grayed : null;
+    for (const e of this.edges) items += this.showLines(e) / 2;
     for (const [obj, c] of this.content) {
       obj.visible = this.isLayerVisible(c.layer);
       if (obj.visible) items++;
     }
     items += this.clouds.applyVisibility((layer) => this.isLayerVisible(layer));
+    this.linesGrayed = this.objectGrayed !== null && isLineMode(this.mode);
     this.modelItems = items;
     this.showEmpty();
     this.staleShadows();
     this.requestRender();
   }
 
+  /** Has a group's lines be those of the visible objects, the grayed layers' pale in the line modes; returns how many vertices are drawn. */
+  private showLines(e: EdgeGroup): number {
+    const { geometry } = e.lines;
+    geometry.clearGroups();
+    e.lines.material = this.edgeMaterial;
+    const grayed = isLineMode(this.mode) ? this.objectGrayed : null;
+    let n: number;
+    if (grayed && e.runs.some((r) => grayed[r.obj] === 1)) {
+      // the pale ones first in the index, then the rest
+      const pale = fillIndexRuns(flatRuns(e.runs), 2, grayed);
+      const plain = fillIndexRuns(flatRuns(e.runs), 2, this.objectVisible.map((v, o) => (grayed[o] === 1 ? 0 : v)));
+      const index = e.index.array as Uint32Array;
+      index.set(pale);
+      index.set(plain, pale.length);
+      e.index.needsUpdate = true;
+      e.merged.whole = false;
+      geometry.addGroup(0, pale.length, 0);
+      geometry.addGroup(pale.length, plain.length, 1);
+      e.lines.material = [this.grayedMaterial, this.edgeMaterial];
+      n = pale.length + plain.length;
+    } else n = showRuns(e, 2, this.objectVisible);
+    geometry.setDrawRange(0, n);
+    return n;
+  }
+
+  /** The colour a grayed layer's lines have over the background: as faint as the plan's ghosted layers. */
+  private grayLines(): void {
+    if (!this.objectGrayed) return;
+    const ink = new THREE.Color(EDGE_COLOR).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    const paper = new THREE.Color(this.background()).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    const mix = (i: number, p: number): number => p + (i - p) * GRAYED_LINES;
+    this.grayedMaterial.color.setRGB(mix(ink.r, paper.r), mix(ink.g, paper.g), mix(ink.b, paper.b), THREE.SRGBColorSpace);
+    // they never stand in front of the others where there are no faces
+    this.grayedMaterial.depthWrite = this.mode !== "wireframe";
+  }
+
   /** Puts each face group in the material of the mode, shows or hides the faces, the dashed hidden edges and the sketch strokes. */
   private applyMode(): void {
+    this.addMeshLines();
+    if (this.objectGrayed && isLineMode(this.mode) !== this.linesGrayed) for (const e of this.edges) this.showLines(e);
+    this.linesGrayed = this.objectGrayed !== null && isLineMode(this.mode);
     const sketch = this.mode === "sketch";
     const lines = this.mode === "hidden" || this.mode === "dashed";
     // Shaded and Textured, and the realistic modes, which draw as Shaded without their renderer
@@ -3757,6 +3835,10 @@ export class View3D {
     }
     this.ground.visible = shaded && o.groundOnly && this.viz.shadows;
     for (const e of this.edges) {
+      if (e.found === "facets") {
+        e.lines.visible = this.mode === "wireframe";
+        continue;
+      }
       if (sketch && !e.sketch) {
         // the same geometry again, so the same draw range
         e.sketch = this.sketchMaterials.map((m) => {
@@ -3767,7 +3849,7 @@ export class View3D {
         });
       }
       for (const l of e.sketch ?? []) l.visible = sketch;
-      e.lines.visible = !sketch && (o.edges || !shaded);
+      e.lines.visible = !sketch && ((o.edges && !e.found) || !shaded);
       if (this.mode === "dashed" && !e.dashed) {
         // the same geometry, so the same draw range; dashes need the distance along the edges
         e.dashed = new THREE.LineSegments(e.lines.geometry, this.dashedMaterial);
@@ -3782,7 +3864,7 @@ export class View3D {
 
   /** Every material the model and the selection's highlight are drawn with, for the clip planes. */
   private materials(): THREE.Material[] {
-    const out: THREE.Material[] = [...this.hiddenFaces, ...this.paperFaces, ...this.sketchMaterials, this.edgeMaterial, this.dashedMaterial, this.selectionFaces, this.selectionThrough, this.selectionLines];
+    const out: THREE.Material[] = [...this.hiddenFaces, ...this.paperFaces, ...this.sketchMaterials, this.edgeMaterial, this.grayedMaterial, this.dashedMaterial, this.selectionFaces, this.selectionThrough, this.selectionLines];
     for (const g of this.faces) {
       out.push(g.shaded);
       if (g.textured) out.push(g.textured);
@@ -4353,6 +4435,56 @@ function freeFaces(g: FaceGroup): void {
   dropHeldSet(g.held.key);
   g.mesh.geometry.dispose();
   if (g.light && g.light !== "none") g.light.geometry.dispose();
+  for (const l of g.meshLines ?? []) {
+    dropHeldSet(l.held.key);
+    l.geometry.dispose();
+  }
+}
+
+/** The lines of a face group's meshes that hold no edges, creases and facets apart. */
+function findMeshLines(g: FaceGroup): MeshLines[] {
+  const { meshes, key, boxes } = g.merged;
+  // one run a mesh, in the meshes' order (merge)
+  const found: { run: Run; edges: MeshEdges }[] = [];
+  g.runs.forEach((run, i) => {
+    if (meshes[i]!.edges.length === 0) found.push({ run, edges: meshEdges(meshes[i]!.triangles) });
+  });
+  const from = g.mesh.geometry.getAttribute("position").array;
+  const out: MeshLines[] = [];
+  for (const kind of ["creases", "facets"] as const) {
+    const segs = found.reduce((sum, f) => sum + f.edges[kind].length / 2, 0);
+    if (segs === 0) continue;
+    const positions = new Float32Array(segs * 6);
+    const runs: Run[] = [];
+    let at = 0;
+    for (const { run, edges } of found) {
+      const corners = edges[kind];
+      if (corners.length === 0) continue;
+      const first = 9 * run.start;
+      for (let i = 0; i < corners.length; i++) {
+        const c = first + 3 * corners[i]!;
+        positions[3 * at + 3 * i] = from[c]!;
+        positions[3 * at + 3 * i + 1] = from[c + 1]!;
+        positions[3 * at + 3 * i + 2] = from[c + 2]!;
+      }
+      runs.push({ start: at / 2, end: (at += corners.length) / 2, obj: run.obj, part: run.part });
+    }
+    const { geometry, index, held } = lineGeometry(positions, runs, boxes);
+    out.push({ geometry, index, runs, held, kind, merged: { key: `${kind}|${key}`, meshes, imageSize: null, boxes, whole: false } });
+  }
+  return out;
+}
+
+/** The geometry of line segments in runs, six numbers each, and what is worked out from it. */
+function lineGeometry(positions: Float32Array, runs: readonly Run[], boxes: ReadonlyMap<string, number[]>): Pick<EdgeGroup, "index" | "held"> & { geometry: THREE.BufferGeometry } {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const index = new THREE.BufferAttribute(new Uint32Array(positions.length / 3), 1);
+  geometry.setIndex(index);
+  boundBy(geometry, boxes);
+  const held: KeyedRunSet = { key: newHeldSetKey(), load: () => ({ runs: flatRuns(runs), xyz: positionsOf(geometry) }) };
+  watchHeldSet(geometry, held.key);
+  return { geometry, index, held };
 }
 
 function freeEdges(e: EdgeGroup): void {
