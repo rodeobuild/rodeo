@@ -122,5 +122,9 @@ check(!outOk.error, "copy_objects: a numeric offset still copies");
 const exportTool = tools.toolsFor(false).find((t) => t.spec.function.name === "export_file") as any;
 const layerMsg = await rejectionOf(exportTool.run({ format: "svg", layerIds: [5] }, ctxInto(refA)));
 check(layerMsg !== null && /ids must be text/.test(layerMsg), `export_file: a layer id that is a number is refused, not all layers (${layerMsg})`);
+// the editor's select names an id that is no object, and selects nothing
+const editorTool = tools.toolsFor(false).find((t) => t.spec.function.name === "editor") as any;
+const selMsg = await rejectionOf(editorTool.run({ action: "select", ids: [rectA, "nope"] }, ctxInto(refA)));
+check(selMsg !== null && /nope/.test(selMsg) && /nothing was selected/.test(selMsg), `editor select: an id that is no object is named and nothing selected (${selMsg})`);
 console.log(failures ? `${failures} failed` : "all ok");
 process.exit(failures ? 1 : 0);

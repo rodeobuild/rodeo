@@ -1310,6 +1310,9 @@ const TOOLS: Tool[] = [
         case "select": {
           const list = idList(a.ids);
           const doc = session(ctx).doc;
+          // an id that is no object of this drawing is named, and nothing is selected
+          const gone = list.filter((id) => !doc.object(id));
+          if (gone.length) throw new Error(`no object has the id ${gone.slice(0, 5).join(", ")}${gone.length > 5 ? ` and ${gone.length - 5} more` : ""}; nothing was selected`);
           const layers = new Set(list.map((id) => doc.object(id)?.layerId).filter(Boolean));
           if (layers.size === 1) {
             const only = [...layers][0]!;
