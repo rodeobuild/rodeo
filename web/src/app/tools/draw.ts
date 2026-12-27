@@ -469,6 +469,12 @@ export class CircleTool extends TwoPointTool {
       this.setMode(CIRCLE_MODES[Number(e.key) - 1] ?? "centre");
       return true;
     }
+    if (e.key === "Tab" && this.circleMode !== "centre") {
+      if (this.circleMode === "tangent") return false;
+      // Tab before the pointer has entered the drawing still opens the bar, in the middle of the view
+      this.syncRadiusBar();
+      return dataBar.focusField(e.shiftKey);
+    }
     if (e.key === "Escape" && this.circleMode !== "centre" && this.tangents.length > 0) {
       this.tangents = [];
       this.hover = null;
@@ -486,22 +492,16 @@ export class CircleTool extends TwoPointTool {
     this.tangents.push(hit);
     this.hover = null;
     if (this.circleMode === "tangent2") {
-      if (this.tangents.length < 2) {
-        this.syncRadiusBar();
-        this.env.requestDraw();
-        return;
+      this.syncRadiusBar();
+      if (this.tangents.length === 2) {
+        const picks = this.tangents;
+        this.tangents = [];
+        const sol = this.solveRadius(picks);
+        if (sol) {
+          this.adoptTangentRadius(sol.r);
+          addAndSelect({ kind: "arc", center: sol.c, radius: sol.r, startAngle: 0, sweepAngle: 360 });
+        } else toast("No circle of that radius touches both.", "info");
       }
-      const picks = this.tangents;
-      this.tangents = [];
-      const r = this.liveTangentRadius();
-      if (r === null || !(r > 0)) {
-        toast("Enter a radius greater than 0.", "info");
-        return;
-      }
-      this.adoptTangentRadius(r);
-      const best = tangentTwoRadius([picks[0]!.obj, picks[1]!.obj], r, [picks[0]!.at, picks[1]!.at])[0];
-      if (best) addAndSelect({ kind: "arc", center: best.c, radius: best.r, startAngle: 0, sweepAngle: 360 });
-      else toast("No circle of that radius touches both.", "info");
       this.env.requestDraw();
       return;
     }
@@ -518,17 +518,19 @@ export class CircleTool extends TwoPointTool {
     if (this.circleMode === "centre") return super.move(p);
     this.cursorAt = p.pos;
     if (this.circleMode === "tangent2") this.syncRadiusBar();
-    // with two picked, the object under the pointer is the third, and the circle is drawn while it is hovered
-    this.hover = this.tangents.length === 2 ? this.pickTangent(p, true) : null;
+    // with all but the last picked, the object under the pointer is the last, and the circle is drawn while it is hovered
+    this.hover = this.tangents.length === (this.circleMode === "tangent2" ? 1 : 2) ? this.pickTangent(p, true) : null;
     this.env.requestDraw();
   }
 
   override overlay(g: Painter): void {
     if (this.circleMode === "centre") return super.overlay(g);
     for (const t of this.tangents) highlightTangent(g, t.obj);
-    if (this.tangents.length !== 2 || !this.hover) return;
+    if (this.circleMode === "tangent2" && this.cursorAt) dataBar.position(g.toScreen(this.cursorAt), g);
+    if (!this.hover) return;
     highlightTangent(g, this.hover.obj);
-    const sol = this.solve([...this.tangents, this.hover]);
+    const picks = [...this.tangents, this.hover];
+    const sol = this.circleMode === "tangent2" ? this.solveRadius(picks) : this.solve(picks);
     if (!sol) return;
     withPreview(g, () => {
       const C = g.toScreen(sol.c);
@@ -567,8 +569,19 @@ export class CircleTool extends TwoPointTool {
     this.env.requestDraw();
   }
 
+  /** The circle of the bar's radius nearest the picks that touches both objects; past the ends of their lines when none does inside them. */
+  private solveRadius(picks: readonly { obj: TangentObject; at: Pt }[]): TangentSolution | null {
+    const r = this.liveTangentRadius();
+    if (r === null || !(r > 0)) return null;
+    const ats = picks.map((t) => t.at) as [Pt, Pt];
+    const objs = picks.map((t) => t.obj);
+    const on = tangentTwoRadius(objs as [TangentObject, TangentObject], r, ats);
+    return (on.length ? on : tangentTwoRadius(objs.map(extended) as [TangentObject, TangentObject], r, ats))[0] ?? null;
+  }
+
   /** Shows the radius in the bar at the pointer. */
   private syncRadiusBar(): void {
+    dataBar.show();
     dataBar.setStage(CIRCLE_TANGENT_STAGE, this.radiusBar);
     dataBar.update({ radius: this.tangentRadius });
     const v = this.env.view;
@@ -584,7 +597,7 @@ export class CircleTool extends TwoPointTool {
     const ats = picks.map((t) => t.at) as [Pt, Pt, Pt];
     let sols = tangentThree(objs, ats);
     if (sols.length === 0) {
-      sols = tangentThree(objs.map((o) => (o.kind === "line" ? { ...o, extend: true } : o)) as [TangentObject, TangentObject, TangentObject], ats);
+      sols = tangentThree(objs.map(extended) as [TangentObject, TangentObject, TangentObject], ats);
     }
     return sols[0] ?? null;
   }
@@ -682,6 +695,11 @@ function distToSeg(p: Pt, a: Pt, b: Pt): number {
   const len2 = dx * dx + dy * dy;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** A picked line run on past its ends; anything else as it is. */
+function extended(o: TangentObject): TangentObject {
+  return o.kind === "line" ? { ...o, extend: true } : o;
 }
 
 /** Draws a picked tangent object solid in the accent colour, so the picks stay visible while the circle is chosen. */
