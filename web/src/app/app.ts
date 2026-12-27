@@ -36,7 +36,7 @@ import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, typ
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
 import { isRodeoName, looksLikeRodeo } from "@rodeo.build/vwx/rodeoFile";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
-import { FORMATS, formatOfName } from "../convert/formats.ts";
+import { FORMATS, formatOfName, zipOneOpenable } from "../convert/formats.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
@@ -2433,6 +2433,20 @@ export class App {
       if (!store.session) await this.newDrawing(false, namedAs(file.name));
       await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" || zipped === "3ds" || zipped === "ifc" ? zipped : (xml ?? undefined) });
       return;
+    }
+    // a plain .zip holding one file Rodeo opens is opened as that file, under its own name (its folders and __MACOSX left out)
+    if (/\.zip$/i.test(file.name) && !zipped) {
+      let one: { name: string; bytes: Uint8Array } | null;
+      try {
+        one = zipOneOpenable(file.name, new Uint8Array(await file.arrayBuffer()));
+      } catch (err) {
+        toast((err as Error).message, "info");
+        return;
+      }
+      if (one) {
+        await this.openFile(new File([new Uint8Array(one.bytes)], one.name), Promise.resolve(null), all, own);
+        return;
+      }
     }
     if (isRevitName(file.name)) {
       try {

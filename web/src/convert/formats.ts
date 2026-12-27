@@ -168,6 +168,43 @@ export function formatOfName(name: string): string | null {
   return FORMATS.find((f) => f.readExtensions.includes(ext))?.id ?? null;
 }
 
+/** Pictures and PDFs a drawing or model is zipped with: they don't count against it. */
+const SUPPORTING = /\.(jpe?g|png|gif|bmp|tiff?|webp|pdf)$/i;
+
+/**
+ * The files a plain .zip holds that Rodeo opens by their names, as { name, data } with the folders left out: not __MACOSX,
+ * dot files or folders. `data` inflates an entry when it is called, so only the entry chosen is inflated. Empty when it
+ * isn't a zip.
+ */
+export function zipOpenable(bytes: Uint8Array): { name: string; data: () => Uint8Array }[] {
+  try {
+    const out: { name: string; data: () => Uint8Array }[] = [];
+    for (const [path, data] of unzip(bytes)) {
+      const parts = path.split("/");
+      if (path.endsWith("/") || parts.some((p) => p === "__MACOSX" || p.startsWith("."))) continue;
+      const name = parts[parts.length - 1]!;
+      if (formatOfName(name)) out.push({ name, data });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The one file a plain .zip holds that Rodeo opens, to be read under its own name; null when it holds none. Pictures and PDFs
+ * beside a drawing or model don't count, so plan.dwg with its pictures is that drawing. Several drawings or models are refused
+ * in a sentence that says how many (unzip it and open the one wanted).
+ */
+export function zipOneOpenable(name: string, bytes: Uint8Array): { name: string; bytes: Uint8Array } | null {
+  const open = zipOpenable(bytes);
+  const main = open.filter((f) => !SUPPORTING.test(f.name));
+  const chosen = main.length === 1 ? main[0] : main.length === 0 && open.length === 1 ? open[0] : null;
+  if (chosen) return { name: chosen.name, bytes: chosen.data() };
+  if (open.length === 0) return null;
+  throw new Error(`${name} holds ${main.length || open.length} files Rodeo opens: unzip it and open the one you want.`);
+}
+
 /** A plain .zip holding exactly one .ifc file: the IFC reader reads it as that IFC (ifc/read.ts unzips an IFC-ZIP). */
 export function zipHoldsOneIfc(bytes: Uint8Array): boolean {
   try {

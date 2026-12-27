@@ -828,7 +828,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 ### Convert Files…
 
-**File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
+**File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them. A plain `.zip` is opened as the one file it holds that Rodeo reads, under its own name; pictures and PDFs beside a drawing don't count, and a zip holding several files is refused with how many.
 
 It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, 3D Tiles, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP, IGES and LAS (a drawing's point clouds; PLY and glTF take them too).
 

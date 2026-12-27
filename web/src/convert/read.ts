@@ -29,7 +29,7 @@ import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "@rodeo.bu
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "@rodeo.build/rvt/rvtModel";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import type { UsdFile } from "@rodeo.build/usd";
-import { formatById, formatInfo, formatOfName, zipHoldsOneIfc } from "./formats.ts";
+import { formatById, formatInfo, formatOfName, zipHoldsOneIfc, zipOneOpenable } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { cameInEmpty } from "../app/readerFailure.ts";
 import { sniffPackaged } from "./packages.ts";
@@ -58,8 +58,13 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   // a Chief Architect plan is refused by the version its first bytes name (@rodeo.build/plan); any other .plan keeps refuse()
   const chief = chiefPlanRefusal(name, bytes);
   if (chief) throw new Error(chief);
-  // a plain .zip with one .ifc in it is that IFC, as an IFC-ZIP is
-  const id = formatOfName(name) ?? sniff(bytes) ?? (/\.zip$/i.test(name) && zipHoldsOneIfc(bytes) ? "ifc" : null) ?? refuse(name);
+  // a plain .zip with one .ifc in it is that IFC, as an IFC-ZIP is; any other .zip holding one file Rodeo opens is read as that file
+  const id = formatOfName(name) ?? sniff(bytes) ?? (/\.zip$/i.test(name) && zipHoldsOneIfc(bytes) ? "ifc" : null);
+  if (!id && /\.zip$/i.test(name)) {
+    const one = zipOneOpenable(name, bytes);
+    if (one) return readAny(one.bytes, one.name, options);
+  }
+  if (!id) refuse(name);
   // a drawing's own reader runs in vwx.wasm, so it is waited for; any other file is read while it comes, and placed with it
   if (id === "rodeo" || id === "vwx") await drawingModules(bytes.length);
   else {
