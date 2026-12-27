@@ -1198,6 +1198,9 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
       const named = new Set<string>();
       for (const f of record.fields) {
         if (!f.name || named.has(f.name)) continue;
+        // an empty text is a value the drawing doesn't have (a record's fields are shared by its set, so an object the
+        // file gave no FireRating to holds ""), not a property the file gave as empty: it is left out
+        if (f.kind === "text" && f.value === "") continue;
         named.add(f.name);
         props.push(add(`IFCPROPERTYSINGLEVALUE(${stepString(f.name)},$,${ifcValue(f)},$)`));
       }

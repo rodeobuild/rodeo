@@ -33,6 +33,7 @@ const WALLS: { name: string; set: Record<string, boolean | string> }[] = [
   { name: "LoadBearing true", set: { IsExternal: true, LoadBearing: true, FireRating: "2HR" } },
   { name: "LoadBearing false", set: { IsExternal: false, LoadBearing: false } },
   { name: "LoadBearing true, a second wall", set: { IsExternal: true, LoadBearing: true, FireRating: "60 min" } },
+  { name: "no FireRating", set: { IsExternal: false, LoadBearing: true } },
 ];
 
 const s = openVwx(blankDrawing("mm"), "ifc-wall-common.vwx");
@@ -84,6 +85,11 @@ for (const version of ["4", "4x3", "2x3"] as const) {
       const members = [...setLine.matchAll(/#\d+/g)].map((m) => m[0]);
       const inSet = members.some((ref) => lines.some((l) => l.startsWith(`${ref}=IFCPROPERTYSINGLEVALUE('${name}',$,${want},$)`)));
       check(inSet, `IFC ${version}: ${w.name}: ${name} is ${want} in Pset_WallCommon`);
+    }
+    // a value the file didn't give is left out, not written empty: a text (FireRating, shared by the set's other walls)
+    if (!("FireRating" in w.set)) {
+      const members = [...setLine.matchAll(/#\d+/g)].map((m) => m[0]);
+      check(!members.some((ref) => lines.some((l) => l.startsWith(`${ref}=IFCPROPERTYSINGLEVALUE('FireRating'`))), `IFC ${version}: ${w.name}: no FireRating is written for a wall that has none`);
     }
   });
 }
