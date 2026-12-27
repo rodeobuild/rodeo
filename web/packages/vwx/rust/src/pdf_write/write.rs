@@ -9,6 +9,7 @@
 //! Operation 201 is infoString(text).
 
 use super::util;
+use rodeo_codecs::flate;
 use rodeo_format::{js, Value};
 
 /// largest page side most viewers accept, in user units (200 in)
@@ -350,7 +351,8 @@ pub(crate) fn write_parts(pages: Vec<Page>, images: Vec<Image>, title: &str, ver
         } else {
             page.content.clone()
         };
-        objects.push(Obj::Data(data.into_bytes()));
+        // deflated like the TypeScript writer's (write.ts): a plan of many lines is a tenth of its text size
+        objects.push(Obj::Dict("/Filter /FlateDecode".to_string(), flate::deflate(data.as_bytes())));
     }
     for (i, image) in images.into_iter().enumerate() {
         match image.smask {

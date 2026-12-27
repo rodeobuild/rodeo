@@ -45,6 +45,7 @@ import type {
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { NO_WASM } from "@rodeo.build/format";
+import { deflate } from "@rodeo.build/codecs";
 import { wasm } from "./wasm.ts";
 import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
@@ -213,7 +214,7 @@ interface OcGroup {
   order: number;
 }
 
-interface Page {
+export interface Page {
   width: number;
   height: number;
   content: string;
@@ -1720,7 +1721,9 @@ export function writePdfTs(pages: Page[], images: readonly PdfImage[], title: st
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
         `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo}${sh}${props} >> /Contents ${5 + 2 * i} 0 R >>`,
     );
-    objects.push({ data: unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content });
+    // the page's drawing is deflated: a plan of many lines is a tenth of its text size (the same as the Rust writer, write.rs)
+    const content = unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content;
+    objects.push({ dict: "/Filter /FlateDecode", bytes: deflate(enc.encode(content)) });
   });
   images.forEach((image, i) => {
     objects.push({ dict: image.smask ? `${image.dict} /SMask ${imageIds[i] + 1} 0 R` : image.dict, bytes: image.data });

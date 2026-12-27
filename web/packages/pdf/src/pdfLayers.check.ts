@@ -9,6 +9,7 @@
 //   npx tsx packages/pdf/src/pdfLayers.check.ts
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
@@ -21,7 +22,22 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 
-const text = (b: Uint8Array): string => new TextDecoder("latin1").decode(b);
+/** The file as text, with each deflated page drawing inflated in place (the writer deflates a page's content stream). */
+function expanded(bytes: Uint8Array): string {
+  const s = new TextDecoder("latin1").decode(bytes);
+  const re = /\/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/g;
+  let out = "";
+  let last = 0;
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const start = m.index + m[0].length;
+    const end = start + Number(m[1]);
+    out += s.slice(last, start) + inflateSync(Buffer.from(s.slice(start, end), "latin1")).toString("latin1");
+    last = end;
+    re.lastIndex = end;
+  }
+  return out + s.slice(last);
+}
+const text = (b: Uint8Array): string => expanded(b);
 /** Equal as values, nested arrays included. */
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 const outDir = process.env.PDF_LAYERS_OUT;

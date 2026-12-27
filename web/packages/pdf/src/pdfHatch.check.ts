@@ -9,7 +9,24 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { FillMapping, GradientStop, HatchFill, Pt } from "@rodeo.build/vwx/types";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
+import { inflateSync } from "node:zlib";
 import { exportPdf } from "./write.ts";
+
+/** The file as text, with each deflated page drawing inflated in place (the writer deflates a page's content stream). */
+function expanded(bytes: Uint8Array): string {
+  const s = new TextDecoder("latin1").decode(bytes);
+  const re = /\/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/g;
+  let out = "";
+  let last = 0;
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const start = m.index + m[0].length;
+    const end = start + Number(m[1]);
+    out += s.slice(last, start) + inflateSync(Buffer.from(s.slice(start, end), "latin1")).toString("latin1");
+    last = end;
+    re.lastIndex = end;
+  }
+  return out + s.slice(last);
+}
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -107,7 +124,7 @@ function hatchDrawing(o: { scale?: number; page?: boolean; box?: [number, number
   const [x0, y0, x1, y1] = o.box ?? [0, 0, 30, 20];
   const id = s.addObject(layer, { kind: "rect", x0, y0, x1, y1 }, undefined, { fillPattern: -index });
   if (o.map) s.setFillMapping(id, o.map);
-  const text = new TextDecoder("latin1").decode(exportPdf(s.doc, { layerIds: [layer] }));
+  const text = expanded(exportPdf(s.doc, { layerIds: [layer] }));
   const rings: Pt[][] = [[{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]];
   return { text, doc: s.doc, hatch, rings, k: o.page ? (o.scale ?? 1) : 1, box: [x0, y0, x1, y1] as const };
 }
@@ -165,7 +182,7 @@ function gradientDrawing(map: FillMapping, stops: GradientStop[]) {
   const box = [0, 0, 400, 200] as const;
   const id = s.addObject(layer, { kind: "rect", x0: box[0], y0: box[1], x1: box[2], y1: box[3] }, undefined, { fillPattern: -grad });
   s.setFillMapping(id, map);
-  const text = new TextDecoder("latin1").decode(exportPdf(s.doc, { layerIds: [layer] }));
+  const text = expanded(exportPdf(s.doc, { layerIds: [layer] }));
   return { text, box };
 }
 const STOPS: GradientStop[] = [
