@@ -3,6 +3,7 @@
 // the drawing (archicadImport.ts) and answers with its bytes, saying each step as it goes.
 
 import { archicadDrawing, type ArchicadReply, type ArchicadRequest } from "./archicadImport.ts";
+import type { ArchicadFacts } from "@rodeo.build/archicad/fileFacts";
 import { rangeReader } from "./rangePort.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
@@ -22,6 +23,7 @@ self.onmessage = async (e: MessageEvent<ArchicadRequest>) => {
     const drawing = await archicadDrawing(read, size, name, say);
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {
-    post({ type: "error", message: err instanceof Error ? err.message : String(err) });
+    const details = (err as { details?: ArchicadFacts } | null)?.details;
+    post({ type: "error", message: err instanceof Error ? err.message : String(err), ...(details ? { details } : {}) });
   }
 };

@@ -2258,10 +2258,10 @@ export class App {
       return { data: drawing.bytes, name: fileName, handle: null };
     });
     const drawn = made as ArchicadDrawing | null;
-    // as openRevitModel: a project with nothing drawn in it is no success (one of 2D drawings alone is)
-    const empty = opened === "open" && drawn !== null && cameInEmpty(drawn.written, true);
+    // as openRevitModel: a project with nothing drawn in it but its layouts' title blocks is no success (one of 2D drawings alone is)
+    const empty = opened === "open" && drawn?.reader !== undefined;
     tellFileIn(file, fileName, empty ? { error: openedEmptyMessage(fileName) } : opened);
-    if (empty) reportFailure("open", new Error(openedEmptyMessage("An Archicad file")), { mb: reportSize(file.size), kind: extensionOf(fileName) });
+    if (empty) reportFailure("open", new Error(openedEmptyMessage("An Archicad file")), { mb: reportSize(file.size), kind: extensionOf(fileName), ...drawn.reader });
     if (store.session === before || !drawn) return;
     this.untitled = true;
     addArchicadCameras(drawn.cameras, savedViews());

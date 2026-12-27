@@ -56,6 +56,23 @@ check(/Saved by a trial copy of Archicad 13, which locks its projects to the com
 const zipped = await refusal(legacyFile("\x3e\x9a\x9b\x93zip\x01"));
 check(/Saved by Archicad 13\. Rodeo reads Archicad 17 and later/.test(zipped), "an Archicad 13 project whose plan isn't enciphered is refused as an older file, not a trial one");
 
+// a project with nothing drawn in it opens, with what the file holds for its report; one cut off in its last block is refused saying so
+{
+  const block = (payload: number[]): number[] => {
+    const b = [0x42, 0x4c, 0, 0, 0, 0, 0x30, 0, 1, 0xb3, 0x80, ...new Array<number>(16).fill(7), payload.length & 0xff, payload.length >> 8, 0, 0, ...payload];
+    while (b.length % 16) b.push(0);
+    b[2] = b.length / 16;
+    return b;
+  };
+  const unknown = Array.from({ length: 80 }, (_, i) => (i < 16 ? 0xc0 + i : 1));
+  const bare = Uint8Array.from([..."ROF FDB "].map((c) => c.charCodeAt(0)).concat(new Array<number>(24).fill(0), block(unknown), block(unknown)));
+  const from = (b: Uint8Array) => archicadDrawing(async (o, n) => b.slice(o, o + n), b.length, "bare.pln");
+  const d = await from(bare);
+  check(d.reader?.objects === 2 && d.reader.elements === "none" && d.reader.unread === "c0c1c2c3 2", `a project with nothing in it says what the file holds (${JSON.stringify(d.reader)})`);
+  const err = (await from(bare.slice(0, bare.length - 32)).then(() => null, (e: unknown) => e)) as (Error & { details?: Record<string, unknown> }) | null;
+  check(!!err && /cut short\. Copy or download it again/.test(err.message) && err.details?.missingBytes === 32, `a project cut off partway is refused saying so (${err?.message})`);
+}
+
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
 if (folder) {
   const names = (await readdir(folder)).filter((n) => /\.(pln|pla|tpl)$/i.test(n)).sort();

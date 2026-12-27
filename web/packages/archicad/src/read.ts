@@ -83,9 +83,9 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   return { attributes, construction, structure, drafting, geometry, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}), ...(solidOperations.operations.length || solidOperations.trims.length || solidOperations.problems ? { solidOperations } : {}), ...(pictures.placed.length || pictures.problems ? { pictures } : {}), ...(placedDrawings.placed.length || placedDrawings.problems ? { placedDrawings } : {}), ...(drawingPictures.drawings.length || drawingPictures.problems ? { drawingPictures } : {}), planInfo };
 }
 
-/** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */
-export async function readArchicad(read: ReadRange, size: number, progress?: (fraction: number) => void, step?: (what: string) => void): Promise<ArchicadRead> {
-  const objects = await readObjects(read, size, new Set([...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS]), progress);
+/** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder, `missing` how many bytes short of its last block the file ends (0 for a whole one). */
+export async function readArchicad(read: ReadRange, size: number, progress?: (fraction: number) => void, step?: (what: string) => void, missing?: (bytes: number) => void): Promise<ArchicadRead> {
+  const objects = await readObjects(read, size, new Set([...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS]), progress, missing);
   return decodeArchicad(objects, step);
 }
 

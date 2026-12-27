@@ -22,12 +22,14 @@ import { withPartPictures } from "@rodeo.build/archicad/partPictures";
 import { readArchicad } from "@rodeo.build/archicad/read";
 import { lineStyleMaker, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
+import { archicadFacts, bytesMissing, type ArchicadFacts } from "@rodeo.build/archicad/fileFacts";
 import { isTrialLocked, readLegacyHead } from "@rodeo.build/archicad/legacy";
 import { placeDrawings } from "./archicadLayouts.ts";
 import { scheduleSheet } from "./archicadSchedules.ts";
 import { addViewFiles, readViewFiles } from "./archicadViewFiles.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
+import { cameInEmpty } from "./readerFailure.ts";
 
 export interface ArchicadDrawing {
   /** the drawing, as a .vwx file */
@@ -43,11 +45,13 @@ export interface ArchicadDrawing {
   cameras: ArchicadCamera[];
   /** how many drawn lines took a dashed style, and how many of the symbol line types' lines were drawn as runs or solid */
   lines: ArchicadLineCounts;
+  /** what the file holds, in counts, for its report: given only when it came in empty (nothing but its layouts' title blocks) */
+  reader?: ArchicadFacts;
 }
 
 /** What the worker is sent (the file, or a port to read it through: rangePort.ts, and the modules the page has compiled: formatWasm.ts) and answers. */
 export type ArchicadRequest = { source: RangeSource; name: string; modules?: Record<string, WebAssembly.Module> };
-export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string };
+export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string; details?: ArchicadFacts };
 
 /**
  * The Archicad version an older file (before 17, which has no "ROF FDB " signature) was saved by, or
@@ -85,11 +89,30 @@ export async function olderArchicadRefusal(read: ReadRange): Promise<string> {
   return version === null ? "it isn't an Archicad 17 or later file" : `Saved by Archicad ${version}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.`;
 }
 
-/** The drawing of the Archicad file `fileName` of `size` bytes, read by `read`; `progress` hears each step. */
+/** A file that stops before its last block does: what a copy or a download that was broken off leaves. */
+const CUT_SHORT = "the file is cut short. Copy or download it again.";
+
+/** An error with what the file holds, for its report. */
+function withDetails(message: string, details: ArchicadFacts): Error {
+  return Object.assign(new Error(message), { details });
+}
+
+/**
+ * The drawing of the Archicad file `fileName` of `size` bytes, read by `read`; `progress` hears each step. A file that is cut
+ * short is refused saying so when it can't be read or nothing drawn is left in it, and noted when something is.
+ */
 export async function archicadDrawing(read: ReadRange, size: number, fileName: string, progress?: (step: string) => void): Promise<ArchicadDrawing> {
   if (!isRof(await read(0, 8))) throw new Error(await olderArchicadRefusal(read));
   const s = openVwx(blankDrawing("mm"));
-  const model = (await routedModel(read, size, fileName, s, progress)) ?? (await typeScriptModel(read, size, fileName, s, progress));
+  // how many bytes short of its last block the file ends
+  const cut = { missing: 0 };
+  let model: ArchicadModel;
+  try {
+    model = (await routedModel(read, size, fileName, s, cut, progress)) ?? (await typeScriptModel(read, size, fileName, s, cut, progress));
+  } catch (err) {
+    const facts = await archicadFacts(read, size).catch((): ArchicadFacts => ({}));
+    throw withDetails(facts.missingBytes ? CUT_SHORT : err instanceof Error ? err.message : String(err), facts);
+  }
   // the dashed line types are made in the drawing first, then each dashed shape takes its style
   const styleOf = lineStylesOf(s);
   const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
@@ -99,29 +122,38 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
   );
   for (const item of model.drawing) if (item.lineType) item.attrs = { ...item.attrs, lineStyle: styleOf(item.lineType, planScale) };
   const written = writeBuilding(s, model, progress);
+  let onSheets = 0;
   if (model.views.length) {
     const files = await readViewFiles(s, model.views, () => progress?.("Reading the placed pictures"));
     progress?.("Drawing the views");
-    written.drawing += writeViews(s, model.views, files, model.categories, written, styleOf);
+    const made = writeViews(s, model.views, files, model.categories, written, styleOf);
+    written.drawing += made.all;
+    onSheets = made.onSheets;
   }
+  // a new project holds its layouts' title blocks: they alone are no content, so what is only on sheets doesn't count
+  const empty = cameInEmpty({ ...written, drawing: written.drawing - onSheets }, true);
+  const reader = empty ? await archicadFacts(read, size) : undefined;
+  if (empty && reader?.missingBytes) throw withDetails(CUT_SHORT, reader);
   progress?.("Saving the drawing");
-  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras, lines: model.lineCounts };
+  const notes = cut.missing ? ["the file is cut short, so part of it is missing", ...model.notes] : model.notes;
+  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes, cameras: model.cameras, lines: model.lineCounts, ...(reader ? { reader } : {}) };
 }
 
 /**
  * The building model from archicad.wasm in one call on the whole file (@rodeo.build/archicad/buildingRoute), for a file its gate
  * sends there; null for any other, or one the module hands back (the TypeScript then reads it: typeScriptModel).
  */
-async function routedModel(read: ReadRange, size: number, fileName: string, s: EditSession, progress?: (step: string) => void): Promise<ArchicadModel | null> {
+async function routedModel(read: ReadRange, size: number, fileName: string, s: EditSession, cut: { missing: number }, progress?: (step: string) => void): Promise<ArchicadModel | null> {
   if (!routesBuilding(size)) return null;
   progress?.("Reading the project");
   const bytes = await read(0, size);
+  cut.missing = bytesMissing(bytes);
   progress?.("Sorting the elements");
   return archicadBuildingOfFile(bytes, fileName, paletteTable(s), decodesPictures() ? { decoder: { imageFillColors, surfaceTextureImages }, paletteOf: paletteOf(s) } : undefined);
 }
 
 /** The building model read by ranges (readArchicad), with its pictures decoded, and made by archicadBuilding. */
-async function typeScriptModel(read: ReadRange, size: number, fileName: string, s: EditSession, progress?: (step: string) => void): Promise<ArchicadModel> {
+async function typeScriptModel(read: ReadRange, size: number, fileName: string, s: EditSession, cut: { missing: number }, progress?: (step: string) => void): Promise<ArchicadModel> {
   let shown = -1;
   const r = await readArchicad(
     read,
@@ -131,6 +163,7 @@ async function typeScriptModel(read: ReadRange, size: number, fileName: string, 
       if (percent !== shown) progress?.(`Reading the project (${(shown = percent)}%)`);
     },
     progress,
+    (missing) => (cut.missing = missing),
   );
   progress?.("Sorting the elements");
   const imageColors = await imageFillColors(libraryImages(r, imageFillKeys(r)));
@@ -164,7 +197,8 @@ function lineStylesOf(s: EditSession): ((line: DashedLine, scale: number) => num
 /**
  * Each view's drafting on a layer of its own, in its categories' classes, over its pictures and PDF pages (`files`), with a
  * worksheet of a schedule's or an index's table, then the
- * layouts' drawings as viewports of those layers and the storeys' (`written`), as one change; how many objects were made.
+ * layouts' drawings as viewports of those layers and the storeys' (`written`), as one change; how many objects were made, and
+ * how many of them are on the layouts' sheets.
  */
 function writeViews(
   s: EditSession,
@@ -173,13 +207,14 @@ function writeViews(
   categories: readonly { name: string }[],
   written: Pick<BuildingWritten, "layers" | "failed">,
   styleOf: (line: DashedLine, scale: number) => number,
-): number {
+): { all: number; onSheets: number } {
   const { failed } = written;
   const classes = new Map(s.doc.classes().map((c) => [c.name, c.index]));
   const taken = new Set(s.doc.layers().map((l) => l.name));
   const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
   const viewLayers: string[] = [];
   let made = 0;
+  let onSheets = 0;
   const gradients = new Map<string, number>();
   // a layer's or a worksheet's name can't be any name the drawing uses (a class, a symbol, a saved view), not only another
   // layer's: a view named like a story's class ("First Floor") is refused, so it takes the next " (n)" free
@@ -219,6 +254,7 @@ function writeViews(
         made += put.made;
         if (put.failed) failed["pictures and PDFs on layouts"] = (failed["pictures and PDFs on layouts"] ?? 0) + put.failed;
       }
+      const before = made;
       // the view's items in drawing order (@rodeo.build/archicad/building sorts them): a run is consecutive items of one
       // category and one stacking level, written as one change, so nothing is written across a change of level; a
       // gradient item is written on its own, where it stands
@@ -263,11 +299,13 @@ function writeViews(
           }
         }
       }
+      if (view.sheet) onSheets += made - before;
     }
     const placed = placeDrawings(s, { views, viewLayers, storeyLayers: written.layers, classes: categories.map((c) => classes.get(c.name)), none: classes.get("None") });
     made += placed.made;
+    onSheets += placed.made;
     if (placed.failed) failed["drawings on layouts"] = (failed["drawings on layouts"] ?? 0) + placed.failed;
   });
-  return made;
+  return { all: made, onSheets };
 }
 

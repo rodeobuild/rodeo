@@ -214,9 +214,10 @@ export function objectsInFileTs(file: Uint8Array, wanted: ReadonlySet<string> | 
 
 /**
  * The objects of the wanted classes in a file of `size` bytes read by ranges, every compressed
- * group expanded; `progress` hears how far through the file the walk is (0..1).
+ * group expanded; `progress` hears how far through the file the walk is (0..1), and `missing` how
+ * many bytes short of its last block the file ends (0 for a whole file).
  */
-export async function readObjects(read: ReadRange, size: number, wanted: ReadonlySet<string> | null, progress?: (fraction: number) => void): Promise<Map<string, ArchicadObject[]>> {
+export async function readObjects(read: ReadRange, size: number, wanted: ReadonlySet<string> | null, progress?: (fraction: number) => void, missing?: (bytes: number) => void): Promise<Map<string, ArchicadObject[]>> {
   const file = new Windowed(read, size);
   if (!isRof(await file.at(0, 8))) throw new Error("not an Archicad 17 or later file");
   const into = new Map<string, ArchicadObject[]>();
@@ -236,6 +237,7 @@ export async function readObjects(read: ReadRange, size: number, wanted: Readonl
     } else pos += 16;
     if (progress && ++step % 256 === 0) progress(pos / size);
   }
+  missing?.(Math.max(0, pos - size));
   progress?.(1);
   return into;
 }

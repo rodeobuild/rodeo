@@ -35,7 +35,7 @@ export function archicadModelDrawing(file: Blob, name: string, progress?: (step:
       if (m.type === "progress") return progress?.(m.step);
       end();
       if (m.type === "done") resolve(m.drawing);
-      else reject(readerError("Archicad", m.message));
+      else reject(readerError("Archicad", m.message, m.details));
     };
     worker.onerror = (e) => {
       end();
@@ -49,7 +49,15 @@ export function archicadModelDrawing(file: Blob, name: string, progress?: (step:
 export function archicadSummary(d: ArchicadDrawing): string {
   const w = d.written;
   const n = (count: number, one: string, many = `${one}s`): string => `${count.toLocaleString()} ${count === 1 ? one : many}`;
-  const brought = [n(w.layers.length, "story", "stories"), n(w.walls, "wall"), n(w.slabs, "slab"), n(w.openings, "door or window", "doors and windows"), n(w.objects, "other element"), n(w.drawing, "2D object")];
+  const brought = [
+    n(w.layers.length, "story", "stories"),
+    // only what came in, as the Revit summary (revitFile.ts)
+    ...(w.walls ? [n(w.walls, "wall")] : []),
+    ...(w.slabs ? [n(w.slabs, "slab")] : []),
+    ...(w.openings ? [n(w.openings, "door or window", "doors and windows")] : []),
+    ...(w.objects ? [n(w.objects, "other element")] : []),
+    ...(w.drawing ? [n(w.drawing, "2D object")] : []),
+  ];
   const left = Object.entries(d.skipped).map(([kind, count]) => `${kind} (${count.toLocaleString()})`);
   const failed = Object.entries(w.failed).map(([kind, count]) => `${kind} (${count.toLocaleString()})`);
   return [
