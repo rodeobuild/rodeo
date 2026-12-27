@@ -1887,18 +1887,33 @@ export class App {
     if (store.selection.size === 0) this.fit(true);
     else if (store.view3d && v) {
       const ids = this.withParts(store.selection);
-      void glide3d(v, () => v.fitObjects(ids, this.planPointsOf(store.selection)));
-    }
-    else zoomToSelection(this.scene, this.view);
+      void glide3d(v, () => v.fitObjects(ids, this.flatPointsOf(store.selection, v.idsWithFaces())));
+    } else zoomToSelection(this.scene, this.view);
   }
 
-  /** The points of the 2D objects among `ids`, on their layers' planes (curvePoints carries the elevation): what Fit to Objects frames too. */
-  private planPointsOf(ids: ReadonlySet<string>): Vec3[] {
+  /**
+   * The points that hold the 2D objects among `ids`, which lie on their layers' planes: a line's or a shape's own, and the
+   * plan box's corners of anything else with no face in 3D (`faced` has the ids that do): a text, a group, a symbol.
+   */
+  private flatPointsOf(ids: ReadonlySet<string>, faced: ReadonlySet<string>): Vec3[] {
     const s = store.session;
     const out: Vec3[] = [];
     if (!s) return out;
+    const boxed = new Map<string, Set<string>>();
     for (const id of ids) {
-      for (const p of s.curvePoints(id)?.points ?? []) if (p.length >= 3) out.push([p[0]!, p[1]!, p[2]!]);
+      if (faced.has(id)) continue;
+      const curve = s.curvePoints(id);
+      if (curve) for (const p of curve.points) out.push([p[0]!, p[1]!, p[2]!]);
+      else {
+        const layer = s.doc.object(id)?.layerId;
+        if (layer) (boxed.get(layer) ?? boxed.set(layer, new Set()).get(layer)!).add(id);
+      }
+    }
+    for (const l of s.doc.layers()) {
+      const own = boxed.get(l.id);
+      if (!own) continue;
+      const z = l.elevation ?? 0;
+      for (const { id, bbox } of this.scene.topLevelEntries(l.id, store.editGroupId)) if (bbox && own.has(id)) out.push([bbox.x0, bbox.y0, z], [bbox.x1, bbox.y1, z]);
     }
     return out;
   }

@@ -3122,6 +3122,17 @@ export class View3D {
     return out;
   }
 
+  /** The objects drawn with faces, top-level ones and ones in a group. */
+  idsWithFaces(): Set<string> {
+    const out = new Set<string>();
+    for (const g of this.faces)
+      for (const run of g.runs) {
+        out.add(this.objectIds[run.obj]!);
+        if (run.part >= 0) out.add(this.partIds[run.part]!);
+      }
+    return out;
+  }
+
   /** The box round the faces of objects `ids`, top-level ones or ones in a group (empty when none is drawn). */
   private objectsBox(ids: ReadonlySet<string>): THREE.Box3 {
     const box = new THREE.Box3();
