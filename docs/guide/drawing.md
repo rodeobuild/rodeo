@@ -99,7 +99,7 @@ After the first click the data bar shows ΔX and ΔY, live as the pointer moves.
 
 ### Fillet and Chamfer
 
-**Fillet** (<kbd>F</kbd>) rounds the corner between two lines with a typed radius, trimming both. Two straight sides of one polyline that meet at a corner are rounded the same way: the corner becomes a fillet vertex of the radius. **Chamfer** (<kbd>Q</kbd>) cuts the corner with a line at two typed distances.
+**Fillet** (<kbd>F</kbd>) rounds the corner between two lines with a typed radius, trimming both. Two straight sides of one polyline that meet at a corner are rounded the same way, and a corner that is already rounded takes the new radius. **Chamfer** (<kbd>Q</kbd>) cuts the corner with a line at two typed distances.
 
 ### Shear and Fixed Point Resize
 
