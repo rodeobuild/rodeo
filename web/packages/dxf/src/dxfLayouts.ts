@@ -29,6 +29,8 @@ export interface PaperViewport {
   readonly twist: number;
   /** `at` on the view's own axes, which are the world's turned back by the twist */
   readonly viewCentre: Pt;
+  /** the clip outline on the sheet, in millimetres from the sheet's centre, when `outline` (null for a plain box) */
+  readonly ring: readonly Pt[] | null;
 }
 
 /** The plan viewports of a sheet, and how many of its viewports are not plans (left out, as the file has no such view). */
@@ -57,6 +59,7 @@ export function paperViewportsOf(doc: Pick<DxfSource, "viewports" | "viewportIds
       outline: outline !== undefined && !fills(outline, box),
       twist: turned ? (Math.atan2(v.m.b, v.m.a) * 180) / Math.PI : 0,
       viewCentre: turned ? { x: (v.m.a * at.x - v.m.b * at.y) / size, y: (v.m.b * at.x + v.m.a * at.y) / size } : at,
+      ring: outline !== undefined && !fills(outline, box) ? outline : null,
     });
   }
   return { plans, notPlans: doc.viewportIds(sheetId).length - plans.length };

@@ -941,6 +941,8 @@ pub struct ViewportSpec {
     pub twist: f64,
     pub view_height: f64,
     pub frozen: Vec<String>,
+    /// the handle of its clip outline on the paper (340), when cropped to a shape
+    pub clip: Option<String>,
 }
 
 /// A VIEWPORT entity on a layout's paper. It looks from above, turned by its twist, so a plan viewport is a plan.
@@ -970,6 +972,11 @@ pub fn viewport_entity(w: &mut Writer, v: &ViewportSpec) {
     w.pair_num("51", v.twist);
     for h in &v.frozen {
         w.pair("331", h);
+    }
+    // a clipped viewport: its outline is the entity 340 names, and 90 has the non-rectangular clip flag (0x10000)
+    if let Some(clip) = &v.clip {
+        w.pair("90", "65536");
+        w.pair("340", clip);
     }
 }
 

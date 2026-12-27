@@ -355,10 +355,18 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     const pv = paperViewportsOf(doc, layer.id);
     if (pv.notPlans) note("viewport that is not a plan (left out)");
     pv.plans.forEach((v, i) => {
-      if (v.outline) note("viewport cropped to a shape (drawn as its box)");
+      // a cropped viewport's outline is a closed polyline on the paper, written first so the viewport can name its handle
+      let clip: string | undefined;
+      if (v.ring && !sheet.body.ctx) note("viewport cropped to a shape (drawn as its box)");
+      if (v.ring && sheet.body.ctx) {
+        sheet.body.pen = null;
+        polyline(sheet.body, v.ring, true, "0", null);
+        clip = sheet.body.ctx.handles.lastHandle();
+      }
       const width = v.box.x1 - v.box.x0;
       const height = v.box.y1 - v.box.y0;
       viewportEntity(sheet.body, {
+        clip,
         id: i + 2,
         centre: { x: (v.box.x0 + v.box.x1) / 2, y: (v.box.y0 + v.box.y1) / 2 },
         width,
@@ -929,6 +937,8 @@ export interface ViewportSpec {
   viewHeight: number;
   /** the handles of the layer records it hides (frozen in it) */
   frozen: string[];
+  /** the handle of its clip outline on the paper (340), when it is cropped to a shape that isn't its box */
+  clip?: string;
 }
 
 /**
@@ -947,6 +957,8 @@ export function viewportEntity(w: Writer, v: ViewportSpec): void {
     .pair(42, "0").pair(43, "0").pair(44, "0")
     .pair(45, num(v.viewHeight)).pair(50, "0").pair(51, num(v.twist));
   for (const h of v.frozen) w.pair(331, h);
+  // a clipped viewport: its outline is the entity 340 names, and 90 has the non-rectangular clip flag (0x10000)
+  if (v.clip) w.pair(90, "65536").pair(340, v.clip);
 }
 
 /**

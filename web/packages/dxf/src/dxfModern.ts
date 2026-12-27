@@ -105,6 +105,11 @@ export class Handles {
     return this.last.toString(16).toUpperCase();
   }
 
+  /** The handle last handed out, as next() wrote it. */
+  lastHandle(): string {
+    return this.last.toString(16).toUpperCase();
+  }
+
   /** The value of $HANDSEED: the first handle nothing has taken. */
   seed(): string {
     return (this.last + 1).toString(16).toUpperCase();

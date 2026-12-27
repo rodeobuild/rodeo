@@ -326,6 +326,10 @@ impl Handles {
         self.last.set(self.last.get() + 1);
         self.last.get()
     }
+    /// The handle last handed out, as next() wrote it.
+    pub fn last_handle(&self) -> String {
+        format!("{:X}", self.last.get())
+    }
     pub fn seed(&self) -> String {
         format!("{:X}", self.last.get() + 1)
     }

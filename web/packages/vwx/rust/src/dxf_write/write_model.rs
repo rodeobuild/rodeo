@@ -28,6 +28,8 @@ pub struct PaperViewport<'g> {
     pub outline: bool,
     pub twist: f64,
     pub view_centre: Pt,
+    /// the clip outline on the sheet, when outline (None for a plain box)
+    pub ring: Option<Vec<Pt>>,
 }
 
 /// dxfBlocks.ts's norm: a turn in degrees, from 0 up to 360.
@@ -266,6 +268,7 @@ pub fn paper_viewports_of<'g>(g: &'g Gather<'g>, sheet: &str) -> R<(Vec<PaperVie
             layers: &v.layers,
             classes: &v.classes,
             outline,
+            ring: if outline { v.outline.clone() } else { None },
             twist: if turned { (js::atan2(v.m.b, v.m.a) * 180.0) / std::f64::consts::PI } else { 0.0 },
             view_centre: if turned { Pt { x: (v.m.a * at.x - v.m.b * at.y) / size, y: (v.m.b * at.x + v.m.a * at.y) / size } } else { at },
         });

@@ -6,7 +6,7 @@
 
 use crate::dxf_write::write_dims::{any_dimension_layout, dimension_entity, dxf_light_of, light_pairs};
 use crate::dxf_write::write_entities::{
-    emit, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, pattern_hatch, raised_entity, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
+    emit, gradient_hatch, hatch, polyline, insert, insert3, layer_ink, mesh3d, pattern_hatch, raised_entity, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
     PatternLine, ViewportSpec, Writer, R,
 };
 use crate::dxf_write::write_gather::{num_key, opt_text, text, AttrRef, Gather, Layer, Obj, View};
@@ -405,7 +405,7 @@ impl<'g> File<'g> {
         let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), true).with_r12(self.ctx.is_none());
         viewport_entity(
             &mut body,
-            &ViewportSpec { id: 1.0, centre: Pt { x: 0.0, y: 0.0 }, width: page.0, height: page.1, at: Pt { x: 0.0, y: 0.0 }, twist: 0.0, view_height: page.1, frozen: vec![] },
+            &ViewportSpec { id: 1.0, centre: Pt { x: 0.0, y: 0.0 }, width: page.0, height: page.1, at: Pt { x: 0.0, y: 0.0 }, twist: 0.0, view_height: page.1, frozen: vec![], clip: None },
         );
         let pname = if i == 0 { "*Paper_Space".to_string() } else { format!("*Paper_Space{}", i - 1) };
         self.paper_blocks.push(BlockDef { name: pname, record, body, pieces: 0, layers: Vec::new(), anonymous: false, layout: Some(layout) });
@@ -602,15 +602,25 @@ impl<'g> File<'g> {
             self.note("viewport that is not a plan (left out)");
         }
         for (i, v) in plans.iter().enumerate() {
-            if v.outline {
+            // a cropped viewport's outline is a closed polyline on the paper, written first so the viewport can name its handle
+            if v.ring.is_some() && target.ctx.is_none() {
                 self.note("viewport cropped to a shape (drawn as its box)");
             }
+            let clip = match &v.ring {
+                Some(ring) if target.ctx.is_some() => {
+                    target.pen = None;
+                    polyline(target, ring, true, "0", None, None)?;
+                    target.ctx.as_ref().map(|c| c.handles.last_handle())
+                }
+                _ => None,
+            };
             let width = v.box_.x1 - v.box_.x0;
             let height = v.box_.y1 - v.box_.y0;
             let frozen = self.frozen_layers(v)?;
             viewport_entity(
                 target,
                 &ViewportSpec {
+                    clip,
                     id: (i + 2) as f64,
                     centre: Pt { x: (v.box_.x0 + v.box_.x1) / 2.0, y: (v.box_.y0 + v.box_.y1) / 2.0 },
                     width,
