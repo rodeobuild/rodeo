@@ -826,13 +826,16 @@ export function drawingOf(
   const paper = objects.paper;
   // a TILEMODE 0 file whose paper entities match no LAYOUT block (their owner is no layout's paper) draws nothing in
   // model space; as the DWG reader does, its paper space is drawn when the model space is empty and no sheet holds any
+  let drewPaper = false;
   if (w.entities.length === 0 && paper && paper.sheets.every((ls) => ls.entries.length === 0 && ls.viewports.length === 0)) {
+    drewPaper = true;
     readEntries(paperEntitiesOf(entities), w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN, paper: true });
   }
   const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   if (paper) {
     if (paper.empty) w.skipped["LAYOUT (empty)"] = paper.empty;
-    if (paper.orphans) w.skipped["PAPER SPACE"] = paper.orphans;
+    // the orphans are drawn when the fallback above drew them, so they are not left out
+    if (paper.orphans && !drewPaper) w.skipped["PAPER SPACE"] = paper.orphans;
   }
   const drawing = finishOf(w, mmPerUnit, tables, xrefs, sources, objects);
   if (!paper || paper.sheets.length === 0) return drawing;

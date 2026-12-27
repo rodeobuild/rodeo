@@ -1510,13 +1510,15 @@ fn paper_entities_of(list: &[Entry]) -> Vec<Entry> {
 fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
     // read.ts drawingOf: a TILEMODE 0 file whose paper entities match no layout's paper block is drawn from them when the
     // model space is empty and no sheet holds anything (only then is the list made)
-    let paper_list: Vec<Entry> = if s.paper.sheets.iter().all(|ls| ls.entries.is_empty() && ls.viewports.is_empty()) { paper_entities_of(&s.entities) } else { Vec::new() };
+    let sheets_empty = s.paper.sheets.iter().all(|ls| ls.entries.is_empty() && ls.viewports.is_empty());
+    let paper_list: Vec<Entry> = if sheets_empty { paper_entities_of(&s.entities) } else { Vec::new() };
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
     // each top-level entity makes at least one entity, unless it is skipped: presize the list for them
     w.entities.reserve(s.entities.len());
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;
-    if w.entities.is_empty() && !paper_list.is_empty() {
+    let drew_paper = sheets_empty && w.entities.is_empty();
+    if drew_paper {
         read_entries(&paper_list, &mut w, &Place { paper: true, ..place.clone() })?;
     }
     let mm_per_unit = unit_mm(s.insunits);
@@ -1524,7 +1526,8 @@ fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bo
     if paper.empty != 0 {
         w.skipped.set("LAYOUT (empty)".into(), paper.empty as f64);
     }
-    if paper.orphans != 0 {
+    // the orphans are drawn when the fallback above drew them, so they are not left out
+    if paper.orphans != 0 && !drew_paper {
         w.skipped.set("PAPER SPACE".into(), paper.orphans as f64);
     }
     let drawing = finish_of(w, mm_per_unit, true, &s.xrefs, &s.groups, &s.sun, true, flat);

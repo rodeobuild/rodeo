@@ -43,11 +43,14 @@ check(d.entities.length === 2 && d.entities.every((e) => e.type === "LINE"), `th
 const m = parseDxf(withModel);
 check(m.entities.length === 1 && m.entities[0].type === "LINE", `a model line alone is the drawing; the paper lines are not drawn (${m.entities.length})`);
 
+check(d.skipped["PAPER SPACE"] === undefined, "the paper lines drawn are not counted as left out");
+check(m.skipped["PAPER SPACE"] === 2, `with a model line the two paper lines are left out as PAPER SPACE (${m.skipped["PAPER SPACE"]})`);
+
 for (const [name, text] of [["TILEMODE 0", tilemodeZero], ["with a model line", withModel]] as const) {
   const w = parseDxfWasm(text);
   const ts = name === "TILEMODE 0" ? d : m;
   if (w === NO_WASM) check(false, `dxf.wasm reads ${name}`);
-  else check(JSON.stringify(w.entities) === JSON.stringify(ts.entities) && JSON.stringify(w.layouts) === JSON.stringify(ts.layouts), `dxf.wasm gives the same drawing as the TypeScript (${name})`);
+  else check(JSON.stringify(w.entities) === JSON.stringify(ts.entities) && JSON.stringify(w.layouts) === JSON.stringify(ts.layouts) && JSON.stringify(w.skipped) === JSON.stringify(ts.skipped), `dxf.wasm gives the same drawing and skipped counts as the TypeScript (${name})`);
 }
 
 console.log(failures === 0 ? "all passed" : `${failures} failed`);
