@@ -555,16 +555,25 @@ pub fn sections_of(pairs: &[Pair]) -> Vec<(String, Range<usize>)> {
     let mut out: Vec<(String, Range<usize>)> = Vec::new();
     let mut i = 0;
     while i + 1 < pairs.len() {
-        if !is_marker(&pairs[i], "SECTION") || pairs[i + 1].code != 2.0 {
+        if !is_marker(&pairs[i], "SECTION") {
             i += 1;
             continue;
         }
-        let start = i + 2;
+        // comments (999) may come between SECTION and its name (ACadSharp issue 950), as the TypeScript skips them
+        let mut k = i + 1;
+        while k < pairs.len() && pairs[k].code == 999.0 {
+            k += 1;
+        }
+        if k >= pairs.len() || pairs[k].code != 2.0 {
+            i += 1;
+            continue;
+        }
+        let start = k + 1;
         let mut j = start;
         while j < pairs.len() && !is_marker(&pairs[j], "ENDSEC") {
             j += 1;
         }
-        let name = trim(&pairs[i + 1].value.text()).to_uppercase();
+        let name = trim(&pairs[k].value.text()).to_uppercase();
         match out.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = start..j,
             None => out.push((name, start..j)),

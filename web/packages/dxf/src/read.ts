@@ -1407,11 +1407,15 @@ function isMarker(p: Pair, name: string): boolean {
 export function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
   const out = new Map<string, Pair[]>();
   for (let i = 0; i + 1 < pairs.length; i++) {
-    if (!isMarker(pairs[i], "SECTION") || pairs[i + 1].code !== 2) continue;
+    if (!isMarker(pairs[i], "SECTION")) continue;
+    // a writer may put comments (999) between SECTION and the name (ACadSharp issue 950): they are skipped
+    let k = i + 1;
+    while (k < pairs.length && pairs[k].code === 999) k++;
+    if (k >= pairs.length || pairs[k].code !== 2) continue;
     const body: Pair[] = [];
-    let j = i + 2;
+    let j = k + 1;
     while (j < pairs.length && !isMarker(pairs[j], "ENDSEC")) body.push(pairs[j++]);
-    out.set(pairs[i + 1].value.trim().toUpperCase(), body);
+    out.set(pairs[k].value.trim().toUpperCase(), body);
     i = j;
   }
   return out;
