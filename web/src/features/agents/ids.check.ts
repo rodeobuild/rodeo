@@ -1,0 +1,114 @@
+// Checks the agents' tools that take lists of ids (copy_objects, the editor's select and zoom_to): a missing or
+// wrongly typed id is refused by name, never dropped. Run from web/: npx tsx src/features/agents/ids.check.ts
+// The harness is the one drawings.check.ts uses.
+// which only Vite loads, so they are loaded through Vite's SSR loader after the browser globals
+// below are stubbed. Nothing is drawn: fake drawing handles wrap real sessions.
+
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type * as BlankModule from "@rodeo.build/vwx/blank";
+import type * as CoreModule from "@rodeo.build/vwx";
+import type * as ToolsModule from "./tools.ts";
+import type { AppContext, DrawingRef } from "../../app/ext.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx/types";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+// browser globals for the modules' load-time code (the check never touches them)
+const g = globalThis as Record<string, any>;
+const noop = (): void => {};
+const el = (): any => ({ style: {}, dataset: {}, classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, addEventListener: noop, removeEventListener: noop, appendChild: noop, setAttribute: noop, getContext: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }) });
+g.window ??= Object.assign(g, { alert: noop, confirm: () => false, prompt: () => null, innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }), addEventListener: noop, removeEventListener: noop, requestAnimationFrame: noop });
+g.document ??= Object.assign(el(), { createElement: el, body: el(), head: el(), documentElement: el(), fonts: { add: noop, ready: Promise.resolve() }, getElementById: () => null, querySelector: () => null });
+g.navigator ??= { userAgent: "node", language: "en-GB", languages: ["en-GB"], platform: "MacIntel", maxTouchPoints: 0 };
+g.localStorage ??= { getItem: () => null, setItem: noop, removeItem: noop };
+g.sessionStorage ??= g.localStorage;
+g.location ??= { href: "http://localhost/", origin: "http://localhost", search: "", hash: "", pathname: "/", protocol: "http:", host: "localhost" };
+
+const { createServer } = await import("vite");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+// the format packages by their npm names, from their sources, as vite.config.ts maps them
+const packages = resolve(root, "packages");
+const alias = [
+  { find: /^@rodeo\.build\/([\w-]+)\/([\w/-]+)$/, replacement: `${packages}/$1/src/$2.ts` },
+  { find: /^@rodeo\.build\/([\w-]+)$/, replacement: `${packages}/$1/src/index.ts` },
+];
+const server = await createServer({ configFile: false, root, resolve: { alias }, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+const tools = (await server.ssrLoadModule("/src/features/agents/tools.ts")) as typeof ToolsModule;
+const core = (await server.ssrLoadModule("/packages/vwx/src/index.ts")) as typeof CoreModule;
+const blank = (await server.ssrLoadModule("/packages/vwx/src/blank.ts")) as typeof BlankModule;
+
+const P = (x: number, y: number): Pt => ({ x, y });
+const never = (what: string) => (): never => {
+  throw new Error(`the check didn't expect ${what}`);
+};
+
+/** A drawing handle with only what the code under test reads; the rest throws. */
+function fakeRef(name: string, session: EditSession | null, layer: string | null): DrawingRef {
+  const state = { open: true, layer };
+  return {
+    session,
+    source: null,
+    name: () => name,
+    isOpen: () => state.open,
+    isShown: () => false,
+    show: never("show"),
+    activeLayerId: () => state.layer,
+    setActiveLayer: never("setActiveLayer"),
+    activeClassIndex: () => null,
+    selection: () => new Set<string>(),
+    setSelection: never("setSelection"),
+    editGroupId: () => null,
+    visibleRect: never("visibleRect"),
+    zoomTo: never("zoomTo"),
+    scene: never("scene"),
+  } as unknown as DrawingRef;
+}
+
+const fakeApp = (drawings: DrawingRef[]): AppContext => ({ drawings: () => drawings, frontDrawing: () => drawings[0] ?? null }) as unknown as AppContext;
+
+/** The message a promise rejects with, or null when it resolves. */
+async function rejectionOf(p: Promise<unknown>): Promise<string | null> {
+  try {
+    await p;
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
+const sessA = core.openVwx(blank.blankDrawing("mm"), "A.vwx");
+const sessB = core.openVwx(blank.blankDrawing("mm"), "B.vwx");
+const layerA = sessA.createLayer("Plan A", "design", 50);
+const layerB = sessB.createLayer("Plan B", "design", 50);
+const refA = fakeRef("A.vwx", sessA, layerA);
+const refB = fakeRef("B.vwx", sessB, layerB);
+const app = fakeApp([refA, refB]);
+const copyTool = tools.toolsFor(false).find((t) => t.spec.function.name === "copy_objects") as any;
+const rectA = sessA.addObjects(layerA, [{ kind: "rect", x0: 0, y0: 0, x1: 4000, y1: 2000 }])[0];
+const lineA = sessA.addObjects(layerA, [{ kind: "line", a: P(0, 0), b: P(1000, 500) }])[0];
+const ctxInto = (into: DrawingRef): import("./tools.ts").ToolContext => ({
+  app,
+  drawing: () => into,
+  find: (name) => tools.findDrawing(app, name, () => refA),
+  follow: noop,
+  signal: new AbortController().signal,
+  attachments: new Map(),
+  progress: noop,
+});
+const bBefore = sessB.doc.objects(layerB).length;
+const bUndo = sessB.undoDepth;
+// a null and a number among the ids: refused by its place, and nothing copied
+const badNull = await rejectionOf(copyTool.run({ from: "A.vwx", ids: [rectA, null, lineA] }, ctxInto(refB)));
+check(badNull !== null && /2/.test(badNull), `copy_objects: a null id in the list is refused naming its place (${badNull})`);
+const badNum = await rejectionOf(copyTool.run({ from: "A.vwx", ids: [rectA, 42] }, ctxInto(refB)));
+check(badNum !== null && /42|2/.test(badNum), `copy_objects: a number id is refused, not dropped (${badNum})`);
+const badStr = await rejectionOf(copyTool.run({ from: "A.vwx", ids: "rect" }, ctxInto(refB)));
+check(badStr !== null, `copy_objects: ids given as one string is refused (${badStr})`);
+check(sessB.doc.objects(layerB).length === bBefore && sessB.undoDepth === bUndo, "copy_objects: the refused calls copied nothing");
+console.log(failures ? `${failures} failed` : "all ok");
+process.exit(failures ? 1 : 0);

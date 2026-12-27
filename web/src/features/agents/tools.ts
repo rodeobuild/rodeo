@@ -240,6 +240,15 @@ function ids(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
+/** The ids a tool acts on, refused by name when one isn't an id: a null or a number is not dropped from the list. */
+function idList(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new Error("ids is a list of object ids");
+  const bad = v.findIndex((x) => typeof x !== "string");
+  if (bad >= 0) throw new Error(`ids must be text: item ${bad + 1} is ${JSON.stringify(v[bad]) ?? String(v[bad])}`);
+  return v as string[];
+}
+
 /** A box with a margin round it, so what it holds doesn't touch the view's edges. */
 function pad(b: BBox, share = 0.08): BBox {
   const m = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1) * share;
@@ -903,7 +912,7 @@ const TOOLS: Tool[] = [
     async run(a, ctx) {
       const src = ctx.find(a.from);
       const into = ctx.drawing();
-      const list = ids(a.ids);
+      const list = idList(a.ids);
       if (!list.length) throw new Error("ids is required");
       const missing = list.filter((id) => !src.session.doc.object(id));
       if (missing.length) throw new Error(`${missing.length} of the ids aren't objects in ${drawingName(ctx.app, src)}: ${missing.slice(0, 5).join(", ")}`);
@@ -988,7 +997,7 @@ const TOOLS: Tool[] = [
     ),
     label: () => "Looking at the plan",
     async run(a, ctx) {
-      const pic = lookPlan(ctx.drawing(), { ids: ids(a.ids), box: box(a.box), frame: a.frame === "view" ? "view" : "extent", layerId: typeof a.layerId === "string" ? a.layerId : undefined, size: num(a.size, 1280), showSelection: a.showSelection === true });
+      const pic = lookPlan(ctx.drawing(), { ids: idList(a.ids), box: box(a.box), frame: a.frame === "view" ? "view" : "extent", layerId: typeof a.layerId === "string" ? a.layerId : undefined, size: num(a.size, 1280), showSelection: a.showSelection === true });
       return { text: pic.caption, images: [pic] };
     },
   },
@@ -1073,7 +1082,7 @@ const TOOLS: Tool[] = [
       const d = ctx.drawing();
       if (cameraIs2d(a)) {
         ctx.app.show2d();
-        const list = ids(a.ids);
+        const list = idList(a.ids);
         const b = list.length ? boundsOfAll(session(ctx).doc, list) : box(a.box);
         if (list.length && !b) throw new Error("none of those objects has a place in the plan");
         if (b) await d.zoomTo(pad(b));
@@ -1083,7 +1092,7 @@ const TOOLS: Tool[] = [
       }
       const text = await moveCamera(ctx.app, {
         ...pointed(a),
-        ids: ids(a.ids),
+        ids: idList(a.ids),
         exploded: explodedOf(a.exploded),
         zoom: typeof a.zoom === "number" ? a.zoom : undefined,
         orbit: typeof a.orbit === "number" ? a.orbit : undefined,
@@ -1111,7 +1120,7 @@ const TOOLS: Tool[] = [
       const key = typeof a.layerId === "string" ? a.layerId : "";
       const layer = key ? (s.doc.layers().find((l) => l.id === key) ?? s.doc.layers().find((l) => l.name === key)) : undefined;
       if (key && !layer) throw new Error(`no layer ${key}`);
-      const only = new Set(ids(a.ids));
+      const only = new Set(idList(a.ids));
       // neither: the whole model as the user sees it
       const shown3d = !layer && !only.size ? new Set(s.doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id)) : null;
       const on = s.doc.model3d().filter((m) => (!layer || m.layerId === layer.id) && (!shown3d || shown3d.has(m.layerId)));
@@ -1296,7 +1305,7 @@ const TOOLS: Tool[] = [
         case "state":
           return { text: toText(editorState(ctx)) };
         case "select": {
-          const list = ids(a.ids);
+          const list = idList(a.ids);
           const doc = session(ctx).doc;
           const layers = new Set(list.map((id) => doc.object(id)?.layerId).filter(Boolean));
           if (layers.size === 1) {
@@ -1307,7 +1316,7 @@ const TOOLS: Tool[] = [
           return { text: `Selected ${kept.length} of ${list.length}${kept.length < list.length ? " (only objects directly on the active layer, outside groups, can be selected)" : ""}.` };
         }
         case "zoom_to": {
-          const b = boundsOfAll(session(ctx).doc, ids(a.ids));
+          const b = boundsOfAll(session(ctx).doc, idList(a.ids));
           if (!b) throw new Error("none of those objects has a place in the plan");
           app.show2d();
           await d.zoomTo(pad(b));
@@ -1450,8 +1459,8 @@ const TOOLS: Tool[] = [
       const key = str(a.layerId, "layerId");
       const layer = s.doc.layers().find((l) => l.id === key) ?? s.doc.layers().find((l) => l.name === key);
       if (!layer || layer.kind !== "design") throw new Error(`no design layer ${key}`);
-      const segments = lineWork(s.doc, layer.id, new Set(ids(a.ids)));
-      if (segments.length < 3) throw new Error(`${layer.name} has ${segments.length} straight lines to work from${ids(a.ids).length ? " among those objects" : ""}`);
+      const segments = lineWork(s.doc, layer.id, new Set(idList(a.ids)));
+      if (segments.length < 3) throw new Error(`${layer.name} has ${segments.length} straight lines to work from${idList(a.ids).length ? " among those objects" : ""}`);
       if (segments.length > AXO_LINES) throw new Error(`${layer.name} has ${segments.length} straight lines, more than ${AXO_LINES} at once: give ids for part of it (one building or group)`);
       ctx.progress(`${segments.length} lines`);
       const m = unprojectIso(segments, { scale: typeof a.scale === "number" && a.scale > 0 ? a.scale : undefined, tolerance: typeof a.tolerance === "number" && a.tolerance > 0 ? a.tolerance : undefined });
@@ -1508,9 +1517,9 @@ const TOOLS: Tool[] = [
     async run(a, ctx) {
       const s = session(ctx);
       const layer = designLayer(s.doc, str(a.layerId, "layerId"));
-      const segments = lineWork(s.doc, layer.id, new Set(ids(a.ids)));
+      const segments = lineWork(s.doc, layer.id, new Set(idList(a.ids)));
       const axes = findAxes(segments);
-      if (!axes) return { text: `${layer.name}'s lines${ids(a.ids).length ? " among those objects" : ""} don't run along three directions, so they can't be measured as an axonometric drawing`, error: true };
+      if (!axes) return { text: `${layer.name}'s lines${idList(a.ids).length ? " among those objects" : ""} don't run along three directions, so they can't be measured as an axonometric drawing`, error: true };
       const deg = (p: { x: number; y: number }): number => Math.round(((Math.atan2(p.y, p.x) * 180) / Math.PI + 360) % 360 * 10) / 10;
       const readings: unknown[] = [];
       // the readings are taken in one call once the lines are gathered (readDrawnAll), in the same order and up to the same 300
@@ -1521,7 +1530,7 @@ const TOOLS: Tool[] = [
           readings.push(null);
         }
       };
-      for (const id of ids(a.lines)) {
+      for (const id of idList(a.lines)) {
         const o = s.doc.object(id);
         const pts = o?.shape?.points ?? [];
         if (!o || pts.length < 2) {
@@ -1569,8 +1578,8 @@ const TOOLS: Tool[] = [
     async run(a, ctx) {
       const s = session(ctx);
       const layer = designLayer(s.doc, str(a.layerId, "layerId"));
-      const input = planInput(s.doc, layer.id, new Set(ids(a.ids)));
-      if (!input.segments.length) return { text: `${layer.name} has no straight lines${ids(a.ids).length ? " among those objects" : ""} to read a plan from`, error: true };
+      const input = planInput(s.doc, layer.id, new Set(idList(a.ids)));
+      if (!input.segments.length) return { text: `${layer.name} has no straight lines${idList(a.ids).length ? " among those objects" : ""} to read a plan from`, error: true };
       const r = readPlan(input);
       const forBuild = wallPaths(r).map((w) => ({ kind: "walls", path: w.path, closed: w.closed, thickness: w.thickness, openings: w.openings }));
       return { text: toText(rounded({ layer: layer.name, ...r, forBuild })) };
