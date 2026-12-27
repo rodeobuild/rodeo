@@ -2,7 +2,7 @@
 // parameters and locals dynamically (saved and restored around the call). Built-ins are registered with def
 // and defSpecial; the core and list families come from builtins/.
 
-import { CatchAllError, Cons, LispError, Subr, Sym, T, Usubr, checkArgs, equalVals, fromArray, int, isTrue, str, sym, toArray, typeName, type Val } from "./types.ts";
+import { CatchAllError, Cons, LispError, LispExit, Subr, Sym, T, Usubr, checkArgs, equalVals, fromArray, int, isTrue, str, sym, toArray, typeName, type Val } from "./types.ts";
 import { prin1 } from "./printer.ts";
 import { read } from "./reader.ts";
 import * as core from "./builtins/core.ts";
@@ -144,6 +144,7 @@ export class Interp {
         last = await this.eval(forms[i]);
       } catch (e) {
         const err = normalize(e);
+        if (err instanceof LispExit) return err.value;
         if (err.line === undefined) err.line = lines[i];
         if (err.file === undefined && fileName !== undefined) err.file = fileName;
         throw err;
@@ -161,6 +162,7 @@ export class Interp {
       return await this.invoke(fn, []);
     } catch (e) {
       const err = normalize(e);
+      if (err instanceof LispExit) return err.value;
       await this.reportError(err);
       throw err;
     }
@@ -461,7 +463,7 @@ function installEvaluatorFunctions(it: Interp): void {
       return await me.apply(a[0], toArray(a[1]));
     } catch (e) {
       const err = normalize(e);
-      if (me.stopped) throw err;
+      if (me.stopped || err instanceof LispExit) throw err;
       return new CatchAllError(err.message);
     }
   });

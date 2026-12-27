@@ -20,6 +20,20 @@ export class LispError extends Error {
   }
 }
 
+/**
+ * vl-exit-with-value: the program ends here and gives the value, without an error. *error* is not called
+ * and nothing is shown; the file or command that was running gives the value as its result.
+ */
+export class LispExit extends LispError {
+  readonly value: Val;
+
+  constructor(value: Val) {
+    super("quit / exit abort");
+    this.name = "LispExit";
+    this.value = value;
+  }
+}
+
 export class Sym {
   readonly name: string;
 

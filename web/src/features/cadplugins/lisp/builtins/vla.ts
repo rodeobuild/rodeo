@@ -15,7 +15,7 @@ import type { Interp } from "../eval.ts";
 import { enameFor } from "../dxf.ts";
 import { needDoc } from "../host.ts";
 import { prin1 } from "../printer.ts";
-import { Cons, Ename, LispError, Subr, Sym, T, Usubr, VlaObject, checkArgs, fromArray, sym, toArray, type Val } from "../types.ts";
+import { Cons, Ename, LispError, LispExit, Subr, Sym, T, Usubr, VlaObject, checkArgs, fromArray, sym, toArray, type Val } from "../types.ts";
 import { callMember, defineAllKinds, entityObject, findMethod, findProp, itemsOf, kindHasMethod, kindHasPut, kindHasProp, kindMembers, memberKey, stateOf } from "../vla/objects.ts";
 import { installCurves } from "../vla/curves.ts";
 import { asVariant, plain, install as installVariants } from "../vla/variants.ts";
@@ -489,7 +489,7 @@ export function install(it: Interp): void {
   });
   it.def("VL-EXIT-WITH-VALUE", (a) => {
     checkArgs(a, 1);
-    throw new LispError("quit / exit abort");
+    throw new LispExit(a[0] ?? null);
   });
 
   // Reactors: making one keeps it; vlr-add makes it take effect.

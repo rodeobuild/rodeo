@@ -501,6 +501,12 @@ async function main(): Promise<void> {
   await ev("(vl-doc-set 'dv 7)");
   await int("(vl-doc-ref 'dv)", 7, "a document variable keeps a value");
   await errs("(vl-exit-with-error \"boom\")", "quit / exit abort", "vl-exit-with-error stops the program");
+  // vl-exit-with-value ends the program with its value: no error, and a local *error* is not called
+  {
+    const kx = kit();
+    const got = await kx.it.run('(defun *error* (m) (princ "[handler]")) (vl-exit-with-value 3)');
+    ok(String(got) === "3" && kx.printed() === "", `vl-exit-with-value gives its value without *error*: got ${String(got)}`);
+  }
 
   // ---- the utility, with answers the drawing gives ----
   const k3 = kit({ answers: [[10, 20, 0], "abc"] });
