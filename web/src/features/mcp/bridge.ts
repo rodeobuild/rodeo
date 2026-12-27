@@ -9,11 +9,13 @@
 import { appContext, documentSource, onDocument, type AppContext, type DrawingRef } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { store } from "../../app/state.ts";
+import { note, reportFailure } from "../../app/reports.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { currentUser, onUser, serverConfig, userReady } from "../../platform/api.ts";
 import type { Picture } from "../agents/look.ts";
 import type { findDrawing, OutFile, Tool, ToolContext, ToolOutput } from "../agents/tools.ts";
 import { connectionCount, connectionHeld, onTokensChanged, tokensApi } from "./api.ts";
+import { loadPart, ToolsLoadError } from "./loadPart.ts";
 import {
   CLOSE_REPLACED,
   CLOSE_TOO_MANY,
@@ -167,6 +169,13 @@ let generation = 0;
 let started = false;
 let retries = 0;
 let retryTimer: number | undefined;
+/**
+ * How often a part of the agent tools would not load. WebKit keeps a module whose fetch failed for the life of the page
+ * (every later import of its address fails the same way), while Chromium fetches it again, so a few tries ride out a
+ * dropped line and then the bridge stops on this page.
+ */
+let toolsFailed = 0;
+const TOOLS_TRIES = 4;
 const queue: CallMessage[] = [];
 let current: { readonly id: string; readonly ctl: AbortController } | null = null;
 let pumping = false;
@@ -283,7 +292,7 @@ function recheck(): void {
 
 /** Opens the socket, unless one is open or opening already. */
 function connect(): void {
-  if (socket || opening) return;
+  if (socket || opening || toolsFailed >= TOOLS_TRIES) return;
   opening = true;
   clearRetry();
   set({ status: "connecting" });
@@ -295,9 +304,16 @@ async function open(gen: number): Promise<void> {
   let tools: Toolset;
   try {
     tools = await loadTools();
-  } catch {
+  } catch (err) {
     if (gen !== generation) return;
     opening = false;
+    if (err instanceof ToolsLoadError && ++toolsFailed >= TOOLS_TRIES) {
+      // stops here: one note and one report, and no more tries on this page
+      set({ status: "off" });
+      note(`agent tools: ${err.module} would not load: ${err.message}`);
+      reportFailure("agent-tools", err.cause, { module: err.module });
+      return;
+    }
     set({ status: "offline" });
     scheduleRetry();
     return;
@@ -423,7 +439,11 @@ async function loadTools(): Promise<Toolset> {
   if (toolset) return toolset;
   const app = appContext();
   if (!app) throw new Error("Rodeo isn't running yet");
-  const [tools, prompt, docs] = await Promise.all([import("../agents/tools.ts"), import("../agents/prompt.ts"), import("../agents/apidocs.ts")]);
+  const [tools, prompt, docs] = await Promise.all([
+    loadPart("../agents/tools.ts", () => import("../agents/tools.ts")),
+    loadPart("../agents/prompt.ts", () => import("../agents/prompt.ts")),
+    loadPart("../agents/apidocs.ts", () => import("../agents/apidocs.ts")),
+  ]);
   const list = tools.toolsFor(false);
   const byName = new Map(list.map((t) => [t.spec.function.name, t]));
   const reads = tools.docMembers().filter((n) => docs.methodNames("VwxDocument").includes(n) || n === "info");
