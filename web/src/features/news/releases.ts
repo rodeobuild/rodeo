@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-27T12:14:00Z",
+    "rooms-lift-shafts",
+    "Room areas leave out lift shafts",
+    `A Space's net area leaves out walls standing free in the room, like those round a lift shaft.
+- Click inside the lift shaft to make it a Space of its own.`,
+    "building",
+  ),
+  release(
     "2026-12-27T12:13:00Z",
     "dxf-dwg-as-drawn",
     "DXF and DWG files as drawn",
@@ -30,7 +38,8 @@ export const RELEASES: readonly Release[] = [
 - A survey's spot heights and contours keep their heights, ready for a site model.
 - Leaders have their arrowheads.
 - Drawings from Release 10 to 12 open with their layouts.
-- Dimensions show even when the file left out how they were drawn.`,
+- Dimensions show even when the file left out how they were drawn.
+- A cropped viewport keeps its shape in a DXF you export.`,
     "sheet",
   ),
   release(
@@ -42,7 +51,9 @@ export const RELEASES: readonly Release[] = [
 - Trim, Split, Connect and Offset work on ellipses.
 - Quadrants are a snap of their own, on arcs and rounded corners too.
 - A dimension you copy, flip or turn with its object stays with it.
-- An object you trim, fillet or reshape keeps its name and data.`,
+- An object you trim, fillet or reshape keeps its name and data.
+- Click anywhere on a thick line to pick it.
+- In 3D, Fit to Objects frames 2D objects too.`,
     "snap",
   ),
   release(
@@ -67,7 +78,9 @@ export const RELEASES: readonly Release[] = [
     "Parasolid, Shapr3D and Plasticity files open",
     `They come in as solids, through File › Import or by dropping them on the window.
 - SketchUp 3, 4 and 5 files open, and SketchUp 2017 files keep every group.
-- Cutting a mesh leaves no open seams.`,
+- Cutting a mesh leaves no open seams.
+- A .zip with one drawing in it opens that drawing.
+- A .ply scan without colours shows its intensity.`,
     "solids",
   ),
   release(

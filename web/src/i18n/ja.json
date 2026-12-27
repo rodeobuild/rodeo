@@ -25924,5 +25924,14 @@
   "{0} views in 3D are drawn as plans": "3Dのビュー{0}個は平面図として描かれます",
   "{0} view in 3D is drawn as a plan": "3Dのビュー{0}個は平面図として描かれます",
   "{0} viewports' clip shapes couldn't be read": "{0}個のビューポートのクリップ形状を読み取れませんでした",
-  "{0} viewport's clip shape couldn't be read": "{0}個のビューポートのクリップ形状を読み取れませんでした"
+  "{0} viewport's clip shape couldn't be read": "{0}個のビューポートのクリップ形状を読み取れませんでした",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0}にはRodeoで開けるファイルが{1}個あります。解凍して、必要なファイルを開いてください。",
+  "Room areas leave out lift shafts": "部屋の面積からエレベーターシャフトを除外",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "スペースの正味面積は、エレベーターシャフトの周囲のように、部屋の中に独立して立つ壁を除いて計算します。",
+  "Click inside the lift shaft to make it a Space of its own.": "エレベーターシャフトの内側をクリックすると、独立したスペースになります。",
+  "A cropped viewport keeps its shape in a DXF you export.": "クロップしたビューポートは、書き出したDXFでも形を保ちます。",
+  "Click anywhere on a thick line to pick it.": "太い線は、どこをクリックしても選択できます。",
+  "In 3D, Fit to Objects frames 2D objects too.": "3Dの「オブジェクトに合わせる」は、2Dオブジェクトも画面に収めます。",
+  "A .zip with one drawing in it opens that drawing.": "図面が1つだけ入った.zipは、その図面を開きます。",
+  "A .ply scan without colours shows its intensity.": "色のない.plyスキャンは、強度を表示します。"
 }

@@ -25860,5 +25860,14 @@
   "{0} views in 3D are drawn as plans": "{0} 个三维视图按平面图绘制",
   "{0} view in 3D is drawn as a plan": "{0} 个三维视图按平面图绘制",
   "{0} viewports' clip shapes couldn't be read": "无法读取 {0} 个视口的剪裁形状",
-  "{0} viewport's clip shape couldn't be read": "无法读取 {0} 个视口的剪裁形状"
+  "{0} viewport's clip shape couldn't be read": "无法读取 {0} 个视口的剪裁形状",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} 中有 {1} 个 Rodeo 可以打开的文件：请解压后打开所需的文件。",
+  "Room areas leave out lift shafts": "房间面积不计入电梯井",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "空间的净面积不计入房间内独立的墙体，例如电梯井四周的墙。",
+  "Click inside the lift shaft to make it a Space of its own.": "在电梯井内单击，可将其设为单独的空间。",
+  "A cropped viewport keeps its shape in a DXF you export.": "裁剪过的视口在导出的 DXF 中保持其形状。",
+  "Click anywhere on a thick line to pick it.": "单击粗线的任意位置即可选中它。",
+  "In 3D, Fit to Objects frames 2D objects too.": "在 3D 中，“适合对象”也会显示 2D 对象。",
+  "A .zip with one drawing in it opens that drawing.": "只含一个图形的 .zip 会直接打开该图形。",
+  "A .ply scan without colours shows its intensity.": "没有颜色的 .ply 扫描会显示其强度。"
 }

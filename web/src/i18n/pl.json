@@ -25782,5 +25782,14 @@
   "{0} views in 3D are drawn as plans": "Widoki 3D narysowane jako rzuty: {0}",
   "{0} view in 3D is drawn as a plan": "{0} widok 3D narysowano jako rzut",
   "{0} viewports' clip shapes couldn't be read": "Nie udało się odczytać kształtów kadrowania rzutni: {0}",
-  "{0} viewport's clip shape couldn't be read": "Nie udało się odczytać kształtu kadrowania {0} rzutni"
+  "{0} viewport's clip shape couldn't be read": "Nie udało się odczytać kształtu kadrowania {0} rzutni",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} zawiera pliki, które otwiera Rodeo ({1}): rozpakuj i otwórz wybrany.",
+  "Room areas leave out lift shafts": "Powierzchnie pomieszczeń bez szybów windowych",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "Powierzchnia netto pomieszczenia pomija wolnostojące ściany w środku, na przykład wokół szybu windowego.",
+  "Click inside the lift shaft to make it a Space of its own.": "Kliknij wewnątrz szybu windowego, aby zrobić z niego osobne pomieszczenie.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Przycięta rzutnia zachowuje swój kształt w eksportowanym pliku DXF.",
+  "Click anywhere on a thick line to pick it.": "Kliknij grubą linię w dowolnym miejscu, aby ją zaznaczyć.",
+  "In 3D, Fit to Objects frames 2D objects too.": "W 3D polecenie Dopasuj do obiektów kadruje też obiekty 2D.",
+  "A .zip with one drawing in it opens that drawing.": "Plik .zip z jednym rysunkiem otwiera ten rysunek.",
+  "A .ply scan without colours shows its intensity.": "Skan .ply bez kolorów pokazuje swoją intensywność."
 }

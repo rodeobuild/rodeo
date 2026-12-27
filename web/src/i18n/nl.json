@@ -25896,5 +25896,14 @@
   "{0} views in 3D are drawn as plans": "{0} aanzichten in 3D worden als plattegrond getekend",
   "{0} view in 3D is drawn as a plan": "{0} aanzicht in 3D wordt als plattegrond getekend",
   "{0} viewports' clip shapes couldn't be read": "De bijsnijdvormen van {0} viewports konden niet worden gelezen",
-  "{0} viewport's clip shape couldn't be read": "De bijsnijdvorm van {0} viewport kon niet worden gelezen"
+  "{0} viewport's clip shape couldn't be read": "De bijsnijdvorm van {0} viewport kon niet worden gelezen",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} bevat {1} bestanden die Rodeo opent: pak het uit en open het gewenste bestand.",
+  "Room areas leave out lift shafts": "Ruimteoppervlakten zonder liftschachten",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "De netto-oppervlakte van een Ruimte laat vrijstaande wanden in de ruimte weg, zoals die rond een liftschacht.",
+  "Click inside the lift shaft to make it a Space of its own.": "Klik in de liftschacht om er een eigen Ruimte van te maken.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Een bijgesneden viewport houdt zijn vorm in een geëxporteerde DXF.",
+  "Click anywhere on a thick line to pick it.": "Klik ergens op een dikke lijn om die te selecteren.",
+  "In 3D, Fit to Objects frames 2D objects too.": "In 3D brengt Passend om objecten ook 2D-objecten in beeld.",
+  "A .zip with one drawing in it opens that drawing.": "Een .zip met één tekening erin opent die tekening.",
+  "A .ply scan without colours shows its intensity.": "Een .ply-scan zonder kleuren toont de intensiteit."
 }

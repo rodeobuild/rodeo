@@ -25931,5 +25931,14 @@
   "{0} views in 3D are drawn as plans": "3D 뷰 {0}개는 평면도로 그려집니다",
   "{0} view in 3D is drawn as a plan": "3D 뷰 {0}개는 평면도로 그려집니다",
   "{0} viewports' clip shapes couldn't be read": "뷰포트 {0}개의 클립 모양을 읽을 수 없습니다",
-  "{0} viewport's clip shape couldn't be read": "뷰포트 {0}개의 클립 모양을 읽을 수 없습니다"
+  "{0} viewport's clip shape couldn't be read": "뷰포트 {0}개의 클립 모양을 읽을 수 없습니다",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0}에는 Rodeo에서 열 수 있는 파일이 {1}개 있습니다. 압축을 풀고 원하는 파일을 여세요.",
+  "Room areas leave out lift shafts": "방 면적에서 엘리베이터 샤프트 제외",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "공간의 순면적은 엘리베이터 샤프트를 둘러싼 벽처럼 방 안에 따로 서 있는 벽을 뺍니다.",
+  "Click inside the lift shaft to make it a Space of its own.": "엘리베이터 샤프트 안쪽을 클릭하면 별도의 공간이 됩니다.",
+  "A cropped viewport keeps its shape in a DXF you export.": "자른 뷰포트는 내보낸 DXF에서도 모양을 유지합니다.",
+  "Click anywhere on a thick line to pick it.": "두꺼운 선은 어디를 클릭해도 선택됩니다.",
+  "In 3D, Fit to Objects frames 2D objects too.": "3D에서 오브젝트에 맞춤은 2D 오브젝트도 화면에 맞춥니다.",
+  "A .zip with one drawing in it opens that drawing.": "도면이 하나만 든 .zip은 그 도면을 엽니다.",
+  "A .ply scan without colours shows its intensity.": "색상이 없는 .ply 스캔은 강도를 표시합니다."
 }

@@ -26086,5 +26086,14 @@
   "{0} views in 3D are drawn as plans": "{0} góc nhìn 3D được vẽ thành mặt bằng",
   "{0} view in 3D is drawn as a plan": "{0} góc nhìn 3D được vẽ thành mặt bằng",
   "{0} viewports' clip shapes couldn't be read": "Không đọc được hình cắt của {0} viewport",
-  "{0} viewport's clip shape couldn't be read": "Không đọc được hình cắt của {0} viewport"
+  "{0} viewport's clip shape couldn't be read": "Không đọc được hình cắt của {0} viewport",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} chứa {1} tệp mà Rodeo mở được: hãy giải nén rồi mở tệp bạn muốn.",
+  "Room areas leave out lift shafts": "Diện tích phòng không tính giếng thang máy",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "Diện tích thực của một Không gian không tính các tường đứng riêng trong phòng, như tường quanh giếng thang máy.",
+  "Click inside the lift shaft to make it a Space of its own.": "Nhấp vào trong giếng thang máy để biến nó thành một Không gian riêng.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Viewport đã cắt xén giữ nguyên hình dạng trong tệp DXF bạn xuất.",
+  "Click anywhere on a thick line to pick it.": "Nhấp vào bất kỳ đâu trên nét dày để chọn nó.",
+  "In 3D, Fit to Objects frames 2D objects too.": "Trong 3D, Vừa đối tượng cũng đưa đối tượng 2D vào khung nhìn.",
+  "A .zip with one drawing in it opens that drawing.": "Tệp .zip chỉ có một bản vẽ sẽ mở bản vẽ đó.",
+  "A .ply scan without colours shows its intensity.": "Bản quét .ply không có màu sẽ hiện cường độ."
 }

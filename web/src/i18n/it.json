@@ -25916,5 +25916,14 @@
   "{0} views in 3D are drawn as plans": "{0} viste 3D sono disegnate come piante",
   "{0} view in 3D is drawn as a plan": "{0} vista 3D è disegnata come pianta",
   "{0} viewports' clip shapes couldn't be read": "{0} forme di ritaglio di viewport non si sono potute leggere",
-  "{0} viewport's clip shape couldn't be read": "{0} forma di ritaglio di viewport non si è potuta leggere"
+  "{0} viewport's clip shape couldn't be read": "{0} forma di ritaglio di viewport non si è potuta leggere",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} contiene {1} file che Rodeo apre: estrailo e apri quello che vuoi.",
+  "Room areas leave out lift shafts": "Le aree dei locali escludono i vani ascensore",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "L'area netta di uno Spazio esclude i muri isolati nel locale, come quelli attorno a un vano ascensore.",
+  "Click inside the lift shaft to make it a Space of its own.": "Fai clic dentro il vano ascensore per farne uno Spazio a sé.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Un viewport ritagliato mantiene la sua forma nel DXF esportato.",
+  "Click anywhere on a thick line to pick it.": "Fai clic in un punto qualsiasi di una linea spessa per selezionarla.",
+  "In 3D, Fit to Objects frames 2D objects too.": "In 3D, Adatta agli oggetti inquadra anche gli oggetti 2D.",
+  "A .zip with one drawing in it opens that drawing.": "Un .zip con un solo disegno apre quel disegno.",
+  "A .ply scan without colours shows its intensity.": "Una scansione .ply senza colori mostra la sua intensità."
 }

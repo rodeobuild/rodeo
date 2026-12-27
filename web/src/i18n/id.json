@@ -26092,5 +26092,14 @@
   "{0} views in 3D are drawn as plans": "{0} tampilan 3D digambar sebagai denah",
   "{0} view in 3D is drawn as a plan": "{0} tampilan 3D digambar sebagai denah",
   "{0} viewports' clip shapes couldn't be read": "Bentuk potong {0} viewport tidak dapat dibaca",
-  "{0} viewport's clip shape couldn't be read": "Bentuk potong {0} viewport tidak dapat dibaca"
+  "{0} viewport's clip shape couldn't be read": "Bentuk potong {0} viewport tidak dapat dibaca",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0} berisi {1} file yang bisa dibuka Rodeo: ekstrak lalu buka yang Anda inginkan.",
+  "Room areas leave out lift shafts": "Luas ruangan tidak menghitung ruang luncur lift",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "Luas bersih sebuah Ruang tidak menghitung dinding yang berdiri bebas di dalamnya, seperti di sekeliling ruang luncur lift.",
+  "Click inside the lift shaft to make it a Space of its own.": "Klik di dalam ruang luncur lift untuk menjadikannya Ruang tersendiri.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Viewport yang dipangkas tetap berbentuk sama di DXF yang Anda ekspor.",
+  "Click anywhere on a thick line to pick it.": "Klik di mana saja pada garis tebal untuk memilihnya.",
+  "In 3D, Fit to Objects frames 2D objects too.": "Di 3D, Sesuaikan ke objek juga membingkai objek 2D.",
+  "A .zip with one drawing in it opens that drawing.": "File .zip yang berisi satu gambar membuka gambar itu.",
+  "A .ply scan without colours shows its intensity.": "Pindaian .ply tanpa warna menampilkan intensitasnya."
 }

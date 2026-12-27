@@ -25937,5 +25937,14 @@
   "{0} views in 3D are drawn as plans": "{0} adet 3B görünüm plan olarak çizildi",
   "{0} view in 3D is drawn as a plan": "{0} adet 3B görünüm plan olarak çizildi",
   "{0} viewports' clip shapes couldn't be read": "{0} görünüm penceresinin kırpma şekli okunamadı",
-  "{0} viewport's clip shape couldn't be read": "{0} görünüm penceresinin kırpma şekli okunamadı"
+  "{0} viewport's clip shape couldn't be read": "{0} görünüm penceresinin kırpma şekli okunamadı",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "{0}, Rodeo'nun açtığı {1} dosya içeriyor: arşivi açıp istediğinizi seçin.",
+  "Room areas leave out lift shafts": "Oda alanları asansör kuyularını saymaz",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "Bir Mekânın net alanı, asansör kuyusunu çevreleyenler gibi odada serbest duran duvarları saymaz.",
+  "Click inside the lift shaft to make it a Space of its own.": "Asansör kuyusunu ayrı bir Mekân yapmak için içine tıklayın.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Kırpılmış bir görünüm penceresi, dışa aktardığınız DXF'de şeklini korur.",
+  "Click anywhere on a thick line to pick it.": "Kalın bir çizgiyi seçmek için herhangi bir yerine tıklayın.",
+  "In 3D, Fit to Objects frames 2D objects too.": "3B'de Nesnelere sığdır, 2B nesneleri de çerçeveler.",
+  "A .zip with one drawing in it opens that drawing.": "İçinde tek çizim olan bir .zip o çizimi açar.",
+  "A .ply scan without colours shows its intensity.": "Renksiz bir .ply taraması yoğunluğunu gösterir."
 }

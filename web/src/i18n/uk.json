@@ -25944,5 +25944,14 @@
   "{0} views in 3D are drawn as plans": "3D-видів, накреслених як плани: {0}",
   "{0} view in 3D is drawn as a plan": "{0} 3D-вид накреслено як план",
   "{0} viewports' clip shapes couldn't be read": "Не вдалося прочитати форми обрізання видових екранів: {0}",
-  "{0} viewport's clip shape couldn't be read": "Не вдалося прочитати форму обрізання: {0} видовий екран"
+  "{0} viewport's clip shape couldn't be read": "Не вдалося прочитати форму обрізання: {0} видовий екран",
+  "{0} holds {1} files Rodeo opens: unzip it and open the one you want.": "У {0} є файли, які відкриває Rodeo ({1}): розпакуйте архів і відкрийте потрібний.",
+  "Room areas leave out lift shafts": "Площі приміщень без шахт ліфта",
+  "A Space's net area leaves out walls standing free in the room, like those round a lift shaft.": "Чиста площа приміщення не враховує стіни, що окремо стоять усередині, наприклад навколо шахти ліфта.",
+  "Click inside the lift shaft to make it a Space of its own.": "Клацніть усередині шахти ліфта, щоб зробити її окремим приміщенням.",
+  "A cropped viewport keeps its shape in a DXF you export.": "Обрізаний видовий екран зберігає форму в експортованому DXF.",
+  "Click anywhere on a thick line to pick it.": "Клацніть товсту лінію будь-де, щоб вибрати її.",
+  "In 3D, Fit to Objects frames 2D objects too.": "У 3D команда «Вписати об'єкти» показує й 2D-об'єкти.",
+  "A .zip with one drawing in it opens that drawing.": "Архів .zip з одним кресленням відкриває це креслення.",
+  "A .ply scan without colours shows its intensity.": "Скан .ply без кольорів показує інтенсивність."
 }
