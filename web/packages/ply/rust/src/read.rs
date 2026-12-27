@@ -365,6 +365,14 @@ struct Positions {
     rgb: Option<Vec<f64>>,
     alpha: Option<Vec<f64>>,
     uv: Option<Vec<f64>>,
+    /// the intensity as the file gives it, when the vertices have one and no colours; intensity_full is its scalar's full value
+    intensity: Option<Vec<f64>>,
+    intensity_full: f64,
+}
+
+/// The vertex properties a point cloud's intensity is read from, in the order a file names them (ply/src/read.ts's INTENSITY_PROPS).
+fn is_intensity_prop(name: &str) -> bool {
+    matches!(name, "intensity" | "scalar_Intensity" | "reflectance")
 }
 
 fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
@@ -377,12 +385,16 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
     let coloured = [3, 4, 5].iter().all(|s| slot.contains(s));
     let has_alpha = slot.contains(&6);
     let has_uv = slot.contains(&7) && slot.contains(&8);
+    // an intensity is kept only where the vertices have no colours (a coloured cloud shows its colours)
+    let i_prop: Option<usize> = if coloured { None } else { el.props.iter().position(|p| p.count.is_none() && is_intensity_prop(&p.name)) };
     let mut out = Positions {
         count: el.count,
         xyz: Vec::new(),
         rgb: coloured.then(Vec::new),
         alpha: has_alpha.then(Vec::new),
         uv: has_uv.then(Vec::new),
+        intensity: i_prop.map(|_| Vec::new()),
+        intensity_full: i_prop.map_or(1.0, |p| el.props[p].ty.full()),
     };
     let mut i = 0.0;
     while i < el.count {
@@ -390,8 +402,13 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
         let mut c3 = [0.0f64; 3];
         let mut a1 = 0.0f64;
         let mut t2 = [0.0f64; 2];
+        let mut i1 = 0.0f64;
         for (p, prop) in el.props.iter().enumerate() {
             let s = slot[p];
+            if Some(p) == i_prop {
+                i1 = v.next(prop.ty)?;
+                continue;
+            }
             if prop.count.is_some() || s < 0 {
                 skip_prop(prop, v)?;
                 continue;
@@ -413,6 +430,9 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
         }
         if let Some(uv) = out.uv.as_mut() {
             uv.extend_from_slice(&t2);
+        }
+        if let Some(iv) = out.intensity.as_mut() {
+            iv.push(i1);
         }
         i += 1.0;
     }
@@ -829,11 +849,39 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
         }
         let mut at: Vec<f64> = Vec::new();
         let mut colours: Option<Vec<u8>> = vertices.rgb.as_ref().map(|_| Vec::new());
+        // the intensity in 0 to 65535 (ply/src/read.ts): a float from 0 to 1 by 65535, a float past 1 scaled to its own range,
+        // an integer by its full value
+        let mut lo = 0.0;
+        let mut hi = vertices.intensity_full;
+        if let Some(iv) = vertices.intensity.as_ref() {
+            if vertices.intensity_full == 1.0 {
+                let mut top = f64::NEG_INFINITY;
+                let mut low = f64::INFINITY;
+                for &x in iv {
+                    if x > top {
+                        top = x;
+                    }
+                    if x < low {
+                        low = x;
+                    }
+                }
+                if top > 1.0 {
+                    lo = low;
+                    hi = top;
+                }
+            }
+        }
+        let mut ints: Vec<u16> = Vec::new();
         let mut i = 0.0;
         while i < nv {
             if ok(i) {
                 let k = i as usize * 3;
                 at.extend_from_slice(&xyz[k..k + 3]);
+                if let Some(iv) = vertices.intensity.as_ref() {
+                    let t = if hi > lo { (iv[i as usize] - lo) / (hi - lo) } else { 0.0 };
+                    let c = js::round(t * 65535.0);
+                    ints.push(if c.is_nan() { 0 } else { c.clamp(0.0, 65535.0) as u16 });
+                }
                 if let (Some(into), Some(rgb)) = (colours.as_mut(), vertices.rgb.as_ref()) {
                     // Math.round(v * 255) stored in a Uint8Array: v is 0..1, NaN stores 0
                     for a in 0..3 {
@@ -848,6 +896,9 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
             let mut c = Obj::new().set("tag", "Points").set("xyz", Value::F64s(at));
             if let Some(v) = colours.take() {
                 c.put("rgb", Value::Bytes(v));
+            }
+            if vertices.intensity.is_some() {
+                c.put("intensity", Value::U16s(ints));
             }
             clouds.push(c.into());
         }

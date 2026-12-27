@@ -134,7 +134,13 @@ interface Positions {
   rgb: Float64Array | null;
   alpha: Float64Array | null;
   uv: Float64Array | null;
+  /** the intensity as the file gives it (its own units), when the vertices have one and no colours; `intensityFull` is its scalar's full value */
+  intensity: Float64Array | null;
+  intensityFull: number;
 }
+
+/** The vertex properties a point cloud's intensity is read from, in the order a file names them. */
+const INTENSITY_PROPS = new Set(["intensity", "scalar_Intensity", "reflectance"]);
 
 /** A face as read: its corners' vertex indices, and its own colour, alpha and texture coordinates where it has them. */
 interface Poly {
@@ -249,10 +255,17 @@ function readVertices(el: Element, values: Values, size: number): Positions {
   const rgb = coloured ? new Float64Array(3 * n) : null;
   const alpha = slot.includes(6) ? new Float64Array(n) : null;
   const uv = slot.includes(7) && slot.includes(8) ? new Float64Array(2 * n) : null;
+  // an intensity is kept only where the vertices have no colours (a coloured cloud shows its colours)
+  const iProp = coloured ? -1 : el.props.findIndex((p) => !p.count && INTENSITY_PROPS.has(p.name));
+  const intensity = iProp >= 0 ? new Float64Array(n) : null;
   for (let i = 0; i < el.count; i++) {
     for (let p = 0; p < el.props.length; p++) {
       const prop = el.props[p];
       const s = slot[p];
+      if (intensity && p === iProp) {
+        intensity[i] = values.next(prop.type);
+        continue;
+      }
       if (prop.count || s < 0) {
         skipProp(prop, values);
         continue;
@@ -266,7 +279,7 @@ function readVertices(el: Element, values: Values, size: number): Positions {
       } else if (uv) uv[2 * i + s - 7] = v;
     }
   }
-  return { count: el.count, xyz, rgb, alpha, uv };
+  return { count: el.count, xyz, rgb, alpha, uv, intensity, intensityFull: iProp >= 0 ? el.props[iProp].type.full : 1 };
 }
 
 /**
@@ -431,7 +444,7 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
     }
   }
   if (!vertices) throw new Error("it has no vertices");
-  const { count: nv, xyz, rgb, alpha, uv } = vertices;
+  const { count: nv, xyz, rgb, alpha, uv, intensity, intensityFull } = vertices;
   const usable = (v: number): boolean =>
     Number.isInteger(v) && v >= 0 && v < nv && Number.isFinite(xyz[3 * v]) && Number.isFinite(xyz[3 * v + 1]) && Number.isFinite(xyz[3 * v + 2]);
 
@@ -500,7 +513,32 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
         }
         k++;
       }
-      clouds.push({ tag: "Points", xyz: at, ...(colours ? { rgb: colours } : {}) });
+      // the intensity in 0 to 65535, as E57 keeps it: a float from 0 to 1 by 65535, a float past 1 scaled to its own range
+      // (the least to 0, the most to 65535), and an integer by its full value (a byte by 255)
+      let lo = 0;
+      let hi = intensityFull;
+      if (intensity && intensityFull === 1) {
+        // a loop, not Math.max(...), which runs out of stack on a cloud of millions of points
+        let top = -Infinity;
+        let low = Infinity;
+        for (let i = 0; i < intensity.length; i++) {
+          if (intensity[i] > top) top = intensity[i];
+          if (intensity[i] < low) low = intensity[i];
+        }
+        if (top > 1) {
+          lo = low;
+          hi = top;
+        }
+      }
+      const scaled = intensity ? new Uint16Array(kept) : undefined;
+      if (intensity && scaled) {
+        for (let i = 0, k = 0; i < nv; i += stride) {
+          if (!usable(i)) continue;
+          const t = hi > lo ? (intensity[i] - lo) / (hi - lo) : 0;
+          scaled[k++] = Math.max(0, Math.min(65535, Math.round(t * 65535)));
+        }
+      }
+      clouds.push({ tag: "Points", xyz: at, ...(colours ? { rgb: colours } : {}), ...(scaled ? { intensity: scaled } : {}) });
     }
   }
 
