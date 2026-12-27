@@ -585,17 +585,43 @@ fn stitch(polys: Vec<Poly>, tol: f64) -> Vec<(Vec<f64>, bool)> {
 
 type Face = [u32; 3];
 
-/// indexed: corners shared by index, welded at `weld`, and the faces round them
+/// indexed: corners shared by index, welded at `weld`, and the faces round them. The same as csg.ts's: corners
+/// in cells two welds long, each looked for in its own cell and in those a weld across it reaches.
 fn indexed(tris: &[f64], weld: f64) -> (Vec<f64>, Vec<Option<Face>>) {
-    let mut ids: Map<Key3, u32> = Map::default();
+    let cell = 2.0 * weld;
+    let mut cells: Map<(i64, i64, i64), Vec<u32>> = Map::default();
     let mut at: Vec<f64> = Vec::new();
+    // the offsets (-1 and 0, or 0 and 1, or 0) of the cells a weld across a corner reaches, and how many
+    fn reach(c: f64, v: f64, cell: f64, weld: f64) -> ([i64; 2], usize) {
+        if v - c * cell < weld {
+            ([-1, 0], 2)
+        } else if (c + 1.0) * cell - v < weld {
+            ([0, 1], 2)
+        } else {
+            ([0, 0], 1)
+        }
+    }
     let mut corner = |i: usize, at: &mut Vec<f64>| -> u32 {
-        let k = weld_key(tris[i], tris[i + 1], tris[i + 2], weld);
-        *ids.entry(k).or_insert_with(|| {
-            let id = (at.len() / 3) as u32;
-            at.extend_from_slice(&tris[i..i + 3]);
-            id
-        })
+        let (x, y, z) = (tris[i], tris[i + 1], tris[i + 2]);
+        let (fx, fy, fz) = ((x / cell).floor(), (y / cell).floor(), (z / cell).floor());
+        let (rx, ry, rz) = (reach(fx, x, cell, weld), reach(fy, y, cell, weld), reach(fz, z, cell, weld));
+        for a in 0..rx.1 {
+            for b in 0..ry.1 {
+                for c in 0..rz.1 {
+                    let key = (fx as i64 + rx.0[a], fy as i64 + ry.0[b], fz as i64 + rz.0[c]);
+                    for &id in cells.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                        let p = &at[3 * id as usize..3 * id as usize + 3];
+                        if (p[0] - x).abs() <= weld && (p[1] - y).abs() <= weld && (p[2] - z).abs() <= weld {
+                            return id;
+                        }
+                    }
+                }
+            }
+        }
+        let id = (at.len() / 3) as u32;
+        at.extend_from_slice(&tris[i..i + 3]);
+        cells.entry((fx as i64, fy as i64, fz as i64)).or_default().push(id);
+        id
     };
     let mut faces = Vec::with_capacity(tris.len() / 9);
     for i in (0..tris.len().saturating_sub(8)).step_by(9) {

@@ -491,16 +491,29 @@ type Face = [number, number, number];
 
 /** Triangles as corners shared by index (welded at `weld`) and the faces round them. */
 function indexed(tris: ArrayLike<number>, weld: number): { at: number[]; faces: (Face | null)[] } {
-  const ids = new Map<string, number>();
+  // corners in cells two welds long, each looked for in its own cell and in those a weld across it reaches:
+  // two corners a hair apart across a cell's edge still share one (a grid of rounded keys split them, and
+  // left the faces round them open)
+  const cell = 2 * weld;
+  const cells = new Map<string, number[]>();
   const at: number[] = [];
+  const reach = (c: number, v: number): number[] => (v - c * cell < weld ? [-1, 0] : (c + 1) * cell - v < weld ? [0, 1] : [0]);
   const corner = (i: number): number => {
-    const k = `${Math.round(tris[i] / weld)},${Math.round(tris[i + 1] / weld)},${Math.round(tris[i + 2] / weld)}`;
-    let id = ids.get(k);
-    if (id === undefined) {
-      id = at.length / 3;
-      ids.set(k, id);
-      at.push(tris[i], tris[i + 1], tris[i + 2]);
-    }
+    const [x, y, z] = [tris[i], tris[i + 1], tris[i + 2]];
+    const [cx, cy, cz] = [Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)];
+    for (const dx of reach(cx, x))
+      for (const dy of reach(cy, y))
+        for (const dz of reach(cz, z))
+          for (const id of cells.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
+            const [px, py, pz] = [at[3 * id], at[3 * id + 1], at[3 * id + 2]];
+            if (Math.abs(px - x) <= weld && Math.abs(py - y) <= weld && Math.abs(pz - z) <= weld) return id;
+          }
+    const id = at.length / 3;
+    at.push(x, y, z);
+    const key = `${cx},${cy},${cz}`;
+    const list = cells.get(key);
+    if (list) list.push(id);
+    else cells.set(key, [id]);
     return id;
   };
   const faces: (Face | null)[] = [];
