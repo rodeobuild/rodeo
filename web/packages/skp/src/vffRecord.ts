@@ -14,7 +14,7 @@
 import { buildBlankVff, buildPlainPng, SkpWriteError } from "openskp";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { NotRouted } from "./classicRecord.ts";
+import { NotRouted, Stream } from "./classicRecord.ts";
 import { zipRust, ZIP_OP, type ZipEntryLike } from "./zipRust.ts";
 import type { Flagger } from "./write.ts";
 
@@ -562,7 +562,7 @@ export class VffRecorder {
   /** the stream: each call's op, its name, and its numbers */
   readonly ops: number[] = [];
   readonly names: string[] = [];
-  readonly nums: number[] = [];
+  readonly nums = new Stream();
   /** each GUID's raw bytes as they were drawn, in order (for a fallback to openskp to replay, see write.ts) */
   readonly draws: Uint8Array[] = [];
 
@@ -614,7 +614,7 @@ export class VffRecorder {
   /** a GUID slot of 16 numbers, drawn in modelDat */
   private guidSlot(template: boolean): void {
     this.guids.push({ at: this.nums.length, template });
-    for (let i = 0; i < 16; i++) this.nums.push(0);
+    for (let i = 0; i < 16; i++) this.nums.add(0);
   }
 
   /** openskp's uniqueMaterialName */
@@ -1152,7 +1152,7 @@ export class VffRecorder {
       defaultLayer: [this.blank.defaultLayerName, this.blank.defaultLayerId, this.blank.defaultLayerMaterialFolder],
       ops: this.ops,
       names: this.names,
-      nums: this.nums,
+      nums: this.nums.bytes(),
     };
   }
 
@@ -1172,7 +1172,7 @@ export class VffRecorder {
         b[6] = (b[6] & 15) | 64;
         b[8] = (b[8] & 63) | 128;
       }
-      for (let i = 0; i < 16; i++) this.nums[g.at + i] = g.template ? b[i] : b[GUID_ORDER[i]];
+      for (let i = 0; i < 16; i++) this.nums.set(g.at + i, g.template ? b[i] : b[GUID_ORDER[i]]);
     }
   }
 }

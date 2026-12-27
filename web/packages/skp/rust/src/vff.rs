@@ -27,7 +27,12 @@
 //! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
 
-use rodeo_format::{wasm::to_typescript, Value};
+use crate::classic::{ANSWER_BYTES, ANSWER_HEAD};
+use crate::fast::{take_parts, Parts};
+use rodeo_format::{
+    wasm::{encoded, to_typescript},
+    Value,
+};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -126,6 +131,14 @@ pub fn encode_records(records: &[Rec]) -> Vec<u8> {
         write_into(r, &mut out);
     }
     out
+}
+
+/// How many bytes `write_into` writes for a record
+fn size_of(r: &Rec) -> usize {
+    6 + match &r.children {
+        None => r.payload.len(),
+        Some(kids) => kids.iter().map(size_of).sum(),
+    }
 }
 
 /// openskp's `VffRecord.writeInto`: one record's bytes appended to `out` (a container's length is patched after its children).
@@ -441,14 +454,22 @@ const T_EDGES: u16 = 5002;
 const T_FACES: u16 = 5003;
 
 /// openskp's EntityEditor for the root container: the pools (each pool's children: the last pool of its tag in the container,
-/// then the entities added), the vertices and edges by key, the order list the entities add to, and the bounds grown
+/// then the entities added), kept as the bytes they are written as: a face's records are a tree of about 2.7 KB in memory and
+/// 400 bytes in the file, and a drawing of 1.9 million faces has to fit the module's 4 GB. Then the vertices and edges by key, the order list the entities add to, and the bounds grown
 #[derive(Default)]
 struct Editor {
-    pools: Map<u16, Vec<Rec>>,
+    pools: Map<u16, Vec<u8>>,
     vertices: Map<[u64; 3], u64>,
     edges: Map<(u64, u64), (u64, u64)>,
     order: Vec<u64>,
     bounds: Option<[f64; 6]>,
+}
+
+impl Editor {
+    /// An entity added to the pool of `tag`, encoded as it goes in (nothing reads it again)
+    fn keep(&mut self, tag: u16, item: Rec) {
+        write_into(&item, self.pools.entry(tag).or_default());
+    }
 }
 
 /// openskp's Template state for the calls: the model.dat tree, the next id, the name tables (layers and colour materials by
@@ -738,7 +759,7 @@ impl Template {
                 record(T_GUIDE_TAIL, vec![0]),
             ],
         );
-        self.editor.pools.entry(T_GUIDE_POINTS).or_default().push(item);
+        self.editor.keep(T_GUIDE_POINTS, item);
         self.editor.order.push(id);
         extend_bounds(&mut self.editor.bounds, p);
         id
@@ -781,7 +802,7 @@ impl Template {
         }
         let id = self.alloc();
         let vertex = container(T_VERTEX, vec![entity_base(id), record(T_POINT, f64s(&p))]);
-        self.editor.pools.entry(T_VERTICES).or_default().push(vertex);
+        self.editor.keep(T_VERTICES, vertex);
         self.editor.vertices.insert(key, id);
         extend_bounds(&mut self.editor.bounds, p);
         id
@@ -799,7 +820,7 @@ impl Template {
             kids.push(record(T_EDGE_CURVE, varint_id(c)));
         }
         let edge = container(T_EDGE, kids);
-        self.editor.pools.entry(T_EDGES).or_default().push(edge);
+        self.editor.keep(T_EDGES, edge);
         self.editor.edges.insert(key, (id, start));
         self.editor.order.push(id);
         (id, true)
@@ -871,7 +892,7 @@ impl Template {
         if back != 0 {
             children.push(record(T_BACK_MATERIAL, varint_id(back)));
         }
-        self.editor.pools.entry(T_FACES).or_default().push(container(T_FACE, children));
+        self.editor.keep(T_FACES, container(T_FACE, children));
         self.editor.order.push(id);
         Ok(id)
     }
@@ -888,8 +909,8 @@ fn fresh_children(editor: &mut Editor, id: u64) -> Result<Vec<Rec>, String> {
     let mut children = vec![drawing_record(id, 0, 0, 6)];
     for tag in POOL_TAGS {
         // moved, not copied: the editor is finished with once its children are made
-        if let Some(kids) = editor.pools.remove(&tag) {
-            children.push(container(tag, kids));
+        if let Some(items) = editor.pools.remove(&tag) {
+            children.push(record(tag, items));
         }
     }
     children.push(container(T_EMPTY, Vec::new()));
@@ -1014,10 +1035,18 @@ fn flag(v: f64) -> Result<bool, String> {
 }
 
 /// The next `n` numbers of the stream from `*at` (Err where it runs out)
-fn take<'a>(nums: &'a [f64], at: &mut usize, n: usize) -> Result<&'a [f64], String> {
-    let s = nums.get(*at..*at + n).ok_or_else(|| to_typescript("a definition call cut short"))?;
+fn take(nums: &Parts, at: &mut usize, n: usize) -> Result<Vec<f64>, String> {
+    let short = || to_typescript("a definition call cut short");
+    // a count the stream could not hold is refused before room is made for it
+    if n > nums.doubles().saturating_sub(*at) {
+        return Err(short());
+    }
+    let mut out = Vec::with_capacity(n);
+    for k in 0..n {
+        out.push(nums.at(*at + k).ok_or_else(short)?);
+    }
     *at += n;
-    Ok(s)
+    Ok(out)
 }
 
 impl Template {
@@ -1073,9 +1102,9 @@ impl Template {
             ],
         );
         if group {
-            self.editor.pools.entry(T_GROUPS).or_default().push(container(T_GROUP, vec![instance]));
+            self.editor.keep(T_GROUPS, container(T_GROUP, vec![instance]));
         } else {
-            self.editor.pools.entry(T_COMPONENTS).or_default().push(instance);
+            self.editor.keep(T_COMPONENTS, instance);
         }
         self.editor.order.push(id);
         if let Some(b) = bounds {
@@ -1302,8 +1331,8 @@ impl Template {
                 vec![entity_base(rc.id), record(T_CURVE_COUNT, u32s(edges.len() as f64)), record(T_CURVE_FLAG, vec![0]), record(T_CURVE_FIRST, varint_id(*first)), record(T_CURVE_LAST, varint_id(*last))],
             );
             match rc.frame {
-                Some(f) => self.editor.pools.entry(T_ARC_CURVES).or_default().push(container(T_ARC_CURVE, vec![curve, record(T_ARC_FRAME, f64s(&f))])),
-                None => self.editor.pools.entry(T_CURVES).or_default().push(curve),
+                Some(f) => self.editor.keep(T_ARC_CURVES, container(T_ARC_CURVE, vec![curve, record(T_ARC_FRAME, f64s(&f))])),
+                None => self.editor.keep(T_CURVES, curve),
             }
         }
         Ok(())
@@ -1327,8 +1356,8 @@ fn finish_document(mut t: Template) -> Result<Value, String> {
     let drawing = existing.iter().find(|c| c.tag == T_DRAWING).cloned().ok_or_else(|| to_typescript("blank container has no drawing record"))?;
     let mut children = vec![drawing];
     for tag in POOL_TAGS {
-        if let Some(kids) = t.editor.pools.remove(&tag) {
-            children.push(container(tag, kids));
+        if let Some(items) = t.editor.pools.remove(&tag) {
+            children.push(record(tag, items));
         }
     }
     let mut ahead = Vec::new();
@@ -1401,7 +1430,16 @@ fn finish_document(mut t: Template) -> Result<Value, String> {
     let next_at = kids.iter().position(|c| c.tag == T_NEXT_ID).ok_or_else(|| to_typescript("no next-id section"))?;
     kids[next_at].children = Some(vec![container(T_NEXT_ID_WRAP, vec![record(T_NEXT_ID_VAL, varint_id(t.next_id))])]);
 
-    Ok(Value::Bytes(encode_records(std::slice::from_ref(&t.document))))
+    // the answer's own head (a byte array: its kind and length, as value.rs writes one), then the document, so the module holds
+    // the file once and not a copy of it as well
+    let size = size_of(&t.document);
+    let len = u32::try_from(size).map_err(|_| to_typescript("the model is past 4 GB"))?;
+    let mut out = Vec::new();
+    out.reserve_exact(ANSWER_HEAD + size);
+    out.push(ANSWER_BYTES);
+    out.extend_from_slice(&len.to_le_bytes());
+    write_into(&t.document, &mut out);
+    Ok(encoded(out))
 }
 
 /// A whole number from the stream's numbers (a count or an id), or Err
@@ -1505,32 +1543,32 @@ fn uv_attribute(front: [f64; 9]) -> Rec {
 }
 
 /// A face's call: its numbers are material, back material, layer (0 for none), hidden, edge flags, the ring count, then each
-/// ring as its point count and its points' numbers. Returns the rings and how many numbers it took.
-fn face_call(nums: &[f64]) -> Result<(Vec<Vec<[f64; 3]>>, u64, u64, u64, bool, u8, usize), String> {
-    if nums.len() < 6 {
-        return Err(to_typescript("a face call with no header"));
-    }
-    let (material, back, layer) = (whole(nums[0])?, whole(nums[1])?, whole(nums[2])?);
-    let hidden = nums[3] != 0.0;
-    let edge_flags = whole(nums[4])? as u8;
-    let ring_count = whole(nums[5])? as usize;
-    let mut at = 6;
-    let mut rings = Vec::with_capacity(ring_count);
-    for _ in 0..ring_count {
-        let n = whole(*nums.get(at).ok_or_else(|| to_typescript("a face ring with no count"))?)? as usize;
-        at += 1;
-        let mut ring = Vec::with_capacity(n);
-        for _ in 0..n {
-            let p = nums.get(at..at + 3).ok_or_else(|| to_typescript("a face point cut short"))?;
-            ring.push([p[0], p[1], p[2]]);
-            at += 3;
-        }
-        rings.push(ring);
-    }
-    if rings.is_empty() {
+/// ring as its point count and its points' numbers.
+struct FaceCall {
+    rings: Vec<Vec<[f64; 3]>>,
+    material: u64,
+    back: u64,
+    layer: u64,
+    hidden: bool,
+}
+
+/// The next face's call in the stream (see FaceCall)
+fn face_call(nums: &Parts, at: &mut usize) -> Result<FaceCall, String> {
+    let h = take(nums, at, 6)?;
+    let (material, back, layer) = (whole(h[0])?, whole(h[1])?, whole(h[2])?);
+    // the edge flags all alike are checked, not used: the list after the rings has each edge's own
+    whole(h[4])?;
+    let ring_count = whole(h[5])? as usize;
+    if ring_count == 0 {
         return Err(to_typescript("a face with no rings"));
     }
-    Ok((rings, material, back, layer, hidden, edge_flags, at))
+    let mut rings = Vec::new();
+    for _ in 0..ring_count {
+        let n = whole(take(nums, at, 1)?[0])? as usize;
+        let numbers = take(nums, at, n.checked_mul(3).ok_or_else(|| to_typescript("a face point cut short"))?)?;
+        rings.push(numbers.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect());
+    }
+    Ok(FaceCall { rings, material, back, layer, hidden: h[3] != 0.0 })
 }
 
 /// openskp's VffBuilder.toBytes over the blank template (`modelDat`, openskp's buildBlankVff) with the calls replayed, as the
@@ -1538,7 +1576,10 @@ fn face_call(nums: &[f64]) -> Result<(Vec<Vec<[f64; 3]>>, u64, u64, u64, bool, u
 /// a face's numbers), and the blank template's default layer as [name, id, folder]. With no calls this is the blank drawing's
 /// model.dat. Errs where openskp would throw or the stream is one the replay does not take (the TypeScript then writes the
 /// drawing with openskp).
-pub fn finish_blank(input: &Value) -> Result<Value, String> {
+pub fn finish_blank(mut input: Value) -> Result<Value, String> {
+    // the numbers come as byte views of 1 MB each, read where they lie and given back as the replay passes them
+    let mut nums = take_parts(&mut input, "nums").unwrap_or_else(Parts::empty);
+    let input = &input;
     let model = input.get("modelDat").as_bytes().ok_or_else(|| to_typescript("no blank model.dat"))?;
     let next_id = input.get("nextId").as_f64().ok_or_else(|| to_typescript("no next id"))?;
     if next_id.fract() != 0.0 || !(0.0..9007199254740992.0).contains(&next_id) {
@@ -1551,7 +1592,7 @@ pub fn finish_blank(input: &Value) -> Result<Value, String> {
     for c in &root {
         if is_pool_tag(c.tag) {
             if let Some(kids) = &c.children {
-                editor.pools.insert(c.tag, kids.clone());
+                editor.pools.insert(c.tag, encode_records(kids));
             }
         }
     }
@@ -1589,17 +1630,16 @@ pub fn finish_blank(input: &Value) -> Result<Value, String> {
             return Err(to_typescript("calls without the default layer"));
         }
         let names = input.get("names").as_arr().ok_or_else(|| to_typescript("no names"))?;
-        let nums = input.get("nums").nums().unwrap_or_default();
         let (mut ni, mut mi) = (0usize, 0usize);
         for op in ops {
+            nums.read_to(mi);
             if op == CALL_FACE || op == CALL_FACE_UV {
-                let (rings, material, back, layer, hidden, _default_flags, used) = face_call(nums.get(mi..).unwrap_or(&[]))?;
-                mi += used;
+                let FaceCall { rings, material, back, layer, hidden } = face_call(&nums, &mut mi)?;
                 // then each edge's flags, in the order the rings run (openskp's flag for an edge that is new)
                 let count = whole(take(&nums, &mut mi, 1)?[0])? as usize;
                 let mut list: Vec<u8> = Vec::with_capacity(count);
                 for v in take(&nums, &mut mi, count)? {
-                    let b = whole(*v)?;
+                    let b = whole(v)?;
                     if b > 255 {
                         return Err(to_typescript("an edge flag out of range"));
                     }
@@ -1651,12 +1691,12 @@ pub fn finish_blank(input: &Value) -> Result<Value, String> {
                 // [timestamp, has own guid, (its guid), placed, (material, layer, hidden, matrix, the placement's guid)]
                 let head = take(&nums, &mut mi, 2)?;
                 let timestamp = u32::try_from(whole(head[0])?).map_err(|_| to_typescript("a timestamp past 32 bits"))?;
-                let own_guid = if flag(head[1])? { Some(guid_of(take(&nums, &mut mi, 16)?)?) } else { None };
+                let own_guid = if flag(head[1])? { Some(guid_of(&take(&nums, &mut mi, 16)?)?) } else { None };
                 let placement = if flag(take(&nums, &mut mi, 1)?[0])? {
                     let p = take(&nums, &mut mi, 3)?;
                     let (material, layer, hidden) = (whole(p[0])?, whole(p[1])?, flag(p[2])?);
-                    let m = matrix_of(take(&nums, &mut mi, 13)?);
-                    let g = guid_of(take(&nums, &mut mi, 16)?)?;
+                    let m = matrix_of(&take(&nums, &mut mi, 13)?);
+                    let g = guid_of(&take(&nums, &mut mi, 16)?)?;
                     Some((material, layer, hidden, m, g))
                 } else {
                     None
@@ -1673,8 +1713,7 @@ pub fn finish_blank(input: &Value) -> Result<Value, String> {
                 let h = take(&nums, &mut mi, 2)?;
                 t.add_texture(name, h[0], h[1])?;
             } else if op == CALL_LAYER {
-                let hidden = nums.get(mi).copied().ok_or_else(|| to_typescript("layer without its flag"))?;
-                mi += 1;
+                let hidden = take(&nums, &mut mi, 1)?[0];
                 t.add_layer(name, hidden != 0.0)?;
             } else if op == CALL_BEGIN {
                 // [container id, kind (1 a group), always faces camera, shadows face sun, has guid, (guid)]
@@ -1684,19 +1723,19 @@ pub fn finish_blank(input: &Value) -> Result<Value, String> {
                     return Err(to_typescript("a definition kind that is not 0 or 1"));
                 }
                 let (always, shadows) = (flag(h[2])?, flag(h[3])?);
-                let guid = if flag(h[4])? { Some(guid_of(take(&nums, &mut mi, 16)?)?) } else { None };
+                let guid = if flag(h[4])? { Some(guid_of(&take(&nums, &mut mi, 16)?)?) } else { None };
                 t.begin_definition(id, name, kind as u8, always, shadows, guid)?;
             } else if op == CALL_INSTANCE || op == CALL_GROUP_INSTANCE {
                 let h = take(&nums, &mut mi, 4)?;
                 let (def, material, layer, hidden) = (whole(h[0])?, whole(h[1])?, whole(h[2])?, flag(h[3])?);
-                let m = matrix_of(take(&nums, &mut mi, 13)?);
-                let g = guid_of(take(&nums, &mut mi, 16)?)?;
+                let m = matrix_of(&take(&nums, &mut mi, 13)?);
+                let g = guid_of(&take(&nums, &mut mi, 16)?)?;
                 t.place(op == CALL_GROUP_INSTANCE, def, name, material, layer, hidden, m, g)?;
             } else {
                 return Err(to_typescript("an op the replay does not take"));
             }
         }
-        if ni != names.len() || mi != nums.len() {
+        if ni != names.len() || mi != nums.doubles() {
             return Err(to_typescript("the call stream does not match its names and numbers"));
         }
         if t.open.is_some() {

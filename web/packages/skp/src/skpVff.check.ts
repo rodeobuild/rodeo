@@ -991,6 +991,28 @@ check(refusedPoint, "the recorder refuses a construction point inside a definiti
   check(skippedOpen === 1 && skipped === 1 && same(gotFile, wantFile), `a degenerate textured face is left out as openskp leaves it (SkpWriteError), and the file is openskp's to the byte (${gotFile.length} bytes)`);
 }
 
+// ---- a drawing whose numbers take more than one part of the stream (classicRecord.ts's Stream: 131,072 numbers a part), so the
+// module reads faces across a part's end and gives back the parts it has passed: still openskp's model.dat, to the byte
+{
+  const grid = 90;
+  const draw = (b: any): void => {
+    const red = b.addMaterial("Red", [255, 0, 0]);
+    const at = (i: number, j: number): number[] => [i, j, ((i * 7 + j * 13) % 5) / 10];
+    for (let i = 0; i < grid; i++) {
+      for (let j = 0; j < grid; j++) {
+        b.addFace([at(i, j), at(i + 1, j), at(i + 1, j + 1)], { material: (i + j) % 2 ? red : undefined });
+        b.addFace([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+      }
+    }
+  };
+  const want = openskp.createVff();
+  draw(want);
+  const rec = new VffRecorder();
+  draw(rec);
+  check(rec.nums.length > 2 * 131072, `a drawing of ${2 * grid * grid} faces takes ${Math.ceil(rec.nums.length / 131072)} parts of the stream`);
+  check(same(rec.modelDat(), modelDatOf(want.toBytes())), "and its model.dat is openskp's, to the byte");
+}
+
 const out = process.env.SKP_VFF_OUT;
 if (out) {
   mkdirSync(out, { recursive: true });

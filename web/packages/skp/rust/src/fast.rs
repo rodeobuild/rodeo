@@ -129,21 +129,34 @@ pub fn take_vals(input: &mut Value, key: &str) -> Vals {
 pub struct Parts {
     parts: Vec<Vec<u8>>,
     part_bytes: usize,
+    total: usize,
+    /// the parts before this one have been given back (`read_to`)
+    from: usize,
 }
 
 impl Parts {
     pub fn new(parts: Vec<Vec<u8>>) -> Parts {
         let part_bytes = if parts.len() > 1 { parts[0].len().max(8) } else { usize::MAX };
-        Parts { parts, part_bytes }
+        let total = parts.iter().map(|p| p.len()).sum::<usize>() / 8;
+        Parts { parts, part_bytes, total, from: 0 }
     }
 
     pub fn empty() -> Parts {
         Parts::new(Vec::new())
     }
 
-    /// how many doubles there are
+    /// how many doubles there are (those given back too)
     pub fn doubles(&self) -> usize {
-        self.parts.iter().map(|p| p.len()).sum::<usize>() / 8
+        self.total
+    }
+
+    /// Gives back the parts that end at or before element `i`, for a reader that never goes back past it
+    pub fn read_to(&mut self, i: usize) {
+        let part = (i * 8 / self.part_bytes).min(self.parts.len());
+        while self.from < part {
+            self.parts[self.from] = Vec::new();
+            self.from += 1;
+        }
     }
 
     /// the double at element `i`, if there is one

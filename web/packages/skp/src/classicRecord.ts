@@ -40,7 +40,7 @@ const PART = 1 << 17;
  * JavaScript array of boxed numbers, is never copied to grow (no slack beyond its last part), and is handed over as
  * one byte view a part (the module reads the parts in place; no copy is made for the call).
  */
-class Stream {
+export class Stream {
   private parts: Float64Array[] = [];
   private n = 0;
 

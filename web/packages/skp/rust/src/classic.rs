@@ -40,8 +40,8 @@ type V3 = [f64; 3];
 type VKey = [u64; 3];
 
 /** value.rs's Bytes as an answer: its tag, then the length in four bytes */
-const ANSWER_BYTES: u8 = 8;
-const ANSWER_HEAD: usize = 5;
+pub(crate) const ANSWER_BYTES: u8 = 8;
+pub(crate) const ANSWER_HEAD: usize = 5;
 /** make_room's: from this many bytes, and how much stays free ahead */
 const ROOM_FROM: usize = 64 << 20;
 const ROOM_AHEAD: usize = 1 << 20;
