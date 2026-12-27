@@ -22,6 +22,35 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-27T12:06:00Z",
+    "load-check-drawn-rig",
+    "Load Check reads your trusses",
+    `Stage › Loads and Power › Load Check works out what each hoist holds from the trusses, pipes, lights and loads you have drawn.
+- Set a truss's weight and limits, and a hoist's capacity, in Object Info.
+- Click a row to see that truss with its shear and bending.
+- Hoist Loads lists every hoist, for a CSV file or a worksheet in the drawing.
+- A light placed on a truss or pipe takes its name and height.
+- It is a planning check, so a qualified rigger still signs off the hang.`,
+    "loads",
+  ),
+  release(
+    "2026-12-27T12:05:00Z",
+    "mvr-whole-rig",
+    "MVR files open as the whole rig",
+    `Trusses, stage and scenery come in with the lights, on the file's own layers.
+- Open or drop an .mvr file, or add one to a drawing with Stage › Lighting Paperwork › Import MVR.
+- Lights keep their place, unit number, address and aim.
+- The viewer at rodeo.build/viewer/mvr shows a rig on a web page.`,
+    "rig",
+  ),
+  release(
+    "2026-12-27T12:04:00Z",
+    "vectorworks-layout-dark",
+    "The Vectorworks layout in the dark",
+    `With View › Work Like › Vectorworks on, View › Appearance › Dark turns all of it dark.`,
+    "workspace",
+  ),
+  release(
     "2026-12-27T12:03:00Z",
     "vectorworks-saves-whole",
     "Better files for Vectorworks",

@@ -139,6 +139,16 @@ const ART = {
     ink("M42 23v-6.5M39.5 19l2.5-2.5 2.5 2.5") +
     tint(rect(76, 13, 12, 9, 1.5)) +
     acc(rect(76, 13, 12, 9, 1.5)),
+  // a truss on two hoists, with three lights on it and their beams
+  rig:
+    tint([44, 60, 76].map((x) => `M${x - 1.5} 25L${x - 7} 43h14L${x + 1.5} 25z`).join("")) +
+    ink(rect(26, 13, 68, 7) + "M26 20" + "l4.25-7l4.25 7".repeat(8) + "M36 13V5M84 13V5" + ellipse(36, 4, 1.5) + ellipse(84, 4, 1.5)) +
+    acc([44, 60, 76].map((x) => rect(x - 2, 20, 4, 5)).join("")),
+  // a beam on three supports with the loads that hang on it, as Load Check draws it
+  loads:
+    ink("M24 27h72M42 9v13M39.5 19.5l2.5 2.5 2.5-2.5M53 9v13M50.5 19.5l2.5 2.5 2.5-2.5M76 9v13M73.5 19.5l2.5 2.5 2.5-2.5") +
+    tint([30, 62, 90].map((x) => `M${x} 27l-4.5 8h9z`).join("")) +
+    acc([30, 62, 90].map((x) => `M${x} 27l-4.5 8h9z`).join("")),
   // the editor's frame: tool bar, drawing and palettes
   workspace:
     ink(rect(22, 8, 76, 32, 2.5) + "M22 14h76M31 14v26M84 14v26M87.5 19h7M87.5 24h5M87.5 29h6") +
