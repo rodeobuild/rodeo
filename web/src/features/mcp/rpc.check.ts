@@ -43,6 +43,7 @@ const fake: McpServer = {
       { name: "boom", description: "Always fails.", inputSchema: { type: "object" } },
       { name: "proto", description: "Fails with a protocol error.", inputSchema: { type: "object" } },
       { name: "slow", description: "Waits until it is cancelled.", inputSchema: { type: "object" } },
+      { name: "strict", description: "Takes one declared argument.", inputSchema: { type: "object", properties: { file: { type: "string" } }, required: ["file"], additionalProperties: false } },
     ];
   },
   async callTool(name, args, ctx) {
@@ -50,6 +51,7 @@ const fake: McpServer = {
       ctx.progress("half");
       return text(JSON.stringify(args));
     }
+    if (name === "strict") return text(JSON.stringify(args));
     if (name === "boom") throw new Error("bang");
     if (name === "proto") throw new McpError(-32602, "bad args");
     if (name === "slow") {
@@ -143,7 +145,7 @@ async function main(): Promise<void> {
   // 3. tools/list in both eras
   const legacyList = await run(legacy("tools/list"));
   expect("legacy tools/list has no resultType", !("resultType" in resultOf(legacyList)));
-  expect("legacy tools/list lists the fake tools", Array.isArray(resultOf(legacyList).tools) && (resultOf(legacyList).tools as unknown[]).length === 4);
+  expect("legacy tools/list lists the fake tools", Array.isArray(resultOf(legacyList).tools) && (resultOf(legacyList).tools as unknown[]).length === 5);
 
   const modernList = await run(modern("tools/list"));
   const modernResult = resultOf(modernList);
@@ -197,6 +199,12 @@ async function main(): Promise<void> {
   expect("the progress notification names the token, the count and the message", notes[0]?.method === "notifications/progress" && progress?.progressToken === "p1" && progress?.progress === 1 && progress?.message === "half");
   expect("tools/call echo returns the arguments as text", textOf(echo) === '{"a":1}', textOf(echo));
   expect("tools/call echo is not an error", resultOf(echo).isError === false);
+
+  // an argument the tool's schema does not declare is refused by name, inside the result (not dropped)
+  const typo = await run(legacy("tools/call", { name: "strict", arguments: { file: "a.dxf", fiel: "b" } }));
+  expect("an undeclared argument is refused as a tool result with its name", resultOf(typo).isError === true && textOf(typo).includes("has no argument fiel") && textOf(typo).includes("It takes: file"), textOf(typo));
+  const fine = await run(legacy("tools/call", { name: "strict", arguments: { file: "a.dxf" } }));
+  expect("a call with only declared arguments still runs", resultOf(fine).isError === false && textOf(fine) === '{"file":"a.dxf"}', textOf(fine));
 
   const quiet: Record<string, unknown>[] = [];
   await run(legacy("tools/call", { name: "echo", arguments: {} }), (m) => quiet.push(m));

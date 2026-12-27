@@ -213,6 +213,23 @@ export async function serveStdio(
 // ---- helpers --------------------------------------------------------------------------
 
 /** tools/call: the tool's name and arguments, the progress context, and the tool's result or its error. */
+/**
+ * An argument the tool's own schema does not declare, refused by name with the ones it takes. A schema that
+ * forbids other properties is held to that: a misspelt argument used to be dropped without a word. Null when
+ * every argument is declared, or the schema doesn't say.
+ */
+async function undeclaredArgs(server: McpServer, name: string, args: Record<string, unknown> | undefined): Promise<string | null> {
+  if (args === undefined || Object.keys(args).length === 0) return null;
+  const tool = (await server.listTools()).find((t) => t.name === name);
+  const schema = tool?.inputSchema;
+  const props = schema?.properties;
+  if (!isObject(props) || schema?.additionalProperties !== false) return null;
+  const known = Object.keys(props);
+  const extra = Object.keys(args).filter((k) => !known.includes(k));
+  if (extra.length === 0) return null;
+  return `${name} has no argument ${extra.join(", ")}. It takes: ${known.join(", ")}.`;
+}
+
 async function callTool(
   req: RpcRequest,
   server: McpServer,
@@ -224,6 +241,8 @@ async function callTool(
   if (typeof name !== "string" || name === "") return bad(CODES.invalidParams, "tools/call needs the tool's name");
   const args = req.params.arguments;
   if (args !== undefined && !isObject(args)) return bad(CODES.invalidParams, "arguments must be an object");
+  const undeclared = await undeclaredArgs(server, name, args);
+  if (undeclared !== null) return ok({ content: [{ type: "text", text: undeclared }], isError: true });
   const token = progressToken(req);
   let sent = 0;
   const ctx: CallContext = {
