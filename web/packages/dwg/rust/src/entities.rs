@@ -537,7 +537,7 @@ fn mtext_entity(c: &mut Ctx) -> R<Body> {
     let ins = c.m.bd3();
     c.m.bd3(); // extrusion
     let dir = c.m.bd3();
-    c.m.bd(); // rectangle width
+    let width = c.m.bd(); // rectangle width, the column the text wraps at
     if c.m.v >= 1021 {
         c.m.bd(); // rectangle height
     }
@@ -552,6 +552,7 @@ fn mtext_entity(c: &mut Ctx) -> R<Body> {
     let mut pairs = at(10.0, (ins.x, ins.y));
     pairs.extend(at(11.0, (dir.x, dir.y)));
     pairs.push(num(40.0, height));
+    pairs.push(num(41.0, width));
     pairs.push(num(71.0, attach));
     pairs.push(pair(1.0, value));
     Ok(Body { typ: "MTEXT".to_string(), pairs, r#ref: None, data: None, style: Some(style) })

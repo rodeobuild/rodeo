@@ -425,6 +425,36 @@ function imageMap(): Map<string, Uint8Array> {
   console.log(`made-up files: ${files.length} files (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 }
 
+// ---- MTEXT wrapped at its width (group 41): probe 30 on hand-made entries that wrap --------------------------------------
+
+{
+  const images = imageMap();
+  const texts = [
+    "THIS IS A LONG NOTE THAT AUTOCAD WRAPS AT THE COLUMN WIDTH OF THIRTY MILLIMETRES EACH LINE",
+    "a verylongwordthatcannotbreakanywhereatall and then some short words",
+    "{\\C1;red words that wrap} then {\\H0.5x;small words that wrap onto more lines} and more",
+    "\u4e2d\u6587\u6587\u672c\u6362\u884c\u6d4b\u8bd5\u6587\u672c\u6362\u884c\u6d4b\u8bd5 mixed Latin and \u65e5\u672c\u8a9e",
+    "first\\Pa second paragraph that is long enough to wrap at the width given",
+    "   leading and trailing spaces   that wrap   ",
+  ];
+  let n = 0;
+  for (const text of texts) {
+    for (const width of [0, 4, 9, 17, 40]) {
+      const pairs = [
+        { code: 10, value: "1" },
+        { code: 20, value: "2" },
+        { code: 40, value: "1.5" },
+        { code: 41, value: String(width) },
+        { code: 71, value: "1" },
+        { code: 1, value: text },
+      ];
+      sameFile("entities (MTEXT wrapped)", `0\nSECTION\n2\nENTITIES\n0\nMTEXT\n8\n0\n${pairs.map((p) => `${p.code}\n${p.value}`).join("\n")}\n0\nENDSEC\n0\nEOF\n`, images);
+      n++;
+    }
+  }
+  console.log(`MTEXT wrap cases: ${n}`);
+}
+
 // ---- the public samples: probe 30 on each whole file --------------------------------------------------------------------
 
 {

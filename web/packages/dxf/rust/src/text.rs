@@ -243,6 +243,79 @@ pub fn add_text<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer
 /// read.ts's mtextEntity: an MTEXT. When every run has the same height and colour it is one text object; otherwise each run
 /// is one of its own, the runs of a line following each other from the line's start, middle or end, and the lines
 /// stacking at the renderer's pitch.
+/// Whether a character is an ideograph (or kana, hangul or a full-width form): one em wide, and a line may break beside it (read.ts's isIdeograph).
+pub fn is_ideograph(ch: char) -> bool {
+    let c = ch as u32;
+    (0x2e80..=0x9fff).contains(&c) || (0xac00..=0xd7af).contains(&c) || (0xf900..=0xfaff).contains(&c) || (0xff00..=0xffef).contains(&c) || (0x20000..=0x2fa1f).contains(&c)
+}
+
+/// An MTEXT's lines broken where they pass its width (read.ts's wrapMtextLines): after the last space or beside an ideograph that
+/// still fits, or inside a word wider than the width. Each character is as wide as Helvetica sets it at its run's size.
+pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64) -> Vec<Vec<MRun>> {
+    if !(width > 0.0) {
+        return lines;
+    }
+    let mut out: Vec<Vec<MRun>> = Vec::new();
+    for line in lines {
+        // each character with the index of the run it is in
+        let chars: Vec<(char, usize)> = line.iter().enumerate().flat_map(|(i, r)| r.text.chars().map(move |ch| (ch, i))).collect();
+        let w: Vec<f64> = chars
+            .iter()
+            .map(|&(ch, run)| {
+                let em = if is_ideograph(ch) { 1.0 } else { helvetica_width(&ch.to_string()) };
+                em * (size_of(&line[run]) / CAP_HEIGHT)
+            })
+            .collect();
+        let fits = |from: usize, to: usize| -> f64 { w[from..to].iter().sum() };
+        let n = chars.len();
+        if fits(0, n) <= width {
+            out.push(line);
+            continue;
+        }
+        let mut start = 0usize;
+        while start < n {
+            let mut end = start + 1;
+            while end < n && fits(start, end + 1) <= width {
+                end += 1;
+            }
+            let mut brk = end;
+            if end < n {
+                let mut j = end;
+                while j > start {
+                    if chars[j - 1].0 == ' ' || is_ideograph(chars[j - 1].0) || is_ideograph(chars[j].0) {
+                        brk = j;
+                        break;
+                    }
+                    j -= 1;
+                }
+            }
+            // the line keeps the characters before the break, without the spaces it ends on; the next starts after the spaces
+            let mut stop = brk;
+            while stop > start && chars[stop - 1].0 == ' ' {
+                stop -= 1;
+            }
+            let mut row: Vec<MRun> = Vec::new();
+            let mut row_run: Vec<usize> = Vec::new();
+            for &(ch, run) in &chars[start..stop] {
+                if row_run.last() == Some(&run) {
+                    if let Some(last) = row.last_mut() {
+                        last.text.push(ch);
+                    }
+                } else {
+                    row.push(MRun { text: ch.to_string(), ..line[run].clone() });
+                    row_run.push(run);
+                }
+            }
+            out.push(row);
+            start = brk;
+            while start < n && chars[start].0 == ' ' {
+                start += 1;
+            }
+        }
+    }
+    out
+}
+
 pub fn mtext_entity<S: Colour>(
     w: &mut TextWalk<'_, S>,
     m: &Affine,
@@ -279,11 +352,12 @@ pub fn mtext_entity<S: Colour>(
     let face = style_face(w, e);
     let (own_color, own_index) = mtext_style(e, style).colour();
     let base = MFormat { height: num_of(e, 40.0, 0.0), color: own_color, index: own_index };
-    let lines = mtext_runs(&raw, base)?;
     let size_of = |r: &MRun| match face {
         Some(f) if f.height > 0.0 => f.height,
         _ => r.height,
     };
+    // the text wraps at its width (41), as AutoCAD sets it
+    let lines = wrap_mtext_lines(mtext_runs(&raw, base)?, num_of(e, 41.0, 0.0), &size_of);
     let runs: Vec<&MRun> = lines.iter().flatten().collect();
     let first = runs.first().copied();
     let uniform = match first {

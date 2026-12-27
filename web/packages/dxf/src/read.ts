@@ -3196,8 +3196,9 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
   const face = styleFace(w, e);
   const own = mtextStyle(e, style);
-  const lines = mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index });
   const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
+  // the text wraps at its width (41), as AutoCAD sets it, so a paragraph too long for it comes in as lines
+  const lines = wrapMtextLines(mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index }), numOf(e, 41), sizeOf);
   const runs = lines.flat();
   const first = runs[0];
   const uniform = runs.every((r) => sizeOf(r) === sizeOf(first) && r.color === first.color && r.index === first.index);
@@ -3567,6 +3568,71 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
   }
   flush();
   return lines;
+}
+
+/**
+ * Whether a character is an ideograph (or kana, hangul or a full-width form): set one em wide, and a line may break on either side of it.
+ */
+export function isIdeograph(ch: string): boolean {
+  const c = ch.codePointAt(0) ?? 0;
+  return (c >= 0x2e80 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xff00 && c <= 0xffef) || (c >= 0x20000 && c <= 0x2fa1f);
+}
+
+/**
+ * An MTEXT's lines broken where they pass its width (group 41, the reference rectangle's width, which AutoCAD wraps the text at;
+ * the file keeps the text whole). A line breaks after the last space or beside an ideograph that still fits, or inside a word
+ * that is wider than the width. Each character is as wide as Helvetica sets it at its run's size; an ideograph is one em.
+ * Paragraphs that fit, and a width of 0, come back as they were.
+ */
+export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun) => number): MRun[][] {
+  if (!(width > 0)) return lines;
+  const out: MRun[][] = [];
+  for (const line of lines) {
+    const chars: { ch: string; run: MRun }[] = [];
+    for (const run of line) for (const ch of run.text) chars.push({ ch, run });
+    const helv = helveticaWidths(chars.map((c) => c.ch));
+    const w = chars.map((c, i) => (isIdeograph(c.ch) ? 1 : helv[i]) * (sizeOf(c.run) / CAP_HEIGHT));
+    const fits = (from: number, to: number): number => {
+      let total = 0;
+      for (let k = from; k < to; k++) total += w[k];
+      return total;
+    };
+    if (fits(0, chars.length) <= width) {
+      out.push(line);
+      continue;
+    }
+    let start = 0;
+    while (start < chars.length) {
+      let end = start + 1;
+      while (end < chars.length && fits(start, end + 1) <= width) end++;
+      let brk = end;
+      if (end < chars.length) {
+        for (let j = end; j > start; j--) {
+          if (chars[j - 1].ch === " " || isIdeograph(chars[j - 1].ch) || isIdeograph(chars[j].ch)) {
+            brk = j;
+            break;
+          }
+        }
+      }
+      // the line keeps the characters before the break, without the spaces it ends on; the next starts after the spaces
+      let stop = brk;
+      while (stop > start && chars[stop - 1].ch === " ") stop--;
+      const row: MRun[] = [];
+      const from: MRun[] = [];
+      for (let k = start; k < stop; k++) {
+        const run = chars[k].run;
+        if (from[from.length - 1] === run) row[row.length - 1] = { ...run, text: row[row.length - 1].text + chars[k].ch };
+        else {
+          row.push({ ...run, text: chars[k].ch });
+          from.push(run);
+        }
+      }
+      out.push(row);
+      start = brk;
+      while (start < chars.length && chars[start].ch === " ") start++;
+    }
+  }
+  return out;
 }
 
 /** The format after an MTEXT height (\H, a multiple of the current one when it ends in x), index colour (\C) or true colour (\c) code. */

@@ -3371,7 +3371,7 @@ function mtextEntity(c: Ctx): Body {
   const ins = m.bd3();
   m.bd3(); // extrusion
   const dir = m.bd3();
-  m.bd(); // rectangle width
+  const width = m.bd(); // rectangle width, the column the text wraps at
   if (c.f.v >= 1021) m.bd(); // rectangle height
   const height = m.bd();
   const attach = m.bs();
@@ -3381,7 +3381,7 @@ function mtextEntity(c: Ctx): Body {
   const value = text(c);
   // its style's handle comes after the common handles, as in a TEXT
   const style = c.h.handle(c.handle);
-  return { type: "MTEXT", pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(71, attach), pair(1, value)], style };
+  return { type: "MTEXT", pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(41, width), pair(71, attach), pair(1, value)], style };
 }
 
 /** INSERT and MINSERT: the block, where, how scaled and turned, and for MINSERT the array. */
