@@ -870,7 +870,7 @@ export type TapHead = "flat" | "oval" | "truss" | "pan" | "hex" | "hexWasher";
 export const TAP_HEADS: readonly { readonly value: TapHead; readonly label: string }[] = [
   { value: "flat", label: "Flat" },
   { value: "oval", label: "Oval" },
-  { value: "truss", label: "Truss" },
+  { value: "truss", label: "Truss Head" },
   { value: "pan", label: "Pan Head" },
   { value: "hex", label: "Hex" },
   { value: "hexWasher", label: "Hex Washer" },
