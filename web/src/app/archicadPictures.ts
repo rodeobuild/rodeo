@@ -56,26 +56,32 @@ export async function imageFillColors(files: ReadonlyMap<string, LibraryPicture>
 /**
  * Each surface texture's picture (by imageFileKey) as a texture image: a PNG or JPEG kept as it is,
  * any other picture the browser opens as a PNG, one over MAX_TEXTURE pixels shrunk to it; with its
- * average colour and its previews, and one cut out by its alpha with its mask.
+ * average colour and its previews, and one cut out by its alpha with its mask. One whose alpha is there for
+ * something else (its bumps, its shine) is solid, in the colours it holds.
  */
 export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, TextureImage>> {
   const out = new Map<string, TextureImage>();
   if (!decodesPictures()) return out;
   for (const [key, f] of files) {
     try {
-      const bitmap = await createImageBitmap(new Blob([f.bytes as BlobPart], { type: f.mime }));
+      let bitmap = await createImageBitmap(new Blob([f.bytes as BlobPart], { type: f.mime }));
       try {
         const k = Math.min(1, MAX_TEXTURE / Math.max(bitmap.width, bitmap.height));
         const width = Math.max(1, Math.round(bitmap.width * k));
         const height = Math.max(1, Math.round(bitmap.height * k));
         const mask = f.cutOut ? await maskOf(bitmap, width, height) : null;
+        const solid = mask || !mayHaveAlpha(f) ? null : await solidOf(bitmap, width, height);
+        if (solid) {
+          bitmap.close();
+          bitmap = solid;
+        }
         const mime = mask || f.mime === "image/jpeg" ? "image/jpeg" : "image/png";
         const sample = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true })!;
         sample.imageSmoothingQuality = "high";
         sample.drawImage(bitmap, 0, 0, 16, 16);
         const c = averageOf(sample.getImageData(0, 0, 16, 16).data) ?? { r: 128, g: 128, b: 128 };
         // a cut-out picture's clear part takes its average colour, so its edges show no dark rim
-        const image = k === 1 && mime === f.mime && !mask ? f.bytes : await drawn(bitmap, width, height, mime, mask ? `rgb(${c.r} ${c.g} ${c.b})` : undefined);
+        const image = k === 1 && mime === f.mime && !mask && !solid ? f.bytes : await drawn(bitmap, width, height, mime, mask ? `rgb(${c.r} ${c.g} ${c.b})` : undefined);
         out.set(key, { image, mime, width, height, ...(mask ? { mask } : {}), color: [c.r, c.g, c.b], previews: { large: await preview(bitmap, 256), small: await preview(bitmap, 64) } });
       } finally {
         bitmap.close();
@@ -85,6 +91,44 @@ export async function surfaceTextureImages(files: ReadonlyMap<string, LibraryPic
     }
   }
   return out;
+}
+
+/** Whether a picture can hold an alpha: not a JPEG, nor a PNG of plain grey or colours without a clear one. */
+export function mayHaveAlpha(f: LibraryPicture): boolean {
+  if (f.mime === "image/jpeg") return false;
+  if (f.mime !== "image/png") return true;
+  // the header's colour type: 4 and 6 have an alpha, a palette (3) may have clear colours, 0 and 2 a clear one (tRNS, rare)
+  const type = f.bytes[25] ?? 6;
+  return type !== 0 && type !== 2;
+}
+
+/** Makes RGBA pixels solid in the colours they hold, a quite clear one (it holds none) in `ground`; whether any was see-through. */
+export function solidPixels(px: Uint8ClampedArray, ground: Rgb): boolean {
+  let any = false;
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3]!;
+    if (a === 255) continue;
+    any = true;
+    if (a === 0) {
+      px[i] = ground.r;
+      px[i + 1] = ground.g;
+      px[i + 2] = ground.b;
+    }
+    px[i + 3] = 255;
+  }
+  return any;
+}
+
+/** The picture `width` × `height` in the colours it holds without its alpha; null where it has none. */
+async function solidOf(bitmap: ImageBitmap, width: number, height: number): Promise<ImageBitmap | null> {
+  const c = new OffscreenCanvas(width, height);
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bitmap, 0, 0, width, height);
+  const pixels = g.getImageData(0, 0, width, height);
+  if (!solidPixels(pixels.data, averageOf(pixels.data) ?? { r: 128, g: 128, b: 128 })) return null;
+  g.putImageData(pixels, 0, 0);
+  return createImageBitmap(c);
 }
 
 /** A picture's alpha as a mask `width` × `height`, white where it is solid; null where hardly any of it is clear. */

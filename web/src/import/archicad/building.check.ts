@@ -13,11 +13,12 @@
 import { facesOf, facesOfMaybe, flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
+import { mayHaveAlpha, solidPixels } from "../../app/archicadPictures.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "@rodeo.build/archicad/attributes";
 import { arcPoints, archicadBuilding, cutBodies, edgeChains, helperLayers, panelBox, panelPartBodies, panelSlab, revolvedFaces } from "@rodeo.build/archicad/building";
 import { memberSection } from "@rodeo.build/archicad/bodies";
-import { averageOf } from "@rodeo.build/archicad/imageColors";
+import { averageOf, imageFileKey, libraryImages } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
 import type { DraftArc, DraftFill, DraftLine, DraftText, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
@@ -1185,6 +1186,24 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   check(near(volume(shallow), 9.9, 1e-6), `a hole of a set depth goes no deeper (${volume(shallow).toFixed(4)} m³)`);
   const lost = build(flat, [light({ roof: "shell" })]);
   check(near(volume(lost), 10, 1e-6) && lost.openings.length === 1 && lost.skipped["openings in elements other than walls and slabs (not cut)"] === 1, "a skylight in anything but a roof cuts nothing, and is counted");
+}
+
+// a texture's alpha cuts its surface out only where the surface uses it for that (flags 1 and 8), not for its bumps or shine
+{
+  const textured = (name: string, flags: number) => ({ name, texture: { name, width: 1, height: 1, rotation: 0, flags } });
+  const picture = (name: string) => ({ fileName: `${name}.png`, mime: "image/png", bytes: new Uint8Array(1) });
+  const names = ["leaves", "zinc", "bricks"];
+  const images = libraryImages({ attributes: { surfaces: [textured("leaves", 0xffff1019), textured("zinc", 0xffff1081), textured("bricks", 0xffff1000)] }, library: names.map(picture) } as unknown as ArchicadRead, new Set(names.map(imageFileKey)));
+  const cut = names.map((n) => images.get(imageFileKey(n))?.cutOut ?? false);
+  check(images.size === 3 && cut.join() === "true,false,false", `leaves are cut out by their picture's alpha, zinc that uses it for its shine is solid (${cut.join(", ")})`);
+
+  // and a solid one keeps the colours it holds, not those under its alpha
+  const px = new Uint8ClampedArray([181, 188, 191, 90, 200, 200, 200, 255, 0, 0, 0, 0]);
+  const had = solidPixels(px, { r: 190, g: 194, b: 195 });
+  check(had && [...px].join() === "181,188,191,255,200,200,200,255,190,194,195,255", `a solid picture's alpha leaves its colours alone (${[...px].join(" ")})`);
+  check(!solidPixels(new Uint8ClampedArray([1, 2, 3, 255]), { r: 0, g: 0, b: 0 }), "a picture without an alpha is left as it is");
+  const png = (type: number) => ({ mime: "image/png", bytes: Uint8Array.from({ length: 26 }, (_, i) => (i === 25 ? type : 0)) });
+  check(mayHaveAlpha(png(6)) && mayHaveAlpha(png(3)) && !mayHaveAlpha(png(2)) && !mayHaveAlpha({ mime: "image/jpeg", bytes: new Uint8Array(26) }), "a PNG's header says whether it can have an alpha");
 }
 
 // where a beam's and a column's section stands on its line or point: by its anchor, either way round, and a profile by its

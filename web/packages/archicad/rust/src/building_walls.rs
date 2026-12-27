@@ -1150,7 +1150,7 @@ fn library_picture_files(objects: &Objects, attributes: &Value) -> Result<Vec<Va
         if let Some(name) = s.get("texture").get("name").as_str() {
             if !name.is_empty() {
                 let key = crate::image_colors::image_file_key(name)?;
-                if js::to_int32(fnum(s.get("texture").get("flags"))) & 1 == 1 {
+                if js::to_int32(fnum(s.get("texture").get("flags"))) & 9 == 9 {
                     cut_out.insert(key.clone());
                 }
                 textures.insert(key);
