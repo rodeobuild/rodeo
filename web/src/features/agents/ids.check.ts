@@ -135,5 +135,10 @@ check(batchMsg !== null || sessA.doc.objects(layerA).length === nBefore, `edit_b
 check(sessA.doc.objects(layerA).length === nBefore && sessA.undoDepth === uBefore, `edit_batch: nothing of the failed bundle is left (objects ${nBefore} to ${sessA.doc.objects(layerA).length}, undo ${uBefore} to ${sessA.undoDepth})`);
 const okBatch = await batchTool.run({ steps: [["addObjects", layerA, [{ kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10 }]], ["addObjects", layerA, [{ kind: "line", a: P(0, 0), b: P(5, 5) }]]] }, ctxInto(refA));
 check(!okBatch.error && sessA.doc.objects(layerA).length === nBefore + 2 && sessA.undoDepth === uBefore + 1, `edit_batch: two good steps are one undo step (undo ${uBefore} to ${sessA.undoDepth})`);
+// an argument the schema does not declare is named, never ignored; a null is as good as left out
+const extraMsg = tools.undeclaredArg(copyTool, { from: "A.vwx", ids: [rectA], bogus: 1 });
+check(extraMsg !== null && /bogus/.test(extraMsg) && /ids/.test(extraMsg), `undeclaredArg: a misspelt argument is named with the ones it takes (${extraMsg})`);
+check(tools.undeclaredArg(copyTool, { ids: [rectA], from: null, layerId: "" }) === null, "undeclaredArg: null and empty values are left out");
+check(tools.toolsFor(false).every((t) => tools.undeclaredArg(t as any, Object.fromEntries(Object.keys((t.spec.function.parameters as any).properties ?? {}).map((k) => [k, null]))) === null), "undeclaredArg: every tool takes all its own arguments");
 console.log(failures ? `${failures} failed` : "all ok");
 process.exit(failures ? 1 : 0);

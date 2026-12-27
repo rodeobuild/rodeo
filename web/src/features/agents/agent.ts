@@ -16,7 +16,7 @@ import { complete, ModelError, type ChatMessage, type ContentPart, type ToolCall
 import type { Picture } from "./look.ts";
 import { plannerPrompt, workerPrompt } from "./prompt.ts";
 import type { AgentSettings } from "./settings.ts";
-import { drawingName, findDrawing, toolsFor, type Need, type OutFile, type PickAnswer, type PickRequest, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
+import { drawingName, findDrawing, toolsFor, undeclaredArg, type Need, type OutFile, type PickAnswer, type PickRequest, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
 
 /** Each event names the subagent it comes from (`sub`), or none for the planner. */
 export type AgentEvent =
@@ -295,6 +295,8 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
   let out: ToolOutput;
   if (!tool) out = { text: `There is no tool called ${call.function.name}.`, error: true };
   else if (bad) out = { text: `Error: ${bad}.`, error: true };
+  // an argument the tool doesn't take (a misspelt filter, say) is named, not ignored
+  else if (undeclaredArg(tool, args)) out = { text: `Error: ${undeclaredArg(tool, args)}.`, error: true };
   else {
     const ctx: ToolContext = {
       app: opts.app,

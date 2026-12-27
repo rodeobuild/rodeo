@@ -243,6 +243,16 @@ function ids(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
+/** An argument the tool's schema does not declare, named with the ones it takes (null when all are declared, or the schema is open). */
+export function undeclaredArg(t: Pick<Tool, "spec">, a: Record<string, unknown>): string | null {
+  const schema = t.spec.function.parameters as { properties?: Record<string, unknown>; additionalProperties?: unknown };
+  if (schema.additionalProperties !== false) return null;
+  const known = Object.keys(schema.properties ?? {});
+  // a null, or an empty text, is as good as left out
+  const extra = Object.keys(a).filter((k) => !known.includes(k) && a[k] !== null && a[k] !== undefined && a[k] !== "");
+  return extra.length ? `${t.spec.function.name} has no argument ${extra.join(", ")}; it takes ${known.join(", ")}` : null;
+}
+
 /** The ids a tool acts on, refused by name when one isn't an id: a null or a number is not dropped from the list. */
 function idList(v: unknown): string[] {
   if (v === undefined || v === null) return [];
