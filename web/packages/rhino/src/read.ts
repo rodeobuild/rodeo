@@ -31,6 +31,7 @@ import { CLOUD_POINTS_MAX, cloudStride, NO_WASM, placementOf, type FlatFaces, ty
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
+import { archiveOf, objectsIn, openSlices, SLICE_FROM, type RhinoSlices, type SliceSizes } from "./rhinoSlices.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
@@ -123,6 +124,7 @@ const MM_PER_PT = 25.4 / 72;
 /** Plan points closer than this (mm) are the same point. */
 const SAME_MM = 1e-6;
 const NO_MESH = "surface without a render mesh";
+const UNREAD = "object that couldn't be read";
 const NO_IMAGE = "texture image not saved in the file";
 const BAD_IMAGE = "texture image the browser couldn't open";
 /** The tag (class) objects Rhino hides on their own come in with, shown. */
@@ -371,9 +373,18 @@ const STEP_OBJECTS = 256;
  * steps: it yields once the file is open (none of its objects read yet), then every STEP_OBJECTS
  * objects, and returns what parse3dm does. A caller that stops early calls return(), which frees the file.
  */
-export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
+export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null, slices?: SliceSizes): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
+  // a big file is opened a slice at a time, since rhino3dm's memory doesn't hold it whole (`slices` cuts one of any size, for a check)
+  const cut = slices || bytes.length >= SLICE_FROM ? openSlices(bytes, rhino, slices) : null;
+  if (cut) {
+    try {
+      return yield* scan(cut.file, rhino, cut.bytes, name, cut);
+    } finally {
+      cut.close();
+    }
+  }
   const file = rhino.File3dm.fromByteArray(bytes);
-  if (!file) throw new Error("it isn't a Rhino 3DM file");
+  if (!file) throw new Error(archiveOf(bytes) > 0 ? "the Rhino file is damaged, or not all of it is here" : "it isn't a Rhino 3DM file");
   try {
     return yield* scan(file, rhino, bytes, name);
   } finally {
@@ -381,13 +392,13 @@ export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = 
   }
 }
 
-/** Reads every top-level object of an open file, saying how far it has got. */
-function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
+/** Reads every top-level object of an open file, saying how far it has got; one opened in slices gives its objects through `cut`. */
+function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null, cut?: RhinoSlices): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
   const settings = file.settings();
   const mm = mmPerUnit(rhino, settings.modelUnitSystem);
   const pageMm = mmPerUnit(rhino, settings.pageUnitSystem);
   free(settings);
-  const objects = file.objects();
+  const objects = cut?.objects ?? file.objects();
   const definitions = file.instanceDefinitions();
   const materials = file.materials();
   const top: Sink = { parts: [], shapes: [], instances: [] };
@@ -401,7 +412,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     definitions,
     materials,
     out: top,
-    symbols: placesBlocks(rhino, objects) ? [] : null,
+    symbols: placesBlocks(rhino, cut?.light ?? objects) ? [] : null,
     made: new Map(),
     fromParent: new Map(),
     skipped: {},
@@ -438,6 +449,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   // the objects are read in the order the file draws them (their display order), the table's for those with none
   const order = drawOrder(objects);
   const of = order.length;
+  const blocks = definitions.count;
   try {
     for (let k = 0; k < of; k++) {
       if (k % STEP_OBJECTS === 0) yield { objects: k, of, faces: s.faces };
@@ -451,6 +463,9 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   } finally {
     free(definitions);
   }
+  // rhino3dm says nothing of an object it couldn't read, so what the file holds is counted against what it gave
+  const lost = (objectsIn(s.bytes) ?? 0) - of;
+  if (lost > 0) s.skipped[UNREAD] = (s.skipped[UNREAD] ?? 0) + lost;
   settleAnnotations(s, s.annotations);
   // the breps the file keeps no render mesh for, once the caller has given a mesher, one at a time
   if (s.unmeshed.length) {
@@ -467,6 +482,9 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   const scale = chunks?.linetypeScale ?? 1;
   if (scale !== 1 && s.linetypes.some((lt) => lt.segments.some((seg) => !seg.line))) s.notes.push(`linetype display scale ${scale} not applied: dashes are drawn at scale 1`);
   const pages = pagesOf(s, chunks, name);
+  // a file that draws nothing but keeps blocks says so
+  const drawn = top.parts.length + top.shapes.length + top.instances.length + (top.lines?.length ?? 0) + (top.points?.length ?? 0) + (top.clouds?.length ?? 0) + s.lights.length + pages.length;
+  if (!drawn && blocks > 0) s.skipped["block not placed"] = blocks;
   const named = (chunks?.named ?? []).flatMap((v) => (v.camera ? [meshView(s, v.name, v.camera)] : []));
   const model = (chunks?.views ?? []).flatMap((v) => (v.kind === "model" && v.camera ? [meshView(s, v.name, v.camera)] : []));
   return {
@@ -917,10 +935,14 @@ function layerRows(file: File3dm): LayerRow[] {
 function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
   const { rhino } = s;
   const attrs = o.attributes();
+  // a block's objects are drawn through their instances, not on their own
+  if (top && attrs.isInstanceDefinitionObject) {
+    free(attrs);
+    return;
+  }
   const geo = o.geometry();
   try {
-    // a block's objects are drawn through their instances, not on their own
-    if (top && attrs.isInstanceDefinitionObject) return;
+    if (!geo) return count(s, UNREAD);
     const row = s.layers[attrs.layerIndex] ?? NO_LAYER;
     // an object on a layer that is off comes in on its layer's class, hidden; one hidden on its own comes in shown
     const hiddenOwn = !attrs.visible || attrs.mode === rhino.ObjectMode.Hidden;

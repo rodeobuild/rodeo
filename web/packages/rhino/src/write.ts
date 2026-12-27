@@ -34,6 +34,7 @@ import { prismOf, primePrisms, type Prism } from "./prism.ts";
 import { matchRhino, type RhinoPrints } from "./rhinoTrip.ts";
 import { quadPairs } from "./rhinoQuads.ts";
 import { HIDDEN_TAG, mmPerUnit, type Rhino } from "./read.ts";
+import { objectsIn } from "./rhinoSlices.ts";
 import type { Brep, Extrusion, File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, Plane, Transform } from "rhino3dm";
 
 /**
@@ -137,7 +138,7 @@ export function export3dm(
   try {
     // every piece's prism at once (operation 72), so the pieces below do not each call the module
     primePrisms(piecesOf(model));
-    return over ? exportOver(model, flat, rhino, version, over) : exportNew(model, flat, layerNames, rhino, version);
+    return (over && exportOver(model, flat, rhino, version, over)) || exportNew(model, flat, layerNames, rhino, version);
   } catch (err) {
     // rhino3dm's memory stops at 2 GB (how it is built), and past that it aborts rather than throwing; it is no use
     // after that, and the caller lets go of it
@@ -159,6 +160,9 @@ function piecesOf(model: RhinoModel): Float32Array[] {
   for (const s of model.symbols ?? []) add(s.objects);
   return out;
 }
+
+/** The biggest file written back over: rhino3dm holds about 4.5 times a file's size, and writes it again, in 2 GB. */
+const OVER_MOST = 300 * 2 ** 20;
 
 /** export3dm for a new file. */
 function exportNew(model: RhinoModel, flat: readonly FlatObject[], layerNames: ReadonlyMap<string, string>, rhino: Rhino, version: RhinoVersion): Uint8Array {
@@ -194,10 +198,17 @@ function exportNew(model: RhinoModel, flat: readonly FlatObject[], layerNames: R
  * written as export3dm writes them, each on the file's layer whose path is its class (None on Default), or a layer
  * named after a class the file hasn't. A symbol that is still one of the file's blocks places that block. Whatever
  * the file has that Rodeo doesn't read (hatches, dimensions, SubD, lights, views, render settings) is left as it is.
+ * Null for a file rhino3dm's memory can't hold and write again, or doesn't give every object of (written back it
+ * would lose them): the drawing is then written as a new file.
  */
-function exportOver(model: Model3D, flat: readonly FlatObject[], rhino: Rhino, version: RhinoVersion, over: RhinoOver): Uint8Array {
+function exportOver(model: Model3D, flat: readonly FlatObject[], rhino: Rhino, version: RhinoVersion, over: RhinoOver): Uint8Array | null {
+  if (over.bytes.length > OVER_MOST) return null;
   const file = rhino.File3dm.fromByteArray(over.bytes);
   if (!file) throw new Error("the Rhino file this drawing was opened from can't be read");
+  if ((objectsIn(over.bytes) ?? 0) > file.objects().count) {
+    free(file);
+    return null;
+  }
   try {
     const settings = file.settings();
     const k = 1 / mmPerUnit(rhino, settings.modelUnitSystem);

@@ -57,6 +57,7 @@ import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
+import { readerError, reportSize } from "./readerFailure.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -544,7 +545,9 @@ async function readModel(format: Format, file: File, c: ImportCard, siblings: re
   if (reader) return readMeshAside(format, reader, file, siblings);
   // a big Rhino file is read in a worker, its steps shown on the card (rhinoRead.ts); the page reads it below when none starts
   if (format === "3dm") {
-    const model = await readRhinoAside(file, c?.card ? rhinoWatch(c, c.card, file.size) : undefined);
+    const model = await readRhinoAside(file, c?.card ? rhinoWatch(c, c.card, file.size) : undefined).catch((err: unknown) => {
+      throw readerError("Rhino", errorMessage(err), { mb: reportSize(file.size) });
+    });
     if (model) return model;
   }
   const { name } = file;
