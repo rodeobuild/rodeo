@@ -326,7 +326,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     const layout: LayoutDef = { handle: c.handles.next(), name: modernName(layer.name, layoutNames, c.version), tab: i + 1, width: page.width, height: page.height };
     const record = c.handles.next();
     const body = new Writer({ ...c, owner: record }, true, r12);
-    viewportEntity(body, { id: 1, centre: { x: 0, y: 0 }, width: page.width, height: page.height, at: { x: 0, y: 0 }, viewHeight: page.height, frozen: [] });
+    viewportEntity(body, { id: 1, centre: { x: 0, y: 0 }, width: page.width, height: page.height, at: { x: 0, y: 0 }, twist: 0, viewHeight: page.height, frozen: [] });
     const block: BlockDef = { name: i === 0 ? "*Paper_Space" : `*Paper_Space${i - 1}`, record, body, pieces: 0, layers: new Set(), layout };
     paperBlocks.push(block);
     return block;
@@ -356,7 +356,6 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     if (pv.notPlans) note("viewport that is not a plan (left out)");
     pv.plans.forEach((v, i) => {
       if (v.outline) note("viewport cropped to a shape (drawn as its box)");
-      if (v.turned) note("viewport turned on its sheet (drawn square-on)");
       const width = v.box.x1 - v.box.x0;
       const height = v.box.y1 - v.box.y0;
       viewportEntity(sheet.body, {
@@ -364,7 +363,8 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
         centre: { x: (v.box.x0 + v.box.x1) / 2, y: (v.box.y0 + v.box.y1) / 2 },
         width,
         height,
-        at: v.at,
+        at: v.viewCentre,
+        twist: v.twist,
         viewHeight: height * v.scale,
         frozen: frozenLayers(v),
       });
@@ -921,8 +921,10 @@ export interface ViewportSpec {
   centre: Pt;
   width: number;
   height: number;
-  /** the model point it looks at, in millimetres (the view centre, with the target at 0, 0) */
+  /** the model point it looks at, in millimetres, on the view's own axes: turned by the twist (the view centre, with the target at 0, 0) */
   at: Pt;
+  /** how far the drawing is turned on the sheet, in degrees anticlockwise */
+  twist: number;
   /** the model millimetres across its height: its box's height times its drawing scale */
   viewHeight: number;
   /** the handles of the layer records it hides (frozen in it) */
@@ -930,8 +932,8 @@ export interface ViewportSpec {
 }
 
 /**
- * A VIEWPORT entity on a layout's paper. It looks square-on from above (direction 0, 0, 1, no twist), so a plan viewport is
- * a plan: its view height sets the scale, and its centre (12, 22) is the model point it looks at.
+ * A VIEWPORT entity on a layout's paper. It looks from above (direction 0, 0, 1), so a plan viewport is a plan: its view
+ * height sets the scale, its twist (51) turns the drawing, and its centre (12, 22) is the model point it looks at.
  */
 export function viewportEntity(w: Writer, v: ViewportSpec): void {
   w.pen = null; // a viewport has no pen of its own: it must not take the colour and weight of the object before it
@@ -943,7 +945,7 @@ export function viewportEntity(w: Writer, v: ViewportSpec): void {
     .pair(16, "0").pair(26, "0").pair(36, "1")
     .pair(17, "0").pair(27, "0").pair(37, "0")
     .pair(42, "0").pair(43, "0").pair(44, "0")
-    .pair(45, num(v.viewHeight)).pair(50, "0").pair(51, "0");
+    .pair(45, num(v.viewHeight)).pair(50, "0").pair(51, num(v.twist));
   for (const h of v.frozen) w.pair(331, h);
 }
 

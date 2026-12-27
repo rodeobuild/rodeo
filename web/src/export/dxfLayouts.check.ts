@@ -332,6 +332,28 @@ for (const version of VERSIONS) {
   }
 }
 
+// A viewport turned on its sheet: its twist and view centre say so, and it comes back looking at the same place, turned as it was
+{
+  const s = openVwx(blankDrawing("mm"), "dxf-layouts-turned.vwx");
+  const plan = s.doc.layers()[0].id;
+  s.addObject(plan, { kind: "rect", x0: 0, y0: 0, x1: 4000, y1: 3000 });
+  const sheet = s.createLayer("Turned", "sheet", 1);
+  s.setSheetPage(sheet, { width: 297, height: 210 });
+  const layers = [{ id: plan, visibility: "visible" as const }];
+  s.createViewport(sheet, { scale: 50, box: { x0: -140, y0: -80, x1: -10, y1: 80 }, at: { x: 2000, y: 1500 }, rotation: 30, layers, classes: [] });
+  s.createViewport(sheet, { scale: 50, box: { x0: 10, y0: -80, x1: 140, y1: 80 }, at: { x: 2000, y: 1500 }, rotation: -90, layers, classes: [] });
+  for (const version of VERSIONS) {
+    const text = exportDxf(s.doc, { version });
+    const back = parseDxf(text).layouts?.[0]?.viewports ?? [];
+    check(back.length === 2 && close(back[0].rotation, 30) && close(back[1].rotation, -90), `${version}: turned viewports come back turned (${back.map((v) => v.rotation).join(", ")})`);
+    check(back.every((v) => ptClose(v.at, { x: 2000, y: 1500 }, 1e-5) && close(v.scale, 50, 1e-6) && !v.tilted), `${version}: they look at the same place at the same scale`);
+    // the view centre is what AutoCAD turns: at 30 degrees, the model point turned by 30 degrees
+    const t = Math.PI / 6;
+    const centre = `\n 12\n${(2000 * Math.cos(t) - 1500 * Math.sin(t)).toFixed(4)}`;
+    check(text.replace(/\n12\n/g, "\n 12\n").includes(centre.slice(0, -1)), `${version}: the first one's view centre is on the turned axes (${centre.trim().split("\n")[1]})`);
+  }
+}
+
 // R12 has no layouts: the sheets' objects stay in model space, as they always were
 {
   const text = exportDxf(built.doc, { version: "r12" });
@@ -430,7 +452,7 @@ if (rosetta) {
       const back = layouts[i]?.viewports ?? [];
       for (const v of pv.plans) {
         if (v.outline) outlines++;
-        if (v.turned) turned++;
+        if (v.twist !== 0) turned++;
         viewsWanted++;
         const w = { x: (v.box.x0 + v.box.x1) / 2, y: (v.box.y0 + v.box.y1) / 2 };
         const got = back.find((g) => ptClose(g.centre, w, 1e-6) && close(g.width, v.box.x1 - v.box.x0) && close(g.height, v.box.y1 - v.box.y0));

@@ -450,9 +450,13 @@ export interface DxfLayoutViewport {
   readonly scale: number;
   /** the names of the layers frozen in this viewport (its 331 handles), as the layers are named */
   readonly frozen: readonly string[];
-  /** true when the viewport is turned (51 not zero): not applied, the viewport looks square-on */
-  readonly turned: boolean;
-  /** true when the viewport has a non-rectangular clip boundary (340): not applied, it is the full rectangle */
+  /** how far the drawing is turned on the sheet, in degrees anticlockwise (the view twist, 51) */
+  readonly rotation: number;
+  /** its clip boundary (340) when that isn't its rectangle, in millimetres from the sheet's centre */
+  readonly clip?: readonly Pt[];
+  /** true when it looks at the model from the side or in 3D: not applied, it is drawn as a plan */
+  readonly tilted: boolean;
+  /** true when its clip boundary couldn't be read: it is the full rectangle */
   readonly clipped: boolean;
 }
 
@@ -952,27 +956,112 @@ function sheetCentre(ls: LayoutSource): Pt {
  */
 function viewportOf(e: Entry, ls: LayoutSource, half: Pt, mmModel: number, paperMm: number): DxfLayoutViewport[] {
   if (!isShownViewport(e)) return [];
-  const viewHeight = numOf(e, 45, 0);
+  const view = viewportView(e);
   const paperHeight = numOf(e, 41, 0);
-  const frozen = e.pairs
-    .filter((p) => p.code === 331)
-    .map((p) => ls.layerNames.get(p.value.trim().toUpperCase()) ?? p.value.trim());
-  const clip = (rawOf(e, 340) ?? "0").trim();
+  const frozen = [
+    ...e.pairs.filter((p) => p.code === 331).map((p) => ls.layerNames.get(p.value.trim().toUpperCase()) ?? p.value.trim()),
+    ...view.frozen,
+  ];
+  const boundary = (rawOf(e, 340) ?? "0").trim().toUpperCase();
+  const clipped = boundary !== "" && boundary !== "0";
+  const clip = clipped ? clipOutline(ls.entries, boundary)?.map((p) => ({ x: (p.x - half.x) * paperMm, y: (p.y - half.y) * paperMm })) : undefined;
+  // the view centre is in the view's own coordinates, whose origin is the target point and whose axes are the world's
+  // turned back by the twist (for a plan view, one looking straight down the z axis, as a viewport's usually is)
+  const t = view.twist * DEG;
+  const cos = view.twist === 0 ? 1 : Math.cos(t);
+  const sin = view.twist === 0 ? 0 : Math.sin(t);
+  const looks = { x: view.target.x + view.centre.x * cos + view.centre.y * sin, y: view.target.y - view.centre.x * sin + view.centre.y * cos };
   return [
     {
       centre: { x: (numOf(e, 10) - half.x) * paperMm, y: (numOf(e, 20) - half.y) * paperMm },
       width: numOf(e, 40) * paperMm,
       height: paperHeight * paperMm,
-      // the view centre (12, 22) is in the view's own coordinates, whose origin is the target point (17, 27): the model point
-      // it looks at is their sum for a plan view (direction 16 to 36 straight down the z axis, as a viewport's usually is)
-      at: { x: (numOf(e, 12) + numOf(e, 17)) * mmModel, y: (numOf(e, 22) + numOf(e, 27)) * mmModel },
-      scale: (viewHeight * mmModel) / (paperHeight * paperMm),
+      at: { x: looks.x * mmModel, y: looks.y * mmModel },
+      scale: (view.height * mmModel) / (paperHeight * paperMm),
       frozen,
-      // a twisted view (51), or one looking other than straight down (a 3D view), is drawn as a plan, square-on
-      turned: Math.abs(numOf(e, 51)) > 1e-9 || Math.abs(numOf(e, 16)) > 1e-9 || Math.abs(numOf(e, 26)) > 1e-9 || numOf(e, 36, 1) <= 0,
-      clipped: clip !== "" && clip !== "0",
+      rotation: view.twist,
+      ...(clip ? { clip } : {}),
+      tilted: Math.abs(view.direction.x) > 1e-9 || Math.abs(view.direction.y) > 1e-9 || view.direction.z <= 0,
+      clipped: clipped && !clip,
     },
   ];
+}
+
+/** What a VIEWPORT looks at, in the model's units: its view centre, target, direction, twist (degrees) and height, and the layers frozen in it by name. */
+interface ViewportView {
+  readonly height: number;
+  readonly twist: number;
+  readonly centre: Pt;
+  readonly target: Pt;
+  readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  readonly frozen: readonly string[];
+}
+
+/** A VIEWPORT's view, from its groups or, in a file from before AutoCAD 2000, from its MVIEW extended data. */
+function viewportView(e: Entry): ViewportView {
+  const old = mviewOf(e);
+  if (!old) {
+    return {
+      height: numOf(e, 45, 0),
+      twist: numOf(e, 51),
+      centre: { x: numOf(e, 12), y: numOf(e, 22) },
+      target: { x: numOf(e, 17), y: numOf(e, 27) },
+      direction: { x: numOf(e, 16), y: numOf(e, 26), z: numOf(e, 36, 1) },
+      frozen: [],
+    };
+  }
+  const n = (code: number, k: number): number => {
+    const v = parseNum(old.filter((p) => p.code === code)[k]?.value ?? "0");
+    return Number.isFinite(v) ? v : 0;
+  };
+  // the target and direction points, then the twist (radians, as extended data keeps an angle), height, centre and lens
+  return {
+    height: n(1040, 1),
+    twist: n(1040, 0) / DEG,
+    centre: { x: n(1040, 2), y: n(1040, 3) },
+    target: { x: n(1010, 0), y: n(1020, 0) },
+    direction: { x: n(1010, 1), y: n(1020, 1), z: n(1030, 1) },
+    frozen: old.filter((p) => p.code === 1003).map((p) => p.value.trim()),
+  };
+}
+
+/** The view of a VIEWPORT with no view height (45): the extended data groups after "MVIEW", up to the next application's. Null when it has none, or a 45. */
+function mviewOf(e: Entry): readonly Pair[] | null {
+  if (e.pairs.some((p) => p.code === 45)) return null;
+  const at = e.pairs.findIndex((p) => p.code === 1000 && p.value.trim() === "MVIEW");
+  if (at < 0) return null;
+  const end = e.pairs.findIndex((p, i) => i > at && p.code === 1001);
+  return e.pairs.slice(at + 1, end < 0 ? undefined : end);
+}
+
+/** The outline of the paper entity with this handle, which a viewport is clipped to, in paper units; null when it isn't a closed curve read here. */
+function clipOutline(entries: readonly Entry[], handle: string): Pt[] | null {
+  const at = entries.findIndex((x) => handleOf(x) === handle);
+  if (at < 0) return null;
+  const e = entries[at];
+  let ring: Pt[] = [];
+  if (e.type === "LWPOLYLINE") ring = tracePoints(lwVertices(e), true);
+  else if (e.type === "POLYLINE") {
+    const verts: Vertex[] = [];
+    for (let i = at + 1; i < entries.length && entries[i].type === "VERTEX"; i++) {
+      const p = pointOf(entries[i], 10);
+      // a control point of a fitted curve (70 bit 16) isn't on it
+      if (p && (numOf(entries[i], 70) & 16) === 0) verts.push({ p, bulge: numOf(entries[i], 42) });
+    }
+    ring = tracePoints(verts, true);
+  } else if (e.type === "CIRCLE") {
+    const c = pointOf(e, 10);
+    const r = numOf(e, 40);
+    if (c && r > 0) ring = arcSamples(c, r, 0, TWO_PI);
+  } else if (e.type === "ELLIPSE") {
+    const c = pointOf(e, 10);
+    const major = pointOf(e, 11);
+    const ratio = numOf(e, 40, 1);
+    if (c && major) {
+      ring = arcSamples({ x: 0, y: 0 }, 1, 0, TWO_PI).map((p) => ({ x: c.x + major.x * p.x - major.y * ratio * p.y, y: c.y + major.y * p.x + major.x * ratio * p.y }));
+    }
+  }
+  return ring.length >= 3 && ring.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) ? ring : null;
 }
 
 /**
@@ -981,20 +1070,25 @@ function viewportOf(e: Entry, ls: LayoutSource, half: Pt, mmModel: number, paper
  */
 function isShownViewport(e: Entry): boolean {
   const id = numOf(e, 69, 0);
-  return id !== 1 && id !== -1 && numOf(e, 68, 0) > 0 && numOf(e, 45, 0) > 0 && numOf(e, 41, 0) > 0;
+  return id !== 1 && id !== -1 && numOf(e, 68, 0) > 0 && viewportView(e).height > 0 && numOf(e, 41, 0) > 0;
 }
 
 /**
  * A file with no LAYOUT objects (R12 and older, and a DWG before R13 as dwgOld.ts reads it): its paper entities, each
- * VERTEX and ATTRIB after the entity it belongs to, as one sheet "Paper space" sized by $PLIMMIN and $PLIMMAX (297 by 210
- * when the header has none). Nothing when the paper space holds nothing drawn.
+ * VERTEX and ATTRIB after the entity it belongs to, as one sheet "Paper space" from $PLIMMIN to $PLIMMAX (297 by 210
+ * when the header has none). Nothing when the paper space holds nothing drawn. No such file says what its paper is in:
+ * limits and extents ($PEXTMIN, $PEXTMAX) both under 60 across are inches (an E sheet is 44, an A5 one 210 millimetres).
  */
 export function paperSheetOf(paper: readonly Entry[], layerNames: ReadonlyMap<string, string>, header: readonly Pair[] | undefined): PaperSource {
   const entries = paper.filter((e) => e.type !== "VIEWPORT");
   const viewports = paper.filter((e) => e.type === "VIEWPORT" && isShownViewport(e));
   if (entries.length === 0 && viewports.length === 0) return { sheets: [], empty: 0, orphans: 0 };
-  const width = headerPlot(header, "$PLIMMAX", "$PLIMMIN", 297);
-  const sheet: LayoutSource = { name: "Paper space", tab: 1, paperMm: 1, width: width.x, height: width.y, entries, viewports, layerNames: new Map(layerNames) };
+  const size = headerPlot(header, "$PLIMMAX", "$PLIMMIN", 297);
+  const extent = headerPlot(header, "$PEXTMAX", "$PEXTMIN", 0);
+  const paperMm = Math.max(size.x, size.y, extent.x, extent.y) < 60 ? 25.4 : 1;
+  const min = headerPoint(header, "$PLIMMIN") ?? { x: 0, y: 0 };
+  const limits = { min, max: { x: min.x + size.x, y: min.y + size.y } };
+  const sheet: LayoutSource = { name: "Paper space", tab: 1, paperMm, width: size.x * paperMm, height: size.y * paperMm, entries, viewports, layerNames: new Map(layerNames), limits };
   return { sheets: [sheet], empty: 0, orphans: 0 };
 }
 

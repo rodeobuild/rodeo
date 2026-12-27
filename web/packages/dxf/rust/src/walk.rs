@@ -1480,9 +1480,9 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
     if !crate::source::is_shown_viewport(e) {
         return None;
     }
-    let view_height = num_of(e, 45.0, 0.0);
+    let view = crate::source::viewport_view(e);
     let paper_height = num_of(e, 41.0, 0.0);
-    let frozen: Vec<Value> = e
+    let mut frozen: Vec<Value> = e
         .pairs
         .iter()
         .filter(|p| p.code == 331.0)
@@ -1492,23 +1492,71 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
             Value::from(ls.layer_names.get(&t.to_uppercase()).map(|s| s.as_str()).unwrap_or(t))
         })
         .collect();
-    let clip_text = text_or(e, 340.0, "0");
-    let clip = js::trim(&clip_text);
-    Some(
-        Obj::new()
+    frozen.extend(view.frozen.iter().map(|n| Value::from(n.as_str())));
+    let boundary = js::trim(&text_or(e, 340.0, "0")).to_uppercase();
+    let clipped = !boundary.is_empty() && boundary != "0";
+    let clip = if clipped { clip_outline(&ls.entries, &boundary) } else { None };
+    // the view centre is in the view's own coordinates, whose origin is the target point and whose axes are the world's
+    // turned back by the twist (for a plan view, one looking straight down the z axis, as a viewport's usually is)
+    let t = view.twist * DEG;
+    let (cos, sin) = if view.twist == 0.0 { (1.0, 0.0) } else { (js::cos(t), js::sin(t)) };
+    let looks = Pt { x: view.target.x + view.centre.x * cos + view.centre.y * sin, y: view.target.y - view.centre.x * sin + view.centre.y * cos };
+    let clip_given = clip.is_some();
+    let mut out = Obj::new()
             .set("centre", Obj::new().set("x", (num_of(e, 10.0, 0.0) - half.x) * paper_mm).set("y", (num_of(e, 20.0, 0.0) - half.y) * paper_mm))
             .set("width", num_of(e, 40.0, 0.0) * paper_mm)
             .set("height", paper_height * paper_mm)
-            .set("at", Obj::new().set("x", (num_of(e, 12.0, 0.0) + num_of(e, 17.0, 0.0)) * mm_model).set("y", (num_of(e, 22.0, 0.0) + num_of(e, 27.0, 0.0)) * mm_model))
-            .set("scale", (view_height * mm_model) / (paper_height * paper_mm))
+            .set("at", Obj::new().set("x", looks.x * mm_model).set("y", looks.y * mm_model))
+            .set("scale", (view.height * mm_model) / (paper_height * paper_mm))
             .set("frozen", Value::Arr(frozen))
-            .set(
-                "turned",
-                f64::abs(num_of(e, 51.0, 0.0)) > 1e-9 || f64::abs(num_of(e, 16.0, 0.0)) > 1e-9 || f64::abs(num_of(e, 26.0, 0.0)) > 1e-9 || num_of(e, 36.0, 1.0) <= 0.0,
-            )
-            .set("clipped", !clip.is_empty() && clip != "0")
-            .into(),
-    )
+            .set("rotation", view.twist);
+    if let Some(ring) = clip {
+        let points = ring.iter().map(|p| Obj::new().set("x", (p.x - half.x) * paper_mm).set("y", (p.y - half.y) * paper_mm).into()).collect();
+        out = out.set("clip", Value::Arr(points));
+    }
+    let (dx, dy, dz) = view.direction;
+    Some(out.set("tilted", f64::abs(dx) > 1e-9 || f64::abs(dy) > 1e-9 || dz <= 0.0).set("clipped", clipped && !clip_given).into())
+}
+
+/// read.ts's clipOutline: the outline of the paper entity with this handle, in paper units; None when it isn't a closed
+/// curve read here.
+fn clip_outline(entries: &[Entry], handle: &str) -> Option<Vec<Pt>> {
+    let at = entries.iter().position(|x| js::trim(&text_or(x, 5.0, "")).to_uppercase() == handle)?;
+    let e = &entries[at];
+    let ring: Vec<Pt> = match e.kind.as_str() {
+        "LWPOLYLINE" => trace_points(&lw_vertices(e, false), true),
+        "POLYLINE" => {
+            let mut verts: Vec<Vertex> = Vec::new();
+            for v in entries[at + 1..].iter().take_while(|v| v.kind == "VERTEX") {
+                // a control point of a fitted curve (70 bit 16) isn't on it
+                if let Some((x, y)) = point_of(v, 10.0) {
+                    if js::to_int32(num_of(v, 70.0, 0.0)) & 16 == 0 {
+                        verts.push(Vertex { p: Pt { x, y }, bulge: num_of(v, 42.0, 0.0), start: None, end: None });
+                    }
+                }
+            }
+            trace_points(&verts, true)
+        }
+        "CIRCLE" => {
+            let r = num_of(e, 40.0, 0.0);
+            match point_of(e, 10.0) {
+                Some((x, y)) if r > 0.0 => arc_samples(Pt { x, y }, r, 0.0, TWO_PI),
+                _ => Vec::new(),
+            }
+        }
+        "ELLIPSE" => {
+            let ratio = num_of(e, 40.0, 1.0);
+            match (point_of(e, 10.0), point_of(e, 11.0)) {
+                (Some((cx, cy)), Some((mx, my))) => arc_samples(Pt { x: 0.0, y: 0.0 }, 1.0, 0.0, TWO_PI)
+                    .iter()
+                    .map(|p| Pt { x: cx + mx * p.x - my * ratio * p.y, y: cy + my * p.x + mx * ratio * p.y })
+                    .collect(),
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    };
+    (ring.len() >= 3 && ring.iter().all(|p| p.x.is_finite() && p.y.is_finite())).then_some(ring)
 }
 
 /// read.ts's sheetOf.

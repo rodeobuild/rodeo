@@ -292,6 +292,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 width: vnum(field(s, "width")),
                 height: vnum(field(s, "height")),
                 at: Pt::from_value(field(s, "at")),
+                twist: vnum(field(s, "twist")),
                 view_height: vnum(field(s, "viewHeight")),
                 frozen,
             };

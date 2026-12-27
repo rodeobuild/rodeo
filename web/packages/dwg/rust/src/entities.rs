@@ -782,8 +782,8 @@ fn viewport_entity(c: &mut Ctx) -> R<Body> {
     let centre = c.m.bd3();
     let width = c.m.bd();
     let height = c.m.bd();
-    // the R13 record's view fields are not decoded: only its size and centre come in
-    if v <= 1012 {
+    // before AutoCAD 2000 the view is in the extended data (MVIEW), not in the record
+    if v < 1015 {
         let mut pairs = at3(10.0, [centre.x, centre.y, centre.z]);
         pairs.push(num(40.0, width));
         pairs.push(num(41.0, height));
@@ -798,19 +798,16 @@ fn viewport_entity(c: &mut Ctx) -> R<Body> {
     let back = c.m.bd();
     let snap_angle = c.m.bd();
     let view_centre = c.m.rd2();
-    // R2000 on: the snap base, snap unit and grid unit, the circle zoom, then the frozen layer count and the status
-    let mut frozen_count = 0.0;
-    if v >= 1015 {
-        c.m.rd2();
-        c.m.rd2();
-        c.m.rd2();
+    // the snap base, snap unit and grid unit, the circle zoom, then the frozen layer count and the status
+    c.m.rd2();
+    c.m.rd2();
+    c.m.rd2();
+    c.m.bs();
+    if v >= 1021 {
         c.m.bs();
-        if v >= 1021 {
-            c.m.bs();
-        }
-        frozen_count = c.m.bl();
-        c.m.bl(); // the status flag (90)
     }
+    let frozen_count = c.m.bl();
+    c.m.bl(); // the status flag (90)
     let mut frozen: Vec<f64> = Vec::new();
     let mut k = 0.0;
     while k < frozen_count && k < 10000.0 {

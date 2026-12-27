@@ -405,7 +405,7 @@ impl<'g> File<'g> {
         let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), true).with_r12(self.ctx.is_none());
         viewport_entity(
             &mut body,
-            &ViewportSpec { id: 1.0, centre: Pt { x: 0.0, y: 0.0 }, width: page.0, height: page.1, at: Pt { x: 0.0, y: 0.0 }, view_height: page.1, frozen: vec![] },
+            &ViewportSpec { id: 1.0, centre: Pt { x: 0.0, y: 0.0 }, width: page.0, height: page.1, at: Pt { x: 0.0, y: 0.0 }, twist: 0.0, view_height: page.1, frozen: vec![] },
         );
         let pname = if i == 0 { "*Paper_Space".to_string() } else { format!("*Paper_Space{}", i - 1) };
         self.paper_blocks.push(BlockDef { name: pname, record, body, pieces: 0, layers: Vec::new(), anonymous: false, layout: Some(layout) });
@@ -605,9 +605,6 @@ impl<'g> File<'g> {
             if v.outline {
                 self.note("viewport cropped to a shape (drawn as its box)");
             }
-            if v.turned {
-                self.note("viewport turned on its sheet (drawn square-on)");
-            }
             let width = v.box_.x1 - v.box_.x0;
             let height = v.box_.y1 - v.box_.y0;
             let frozen = self.frozen_layers(v)?;
@@ -618,7 +615,8 @@ impl<'g> File<'g> {
                     centre: Pt { x: (v.box_.x0 + v.box_.x1) / 2.0, y: (v.box_.y0 + v.box_.y1) / 2.0 },
                     width,
                     height,
-                    at: v.at,
+                    at: v.view_centre,
+                    twist: v.twist,
                     view_height: height * v.scale,
                     frozen,
                 },

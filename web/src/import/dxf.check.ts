@@ -1146,9 +1146,12 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
   check(a.viewports.length === 1, `one viewport on Sheet A (the paper's own id 1 is left out): ${a.viewports.length}`);
   const v = a.viewports[0];
   check(v.centre.x === 50 - 148.5 && v.centre.y === 60 - 105 && v.width === 100 && v.height === 50, "its centre and size are on the sheet, in millimetres from the centre");
-  check(v.scale === 10000 && v.at.x === 5000 && v.at.y === 3000, `its scale is view height over sheet height in mm (500 m on 50 mm: 1:${v.scale}) and it looks at its model point in mm`);
+  // the view centre 5, 3 is on axes turned back by the twist, half a degree
+  const half = (0.5 * Math.PI) / 180;
+  const looks = { x: 5000 * Math.cos(half) + 3000 * Math.sin(half), y: -5000 * Math.sin(half) + 3000 * Math.cos(half) };
+  check(v.scale === 10000 && Math.abs(v.at.x - looks.x) < 1e-6 && Math.abs(v.at.y - looks.y) < 1e-6, `its scale is view height over sheet height in mm (500 m on 50 mm: 1:${v.scale}) and it looks at its model point in mm`);
   check(v.frozen.length === 1 && v.frozen[0] === "FROZEN", "the layer frozen in it (331 handle 10) is named by its layer");
-  check(v.turned === true && v.clipped === false, "a turned viewport (51 not zero) is flagged as turned, and not as clipped");
+  check(v.rotation === 0.5 && !v.tilted && !v.clipped && v.clip === undefined, "its drawing is turned by its twist (51), and it is neither a 3D view nor clipped");
 }
 
 {

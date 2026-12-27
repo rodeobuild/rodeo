@@ -900,7 +900,7 @@ function placeDrawing(
       setActiveLayer(made.first);
       fitToPage(scene, view);
     }
-    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"}${made.viewports > 0 ? ` with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}` : ""}${made.turned + made.clipped > 0 ? `; ${made.turned} turned and ${made.clipped} clipped ${made.turned + made.clipped === 1 ? "viewport is" : "viewports are"} drawn square-on, as a rectangle` : ""}`, "info");
+    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"}${made.viewports > 0 ? ` with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}` : ""}${made.tilted > 0 ? `; ${made.tilted} ${made.tilted === 1 ? "view in 3D is drawn as a plan" : "views in 3D are drawn as plans"}` : ""}${made.clipped > 0 ? `; ${made.clipped} ${made.clipped === 1 ? "viewport's clip shape" : "viewports' clip shapes"} couldn't be read` : ""}`, "info");
   }
   return true;
 }

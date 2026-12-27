@@ -3965,15 +3965,15 @@ function lwPolyline(c: Ctx): Body {
  * its centre on the sheet (10 to 30), its width and height (40, 41), the view's direction (16), target
  * (17), twist (51, degrees), height (45), lens (42), clips (43, 44), snap angle (50, degrees) and view
  * centre (12, 22). The scale is the sheet height over the view height. Its frozen layers, status and id
- * come after these in the record and are not read here. R13 (AC1012) gives only the centre and size.
+ * come after these in the record and are not read here. Before AutoCAD 2000 the record holds only the centre and
+ * size: the view is in the entity's extended data (ACAD, MVIEW), which the DXF reader takes it from (viewportView).
  */
 function viewportEntity(c: Ctx): Body {
   const m = c.m;
   const centre = m.bd3();
   const width = m.bd();
   const height = m.bd();
-  // the R13 record's view fields are not decoded (their layout did not match the twin): only its size and centre come in
-  if (c.f.v <= 1012) return { type: "VIEWPORT", pairs: [...at3(10, centre), pair(40, width), pair(41, height)] };
+  if (c.f.v < 1015) return { type: "VIEWPORT", pairs: [...at3(10, centre), pair(40, width), pair(41, height)] };
   const target = m.bd3();
   const direction = m.bd3();
   const twist = m.bd();
@@ -3983,17 +3983,14 @@ function viewportEntity(c: Ctx): Body {
   const back = m.bd();
   const snapAngle = m.bd();
   const viewCentre = m.rd2();
-  // R2000 on: the snap base, snap unit and grid unit, the circle zoom (grid major from R2007), then the frozen layer count and the status
-  let frozenCount = 0;
-  if (c.f.v >= 1015) {
-    m.rd2();
-    m.rd2();
-    m.rd2();
-    m.bs();
-    if (c.f.v >= 1021) m.bs();
-    frozenCount = m.bl();
-    m.bl(); // the status flag (90), which the DXF's 68 and 69 are not read from
-  }
+  // the snap base, snap unit and grid unit, the circle zoom (grid major from R2007), then the frozen layer count and the status
+  m.rd2();
+  m.rd2();
+  m.rd2();
+  m.bs();
+  if (c.f.v >= 1021) m.bs();
+  const frozenCount = m.bl();
+  m.bl(); // the status flag (90), which the DXF's 68 and 69 are not read from
   // the frozen layers are handles in the handle stream, after the common ones (the clip boundary's comes after them, and is not read)
   const frozen: number[] = [];
   for (let k = 0; k < frozenCount && k < 10000; k++) frozen.push(c.h.handle(c.handle));

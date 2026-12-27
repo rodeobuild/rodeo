@@ -26,7 +26,8 @@ pub struct PaperViewport<'g> {
     pub layers: &'g [crate::dxf_write::write_gather::ViewLayer],
     pub classes: &'g [(f64, String)],
     pub outline: bool,
-    pub turned: bool,
+    pub twist: f64,
+    pub view_centre: Pt,
 }
 
 /// dxfBlocks.ts's norm: a turn in degrees, from 0 up to 360.
@@ -254,15 +255,19 @@ pub fn paper_viewports_of<'g>(g: &'g Gather<'g>, sheet: &str) -> R<(Vec<PaperVie
             Some(ring) => !fills(ring, &box_),
             None => false,
         };
+        let at = design_point(&v.m, centre);
+        let turned = v.m.b != 0.0 || v.m.c != 0.0;
+        let size = js::hypot(&[v.m.a, v.m.b]);
         plans.push(PaperViewport {
             id: &v.id,
             box_,
             scale: v.scale,
-            at: design_point(&v.m, centre),
+            at,
             layers: &v.layers,
             classes: &v.classes,
             outline,
-            turned: v.m.b != 0.0 || v.m.c != 0.0,
+            twist: if turned { (js::atan2(v.m.b, v.m.a) * 180.0) / std::f64::consts::PI } else { 0.0 },
+            view_centre: if turned { Pt { x: (v.m.a * at.x - v.m.b * at.y) / size, y: (v.m.b * at.x + v.m.a * at.y) / size } } else { at },
         });
     }
     let ids = g.viewport_ids.get(sheet).map(|l| l.len()).unwrap_or(0);

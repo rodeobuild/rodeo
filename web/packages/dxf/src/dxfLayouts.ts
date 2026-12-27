@@ -25,8 +25,10 @@ export interface PaperViewport {
   readonly classes: ReadonlyMap<number, Visibility>;
   /** true when it is cropped to a shape that isn't a level rectangle: the file takes its bounds, as a plain rectangle */
   readonly outline: boolean;
-  /** true when it is turned on the sheet: the file takes it square-on */
-  readonly turned: boolean;
+  /** how far the drawing is turned on the sheet, in degrees anticlockwise */
+  readonly twist: number;
+  /** `at` on the view's own axes, which are the world's turned back by the twist */
+  readonly viewCentre: Pt;
 }
 
 /** The plan viewports of a sheet, and how many of its viewports are not plans (left out, as the file has no such view). */
@@ -42,15 +44,19 @@ export function paperViewportsOf(doc: Pick<DxfSource, "viewports" | "viewportIds
     if (!doc.viewport(v.id)) continue;
     const { x0, y0, x1, y1, outline } = v.clip;
     const box = { x0, y0, x1, y1 };
+    const at = designPoint(v.m, { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 });
+    const turned = v.m.b !== 0 || v.m.c !== 0;
+    const size = Math.hypot(v.m.a, v.m.b);
     plans.push({
       id: v.id,
       box,
       scale: v.scale,
-      at: designPoint(v.m, { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }),
+      at,
       layers: v.layers.map((l) => ({ id: l.id, visibility: l.visibility })),
       classes: v.classes,
       outline: outline !== undefined && !fills(outline, box),
-      turned: v.m.b !== 0 || v.m.c !== 0,
+      twist: turned ? (Math.atan2(v.m.b, v.m.a) * 180) / Math.PI : 0,
+      viewCentre: turned ? { x: (v.m.a * at.x - v.m.b * at.y) / size, y: (v.m.b * at.x + v.m.a * at.y) / size } : at,
     });
   }
   return { plans, notPlans: doc.viewportIds(sheetId).length - plans.length };

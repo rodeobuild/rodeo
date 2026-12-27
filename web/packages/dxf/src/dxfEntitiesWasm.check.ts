@@ -414,6 +414,7 @@ async function madeUpCases(): Promise<void> {
       width: num(),
       height: num(),
       at: pt(),
+      twist: pick([0, 30, -45.123456789, NaN]),
       viewHeight: pick([0, 100, 1e6, NaN]),
       frozen: Array.from({ length: int(3) }, () => pick(["1A", "2B", "FF"])),
     };

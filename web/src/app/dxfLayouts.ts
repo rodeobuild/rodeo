@@ -1,10 +1,10 @@
 // A DXF or DWG drawing's layouts, made Rodeo's sheets once the model is in (dxfImport.ts placeDrawing). Each layout
 // becomes a sheet layer of its paper size, named as the layout is (or with a number when a layer or class has that
 // name). Each viewport on it is a plan viewport of the design layer the model came in on, at its scale, looking at
-// the model point it looks at, with the classes of the layers frozen in it hidden there. The paper's own objects
-// (title block, notes) are placed on the sheet by the caller's placement, which is the same path the model takes.
-// A viewport turned on its paper, or with a non-rectangular clip, is drawn square-on as its full rectangle, and is
-// counted (the Rhino layouts make the same choice for what a viewport cannot take).
+// the model point it looks at, turned as it is turned and cropped to its clip boundary, with the classes of the layers
+// frozen in it hidden there. The paper's own objects (title block, notes) are placed on the sheet by the caller's
+// placement, which is the same path the model takes. A viewport looking from the side or in 3D is drawn as a plan, and
+// one whose clip boundary can't be read as its full rectangle; both are counted.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
 import type { DxfDrawing, DxfLayout, DxfLayoutViewport } from "@rodeo.build/dxf/read";
@@ -17,9 +17,9 @@ import { store } from "./state.ts";
 export interface SheetsPlaced {
   readonly sheets: number;
   readonly viewports: number;
-  /** viewports turned on the paper, drawn square-on */
-  readonly turned: number;
-  /** viewports with a non-rectangular clip, drawn as their rectangle */
+  /** viewports looking from the side or in 3D, drawn as plans */
+  readonly tilted: number;
+  /** viewports with a clip boundary that couldn't be read, drawn as their rectangle */
   readonly clipped: number;
   /** viewports a scale or box the drawing could not take, left out */
   readonly skipped: number;
@@ -27,7 +27,7 @@ export interface SheetsPlaced {
   readonly first: string | null;
 }
 
-const NOTHING: SheetsPlaced = { sheets: 0, viewports: 0, turned: 0, clipped: 0, skipped: 0, first: null };
+const NOTHING: SheetsPlaced = { sheets: 0, viewports: 0, tilted: 0, clipped: 0, skipped: 0, first: null };
 
 /**
  * Makes the drawing's layouts sheets, each with its viewports on the model that came in on `modelLayerId`, then places
@@ -43,7 +43,7 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
       // the classes are read once: a viewport makes no class, so every viewport below sees this same list
       const allClasses = classRefsOf(s.doc);
       const taken = new Set([...viewportNamesTaken(s.doc), ...allClasses.map((c) => c.name)]);
-      let turned = 0;
+      let tilted = 0;
       let clipped = 0;
       let skipped = 0;
       let viewports = 0;
@@ -60,16 +60,18 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
             continue;
           }
           try {
-            s.createViewport(sheet, {
+            const id = s.createViewport(sheet, {
               scale: tidy(vp.scale),
               box,
               at: vp.at,
+              rotation: vp.rotation,
               layers: [{ id: modelLayerId, visibility: "visible" }],
               classes: [...viewportClassesOf(allClasses).filter((c) => !hidden.some((h) => h.index === c.index)), ...hidden],
               classIndex: store.activeClassIndex,
             });
+            if (vp.clip) s.setViewportCrop(id, vp.clip);
             viewports++;
-            if (vp.turned) turned++;
+            if (vp.tilted) tilted++;
             if (vp.clipped) clipped++;
           } catch {
             // a viewport the document refuses is left out, and the others still go in
@@ -78,14 +80,14 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
         }
         return { sheet, layout };
       });
-      return { sheets, viewports, turned, clipped, skipped };
+      return { sheets, viewports, tilted, clipped, skipped };
     }),
   );
   if (!made) return NOTHING;
-  const { sheets, viewports, turned, clipped, skipped } = made.value;
+  const { sheets, viewports, tilted, clipped, skipped } = made.value;
   // each sheet's paper goes on it, as the model went on its layer
   for (const { sheet, layout } of sheets) placePaper(layout, sheet);
-  return { sheets: sheets.length, viewports, turned, clipped, skipped, first: sheets[0]?.sheet ?? null };
+  return { sheets: sheets.length, viewports, tilted, clipped, skipped, first: sheets[0]?.sheet ?? null };
 }
 
 /** A viewport's box on its sheet, centred on the sheet's centre as the sheets are, or null when it has no size. */

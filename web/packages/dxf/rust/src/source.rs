@@ -8,11 +8,11 @@ use crate::entry::text_at;
 use crate::read::PairValue;
 use crate::blocks::{self, Block, Xref};
 use crate::entry::{has_code, num_of};
-use crate::geom::{pt_value, Pt};
+use crate::geom::{pt_value, Pt, DEG};
 use crate::objects::objects_by_handle;
 use crate::ordered::Ordered;
 use crate::proxy::{from_hex, with_proxy_graphics};
-use crate::read::{entries_of, Entry, Extra, Pair};
+use crate::read::{entries_of, parse_num, Entry, Extra, Pair};
 use crate::tables::{self, aci_color, Tables, View};
 use crate::xclip::clip_of;
 use crate::fast::trim;
@@ -151,7 +151,53 @@ fn header_of<'a>(pairs: &'a [Pair], sections: &[(String, Range<usize>)]) -> Opti
 /// read.ts's isShownViewport: a VIEWPORT that is not the paper's own (id 1), not switched off, with a view height and a size.
 pub fn is_shown_viewport(e: &Entry) -> bool {
     let id = num_of(e, 69.0, 0.0);
-    id != 1.0 && id != -1.0 && num_of(e, 68.0, 0.0) > 0.0 && num_of(e, 45.0, 0.0) > 0.0 && num_of(e, 41.0, 0.0) > 0.0
+    id != 1.0 && id != -1.0 && num_of(e, 68.0, 0.0) > 0.0 && viewport_view(e).height > 0.0 && num_of(e, 41.0, 0.0) > 0.0
+}
+
+/// read.ts's ViewportView: what a VIEWPORT looks at, in the model's units, and the layers frozen in it by name.
+pub struct ViewportView {
+    pub height: f64,
+    pub twist: f64,
+    pub centre: Pt,
+    pub target: Pt,
+    pub direction: (f64, f64, f64),
+    pub frozen: Vec<String>,
+}
+
+/// read.ts's viewportView: a VIEWPORT's view, from its groups or, in a file from before AutoCAD 2000, from its MVIEW
+/// extended data.
+pub fn viewport_view(e: &Entry) -> ViewportView {
+    let Some(old) = mview_of(e) else {
+        return ViewportView {
+            height: num_of(e, 45.0, 0.0),
+            twist: num_of(e, 51.0, 0.0),
+            centre: Pt { x: num_of(e, 12.0, 0.0), y: num_of(e, 22.0, 0.0) },
+            target: Pt { x: num_of(e, 17.0, 0.0), y: num_of(e, 27.0, 0.0) },
+            direction: (num_of(e, 16.0, 0.0), num_of(e, 26.0, 0.0), num_of(e, 36.0, 1.0)),
+            frozen: Vec::new(),
+        };
+    };
+    let n = |code: f64, k: usize| -> f64 {
+        old.iter().filter(|p| p.code == code).nth(k).map(|p| parse_num(&p.value.text())).filter(|v| v.is_finite()).unwrap_or(0.0)
+    };
+    ViewportView {
+        height: n(1040.0, 1),
+        twist: n(1040.0, 0) / DEG,
+        centre: Pt { x: n(1040.0, 2), y: n(1040.0, 3) },
+        target: Pt { x: n(1010.0, 0), y: n(1020.0, 0) },
+        direction: (n(1010.0, 1), n(1020.0, 1), n(1030.0, 1)),
+        frozen: old.iter().filter(|p| p.code == 1003.0).map(|p| js::trim(&p.value.text()).to_string()).collect(),
+    }
+}
+
+/// read.ts's mviewOf: the extended data groups after "MVIEW" up to the next application's, of a VIEWPORT with no view height.
+fn mview_of(e: &Entry) -> Option<&[Pair]> {
+    if e.pairs.iter().any(|p| p.code == 45.0) {
+        return None;
+    }
+    let at = e.pairs.iter().position(|p| p.code == 1000.0 && js::trim(&p.value.text()) == "MVIEW")?;
+    let rest = &e.pairs[at + 1..];
+    Some(&rest[..rest.iter().position(|p| p.code == 1001.0).unwrap_or(rest.len())])
 }
 
 /// read.ts's entryHandle: the handle a DICTIONARY gives for a name (its 3 followed by a 350 or 360), or "".
@@ -285,8 +331,13 @@ pub fn paper_sheet_of(paper: &[Entry], layer_names: &Ordered<String>, header: Op
     if entries.is_empty() && viewports.is_empty() {
         return PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 };
     }
-    let width = header_plot(header, "$PLIMMAX", "$PLIMMIN", 297.0);
-    let sheet = LayoutSource { name: "Paper space".to_string(), tab: 1.0, paper_mm: 1.0, width: width.x, height: width.y, entries, viewports, layer_names: layer_names.clone(), limits: None };
+    let size = header_plot(header, "$PLIMMAX", "$PLIMMIN", 297.0);
+    let extent = header_plot(header, "$PEXTMAX", "$PEXTMIN", 0.0);
+    let paper_mm = if size.x.max(size.y).max(extent.x).max(extent.y) < 60.0 { 25.4 } else { 1.0 };
+    let min = header_point(header, "$PLIMMIN").unwrap_or(Pt { x: 0.0, y: 0.0 });
+    let limits = Some((min, Pt { x: min.x + size.x, y: min.y + size.y }));
+    let sheet =
+        LayoutSource { name: "Paper space".to_string(), tab: 1.0, paper_mm, width: size.x * paper_mm, height: size.y * paper_mm, entries, viewports, layer_names: layer_names.clone(), limits };
     PaperSource { sheets: vec![sheet], empty: 0, orphans: 0 }
 }
 

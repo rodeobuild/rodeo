@@ -938,11 +938,12 @@ pub struct ViewportSpec {
     pub width: f64,
     pub height: f64,
     pub at: Pt,
+    pub twist: f64,
     pub view_height: f64,
     pub frozen: Vec<String>,
 }
 
-/// A VIEWPORT entity on a layout's paper. It looks square-on from above, so a plan viewport is a plan.
+/// A VIEWPORT entity on a layout's paper. It looks from above, turned by its twist, so a plan viewport is a plan.
 pub fn viewport_entity(w: &mut Writer, v: &ViewportSpec) {
     w.pen = None; // a viewport has no pen of its own
     start(w, "VIEWPORT", "0", None, Some("AcDbViewport"));
@@ -966,7 +967,7 @@ pub fn viewport_entity(w: &mut Writer, v: &ViewportSpec) {
     w.pair("44", "0");
     w.pair_num("45", v.view_height);
     w.pair("50", "0");
-    w.pair("51", "0");
+    w.pair_num("51", v.twist);
     for h in &v.frozen {
         w.pair("331", h);
     }
