@@ -264,6 +264,19 @@ fn header_plot(header: Option<&[Pair]>, max_name: &str, min_name: &str, fallback
     }
 }
 
+/// read.ts's paperSheetOf: a file with no LAYOUT objects, its paper entities (each VERTEX and ATTRIB after the entity it
+/// belongs to) as one sheet "Paper space" sized by $PLIMMIN and $PLIMMAX; none when the paper space holds nothing drawn.
+pub fn paper_sheet_of(paper: &[Entry], layer_names: &Ordered<String>, header: Option<&[Pair]>) -> PaperSource {
+    let entries: Vec<Entry> = paper.iter().filter(|e| e.kind != "VIEWPORT").cloned().collect();
+    let viewports: Vec<Entry> = paper.iter().filter(|e| e.kind == "VIEWPORT" && is_shown_viewport(e)).cloned().collect();
+    if entries.is_empty() && viewports.is_empty() {
+        return PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 };
+    }
+    let width = header_plot(header, "$PLIMMAX", "$PLIMMIN", 297.0);
+    let sheet = LayoutSource { name: "Paper space".to_string(), tab: 1.0, paper_mm: 1.0, width: width.x, height: width.y, entries, viewports, layer_names: layer_names.clone(), limits: None };
+    PaperSource { sheets: vec![sheet], empty: 0, orphans: 0 }
+}
+
 /// read.ts's paperSourceOf: each LAYOUT object (R2000 on) as a sheet in tab order, with the paper-space entities and
 /// VIEWPORTs its paper block owns; a file with no LAYOUT has one paper space as a sheet "Paper space".
 pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[Entry], blocks: &Ordered<Block>, header: Option<&[Pair]>) -> PaperSource {

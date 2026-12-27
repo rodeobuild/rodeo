@@ -8,20 +8,12 @@
 use rodeo_dxf::blocks::Block as DBlock;
 use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::read::Entry;
-use rodeo_dxf::source::{PaperSource, Source};
+use rodeo_dxf::source::{paper_sheet_of, PaperSource, Source};
 use rodeo_dxf::walk::{drawing_flat, drawing_of, Sources};
 use rodeo_format::{Key, Obj, Value};
 
 use crate::assemble::put;
 use crate::old::{old_block_key, read_old_dwg, release_name, OldParts, R};
-
-/// `{...o, key: val}` on an object's key list: the key set in place, or added last.
-fn set_key(list: &mut Vec<(Key, Value)>, key: &str, val: Value) {
-    match list.iter_mut().find(|(k, _)| k.as_str() == key) {
-        Some(slot) => slot.1 = val,
-        None => list.push((Key::from(key.to_string()), val)),
-    }
-}
 
 /// `counts[key] = (counts[key] ?? 0) + n` on an object's key list.
 fn add_count(list: &mut Vec<(Key, Value)>, key: &str, n: f64) {
@@ -104,9 +96,9 @@ pub fn parse_dwg_old_as(bytes: &[u8], code: &str, flat: bool) -> R<Value> {
         drawing = draw(&src, &images)?;
         space = "paper";
     } else if sheet > 0 {
-        let mut skipped = obj_items(drawing.get("skipped"));
-        set_key(&mut skipped, "PAPER SPACE", Value::Num(sheet as f64));
-        put(&mut drawing, "skipped", Value::Obj(skipped));
+        // the paper space is a sheet beside the model, as an R12 DXF's is (dxf read.ts paperSheetOf), not left out
+        src.paper = paper_sheet_of(&parts.paper, &Ordered::default(), None);
+        drawing = draw(&src, &images)?;
     }
     let mut skipped = obj_items(drawing.get("skipped"));
     for (k, n) in parts.skipped.iter() {

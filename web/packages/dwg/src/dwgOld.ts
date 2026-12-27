@@ -9,7 +9,7 @@
 // next object is always at its start plus its size, even where a field is not read.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type DxfTextStyle, type Entry, type Pair } from "@rodeo.build/dxf/read";
+import { aciColor, drawingOf, paperSheetOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type DxfTextStyle, type Entry, type Pair } from "@rodeo.build/dxf/read";
 import type { DwgDrawing } from "./read.ts";
 import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
 
@@ -875,7 +875,8 @@ export function parseDwgOld(bytes: Uint8Array, code: string): DwgDrawing {
     drawing = drawingOf(parts.paper, parts.blocks, 0, parts.tables);
     space = "paper";
   } else if (sheet > 0) {
-    drawing = { ...drawing, skipped: { ...drawing.skipped, "PAPER SPACE": sheet } };
+    // the paper space is a sheet beside the model, as an R12 DXF's is (dxf read.ts paperSheetOf), not left out
+    drawing = drawingOf(parts.model, parts.blocks, 0, parts.tables, [], new Map(), new Map(), { paper: paperSheetOf(parts.paper, new Map(), undefined) });
   }
   const skipped: Record<string, number> = { ...drawing.skipped };
   for (const [k, n] of Object.entries(parts.skipped)) skipped[k] = (skipped[k] ?? 0) + n;

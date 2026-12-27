@@ -198,6 +198,9 @@ console.log("-- built drawings");
   check(p.tables.layers.get("0")?.index === 7 && p.tables.lineTypes.get("CONTINUOUS")?.dashes.length === 0, "R11: layer 0 colour 7 and the line type table read");
   const d = parseDwgOld(built.bytes, built.code);
   check(d.release === "R11/R12" && d.entities.length > 0, "R11: parseDwgOld returns a DwgDrawing with its release");
+  // the paper space is a sheet, as an R12 DXF's is, with its polyline's vertices after it; it is not counted as left out
+  const paperSheet = d.layouts?.[0];
+  check(d.layouts?.length === 1 && paperSheet?.name === "Paper space" && paperSheet.paper.entities.length === 1 && d.skipped["PAPER SPACE"] === undefined, `R11: a drawing's paper space is a sheet, not left out (${JSON.stringify(d.skipped)}, ${d.layouts?.length} sheets)`);
 }
 
 // R9 and R10: the point layout, the line layout, and the layer and block tables

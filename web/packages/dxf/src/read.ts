@@ -958,6 +958,20 @@ function isShownViewport(e: Entry): boolean {
 }
 
 /**
+ * A file with no LAYOUT objects (R12 and older, and a DWG before R13 as dwgOld.ts reads it): its paper entities, each
+ * VERTEX and ATTRIB after the entity it belongs to, as one sheet "Paper space" sized by $PLIMMIN and $PLIMMAX (297 by 210
+ * when the header has none). Nothing when the paper space holds nothing drawn.
+ */
+export function paperSheetOf(paper: readonly Entry[], layerNames: ReadonlyMap<string, string>, header: readonly Pair[] | undefined): PaperSource {
+  const entries = paper.filter((e) => e.type !== "VIEWPORT");
+  const viewports = paper.filter((e) => e.type === "VIEWPORT" && isShownViewport(e));
+  if (entries.length === 0 && viewports.length === 0) return { sheets: [], empty: 0, orphans: 0 };
+  const width = headerPlot(header, "$PLIMMAX", "$PLIMMIN", 297);
+  const sheet: LayoutSource = { name: "Paper space", tab: 1, paperMm: 1, width: width.x, height: width.y, entries, viewports, layerNames: new Map(layerNames) };
+  return { sheets: [sheet], empty: 0, orphans: 0 };
+}
+
+/**
  * The paper spaces of a file: each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
  * VIEWPORTs its paper block owns. The layout's block is the 330 after its AcDbLayout marker, found among the block records
  * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
