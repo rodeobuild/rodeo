@@ -19,10 +19,11 @@ export const MARKERS: Readonly<Record<Exclude<DxfVersion, "r12">, string>> = {
 
 /**
  * Before 2007 a DXF file is plain ASCII: any character past 7-bit ASCII is written as \U+XXXX, and so is
- * a backslash that would otherwise start an escape. From 2007 the file is UTF-8 and text is written as it is.
+ * a backslash that would otherwise start an escape. R12 too: its readers show raw UTF-8 bytes as mojibake.
+ * From 2007 the file is UTF-8 and text is written as it is.
  */
 export function escapesText(version: DxfVersion): boolean {
-  return version === "2000" || version === "2004";
+  return version === "r12" || version === "2000" || version === "2004";
 }
 
 /** One character as the version stores it. */

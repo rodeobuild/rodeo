@@ -272,7 +272,7 @@ impl<'g> File<'g> {
             taken: Taken::of(&["0".to_string()]),
             class_layers: Vec::new(),
             class_index: HashMap::default(),
-            entities: Writer::new(ctx.clone(), false),
+            entities: Writer::new(ctx.clone(), false).with_r12(ctx.is_none()),
             ltypes: LineTypes::new(g, ctx.clone()),
             boxes: Vec::new(),
             notes: Vec::new(),
@@ -402,7 +402,7 @@ impl<'g> File<'g> {
         let name = modern_name(&layer.name, &mut self.layout_names, &c.version)?;
         let layout = LayoutDef { handle: layout_handle, name, tab: (i + 1) as f64, width: page.0, height: page.1 };
         let record = handles.next();
-        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), true);
+        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), true).with_r12(self.ctx.is_none());
         viewport_entity(
             &mut body,
             &ViewportSpec { id: 1.0, centre: Pt { x: 0.0, y: 0.0 }, width: page.0, height: page.1, at: Pt { x: 0.0, y: 0.0 }, view_height: page.1, frozen: vec![] },
@@ -669,7 +669,7 @@ impl<'g> File<'g> {
             Some(c) => c.handles.next(),
             None => String::new(),
         };
-        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false);
+        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false).with_r12(self.ctx.is_none());
         let mut layers: Vec<String> = Vec::new();
         let mut pieces = 0usize;
         // a dimension in the definition goes out as a DIMENSION naming its own anonymous block, when the document gives its facts
@@ -712,7 +712,7 @@ impl<'g> File<'g> {
                     Some(c) => c.handles.next(),
                     None => String::new(),
                 };
-                let mut dim_body = Writer::new(ctx_with_owner(&self.ctx, &dim_record), false);
+                let mut dim_body = Writer::new(ctx_with_owner(&self.ctx, &dim_record), false).with_r12(self.ctx.is_none());
                 let mut drawn = 0usize;
                 for kid in &kids {
                     let Some(shape) = kid.shape.as_deref() else { continue };
@@ -810,7 +810,7 @@ impl<'g> File<'g> {
             Some(c) => c.handles.next(),
             None => String::new(),
         };
-        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false);
+        let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false).with_r12(self.ctx.is_none());
         let mut pieces = 0usize;
         for obj in sym_objects {
             if let Some((isym, matrix)) = &obj.instance {
@@ -945,7 +945,7 @@ impl<'g> File<'g> {
                         Some(c) => c.handles.next(),
                         None => String::new(),
                     };
-                    let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false);
+                    let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false).with_r12(self.ctx.is_none());
                     let mut pieces = 0usize;
                     for kid in &kids {
                         let Some(shape) = kid.shape.as_deref() else { continue };
@@ -1097,12 +1097,12 @@ impl<'g> File<'g> {
 
     /// The R12 file (AC1009): the header, the tables, the blocks, the entities.
     fn r12_file(&mut self, entities: Writer, table: &[DxfLayer], ext: BBox) -> R<Parts> {
-        let mut header = Writer::new(None, false);
+        let mut header = Writer::new(None, false).with_r12(true);
         pairs(&mut header, &[("0", "SECTION"), ("2", "HEADER"), ("9", "$ACADVER"), ("1", "AC1009"), ("9", "$INSBASE"), ("10", "0"), ("20", "0"), ("30", "0")]);
         pairs(&mut header, &[("9", "$EXTMIN"), ("10", &num(ext.x0)), ("20", &num(ext.y0)), ("30", "0"), ("9", "$EXTMAX"), ("10", &num(ext.x1)), ("20", &num(ext.y1)), ("30", "0")]);
         pairs(&mut header, &[("9", "$MEASUREMENT"), ("70", "1"), ("9", "$INSUNITS"), ("70", "4"), ("0", "ENDSEC")]);
 
-        let mut tables = Writer::new(None, false);
+        let mut tables = Writer::new(None, false).with_r12(true);
         pairs(&mut tables, &[("0", "SECTION"), ("2", "TABLES")]);
         self.ltypes.write_r12(&mut tables);
         let count = (table.len() + 1).to_string();
@@ -1121,7 +1121,7 @@ impl<'g> File<'g> {
         ]);
 
         let blocks = std::mem::take(&mut self.blocks);
-        let mut block_section = Writer::new(None, false);
+        let mut block_section = Writer::new(None, false).with_r12(true);
         pairs(&mut block_section, &[("0", "SECTION"), ("2", "BLOCKS")]);
         for b in &blocks {
             write_block(&mut block_section, &b.name, &b.record, b.anonymous, &b.body, None);
@@ -1132,11 +1132,11 @@ impl<'g> File<'g> {
         parts_into(&mut out, &header);
         parts_into(&mut out, &tables);
         parts_into(&mut out, &block_section);
-        let mut ents = Writer::new(None, false);
+        let mut ents = Writer::new(None, false).with_r12(true);
         pairs(&mut ents, &[("0", "SECTION"), ("2", "ENTITIES")]);
         parts_into(&mut out, &ents);
         parts_into(&mut out, &entities);
-        let mut end = Writer::new(None, false);
+        let mut end = Writer::new(None, false).with_r12(true);
         pairs(&mut end, &[("0", "ENDSEC"), ("0", "EOF")]);
         parts_into(&mut out, &end);
         Ok(out)
@@ -1473,7 +1473,7 @@ impl LineTypes {
         pairs(w, &[("0", "TABLE"), ("2", "LTYPE"), ("70", &(self.defs.len() + 1).to_string()), ("0", "LTYPE"), ("2", "CONTINUOUS"), ("70", "0"), ("3", "Solid line"), ("72", "65"), ("73", "0"), ("40", "0")]);
         for d in &self.defs {
             let total: f64 = d.dashes.iter().fold(0.0, |a, b| a + b);
-            let label = Writer::new(None, false).str(&d.label);
+            let label = Writer::new(None, false).with_r12(true).str(&d.label);
             pairs(w, &[("0", "LTYPE"), ("2", &d.name), ("70", "0")]);
             w.pair_units("3", &label);
             pairs(w, &[("72", "65"), ("73", &d.dashes.len().to_string()), ("40", &num(total))]);

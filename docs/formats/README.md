@@ -86,7 +86,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 123 | 4 | 104 | 1 | 14 | 3% | 88% | 2026-12-08 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 123 | 4 | 104 | 1 | 14 | 3% | 88% | 2026-12-27 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 93 | 1 | 88 | 0 | 4 | 1% | 96% | 2026-12-08 | IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Rea… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (packages/vwx/src/scene3d.ts) holds only triangles per pie… |
 | [BCF (BIM Collaboration Format, .bcf, .bcfzip)](bcf.md) | 60 | 36 | 16 | 5 | 3 | 60% | 87% | 2026-12-07 | Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalI… |

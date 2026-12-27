@@ -242,6 +242,7 @@ export function exportDxfPartsDirect(doc: VwxDocument, opts: DxfOptions = {}): s
 /** The file's parts, written from what the writer asks of `doc` and the 3D model of its picked layers. */
 function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { version: DxfVersion }): string[] {
   const version = opts.version;
+  const r12 = version === "r12";
   const ctx = modernCtx(version);
   const allLayers = doc.layers();
   const layers = pickLayers(allLayers, opts.layerIds);
@@ -282,7 +283,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
 
   // the hatch and gradient resources by their index (a fill pattern of -n names resource n)
   const fills = new Map(doc.resources().flatMap((r) => (r.hatch || r.gradient ? [[r.index, r] as const] : [])));
-  const entities = new Writer(ctx);
+  const entities = new Writer(ctx, false, r12);
   const ltypes = new LineTypes(doc, ctx);
   const boxes: BBox[] = [];
   const note = (reason: string): void => {
@@ -324,7 +325,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     const page = layer.page ?? DEFAULT_PAGE;
     const layout: LayoutDef = { handle: c.handles.next(), name: modernName(layer.name, layoutNames, c.version), tab: i + 1, width: page.width, height: page.height };
     const record = c.handles.next();
-    const body = new Writer({ ...c, owner: record }, true);
+    const body = new Writer({ ...c, owner: record }, true, r12);
     viewportEntity(body, { id: 1, centre: { x: 0, y: 0 }, width: page.width, height: page.height, at: { x: 0, y: 0 }, viewHeight: page.height, frozen: [] });
     const block: BlockDef = { name: i === 0 ? "*Paper_Space" : `*Paper_Space${i - 1}`, record, body, pieces: 0, layers: new Set(), layout };
     paperBlocks.push(block);
@@ -515,7 +516,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     if (!firstScale.has(symbol)) firstScale.set(symbol, scale);
     const name = symbolName(firstScale.get(symbol) === scale ? plain : `${plain} 1-${scale}`, blockNames, ctx);
     const record = ctx ? ctx.handles.next() : "";
-    const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+    const body = new Writer(ctx ? { ...ctx, owner: record } : null, false, r12);
     // the layers its entities are on, by class (a file by layer draws them on the INSERT's layer, through layer 0)
     const layers = new Set<string>();
     let pieces = 0;
@@ -553,7 +554,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
         const textBox = text?.shape ? shapeBounds(text.shape) : null;
         const layout = anyDimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
         const dimRecord = ctx ? ctx.handles.next() : "";
-        const dimBody = new Writer(ctx ? { ...ctx, owner: dimRecord } : null);
+        const dimBody = new Writer(ctx ? { ...ctx, owner: dimRecord } : null, false, r12);
         let drawn = 0;
         for (const kid of kids) {
           const shape = kid.shape;
@@ -667,7 +668,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
         const textBox = text?.shape ? shapeBounds(text.shape) : null;
         const layout = anyDimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
         const record = ctx ? ctx.handles.next() : "";
-        const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+        const body = new Writer(ctx ? { ...ctx, owner: record } : null, false, r12);
         let pieces = 0;
         for (const kid of kids) {
           const shape = kid.shape;
@@ -744,7 +745,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     const name = symbolName(`${sym.name}-3D`, blockNames, ctx);
     blocks3d.set(k, name);
     const record = ctx ? ctx.handles.next() : "";
-    const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+    const body = new Writer(ctx ? { ...ctx, owner: record } : null, false, r12);
     let pieces = 0;
     for (const obj of sym.objects) {
       const at = obj.instance ? insertOf3d(obj.instance.matrix) : null;
@@ -801,7 +802,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
   ];
   if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks, paperBlocks, layerHandleOf);
 
-  const header = new Writer()
+  const header = new Writer(null, false, r12)
     .pair(0, "SECTION").pair(2, "HEADER")
     .pair(9, "$ACADVER").pair(1, "AC1009")
     .pair(9, "$INSBASE").pair(10, "0").pair(20, "0").pair(30, "0")
@@ -811,7 +812,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     .pair(9, "$INSUNITS").pair(70, "4")
     .pair(0, "ENDSEC");
 
-  const tables = new Writer().pair(0, "SECTION").pair(2, "TABLES");
+  const tables = new Writer(null, false, r12).pair(0, "SECTION").pair(2, "TABLES");
   ltypes.write(tables);
   tables
     .pair(0, "TABLE").pair(2, "LAYER").pair(70, String(tableLayers.length + 1))
@@ -831,7 +832,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     .pair(0, "ENDTAB")
     .pair(0, "ENDSEC");
 
-  const blockSection = new Writer().pair(0, "SECTION").pair(2, "BLOCKS");
+  const blockSection = new Writer(null, false, r12).pair(0, "SECTION").pair(2, "BLOCKS");
   for (const b of blocks) writeBlock(blockSection, b, null);
   blockSection.pair(0, "ENDSEC");
 
@@ -839,9 +840,9 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     ...header.parts(),
     ...tables.parts(),
     ...blockSection.parts(),
-    ...new Writer().pair(0, "SECTION").pair(2, "ENTITIES").parts(),
+    ...new Writer(null, false, r12).pair(0, "SECTION").pair(2, "ENTITIES").parts(),
     ...entities.parts(),
-    ...new Writer().pair(0, "ENDSEC").pair(0, "EOF").parts(),
+    ...new Writer(null, false, r12).pair(0, "ENDSEC").pair(0, "EOF").parts(),
   ];
 }
 
@@ -1241,8 +1242,9 @@ export class Writer {
   /** the pen of the object being written, set before each object is emitted; null when it has none */
   pen: Ink | null = null;
 
-  /** `paper` marks what it writes as paper space (group 67), for the entities of a layout's paper block */
-  constructor(readonly ctx: Ctx | null = null, readonly paper = false) {}
+  /** `paper` marks what it writes as paper space (group 67), for the entities of a layout's paper block. `r12` is set
+   * for an R12 file, which has no context: its text is escaped as the file stores it (str). */
+  constructor(readonly ctx: Ctx | null = null, readonly paper = false, readonly r12 = false) {}
 
   pair(code: number, value: string): this {
     const text = code + "\n" + value + "\n";
@@ -1272,7 +1274,8 @@ export class Writer {
 
   /** Group 1 text as this file stores it. */
   str(s: string): string {
-    return this.ctx ? fitText(s, this.ctx.version) : dxfString(s);
+    if (this.ctx) return fitText(s, this.ctx.version);
+    return this.r12 ? fitText(s, "r12") : dxfString(s);
   }
 
   /** The pairs as text, one line each and a newline after the last; in pieces, so a big file is never one string. */
@@ -1323,7 +1326,7 @@ class LineTypes {
       .pair(72, "65").pair(73, "0").pair(40, "0");
     for (const d of this.defs.values()) {
       const total = d.dashes.reduce((a, b) => a + b, 0);
-      w.pair(0, "LTYPE").pair(2, d.name).pair(70, "0").pair(3, dxfString(d.label))
+      w.pair(0, "LTYPE").pair(2, d.name).pair(70, "0").pair(3, w.r12 ? fitText(d.label, "r12") : dxfString(d.label))
         .pair(72, "65").pair(73, String(d.dashes.length)).pair(40, num(total));
       // dashes are positive, gaps negative
       d.dashes.forEach((v, i) => w.pair(49, num(i % 2 === 0 ? v : -v)));

@@ -305,7 +305,7 @@ fn encode_char(ch: char, escapes: bool) -> String {
 
 /// dxfModern.ts's escapesText.
 fn escapes_text(version: &str) -> bool {
-    version == "2000" || version == "2004"
+    version == "r12" || version == "2000" || version == "2004"
 }
 
 /// dxfModern.ts's modernName: forbidden characters become underscores, the name is capped at 255 characters as the

@@ -58,6 +58,8 @@ pub struct Writer {
     pub pen: Option<Ink>,
     pub paper: bool,
     pub ctx: Option<Ctx>,
+    /// an R12 file (no ctx): its text is escaped as the file stores it (dxfModern.ts's escapesText, the Writer's r12)
+    pub r12: bool,
     /// the text of the number being written, reused from pair to pair
     scratch: String,
 }
@@ -80,7 +82,13 @@ pub fn ns(n: f64) -> String {
 
 impl Writer {
     pub fn new(ctx: Option<Ctx>, paper: bool) -> Writer {
-        Writer { buf: Vec::new(), ends: Vec::new(), lone: false, pen: None, paper, ctx, scratch: String::new() }
+        Writer { buf: Vec::new(), ends: Vec::new(), lone: false, pen: None, paper, ctx, r12: false, scratch: String::new() }
+    }
+
+    /// The same writer, for an R12 file's text (`str` escapes it as R12 stores it).
+    pub fn with_r12(mut self, r12: bool) -> Writer {
+        self.r12 = r12;
+        self
     }
 
     /// `pair(code, value)`: the code and the value, each on a line.
@@ -230,6 +238,7 @@ impl Writer {
     pub fn str(&self, s: &str) -> Vec<u16> {
         match &self.ctx {
             Some(c) => fit_text(s, &c.version).encode_utf16().collect(),
+            None if self.r12 => fit_text(s, "r12").encode_utf16().collect(),
             None => {
                 let units: Vec<u16> = s.encode_utf16().collect();
                 dxf_string_units(&units)

@@ -174,7 +174,7 @@ pub fn push_encode_char(out: &mut String, ch: char, version: &str) -> usize {
 
 /// Before 2007 the file is ASCII and text is escaped (dxfModern.ts's escapesText).
 pub fn escapes_text(version: &str) -> bool {
-    version == "2000" || version == "2004"
+    version == "r12" || version == "2000" || version == "2004"
 }
 
 /// The longest prefix of s whose stored form is at most max UTF-16 units, never cut inside an escape (encodedPrefix).
