@@ -126,5 +126,14 @@ check(layerMsg !== null && /ids must be text/.test(layerMsg), `export_file: a la
 const editorTool = tools.toolsFor(false).find((t) => t.spec.function.name === "editor") as any;
 const selMsg = await rejectionOf(editorTool.run({ action: "select", ids: [rectA, "nope"] }, ctxInto(refA)));
 check(selMsg !== null && /nope/.test(selMsg) && /nothing was selected/.test(selMsg), `editor select: an id that is no object is named and nothing selected (${selMsg})`);
+// edit_batch: one undo step; a failing step applies none of them
+const batchTool = tools.toolsFor(false).find((t) => t.spec.function.name === "edit_batch") as any;
+const nBefore = sessA.doc.objects(layerA).length;
+const uBefore = sessA.undoDepth;
+const batchMsg = await rejectionOf(batchTool.run({ steps: [["addObjects", layerA, [{ kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10 }]], ["setAttributes", "no-such-id", {}]] }, ctxInto(refA)));
+check(batchMsg !== null || sessA.doc.objects(layerA).length === nBefore, `edit_batch: a failing step leaves the drawing as it was (${batchMsg})`);
+check(sessA.doc.objects(layerA).length === nBefore && sessA.undoDepth === uBefore, `edit_batch: nothing of the failed bundle is left (objects ${nBefore} to ${sessA.doc.objects(layerA).length}, undo ${uBefore} to ${sessA.undoDepth})`);
+const okBatch = await batchTool.run({ steps: [["addObjects", layerA, [{ kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10 }]], ["addObjects", layerA, [{ kind: "line", a: P(0, 0), b: P(5, 5) }]]] }, ctxInto(refA));
+check(!okBatch.error && sessA.doc.objects(layerA).length === nBefore + 2 && sessA.undoDepth === uBefore + 1, `edit_batch: two good steps are one undo step (undo ${uBefore} to ${sessA.undoDepth})`);
 console.log(failures ? `${failures} failed` : "all ok");
 process.exit(failures ? 1 : 0);
