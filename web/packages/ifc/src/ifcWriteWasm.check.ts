@@ -616,9 +616,28 @@ function setsProbes(input: IfcInput, ids: string[], tag: string): void {
   same(90, { ifc: input, ids }, runSets(input, (api) => ids.map((id) => api.windowPartsOf(id))), `windowPartsOf ${tag}`);
 }
 
+/**
+ * Records with empty text fields, written as property sets (write.ts leaves an empty text out, and write_sets.rs must too):
+ * one record with an empty text beside a value, one whose first of two same-named fields is empty (the second is written),
+ * and one whose fields are all empty (no set at all).
+ */
+function emptyTextProbe(version: IfcVersion): void {
+  const { input, ids } = identityInput(version, 3);
+  const explicit = [
+    [{ name: "Pset_Note", fields: [{ name: "Note", kind: "text", value: "" }, { name: "Mark", kind: "text", value: "A" }] }],
+    [{ name: "Pset_Dup", fields: [{ name: "Dup", kind: "text", value: "" }, { name: "Dup", kind: "text", value: "second" }] }],
+    [{ name: "Pset_Empty", fields: [{ name: "A", kind: "text", value: "" }, { name: "B", kind: "text", value: "" }] }],
+  ];
+  (input as unknown as { entries: { records: unknown }[] }).entries.forEach((e, i) => {
+    e.records = explicit[i % explicit.length];
+  });
+  setsProbes(input, ids, `${version} empty text`);
+}
+
 for (let i = 0; i < 40; i++) {
   for (const version of VERSIONS) {
     const { input, ids } = identityInput(version, 2 + int(9));
+    emptyTextProbe(version);
     identityProbes(input, ids, `${version} #${i}`);
     const sets = setsInput(version, 2 + int(9));
     setsProbes(sets.input, sets.ids, `${version} #${i}`);

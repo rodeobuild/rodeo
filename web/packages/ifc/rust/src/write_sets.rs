@@ -252,6 +252,11 @@ impl<'a> Writer<'a> {
                     continue;
                 }
                 let (kind, value) = (f.get("kind").as_str(), f.get("value"));
+                // an empty text is left out (write.ts): it is a value the drawing doesn't have. Skipped before the name is
+                // taken, so a later field of the same name can still be written
+                if kind == Some("text") && matches!(value, Value::Str(s) if s.is_empty()) {
+                    continue;
+                }
                 check_if_value(value)?;
                 // the value written into the line itself (push_if_value), not into a String of its own
                 let size = fname.len() + value.as_str().map_or(24, str::len) + 48;
