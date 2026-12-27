@@ -22,6 +22,70 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-27T12:13:00Z",
+    "dxf-dwg-as-drawn",
+    "DXF and DWG files as drawn",
+    `Texts wrap, indent and space their lines as AutoCAD does, and hatches fill the parts they should.
+- Turned viewports and ones with their own shape come in as drawn on the sheet.
+- A survey's spot heights and contours keep their heights, ready for a site model.
+- Leaders have their arrowheads.
+- Drawings from Release 10 to 12 open with their layouts.
+- Dimensions show even when the file left out how they were drawn.`,
+    "sheet",
+  ),
+  release(
+    "2026-12-27T12:12:00Z",
+    "circles-fillets-offsets",
+    "Circles, fillets and offsets",
+    `Draw a circle that touches three objects, or two with a radius you type.
+- Fillet rounds a corner of a polyline, one after another.
+- Trim, Split, Connect and Offset work on ellipses.
+- Quadrants are a snap of their own, on arcs and rounded corners too.
+- A dimension you copy, flip or turn with its object stays with it.
+- An object you trim, fillet or reshape keeps its name and data.`,
+    "snap",
+  ),
+  release(
+    "2026-12-27T12:11:00Z",
+    "revit-as-revit-draws",
+    "Revit files look like Revit",
+    `Walls, railings, trees and reinforcement come in with the shapes Revit gives them.
+- Glass is see-through.`,
+    "building",
+  ),
+  release(
+    "2026-12-27T12:10:00Z",
+    "hatch-and-line-files",
+    "Bring in .pat and .lin files",
+    `File › Import Resources takes hatch patterns and line types made for AutoCAD or Revit. Tick the ones you want.
+- Or drop the file on the drawing.`,
+    "sheet",
+  ),
+  release(
+    "2026-12-27T12:09:00Z",
+    "more-solids",
+    "Parasolid, Shapr3D and Plasticity files open",
+    `They come in as solids, through File › Import or by dropping them on the window.
+- SketchUp 3, 4 and 5 files open, and SketchUp 2017 files keep every group.
+- Cutting a mesh leaves no open seams.`,
+    "solids",
+  ),
+  release(
+    "2026-12-27T12:08:00Z",
+    "comments-as-bcf",
+    "Comments go out as BCF",
+    `File › Export › Export BCF writes a cloud drawing's comments as issues that other BIM programs open.`,
+    "records",
+  ),
+  release(
+    "2026-12-27T12:07:00Z",
+    "saving-safely",
+    "Safer saving",
+    `Rodeo asks before it writes over a file another program changed.
+- A save that fails leaves your old file as it was.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-27T12:06:00Z",
     "load-check-drawn-rig",
     "Load Check reads your trusses",

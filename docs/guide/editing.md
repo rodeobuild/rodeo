@@ -282,7 +282,7 @@ Extrudes and multiple extrudes scale in plan too: the profiles take the scale in
 
 ### Trim
 
-The **Trim** tool (<kbd>X</kbd>) removes the piece of a line, polyline, polygon, rectangle or arc between the nearest crossings either side of the click.
+The **Trim** tool (<kbd>X</kbd>) removes the piece of a line, polyline, polygon, rectangle, circle, ellipse or arc between the nearest crossings either side of the click. A path that crosses itself is cut at its own crossings too.
 
 ### Split
 

@@ -2,7 +2,7 @@
 
 Other open-source CAD, BIM and stage projects meet the same files and the same geometry as Rodeo, and their issues and commits say where it goes wrong. This folder is the record of reading them: [considered.tsv](considered.tsv) has a line for each issue or commit somebody looked into, so the next sweep starts where the last one stopped.
 
-First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. Most have not been looked into yet.
+First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 541 have been looked into; most have not.
 
 ## considered.tsv
 
@@ -28,39 +28,39 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 
 | Repository | Licence | Read up to | Items | Fixed | Had | Open | No |
 |---|---|---|--:|--:|--:|--:|--:|
-| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 9 | 6 | 4 | 1 |
-| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 6 | 13 | 12 | 2 |
-| [mozman/ezdxf](https://github.com/mozman/ezdxf) | MIT | c58cb9df 2026-12-27 | 2,496 | 2 | 5 | 5 |  |
-| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 |  | 4 | 5 |  |
-| [pascalorg/editor](https://github.com/pascalorg/editor) | MIT | 565a9b13 2026-12-27 | 1,071 |  | 1 |  |  |
-| [jasonsutter87/sketchcraft](https://github.com/jasonsutter87/sketchcraft) | MIT | 325ad4d 2026-12-26 | 950 | 2 | 6 | 2 |  |
-| [mlightcad/mlightcad](https://github.com/mlightcad/mlightcad) | MIT | 43296f0c 2026-12-27 | 798 |  | 1 |  |  |
-| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 2 | 5 | 2 | 4 |
-| [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 5 | 1 | 1 | 1 |
-| [iamahsanmehmood/openskp](https://github.com/iamahsanmehmood/openskp) | MIT | dbaf1b1 2026-12-26 | 573 |  | 1 |  | 2 |
-| [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 2 |  |  |  |
-| [xiangechen/chili3d](https://github.com/xiangechen/chili3d) | AGPL-3.0 | 8719c3c6 2026-12-23 | 524 |  |  |  | 1 |
-| [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) | LGPL-3.0 | 198386d5 2026-12-27 | 516 |  |  |  |  |
-| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 |  | 2 | 1 |  |
-| [3dneweraai/3d-new-era-ai](https://github.com/3dneweraai/3d-new-era-ai) | Apache-2.0 | 3593d38 2026-12-23 | 337 |  |  |  |  |
-| [laanlabs/openPlan3D](https://github.com/laanlabs/openPlan3D) | MIT | afd4f46 2026-12-27 | 336 |  | 1 |  |  |
-| [mlightcad/realdwg-web](https://github.com/mlightcad/realdwg-web) | MIT | 3a0d309 2026-12-27 | 325 |  | 3 |  |  |
+| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 24 | 52 | 34 | 9 |
+| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 28 | 52 | 34 | 8 |
+| [mozman/ezdxf](https://github.com/mozman/ezdxf) | MIT | c58cb9df 2026-12-27 | 2,496 | 5 | 9 | 4 | 2 |
+| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 | 1 | 19 | 17 | 2 |
+| [pascalorg/editor](https://github.com/pascalorg/editor) | MIT | 565a9b13 2026-12-27 | 1,071 |  | 6 | 2 |  |
+| [jasonsutter87/sketchcraft](https://github.com/jasonsutter87/sketchcraft) | MIT | 325ad4d 2026-12-26 | 950 | 3 | 10 | 3 |  |
+| [mlightcad/mlightcad](https://github.com/mlightcad/mlightcad) | MIT | 43296f0c 2026-12-27 | 798 |  | 3 | 3 | 1 |
+| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 3 | 21 | 7 | 4 |
+| [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 8 | 6 | 5 |  |
+| [iamahsanmehmood/openskp](https://github.com/iamahsanmehmood/openskp) | MIT | dbaf1b1 2026-12-26 | 573 | 1 | 10 | 1 | 4 |
+| [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 3 |  |  |  |
+| [xiangechen/chili3d](https://github.com/xiangechen/chili3d) | AGPL-3.0 | 8719c3c6 2026-12-23 | 524 |  | 1 |  | 1 |
+| [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) | LGPL-3.0 | 198386d5 2026-12-27 | 516 |  | 3 | 6 |  |
+| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 | 1 | 10 | 3 | 3 |
+| [3dneweraai/3d-new-era-ai](https://github.com/3dneweraai/3d-new-era-ai) | Apache-2.0 | 3593d38 2026-12-23 | 337 | 4 | 5 | 4 | 3 |
+| [laanlabs/openPlan3D](https://github.com/laanlabs/openPlan3D) | MIT | afd4f46 2026-12-27 | 336 | 2 | 4 | 2 |  |
+| [mlightcad/realdwg-web](https://github.com/mlightcad/realdwg-web) | MIT | 3a0d309 2026-12-27 | 325 |  | 3 | 1 |  |
 | [storytold/craft-libs](https://github.com/storytold/craft-libs) | Apache-2.0 | 8625c2b5c9 2026-12-27 | 252 |  |  |  |  |
-| [open-stage/blender-dmx](https://github.com/open-stage/blender-dmx) | GPL-3.0 | 3f1cd94 2026-12-22 | 229 | 1 | 4 | 2 | 1 |
+| [open-stage/blender-dmx](https://github.com/open-stage/blender-dmx) | GPL-3.0 | 3f1cd94 2026-12-22 | 229 | 3 | 4 |  | 1 |
 | [datadrivenconstruction/OpenConstructionDesign](https://github.com/datadrivenconstruction/OpenConstructionDesign) | AGPL-3.0 | a8b4c9109 2026-12-26 | 111 |  |  |  |  |
 | [mitcad/Mitcad](https://github.com/mitcad/Mitcad) | MIT | 88257ad 2026-12-26 | 85 |  |  |  | 1 |
 | [RuegerEvents/stagecraft](https://github.com/RuegerEvents/stagecraft) | MIT | 0b0bc32 2026-12-27 | 69 |  |  | 1 |  |
 | [daugf2527/maiyulao-cad](https://github.com/daugf2527/maiyulao-cad) | AGPL-3.0 | 0a7a24e 2026-12-27 | 67 |  |  |  |  |
-| [ThatOpen/engine_web-ifc](https://github.com/ThatOpen/engine_web-ifc) | MPL-2.0 | 7bb1c631 2026-12-27 | 64 |  | 1 |  |  |
+| [ThatOpen/engine_web-ifc](https://github.com/ThatOpen/engine_web-ifc) | MPL-2.0 | 7bb1c631 2026-12-27 | 64 |  | 1 | 1 |  |
 | [getcadcraft/cadcraft](https://github.com/getcadcraft/cadcraft) | Apache-2.0 | af1ae41 2026-12-26 | 55 |  |  |  |  |
-| [getcadcraft/detailcraft](https://github.com/getcadcraft/detailcraft) | Apache-2.0 | 3570d71 2026-12-26 | 53 |  |  |  |  |
+| [getcadcraft/detailcraft](https://github.com/getcadcraft/detailcraft) | Apache-2.0 | 3570d71 2026-12-26 | 53 |  |  | 1 |  |
 | [jasonsutter87/rendercraft](https://github.com/jasonsutter87/rendercraft) | MIT | f537bd9 2026-12-26 | 37 |  |  |  |  |
 | [open-stage/python-gdtf](https://github.com/open-stage/python-gdtf) | MIT | 5252bcc 2026-08-23 | 32 |  |  | 2 |  |
 | [getcadcraft/modelcraft](https://github.com/getcadcraft/modelcraft) | Apache-2.0 | 4dff082 2026-12-26 | 30 |  |  |  |  |
 | [hew3d/skpwright](https://github.com/hew3d/skpwright) | GPL-3.0 | b0b4894 2026-12-25 | 19 | 1 |  | 1 | 2 |
 | [getcadcraft/partcraft](https://github.com/getcadcraft/partcraft) | Apache-2.0 | a4eb2ce 2026-12-26 | 15 |  |  |  |  |
 | [open-stage/python-mvr](https://github.com/open-stage/python-mvr) | MIT | 9bbcabc 2026-08-23 | 13 | 1 |  |  |  |
-| [getcadcraft/civilcraft](https://github.com/getcadcraft/civilcraft) | Apache-2.0 | 8b5b574 2026-12-26 | 12 |  |  |  |  |
+| [getcadcraft/civilcraft](https://github.com/getcadcraft/civilcraft) | Apache-2.0 | 8b5b574 2026-12-26 | 12 |  |  |  | 2 |
 | [getcadcraft/bimcraft](https://github.com/getcadcraft/bimcraft) | Apache-2.0 | 1164d34 2026-12-26 | 9 |  |  |  |  |
 | [getcadcraft/examples](https://github.com/getcadcraft/examples) | Apache-2.0 | 705832e 2026-12-21 | 3 |  |  |  |  |
 | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) | Apache-2.0 | 1e4a8cdc51 2026-12-27 | 3 |  |  |  | 1 |

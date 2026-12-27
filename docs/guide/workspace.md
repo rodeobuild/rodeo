@@ -311,7 +311,7 @@ Line weights keep their width on screen at any zoom. **View › Zoom Line Thickn
 
 ### Snap points
 
-Rodeo snaps to endpoints, midpoints, centres, intersections, points on objects and the grid, with a label at the cursor.
+Rodeo snaps to endpoints, midpoints, centres, quadrants (the top, bottom and sides of a circle or arc), intersections, points on objects and the grid, with a label at the cursor. **Centres** in the Snapping palette turns quadrants on and off too.
 
 While a line, polyline, polygon, double line, dimension or measurement is drawn from a point, the points where it would touch a circle or arc (tangent) or meet a straight edge square (perpendicular) snap too.
 
