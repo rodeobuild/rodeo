@@ -140,5 +140,12 @@ const extraMsg = tools.undeclaredArg(copyTool, { from: "A.vwx", ids: [rectA], bo
 check(extraMsg !== null && /bogus/.test(extraMsg) && /ids/.test(extraMsg), `undeclaredArg: a misspelt argument is named with the ones it takes (${extraMsg})`);
 check(tools.undeclaredArg(copyTool, { ids: [rectA], from: null, layerId: "" }) === null, "undeclaredArg: null and empty values are left out");
 check(tools.toolsFor(false).every((t) => tools.undeclaredArg(t as any, Object.fromEntries(Object.keys((t.spec.function.parameters as any).properties ?? {}).map((k) => [k, null]))) === null), "undeclaredArg: every tool takes all its own arguments");
+// a point with a missing coordinate is refused by its place, not filled with 0
+const editTool = tools.toolsFor(false).find((t) => t.spec.function.name === "edit") as any;
+const nBefore2 = sessA.doc.objects(layerA).length;
+const ptMsg = await rejectionOf(editTool.run({ method: "addObjects", args: [layerA, [{ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 5 }], closed: false }]] }, ctxInto(refA)));
+const ptText = ptMsg ?? "no error";
+const ptCount = sessA.doc.objects(layerA).length - nBefore2;
+check(ptMsg !== null || ptCount === 0, `edit addObjects: a point missing y is refused, not made with 0 (${ptText}; made ${ptCount})`);
 console.log(failures ? `${failures} failed` : "all ok");
 process.exit(failures ? 1 : 0);
