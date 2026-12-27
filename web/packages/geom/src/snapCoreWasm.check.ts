@@ -22,6 +22,7 @@ import {
   packEdgeHead,
   packEdges,
   perpendicularFoot,
+  perpendicularPoints,
   prefer,
   snapHitOf,
   tangentPoints,
@@ -88,6 +89,7 @@ function reference(
       if (skip.has(e.owner)) continue;
       if (e.arc) {
         for (const t of tangentPoints(from, e.arc)) best = prefer(best, hitAt(p, t.x, t.y, "tangent", r));
+        for (const q of perpendicularPoints(from, e.arc)) best = prefer(best, hitAt(p, q.x, q.y, "perpendicular", r));
       } else {
         const q = perpendicularFoot(from, e);
         if (q) best = prefer(best, hitAt(p, q.x, q.y, "perpendicular", r));

@@ -147,6 +147,19 @@ function arcPoint(arc: ArcSpan, f: number): Pt {
   return { x: arc.cx + arc.rx * Math.cos(t), y: arc.cy + arc.ry * Math.sin(t) };
 }
 
+/** The points where a line from `f` runs normal to a circular arc: the radius through f, on either side of the centre. */
+export function perpendicularPoints(f: Pt, arc: ArcSpan): Pt[] {
+  const R = arc.rx;
+  if (!(R > 0) || Math.abs(arc.rx - arc.ry) > 1e-9 * R) return [];
+  const dx = f.x - arc.cx;
+  const dy = f.y - arc.cy;
+  if (!(Math.hypot(dx, dy) > 1e-9 * R)) return [];
+  const phi = Math.atan2(dy, dx);
+  return [phi, phi + Math.PI]
+    .filter((a) => onArc(arc, a))
+    .map((a) => ({ x: arc.cx + R * Math.cos(a), y: arc.cy + R * Math.sin(a) }));
+}
+
 /**
  * Pushes the chords of an arc that lie within `r` of p. The chord count follows
  * the zoom, so the approximation error stays under ARC_TOL_PX on screen.
@@ -279,6 +292,7 @@ export function edgeSnapTs(head: ArrayLike<number>, geo: ArrayLike<number>): Flo
     for (const e of edges) {
       if (e.arc) {
         for (const t of tangentPoints(from, e.arc)) tangent = prefer(tangent, hitAt(p, t.x, t.y, "tangent", r));
+        for (const q of perpendicularPoints(from, e.arc)) tangent = prefer(tangent, hitAt(p, q.x, q.y, "perpendicular", r));
       } else {
         const q = perpendicularFoot(from, e.seg);
         if (q) tangent = prefer(tangent, hitAt(p, q.x, q.y, "perpendicular", r));

@@ -182,6 +182,25 @@ fn perpendicular_foot(f: P, s: Seg) -> Option<P> {
     }
 }
 
+/// snapCore's perpendicularPoints: where a line from f runs normal to a circular arc, either side of the centre.
+fn perpendicular_points(f: P, arc: Arc) -> Vec<P> {
+    let r = arc.rx;
+    if !(r > 0.0) || (arc.rx - arc.ry).abs() > 1e-9 * r {
+        return Vec::new();
+    }
+    let dx = f.x - arc.cx;
+    let dy = f.y - arc.cy;
+    if !(js::hypot(&[dx, dy]) > 1e-9 * r) {
+        return Vec::new();
+    }
+    let phi = js::atan2(dy, dx);
+    [phi, phi + PI]
+        .into_iter()
+        .filter(|&a| on_arc(arc, a))
+        .map(|a| P { x: arc.cx + r * js::cos(a), y: arc.cy + r * js::sin(a) })
+        .collect()
+}
+
 fn arc_point(arc: Arc, f: f64) -> P {
     let t = arc.a0 + arc.sweep * f;
     P { x: arc.cx + arc.rx * js::cos(t), y: arc.cy + arc.ry * js::sin(t) }
@@ -279,6 +298,9 @@ pub fn edge_snap_of(head: &[f64], geo: &[f64]) -> Result<Vec<f64>, String> {
                 Some(arc) => {
                     for t in tangent_points(from, arc) {
                         tangent = prefer(tangent, hit_at(p, t.x, t.y, 0, r));
+                    }
+                    for q in perpendicular_points(from, arc) {
+                        tangent = prefer(tangent, hit_at(p, q.x, q.y, 1, r));
                     }
                 }
                 None => {
