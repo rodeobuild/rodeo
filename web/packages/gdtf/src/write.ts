@@ -26,6 +26,8 @@ export interface GdtfType {
   readonly beamDeg: number;
   readonly fieldDeg: number;
   readonly lumens: number;
+  /** the DMX mode's name, "Default" when none (an MVR instrument keeps the GDTFMode its file named) */
+  readonly mode?: string;
 }
 
 /** The maker GDTF files name: Rodeo's generic instruments. */
@@ -172,6 +174,7 @@ function gdtfPlan(t: GdtfType): Record<string, unknown> {
     beamDeg: t.beamDeg,
     fieldDeg: t.fieldDeg,
     lumens: t.lumens,
+    mode: t.mode || "Default",
     uuidKey: `gdtf:${JSON.stringify(t)}`,
   };
 }
@@ -198,7 +201,7 @@ function gdtfXmlTs(t: GdtfType, date: string): string {
     `<PhysicalDescriptions><Emitters/><Filters/><ColorSpace Mode="sRGB"/><AdditionalColorSpaces/><Gamuts/><DMXProfiles/><CRIs/><Connectors/><Properties><OperatingTemperature Low="0" High="40"/><Weight Value="${num(t.weightKg)}"/><LegHeight Value="0"/></Properties></PhysicalDescriptions>`,
     `<Models>${m.xml}</Models>`,
     geometriesXml(t, m),
-    `<DMXModes><DMXMode Name="Default" Description="${Math.max(1, Math.floor(t.footprint))} channels" Geometry="${top}"><DMXChannels>${channels}</DMXChannels><Relations/><FTMacros/></DMXMode></DMXModes>`,
+    `<DMXModes><DMXMode Name="${esc(t.mode || "Default")}" Description="${Math.max(1, Math.floor(t.footprint))} channels" Geometry="${top}"><DMXChannels>${channels}</DMXChannels><Relations/><FTMacros/></DMXMode></DMXModes>`,
     `<Revisions><Revision Text="Written by Rodeo" Date="${esc(date)}" UserID="0" ModifiedBy="Rodeo"/></Revisions>`,
     "<FTPresets/><Protocols/>",
     "</FixtureType>",

@@ -23,6 +23,7 @@ pub struct Ty<'a> {
     beam_deg: f64,
     field_deg: f64,
     lumens: f64,
+    mode: &'a str,
     uuid_key: &'a str,
 }
 
@@ -40,6 +41,8 @@ fn ty(v: &Value) -> R<Ty<'_>> {
         beam_deg: number("beamDeg")?,
         field_deg: number("fieldDeg")?,
         lumens: number("lumens")?,
+        // a plan with no mode is the Default mode (the TypeScript always sends one)
+        mode: v.get("mode").as_str().unwrap_or("Default"),
         uuid_key: text("uuidKey")?,
     })
 }
@@ -386,7 +389,9 @@ pub fn gdtf_xml(t: &Ty, date: &str) -> R<String> {
     out.push_str("</Models>\n");
     geometries_into(&mut out, t, beam_z, &mut scratch);
     out.push('\n');
-    out.push_str("<DMXModes><DMXMode Name=\"Default\" Description=\"");
+    out.push_str("<DMXModes><DMXMode Name=\"");
+    esc_into(&mut out, t.mode);
+    out.push_str("\" Description=\"");
     js::push_num(&mut out, mode_channels);
     out.push_str(" channels\" Geometry=\"");
     out.push_str(top);

@@ -71,6 +71,8 @@ const KEYS = ["", "spotmover", "par", "wash-1", "a&b", "Ünï"];
 const GLYPHS = ["ellipsoidal", "fresnel", "par", "wash", "moving", "conventional", "constructor", "__proto__", ""];
 const NUMBERS = [0, 1, 3.7, 12.5, 1e21, 1e-7, 0.0000004, -0, -2, 150, 1000.123456789, Number.NaN, Number.POSITIVE_INFINITY, 0.1 + 0.2, 3.0000005];
 
+const MODES = ["Standard [Lamp Dmx] & Co", "Default", "Mode \"Two\" <3>", "Gap"];
+
 function typeOf(seed: number): GdtfType {
   const r = rng(seed);
   const n = () => (r() < 0.8 ? pick(r, NUMBERS) : (r() - 0.5) * 2000);
@@ -84,6 +86,8 @@ function typeOf(seed: number): GdtfType {
     beamDeg: n(),
     fieldDeg: n(),
     lumens: n(),
+    // a mode the drawing knows keeps its name (an MVR's GDTFMode); some types have one, some Default
+    ...(r() < 0.5 ? { mode: pick(r, MODES) } : {}),
   };
 }
 

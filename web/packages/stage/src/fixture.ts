@@ -53,6 +53,7 @@ export const FIELD = {
   showPurpose: "Show Purpose",
   symbol: "Symbol Name",
   legend: "Use Legend",
+  gdtfMode: "GDTF Mode",
 } as const;
 
 /** A kind of instrument: typical figures to start from, which each instrument's own fields can change. */
@@ -167,6 +168,8 @@ export interface Fixture {
   readonly aimDeg: number;
   /** the drawing's symbol it shows in place of its generic outline, "" or none for the outline */
   readonly symbol?: string;
+  /** the GDTF mode the instrument came in with (an MVR's GDTFMode), "" or none when the drawing doesn't know one */
+  readonly mode?: string;
 }
 
 /** What can be set on an instrument: the fields of Fixture that hold data. */
@@ -188,6 +191,7 @@ export type FixtureEdit = Partial<
     | "accessory"
     | "notes"
     | "symbol"
+    | "mode"
     | "watts"
     | "weightKg"
     | "beamDeg"
@@ -236,6 +240,7 @@ export function instrumentFields(): PluginFieldSpec[] {
     { name: FIELD.showPurpose, type: BOOL, value: false },
     { name: FIELD.symbol, type: POPUP, value: "" },
     { name: FIELD.legend, type: POPUP, value: "" },
+    { name: FIELD.gdtfMode, type: TEXT, value: "" },
   ];
 }
 
@@ -329,6 +334,7 @@ function fixtureOf(id: string, layerId: string, classIndex: number, at: Pt, name
     focus,
     aimDeg: focus ? aimTo(at, focus) : numberOf(f, FIELD.aim.toLowerCase()),
     symbol: textOf(f, FIELD.symbol.toLowerCase()),
+    mode: textOf(f, FIELD.gdtfMode.toLowerCase()),
   };
 }
 
@@ -375,6 +381,7 @@ export function editValues(edit: FixtureEdit): Record<string, RecordValue> {
   put(FIELD.accessory, edit.accessory);
   put(FIELD.notes, edit.notes);
   put(FIELD.symbol, edit.symbol);
+  put(FIELD.gdtfMode, edit.mode);
   put(FIELD.watts, edit.watts);
   put(FIELD.weight, edit.weightKg);
   put(FIELD.beam, edit.beamDeg);

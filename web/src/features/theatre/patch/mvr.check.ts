@@ -143,6 +143,22 @@ assert.equal(typeKeyOf("Rodeo@Fresnel Co.gdtf", { ...moverGdtf, shortName: "noth
 assert.equal(typeKeyOf("Robe Spot 250.gdtf", { ...moverGdtf, manufacturer: "Robe", shortName: "parnsp" }), "spotmover", "another maker's ShortName is not a Rodeo key");
 assert.equal(typeKeyOf("PAR 64.gdtf", undefined), "parnsp", "no GDTF: by keyword");
 
+// the GDTF mode a drawing knows an instrument by is the one its MVR names and its GDTF holds; one it doesn't know writes Default
+const named = fx("N", { label: "Mode Test", mode: "Standard [Lamp Dmx]" });
+const namedArchive = unzip(zipFiles(mvrMembers([named, B], frame, "Show", "2026-12-06T12:00:00")));
+const namedScene = parseMvr(new TextDecoder().decode(namedArchive.get("GeneralSceneDescription.xml")!()));
+const namedBack = namedScene.find((f) => f.name === "Mode Test")!;
+assert.equal(namedBack.mode, "Standard [Lamp Dmx]", "the GDTFMode is the mode the drawing knows");
+assert.deepEqual(mvrWarnings(namedBack, gdtfOf(namedBack.spec, gdtfsOf(namedArchive).gdtfs)!), [], "and the GDTF it names has that mode");
+assert.equal(namedScene.find((f) => f.name === "Profile 26°")!.mode, "Default", "an instrument whose mode the drawing doesn't know writes Default");
+
+// the Vectorworks class an instrument is on is its Classing: a Class in the scene's AUXData, named as the class, with the uuid
+// the fixture refers to; the None class is not written
+const classed = mvrXml([fx("K", { classIndex: 7 })], frame, "Show", new Map([[7, "Front Light"]]));
+const classing = /<Classing>([^<]+)<\/Classing>/.exec(classed)?.[1];
+assert.ok(classing && classed.includes(`<Class name="Front Light" uuid="${classing}"/>`), `an instrument's class is its Classing, listed in AUXData (${classing})`);
+assert.ok(!/<Classing>/.test(mvrXml([fx("L", { classIndex: 0 })], frame, "Show", new Map([[0, "None"]]))), "the None class is not written");
+
 // MVR_XSD and GDTF_XSD (the schemas of the GDTF share's mvr-spec and gdtf-spec) with VALIDATE (a python with lxml):
 // the exported scene and every GDTF beside it validate against them
 if (process.env.VALIDATE && process.env.MVR_XSD && process.env.GDTF_XSD) {

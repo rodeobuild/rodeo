@@ -106,7 +106,8 @@ export function exportMvr(): void {
     toast("There are no lighting instruments in this drawing to export.", "info");
     return;
   }
-  const bytes = zipFiles(mvrMembers(list, stageFrame(), baseName(), gdtfDate(new Date())));
+  const classNames = new Map((store.session?.doc.classes() ?? []).map((c) => [c.index, c.name]));
+  const bytes = zipFiles(mvrMembers(list, stageFrame(), baseName(), gdtfDate(new Date()), classNames));
   downloadBlob(`${baseName()}.mvr`, new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }));
   toast(`Exported ${counted(list.length, "instrument")} to ${baseName()}.mvr.`, "info");
 }
@@ -156,8 +157,11 @@ function gdtfEdit(f: MvrFixture, g: GdtfFixture | undefined): FixtureEdit {
 /** The instrument an MVR fixture becomes: its layer is its position, its address split into universe and address, its beam aimed. */
 function editOf(o: MvrObject, f: MvrFixture, g: GdtfFixture | undefined): FixtureEdit {
   const aim = aimOf(o.placement);
+  // the mode it came in with, so its export names it again (the GDTF's first mode when the file names none)
+  const mode = g ? (modeOf(f, g)?.name ?? f.mode) : f.mode;
   return {
     ...gdtfEdit(f, g),
+    ...(mode ? { mode } : {}),
     position: f.layer,
     unit: f.unit,
     universe: f.address > 0 ? universeOf(f.address) : 0,

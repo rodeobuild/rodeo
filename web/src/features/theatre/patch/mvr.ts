@@ -75,6 +75,8 @@ function gdtfTypeOf(f: Fixture): GdtfType {
     beamDeg: f.beamDeg,
     fieldDeg: f.fieldDeg,
     lumens: f.lumens,
+    // a mode the drawing knows is the one its file names; Default (left out of the type) is the one Rodeo writes
+    ...(f.mode && f.mode !== "Default" ? { mode: f.mode } : {}),
   };
 }
 
@@ -142,8 +144,8 @@ export function colourOf(field: string): string {
   return `${num(x, 4)},${num(y, 4)},${num(Y * 100)}`;
 }
 
-/** One instrument as a Fixture element, naming the GDTF file `spec`. Unpatched ones carry no Addresses. */
-function fixtureXml(f: Fixture, spec: string): string {
+/** One instrument as a Fixture element, naming the GDTF file `spec` and its mode, and its class (by the uuid of its Class in AUXData, if any). Unpatched ones carry no Addresses. */
+function fixtureXml(f: Fixture, spec: string, classing: string | undefined): string {
   const unit = f.unit.trim();
   const unitNumber = /^\d+$/.test(unit) ? Number(unit) : 0;
   const addresses = isPatched(f) ? `<Addresses><Address break="0">${absoluteOf(f.universe, f.address)}</Address></Addresses>` : "";
@@ -152,7 +154,8 @@ function fixtureXml(f: Fixture, spec: string): string {
     `<Fixture name="${esc(f.label || "Instrument")}" uuid="${uuidOf(f.id)}">`,
     `<Matrix>${matrix}</Matrix>`,
     `<GDTFSpec>${esc(spec)}</GDTFSpec>`,
-    "<GDTFMode>Default</GDTFMode>",
+    `<GDTFMode>${esc(f.mode || "Default")}</GDTFMode>`,
+    ...(classing ? [`<Classing>${classing}</Classing>`] : []),
     `<FixtureID>${esc(unit)}</FixtureID>`,
     `<UnitNumber>${unitNumber}</UnitNumber>`,
     "<FixtureTypeId>0</FixtureTypeId>",
@@ -162,13 +165,31 @@ function fixtureXml(f: Fixture, spec: string): string {
   ].join("");
 }
 
+/** The scene's AUXData: a Class (name and uuid) for each class an instrument is on; empty when none is. */
+function auxOf(classes: ReadonlyMap<string, string>): string {
+  if (classes.size === 0) return "<AUXData/>";
+  return `<AUXData>${[...classes].map(([name, uuid]) => `<Class name="${esc(name)}" uuid="${uuid}"/>`).join("")}</AUXData>`;
+}
+
 /**
  * The GeneralSceneDescription.xml of an MVR file: one layer per position, each instrument with its hanging point
  * (x and y as the drawing has them, z its lens height, mm) and address; instruments in stage order within a layer.
- * Each names its type's GDTF file (gdtfTypesOf). A named drawing gets Rodeo's (empty) user data block.
+ * Each names its type's GDTF file (gdtfTypesOf). `classNames` (by class index) gives each instrument's Vectorworks class:
+ * the classes the instruments use are listed in AUXData, and each instrument's Classing is its class's uuid (the None
+ * class is not written). A named drawing gets Rodeo's (empty) user data block.
  */
-export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName: string): string {
+export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName: string, classNames: ReadonlyMap<number, string> = new Map()): string {
   const { specs } = gdtfTypesOf(list);
+  const classOf = (f: Fixture): string | undefined => {
+    const name = classNames.get(f.classIndex);
+    return name && name !== "None" ? uuidOf(`class:${name}`) : undefined;
+  };
+  const used = new Map<string, string>();
+  for (const f of list) {
+    const name = classNames.get(f.classIndex);
+    const uuid = classOf(f);
+    if (name && uuid) used.set(name, uuid);
+  }
   const layers = new Map<string, Fixture[]>();
   for (const f of inOrder(list, "position", frame)) {
     const items = layers.get(f.position) ?? [];
@@ -176,13 +197,13 @@ export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName:
     layers.set(f.position, items);
   }
   const layerXml = [...layers].map(
-    ([name, items]) => `<Layer name="${esc(name)}" uuid="${uuidOf(`layer:${name}`)}"><ChildList>\n${items.map((f) => fixtureXml(f, specs.get(f.id) ?? gdtfFileName(f.label))).join("\n")}\n</ChildList></Layer>`,
+    ([name, items]) => `<Layer name="${esc(name)}" uuid="${uuidOf(`layer:${name}`)}"><ChildList>\n${items.map((f) => fixtureXml(f, specs.get(f.id) ?? gdtfFileName(f.label), classOf(f))).join("\n")}\n</ChildList></Layer>`,
   );
   // MVR's schema gives Data no content, only its provider and version (as Vectorworks writes it), so the block names Rodeo
   const user = drawingName.trim() ? '<UserData><Data provider="Rodeo" ver="1"/></UserData>' : "<UserData/>";
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
-    `<GeneralSceneDescription verMajor="1" verMinor="5" provider="Rodeo" providerVersion="1">${user}<Scene><AUXData/><Layers>`,
+    `<GeneralSceneDescription verMajor="1" verMinor="5" provider="Rodeo" providerVersion="1">${user}<Scene>${auxOf(used)}<Layers>`,
     ...layerXml,
     "</Layers></Scene></GeneralSceneDescription>",
     "",
@@ -193,8 +214,8 @@ export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName:
  * The members of an MVR file: GeneralSceneDescription.xml first, then the GDTF file of each instrument type, at the
  * archive's root where the scene's GDTFSpec names it. `date` is the GDTFs' CreationDate (gdtfDate).
  */
-export function mvrMembers(list: readonly Fixture[], frame: StageFrame, drawingName: string, date: string): [string, Uint8Array][] {
-  const scene: [string, Uint8Array] = ["GeneralSceneDescription.xml", new TextEncoder().encode(mvrXml(list, frame, drawingName))];
+export function mvrMembers(list: readonly Fixture[], frame: StageFrame, drawingName: string, date: string, classNames?: ReadonlyMap<number, string>): [string, Uint8Array][] {
+  const scene: [string, Uint8Array] = ["GeneralSceneDescription.xml", new TextEncoder().encode(mvrXml(list, frame, drawingName, classNames))];
   return [scene, ...[...gdtfTypesOf(list).types].map(([file, t]): [string, Uint8Array] => [file, gdtfFile(t, date)])];
 }
 
