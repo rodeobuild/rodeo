@@ -1,0 +1,274 @@
+/* The stage page (/stage, web/stage.html): a plot, a rig, the look, the paperwork and the files, each with one
+   picture on the site's column. The header, the footer and the two faces come from the shared stylesheet
+   (web/src/site/site.css), imported first. Colours are tokens (docs/DESIGN.md): solid surfaces, no glass, no
+   gradient behind text, no card in a card, and the brand colour only on the one main action. */
+
+@import "../site/site.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--lp-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--site-text);
+  line-height: 1.6;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the page's column is the header's width, so the pictures and the footer line up with the text */
+.st-main {
+  width: 100%;
+  max-width: var(--site-wide);
+  margin: 0 auto;
+  padding: 24px var(--site-gutter) 72px;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------- first screen ---- */
+
+.st-head h1 {
+  margin: 0;
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  font-weight: 640;
+  color: var(--lp-ink);
+}
+
+.st-sub {
+  margin: 12px 0 0;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: balance;
+}
+
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0 0;
+}
+
+.st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--fill);
+  color: var(--text);
+  font: var(--fw-medium) 15px/1 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.st-btn:hover {
+  background: var(--fill-hover);
+}
+
+.st-btn:active {
+  background: var(--fill-press);
+}
+
+.st-btn.primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+.st-btn.primary:hover {
+  background: var(--brand-hover);
+}
+
+.st-btn.primary:active {
+  background: var(--brand-press);
+}
+
+/* the picture: the column's full width, rounded, dark behind it while it loads */
+.st-pic {
+  margin: 0;
+}
+
+.st-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-lg);
+  background: var(--lp-card);
+}
+
+/* the first picture is the lit rig: a wide band, so the next heading shows under it */
+.st-hero {
+  margin: 0;
+}
+
+.st-pic-hero {
+  margin-top: 32px;
+}
+
+.st-pic-hero img {
+  aspect-ratio: 21 / 9;
+  object-fit: cover;
+  object-position: 50% 40%;
+}
+
+/* ------------------------------------------------------------- sections ---- */
+
+.st-sec {
+  margin-top: 72px;
+}
+
+.st-sec h2 {
+  margin: 0;
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 620;
+  color: var(--lp-ink);
+}
+
+.st-sec > p {
+  margin: 8px 0 24px;
+  max-width: 70ch;
+  text-wrap: pretty;
+  color: var(--text);
+}
+
+.st-note {
+  margin: 14px 0 0;
+  font-size: var(--site-small);
+  color: var(--text-2);
+}
+
+/* the viewers for the files a crew is sent, in a row */
+.st-files {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-files a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: 15px;
+  text-decoration: none;
+  transition: background var(--dur-1) ease;
+}
+
+.st-files a:hover {
+  background: var(--fill-hover);
+}
+
+.st-files span {
+  color: var(--text-2);
+  font-size: var(--site-small);
+}
+
+/* ------------------------------------------------------------- the last rows ---- */
+
+.st-learn {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+  margin-top: 72px;
+  border-top: 1px solid var(--lp-line);
+}
+
+.st-learn a {
+  display: block;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--lp-line);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 15px;
+  transition: color var(--dur-1) ease;
+}
+
+.st-learn a:hover {
+  color: var(--accent);
+}
+
+.st-tell {
+  margin: 24px 0 0;
+  font-size: var(--site-small);
+}
+
+.st-tell a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.st-tell a:hover {
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------- sizes ---- */
+
+@media (max-width: 720px) {
+  .st-pic-hero img {
+    aspect-ratio: 4 / 3;
+    object-position: 50% 50%;
+  }
+
+  .st-sec {
+    margin-top: 56px;
+  }
+
+  .st-learn {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 56px;
+  }
+}
+
+@media (max-width: 900px) {
+  .st-files {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .st-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-btn,
+  .st-files a,
+  .st-learn a {
+    transition: none;
+  }
+}

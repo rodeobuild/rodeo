@@ -162,7 +162,7 @@ export function sitemapIndexXml(publicUrl: string): string {
 /** The sitemap of the site's own static pages. */
 export function pagesSitemapXml(publicUrl: string): string {
   // the front page and its German address come first, with the links between them (landingPages.ts)
-  const urls = [...landingSitemapUrls(publicUrl), ...["/gallery", "/forum", "/send", "/privacy"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`)];
+  const urls = [...landingSitemapUrls(publicUrl), ...["/gallery", "/forum", "/send", "/privacy", "/stage"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`)];
   return [`<?xml version="1.0" encoding="UTF-8"?>`, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">`, ...urls, `</urlset>`, ""].join("\n");
 }
 
@@ -217,6 +217,7 @@ export function llmsTxt(
           `- The converter's and viewers' pages in ${languages.length} other languages: the same address after the language's code (${languages.map((p) => p.slice(1)).join(", ")}), for example ${publicUrl}${languages[0]}/convert/dwg-to-pdf.`,
         ]
       : []),
+    `- [Stage and rigging](${publicUrl}/stage): free lighting plots, truss and rigging, beams in haze and lighting paperwork, for lighting designers and crew; opens Vectorworks, MVR and DWG files.`,
     `- [Gallery](${publicUrl}/gallery): drawings that people have published for others to look at and open a copy of.`,
     `- [Forum](${publicUrl}/forum): questions and answers, ideas and work from the people who use Rodeo.`,
     `- [Privacy](${publicUrl}/privacy): what Rodeo keeps about you, who else sees it, how long, and how to have your account deleted.`,

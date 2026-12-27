@@ -95,3 +95,18 @@
 .tl-st-pool-warn {
   fill: color-mix(in srgb, var(--warn) 38%, transparent);
 }
+
+/* the tile's link to the stage page (/stage) */
+.tile .tile-link {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color var(--dur-1) ease;
+}
+
+.tile .tile-link:hover {
+  color: var(--text);
+}

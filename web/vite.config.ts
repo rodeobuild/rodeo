@@ -39,15 +39,15 @@ function devSample(): Plugin {
   };
 }
 
-// Dev-only: /admin is the admin page (admin.html) and /privacy the privacy page (privacy.html),
-// as the server serves them in production (server/src/static.ts PAGES).
+// Dev-only: /admin is the admin page (admin.html), /privacy the privacy page (privacy.html) and /stage the stage
+// page (stage.html), as the server serves them in production (server/src/static.ts PAGES).
 function devPages(): Plugin {
   return {
     name: "openvwx-dev-pages",
     apply: "serve",
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
-        const page = /^\/(admin|privacy)(?=$|\?)/.exec(req.url ?? "");
+        const page = /^\/(admin|privacy|stage)(?=$|\?)/.exec(req.url ?? "");
         if (page && req.url) req.url = `/${page[1]}.html${req.url.slice(page[0].length)}`;
         next();
       });
@@ -232,6 +232,7 @@ export default defineConfig({
         renderWorker: resolve(import.meta.dirname, "render-worker.html"),
         admin: resolve(import.meta.dirname, "admin.html"),
         privacy: resolve(import.meta.dirname, "privacy.html"),
+        stage: resolve(import.meta.dirname, "stage.html"),
         gallery: resolve(import.meta.dirname, "gallery.html"),
         convert: resolve(import.meta.dirname, "convert.html"),
         guide: resolve(import.meta.dirname, "guide.html"),

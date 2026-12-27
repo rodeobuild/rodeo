@@ -21,7 +21,7 @@ import { DAY, fileStream } from "./util.ts";
 
 const ARCHIVE = join(config.dataDir, "assets");
 /** the pages beside the editor, each at an address of its own without .html */
-const PAGES: Readonly<Record<string, string>> = { "/admin": "admin.html", "/privacy": "privacy.html" };
+const PAGES: Readonly<Record<string, string>> = { "/admin": "admin.html", "/privacy": "privacy.html", "/stage": "stage.html" };
 const KEEP_MS = 7 * DAY;
 
 /** Copies the build's assets into the archive, marking the ones it has as in use now. */
@@ -183,6 +183,8 @@ export function registerStatic(app: Hono): void {
     // opened in a frame: an old service worker must not keep it as the editor's offline copy
     const isMoved = rel === "/moved.html";
     if (isMoved) c.header("X-Openvwx-Page", "moved");
+    // the stage page's demo drawing is public and the editor (another origin) opens it by address (?url=)
+    if (rel.startsWith("/stage/")) c.header("Access-Control-Allow-Origin", "*");
     // the privacy page is public (no noindex, unlike the admin page), but like it is never cached, so a deploy shows at once
     const isPage = isAdmin || target === join(root, "privacy.html");
     if (isIndex || isPage || isMoved || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
