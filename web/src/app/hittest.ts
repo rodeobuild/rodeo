@@ -21,6 +21,8 @@ import { cloudHit } from "./planClouds.ts";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { ownLayout } from "./ownLayout.ts";
 import { prefs } from "./prefs.ts";
+import { lineReach } from "./lineReach.ts";
+import { store } from "./state.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
 import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import type { Geom } from "./shapePaths.ts";
@@ -63,8 +65,9 @@ function pickInLayer(
   const p = view.toWorld(screen.x, screen.y);
   const tol = pickPx() / view.scale;
   const objects = scene.index(layerId).objects;
-  const near = candidatesOf(scene, layerId, p, tol, view);
-  const hit = clickHits(scene, view, objects, p, tol, accept, anyClass, near);
+  const layerScale = layerScaleOf(scene, layerId);
+  const near = candidatesOf(scene, layerId, p, maxReachOf(objects, view, tol, layerScale), view);
+  const hit = clickHits(scene, view, objects, p, tol, accept, anyClass, near, layerScale);
   // a Space covers the walls it is kept to (its gross boundary runs to their middles), so under a
   // click on a wall the Space is passed over for the wall, and wins only where nothing else is
   let space: ObjectInfo | null = null;
@@ -184,11 +187,25 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
   const out: ObjectInfo[] = [];
   for (const layerId of layerIds) {
     const objects = scene.index(layerId).objects;
-    const near = candidatesOf(scene, layerId, p, tol, view);
-    const hit = clickHits(scene, view, objects, p, tol, accept, false, near);
+    const layerScale = layerScaleOf(scene, layerId);
+    const near = candidatesOf(scene, layerId, p, maxReachOf(objects, view, tol, layerScale), view);
+    const hit = clickHits(scene, view, objects, p, tol, accept, false, near, layerScale);
     for (let i = objects.length - 1; i >= 0; i--) if (hit[i]) out.push(objects[i]);
   }
   return out;
+}
+
+/** The drawing units of a layer's scale (a design layer's own; 1 for the others, as the renderer draws them). */
+function layerScaleOf(scene: Scene, layerId: string): number {
+  const layer = scene.document?.layers().find((l) => l.id === layerId);
+  return layer?.kind === "design" ? layer.scale : 1;
+}
+
+/** The widest reach any line of `objects` has, so the candidates include every line a click can reach. */
+function maxReachOf(objects: readonly ObjectInfo[], view: View, tol: number, layerScale: number): number {
+  let reach = tol;
+  for (const obj of objects) if (obj.attrs) reach = Math.max(reach, lineReach(obj.attrs.lineWeight, view.scale, store.zoomLineThickness, layerScale, tol));
+  return reach;
 }
 
 /**
@@ -221,10 +238,11 @@ function clickHits(
   accept: ((obj: ObjectInfo) => boolean) | undefined,
   anyClass: boolean,
   near: ArrayLike<number>,
+  layerScale: number,
 ): Uint8Array {
   const out = new Uint8Array(objects.length);
-  const owners: number[] = [];
-  const rows: number[] = [];
+  // the shapes that reach the same distance are tested in one call (hitShapes takes one reach)
+  const groups = new Map<number, { owners: number[]; rows: number[] }>();
   for (let i = 0; i < objects.length; i++) {
     const obj = objects[i];
     if (near[i] !== 1 || !pickable(scene, obj, accept, anyClass)) continue;
@@ -252,13 +270,17 @@ function clickHits(
     }
     const closed = isClosedShape(shape);
     const filled = obj.attrs !== null && obj.attrs.fillPattern !== 0;
-    owners.push(i);
-    rows.push((closed ? 1 : 0) + (filled ? 2 : 0), pts.length);
-    for (const q of pts) rows.push(q.x, q.y);
+    // a line reaches half its drawn width from its centre line, where that is more than the pick reach
+    const reach = obj.attrs ? lineReach(obj.attrs.lineWeight, view.scale, store.zoomLineThickness, layerScale, tol) : tol;
+    let group = groups.get(reach);
+    if (!group) groups.set(reach, (group = { owners: [], rows: [] }));
+    group.owners.push(i);
+    group.rows.push((closed ? 1 : 0) + (filled ? 2 : 0), pts.length);
+    for (const q of pts) group.rows.push(q.x, q.y);
   }
-  if (owners.length > 0) {
+  for (const [reach, { owners, rows }] of groups) {
     const records = new Float64Array(3 + rows.length);
-    records.set([p.x, p.y, tol], 0);
+    records.set([p.x, p.y, reach], 0);
     records.set(rows, 3);
     const answers = hitShapes(records);
     for (let j = 0; j < owners.length; j++) out[owners[j]] = answers[j];
