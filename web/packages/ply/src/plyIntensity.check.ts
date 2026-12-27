@@ -55,6 +55,10 @@ check(range !== undefined && range.join() === "0,32768,65535", `a float intensit
 const byteI = intensityOf(ascii(["float x", "float y", "float z", "uchar reflectance"], [[0, 0, 0, 0], [1, 0, 0, 255]]));
 check(byteI !== undefined && byteI.join() === "0,65535", `a byte reflectance scales by 255 (${byteI?.join()})`);
 
+// a whole number of a wider type goes past the byte's 255, or under 0: its own range too
+const short = intensityOf(ascii(["float x", "float y", "float z", "short intensity"], [[0, 0, 0, -2048], [1, 0, 0, 0], [0, 1, 0, 2047]]));
+check(short !== undefined && short.join() === "0,32776,65535", `a short intensity is scaled to its own range (${short?.join()})`);
+
 // with colours, the colours are kept and the cloud has no intensity
 const coloured = intensityOf(ascii(["float x", "float y", "float z", "uchar red", "uchar green", "uchar blue", "float intensity"], [[0, 0, 0, 255, 0, 0, 0.5], [1, 0, 0, 0, 255, 0, 1]]));
 check(coloured === undefined, "a cloud with colours has no intensity from its vertices");

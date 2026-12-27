@@ -849,26 +849,24 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
         }
         let mut at: Vec<f64> = Vec::new();
         let mut colours: Option<Vec<u8>> = vertices.rgb.as_ref().map(|_| Vec::new());
-        // the intensity in 0 to 65535 (ply/src/read.ts): a float from 0 to 1 by 65535, a float past 1 scaled to its own range,
-        // an integer by its full value
+        // the intensity in 0 to 65535 (ply/src/read.ts): a value by its type's full one (a float by 1, a byte by 255), or, when
+        // the cloud goes past that or under 0, by the cloud's own range
         let mut lo = 0.0;
         let mut hi = vertices.intensity_full;
         if let Some(iv) = vertices.intensity.as_ref() {
-            if vertices.intensity_full == 1.0 {
-                let mut top = f64::NEG_INFINITY;
-                let mut low = f64::INFINITY;
-                for &x in iv {
-                    if x > top {
-                        top = x;
-                    }
-                    if x < low {
-                        low = x;
-                    }
+            let mut top = f64::NEG_INFINITY;
+            let mut low = f64::INFINITY;
+            for &x in iv {
+                if x > top {
+                    top = x;
                 }
-                if top > 1.0 {
-                    lo = low;
-                    hi = top;
+                if x < low {
+                    low = x;
                 }
+            }
+            if top > vertices.intensity_full || low < 0.0 {
+                lo = low;
+                hi = top;
             }
         }
         let mut ints: Vec<u16> = Vec::new();

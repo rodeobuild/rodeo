@@ -513,11 +513,11 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
         }
         k++;
       }
-      // the intensity in 0 to 65535, as E57 keeps it: a float from 0 to 1 by 65535, a float past 1 scaled to its own range
-      // (the least to 0, the most to 65535), and an integer by its full value (a byte by 255)
+      // the intensity in 0 to 65535, as E57 keeps it: a value by its type's full one (a float by 1, a byte by 255), or, when
+      // the cloud goes past that or under 0, by the cloud's own range (the least to 0, the most to 65535)
       let lo = 0;
       let hi = intensityFull;
-      if (intensity && intensityFull === 1) {
+      if (intensity) {
         // a loop, not Math.max(...), which runs out of stack on a cloud of millions of points
         let top = -Infinity;
         let low = Infinity;
@@ -525,7 +525,7 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
           if (intensity[i] > top) top = intensity[i];
           if (intensity[i] < low) low = intensity[i];
         }
-        if (top > 1) {
+        if (top > intensityFull || low < 0) {
           lo = low;
           hi = top;
         }
