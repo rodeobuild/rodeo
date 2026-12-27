@@ -235,6 +235,29 @@ const PART = 8 * 1024 * 1024;
 const PART_FOR_MS = 60_000;
 /** how long a report's file part is tried again: a few minutes, so a slow line or a long deploy is ridden out */
 const REPORT_PART_FOR_MS = 5 * 60_000;
+/** the most a part's tries may take in all, however many bytes move: no part is sent for ever */
+const PART_HARD_MS = 60 * 60_000;
+/** the smallest part a slow line is sent in */
+const PART_MIN = 256 * 1024;
+/** a part that took longer than this lowers the next part's size; one quicker than FAST_PART_MS raises it */
+const SLOW_PART_MS = 20_000;
+const FAST_PART_MS = 6_000;
+
+/**
+ * The size of each next part, from how the last ones went: a line that takes a part slowly gets smaller parts (a part
+ * cut off by a stall, or still going when a proxy gives up on it, costs less to send again), and a quick line gets
+ * back to the largest. Parts start at PART, the largest.
+ */
+export function partPacer(max = PART) {
+  let size = max;
+  return {
+    size: (): number => size,
+    took(bytes: number, ms: number): void {
+      if (ms > SLOW_PART_MS) size = Math.max(PART_MIN, Math.floor(size / 2));
+      else if (ms < FAST_PART_MS && bytes >= size) size = Math.min(max, size * 2);
+    },
+  };
+}
 
 function megabytes(n: number): string {
   return `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`;
@@ -280,10 +303,14 @@ export async function sendBytes(
     // each part is cut from the bytes as it goes: a large drawing made into one Blob can be more than
     // the browser's store for Blobs holds (ERR_BLOB_OUT_OF_MEMORY part way through the upload)
     let sent = 0;
+    const pacer = partPacer();
     while (sent < size) {
       const from = sent;
-      const part = bytes instanceof Blob ? bytes.slice(from, from + PART) : bytes.subarray(from, from + PART);
-      sent = await sendPart(`/uploads/${encodeURIComponent(id)}`, from, part, {}, (n) => onProgress?.(from + n, size));
+      const n = pacer.size();
+      const part = bytes instanceof Blob ? bytes.slice(from, from + n) : bytes.subarray(from, from + n);
+      const began = Date.now();
+      sent = await sendPart(`/uploads/${encodeURIComponent(id)}`, from, part, {}, (k) => onProgress?.(from + k, size));
+      pacer.took(sent - from, Date.now() - began);
       onProgress?.(sent, size);
     }
     const last = { ...all, "X-Upload-Id": id };
@@ -300,9 +327,10 @@ export async function sendBytes(
 
 /**
  * Sends one part at `offset` to `at` (an upload, or a report's file), telling `onSent` how much of
- * it has gone (counted from the part's start). A part that fails is sent again for up to `forMs`:
- * from where the server says it got to, so a part that arrived though its answer didn't is not sent
- * twice. Resolves with how much has arrived.
+ * it has gone (counted from the part's start). A part that fails is sent again while it keeps getting
+ * further: it gives up after `forMs` without a byte more than before (a stall, not the part's length,
+ * decides), or after PART_HARD_MS in all. Each try starts from where the server says it got to, so a part that
+ * arrived though its answer didn't is not sent twice. Resolves with how much has arrived.
  */
 async function sendPart(
   at: string,
@@ -312,7 +340,15 @@ async function sendPart(
   onSent: (sent: number) => void = () => undefined,
   forMs = PART_FOR_MS,
 ): Promise<number> {
-  const until = Date.now() + forMs;
+  const began = Date.now();
+  // when the part last got further than ever before: bytes sent again after a refusal are no progress
+  let moved = began;
+  let furthest = offset;
+  const reached = (at: number): void => {
+    if (at <= furthest) return;
+    furthest = at;
+    moved = Date.now();
+  };
   const end = offset + (part instanceof Blob ? part.size : part.length);
   // where the next try starts, and the bytes still to send from there
   let from = offset;
@@ -320,11 +356,17 @@ async function sendPart(
   for (let attempt = 1; ; attempt++) {
     const start = from;
     try {
-      return (await sendWatched<{ size: number }>("PUT", `${at}?offset=${start}`, rest, headers, (n) => onSent(start - offset + n))).size;
+      return (
+        await sendWatched<{ size: number }>("PUT", `${at}?offset=${start}`, rest, headers, (n) => {
+          reached(start + n);
+          onSent(start - offset + n);
+        })
+      ).size;
     } catch (err) {
       // a 409 is the server busy with a part, or not at the offset sent: asking where it is settles which
       const again = transientFailure(err) || (err instanceof ApiError && err.status === 409);
-      if (!again || Date.now() >= until) throw err;
+      const now = Date.now();
+      if (!again || now - moved >= forMs || now - began >= PART_HARD_MS) throw err;
       await pause(Math.min(retryTiming.maxWaitMs, retryTiming.firstWaitMs * 2 ** (attempt - 1)));
       let size: number;
       try {
@@ -337,6 +379,8 @@ async function sendPart(
       if (size >= end) return size;
       if (size < offset) throw err;
       if (size > from) {
+        reached(size);
+        onSent(size - offset);
         from = size;
         rest = part instanceof Blob ? part.slice(size - offset) : part.subarray(size - offset);
       }
@@ -742,13 +786,17 @@ export const feedback = {
     const size = bytes instanceof Blob ? bytes.size : bytes.length;
     let done = resume ? (await json<{ size: number }>("GET", at, undefined, headers)).size : 0;
     onProgress?.(done, size);
+    const pacer = partPacer();
     while (done < size) {
       signal?.throwIfAborted();
       const from = done;
+      const n = pacer.size();
       // a part's bytes, read first: a desktop file kept on disk (app/shellFiles.ts) is a Blob only to
       // the page, and XHR would send it empty
-      const part = bytes instanceof Blob ? new Uint8Array(await bytes.slice(from, from + PART).arrayBuffer()) : bytes.subarray(from, from + PART);
-      done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size), REPORT_PART_FOR_MS);
+      const part = bytes instanceof Blob ? new Uint8Array(await bytes.slice(from, from + n).arrayBuffer()) : bytes.subarray(from, from + n);
+      const began = Date.now();
+      done = await sendPart(at, from, part, headers, (k) => onProgress?.(from + k, size), REPORT_PART_FOR_MS);
+      pacer.took(done - from, Date.now() - began);
       onProgress?.(done, size);
     }
   },
