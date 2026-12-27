@@ -5,6 +5,7 @@
 
 use crate::read::PairValue;
 use crate::read::{Entry, Pair};
+use rodeo_format::geometry::triangulate_holes;
 use rodeo_format::js;
 use rodeo_format::text::decode_latin1;
 
@@ -537,12 +538,13 @@ fn shell_faces(data: &[u8]) -> R<Vec<Vec<Pair>>> {
     let entries = u32_at(data, faces_at as usize)? as u64;
     let mut at = faces_at + 4;
     let mut read: u64 = 0;
-    let mut out: Vec<Vec<Pair>> = Vec::new();
+    let mut loops: Vec<(Vec<Vec3>, bool)> = Vec::new();
     while read < entries {
         if at + 4 > len {
             return Err(());
         }
-        let edges = i32_at(data, at as usize)?.unsigned_abs() as u64;
+        let signed = i32_at(data, at as usize)?;
+        let edges = signed.unsigned_abs() as u64;
         at += 4;
         read += 1 + edges;
         if at + edges * 4 > len {
@@ -562,8 +564,35 @@ fn shell_faces(data: &[u8]) -> R<Vec<Vec<Pair>>> {
         if !valid {
             continue;
         }
+        loops.push((corners, signed < 0));
+    }
+    // a negative count marks a hole in the face before it: that face is drawn with the hole cut out, and a hole with no
+    // face before it is left out. A face with no hole is a quad as it is, or fanned from its first corner
+    let mut out: Vec<Vec<Pair>> = Vec::new();
+    let mut i = 0;
+    while i < loops.len() {
+        let (corners, is_hole) = (&loops[i].0, loops[i].1);
+        let mut holes: Vec<Vec<Vec3>> = Vec::new();
+        let mut j = i + 1;
+        while j < loops.len() && loops[j].1 {
+            holes.push(loops[j].0.clone());
+            j += 1;
+        }
+        i = j;
+        if is_hole {
+            continue;
+        }
+        if !holes.is_empty() {
+            let mut rings = vec![corners.clone()];
+            rings.extend(holes);
+            let pts: Vec<Vec3> = rings.iter().flat_map(|r| r.iter().copied()).collect();
+            for t in triangulate_holes(&rings) {
+                out.push(face_of(&[pts[t[0]], pts[t[1]], pts[t[2]], pts[t[2]]]));
+            }
+            continue;
+        }
         if corners.len() == 4 {
-            out.push(face_of(&corners));
+            out.push(face_of(corners));
         } else {
             // a triangle repeats its third corner as the fourth; a larger face is fanned from its first corner
             for k in 1..corners.len().saturating_sub(1) {

@@ -75,3 +75,47 @@ pub fn triangulate(pts: &[Point3]) -> Vec<[usize; 3]> {
     let idx = earcut(&flat, &[], 2);
     idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
 }
+
+/// triangulateHoles(rings): the triangles of a face with holes, `rings[0]` the outline and each later ring a hole in it,
+/// as indices into the rings' corners taken in order. Earcut on the plane that loses the outline's normal's largest axis;
+/// none when the outline is flat.
+pub fn triangulate_holes(rings: &[Vec<Point3>]) -> Vec<[usize; 3]> {
+    let outer = match rings.first() {
+        Some(o) if o.len() >= 3 => o,
+        _ => return Vec::new(),
+    };
+    let pts: Vec<Point3> = rings.iter().flat_map(|r| r.iter().copied()).collect();
+    let n = outer.len();
+    let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let a = outer[i];
+        let b = outer[(i + 1) % n];
+        nx += (a[1] - b[1]) * (a[2] + b[2]);
+        ny += (a[2] - b[2]) * (a[0] + b[0]);
+        nz += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    if nx * nx + ny * ny + nz * nz < 1e-30 {
+        return Vec::new();
+    }
+    let (ax, ay, az) = (nx.abs(), ny.abs(), nz.abs());
+    let pick: [usize; 2] = if ax >= ay && ax >= az {
+        [1, 2]
+    } else if ay >= az {
+        [0, 2]
+    } else {
+        [0, 1]
+    };
+    let mut flat: Vec<f64> = Vec::with_capacity(pts.len() * 2);
+    for p in &pts {
+        flat.push(p[pick[0]]);
+        flat.push(p[pick[1]]);
+    }
+    let mut holes: Vec<usize> = Vec::new();
+    let mut at = 0;
+    for r in 0..rings.len().saturating_sub(1) {
+        at += rings[r].len();
+        holes.push(at);
+    }
+    let idx = earcut(&flat, &holes, 2);
+    idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+}

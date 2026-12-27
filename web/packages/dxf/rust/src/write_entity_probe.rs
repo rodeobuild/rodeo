@@ -295,6 +295,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 twist: vnum(field(s, "twist")),
                 view_height: vnum(field(s, "viewHeight")),
                 frozen,
+                clip: None,
             };
             let mut w = state_of(input.at(1))?;
             viewport_entity(&mut w, &spec);

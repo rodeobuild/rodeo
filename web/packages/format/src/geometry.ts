@@ -87,3 +87,42 @@ export function triangleRows(flat: ArrayLike<number>, tail = false): number[][] 
   if (tail && i < n) out.push(Array.from({ length: n - i }, (_, k) => flat[i + k]!));
   return out;
 }
+
+/**
+ * The triangles of a face with holes: `rings[0]` is the outline and each later ring a hole in it. The indices are into the
+ * rings' corners taken in order (the outline's first). Earcut on the plane that loses the outline's normal's largest axis,
+ * as triangulate does; none when the outline is flat.
+ */
+export function triangulateHoles(rings: readonly (readonly Point3[])[]): Tri[] {
+  const outer = rings[0];
+  if (!outer || outer.length < 3) return [];
+  const pts = rings.flat();
+  // Newell's normal of the outline
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i]!;
+    const b = outer[(i + 1) % outer.length]!;
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  if (nx * nx + ny * ny + nz * nz < 1e-30) return [];
+  const ax = Math.abs(nx);
+  const ay = Math.abs(ny);
+  const az = Math.abs(nz);
+  const pick: [number, number] = ax >= ay && ax >= az ? [1, 2] : ay >= az ? [0, 2] : [0, 1];
+  const flat: number[] = [];
+  for (const p of pts) flat.push(p[pick[0]]!, p[pick[1]]!);
+  const holes: number[] = [];
+  let at = 0;
+  for (let r = 0; r < rings.length - 1; r++) {
+    at += rings[r]!.length;
+    holes.push(at);
+  }
+  const idx = earcut(flat, holes, 2);
+  const out: Tri[] = [];
+  for (let i = 0; i + 2 < idx.length; i += 3) out.push([idx[i]!, idx[i + 1]!, idx[i + 2]!]);
+  return out;
+}

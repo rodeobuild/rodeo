@@ -18,6 +18,7 @@
 
 import type { Pair } from "./read.ts";
 import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
+import { triangulateHoles } from "@rodeo.build/format";
 
 /** One shape of a proxy's drawing, as the DXF group codes read.ts reads for that entity type. */
 export interface ProxyShape {
@@ -436,10 +437,11 @@ function shellFaces(data: Uint8Array): Pair[][] {
   const entries = d.getUint32(facesAt, true);
   let at = facesAt + 4;
   let read = 0;
-  const out: Pair[][] = [];
+  const loops: { corners: Vec3[]; hole: boolean }[] = [];
   while (read < entries) {
     if (at + 4 > data.length) throw new RangeError("a shell's faces run past its data");
-    const edges = Math.abs(d.getInt32(at, true));
+    const signed = d.getInt32(at, true);
+    const edges = Math.abs(signed);
     at += 4;
     read += 1 + edges;
     if (at + edges * 4 > data.length) throw new RangeError("a shell's face runs past its data");
@@ -452,6 +454,25 @@ function shellFaces(data: Uint8Array): Pair[][] {
       else valid = false;
     }
     if (!valid) continue;
+    loops.push({ corners, hole: signed < 0 });
+  }
+  // a negative count marks a hole in the face before it: that face is drawn with the hole cut out, and a hole with no
+  // face before it is left out. A face with no hole is a quad as it is, or fanned from its first corner
+  const out: Pair[][] = [];
+  for (let i = 0; i < loops.length; ) {
+    const f = loops[i];
+    const holes: Vec3[][] = [];
+    let j = i + 1;
+    while (j < loops.length && loops[j].hole) holes.push(loops[j++].corners);
+    i = j;
+    if (f.hole) continue;
+    if (holes.length > 0) {
+      const rings = [f.corners, ...holes];
+      const pts = rings.flat();
+      for (const [a, b, c] of triangulateHoles(rings)) out.push(faceOf([pts[a]!, pts[b]!, pts[c]!, pts[c]!]));
+      continue;
+    }
+    const corners = f.corners;
     if (corners.length === 4) out.push(faceOf(corners));
     else {
       // a triangle repeats its third corner as the fourth; a larger face is fanned from its first corner

@@ -7,7 +7,7 @@ export type { MeshCloud, MeshLight, MeshLine, MeshModel, MeshPart, MeshPartDraft
 export { CLOUD_POINTS_MAX, cloudStride } from "./mesh.ts";
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelPoints, ModelSymbol } from "./scene.ts";
 export { FacesBuilder, cornerCount, faceAt, faceCount, faceUvsAt, facesOf, facesOfMaybe, flatFaces, flatPart, flatUvs, uvsOf, uvsOfPart, type FlatFaces, type FlatUvs } from "./flatFaces.ts";
-export { triangleRows, triangulate, type Point3, type Tri } from "./geometry.ts";
+export { triangleRows, triangulate, triangulateHoles, type Point3, type Tri } from "./geometry.ts";
 export { baseKey, decodeLatin1, decodeText } from "./text.ts";
 export { det3, placementOf, treeClouds, treeFaces, treeLines, treeTop, unfoldTree, withoutClouds } from "./tree.ts";
 export type { Property, PropertySets } from "./properties.ts";
