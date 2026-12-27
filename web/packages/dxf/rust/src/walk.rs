@@ -19,7 +19,7 @@ use crate::mline::{mline_part_style, mline_shapes, text_affine, tolerance_shapes
 use crate::objects::mline_style_of;
 use crate::ole::{hex_bytes, ole_frame_corners, ole_picture_of, OlePicture};
 use crate::ordered::Ordered;
-use crate::read::Entry;
+use crate::read::{Entry, Pair};
 use crate::shapes::{curve_on, line_shape, polyline_parts, polyline_shape_of, ray_lines, trace_points, unit_mm, PolylineParts, Ray};
 use crate::source::{light_value, material_value, mesh_view_of, mesh_view_value, GroupDef, LayoutSource, Light, Material, Source};
 use crate::tables::{aci_color, xdata_value, LineType, Tables};
@@ -1259,7 +1259,10 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
 fn dimension<'a>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &Entry, layer: &str, style: &Value) -> Result<(), String> {
     let block = w.blocks.get(&js::trim(&text_at(e, 2.0)).to_uppercase());
     let Some(block) = block.filter(|_| place.depth < MAX_DEPTH) else {
-        w.skip(&e.kind);
+        // without its block a linear DIMENSION is drawn from its own points (read.ts's dimensionFromPoints)
+        if place.depth >= MAX_DEPTH || !dimension_from_points(w, m, e, layer, style)? {
+            w.skip(&e.kind);
+        }
         return Ok(());
     };
     let at = pt_of(e, 12.0).unwrap_or(Pt { x: 0.0, y: 0.0 });
@@ -1272,6 +1275,60 @@ fn dimension<'a>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &Entry, layer: 
     let outer3 = compose3(&place.m3, &ocs3_of(e).unwrap_or(IDENTITY3));
     let inner = Place { m: compose(m, &local), m3: compose3(&outer3, &local3), layer: Some(layer.to_string()), prefix: place.prefix.clone(), depth: place.depth + 1.0, by_block: style.clone(), paper: false };
     read_entries(&block.entries, w, &inner)
+}
+
+/// read.ts's DIM_TEXT_HEIGHT: AutoCAD's default text height for a millimetre drawing.
+const DIM_TEXT_HEIGHT: f64 = 2.5;
+
+/// read.ts's dimensionFromPoints: a linear DIMENSION (type 0 or 1) whose block is missing, drawn from its own points: the
+/// extension lines from 13 and 14 to the dimension line through 10, the dimension line, and the text at 11 (group 1 when it
+/// is set, other than "<>", else the measured length). False for another kind, which is left out.
+fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value) -> Result<bool, String> {
+    let kind = js::to_int32(num_of(e, 70.0, 0.0)) & 7;
+    let (Some(a), Some(b), Some(d)) = (pt_of(e, 13.0), pt_of(e, 14.0), pt_of(e, 10.0)) else {
+        return Ok(false);
+    };
+    if kind != 0 && kind != 1 {
+        return Ok(false);
+    }
+    let turn = if kind == 1 { js::atan2(b.y - a.y, b.x - a.x) } else { (num_of(e, 50.0, 0.0) * std::f64::consts::PI) / 180.0 };
+    let u = Pt { x: js::cos(turn), y: js::sin(turn) };
+    if !u.x.is_finite() || !u.y.is_finite() || (kind == 1 && same(a, b)) {
+        return Ok(false);
+    }
+    // the measured points, projected on the dimension line
+    let along = |p: Pt| {
+        let t = (p.x - d.x) * u.x + (p.y - d.y) * u.y;
+        Pt { x: d.x + u.x * t, y: d.y + u.y * t }
+    };
+    let p1 = along(a);
+    let p2 = along(b);
+    for (from, to) in [(a, p1), (b, p2), (p1, p2)] {
+        if let Some(shape) = line_shape(m, from, to) {
+            w.push(&e.kind, layer, Some(shape), style.clone())?;
+        }
+    }
+    let len = ((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y)).sqrt();
+    let given = text_at(e, 1.0).trim().to_string();
+    let text = if !given.is_empty() && given != "<>" { given } else { js::num_to_string(js::round(len * 1e4) / 1e4) };
+    let at = pt_of(e, 11.0).unwrap_or(Pt { x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0 });
+    let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
+    let label = Entry {
+        kind: "TEXT".to_string(),
+        pairs: vec![
+            pair(10.0, js::num_to_string(at.x)),
+            pair(20.0, js::num_to_string(at.y)),
+            pair(40.0, js::num_to_string(DIM_TEXT_HEIGHT)),
+            pair(1.0, text),
+            pair(72.0, "1".to_string()),
+            pair(11.0, js::num_to_string(at.x)),
+            pair(21.0, js::num_to_string(at.y)),
+            pair(50.0, js::num_to_string((turn * 180.0) / std::f64::consts::PI)),
+        ],
+        extra: Default::default(),
+    };
+    w.add_text(m, &label, layer, style, None)?;
+    Ok(true)
 }
 
 // ---- finishing the drawing -------------------------------------------------------------------------------------------

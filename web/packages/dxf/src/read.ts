@@ -2712,7 +2712,7 @@ function xrefTables(outer: DxfTables, own: DxfTables, prefix: string, hidden: Se
 function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const block = w.blocks.get((rawOf(e, 2) ?? "").trim().toUpperCase());
   if (!block || place.depth >= MAX_DEPTH) {
-    skip(w, e.type);
+    if (place.depth >= MAX_DEPTH || !dimensionFromPoints(w, m, e, layer, style)) skip(w, e.type);
     return;
   }
   const at = pointOf(e, 12) ?? { x: 0, y: 0 };
@@ -2723,6 +2723,57 @@ function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, st
   const local3 = translate3(local.e, local.f, numOf(e, 32) - block.baseZ);
   const outer3 = compose3(place.m3, ocs3Of(e) ?? IDENTITY3);
   readEntries(block.entries, w, { m: compose(m, local), m3: compose3(outer3, local3), layer, prefix: place.prefix, depth: place.depth + 1, byBlock: style });
+}
+
+/** AutoCAD's default text height for a millimetre drawing: DIMTXT is not read, so a drawn dimension's text uses it. */
+const DIM_TEXT_HEIGHT = 2.5;
+
+/**
+ * A linear DIMENSION (type 0 or 1) whose block is missing, drawn from its own points as AutoCAD lays it out: two extension
+ * lines from the measured points (13 and 14) to the dimension line through point 10, the dimension line between them, and
+ * the text at 11. A rotated one runs at its angle (50), an aligned one along its two points. Its arrowheads are not drawn,
+ * and its text is group 1 when that is set (other than "<>"), else the measured length. False for any other kind, which
+ * stays left out.
+ */
+function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): boolean {
+  const kind = numOf(e, 70) & 7;
+  const a = pointOf(e, 13);
+  const b = pointOf(e, 14);
+  const d = pointOf(e, 10);
+  if ((kind !== 0 && kind !== 1) || !a || !b || !d) return false;
+  const turn = kind === 1 ? Math.atan2(b.y - a.y, b.x - a.x) : (numOf(e, 50) * Math.PI) / 180;
+  const u = { x: Math.cos(turn), y: Math.sin(turn) };
+  if (!Number.isFinite(u.x) || !Number.isFinite(u.y) || (kind === 1 && same(a, b))) return false;
+  // the measured points, projected on the dimension line
+  const along = (p: Pt): Pt => {
+    const t = (p.x - d.x) * u.x + (p.y - d.y) * u.y;
+    return { x: d.x + u.x * t, y: d.y + u.y * t };
+  };
+  const p1 = along(a);
+  const p2 = along(b);
+  for (const [from, to] of [[a, p1], [b, p2], [p1, p2]] as const) {
+    const shape = lineShape(m, from, to);
+    if (shape) push(w, e.type, layer, shape, style);
+  }
+  const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const given = (rawOf(e, 1) ?? "").trim();
+  const text = given && given !== "<>" ? given : String(Math.round(len * 1e4) / 1e4);
+  const at = pointOf(e, 11) ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  const label: Entry = {
+    type: "TEXT",
+    pairs: [
+      { code: 10, value: String(at.x) },
+      { code: 20, value: String(at.y) },
+      { code: 40, value: String(DIM_TEXT_HEIGHT) },
+      { code: 1, value: text },
+      { code: 72, value: "1" },
+      { code: 11, value: String(at.x) },
+      { code: 21, value: String(at.y) },
+      { code: 50, value: String((turn * 180) / Math.PI) },
+    ],
+  };
+  addText(w, m, label, layer, style);
+  return true;
 }
 
 /** One line family of a hatch pattern: its angle (degrees), a point it passes through, the step to the next line and its dashes. */
