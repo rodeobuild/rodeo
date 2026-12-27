@@ -3,6 +3,7 @@
 // makes PNG from the SVG on its own, since the core has no rasteriser.
 
 import { RODEO_EXT, RODEO_MIME } from "@rodeo.build/vwx/rodeoFile";
+import { unzip } from "@rodeo.build/codecs";
 import type { FormatInfo } from "./types.ts";
 import type { FormatSpec } from "@rodeo.build/format";
 import { threedsSpec } from "@rodeo.build/3ds/info";
@@ -165,6 +166,15 @@ export function formatOfName(name: string): string | null {
   const ext = name.slice(dot + 1).toLowerCase();
   if (/^blend\d+$/.test(ext)) return "blend";
   return FORMATS.find((f) => f.readExtensions.includes(ext))?.id ?? null;
+}
+
+/** A plain .zip holding exactly one .ifc file: the IFC reader reads it as that IFC (ifc/read.ts unzips an IFC-ZIP). */
+export function zipHoldsOneIfc(bytes: Uint8Array): boolean {
+  try {
+    return [...unzip(bytes).keys()].filter((name) => /\.ifc$/i.test(name)).length === 1;
+  } catch {
+    return false;
+  }
 }
 
 /**

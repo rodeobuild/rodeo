@@ -517,10 +517,10 @@ async function textHead(file: Blob): Promise<string> {
 }
 
 /** What a dropped .zip holds that Rodeo imports: an OBJ or 3DS model with its libraries and pictures, or a shapefile. */
-async function zipHolds(file: Blob): Promise<"obj" | "3ds" | "shp" | null> {
+async function zipHolds(file: Blob): Promise<"obj" | "3ds" | "shp" | "ifc" | null> {
   try {
     const names = [...unzip(new Uint8Array(await file.arrayBuffer())).keys()];
-    return names.some((n) => /\.obj$/i.test(n)) ? "obj" : names.some((n) => /\.3ds$/i.test(n)) ? "3ds" : names.some((n) => /\.shp$/i.test(n)) ? "shp" : null;
+    return names.some((n) => /\.obj$/i.test(n)) ? "obj" : names.some((n) => /\.3ds$/i.test(n)) ? "3ds" : names.some((n) => /\.shp$/i.test(n)) ? "shp" : names.filter((n) => /\.ifc$/i.test(n)).length === 1 ? "ifc" : null;
   } catch {
     return null;
   }
@@ -2426,10 +2426,10 @@ export class App {
       await importMvrFile(file, this.scene, this.view, own || !store.session ? () => this.newDrawing(false, namedAs(file.name)) : undefined);
       return;
     }
-    if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || xml) {
+    if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || zipped === "ifc" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));
-      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" || zipped === "3ds" ? zipped : (xml ?? undefined) });
+      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" || zipped === "3ds" || zipped === "ifc" ? zipped : (xml ?? undefined) });
       return;
     }
     if (isRevitName(file.name)) {
