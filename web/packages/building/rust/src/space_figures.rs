@@ -79,15 +79,74 @@ fn room_figures_nums(ring: &[P]) -> [f64; 4] {
     [signed_area(ring).abs(), perimeter, js::max(across, up), js::min(across, up)]
 }
 
-/// labelPoint(handle, ring): the handle when it is set (either coordinate not 0) and inside the ring, else the centroid.
+/// labelPoint(handle, ring): the handle when it is set (either coordinate not 0) and inside the ring, else the centroid when
+/// that lies in the ring, else the most open spot inside (open_spot). Step for step labelPointTs in spaceFigures.ts.
 fn label_point_xy(h: P, ring: &[P]) -> P {
     if (h.x != 0.0 || h.y != 0.0) && inside_ring(h, ring) {
         h
     } else if ring.is_empty() {
         P { x: 0.0, y: 0.0 }
     } else {
-        centroid(ring)
+        let c = centroid(ring);
+        if ring.len() < 3 || inside_ring(c, ring) {
+            c
+        } else {
+            let f: Vec<f64> = ring.iter().flat_map(|p| [p.x, p.y]).collect();
+            let (x, y) = open_spot(&f, (c.x, c.y));
+            P { x, y }
+        }
     }
+}
+
+/// Grid cells across the ring's larger side for the most open spot search (OPEN_STEPS in spaceFigures.ts).
+const OPEN_STEPS: usize = 64;
+
+/// The inside point furthest from the ring's edges, on OPEN_STEPS x OPEN_STEPS cell centres across its box; `fallback` when
+/// no cell centre lies in. The same arithmetic as openSpotTs (spaceFigures.ts), first best kept on a tie.
+fn open_spot(f: &[f64], fallback: (f64, f64)) -> (f64, f64) {
+    let n = f.len() / 2;
+    let (mut xmin, mut xmax, mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for i in 0..n {
+        xmin = js::min(xmin, f[2 * i]);
+        xmax = js::max(xmax, f[2 * i]);
+        ymin = js::min(ymin, f[2 * i + 1]);
+        ymax = js::max(ymax, f[2 * i + 1]);
+    }
+    let side = js::max(xmax - xmin, ymax - ymin);
+    let step = side / OPEN_STEPS as f64;
+    let mut best = fallback;
+    let mut best_d = -1.0;
+    for i in 0..OPEN_STEPS {
+        for j in 0..OPEN_STEPS {
+            let px = xmin + (i as f64 + 0.5) * step;
+            let py = ymin + (j as f64 + 0.5) * step;
+            if !flat_inside(px, py, f) {
+                continue;
+            }
+            let d = flat_clearance(px, py, f);
+            if d > best_d {
+                best_d = d;
+                best = (px, py);
+            }
+        }
+    }
+    best
+}
+
+/// The distance from (px, py) to the nearest edge of the flat ring (clearanceTs in spaceFigures.ts).
+fn flat_clearance(px: f64, py: f64, f: &[f64]) -> f64 {
+    let n = f.len() / 2;
+    let mut best = f64::INFINITY;
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 };
+        let (ax, ay, bx, by) = (f[2 * i], f[2 * i + 1], f[2 * j], f[2 * j + 1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 { js::min(1.0, js::max(0.0, ((px - ax) * dx + (py - ay) * dy) / l2)) } else { 0.0 };
+        let (qx, qy) = (px - (ax + t * dx), py - (ay + t * dy));
+        best = js::min(best, (qx * qx + qy * qy).sqrt());
+    }
+    best
 }
 
 fn room_figures(flat: &[f64]) -> Result<Value, String> {
@@ -178,7 +237,8 @@ pub fn fast(own: u32, input: &[f64], out: &mut Vec<f64>) -> bool {
             let (x, y) = if (input[0] != 0.0 || input[1] != 0.0) && flat_inside(input[0], input[1], ring) {
                 (input[0], input[1])
             } else {
-                flat_centroid(ring)
+                let c = flat_centroid(ring);
+                if ring.len() < 6 || flat_inside(c.0, c.1, ring) { c } else { open_spot(ring, c) }
             };
             out.extend_from_slice(&[x, y]);
             true

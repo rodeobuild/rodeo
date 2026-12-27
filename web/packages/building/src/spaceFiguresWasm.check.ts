@@ -130,6 +130,20 @@ for (let k = 0; k < 2500; k++) {
   check(same(ts, mod), `labelPoint ${k} differs: handle ${JSON.stringify(handle)} ring ${JSON.stringify(ring).slice(0, 200)} (ts ${JSON.stringify(ts)}, module ${JSON.stringify(mod)})`);
 }
 
+// L and U rooms, whose centroid lies outside them: the most open spot inside, from the module and the TypeScript alike
+const NOTCHED: Pt[][] = [
+  [pt(0, 0), pt(6000, 0), pt(6000, 6000), pt(4000, 6000), pt(4000, 2000), pt(2000, 2000), pt(2000, 6000), pt(0, 6000)],
+  [pt(0, 0), pt(6000, 0), pt(6000, 2000), pt(2000, 2000), pt(2000, 6000), pt(0, 6000)],
+];
+for (const [k, ring] of NOTCHED.entries()) {
+  for (const handle of [pt(0, 0), pt(1000, 1000), pt(3000, 3000), pt(5000, 5000)]) {
+    const ts = await tsOnly(() => labelPointTs(handle, ring));
+    const mod = wasm.strict(4102, [Float64Array.from([handle.x, handle.y]), flatRing(ring)]);
+    cases++;
+    check(same(ts, mod), `notched room ${k} with handle ${JSON.stringify(handle)} differs (ts ${JSON.stringify(ts)}, module ${JSON.stringify(mod)})`);
+  }
+}
+
 // the routed functions, with the module in use, are the module's answers
 for (let k = 0; k < 300; k++) {
   const r = prng(42100 + k);

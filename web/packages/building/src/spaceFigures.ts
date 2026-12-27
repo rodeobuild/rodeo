@@ -53,9 +53,61 @@ export function roomFigures(ring: readonly Pt[]): RoomFigures {
   return out === NO_WASM ? roomFiguresTs(ring) : (out as RoomFigures);
 }
 
-/** labelPoint's TypeScript body: the handle when it is set and lies in the room, else the room's centroid. */
+/**
+ * labelPoint's TypeScript body: the handle when it is set and lies in the room, else the room's centroid when that lies in
+ * it, else the most open spot inside (openSpotTs). An L or U room's centroid can lie outside it.
+ */
 export function labelPointTs(handle: Pt, ring: readonly Pt[]): Pt {
-  return (handle.x !== 0 || handle.y !== 0) && insideRingTs(handle, ring) ? handle : centroidOfTs(ring);
+  if ((handle.x !== 0 || handle.y !== 0) && insideRingTs(handle, ring)) return handle;
+  const c = centroidOfTs(ring);
+  return insideRingTs(c, ring) || ring.length < 3 ? c : openSpotTs(ring, c);
+}
+
+/** Grid cells across the ring's larger side for the most open spot search. */
+const OPEN_STEPS = 64;
+
+/**
+ * The inside point furthest from the ring's edges, found on a grid of OPEN_STEPS cells across its box (cell centres). The
+ * same arithmetic as open_spot in rust/src/space_figures.rs, so the two agree to the bit. `fallback` when no grid point lies in.
+ */
+export function openSpotTs(ring: readonly Pt[], fallback: Pt): Pt {
+  const xs = ring.map((p) => p.x);
+  const ys = ring.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const side = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0);
+  const step = side / OPEN_STEPS;
+  let best = fallback;
+  let bestD = -1;
+  for (let i = 0; i < OPEN_STEPS; i++) {
+    for (let j = 0; j < OPEN_STEPS; j++) {
+      const p = { x: x0 + (i + 0.5) * step, y: y0 + (j + 0.5) * step };
+      if (!insideRingTs(p, ring)) continue;
+      const d = clearanceTs(p, ring);
+      if (d > bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+  }
+  return best;
+}
+
+/** The distance from `p` to the nearest edge of `ring`: each edge's nearest point, by the same arithmetic as the Rust. */
+export function clearanceTs(p: Pt, ring: readonly Pt[]): number {
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    const qx = p.x - (a.x + t * dx);
+    const qy = p.y - (a.y + t * dy);
+    best = Math.min(best, Math.sqrt(qx * qx + qy * qy));
+  }
+  return best;
 }
 
 /** Where a Space's label sits in its own frame (spaceDraw.ts's labelPoint): one call to building.wasm (op 4102). */
