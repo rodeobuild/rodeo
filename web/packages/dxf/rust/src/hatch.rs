@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use crate::entry::num_of;
+use crate::fill::island_keep;
 use crate::geom::{apply_pt, same, Affine, Pt, Vertex, DEG, STEP_DEG};
 use crate::read::{Entry, Pair};
 use crate::shapes::trace_points;
@@ -215,7 +216,7 @@ pub fn hatch_of(e: &Entry) -> Result<HatchLoops, String> {
         k += 1.0;
     }
     let mut lines: Vec<PatternLine> = Vec::new();
-    c.opt(75.0, 0.0)?;
+    let island = c.opt(75.0, 0.0)?;
     c.opt(76.0, 1.0)?;
     if num_of(e, 70.0, 0.0) != 1.0 {
         c.opt(52.0, 0.0)?;
@@ -238,6 +239,10 @@ pub fn hatch_of(e: &Entry) -> Result<HatchLoops, String> {
             k += 1.0;
         }
     }
+    // islandRings: the loops the island style keeps (Outer and Ignore drop the ones inside a filled area)
+    let tuples: Vec<Vec<(f64, f64)>> = rings.iter().map(|r| r.iter().map(|p| (p.x, p.y)).collect()).collect();
+    let keep = island_keep(&tuples, island);
+    let rings: Vec<Vec<Pt>> = rings.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect();
     Ok(HatchLoops { rings, lines })
 }
 

@@ -73,6 +73,36 @@ fn inner_point(ring: &[P]) -> P {
     }
 }
 
+/// islandRings (fillRings.ts): which loops a HATCH keeps for its island detection style (group 75). A loop's
+/// depth is how many larger loops hold its inner point; style 1 (Outer) keeps depth 0 and 1, style 2 (Ignore)
+/// depth 0, and any other style keeps every loop. An empty loop is kept.
+pub fn island_keep(rings: &[Vec<P>], style: f64) -> Vec<bool> {
+    if style != 1.0 && style != 2.0 {
+        return vec![true; rings.len()];
+    }
+    let areas: Vec<f64> = rings.iter().map(|r| area2(r).abs()).collect();
+    (0..rings.len())
+        .map(|i| {
+            let r = &rings[i];
+            if r.is_empty() {
+                return true;
+            }
+            let at = inner_point(r);
+            let mut depth = 0;
+            for (j, o) in rings.iter().enumerate() {
+                if j != i && areas[j] > areas[i] && inside(at, o) {
+                    depth += 1;
+                }
+            }
+            if style == 1.0 {
+                depth <= 1
+            } else {
+                depth == 0
+            }
+        })
+        .collect()
+}
+
 fn same_point(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < EPS && (a.1 - b.1).abs() < EPS
 }

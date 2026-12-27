@@ -16,6 +16,7 @@ import { dashesCache, paperDashes, type StyleMaker } from "@rodeo.build/vwx/dash
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";
+import { islandRings } from "./fillRings.ts";
 
 export { dashesCache, paperDashes, type StyleMaker };
 import type { MeshView } from "@rodeo.build/format";
@@ -2961,7 +2962,7 @@ export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
     for (let j = 0; j < sources && ps[i]?.code === 330; j++) i++;
   }
   const lines: PatternLine[] = [];
-  opt(75, 0);
+  const island = opt(75, 0);
   opt(76, 1);
   if (numOf(e, 70) !== 1) {
     opt(52, 0);
@@ -2978,7 +2979,7 @@ export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
       lines.push({ angle, base, offset, dashes });
     }
   }
-  return { rings, lines };
+  return { rings: islandRings(rings, island), lines };
 }
 
 /** An arc edge's points: c + u cos t + v sin t from `from` to `to` (degrees), counter-clockwise, or clockwise when `ccw` is false. */

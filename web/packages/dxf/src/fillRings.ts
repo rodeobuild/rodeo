@@ -122,6 +122,27 @@ export function joinHolesTs(outer: readonly Pt[], holes: readonly Pt[][]): Pt[] 
   return ring;
 }
 
+/**
+ * The loops a HATCH fills, by its island detection style (DXF group 75): 0 Normal keeps them all, and their
+ * nesting makes the holes (fillShapesTs); 1 Outer keeps only the outermost area, so the loops inside its first
+ * islands are not filled; 2 Ignore fills each outermost loop whole and drops the loops inside it. A loop's depth
+ * is how many larger loops hold it (innerPoint inside them).
+ */
+export function islandRings(rings: readonly (readonly Pt[])[], style: number): Pt[][] {
+  const out = rings.map((r) => r.slice());
+  if (style !== 1 && style !== 2) return out;
+  const areas = rings.map((r) => Math.abs(area2(r)));
+  return out.filter((r, i) => {
+    if (r.length === 0) return true;
+    const at = innerPoint(r);
+    let depth = 0;
+    rings.forEach((o, j) => {
+      if (j !== i && areas[j] > areas[i] && inside(at, o)) depth++;
+    });
+    return style === 1 ? depth <= 1 : depth === 0;
+  });
+}
+
 /** fillShapes in TypeScript: the reference the module is checked against (fillShapesWasm.check.ts). */
 export function fillShapesTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
