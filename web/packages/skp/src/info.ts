@@ -9,7 +9,7 @@ const SKP_HEADER = "\xff\xfe\xff\x0eS\0k\0e\0t\0c\0h\0U\0p\0 \0M\0o\0d\0e\0l\0";
 
 /** SketchUp from 2021 on: one zip format, whose model revision (in the header and meta/meta.dat) is what a SketchUp checks; SketchUp 2027 opens revisions up to 18 and refuses higher ones (github.com/hew3d/skpwright) */
 const SKETCHUP = [
-  ...([3, 4, 5] as const).map((v) => versionRow(String(v), `SketchUp ${v}`, [2003, 2004, 2005][v - 3], `{${v}.0.x}`, "part", "no", "openskp's own test file reads; a box SketchUp saved in it comes in empty")),
+  ...([3, 4, 5] as const).map((v) => versionRow(String(v), `SketchUp ${v}`, [2003, 2004, 2005][v - 3], `{${v}.0.x}`, "yes", "no")),
   ...([6, 7, 8] as const).map((v) => versionRow(String(v), `SketchUp ${v}`, [2007, 2008, 2010][v - 6], `{${v}.0.x}`, "yes", "no")),
   ...[2013, 2014, 2015, 2016].map((y) => versionRow(String(y), `SketchUp ${y}`, y, `{${y - 2000}.0.x}`, "yes", "no")),
   versionRow("2017", "SketchUp 2017", 2016, "{17.0.x}", "yes", "part", "written unless another version is asked for: the format of SketchUp 2013 to 2020, which SketchUp 2017 and newer open; checked with Rodeo's reader, not yet in SketchUp"),

@@ -40,12 +40,12 @@
     "nspell": "2.1.5",
     "occt-import-js": "0.0.23",
     "oidn-webgpu": "0.6.0",
-    "openskp": "1.8.0",
+    "openskp": "1.11.0",
     "polygon-clipping": "0.15.7",
     "rhino3dm": "^8.35.0",
     "three": "0.187.0",
     "three-gpu-pathtracer": "0.0.28",
     "three-mesh-bvh": "0.9.18",
-    "web-ifc": "0.0.78"
+    "web-ifc": "0.0.81"
   }
 }

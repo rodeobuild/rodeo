@@ -1091,9 +1091,10 @@ export class VffRecorder {
   addComponentDefinition(name: string, build: (def: VffRecorder) => void, options: DefinitionOptions = {}): RecordedDefinition {
     noAttributes(options);
     const kind: 0 | 1 = options.isGroup ? 1 : 0;
-    this.begin(name, kind, Boolean(options.alwaysFacesCamera), Boolean(options.shadowsFaceSun), true);
+    // since openskp 1.9 a component's guid is drawn as it closes, like a group's
+    this.begin(name, kind, Boolean(options.alwaysFacesCamera), Boolean(options.shadowsFaceSun), false);
     build(this);
-    return this.end(false, null);
+    return this.end(true, null);
   }
 
   /** VffBuilder.addGroup: a group definition (named "Group" when it has no name), placed in the root once `build` has recorded it */

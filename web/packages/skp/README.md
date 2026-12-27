@@ -25,9 +25,9 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| SketchUp 3 | `{3.0.x}` | partly | — | openskp's own test file reads; a box SketchUp saved in it comes in empty |
-| SketchUp 4 | `{4.0.x}` | partly | — | openskp's own test file reads; a box SketchUp saved in it comes in empty |
-| SketchUp 5 | `{5.0.x}` | partly | — | openskp's own test file reads; a box SketchUp saved in it comes in empty |
+| SketchUp 3 | `{3.0.x}` | yes | — |  |
+| SketchUp 4 | `{4.0.x}` | yes | — |  |
+| SketchUp 5 | `{5.0.x}` | yes | — |  |
 | SketchUp 6 | `{6.0.x}` | yes | — |  |
 | SketchUp 7 | `{7.0.x}` | yes | — |  |
 | SketchUp 8 | `{8.0.x}` | yes | — |  |

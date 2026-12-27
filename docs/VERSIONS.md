@@ -22,7 +22,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 7 ✅ 7 🟡❔ | ⬜ |
-| [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
+| [SketchUp](#sketchup-skp) | 21 | 19 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 8 ✅ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
 | [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
@@ -223,9 +223,9 @@ Checked without the program by: skpwright's verify (github.com/hew3d/skpwright) 
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| SketchUp 3 | {3.0.x} | 2003 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
-| SketchUp 4 | {4.0.x} | 2004 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
-| SketchUp 5 | {5.0.x} | 2005 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
+| SketchUp 3 | {3.0.x} | 2003 | ✅ | ⬜ |  |  |
+| SketchUp 4 | {4.0.x} | 2004 | ✅ | ⬜ |  |  |
+| SketchUp 5 | {5.0.x} | 2005 | ✅ | ⬜ |  |  |
 | SketchUp 6 | {6.0.x} | 2007 | ✅ | ⬜ |  |  |
 | SketchUp 7 | {7.0.x} | 2008 | ✅ | ⬜ |  |  |
 | SketchUp 8 | {8.0.x} | 2010 | ✅ | ⬜ |  |  |

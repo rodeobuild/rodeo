@@ -114,6 +114,26 @@ function arcPoints(center: Vec, radius: number, numSegments: number, u: Vec, w: 
   return pts;
 }
 
+/** Whether two loops of one plane run the same way round (their Newell normals point the same way) */
+function sameWay(a: readonly Point3[], b: readonly Point3[]): boolean {
+  const n = newell(a);
+  const m = newell(b);
+  return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0;
+}
+
+/** openskp's Newell sum over a loop: its normal, as long as twice its area */
+function newell(loop: readonly Point3[]): Vec {
+  const out: Vec = [0, 0, 0];
+  for (let i = 0; i < loop.length; i++) {
+    const [x0, y0, z0] = loop[i];
+    const [x1, y1, z1] = loop[(i + 1) % loop.length];
+    out[0] += (y0 - y1) * (z0 + z1);
+    out[1] += (z0 - z1) * (x0 + x1);
+    out[2] += (x0 - x1) * (y0 + y1);
+  }
+  return out;
+}
+
 /**
  * openskp's planeFromPolygon and writeFace's hole check, as a yes or no: a face (its outer boundary `points` and `holes`)
  * openskp takes, where it would throw SkpWriteError instead for a degenerate or non-planar face, or a hole off its plane.
@@ -425,6 +445,11 @@ export class ClassicRecorder implements Builder<RecDef> {
     if (have !== undefined) return have;
     const c = rgba.length === 3 ? [...rgba, 255] : [...rgba];
     if (c.length !== 4 || !c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) throw new SkpWriteError("rgba must be 3 or 4 integers in 0-255");
+    // a colour's own alpha is its opacity, as openskp has it since 1.9
+    if (c[3] < 255) {
+      opacity ??= c[3] / 255;
+      c[3] = 255;
+    }
     this.ops.push(OP.MATERIAL, this.name(name), c[0], c[1], c[2], c[3], opacity === undefined ? 0 : 1);
     if (opacity !== undefined) this.fl.push(opacity);
     const handle = ++this.materialCount;
@@ -526,9 +551,14 @@ export class ClassicRecorder implements Builder<RecDef> {
   face(target: RecDef, points: readonly Point3[], options: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void {
     if (this.open !== target) throw new NotRouted("a face outside its definition");
     if (points.length < 3) throw new SkpWriteError("a face needs at least 3 points");
-    const holes = options.holes ?? [];
     const flags = this.flags ?? [];
     this.flags = null;
+    // openskp (1.9 on) saves a hole wound against its outside, as SketchUp does; the new edges' flags are in the loops' order
+    const holes = (options.holes ?? []).map((h) => {
+      if (!sameWay(points, h)) return h;
+      if (flags.length > 0) throw new NotRouted("a hole to turn round, with its edges' flags");
+      return [...h].reverse();
+    });
     if (!faceAccepted(points, holes)) throw new SkpWriteError("face points are not coplanar");
     // openskp's scalePins by the material's applied size, then its texture positioning: a face whose pins openskp
     // would refuse is refused here too, so the writer takes it as the same SkpWriteError
