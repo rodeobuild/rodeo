@@ -39,6 +39,9 @@ use crate::model_tree::{layer_texts, object_walk, R};
 /// model.ts's LAYER_VIS (i16), LAYER_STORY (u16), LAYER_SCALE (f64), CLASS_VIS (i16); attrs.ts's CLASS_TEXTURE and
 /// CLASS_TEXT_STYLE (i32)
 const LAYER_VIS: usize = 0xd8;
+/// model.ts's LAYER_FLAGS and LAYER_ACTIVE: the bit of the layer Vectorworks was showing when it saved
+const LAYER_FLAGS: usize = 0x1f;
+const LAYER_ACTIVE: u8 = 0x01;
 const LAYER_STORY: usize = 0xf4;
 const LAYER_SCALE: usize = 0xf8;
 const CLASS_VIS: usize = 0xb6;
@@ -86,6 +89,9 @@ pub(crate) fn layers(doc: &Doc, counts: &Value) -> R<Value> {
             .set("scale", scale)
             .set("visibility", vis)
             .set("objectCount", count);
+        if d.get(LAYER_FLAGS).copied().unwrap_or(0) & LAYER_ACTIVE != 0 {
+            o = o.set("active", true);
+        }
         if design {
             let at = crate::model_layers::layer_elevation_at(d);
             o = o.set("elevation", if fits(d, at as f64, 8.0) { dview::f64(d, at)? } else { 0.0 });

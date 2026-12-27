@@ -2723,8 +2723,7 @@ Other type-49 layout (not read as script text): 89 bytes (body 9 bytes, first by
 * Header u32s at 0x58 / 0x5c, and the settings block beyond its page and units
   (the rounding fields at 0x264 – 0x276 and the display preferences).
 * Terminator payload (u64 at +0x50, close to but not equal to stream offsets).
-* How the active layer is referenced: by name index, by GUID, or by saved
-  pointer. Viewports name their layers and classes by name index (§7), and
+* Viewports name their layers and classes by name index (§7), and
   symbol instances their definition (+0x8e).
 * What the 7 aux records of a symbol definition hold (insertion options,
   thumbnails?); new definitions copy them from an existing one.
@@ -2744,8 +2743,14 @@ Other type-49 layout (not read as script text): 89 bytes (body 9 bytes, first by
   read and written).
 * Whether a class or layer count is cached anywhere (creating and deleting
   classes and layers re-reads cleanly in openvwx, but VW may keep a count).
-* Whether the active layer / active class are stored by pointer or name index
-  (deleting the active layer might confuse Vectorworks).
+* Where the active class is stored. The active layer is a flag on its own
+  record: bit 0x01 of the byte at +0x1f (0x41, the other layers 0x40), set on
+  exactly one layer or sheet in 393 of 394 files (2013 to 2027), and the one
+  the file's saved preview shows in the three checked. The other file has none
+  and was saved by Rodeo, which also used to copy the bit to every layer it
+  made. Bit 0x04 is set on one hidden design layer of a file saved on a sheet
+  (perhaps the design layer last active), and two layers of one file have 0xc0;
+  neither is understood.
 * Whether Vectorworks accepts files edited by openvwx (renamed/reordered
   layers, new objects cloned from templates, new classes and layers). They
   re-read cleanly in both the TypeScript and Python readers; they still need

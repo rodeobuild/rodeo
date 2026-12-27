@@ -328,6 +328,11 @@ export interface LayerInfo {
   scale: number; // e.g. 50 for 1:50
   visibility: Visibility;
   objectCount: number;
+  /**
+   * the layer or sheet Vectorworks was showing when the file was saved, true or left out: one in every file it saves,
+   * several or none in some that Rodeo saved before 2026-12-27
+   */
+  active?: boolean;
   /** a design layer's elevation, mm */
   elevation?: number;
   /** a design layer's story (its name index), 0 for none */

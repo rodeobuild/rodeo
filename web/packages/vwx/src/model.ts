@@ -162,6 +162,9 @@ import type {
 } from "./types.ts";
 
 export const LAYER_VIS = 0xd8;
+/** A layer record's flags, and the bit that marks the layer Vectorworks was showing when it saved (one in every file). */
+export const LAYER_FLAGS = 0x1f;
+export const LAYER_ACTIVE = 0x01;
 /** u16 name index of the story a design layer belongs to (the story's type-76 record), 0 for none */
 export const LAYER_STORY = 0xf4;
 export const LAYER_SCALE = 0xf8;
@@ -1955,6 +1958,7 @@ export class Model implements VwxDocument {
         scale: read.scale,
         visibility: read.visibility,
         objectCount: idx.byLayer.get(id)?.length ?? 0,
+        ...((r.data[LAYER_FLAGS] & LAYER_ACTIVE) !== 0 ? { active: true } : {}),
         ...rest,
         ...(rest.view ? { view: { ...rest.view } } : rest.page ? { page: { ...rest.page } } : {}),
         // a sheet's record has room for its page (Page Setup can store one there)

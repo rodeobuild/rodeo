@@ -3,6 +3,7 @@
 // toasts. Commands act on store.selection; the ones that need the geometry of
 // the selection take the scene, and the ones that need the window take the view.
 
+import { defaultLayer } from "./openLayer.ts";
 import { jsonInSlices, nextTask } from "./clipboardText.ts";
 import type {
   Affine,
@@ -10,7 +11,6 @@ import type {
   BBox,
   ClipboardData,
   EditSession,
-  LayerInfo,
   NewShape,
   Pt,
   VwxDocument,
@@ -214,25 +214,6 @@ export function setActiveClass(index: number): void {
   if (store.activeClassIndex === index) return;
   store.activeClassIndex = index;
   store.emit("class");
-}
-
-/**
- * The layer a drawing opens on: the first visible design layer with objects, so a fresh document is
- * editable. A file can keep every design layer hidden (a template saved while a sheet layer was
- * active: a Vectorworks 2015 file in a report had all 23 hidden, and opened on an empty one, showing
- * nothing). The active layer is drawn whatever its visibility, so a hidden layer that holds objects
- * then comes before an empty one that is shown.
- */
-export function defaultLayer(layers: readonly LayerInfo[]): LayerInfo | undefined {
-  const design = layers.filter((l) => l.kind === "design");
-  return (
-    design.find((l) => l.visibility === "visible" && l.objectCount > 0) ??
-    design.find((l) => l.visibility !== "hidden" && l.objectCount > 0) ??
-    design.find((l) => l.objectCount > 0) ??
-    design.find((l) => l.visibility !== "hidden") ??
-    design[0] ??
-    layers[0]
-  );
 }
 
 /**
