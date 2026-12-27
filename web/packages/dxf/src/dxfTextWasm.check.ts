@@ -436,6 +436,8 @@ function imageMap(): Map<string, Uint8Array> {
     "\u4e2d\u6587\u6587\u672c\u6362\u884c\u6d4b\u8bd5\u6587\u672c\u6362\u884c\u6d4b\u8bd5 mixed Latin and \u65e5\u672c\u8a9e",
     "first\\Pa second paragraph that is long enough to wrap at the width given",
     "   leading and trailing spaces   that wrap   ",
+    "\\pxi-17,l17;BOARD ID:\tA\\PCLIENT:\tB\\PDRAWING SERIES:\tC",
+    "\\pl3;indented\tfirst tab\\P\\pxt2;A\tB\\PC\tD",
   ];
   let n = 0;
   for (const text of texts) {

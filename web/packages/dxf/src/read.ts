@@ -3519,6 +3519,13 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
   const groups: MFormat[] = [];
   let format: MFormat = base;
   let text = "";
+  // the paragraph codes (\p): the first-line and left indents, and the tab stops, in drawn units (a value after x is in text
+  // heights). A paragraph starts at its indent, in spaces; a tab runs on to its next stop in spaces. Right indents and
+  // alignments are not drawn, and a wrapped line keeps no left indent.
+  let first = 0;
+  let left = 0;
+  let stops: number[] = [];
+  const indents: number[] = [];
   const flush = (): void => {
     if (text !== "") lines[lines.length - 1].push({ text, ...format });
     text = "";
@@ -3532,6 +3539,15 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
     if (ch === "}") {
       flush();
       format = groups.pop() ?? format;
+      continue;
+    }
+    if (ch === "\t") {
+      // to the next tab stop from where the line is now (its indent and the text before the tab)
+      const h = format.height;
+      const x = Math.max(0, first + left) + mtextWidth([...lines[lines.length - 1], { text, height: h }]);
+      const stop = [...stops].sort((a, b) => a - b).find((t) => t > x + 1e-9) ?? (Math.floor(x / (4 * h) + 1e-9) + 1) * 4 * h;
+      const space = helveticaWidths([" "])[0] * (h / CAP_HEIGHT);
+      text += h > 0 && space > 0 ? " ".repeat(Math.max(1, Math.round((stop - x) / space))) : " ";
       continue;
     }
     if (ch !== "\\") {
@@ -3549,7 +3565,12 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
       i += esc[0].length - 1;
     } else if (code === "P" || code === "X") {
       flush();
+      indents[lines.length - 1] = Math.max(0, first + left);
       lines.push([]);
+    } else if (code === "p") {
+      const end = raw.indexOf(";", i);
+      paragraphCode(raw.slice(i + 1, end < 0 ? undefined : end), format.height);
+      i = end < 0 ? raw.length : end;
     } else if (code === "~") {
       text += " ";
     } else if (code === "\\" || code === "{" || code === "}") {
@@ -3573,7 +3594,41 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
     // any other code switches a decoration (underline, overline, strike-through), which is dropped
   }
   flush();
+  indents[lines.length - 1] = Math.max(0, first + left);
+  lines.forEach((line, k) => {
+    const width = indents[k] ?? 0;
+    if (width > 0 && line.length > 0) {
+      const count = Math.round(width / (helveticaWidths([" "])[0] * (line[0].height / CAP_HEIGHT)));
+      if (count > 0) line.unshift({ ...line[0], text: " ".repeat(count) });
+    }
+  });
   return lines;
+
+  /** A \p paragraph code: \pi (first-line indent), \pl (left indent), \pt (tab stops, each a t value); x for text heights. */
+  function paragraphCode(body: string, height: number): void {
+    const scale = body.startsWith("x") ? height : 1;
+    const items = (body.startsWith("x") ? body.slice(1) : body).split(",");
+    const tabs: number[] = [];
+    for (const item of items) {
+      const v = item.length > 1 ? Number(item.slice(1)) : NaN;
+      if (!Number.isFinite(v)) continue;
+      if (item[0] === "i") first = v * scale;
+      else if (item[0] === "l") left = v * scale;
+      else if (item[0] === "t") tabs.push(v * scale);
+    }
+    if (tabs.length > 0) stops = tabs;
+  }
+}
+
+/** The width of some runs as Helvetica sets them, each character at its run's size (an ideograph one em), for the paragraph codes. */
+function mtextWidth(parts: readonly { readonly text: string; readonly height: number }[]): number {
+  let total = 0;
+  for (const part of parts) {
+    const chars = [...part.text];
+    const helv = helveticaWidths(chars);
+    chars.forEach((ch, i) => (total += (isIdeograph(ch) ? 1 : helv[i]) * (part.height / CAP_HEIGHT)));
+  }
+  return total;
 }
 
 /**

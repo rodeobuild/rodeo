@@ -953,6 +953,58 @@ fn flush_run(lines: &mut [Vec<MRun>], text: &mut String, format: &MFormat) {
 /// read.ts's mtextRuns: an MTEXT's text as lines of runs. \P and \X start a line; \C, \c and \H set the format of the text
 /// after them, to the end of the { } group they are in or the next such code; \S stacks a fraction; \U+ and \M+ are one
 /// character each; the other codes that take a value are dropped with their value up to the ';'. Braces are not text.
+/// The paragraph state of an MTEXT (read.ts's mtextRuns): the first-line and left indents and the tab stops, in drawn units.
+#[derive(Default)]
+struct Paragraph {
+    first: f64,
+    left: f64,
+    stops: Vec<f64>,
+}
+
+impl Paragraph {
+    /// The width a paragraph starts at (its first-line indent plus its left indent, never under 0).
+    fn indent(&self) -> f64 {
+        js::max(0.0, self.first + self.left)
+    }
+}
+
+/// The width of some runs as Helvetica sets them, each character at its run's size (an ideograph one em), for the paragraph codes.
+fn mtext_width(parts: &[(&str, f64)]) -> f64 {
+    let mut total = 0.0;
+    for &(text, height) in parts {
+        for ch in text.chars() {
+            let em = if is_ideograph(ch) { 1.0 } else { helvetica_width(&ch.to_string()) };
+            total += em * (height / CAP_HEIGHT);
+        }
+    }
+    total
+}
+
+/// A \p paragraph code (read.ts's paragraphCode): \pi, \pl and \pt, with x for text heights.
+fn paragraph_code(body: &str, height: f64, para: &mut Paragraph) {
+    let x = body.starts_with('x');
+    let scale = if x { height } else { 1.0 };
+    let rest = if x { &body[1..] } else { body };
+    let mut tabs: Vec<f64> = Vec::new();
+    for item in rest.split(',') {
+        let mut chars = item.chars();
+        let key = chars.next();
+        let v = if item.chars().count() > 1 { js::to_number(&item[item.chars().next().map_or(0, |c| c.len_utf8())..]) } else { f64::NAN };
+        if !v.is_finite() {
+            continue;
+        }
+        match key {
+            Some('i') => para.first = v * scale,
+            Some('l') => para.left = v * scale,
+            Some('t') => tabs.push(v * scale),
+            _ => {}
+        }
+    }
+    if !tabs.is_empty() {
+        para.stops = tabs;
+    }
+}
+
 pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
     let c: Vec<char> = raw.chars().collect();
     let n = c.len();
@@ -960,6 +1012,9 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
     let mut groups: Vec<MFormat> = Vec::new();
     let mut format = base;
     let mut text = String::new();
+    // the paragraph codes and the indent each line closed with (see read.ts's mtextRuns)
+    let mut para = Paragraph::default();
+    let mut indents: Vec<f64> = Vec::new();
     let find_semi = |from: usize| c[from..].iter().position(|&x| x == ';').map(|p| p + from);
     let mut i = 0;
     while i < n {
@@ -972,6 +1027,25 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
         if ch == '}' {
             flush_run(&mut lines, &mut text, &format);
             format = groups.pop().unwrap_or(format);
+            i += 1;
+            continue;
+        }
+        if ch == '\t' {
+            // to the next tab stop from where the line is now (its indent and the text before the tab)
+            let h = format.height;
+            let mut parts: Vec<(&str, f64)> = lines.last().map_or(Vec::new(), |l| l.iter().map(|r| (r.text.as_str(), r.height)).collect());
+            parts.push((text.as_str(), h));
+            let x = para.indent() + mtext_width(&parts);
+            let mut stops = para.stops.clone();
+            stops.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let stop = stops.iter().copied().find(|&t| t > x + 1e-9).unwrap_or_else(|| ((x / (4.0 * h) + 1e-9).floor() + 1.0) * 4.0 * h);
+            let space = helvetica_width(" ") * (h / CAP_HEIGHT);
+            if h > 0.0 && space > 0.0 {
+                let count = js::max(1.0, js::round((stop - x) / space));
+                text.push_str(&" ".repeat(count as usize));
+            } else {
+                text.push(' ');
+            }
             i += 1;
             continue;
         }
@@ -1004,7 +1078,14 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
             i += len - 1;
         } else if code == 'P' || code == 'X' {
             flush_run(&mut lines, &mut text, &format);
+            indents.resize(lines.len(), 0.0);
+            indents[lines.len() - 1] = para.indent();
             lines.push(Vec::new());
+        } else if code == 'p' {
+            let end = find_semi(i);
+            let body: String = c[i + 1..end.unwrap_or(n)].iter().collect();
+            paragraph_code(&body, format.height, &mut para);
+            i = end.unwrap_or(n);
         } else if code == '~' {
             text.push(' ');
         } else if code == '\\' || code == '{' || code == '}' {
@@ -1030,6 +1111,19 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
         i += 1;
     }
     flush_run(&mut lines, &mut text, &format);
+    // each paragraph starts at its indent, in spaces of its size (read.ts: the same rounding)
+    indents.resize(lines.len(), 0.0);
+    indents[lines.len() - 1] = para.indent();
+    for (k, line) in lines.iter_mut().enumerate() {
+        let width = indents[k];
+        if width > 0.0 && !line.is_empty() {
+            let first = line[0].clone();
+            let count = js::round(width / (helvetica_width(" ") * (first.height / CAP_HEIGHT)));
+            if count > 0.0 {
+                line.insert(0, MRun { text: " ".repeat(count as usize), ..first });
+            }
+        }
+    }
     Ok(lines)
 }
 

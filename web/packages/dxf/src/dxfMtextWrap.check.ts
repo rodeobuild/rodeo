@@ -38,6 +38,15 @@ check(cjk.length >= 3 && cjk.join("") === "\u4e2d\u6587\u6587\u672c\u6362\u884c\
 const paras = lineTexts("first\\Pa second", 100);
 check(paras.length === 2 && paras[0] === "first" && paras[1] === "a second", "\\P paragraphs are kept");
 
+// a left indent starts a paragraph in spaces of its size (\pl3 at height 1 is 8 spaces, 3 over a space's 0.39)
+const indented = mtextRuns("\\pl3;indented", base).map((line) => line.map((r) => r.text).join(""));
+check(indented.length === 1 && /^ {8}indented$/.test(indented[0]), "\\pl3 indents the paragraph by 8 spaces at height 1");
+// a tab runs on to the next tab stop: the default grid is four text heights, and \pxt sets stops in text heights
+const grid = mtextRuns("A\tB", base).map((line) => line.map((r) => r.text).join(""));
+check(/^A {8}B$/.test(grid[0]), "a tab runs to the default stop, four text heights on (A then 8 spaces, then B)");
+const stop = mtextRuns("\\pxt2;A\tB", base).map((line) => line.map((r) => r.text).join(""));
+check(/^A {3}B$/.test(stop[0]), "a tab stop in \\pxt is in text heights (A, 3 spaces, B)");
+
 // the format of each run is kept on the lines it lands on
 const runs = wrapMtextLines(mtextRuns("{\\C1;red words here} plain", base), 6, size);
 check(runs.length > 1 && runs[0][0].index === 1, "a line keeps the colour of its first run");
