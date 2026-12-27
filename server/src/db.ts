@@ -778,6 +778,21 @@ ALTER TABLE versions ADD COLUMN save_id TEXT;
 CREATE INDEX versions_save ON versions(author_id, save_id);
 `;
 
+/** the names on the sponsor wall (sponsorWall.ts): `id` is the Stripe checkout the name came with, or our own for one an admin added */
+const SCHEMA_V21 = `
+CREATE TABLE sponsor_names (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  subscription_id TEXT,
+  created_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX sponsor_names_status ON sponsor_names(status, created_at);
+CREATE INDEX sponsor_names_subscription ON sponsor_names(subscription_id);
+`;
+
 /** The schema, one entry per version: entry v takes the database from version v to v + 1 (checks build old versions from it). */
 export const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
@@ -800,6 +815,7 @@ export const MIGRATIONS: readonly string[] = [
   SCHEMA_V18,
   SCHEMA_V19,
   SCHEMA_V20,
+  SCHEMA_V21,
 ];
 
 let conn: DatabaseSync | null = null;

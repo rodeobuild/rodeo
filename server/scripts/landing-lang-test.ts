@@ -151,11 +151,11 @@ await check("the header's section links are the six, the same as the English pag
   assert.equal(nav(german), nav(source));
 });
 
-await check("the pages sitemap lists / with /de as its alternate, and keeps its six <url> entries", () => {
+await check("the pages sitemap lists / with /de as its alternate, and keeps its seven <url> entries", () => {
   const xml = pagesSitemapXml(PUBLIC);
   assert.ok(xml.includes(`hreflang="de" href="${PUBLIC}/de"`), "/de as an alternate");
   assert.ok(xml.includes(`xmlns:xhtml="http://www.w3.org/1999/xhtml"`));
-  assert.equal((xml.match(/<url>/g) ?? []).length, 6);
+  assert.equal((xml.match(/<url>/g) ?? []).length, 7);
 });
 
 await check("/de and /de/ are landing paths; /de/convert is not", () => {

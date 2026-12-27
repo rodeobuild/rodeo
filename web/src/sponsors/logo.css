@@ -1,0 +1,19 @@
+/* A sponsor's two logos (logo.ts): the one for the theme on show. The site's pages set data-theme to
+   dark or light; the editor also has "system", which follows the machine. */
+
+:root:not([data-theme="light"], [data-theme="system"]) .logo-on-light,
+:root[data-theme="light"] .logo-on-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] .logo-on-dark {
+    display: none;
+  }
+}
+
+@media not (prefers-color-scheme: light) {
+  :root[data-theme="system"] .logo-on-light {
+    display: none;
+  }
+}

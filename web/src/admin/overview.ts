@@ -290,6 +290,8 @@ function inbox(o: AdminOverview): HTMLElement {
     { cls: "adm-inbox" },
     link("Open feedback", "#feedback", o.inbox.feedback, o.inbox.feedback === 1 ? "new bug report or idea" : "new bug reports and ideas"),
     link("Open errors", "#errors", o.inbox.errors, o.inbox.errors === 1 ? "error in the last day" : "errors in the last day"),
+    // names are rare: a line only when one waits
+    o.inbox.names > 0 ? link("Open the wall", "#funding", o.inbox.names, o.inbox.names === 1 ? "name for the sponsor wall" : "names for the sponsor wall") : null,
   );
 }
 

@@ -269,6 +269,7 @@ function overview(days: number): AdminOverview {
     inbox: {
       feedback: get<{ n: number }>("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'")?.n ?? 0,
       errors: get<{ n: number }>("SELECT COUNT(*) AS n FROM error_groups WHERE last_seen >= ?", inMs(-DAY))?.n ?? 0,
+      names: get<{ n: number }>("SELECT COUNT(*) AS n FROM sponsor_names WHERE status = 'waiting'")?.n ?? 0,
     },
     converter: converter(from, end),
     failures: failures(from, end),

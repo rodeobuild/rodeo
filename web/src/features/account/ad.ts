@@ -15,6 +15,7 @@ import { h } from "../../app/dom.ts";
 import { countPrompt } from "../../app/visits.ts";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { CarbonAd, Sponsor } from "../../platform/protocol.ts";
+import { logoPictures } from "../../sponsors/logo.ts";
 import { config, onConfig } from "./config.ts";
 import { openEnquiry } from "./enquire.ts";
 import { enquiryWay, isWebUrl } from "./format.ts";
@@ -90,11 +91,10 @@ export function adCard(): HTMLElement {
 
 /** The sponsor: its picture, name and line, and its link. */
 function sponsorRow(s: Sponsor): HTMLElement {
-  const picture = s.image && isWebUrl(s.image) ? h("img", { cls: "hub-ad-img", attrs: { src: s.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } }) : null;
   return h(
     "a",
     { cls: "hub-ad-sponsor", attrs: { href: s.url, target: "_blank", rel: "noopener sponsored" } },
-    picture,
+    ...logoPictures(s, "hub-ad-img"),
     h("span", { cls: "hub-ad-text" }, h("strong", { text: s.name }), s.text ? h("span", { text: s.text }) : null),
     h("span", { cls: "btn small", text: s.cta || "Visit" }),
   );

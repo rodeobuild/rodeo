@@ -16,6 +16,7 @@ import type {
   AdminSystem,
   AdminUsage,
   AdminUser,
+  AdminWallName,
   AdminUserDetail,
   AdminUserFilter,
   AdminUserSort,
@@ -42,8 +43,10 @@ import type {
   SharedFile,
   SignInSource,
   Sponsor,
+  SponsorLogo,
   User,
   Version,
+  WallKind,
   MailAlias,
   MailFolder,
   MailSend,
@@ -478,6 +481,7 @@ export function forApp(cfg: ServerConfig): ServerConfig {
     funding: null,
     sponsor: null,
     sponsorContact: null,
+    sponsorLogos: [],
     carbon: null,
     render: null,
   };
@@ -749,6 +753,8 @@ export const billing = {
   credit: (): Promise<AiCreditInfo> => json<AiCreditInfo>("GET", "/ai/credit"),
   setFunding: async (f: Funding): Promise<void> => void (await request("PUT", "/admin/funding", f)),
   setSponsor: async (s: Sponsor | null): Promise<void> => void (await request("PUT", "/admin/sponsor", s)),
+  /** the website sponsors' logos, in the order shown */
+  setSponsorLogos: async (logos: readonly SponsorLogo[]): Promise<void> => void (await request("PUT", "/admin/sponsor-logos", logos)),
   /** where sponsor enquiries go: an email or web address, or "" for none */
   setSponsorContact: async (contact: string): Promise<void> => void (await request("PUT", "/admin/sponsor-contact", { contact })),
   setAnnouncements: async (list: readonly Announcement[]): Promise<void> => void (await request("PUT", "/admin/announcements", list)),
@@ -857,6 +863,13 @@ export const adminApi = {
     json<AdminUserDetail>("POST", `/admin/users/${encodeURIComponent(id)}/suspend`, { suspended }),
   /** for good; `email` is the account's, typed to confirm */
   remove: async (id: string, email: string): Promise<void> => void (await request("DELETE", `/admin/users/${encodeURIComponent(id)}`, { email })),
+  /** the names given for the sponsor wall, newest first */
+  wall: async (): Promise<AdminWallName[]> => (await json<{ names: AdminWallName[] }>("GET", "/admin/wall")).names,
+  /** puts a name on the wall by hand */
+  wallAdd: async (name: string, kind: WallKind): Promise<void> => void (await request("POST", "/admin/wall", { name, kind })),
+  wallChange: async (id: string, patch: { name?: string; kind?: WallKind; status?: AdminWallName["status"] }): Promise<void> =>
+    void (await request("PATCH", `/admin/wall/${encodeURIComponent(id)}`, patch)),
+  wallRemove: async (id: string): Promise<void> => void (await request("DELETE", `/admin/wall/${encodeURIComponent(id)}`)),
   settings: (): Promise<AdminSettings> => json<AdminSettings>("GET", "/admin/settings"),
   saveSettings: (s: AdminSettings): Promise<AdminSettings> => json<AdminSettings>("PUT", "/admin/settings", s),
   live: (): Promise<AdminLive> => json<AdminLive>("GET", "/admin/live"),

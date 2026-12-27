@@ -1,6 +1,6 @@
 // Serves the built editor (WEB_DIST): long cache for /assets, no cache for index.html and
 // sw.js, the pages beside the editor (admin.html at /admin, the admin page, admin.ts; privacy.html
-// at /privacy), and index.html for any other page route (a single-page app).
+// at /privacy, sponsors.html at /sponsors), and index.html for any other page route (a single-page app).
 //
 // Each deploy replaces the build, but a page opened before it still runs the old one, and it
 // fetches parts of it later (the 3D view, rendering, exporters) by their old hashed names. So
@@ -21,7 +21,7 @@ import { DAY, fileStream } from "./util.ts";
 
 const ARCHIVE = join(config.dataDir, "assets");
 /** the pages beside the editor, each at an address of its own without .html */
-const PAGES: Readonly<Record<string, string>> = { "/admin": "admin.html", "/privacy": "privacy.html", "/stage": "stage.html" };
+const PAGES: Readonly<Record<string, string>> = { "/admin": "admin.html", "/privacy": "privacy.html", "/sponsors": "sponsors.html", "/stage": "stage.html" };
 const KEEP_MS = 7 * DAY;
 
 /** Copies the build's assets into the archive, marking the ones it has as in use now. */
@@ -185,8 +185,8 @@ export function registerStatic(app: Hono): void {
     if (isMoved) c.header("X-Openvwx-Page", "moved");
     // the stage page's demo drawing is public and the editor (another origin) opens it by address (?url=)
     if (rel.startsWith("/stage/")) c.header("Access-Control-Allow-Origin", "*");
-    // the privacy page is public (no noindex, unlike the admin page), but like it is never cached, so a deploy shows at once
-    const isPage = isAdmin || target === join(root, "privacy.html");
+    // the privacy page and the sponsor wall are public (no noindex, unlike the admin page), but like it are never cached, so a deploy shows at once
+    const isPage = isAdmin || target === join(root, "privacy.html") || target === join(root, "sponsors.html");
     if (isIndex || isPage || isMoved || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
     else if (rel.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
     else c.header("Cache-Control", "public, max-age=3600");

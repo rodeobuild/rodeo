@@ -168,6 +168,14 @@ small Support dialog with the links. No goal or total is shown anywhere.
   You can also edit the links in the editor under Help > Funding and Sponsor
   Settings, which also covers the sponsor: name, logo, link and one line.
 - What came in is in Stripe; Rodeo doesn't count donations.
+- The sponsor wall (`/sponsors`) shows the names of people who ask to be on it. For that, give each
+  donation link an optional custom field in Stripe: type Text, key `wallname`, label "Name for the
+  sponsor wall (public)", at most 40 characters. The webhook (step 3) brings the name, it waits under
+  Funding and sponsor on the admin page, and it shows once you say yes there. Needs the events
+  `customer.subscription.updated` and `customer.subscription.deleted`, so a monthly gift that stops
+  moves to the one-off names.
+- Website sponsors' logos go under Funding and sponsor too, one a line: name, link, logo, and a second
+  logo for light pages if the first is white. They show on the landing page and the wall.
 - The start page has one ad, last in its second column. A sponsor set as above takes it. With no
   sponsor, a Carbon Ads placement fills it: apply at carbonads.net/join, and once
   accepted set `CARBON_SERVE` and `CARBON_PLACEMENT` to the codes in Carbon's embed

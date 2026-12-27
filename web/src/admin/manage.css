@@ -223,6 +223,81 @@
   flex: none;
 }
 
+/* logos on a dark and on a light background, half and half, whatever the page's theme */
+.adm-fund-logos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.adm-fund-dark,
+.adm-fund-light {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.adm-fund-dark {
+  background: #131518;
+}
+
+.adm-fund-light {
+  background: #ffffff;
+}
+
+.adm-fund-logo {
+  max-width: 100%;
+  height: 28px;
+  object-fit: contain;
+}
+
+/* the sponsor wall's names: a row each, its columns the same width down the list */
+.adm-wall-set {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm-wall {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.adm-wall .adm-fund-title {
+  margin-top: 10px;
+}
+
+.adm-wall-add,
+.adm-wall-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 124px 132px 190px;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-wall-row .adm-muted {
+  font-size: var(--fs-sm);
+}
+
+.adm-wall-add > .adm-btn {
+  justify-self: start;
+}
+
+.adm-wall-do {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .adm-fund-save {
   display: grid;
   gap: 6px;
@@ -241,5 +316,15 @@
 
   .adm-fund {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adm-wall-add,
+  .adm-wall-row {
+    grid-template-columns: minmax(0, 1fr) 124px;
+  }
+
+  .adm-wall-row {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--divider);
   }
 }

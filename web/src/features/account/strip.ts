@@ -14,6 +14,7 @@ import { store } from "../../app/state.ts";
 import { countPrompt } from "../../app/visits.ts";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { Sponsor } from "../../platform/protocol.ts";
+import { logoPictures } from "../../sponsors/logo.ts";
 import { config, onConfig } from "./config.ts";
 import { isWebUrl } from "./format.ts";
 import { onWho, who } from "./guest.ts";
@@ -75,11 +76,10 @@ let shownId: string | null = null;
 let counted = false;
 
 function build(s: Sponsor, canRemove: boolean): HTMLElement {
-  const picture = s.image && isWebUrl(s.image) ? h("img", { cls: "sp-strip-img", attrs: { src: s.image, alt: "", referrerpolicy: "no-referrer" } }) : null;
   const link = h(
     "a",
     { cls: "sp-strip-link", attrs: { href: s.url, target: "_blank", rel: "noopener sponsored", translate: "no" } },
-    picture,
+    ...logoPictures(s, "sp-strip-img"),
     h("strong", { text: s.name }),
     s.text ? h("span", { cls: "sp-strip-text", text: s.text }) : null,
     h("span", { cls: "sp-strip-cta", text: s.cta || "Visit" }),
