@@ -1,7 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument } from "@rodeo.build/vwx";
+import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument, type Vec3 } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell, inWebKitShell, type ShellFile } from "../platform/shell.ts";
 import { warmExportDxf } from "@rodeo.build/dxf/write";
@@ -1885,8 +1885,22 @@ export class App {
   fitObjects(): void {
     const v = this.view3d;
     if (store.selection.size === 0) this.fit(true);
-    else if (store.view3d && v) void glide3d(v, () => v.fitObjects(this.withParts(store.selection)));
+    else if (store.view3d && v) {
+      const ids = this.withParts(store.selection);
+      void glide3d(v, () => v.fitObjects(ids, this.planPointsOf(store.selection)));
+    }
     else zoomToSelection(this.scene, this.view);
+  }
+
+  /** The points of the 2D objects among `ids`, on their layers' planes (curvePoints carries the elevation): what Fit to Objects frames too. */
+  private planPointsOf(ids: ReadonlySet<string>): Vec3[] {
+    const s = store.session;
+    const out: Vec3[] = [];
+    if (!s) return out;
+    for (const id of ids) {
+      for (const p of s.curvePoints(id)?.points ?? []) if (p.length >= 3) out.push([p[0]!, p[1]!, p[2]!]);
+    }
+    return out;
   }
 
   /** Objects `ids` and every object inside them, as the 3D view names the parts it draws. */

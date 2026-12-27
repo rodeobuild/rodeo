@@ -3084,9 +3084,13 @@ export class View3D {
     this.requestRender();
   }
 
-  /** Frames objects `ids` from the current direction (Fit to Objects), or the visible model when none of them is drawn. */
-  fitObjects(ids: ReadonlySet<string>): void {
+  /**
+   * Frames objects `ids` from the current direction (Fit to Objects), or the visible model when none of them is drawn. `flat`:
+   * the points of the selected 2D objects, which lie on their layers' planes and so are not among the faces.
+   */
+  fitObjects(ids: ReadonlySet<string>, flat: readonly Vec3[] = []): void {
     const box = this.objectsBox(ids);
+    for (const p of flat) box.expandByPoint(new THREE.Vector3(p[0], p[1], p[2]));
     const dir = this.camera.position.clone().sub(this.controls.target);
     this.frameView(dir.lengthSq() > 0 ? dir : new THREE.Vector3(...VIEW_DIRS.iso), box.isEmpty() ? undefined : box);
   }
