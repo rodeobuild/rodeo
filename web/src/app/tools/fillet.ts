@@ -7,11 +7,12 @@
 // corner.ts) leave the lines as they are, split them at the tangent points or
 // trim them back to them; each fillet is one undo step.
 
-import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
+import { filletArcs, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, FIELD_RADIUS, type BarStage, type BarValues } from "../databar.ts";
 import { filletRadius, setFilletRadius } from "../filletRadius.ts";
 import { ellipsePoints, filletLines, linesParallel, type LineSeg } from "@rodeo.build/geom/geom";
+import { roundedCorner, segmentAt, sharedVertex } from "@rodeo.build/geom/polylineCorner";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
@@ -76,7 +77,7 @@ export class FilletTool extends BaseTool {
     if (this.first && !this.firstLine()) this.first = null;
     const hit = this.pick(p.screen);
     if (!hit) return;
-    if (!straightSeg(hit)) {
+    if (!straightSeg(hit, p.raw)) {
       toast("Fillet works on straight lines only for now.", "info");
       return;
     }
@@ -84,7 +85,8 @@ export class FilletTool extends BaseTool {
       this.first = { id: hit.id, at: p.raw };
       return;
     }
-    if (hit.id !== this.first.id) this.join(hit, p.raw);
+    // a polyline's two sides are one object, so its second side is picked on the same object
+    if (hit.id !== this.first.id || hit.shape?.kind === "polyline") this.join(hit, p.raw);
   }
 
   move(p: PointerInfo): void {
@@ -129,14 +131,14 @@ export class FilletTool extends BaseTool {
     if (!p) return;
     dataBar.position(g.toScreen(p.pos), g);
     const hit = this.hover ? this.object(this.hover) : null;
-    const hitSeg = hit ? straightSeg(hit) : null;
+    const hitSeg = hit ? straightSeg(hit, p.raw) : null;
     const first = this.firstLine();
     if (!first) {
       if (hitSeg) highlight(g, () => strokeScreen(g, [hitSeg.a, hitSeg.b], false));
       return;
     }
     highlight(g, () => strokeScreen(g, [first.seg.a, first.seg.b], false));
-    if (!hit || !hitSeg || hit.id === first.obj.id) return;
+    if (!hit || !hitSeg || (hit.id === first.obj.id && hit.shape?.kind !== "polyline")) return;
     highlight(g, () => strokeScreen(g, [hitSeg.a, hitSeg.b], false));
     const r = this.liveRadius();
     if (r === null || !(r > 0)) return;
@@ -158,12 +160,16 @@ export class FilletTool extends BaseTool {
   /** Rounds the corner between the first line and `second`, which the click at `at` picked. */
   private join(second: ObjectInfo, at: Pt): void {
     const first = this.firstLine();
-    const seg2 = straightSeg(second);
+    const seg2 = straightSeg(second, at);
     const layerId = store.activeLayerId;
     if (!first || !seg2 || !layerId) return;
     const r = this.liveRadius();
     if (r === null || !(r > 0)) {
       toast("Enter a radius greater than 0.", "info");
+      return;
+    }
+    if (first.obj.shape?.kind === "polyline" || second.shape?.kind === "polyline") {
+      this.joinSides(first, second, at, r);
       return;
     }
     if (linesParallel(first.seg.a, first.seg.b, seg2.a, seg2.b)) {
@@ -191,6 +197,48 @@ export class FilletTool extends BaseTool {
     );
     if (!arc) return;
     setEditGroup(null, [arc.value]);
+    this.first = null;
+    this.adopt(r);
+  }
+
+  /**
+   * Rounds the corner between two sides of one polyline: the corner vertex becomes an arc vertex of the radius, so the
+   * polyline draws the fillet and keeps its two sides up to the tangent points. A polyline's corner is always trimmed
+   * (its arc vertex does that), so the mode doesn't apply to it. One undo step.
+   */
+  private joinSides(first: Picked, second: ObjectInfo, at: Pt, r: number): void {
+    const shape = first.obj.shape;
+    if (shape?.kind !== "polyline" || second.id !== first.obj.id) {
+      toast("Fillet works on straight lines only for now.", "info");
+      return;
+    }
+    const pts = verticesOf(shape);
+    const n = pts.length;
+    const v = sharedVertex(n, shape.closed, segmentAt(pts, shape.closed, first.at), segmentAt(pts, shape.closed, at));
+    if (v < 0 || (shape.vertices?.[v]?.kind ?? "corner") !== "corner") {
+      toast("Pick two straight sides that meet at a corner.", "info");
+      return;
+    }
+    const corner = roundedCorner(
+      (shape.vertices ?? []).map((x) => x.kind),
+      (shape.vertices ?? []).map((x) => x.radius),
+      n,
+      v,
+      r,
+    );
+    const drawn = filletArcs(
+      pts.map((p, k) => ({ p, kind: corner.vertices[k]!, radius: corner.radii[k] })),
+      shape.closed,
+    );
+    if (!drawn[v]) {
+      toast("The radius does not fit these lines.", "info");
+      return;
+    }
+    const made = attempt("Fillet", (s) =>
+      s.batch(() => s.replaceObjects([first.obj.id], [{ kind: "polyline", points: pts, closed: shape.closed, vertices: corner.vertices, radii: corner.radii, ...(shape.hidden && !shape.vertices ? { hidden: shape.hidden } : {}) }])),
+    );
+    if (!made) return;
+    setEditGroup(null, made.value);
     this.first = null;
     this.adopt(r);
   }
@@ -246,16 +294,36 @@ export class FilletTool extends BaseTool {
     const pick = this.first;
     if (!pick) return null;
     const obj = this.object(pick.id);
-    const seg = obj ? straightSeg(obj) : null;
+    const seg = obj ? straightSeg(obj, pick.at) : null;
     return obj && seg ? { obj, seg, at: pick.at } : null;
   }
 }
 
-/** End points of a straight line object; null for anything else. */
-function straightSeg(obj: ObjectInfo): LineSeg | null {
+/**
+ * End points of a straight line object, or of the side of a polyline the point `at` is nearest to (only between two
+ * corners: a side that meets a fillet or a curve is not straight here); null for anything else.
+ */
+function straightSeg(obj: ObjectInfo, at: Pt): LineSeg | null {
   const shape = obj.shape;
+  if (shape?.kind === "polyline") {
+    const pts = verticesOf(shape);
+    const i = segmentAt(pts, shape.closed, at);
+    if (i < 0) return null;
+    const j = (i + 1) % pts.length;
+    const kinds = shape.vertices ?? [];
+    if ((kinds[i]?.kind ?? "corner") !== "corner" || (kinds[j]?.kind ?? "corner") !== "corner") return null;
+    return { a: pts[i]!, b: pts[j]! };
+  }
   if (shape?.kind !== "line" || shape.points.length < 2) return null;
   return { a: shape.points[0], b: shape.points[1] };
+}
+
+/**
+ * A polyline's vertices as they are placed. Its points hold the curves flattened (a fillet's arc is points too), so the
+ * vertices it stores are the places to work from.
+ */
+function verticesOf(shape: NonNullable<ObjectInfo["shape"]>): Pt[] {
+  return shape.vertices ? shape.vertices.map((v) => v.p) : shape.points;
 }
 
 function arcSteps(sweepDeg: number): number {
