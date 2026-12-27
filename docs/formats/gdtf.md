@@ -107,7 +107,7 @@ Code: none
 
 ## Fixed 2026-12-27
 
-- **Tags with a `>` in an attribute.** The XML tag pattern ended a tag at the first `>`, so `name="32ACEE->6 Schuku"` lost its tag (seen in MVR scenes that name a Symdef so). The pattern now reads quoted values whole (read.ts `TAG`; gdtf.check.ts checks it).
+- **Tags with a `>` in an attribute.** The XML tag pattern ended a tag at the first `>`, so `name="32ACEE->6 Schuku"` lost its tag (seen in MVR scenes that name a Symdef so). The pattern now reads quoted values whole (read.ts `TAG`; gdtf.check.ts checks it). gdtf.wasm, which the editor reads with, still ended them at the first `>` until later on 2026-12-27 (`tag_at` in read.rs; gdtfWasm.check.ts puts a `>` in every name).
 - **Detection with a letter after `description.xml`.** `info.ts` required a non-word character after the name, which fails when the file's bytes after the name start with a letter. The lookahead is gone; gdtf.check.ts checks a local header that runs straight into a letter.
 
 ## Open questions

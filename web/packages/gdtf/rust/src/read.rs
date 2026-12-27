@@ -359,8 +359,19 @@ fn tag_at(x: &[u16], p: usize) -> Option<Tag> {
         i += 1;
     }
     let name_end = i;
-    // the first '>' after the name: a '/' just before it makes the tag self-closing
-    let j = (name_end..n).find(|&k| x[k] == '>' as u16)?;
+    // the first '>' after the name that is outside a quoted value (`name="a > b"` stays in its tag): none, and it is no tag,
+    // when a quote isn't closed. A '/' just before it makes the tag self-closing
+    let mut j = name_end;
+    loop {
+        let c = *x.get(j)?;
+        if c == '>' as u16 {
+            break;
+        }
+        if c == '"' as u16 || c == '\'' as u16 {
+            j = (j + 1..n).find(|&k| x[k] == c)?;
+        }
+        j += 1;
+    }
     let (rest_end, self_closing) = if j > name_end && x[j - 1] == '/' as u16 { (j - 1, true) } else { (j, false) };
     Some(Tag { close, name_start, name_end, rest_end, self_closing, end: j + 1 })
 }
