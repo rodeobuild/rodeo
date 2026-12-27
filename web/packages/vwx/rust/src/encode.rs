@@ -673,8 +673,13 @@ pub fn instance_scale(d: &[u8]) -> R<[f64; 3]> {
         return Ok([1.0, 1.0, 1.0]);
     }
     let kind = ru16(d, SCALE_KIND)?;
-    let s = [f(d, SYMBOL_SCALE)?, f(d, SYMBOL_SCALE + 8)?, f(d, SYMBOL_SCALE + 16)?];
-    Ok(if (kind == 2 || kind == 3) && s.iter().all(|v| v.is_finite() && *v != 0.0) { s } else { [1.0, 1.0, 1.0] })
+    if kind != 2 && kind != 3 {
+        return Ok([1.0, 1.0, 1.0]);
+    }
+    // a symmetric instance (2) has one factor, the first, for all three axes
+    let x = f(d, SYMBOL_SCALE)?;
+    let s = if kind == 2 { [x, x, x] } else { [x, f(d, SYMBOL_SCALE + 8)?, f(d, SYMBOL_SCALE + 16)?] };
+    Ok(if s.iter().all(|v| v.is_finite() && *v != 0.0) { s } else { [1.0, 1.0, 1.0] })
 }
 
 /// readInstancePlacement: where a symbol instance draws its definition (its scale, then its matrix).

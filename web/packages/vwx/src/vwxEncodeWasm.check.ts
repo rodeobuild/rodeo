@@ -9,6 +9,7 @@
 // difference fails (VWX_SHOW=n lists n failures, default 12). Ends with the list forms' timings on the largest public
 // sample. `npx tsx scripts/rust.ts check` makes sure vwx.wasm was built from the Rust as it is.
 
+import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -312,6 +313,17 @@ function moveRecord(d: Uint8Array, type: number, r: Rng, label: string): void {
 }
 
 // ---- the records --------------------------------------------------------------------------------------------------
+
+// a symbol instance's scale by its kind: none, symmetric (the first factor for every axis, whatever the
+// other two say), asymmetric (each its own)
+for (const [kind, want] of [[0, [1, 1, 1]], [1, [1, 1, 1]], [2, [0.0254, 0.0254, 0.0254]], [3, [0.0254, 1, 2]]] as const) {
+  const d = new Uint8Array(0x120);
+  const dv = new DataView(d.buffer);
+  dv.setUint16(0xfe, kind, true);
+  [0.0254, 1, 2].forEach((v, i) => dv.setFloat64(0x100 + 8 * i, v, true));
+  assert.deepEqual(instanceScale(d), want, `scale kind ${kind}`);
+  both(427, [d], () => instanceScale(d), `scale kind ${kind}`);
+}
 
 const made = new Rng(1);
 const MADE = Math.max(50, Math.round(1500 * Number(process.env.VWX_ROUNDS ?? 1)));

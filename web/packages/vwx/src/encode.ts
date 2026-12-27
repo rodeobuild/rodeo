@@ -515,8 +515,9 @@ export function readInstanceMatrix(d: Uint8Array): Affine {
 /**
  * How a symbol instance is scaled, apart from its matrix: +0xfe u16 (1 not at all, 2 symmetric, 3
  * asymmetric), then its x, y and z factors (f64, 1 in nearly all the demos' instances) at +0x100,
- * in the symbol's own frame. A Spotlight fixture key holds its fixture's symbol at 0.05 with the
- * matrix left as it was.
+ * in the symbol's own frame. A symmetric instance has one factor, the first, for all three axes: the
+ * other two are whatever they were (1 in a drawing whose symbols are held at 0.0254). A Spotlight
+ * fixture key holds its fixture's symbol at 0.05 with the matrix left as it was.
  */
 const SCALE_KIND = 0xfe;
 const SYMBOL_SCALE = 0x100;
@@ -525,8 +526,10 @@ const SYMBOL_SCALE = 0x100;
 export function instanceScale(d: Uint8Array): [number, number, number] {
   if (d.length < SYMBOL_SCALE + 24) return [1, 1, 1];
   const kind = u16(d, SCALE_KIND);
-  const s: [number, number, number] = [f64(d, SYMBOL_SCALE), f64(d, SYMBOL_SCALE + 8), f64(d, SYMBOL_SCALE + 16)];
-  return (kind === 2 || kind === 3) && s.every((v) => Number.isFinite(v) && v !== 0) ? s : [1, 1, 1];
+  if (kind !== 2 && kind !== 3) return [1, 1, 1];
+  const x = f64(d, SYMBOL_SCALE);
+  const s: [number, number, number] = kind === 2 ? [x, x, x] : [x, f64(d, SYMBOL_SCALE + 8), f64(d, SYMBOL_SCALE + 16)];
+  return s.every((v) => Number.isFinite(v) && v !== 0) ? s : [1, 1, 1];
 }
 
 /** Where a symbol instance draws its definition: its scale, then its matrix (readInstanceMatrix is the matrix alone, as edits write it back). */
