@@ -17,7 +17,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 /// Corners this near (mm) are one where a solid's triangles are turned to face outward (csg's outward).
-const WELD_MM: f64 = 0.01;
+pub(crate) const WELD_MM: f64 = 0.01;
 /// A cut that takes away less than this (mm³, a cubic centimetre) leaves its element as it was.
 const UNCUT_MM3: f64 = 1e3;
 /// A wall or slab cut of less than this that shows (mm³, a tenth of a litre: 10 cm square, 1 cm thick) stays a wall or slab.
@@ -1009,7 +1009,7 @@ fn find(root: &mut [usize], i: usize) -> usize {
 }
 
 /// archicadSolidOperations' `outward`: the triangles turned to face outward, points within `weld` one.
-fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
+pub(crate) fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
     rodeo_csg::outward(tris, weld)
 }
 

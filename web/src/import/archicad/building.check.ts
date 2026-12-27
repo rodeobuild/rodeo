@@ -1141,6 +1141,52 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   check(box(6) === "-200..0 -180..-120 0..1120", `another reveal is another run of its scripts (${box(6)})`);
 }
 
+// skylights: each is drawn by its library part's scripts from the middle of its lower edge, turned by its azimuth, and its hole
+// is cut in its roof, flat or pitched, with its upper and lower edges as its part sets them
+{
+  const script = new TextEncoder().encode("ADDX -A/2\nBLOCK A, B, 0.1\n");
+  const bytes = new Uint8Array(16 + script.length);
+  bytes.set(script, 16);
+  const file = { guid: "f", fileName: "Rooflight.gsm", mime: "", bytes, gsm: { version: 43, signature: "GDLX", mainGuid: "", revisionGuid: "", ancestry: [], sections: [{ name: "3DSC", offset: 0, length: bytes.length }] } };
+  const flat = { ...base("fr", F0, 0, 1), thickness: 0.2, pivot: { begin: { x: 0, y: 0 }, end: { x: 10, y: 0 } }, side: 1, slope: 0, level: 3, outline: poly(square(0, 0, 10, 5)), structure: "basic", buildingMaterial: 0, composite: 0, surfaces: [surface, surface], edges: [], openings: [] } as Roof;
+  const pitched = { ...flat, slope: 0.2 } as Roof;
+  const param = (name: string, value: unknown) => ({ name, type: "length", code: 2, value, dims: null, flags: 0 });
+  const light = (over: object, set: Record<string, unknown> = {}) => {
+    const own = { width: 1, height: 2, ...over } as { width: number; height: number };
+    return { ...placed, guid: "sky", id: "SKY", floor: F0, layer: 1, libPart: { ...placed.libPart, fileName: "Rooflight.gsm", name: "Rooflight" }, params: [param("A", own.width), param("B", own.height), ...Object.entries(set).map(([k, v]) => param(k, v))], roof: "fr", mirrored: false, otherSide: false, position: { x: 3, y: 1 }, level: 3.2, azimuth: 0, pitch: 0, ...own };
+  };
+  const build = (roof: Roof, skylights: unknown[]) =>
+    archicadBuilding({ ...read, library: [file], construction: { ...construction, walls: [], slabs: [], openings: [], roofs: [roof] }, libparts: { ...libparts, doors: [], windows: [], skylights } } as unknown as ArchicadRead, "House.pla", palette, new Map());
+  /** the roof's volume, m³ */
+  const volume = (m: ReturnType<typeof build>): number =>
+    (m.objects.find((o) => o.name === "FR")?.bodies ?? []).flatMap((b) => facesOf(b)).reduce((sum, f) => {
+      for (let k = 1; k + 1 < f.length / 3; k++) {
+        const [a, b, c] = [f.slice(0, 3), f.slice(3 * k, 3 * k + 3), f.slice(3 * k + 3, 3 * k + 6)];
+        sum += (a[0]! * (b[1]! * c[2]! - b[2]! * c[1]!) + a[1]! * (b[2]! * c[0]! - b[0]! * c[2]!) + a[2]! * (b[0]! * c[1]! - b[1]! * c[0]!)) / 6e9;
+      }
+      return sum;
+    }, 0);
+  const box = (m: ReturnType<typeof build>): string => {
+    const pts = facesOf(m.openings[0]!.bodies![0]!).flat();
+    return [0, 1, 2].map((a) => pts.filter((_, i) => i % 3 === a).map((x) => Math.round(x))).map((v) => `${Math.min(...v)}..${Math.max(...v)}`).join(" ");
+  };
+  const one = build(flat, [light({})]);
+  check(near(volume(build(flat, [])), 10, 1e-6) && near(volume(one), 9.6, 1e-6), `a skylight is a hole through its flat roof, 1 m by 2 m of 0.2 m (${volume(one).toFixed(4)} m³ left of 10)`);
+  check(box(one) === "2500..3500 1000..3000 3200..3300" && !one.openings[0]!.bodies![0]!.box, `it is drawn by its own scripts, on the roof's top (${box(one)})`);
+  const turned = build(flat, [light({ azimuth: Math.PI / 2 })]);
+  check(box(turned) === "1000..3000 500..1500 3200..3300" && near(volume(turned), 9.6, 1e-6), `turned a quarter, it and its hole run the other way (${box(turned)})`);
+  const top = 3 + Math.tan(0.2) + 0.2 / Math.cos(0.2);
+  const [whole, square2, plumb] = [[], [light({ level: top, pitch: 0.2 })], [light({ level: top, pitch: 0.2 }, { AC_edge_upper_type: 0, AC_edge_lower_type: 1 })]].map((list) => volume(build(pitched, list)));
+  check(near(whole! - square2!, 0.4, 1e-6), `in a pitched roof its hole is cut square to the roof (${(whole! - square2!).toFixed(5)} m³)`);
+  check(near(whole! - plumb!, 0.4 - 0.02 * Math.tan(0.2), 1e-6), `a plumb upper edge takes the hole in under it (${(whole! - plumb!).toFixed(5)} m³)`);
+  const meeting = build(flat, [light({ height: 0.2 }, { AC_edge_upper_type: 3, AC_edge_upper_angle: 135, AC_edge_lower_type: 3, AC_edge_lower_angle: 135 })]);
+  check(near(volume(meeting), 10 - 0.01, 1e-6), `edges that meet inside the roof end there (${volume(meeting).toFixed(4)} m³)`);
+  const shallow = build(flat, [light({}, { AC_Custom_3D_Hole: true, gs_hole_outside_depth: 0.5, gs_hole_edge_upper_depth: 0.05, gs_hole_edge_lower_depth: 0.05 })]);
+  check(near(volume(shallow), 9.9, 1e-6), `a hole of a set depth goes no deeper (${volume(shallow).toFixed(4)} m³)`);
+  const lost = build(flat, [light({ roof: "shell" })]);
+  check(near(volume(lost), 10, 1e-6) && lost.openings.length === 1 && lost.skipped["openings in elements other than walls and slabs (not cut)"] === 1, "a skylight in anything but a roof cuts nothing, and is counted");
+}
+
 // where a beam's and a column's section stands on its line or point: by its anchor, either way round, and a profile by its
 // own origin (Archicad's own sections draw them so; the reader's cache has the height the wrong way round)
 {

@@ -27,6 +27,7 @@ import {
   gdlProperty,
   gridMarkerShapes,
   runOfMaker,
+  cutSkylightRoofs,
   skylightOpenings,
   type DrawFn,
 } from "./building.ts";
@@ -129,7 +130,8 @@ function tsPlaced(arch: ArchicadRead, made?: { objects?: any[]; lamps?: any[] })
   const outlineAttrs = { fillPattern: 0 };
   const openings: any[] = [];
   const boxedDoors = archicadDoorsWindows(r, setup, objects, draw, outlineAttrs, stage.hosts, stage.moduleCopyWalls, runOf, c.look, c.planLook, c.gdlSet, openings);
-  skylightOpenings(setup, r.libparts.skylights, c.gdlSet, openings);
+  cutSkylightRoofs(r, setup, objects);
+  skylightOpenings(setup, r.libparts.skylights, c.gdlSet, openings, runOf, c.look);
   const lights: any[] = [];
   const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, c.look, c.planLook, c.gdlSet, c.objectFrame, c.gridMarker, panelPartsDrawn, lights);
   return { objects, drawing, openings, boxed: boxedDoors, placed, setup, lights };

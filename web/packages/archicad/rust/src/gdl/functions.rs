@@ -304,7 +304,7 @@ pub fn strip_version(name: &str) -> &str {
 /// The names the table has, as functions.ts registers them (a version's own name where it has one).
 const NAMES: &[&str] = &[
     "ABS", "CEIL", "INT", "FRA", "ROUND_INT", "SGN", "SQR", "EXP", "LOG", "LGT", "SIN", "COS", "TAN", "ASN", "ACS", "ATN", "PI", "RND",
-    "MIN", "MAX", "BITTEST", "BITSET", "STR", "STR{2}", "STRLEN", "STRSTR", "STRSUB", "STRTOLOWER", "STRTOUPPER", "SPLIT", "STW",
+    "MIN", "MAX", "BITTEST", "BITSET", "STR", "STR{2}", "STRLEN", "_", "STRSTR", "STRSUB", "STRTOLOWER", "STRTOUPPER", "SPLIT", "STW",
     "VARDIM1", "VARDIM2", "VARTYPE", "HASKEY", "NTR", "NSP", "GET", "USE", "IND", "REQUEST", "REQUEST{2}", "LIBRARYGLOBAL",
     "APPLICATION_QUERY", "REFERENCE_COLLISION_DETECTION", "PARVALUE_DESCRIPTION",
 ];
@@ -366,6 +366,11 @@ pub fn call_function(name: &str, rt: &mut dyn Rt, args: &[Expr], env: &FnEnv) ->
         }
         "STR" | "STR{2}" => str_fn(rt, args),
         "STRLEN" => Value::Num(arg_str(rt, args, 0).len() as f64),
+        // a text of the part that Archicad 29 shows in the user's language; here it is the text as the script has it
+        "_" => match args.first() {
+            Some(a) => rt.value(a),
+            None => text(Vec::new()),
+        },
         "STRSTR" => {
             let t = arg_str(rt, args, 0);
             let sub = arg_str(rt, args, 1);

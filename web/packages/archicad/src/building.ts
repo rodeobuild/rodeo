@@ -1576,18 +1576,103 @@ export function archicadDoorsStage(
   return { openings, boxed };
 }
 
+/** How far past its roof's two faces a skylight's hole is cut, mm. */
+const SKYLIGHT_PAST = 100;
+
+/** A skylight's place in the model, mm: the middle of its lower edge, on its roof's face, and its axes across (u), up the slope (v) and out of the roof (n). */
+function skylightAxes(s: Skylight, z: number): { o: Vec; u: Vec; v: Vec; n: Vec } {
+  const [c, k, cp, sp] = [Math.cos(s.azimuth), Math.sin(s.azimuth), Math.cos(s.pitch), Math.sin(s.pitch)];
+  return { o: [s.position.x * M, s.position.y * M, z], u: [c, k, 0], v: [-k * cp, c * cp, sp], n: [k * sp, -c * sp, cp] };
+}
+
 /**
- * The skylights of archicadObjects (after its doors and windows): each is a window in its story, a pane across its roof's pitch
- * rising along its azimuth, boxed; one with no size is skipped, one on no story is left out. Pushed onto `openings`.
+ * The solid a skylight takes out of its roof, as its library's cutting macro makes it: its size straight up from the roof's
+ * face, and down through the roof (`thickness`, mm) with its upper and lower edges plumb (0), square to the roof (1), level (2)
+ * or at an angle of their own, which may meet before they are through; a hole of set depths goes no deeper than those.
+ */
+export function skylightCutter(s: Skylight, z: number, thickness: number): number[] | null {
+  const { o, u, v, n } = skylightAxes(s, z);
+  const height = s.height * M;
+  const pitch = (s.pitch * 180) / Math.PI;
+  const slantOf = (edge: "upper" | "lower", plumb: number, level: number): number => {
+    const kind = surfaceParam(s.params, `AC_edge_${edge}_type`) ?? 1;
+    const deg = kind === 0 ? plumb : kind === 1 ? 90 : kind === 2 ? level : (surfaceParam(s.params, `AC_edge_${edge}_angle`) ?? 90);
+    const rad = (deg * Math.PI) / 180;
+    // an edge along the roof's own face never comes through it: it is cut square
+    return Math.abs(deg - 90) < 1e-6 || Math.sin(rad) < 0.05 ? 0 : Math.cos(rad) / Math.sin(rad);
+  };
+  const own = !!s.params.find((p) => p.name === "AC_Custom_3D_Hole")?.value;
+  const past = thickness + SKYLIGHT_PAST;
+  const depthOf = (name: string): number => (own ? Math.min((surfaceParam(s.params, name) ?? 0) * M, past) : past);
+  // how far each edge moves up the slope for each millimetre down
+  const upper = slantOf("upper", 90 + pitch, pitch);
+  const lower = -slantOf("lower", 90 - pitch, 180 - pitch);
+  const above = depthOf("gs_hole_outside_depth");
+  let downUpper = depthOf("gs_hole_edge_upper_depth");
+  let downLower = depthOf("gs_hole_edge_lower_depth");
+  // edges that meet inside the roof end where they meet
+  const meet = lower > upper ? height / (lower - upper) : Infinity;
+  const met = meet < Math.max(downUpper, downLower);
+  if (met) downUpper = downLower = meet;
+  const profile: [number, number][] = [
+    [0, above],
+    [height, above],
+  ];
+  if (upper !== 0) profile.push([height, 0]);
+  profile.push([height + upper * downUpper, -downUpper]);
+  if (!met) profile.push([lower * downLower, -downLower]);
+  if (lower !== 0) profile.push([0, 0]);
+  const ring = profile.map(([a, b]): Vec => [o[0] + v[0] * a + n[0] * b, o[1] + v[1] * a + n[1] * b, o[2] + v[2] * a + n[2] * b]);
+  const solid = sweptRing(ring, u, (-s.width * M) / 2, (s.width * M) / 2);
+  return solid && Array.from(outward(solid, WELD_MM));
+}
+
+/**
+ * The holes the skylights make in their roofs (after archicadObjects' doors and windows, before the solid element operations):
+ * each roof's body loses the solid of each skylight in it (skylightCutter). A skylight in a shell cuts nothing yet, and is counted.
+ */
+export function cutSkylightRoofs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
+  const { skip, storeyOf, elevation, made } = setup;
+  const roofs = new Map(r.construction.roofs.map((x) => [x.guid, x]));
+  const cuts = new Map<string, number[][]>();
+  for (const s of r.libparts.skylights) {
+    const storey = storeyOf(s.floor);
+    if (storey === null || !s.roof || !(s.width > 0) || !(s.height > 0)) continue;
+    const roof = roofs.get(s.roof);
+    const solid = roof ? skylightCutter(s, elevation(storey) + s.level * M, Math.max(roof.thickness * M, 1)) : null;
+    if (solid) (cuts.get(s.roof) ?? cuts.set(s.roof, []).get(s.roof)!).push(solid);
+    else skip("openings in elements other than walls and slabs (not cut)");
+  }
+  for (const [guid, solids] of cuts)
+    for (const at of made.get(guid) ?? []) {
+      const cut = cutPrisms(objects[at]!.bodies, solids);
+      if (cut) objects[at] = { ...objects[at]!, bodies: cut };
+      else skip("openings in elements other than walls and slabs (not cut)", solids.length);
+    }
+}
+
+/** A skylight as its scripts are given it: a placed part, its size its A and B, its level its height above its story. */
+export function skylightPart(s: Skylight): PlacedObject {
+  return { ...s, position: { x: s.position.x, y: s.position.y, z: s.level }, angle: s.azimuth, a: s.width, b: s.height, height: null, owner: null };
+}
+
+/**
+ * The skylights of archicadObjects (after its doors and windows): each is a window in its story, drawn by its library part's
+ * scripts (which lean it by its roof's pitch themselves) from the middle of its lower edge, turned by its azimuth, or, when they
+ * draw nothing, a pane across its roof's pitch, boxed; one with no size is skipped, one on no story is left out. Pushed onto
+ * `openings`. `parts` are the skylights as placed parts, where their runs were made with the others'.
  */
 export function skylightOpenings(
   setup: ArchicadSetup,
   skylights: readonly Skylight[],
   gdlSet: (name: string | undefined, params: readonly GdlParam[]) => PropertySets,
-  openings: Opening[]
+  openings: Opening[],
+  runOf: RunOf,
+  look: SurfaceLook,
+  parts: readonly PlacedObject[] = skylights.map(skylightPart)
 ): void {
   const { skip, classified, storeyOf, elevation, categoryOf } = setup;
-  for (const s of skylights) {
+  for (const [i, s] of skylights.entries()) {
     const storey = storeyOf(s.floor);
     if (storey === null) continue;
     const width = s.width * M;
@@ -1596,10 +1681,16 @@ export function skylightOpenings(
       skip("skylights of no size");
       continue;
     }
-    // a pane across the roof's pitch, rising along its azimuth
-    const u: Vec = [Math.cos(s.azimuth) * width, Math.sin(s.azimuth) * width, 0];
-    const v: Vec = [-Math.sin(s.azimuth) * Math.cos(s.pitch) * height, Math.cos(s.azimuth) * Math.cos(s.pitch) * height, Math.sin(s.pitch) * height];
     const z = elevation(storey) + s.level * M;
+    const part = parts[i]!;
+    const run = runOf(part, () => objectRunKeyTs(part));
+    const x: [number, number] = [Math.cos(s.azimuth), Math.sin(s.azimuth)];
+    const across = s.mirrored ? -1 : 1;
+    const bodies = run ? partBodiesOf(run, { o: [s.position.x * M, s.position.y * M, z], x: [x[0] * across, x[1] * across], y: [-x[1], x[0]] }, look) : [];
+    const empty = !!run && !bodies.length && ranClean(run);
+    // a pane across the roof's pitch, rising along its azimuth
+    const u: Vec = [x[0] * width, x[1] * width, 0];
+    const v: Vec = [-Math.sin(s.azimuth) * Math.cos(s.pitch) * height, Math.cos(s.azimuth) * Math.cos(s.pitch) * height, Math.sin(s.pitch) * height];
     const o: Vec = [s.position.x * M - u[0] / 2, s.position.y * M - u[1] / 2, z];
     openings.push({
       kind: "window",
@@ -1612,22 +1703,30 @@ export function skylightOpenings(
       width: round(width),
       height: round(height),
       sill: round(z),
-      bodies: [{ ...flatFaces(boxFaces(o, u, v, [0, 0, 50])), box: true }],
+      bodies: bodies.length || empty ? bodies : [{ ...flatFaces(boxFaces(o, u, v, [0, 0, 50])), box: true }],
     });
   }
 }
 
 /**
  * The skylights on their own, after archicadDoorsStage's doors on the same setup (archicadObjects' order), for
- * archicadDoorsWindowsWasm.check.ts: the openings they push.
+ * archicadDoorsWindowsWasm.check.ts: the holes they make in their roofs among `objects`, and the openings they push.
  */
-export function archicadSkylightsStage(r: ArchicadRead, setup: ArchicadSetup): Opening[] {
+export function archicadSkylightsStage(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): Opening[] {
+  const { materials, materialOfSurface } = setup;
+  const look: SurfaceLook = (material) => {
+    const i = materialOfSurface(material);
+    if (i === undefined) return {};
+    const m = materials[i];
+    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+  };
   const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
     const props = params.map(gdlProperty).filter((p) => p !== null);
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
   };
   const openings: Opening[] = [];
-  skylightOpenings(setup, r.libparts.skylights, gdlSet, openings);
+  cutSkylightRoofs(r, setup, objects);
+  skylightOpenings(setup, r.libparts.skylights, gdlSet, openings, runOfMaker(r, null), look);
   return openings;
 }
 
@@ -1897,7 +1996,8 @@ export function archicadObjects(
   // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
   // every placed part's run: the module runs them all in one call (gdlRoute.ts); a part it hands over, and every part when
   // no module is in use, runs in TypeScript through the library, made on the first such run
-  const routed = r.library ? routedRuns(r, r.library, [...lp.doors, ...lp.windows, ...lp.objects, ...lp.lamps]) : null;
+  const skylightParts = lp.skylights.map(skylightPart);
+  const routed = r.library ? routedRuns(r, r.library, [...lp.doors, ...lp.windows, ...lp.objects, ...lp.lamps, ...skylightParts]) : null;
   const look: SurfaceLook = (material) => {
     const i = materialOfSurface(material);
     if (i === undefined) return {};
@@ -1944,7 +2044,8 @@ export function archicadObjects(
   // the doors and windows in walls that are bodies, cut out of them once all are known (archicadDoorsWindows)
   boxed += archicadDoorsWindows(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, runOf, look, planLook, gdlSet, openings);
 
-  skylightOpenings(setup, lp.skylights, gdlSet, openings);
+  cutSkylightRoofs(r, setup, objects);
+  skylightOpenings(setup, lp.skylights, gdlSet, openings, runOf, look, skylightParts);
 
   const placed = archicadPlacedObjects(r, setup, objects, draw, outlineAttrs, runOf, look, planLook, gdlSet, objectFrame, gridMarker, panelPartsDrawn, lights);
   const { owned, markers, inViews, stamps, stairPartsDrawn } = placed;

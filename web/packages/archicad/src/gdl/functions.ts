@@ -273,6 +273,8 @@ def(["STR", "STR{2}"], (rt, args) => {
 });
 
 def(["STRLEN"], (rt, args) => argStr(rt, args, 0).length);
+// _(`text`): a text of the part that Archicad 29 shows in the user's language; here it is the text as the script has it.
+def(["_"], (rt, args) => (args.length ? rt.value(args[0]) : ""));
 def(["STRSTR"], (rt, args) => {
   const text = argStr(rt, args, 0);
   const sub = argStr(rt, args, 1);

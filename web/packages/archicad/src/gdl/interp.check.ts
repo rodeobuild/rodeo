@@ -105,6 +105,7 @@ const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= t
     set("F", F("STRSTR", S("Hello World"), S("WORLD"))),
     set("G", F("STRSUB", S("abcdef"), N(2), N(3))),
     set("H", F("STRLEN", S("abcd"))),
+    set("LOC", F("_", S("Frame"))),
   ]));
   check(get(h, "A") === "3.14", `STR("%.2", pi) is ${JSON.stringify(get(h, "A"))}`);
   check(get(h, "B") === "    3.14", `STR(pi, 8, 2) is ${JSON.stringify(get(h, "B"))}`);
@@ -112,6 +113,7 @@ const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= t
   check(get(h, "D") === "2.5", `STR(2.5) is ${JSON.stringify(get(h, "D"))}`);
   check(get(h, "E") === 7 && get(h, "F") === 0, `STRSTR case-insensitive ${get(h, "E")}, case-sensitive ${get(h, "F")}`);
   check(get(h, "G") === "bcd" && get(h, "H") === 4, `STRSUB ${get(h, "G")}, STRLEN ${get(h, "H")}`);
+  check(get(h, "LOC") === "Frame", `_("text") is the text (${get(h, "LOC")})`);
 }
 
 // ---- functions ----------------------------------------------------------------------------------

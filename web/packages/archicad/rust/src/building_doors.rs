@@ -9,11 +9,13 @@ use crate::building_placed::{out_value, placed_stage, placed_tail, ObjectSink, P
 use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
+use crate::building_draft::cut_prisms;
 use crate::building_frame::{curtain_parts, curtain_walls_stage, frame_stages};
 use crate::building_placed::own_panel_object;
-use crate::building_geom::{fnum, pt_value, pts_value, truthy};
+use crate::building_geom::{fnum, pt_value, pts_value, swept_ring, truthy};
+use crate::building_openings::OPENING_NOT_CUT;
 use crate::building_setup::{arr, text_row, Setup};
-use crate::building_solid::{solid_stage, split_mesh_surfaces, Parts};
+use crate::building_solid::{outward, solid_stage, split_mesh_surfaces, Parts, WELD_MM};
 use crate::solid_operations::SolidOperations;
 use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
@@ -27,7 +29,7 @@ use crate::libparts::{owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::properties::read_properties_value;
-use crate::run_of::{gdl_property, opening_key, part_bodies_of, ran_clean, RunOf};
+use crate::run_of::{gdl_property, object_key, opening_key, part_bodies_of, ran_clean, RunOf};
 use crate::structure_read::read_structure;
 use rodeo_format::{js, wasm::to_typescript, Obj, Value};
 use rodeo_vwx::wall_cut3d::{Frame as CutFrame, Opening as CutOpening};
@@ -411,10 +413,139 @@ pub fn doors_windows(
     Ok(DoorsOut { openings, boxed })
 }
 
-/// building.ts's skylightOpenings (archicadObjects' loop after its doors and windows): each skylight is a window in its story, a
-/// pane across its roof's pitch rising along its azimuth, boxed. One with no size is skipped ("skylights of no size"), one on
-/// a hotlinked module's story is left out. Pushed onto `openings`.
-pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings: &mut Vec<Value>, table: &PartTable) -> R<()> {
+/// How far past its roof's two faces a skylight's hole is cut, mm (building.ts SKYLIGHT_PAST).
+const SKYLIGHT_PAST: f64 = 100.0;
+
+/// building.ts's skylightCutter: the solid a skylight takes out of its roof (`thickness`, mm; `z` its roof's face there), as its
+/// library's cutting macro makes it. See there for its edges and depths.
+fn skylight_cutter(s: &Value, params: &Value, z: f64, thickness: f64) -> Option<Vec<f64>> {
+    use std::f64::consts::PI;
+    let (az, tilt) = (fnum(s.get("azimuth")), fnum(s.get("pitch")));
+    let (c, k, cp, sp) = (js::cos(az), js::sin(az), js::cos(tilt), js::sin(tilt));
+    let pos = s.get("position");
+    let o: V3 = [fnum(pos.get("x")) * MM, fnum(pos.get("y")) * MM, z];
+    let (u, v, n): (V3, V3, V3) = ([c, k, 0.0], [-k * cp, c * cp, sp], [k * sp, -c * sp, cp]);
+    let height = fnum(s.get("height")) * MM;
+    let pitch = (tilt * 180.0) / PI;
+    let number = |name: &str| surface_param(params, name).as_f64();
+    let slant_of = |edge: &str, plumb: f64, level: f64| -> f64 {
+        let kind = number(&format!("AC_edge_{edge}_type")).unwrap_or(1.0);
+        let deg = if kind == 0.0 {
+            plumb
+        } else if kind == 1.0 {
+            90.0
+        } else if kind == 2.0 {
+            level
+        } else {
+            number(&format!("AC_edge_{edge}_angle")).unwrap_or(90.0)
+        };
+        let rad = (deg * PI) / 180.0;
+        // an edge along the roof's own face never comes through it: it is cut square
+        if (deg - 90.0).abs() < 1e-6 || js::sin(rad) < 0.05 {
+            0.0
+        } else {
+            js::cos(rad) / js::sin(rad)
+        }
+    };
+    let want: Vec<u16> = "AC_Custom_3D_Hole".encode_utf16().collect();
+    let own = arr(params).iter().find(|p| units_of(p.get("name")) == want).is_some_and(|p| truthy(p.get("value")));
+    let past = thickness + SKYLIGHT_PAST;
+    let depth_of = |name: &str| if own { js::min(number(name).unwrap_or(0.0) * MM, past) } else { past };
+    // how far each edge moves up the slope for each millimetre down
+    let upper = slant_of("upper", 90.0 + pitch, pitch);
+    let lower = -slant_of("lower", 90.0 - pitch, 180.0 - pitch);
+    let above = depth_of("gs_hole_outside_depth");
+    let mut down_upper = depth_of("gs_hole_edge_upper_depth");
+    let mut down_lower = depth_of("gs_hole_edge_lower_depth");
+    // edges that meet inside the roof end where they meet
+    let meet = if lower > upper { height / (lower - upper) } else { f64::INFINITY };
+    let met = meet < js::max(down_upper, down_lower);
+    if met {
+        down_upper = meet;
+        down_lower = meet;
+    }
+    let mut profile: Vec<[f64; 2]> = vec![[0.0, above], [height, above]];
+    if upper != 0.0 {
+        profile.push([height, 0.0]);
+    }
+    profile.push([height + upper * down_upper, -down_upper]);
+    if !met {
+        profile.push([lower * down_lower, -down_lower]);
+    }
+    if lower != 0.0 {
+        profile.push([0.0, 0.0]);
+    }
+    let ring: Vec<V3> = profile.iter().map(|&[a, b]| [o[0] + v[0] * a + n[0] * b, o[1] + v[1] * a + n[1] * b, o[2] + v[2] * a + n[2] * b]).collect();
+    let width = fnum(s.get("width")) * MM;
+    swept_ring(&ring, u, -width / 2.0, width / 2.0).map(|solid| outward(&solid, WELD_MM))
+}
+
+/// building.ts's cutSkylightRoofs: the holes the skylights make in their roofs, after the doors and windows and before the solid
+/// element operations. A skylight in a shell cuts nothing yet, and is counted.
+pub(crate) fn cut_skylight_roofs(setup: &mut Setup, skylights: &[Value], roofs: &[Value], objects: &mut [Value], table: &PartTable) -> R<()> {
+    let mut cuts: Vec<(String, Vec<Vec<f64>>)> = Vec::new();
+    for s in skylights {
+        let storey = setup.story_of(s.get("floor"), &Value::Undefined);
+        let positive = |k: &str| fnum(s.get(k)) > 0.0;
+        if matches!(storey, Value::Null) || !truthy(s.get("roof")) || !positive("width") || !positive("height") {
+            continue;
+        }
+        let guid = s.get("roof");
+        let solid = match roofs.iter().find(|r| text_eq(r.get("guid"), guid)) {
+            Some(roof) => {
+                let z = fnum(&setup.elevation(&storey)?) + fnum(s.get("level")) * MM;
+                skylight_cutter(s, &table.params(s), z, js::max(fnum(roof.get("thickness")) * MM, 1.0))
+            }
+            None => None,
+        };
+        match (solid, guid.as_str()) {
+            (Some(solid), Some(g)) => match cuts.iter_mut().find(|(k, _)| k == g) {
+                Some((_, list)) => list.push(solid),
+                None => cuts.push((g.to_string(), vec![solid])),
+            },
+            _ => setup.skip(OPENING_NOT_CUT, 1.0),
+        }
+    }
+    for (guid, solids) in cuts {
+        for at in setup.made.get(&guid).cloned().unwrap_or_default() {
+            match cut_prisms(arr(objects[at].get("bodies")), &solids) {
+                Some(bodies) => {
+                    let Value::Obj(o) = &mut objects[at] else {
+                        return Err(to_typescript("an object that is not a plain object"));
+                    };
+                    let mut fields = Obj(std::mem::take(o));
+                    fields.put("bodies", Value::Arr(bodies));
+                    *o = fields.0;
+                }
+                None => setup.skip(OPENING_NOT_CUT, solids.len() as f64),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// building.ts's skylightPart: a skylight as its scripts are given it, a placed part, its size its A and B, its level its height
+/// above its story.
+fn skylight_part(s: &Value) -> Value {
+    let mut o = match s {
+        Value::Obj(kv) => Obj(kv.clone()),
+        _ => Obj::new(),
+    };
+    let pos = s.get("position");
+    o.put("position", Value::Obj(Obj::new().set("x", pos.get("x").clone()).set("y", pos.get("y").clone()).set("z", s.get("level").clone()).0));
+    o.put("angle", s.get("azimuth").clone());
+    o.put("a", s.get("width").clone());
+    o.put("b", s.get("height").clone());
+    o.put("height", Value::Null);
+    o.put("owner", Value::Null);
+    Value::Obj(o.0)
+}
+
+/// building.ts's skylightOpenings (archicadObjects' loop after its doors and windows): each skylight is a window in its story,
+/// drawn by its library part's scripts from the middle of its lower edge, turned by its azimuth, or, when they draw nothing, a
+/// pane across its roof's pitch, boxed. One with no size is skipped ("skylights of no size"), one on a hotlinked module's story is
+/// left out. Pushed onto `openings`.
+pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings: &mut Vec<Value>, runs: &mut RunOf<'_, '_>, table: &PartTable) -> R<()> {
     for s in skylights {
         let storey = setup.story_of(s.get("floor"), &Value::Undefined);
         if matches!(storey, Value::Null) {
@@ -427,12 +558,31 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
             setup.skip("skylights of no size", 1.0);
             continue;
         }
-        // a pane across the roof's pitch, rising along its azimuth
-        let (az, pitch) = (fnum(s.get("azimuth")), fnum(s.get("pitch")));
-        let u: V3 = [js::cos(az) * width, js::sin(az) * width, 0.0];
-        let v: V3 = [-js::sin(az) * js::cos(pitch) * height, js::cos(az) * js::cos(pitch) * height, js::sin(pitch) * height];
         let z = fnum(&setup.elevation(&storey)?) + fnum(s.get("level")) * MM;
+        let part = skylight_part(s);
+        let run = if runs.has_library() {
+            runs.run_of_with(object_key(&part, table), || part_in(&record_of(&part, false, table))).map_err(|_| to_typescript("a skylight's run is handed to the TypeScript"))?
+        } else {
+            None
+        };
+        let (az, pitch) = (fnum(s.get("azimuth")), fnum(s.get("pitch")));
         let pos = s.get("position");
+        let x = [js::cos(az), js::sin(az)];
+        let across = if truthy(s.get("mirrored")) { -1.0 } else { 1.0 };
+        let frame = Frame { o: [fnum(pos.get("x")) * MM, fnum(pos.get("y")) * MM, z], x: [x[0] * across, x[1] * across], y: [-x[1], x[0]] };
+        let (bodies, empty) = {
+            let held: &Setup = setup;
+            let look = |m: f64| look_of(held, m);
+            let bodies: Vec<Value> = match &run {
+                Some(r) => part_bodies_of(&r.bodies, Some(&r.materials), &frame, &look),
+                None => Vec::new(),
+            };
+            let empty = run.as_ref().is_some_and(|r| bodies.is_empty() && ran_clean(r));
+            (bodies, empty)
+        };
+        // a pane across the roof's pitch, rising along its azimuth
+        let u: V3 = [x[0] * width, x[1] * width, 0.0];
+        let v: V3 = [-js::sin(az) * js::cos(pitch) * height, js::cos(az) * js::cos(pitch) * height, js::sin(pitch) * height];
         let o: V3 = [fnum(pos.get("x")) * MM - u[0] / 2.0, fnum(pos.get("y")) * MM - u[1] / 2.0, z];
         let category = setup.category_of(s.get("layer"))?;
         let lname = lib_name(s, table);
@@ -453,8 +603,12 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
                 props = props.set(k, v);
             }
         }
-        let faces = box_faces(o, u, v, [0.0, 0.0, 50.0]);
-        let body = Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).0);
+        let bodies = if bodies.is_empty() && !empty {
+            let faces = box_faces(o, u, v, [0.0, 0.0, 50.0]);
+            vec![Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).0)]
+        } else {
+            bodies
+        };
         openings.push(Value::Obj(
             Obj::new()
                 .set("kind", "window")
@@ -467,7 +621,7 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
                 .set("width", round3(width))
                 .set("height", round3(height))
                 .set("sill", round3(z))
-                .set("bodies", Value::Arr(vec![body]))
+                .set("bodies", Value::Arr(bodies))
                 .0,
         ));
     }
@@ -693,6 +847,10 @@ pub(crate) fn objects_stages(
     let walls_now = arr(construction.get("walls"));
     let lp: &Value = &arch.libparts;
     let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing, &arch.table)?;
+    // the skylights' holes in their roofs, before the roofs are written out below
+    if flags.skylights {
+        cut_skylight_roofs(setup, arr(lp.get("skylights")), arr(construction.get("roofs")), objects, &arch.table)?;
+    }
     // the objects so far (the curtain walls and the doors) are written as they are made, in order, when the model is streamed: the
     // placed stage below writes the rest the same way, so the doors' Values are not held through it
     if let Some(s) = stream.as_deref_mut() {
@@ -705,7 +863,7 @@ pub(crate) fn objects_stages(
         return Ok(ObjectsOut::cut());
     }
     if flags.skylights {
-        skylight_openings(setup, arr(lp.get("skylights")), &mut openings, &arch.table)?;
+        skylight_openings(setup, arr(lp.get("skylights")), &mut openings, &mut runs, &arch.table)?;
     }
     if cut == 14 {
         return Ok(ObjectsOut::cut());

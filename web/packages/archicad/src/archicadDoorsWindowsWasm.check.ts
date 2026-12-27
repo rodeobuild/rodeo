@@ -68,7 +68,7 @@ function tsDoors(arch: ArchicadRead, made?: { doors?: any[]; windows?: any[]; sk
   // the module splits the meshes' surfaces before the doors where no solid operations run (building_doors.rs objects_stages)
   splitMeshSurfaces(objects, meshSurfaces);
   const doors = archicadDoorsStage(r, setup, objects, draw, stage.hosts, stage.moduleCopyWalls);
-  const openings = skylights ? [...doors.openings, ...archicadSkylightsStage(r, setup)] : doors.openings;
+  const openings = skylights ? [...doors.openings, ...archicadSkylightsStage(r, setup, objects)] : doors.openings;
   return { objects, drawing, openings, boxed: doors.boxed, setup, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls };
 }
 
@@ -190,7 +190,23 @@ for (const path of projects) {
     ["a skylight whose azimuth is past a full turn", (s) => ({ ...s, azimuth: 7 * Math.PI + 0.25 })],
     ["a skylight with a library part and a layer", (s) => ({ ...s, libPart: { name: "  Roof light  " }, layer: 2 })],
     ["a skylight with a NaN level", (s) => ({ ...s, level: Number.NaN })],
+    ["a skylight in a roof that isn't there", (s) => ({ ...s, roof: "no-such-roof" })],
   ];
+  // in the project's first roof, at the middle of its pivot line, its hole's edges each way its part can set them
+  const roof = arch.construction.roofs[0];
+  if (roof) {
+    const { begin: b, end: e } = roof.pivot;
+    const inRoof = { roof: roof.guid, floor: roof.floor, position: { x: (b.x + e.x) / 2, y: (b.y + e.y) / 2 }, level: roof.level + roof.thickness / Math.cos(roof.slope), pitch: roof.slope, azimuth: Math.atan2(e.y - b.y, e.x - b.x) + (roof.side === 1 ? 0 : Math.PI) };
+    const set = (values: Record<string, unknown>) => Object.entries(values).map(([name, value]) => ({ name, type: "real", code: 3, value, dims: null, flags: 0 }));
+    skyCases.push(
+      ["a skylight in a roof", (s) => ({ ...s, ...inRoof })],
+      ["a skylight with plumb edges", (s) => ({ ...s, ...inRoof, mirrored: true, params: set({ AC_edge_upper_type: 0, AC_edge_lower_type: 0 }) })],
+      ["a skylight with level edges", (s) => ({ ...s, ...inRoof, params: set({ AC_edge_upper_type: 2, AC_edge_lower_type: 2 }) })],
+      ["a skylight whose edges meet", (s) => ({ ...s, ...inRoof, height: 0.1, params: set({ AC_edge_upper_type: 3, AC_edge_upper_angle: 140, AC_edge_lower_type: 3, AC_edge_lower_angle: 120 }) })],
+      ["a skylight with a hole of set depths", (s) => ({ ...s, ...inRoof, params: set({ AC_Custom_3D_Hole: true, gs_hole_outside_depth: 0.02, gs_hole_edge_upper_depth: 0.03, gs_hole_edge_lower_depth: 0.05 }) })],
+      ["a skylight drawn by a window's scripts", (s) => ({ ...s, ...inRoof, libPart: windows0[0]?.libPart ?? null, params: windows0[0]?.params ?? [] })]
+    );
+  }
   const skyNames: string[] = [];
   const fileSky = modAnswer(bytes, undefined, 340);
   if (fileSky === null) {

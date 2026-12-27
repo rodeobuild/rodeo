@@ -17,7 +17,7 @@ use rodeo_format::{js, polyclip, Obj, Value};
 type Ring = polyclip::Ring;
 type Poly = polyclip::Poly;
 
-const OPENING_NOT_CUT: &str = "openings in elements other than walls and slabs (not cut)";
+pub(crate) const OPENING_NOT_CUT: &str = "openings in elements other than walls and slabs (not cut)";
 
 /// A list of (key, list) pairs in insertion order (a JavaScript Map of lists): the list for `k`, made when first asked.
 fn list_for<'a, K: PartialEq, T>(map: &'a mut Vec<(K, Vec<T>)>, k: K) -> &'a mut Vec<T> {
