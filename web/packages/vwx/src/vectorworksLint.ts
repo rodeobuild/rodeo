@@ -40,7 +40,7 @@ const LAYOUTS: Readonly<Record<number, (d: Uint8Array, year: number) => boolean>
   43: (d, year) => year < 2025 || d.subarray(0x130, 0x142).every((b) => b === 0),
   // layers of a wall, slab or style: a block each
   69: (d, year) => d.length === 0x52 + by(year, [[2021, 284], [2023, 294], [2026, 296]]) * u16(d, 0x50) + (year >= 2026 ? 2 : 0),
-  // styles of slabs, slab plug-ins and walls
+  // styles of roofs, slabs and walls
   102: (d, year) => d.length >= leastStyle(year),
   107: (d, year) => d.length >= leastStyle(year),
   127: (d, year) => d.length >= leastStyle(year),
@@ -86,8 +86,12 @@ const ATTACHED: Readonly<Record<number, readonly string[]>> = {
   81: ["svwr|IhPO"],
   84: ["SCDT", "114"],
   86: ["48", "ldom", "ccDT", "ttwr"],
+  // a style of its own kind: a roof's, a slab's and a wall's
+  102: ["frew"],
+  107: ["lsew", "70"],
   116: ["ldom"],
   122: ["ndpv"],
+  127: ["lwew"],
 };
 
 /** What is wrong with one record for its type in `year`. */
@@ -103,7 +107,7 @@ function objectFaults(n: FormNode, under: number, year: number): string[] {
   for (const need of ATTACHED[type] ?? []) if (!need.split("|").some((k) => has.has(k))) out.push(`a record of type ${type} has no ${need.replaceAll("|", " or ")} attached`);
   if (type === 11 && n.aux.every((a) => typeOf(a.data) === 48)) out.push("a group has nothing attached");
   if (type === 68) out.push(...wallFaults(n, year));
-  // the ones of a dictionary and of a dimension style are drawn lines alone
+  // the ones of a dictionary and of a NURBS curve are drawn lines alone
   if (type === 114 && under !== DICTIONARY && under !== 111 && !hasPart(n.data)) out.push("a body has no Parasolid part");
   return out;
 }

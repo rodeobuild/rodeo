@@ -362,7 +362,7 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
     const list = form.document.find((n) => typeOf(n.data) === 57)!;
     const styles = form.document.filter((n) => STYLES.includes(typeOf(n.data)));
     const wall = styles.find((n) => typeOf(n.data) === 127)!;
-    // a named wall style of three layers beside the defaults, and slab styles with no layers and materials in the old bytes
+    // a named wall style of three layers beside the defaults, and roof and slab styles with no layers
     const index = Math.max(...older.map((d) => u16(d, 0x1a))) + 1;
     const three = oldStyle(wall.data, length, 300);
     setU16(three, 0x1a, index);
@@ -381,6 +381,8 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
     check(bodies === "102:749, 107:749, 127:1013 named, 127:837", `  at 2026's length, the named one with its three layers (${bodies})`);
     check(made.every((d) => f64(d, 0x5b) === (u16(d, 0x1a) ? 300 : 139.7)), "  and as thick as they were");
     const layers = readForm(recordsOf(out))!.document.filter((n) => typeOf(n.data) === 102).map((n) => n.aux.find((a) => typeOf(a.data) === 69)!.data);
+    const kinds = readForm(recordsOf(out))!.document.filter((n) => STYLES.includes(typeOf(n.data))).map((n) => `${typeOf(n.data)}:${["frew", "lsew", "lwew"].filter((t) => n.aux.some((a) => tagOf(a.data) === t)).join()}`).sort().join(" ");
+    check(kinds === "102:frew 107:lsew 127:lwew", `  each default of its own kind: a roof's, a slab's, a wall's (${kinds})`);
     check(layers.length === 1 && f64(layers[0], 0xec) - f64(layers[0], 0xf4) === 139.7, "  the layer given to one that had none as thick as it is");
   }
 }

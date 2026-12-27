@@ -16,7 +16,7 @@ import { recordsForYear } from "./yearExport.ts";
 const COMPONENTS = 69;
 const WALL = 68;
 const WALL_STYLE = 127;
-/** slab styles, slab plug-ins' styles and wall styles */
+/** roof styles, slab styles and wall styles */
 const STYLES: ReadonlySet<number> = new Set([102, 107, WALL_STYLE]);
 
 /** The first year these steps lead to: 2022's plug-ins and symbol definitions aren't worked out. */
@@ -200,7 +200,7 @@ function componentsFor(d: Uint8Array, year: number, wall: boolean): Uint8Array {
   return forYear(out, year);
 }
 
-// ---- wall and slab styles (102, 107, 127) ----------------------------------------------------------------------
+// ---- roof, slab and wall styles (102, 107, 127) ----------------------------------------------------------------------
 
 /** a style is this long at the most before 2022, its thickness at +0x0c of it and, in a wall's, another distance at +0x38 */
 const OLD_STYLE = 80;
@@ -234,7 +234,7 @@ function ofLayers(style: Uint8Array, count: number): Uint8Array {
   return out;
 }
 
-/** The texts of a style's materials ("frew", "lsew", "lwew") are UTF-16 with a mark from 2018 on, the first at +0x8b, and bytes before. */
+/** The texts of a style's materials ("frew" of a roof's, "lsew" of a slab's, "lwew" of a wall's) are UTF-16 with a mark from 2018 on, the first at +0x8b, and bytes before. */
 const MATERIALS: ReadonlySet<string> = new Set(["frew", "lsew", "lwew"]);
 const oldMaterials = (a: FormNode): boolean => typeOf(a.data) === 76 && MATERIALS.has(tagOf(a.data)) && !(a.data[0x8b] === 0xff && a.data[0x8c] === 0xfe);
 

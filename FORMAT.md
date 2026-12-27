@@ -947,7 +947,7 @@ Vectorworks is known to need.
   81 svwr; 84 SCDT, a body (114) and ttwr; 86 a 48, ldom, ccDT and ttwr; 116 ldom;
   122 ndpv.
 * **A body (114)** has a Parasolid part (section 19), but for those of a dictionary
-  (76) and of a dimension style (111). Bit 0x08 at +0x51 says it is closed, not a sheet.
+  (76) and of a NURBS curve (111). Bit 0x08 at +0x51 says it is closed, not a sheet.
   Its lengths are in units of 10 m (1 mm is 1e-4).
 
 **Tagged dictionaries (`TDMD`)**, all 33,253 of them read this way: +0x50 `TDMD`, u16 5,
@@ -1004,7 +1004,8 @@ year has them when the drawing is saved (from 2023 on): the steps of §1.5 run t
 way, for 16, 31, 43, 69, 71, 86, 102, 107, 122, 127 and the lists 54, 65 and 78. The
 2022 saves of the corpus's four cases come out as Vectorworks' 2026 saves of them.
 
-* **Styles (102 slab, 107 slab plug-in, 127 wall)** by year, the default's body in bytes:
+* **Styles (102 roof, 107 slab, 127 wall; their materials' settings are `frew`, `lsew`
+  and `lwew` in all 1,163 styles of the files above, and a 107 has a 70 too)** by year, the default's body in bytes:
   72 to 2017, 74 from 2018 to 2021, 450 in 2022, 683 in 2023, 729 in 2024 and 2025,
   749 in 2026, 754 in 2027; a wall style has a layer's worth more for each of its layers
   (84 in 2022, 88 after): 837 for the default in 2026. The old bodies have the thickness (f64)
@@ -1015,7 +1016,7 @@ way, for 16, 31, 43, 69, 71, 86, 102, 107, 122, 127 and the lists 54, 65 and 78.
   old bytes aren't worked out, so those come out as the default's.
 * **Lists (54, 57, 65, 78)** are 156 bytes: after the common fields 24 zeros, an empty box, 4 zeros, two
   pointers. Read from an older file they lack the u32 at +0x88 (152), or are 136.
-* **A slab (71)** has 39 zeros more at its end from 2023 on (270 bytes before, 309
+* **A slab or roof face (71)** has 39 zeros more at its end from 2023 on (270 bytes before, 309
   after); likely, as no slab is here saved both ways.
 * The texts of `frew`, `lsew` and `lwew` are UTF-16 from 2018, 8-bit before.
 
