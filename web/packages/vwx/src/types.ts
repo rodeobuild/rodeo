@@ -2782,8 +2782,8 @@ export interface EditSession {
   /**
    * Replace objects with new shapes in one step: the shapes take the first
    * object's place (same layer or group, same stacking), class and
-   * attributes, and the first shape keeps its id. One line, arc, polygon or polyline replaced by
-   * one such shape keeps its line markers too. Returns the new ids.
+   * attributes, and the first shape keeps its id, name, data records and drop shadow. One line, arc,
+   * polygon or polyline replaced by one such shape keeps its line markers too. Returns the new ids.
    */
   replaceObjects(ids: string[], shapes: NewShape[]): string[];
   /**

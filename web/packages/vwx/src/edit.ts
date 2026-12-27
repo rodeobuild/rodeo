@@ -4752,14 +4752,23 @@ export class Session implements EditSession {
     if (!shapes.length) throw new Error("no shapes to replace them with");
     // one marked object reshaped keeps its arrowheads (which piece of several would take which end isn't clear)
     const markers = recs.length === 1 && shapes.length === 1 && MARKED_TYPES.has(TYPE_OF_KIND[shapes[0].kind]) ? readMarkers(recs[0]) : null;
-    if (markers) {
-      return this.batch(() => {
-        const out = this.replaceShapes(recs, shapes);
-        this.setLineMarkers(out, markers);
-        return out;
-      });
-    }
-    return this.replaceShapes(recs, shapes);
+    // the first object's data records and drop shadow go to the first shape, which is the same object (a plug-in object's
+    // own parameters end with it)
+    const kept = recs[0].children
+      .slice(0, auxCount(recs[0]))
+      .filter((c) => c.type === DROP_SHADOW || (c.type === RECORD && !this.doc.formatDef(recordFormat(c.data))?.parametric))
+      .map((c) => c.data.slice());
+    if (!markers && !kept.length) return this.replaceShapes(recs, shapes);
+    return this.batch(() => {
+      const out = this.replaceShapes(recs, shapes);
+      if (markers) this.setLineMarkers(out, markers);
+      if (kept.length) {
+        const p = this.plan();
+        this.addAuxes(p, this.object(out[0]!), kept);
+        this.commit(p, "objects", [out[0]!]);
+      }
+      return out;
+    });
   }
 
   private replaceShapes(recs: Rec[], shapes: NewShape[]): string[] {
@@ -4776,10 +4785,11 @@ export class Session implements EditSession {
       const d = writeGeometry(made[0], shape);
       // a light's height is above the layer (2D shapes have none)
       liftRecord(d, TYPE_OF_KIND[shape.kind], elevation);
-      setU16(d, 0x1a, 0);
+      // the first piece is the same object, with its name and id
+      setU16(d, 0x1a, i === 0 ? u16(first.data, 0x1a) : 0);
+      if (i === 0) d.set(first.data.subarray(0x38, 0x48), 0x38);
       setU32(d, 0x20, first.classIndex);
       if (drawable) d.set(first.data.subarray(0x50, ATTR_END), 0x50);
-      if (i === 0) d.set(first.data.subarray(0x38, 0x48), 0x38); // the first piece is the same object
       if (i === shapes.length - 1 && !first.hasNext) setNext(d, false);
       made[0] = d;
       block.push(...made);
