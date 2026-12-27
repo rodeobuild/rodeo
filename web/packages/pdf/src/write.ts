@@ -51,7 +51,7 @@ import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
-import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
+import { glyphWidth, infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
 const MM_PER_INCH = 25.4;
 const PT_PER_MM = 72 / MM_PER_INCH;
@@ -1206,7 +1206,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     }
     if (penAlpha < 1) ops.push(`/${stateName(ctx, penAlpha, penAlpha)} gs`);
     ops.push(`${item.style?.pen ? rgbOperands(item.style.pen) : a ? rgb(ctx, a.penFore) : BLACK} rg`);
-    pushAll(ops, textOps(g, f, ctx));
+    pushAll(ops, textOps(g, f, ctx, true, item.clip));
     ops.push("Q");
     return ops.join("\n");
   }
@@ -1280,12 +1280,75 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   return [...under, ops.join("\n"), ...over, ...(stroke ? [stroke] : []), ...marks].join("\n");
 }
 
+/** A text matrix for a line at (x, y) in points, running along (cos, sin). */
+function textMatrix(cos: number, sin: number, x: number, y: number): string {
+  return `${num(cos)} ${num(sin)} ${num(-sin)} ${num(cos)} ${num(x)} ${num(y)}`;
+}
+
+/** A line of plain ASCII, the characters the Helvetica faces set one byte each (no tab, control or extended character). */
+const PLAIN_ASCII = /^[\x20-\x7e]+$/;
+
+/**
+ * The runs of a plain ASCII line that the clip lets show, each with its text and the point it starts at in points, or null
+ * when the line isn't plain or its characters all lie inside the clip (drawn as one). A character is shown when its box
+ * (its advance along the baseline, from a quarter of its size below the line to four fifths above) meets the clip's
+ * rectangle; the rest is left out of the file's text, where a viewer would copy it, as it is left out of the picture.
+ * `size` is the font's size in points, `wide` its narrowing (1 for none): only the advance is narrowed, not the height.
+ */
+function visibleRuns(text: string, x: number, y: number, cos: number, sin: number, size: number, wide: number, bold: boolean, clip: Clip, f: Frame): { text: string; x: number; y: number }[] | null {
+  if (!PLAIN_ASCII.test(text)) return null;
+  const x0 = Math.min(clip.x0 * f.k + f.ox, clip.x1 * f.k + f.ox);
+  const x1 = Math.max(clip.x0 * f.k + f.ox, clip.x1 * f.k + f.ox);
+  const y0 = Math.min(clip.y0 * f.k + f.oy, clip.y1 * f.k + f.oy);
+  const y1 = Math.max(clip.y0 * f.k + f.oy, clip.y1 * f.k + f.oy);
+  const shown: boolean[] = [];
+  const starts: number[] = [];
+  let s = 0;
+  for (const ch of text) {
+    const w = (glyphWidth(ch.charCodeAt(0), bold) / 1000) * size * wide;
+    const ox = x + s * cos;
+    const oy = y + s * sin;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const along of [0, w]) {
+      for (const across of [-0.25 * size, 0.8 * size]) {
+        const px_ = ox + along * cos - across * sin;
+        const py_ = oy + along * sin + across * cos;
+        minX = Math.min(minX, px_);
+        maxX = Math.max(maxX, px_);
+        minY = Math.min(minY, py_);
+        maxY = Math.max(maxY, py_);
+      }
+    }
+    shown.push(maxX >= x0 && minX <= x1 && maxY >= y0 && minY <= y1);
+    starts.push(s);
+    s += w;
+  }
+  if (shown.every(Boolean)) return null;
+  const runs: { text: string; x: number; y: number }[] = [];
+  let i = 0;
+  const chars = [...text];
+  while (i < chars.length) {
+    if (!shown[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < chars.length && shown[j]) j++;
+    runs.push({ text: chars.slice(i, j).join(""), x: x + starts[i] * cos, y: y + starts[i] * sin });
+    i = j;
+  }
+  return runs;
+}
+
 /**
  * A text object for a text geometry, in the current colour and rendering mode: in Helvetica, bold
  * or oblique as the text is, a narrow font (isNarrowFont) set NARROW_SCALE % as wide, and each
  * line underlined (a filled bar, as Helvetica places one) when the text is.
  */
-function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted = true): string[] {
+function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted = true, clip?: Clip): string[] {
   const fontPt = Math.max(MIN_FONT_PT, g.size * f.k);
   const face: Face = g.bold ? (g.italic ? "F4" : "F2") : g.italic ? "F3" : "F1";
   const narrow = isNarrowFont(g.fontIndex === undefined ? undefined : ctx.fonts[g.fontIndex]);
@@ -1305,12 +1368,25 @@ function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted
     const back = share * w;
     const x = line.x * f.k + f.ox - back * cos;
     const y = line.y * f.k + f.oy - back * sin;
-    const at = `${num(cos)} ${num(sin)} ${num(-sin)} ${num(cos)} ${num(x)} ${num(y)}`;
-    ops.push(`${at} Tm`);
-    for (const p of pieces) {
-      if (p.font !== current) ops.push(`/${p.font} ${num(fontPt)} Tf`);
-      current = p.font;
-      ops.push(`${p.bytes} Tj`);
+    const at = textMatrix(cos, sin, x, y);
+    const runs = clip ? visibleRuns(line.text, x, y, cos, sin, fontPt, wide, face === "F2" || face === "F4", clip, f) : null;
+    if (!runs) {
+      ops.push(`${at} Tm`);
+      for (const p of pieces) {
+        if (p.font !== current) ops.push(`/${p.font} ${num(fontPt)} Tf`);
+        current = p.font;
+        ops.push(`${p.bytes} Tj`);
+      }
+    } else {
+      // a character the clip leaves out of the picture is left out of the text too (a word cut by a viewport's edge)
+      for (const run of runs) {
+        ops.push(`${textMatrix(cos, sin, run.x, run.y)} Tm`);
+        for (const p of ctx.text.pieces(run.text, face, false)) {
+          if (p.font !== current) ops.push(`/${p.font} ${num(fontPt)} Tf`);
+          current = p.font;
+          ops.push(`${p.bytes} Tj`);
+        }
+      }
     }
     if (g.underline) bars.push("q", `${at} cm`, `0 ${num(-UNDERLINE_AT * fontPt)} ${num(w)} ${num(-UNDERLINE_WEIGHT * fontPt)} re f`, "Q");
   }

@@ -13,7 +13,7 @@
 //! write.ts throws. Anything the module would give differently from the TypeScript (a group the file lacks, a read the
 //! TypeScript does by accident) is handed to the TypeScript with to_typescript.
 
-use super::pdf_text::{spec_value, FontObject, PdfText, Piece, TextFonts};
+use super::pdf_text::{glyph_width, spec_value, FontObject, PdfText, Piece, TextFonts};
 use super::write_image::{picture_kind_of, pdf_image, Image};
 use super::util;
 use rodeo_format::{js, Obj, Value};
@@ -644,9 +644,82 @@ fn clip_text(clip: &Option<Clip>, f: &Frame) -> String {
 
 // ---- text ---------------------------------------------------------------------------------------------------
 
+/// textMatrix: a text matrix for a line at (x, y) in points, running along (cos, sin).
+fn text_matrix_into(out: &mut String, cos: f64, sin: f64, x: f64, y: f64) {
+    push_num(out, cos);
+    out.push(' ');
+    push_num(out, sin);
+    out.push(' ');
+    push_num(out, -sin);
+    out.push(' ');
+    push_num(out, cos);
+    out.push(' ');
+    push_num(out, x);
+    out.push(' ');
+    push_num(out, y);
+}
+
+/// visibleRuns(text, x, y, cos, sin, size, wide, bold, clip, f): the runs of a plain ASCII line the clip lets show, each with
+/// its text and the point it starts at, or None when the line isn't plain or all of it lies inside the clip. A character is
+/// shown when its box (its advance along the baseline, from a quarter of its size below the line to four fifths above) meets
+/// the clip's rectangle.
+fn visible_runs(text: &str, x: f64, y: f64, cos: f64, sin: f64, size: f64, wide: f64, bold: bool, clip: &Clip, f: &Frame) -> Option<Vec<(String, f64, f64)>> {
+    if text.is_empty() || !text.chars().all(|c| (' '..='~').contains(&c)) {
+        return None;
+    }
+    let cx0 = clip.b.x0 * f.k + f.ox;
+    let cx1 = clip.b.x1 * f.k + f.ox;
+    let cy0 = clip.b.y0 * f.k + f.oy;
+    let cy1 = clip.b.y1 * f.k + f.oy;
+    let (x0, x1) = (cx0.min(cx1), cx0.max(cx1));
+    let (y0, y1) = (cy0.min(cy1), cy0.max(cy1));
+    let mut shown: Vec<bool> = Vec::with_capacity(text.len());
+    let mut starts: Vec<f64> = Vec::with_capacity(text.len());
+    let mut s = 0.0;
+    for ch in text.chars() {
+        let w = (glyph_width(ch as u32 as f64, bold) / 1000.0) * size * wide;
+        let ox = x + s * cos;
+        let oy = y + s * sin;
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+        for along in [0.0, w] {
+            for across in [-0.25 * size, 0.8 * size] {
+                let px_ = ox + along * cos - across * sin;
+                let py_ = oy + along * sin + across * cos;
+                min_x = min_x.min(px_);
+                max_x = max_x.max(px_);
+                min_y = min_y.min(py_);
+                max_y = max_y.max(py_);
+            }
+        }
+        shown.push(max_x >= x0 && min_x <= x1 && max_y >= y0 && min_y <= y1);
+        starts.push(s);
+        s += w;
+    }
+    if shown.iter().all(|&b| b) {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut runs: Vec<(String, f64, f64)> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !shown[i] {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < chars.len() && shown[j] {
+            j += 1;
+        }
+        let run: String = chars[i..j].iter().collect();
+        runs.push((run, x + starts[i] * cos, y + starts[i] * sin));
+        i = j;
+    }
+    Some(runs)
+}
+
 /// textOps(g, f, ctx, counted): a text object in the current colour, in Helvetica (bold or oblique as the text is), a
 /// narrow font set NARROW_SCALE % as wide, each line underlined when the text is.
-fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<()> {
+fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool, clip: &Option<Clip>) -> Res<()> {
     let Geom::Text { lines, size, angle, h_align, font_index, bold, italic, underline } = g else {
         return Ok(());
     };
@@ -701,42 +774,69 @@ fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -
         let back = share * w;
         let x = lx * f.k + f.ox - back * cos;
         let y = ly * f.k + f.oy - back * sin;
-        at.clear();
-        push_num(&mut at, cos);
-        at.push(' ');
-        push_num(&mut at, sin);
-        at.push(' ');
-        push_num(&mut at, -sin);
-        at.push(' ');
-        push_num(&mut at, cos);
-        at.push(' ');
-        push_num(&mut at, x);
-        at.push(' ');
-        push_num(&mut at, y);
-        {
-            let o = l.start();
-            o.push_str(&at);
-            o.push_str(" Tm");
-        }
-        for p in &pieces {
-            if p.font != current {
-                let o = l.start();
-                o.push('/');
-                o.push_str(&p.font);
-                o.push(' ');
-                push_num(o, font_pt);
-                o.push_str(" Tf");
+        let mut line_at = String::with_capacity(64);
+        text_matrix_into(&mut line_at, cos, sin, x, y);
+        // a plain line a clip cuts is written a run at a time, the characters the clip leaves out dropped (textOps' visibleRuns)
+        let runs = match clip {
+            Some(c) => visible_runs(text, x, y, cos, sin, font_pt, wide, face == "F2" || face == "F4", c, f),
+            None => None,
+        };
+        match runs {
+            None => {
+                at.clear();
+                text_matrix_into(&mut at, cos, sin, x, y);
+                {
+                    let o = l.start();
+                    o.push_str(&at);
+                    o.push_str(" Tm");
+                }
+                for p in &pieces {
+                    if p.font != current {
+                        let o = l.start();
+                        o.push('/');
+                        o.push_str(&p.font);
+                        o.push(' ');
+                        push_num(o, font_pt);
+                        o.push_str(" Tf");
+                    }
+                    current.clone_from(&p.font);
+                    let o = l.start();
+                    o.push_str(&p.bytes);
+                    o.push_str(" Tj");
+                }
             }
-            current.clone_from(&p.font);
-            let o = l.start();
-            o.push_str(&p.bytes);
-            o.push_str(" Tj");
+            Some(runs) => {
+                for (run_text, rx, ry) in &runs {
+                    at.clear();
+                    text_matrix_into(&mut at, cos, sin, *rx, *ry);
+                    {
+                        let o = l.start();
+                        o.push_str(&at);
+                        o.push_str(" Tm");
+                    }
+                    let run_units: Vec<u16> = run_text.encode_utf16().collect();
+                    for p in ctx.text.pieces(&run_units, face, false) {
+                        if p.font != current {
+                            let o = l.start();
+                            o.push('/');
+                            o.push_str(&p.font);
+                            o.push(' ');
+                            push_num(o, font_pt);
+                            o.push_str(" Tf");
+                        }
+                        current.clone_from(&p.font);
+                        let o = l.start();
+                        o.push_str(&p.bytes);
+                        o.push_str(" Tj");
+                    }
+                }
+            }
         }
         if *underline {
             bars.push("q");
             {
                 let o = bars.start();
-                o.push_str(&at);
+                o.push_str(&line_at);
                 o.push_str(" cm");
             }
             let o = bars.start();
@@ -787,7 +887,7 @@ fn shadow_ops(items: &[Item], i: usize, per_inch: f64, f: &Frame, ctx: &mut Ctx)
     for item in &run {
         let g = &item.geom;
         match g {
-            Geom::Text { .. } => text_into(&mut texts, g, f, ctx, false)?,
+            Geom::Text { .. } => text_into(&mut texts, g, f, ctx, false, &None)?,
             Geom::Image { b, .. } => path_into(&mut filled, &box_outline(b), f),
             _ => {
                 let fill_here = match item.attrs {
@@ -1245,7 +1345,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         let o = l.start();
         o.push_str(&pen);
         o.push_str(" rg");
-        text_into(l, g, f, ctx, true)?;
+        text_into(l, g, f, ctx, true, &item.clip)?;
         l.push("Q");
         return Ok(());
     }
