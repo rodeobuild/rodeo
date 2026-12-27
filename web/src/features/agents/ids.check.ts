@@ -1,5 +1,5 @@
-// Checks the agents' tools that take lists of ids (copy_objects, the editor's select and zoom_to): a missing or
-// wrongly typed id is refused by name, never dropped. Run from web/: npx tsx src/features/agents/ids.check.ts
+// Checks the agents' tools that take lists of ids (copy_objects, the editor's select and zoom_to) and numbers: a missing or
+// wrongly typed id, or a number sent as text, is refused by name, never dropped or read as a default. Run from web/: npx tsx src/features/agents/ids.check.ts
 // The harness is the one drawings.check.ts uses.
 // which only Vite loads, so they are loaded through Vite's SSR loader after the browser globals
 // below are stubbed. Nothing is drawn: fake drawing handles wrap real sessions.
@@ -110,5 +110,17 @@ check(badNum !== null && /42|2/.test(badNum), `copy_objects: a number id is refu
 const badStr = await rejectionOf(copyTool.run({ from: "A.vwx", ids: "rect" }, ctxInto(refB)));
 check(badStr !== null, `copy_objects: ids given as one string is refused (${badStr})`);
 check(sessB.doc.objects(layerB).length === bBefore && sessB.undoDepth === bUndo, "copy_objects: the refused calls copied nothing");
+// numbers sent as text are refused, not read as the default
+const docTool = tools.toolsFor(false).find((t) => t.spec.function.name === "doc") as any;
+const limitMsg = await rejectionOf(docTool.run({ method: "objects", args: [layerA], limit: "1" }, ctxInto(refA)));
+check(limitMsg !== null && /number/.test(limitMsg), `doc: a limit sent as text is refused, not read as 200 (${limitMsg})`);
+const offsetMsg = await rejectionOf(copyTool.run({ from: "A.vwx", ids: [rectA], offset: ["5", 0] }, ctxInto(refB)));
+check(offsetMsg !== null && /number/.test(offsetMsg), `copy_objects: an offset sent as text is refused, not read as 0 (${offsetMsg})`);
+const outOk = await copyTool.run({ from: "A.vwx", ids: [rectA], offset: [500, 0] }, ctxInto(refB));
+check(!outOk.error, "copy_objects: a numeric offset still copies");
+// an export's layer list with a number in it is refused, not read as "all the layers"
+const exportTool = tools.toolsFor(false).find((t) => t.spec.function.name === "export_file") as any;
+const layerMsg = await rejectionOf(exportTool.run({ format: "svg", layerIds: [5] }, ctxInto(refA)));
+check(layerMsg !== null && /ids must be text/.test(layerMsg), `export_file: a layer id that is a number is refused, not all layers (${layerMsg})`);
 console.log(failures ? `${failures} failed` : "all ok");
 process.exit(failures ? 1 : 0);

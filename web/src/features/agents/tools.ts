@@ -219,8 +219,11 @@ function str(v: unknown, name: string): string {
   return v;
 }
 
+/** A number argument: the fallback when it is left out, refused by value when it is not a number (a "4000" would be the default). */
 function num(v: unknown, fallback: number): number {
-  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  if (v === undefined || v === null) return fallback;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  throw new Error(`a number is needed, not ${JSON.stringify(v)}`);
 }
 
 function vec3(v: unknown): Vec3 | undefined {
@@ -1168,7 +1171,7 @@ const TOOLS: Tool[] = [
         minutes: { type: "number", description: "path traced only: at most this long, default 3" },
       },
     ),
-    label: (a) => `Rendering ${num(a.width, 1920)}×${num(a.height, 1080)}${a.engine === "pathtraced" ? ", path traced" : ""}`,
+    label: (a) => `Rendering ${typeof a.width === "number" ? a.width : 1920}×${typeof a.height === "number" ? a.height : 1080}${a.engine === "pathtraced" ? ", path traced" : ""}`,
     needs: "window",
     async run(a, ctx) {
       const pic = await renderLook(ctx.app, {
@@ -1398,7 +1401,7 @@ const TOOLS: Tool[] = [
       const format = a.format as Format;
       if (!FORMATS.includes(format)) throw new Error(`format is one of ${FORMATS.join(", ")}`);
       const name = (typeof a.name === "string" && a.name.trim() ? a.name.trim() : baseName(ctx)).replace(/[\\/:*?"<>|]+/g, "-");
-      const file = await exportFile(ctx.drawing(), format, ids(a.layerIds), name, num(a.widthPx, 3000), ctx.app);
+      const file = await exportFile(ctx.drawing(), format, idList(a.layerIds), name, num(a.widthPx, 3000), ctx.app);
       if (a.download === true) downloadBlob(file.name, file.blob);
       const images = format === "png" ? [{ ...(await blobPicture(file.blob)), caption: file.name }] : undefined;
       return { text: `Made ${file.name} (${Math.round(file.blob.size / 1024)} KB); it is in the chat for the user to download.`, files: [file], images };
