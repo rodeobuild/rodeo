@@ -1,7 +1,7 @@
 {
   "name": "@rodeo.build/mcad",
   "version": "0.1.2",
-  "description": "Read SolidWorks, Inventor, Fusion 360, NX and Creo, CATIA, Solid Edge, Alibre, IronCAD, eDrawings and Creo View parts through cadmpeg's WebAssembly readers, which the program loads and passes in, and their solids through OpenCascade. No DOM, no Node APIs.",
+  "description": "Read SolidWorks, Inventor, Fusion 360, NX and Creo, CATIA, Solid Edge, Alibre, IronCAD, eDrawings, Creo View, Parasolid, Shapr3D and Plasticity parts through cadmpeg's WebAssembly readers, which the program loads and passes in, and their solids through OpenCascade. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,

@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 341 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 343 versions of 80 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -38,6 +38,8 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [IronCAD](#ironcad-ics) | 1 | 1 🟡❔ | ⬜ |
 | [eDrawings](#edrawings-eprt-easm-edrw) | 1 | 1 🟡❔ | ⬜ |
 | [Creo View](#creo-view-pvz) | 1 | 1 🟡❔ | ⬜ |
+| [Shapr3D](#shapr3d-shapr) | 1 | 1 🟡❔ | ⬜ |
+| [Plasticity](#plasticity-plasticity) | 1 | 1 🟡❔ | ⬜ |
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 3 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
@@ -65,7 +67,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
 | [JT](#jt-jt) | 3 | 3 🟡❔ | ⬜ |
 | [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | ⬜ |
-| [BCF](#bcf-bcf-bcfzip) | 4 | 4 🟡❔ | ⬜ |
+| [BCF](#bcf-bcf-bcfzip) | 4 | 4 🟡❔ | 2 🟡❔ |
 | [GDTF](#gdtf-gdtf) | 3 | 3 🟡❔ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
@@ -367,6 +369,18 @@ Checked without the program by: Blender itself, from the command line.
 |---|---|---|:-:|:-:|---|---|
 | Creo View |  |  | ❔ | ⬜ |  | read through cadmpeg, but no public file has been tried |
 
+### Shapr3D (.shapr)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Shapr3D |  |  | ❔ | ⬜ |  | its bodies are read through cadmpeg, at its level 4, but no public file has been tried |
+
+### Plasticity (.plasticity)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Plasticity |  |  | ❔ | ⬜ |  | its bodies are read through cadmpeg, but no public file has been tried |
+
 ### Allplan (.ndw)
 
 Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from.
@@ -504,7 +518,7 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Parasolid text and binary |  |  | 🟡 | ⬜ |  | the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet |
+| Parasolid text and binary |  |  | 🟡 | ⬜ |  | read through cadmpeg: binary bodies such as SolidWorks, NX and Onshape write; some text files come in empty and are refused |
 
 ### ACIS (.sat, .sab)
 
@@ -529,7 +543,7 @@ Checked without the program by: mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | MVR 1.4 | verMajor="1" verMinor="4" |  | 🟡 | ⬜ |  | two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam |
-| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | ⬜ |  | the rig's layers, fixtures, trusses, supports, scene objects and groups, with their placements, the GDTF files inside, and each scene object's 3DS or glTF mesh; two public files with 73 instruments and 100 meshes read |
+| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | ⬜ |  | the rig's layers, fixtures, trusses, supports, scene objects and groups, with their placements, the GDTF files inside, and each scene object's 3DS or glTF mesh; two public files with 73 instruments and 100 meshes read. The editor writes a drawing's instruments in this version (Stage > Lighting Paperwork > Export MVR) |
 | MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried; read the way 1.5 is |
 
 ### BCF (.bcf, .bcfzip)
@@ -540,8 +554,8 @@ Checked without the program by: bcf.check reads buildingSMART's 72 public test f
 |---|---|---|:-:|:-:|---|---|
 | BCF 1.0 |  |  | ❔ | ⬜ |  | no 1.0 file found |
 | BCF 2.0 | VersionId="2.0" |  | 🟡 | ⬜ |  | 33 public files: topics, comments and cameras as saved views and a worksheet; components' selection, visibility and colours counted |
-| BCF 2.1 | VersionId="2.1" |  | 🟡 | ⬜ |  | 20 public files, as 2.0 |
-| BCF 3.0 | VersionId="3.0" |  | 🟡 | ⬜ |  | 19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model |
+| BCF 2.1 | VersionId="2.1" |  | 🟡 | 🟡 | `2.1` (default) | 20 public files, as 2.0; written from the model with topics, comments, viewpoints, cameras, components and snapshots (the models' and documents' own files are not written) |
+| BCF 3.0 | VersionId="3.0" |  | 🟡 | 🟡 | `3.0` | 19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model; written as 2.1 is, with comments and viewpoints inside the Topic |
 
 ### GDTF (.gdtf)
 

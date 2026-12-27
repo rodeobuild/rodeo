@@ -1,6 +1,6 @@
 // What the CAD parts are, without their readers: each program's extensions, its versions with how far this package reads
 // each, and how its files are told apart. Rodeo's format table and version ledger (web/src/convert/versions.ts, formats.ts)
-// take them from here. One package, ten formats: they share cadmpeg's readers (read.ts) and the STEP reader they read into.
+// take them from here. One package, thirteen formats: they share cadmpeg's readers (read.ts) and the STEP reader they read into.
 //
 // A format told only by its name (SolidWorks, Inventor, Fusion, NX and Creo parts) has no byte signature the reader checks
 // before its module runs, so its detect is false: a file of those is taken by its extension, as before.
@@ -139,5 +139,40 @@ export const pvzSpec: FormatSpec = {
   detect: (bytes) => sniffOf("pvz", bytes) === null,
 };
 
+/** The banner every Parasolid transmit file with a header opens with: its character set, written out. */
+const XT_BANNER = "**ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+export const xtSpec: FormatSpec = {
+  id: "x_t",
+  name: "Parasolid",
+  long: "Parasolid file",
+  extensions: ["x_t", "x_b", "xmt_txt", "xmt_bin"],
+  mime: BINARY,
+  versions: [versionRow("any", "Parasolid text and binary", undefined, undefined, "part", "no", "read through cadmpeg: binary bodies such as SolidWorks, NX and Onshape write; some text files come in empty and are refused")],
+  detect: (bytes) => [...XT_BANNER].every((c, i) => bytes[i] === c.charCodeAt(0)),
+};
+
+export const shaprSpec: FormatSpec = {
+  id: "shapr",
+  name: "Shapr3D",
+  long: "Shapr3D file",
+  extensions: ["shapr"],
+  mime: BINARY,
+  versions: [versionRow("any", "Shapr3D", undefined, undefined, "untested", "no", "its bodies are read through cadmpeg, at its level 4, but no public file has been tried")],
+  /** a Shapr3D file is a ZIP package with its workspace database, or that database alone (sniff.ts); a database alone could be anyone's, so only the package is told by its bytes */
+  detect: (bytes) => bytes[0] === 0x50 && bytes[1] === 0x4b && sniffOf("shapr3d", bytes) === null,
+};
+
+export const plasticitySpec: FormatSpec = {
+  id: "plasticity",
+  name: "Plasticity",
+  long: "Plasticity file",
+  extensions: ["plasticity"],
+  mime: BINARY,
+  versions: [versionRow("any", "Plasticity", undefined, undefined, "untested", "no", "its bodies are read through cadmpeg, but no public file has been tried")],
+  /** a Plasticity file opens with its name (sniff.ts) */
+  detect: (bytes) => sniffOf("plasticity", bytes) === null,
+};
+
 /** The specs this package holds, in the order the ledger lists them. */
-export const CAD_SPECS: readonly FormatSpec[] = [sldprtSpec, iptSpec, f3dSpec, prtSpec, catpartSpec, parSpec, alibreSpec, ironcadSpec, edrawingsSpec, pvzSpec];
+export const CAD_SPECS: readonly FormatSpec[] = [sldprtSpec, iptSpec, f3dSpec, prtSpec, catpartSpec, parSpec, alibreSpec, ironcadSpec, edrawingsSpec, pvzSpec, xtSpec, shaprSpec, plasticitySpec];

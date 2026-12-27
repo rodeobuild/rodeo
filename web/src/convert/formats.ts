@@ -128,7 +128,7 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(lasSpec, "3d"),
   fromSpec(e57Spec, "3d"),
   fromSpec(gbxmlSpec, "3d"),
-  { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings or Creo View)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings, Creo View, Parasolid, Shapr3D or Plasticity)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz", "x_t", "x_b", "xmt_txt", "xmt_bin", "shapr", "plasticity"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];
 
 /**

@@ -1,6 +1,6 @@
 # @rodeo.build/mcad
 
-Reads the parts of SolidWorks, Inventor, Fusion 360, NX and Creo, CATIA, Solid Edge, Alibre, IronCAD, eDrawings and Creo View. Each program's file is turned into a STEP file by [cadmpeg](https://github.com/), a Rust reader compiled to WebAssembly (one module per program), and the STEP file is read by [@rodeo.build/step](../step), so a part comes in as a STEP import's does: its shapes as parts, coloured where the STEP keeps colour.
+Reads the parts of SolidWorks, Inventor, Fusion 360, NX and Creo, CATIA, Solid Edge, Alibre, IronCAD, eDrawings and Creo View, and Parasolid, Shapr3D and Plasticity files. Each file is turned into a STEP file by [cadmpeg](https://github.com/), a Rust reader compiled to WebAssembly (in several modules), and the STEP file is read by [@rodeo.build/step](../step), so a part comes in as a STEP import's does: its shapes as parts, coloured where the STEP keeps colour.
 
 One of [Rodeo](https://rodeo.build)'s format packages. The readers give `MeshFile` (from [@rodeo.build/vwx](../vwx)). Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun.
 
@@ -72,6 +72,12 @@ Made from the package's specs (src/info.ts) by `npx tsx scripts/packages.ts writ
 | Solid Edge 2025 | `DocVersion2 release 225, Parasolid 37 partition (PARASOLID/STREAM0.P_B)` | partly | — | nine public files (MIT): the six parts and two sheet metal parts read through cadmpeg at its level 2; the assembly is refused |
 | Solid Edge 2026 | `DocVersion2 release 226, Parasolid 38 transmit file (PARASOLID/STREAM0.X_B)` | partly | — | 29 public parts, one author's exercises: cadmpeg reads no solid from their transmit stream, so Rodeo's own Parasolid mesher meshes it (shape only, no colours or names); assemblies (.asm) are refused |
 
+**Plasticity file** (`plasticity`)
+
+| Version | The file says | Reads | Writes | Notes |
+|---|---|---|---|---|
+| Plasticity |  | untested | — | its bodies are read through cadmpeg, but no public file has been tried |
+
 **NX or Creo part** (`prt`)
 
 | Version | The file says | Reads | Writes | Notes |
@@ -84,11 +90,23 @@ Made from the package's specs (src/info.ts) by `npx tsx scripts/packages.ts writ
 |---|---|---|---|---|
 | Creo View |  | untested | — | read through cadmpeg, but no public file has been tried |
 
+**Shapr3D file** (`shapr`)
+
+| Version | The file says | Reads | Writes | Notes |
+|---|---|---|---|---|
+| Shapr3D |  | untested | — | its bodies are read through cadmpeg, at its level 4, but no public file has been tried |
+
 **SolidWorks part** (`sldprt`)
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
 | SolidWorks 2015 and newer |  | partly | — | the Parasolid body inside is read; which years is not measured |
+
+**Parasolid file** (`x_t`)
+
+| Version | The file says | Reads | Writes | Notes |
+|---|---|---|---|---|
+| Parasolid text and binary |  | partly | — | read through cadmpeg: binary bodies such as SolidWorks, NX and Onshape write; some text files come in empty and are refused |
 <!-- versions:end -->
 
 This package reads; none of these formats is written.

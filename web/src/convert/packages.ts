@@ -10,7 +10,7 @@ import { colladaSpec } from "@rodeo.build/collada/info";
 import { threemfSpec } from "@rodeo.build/3mf/info";
 import { alembicSpec } from "@rodeo.build/alembic/info";
 import { archicadSpec } from "@rodeo.build/archicad/info";
-import { alibreSpec, catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, parSpec, prtSpec, pvzSpec, sldprtSpec } from "@rodeo.build/mcad/info";
+import { alibreSpec, catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, parSpec, plasticitySpec, prtSpec, pvzSpec, shaprSpec, sldprtSpec, xtSpec } from "@rodeo.build/mcad/info";
 import { fcstdSpec } from "@rodeo.build/fcstd/info";
 import { planSpec } from "@rodeo.build/plan/info";
 import { citygmlSpec } from "@rodeo.build/citygml/info";
@@ -131,6 +131,8 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   par: parSpec,
   pdf: pdfSpec,
   plan: planSpec,
+  plasticity: plasticitySpec,
+  x_t: xtSpec,
   ply: plySpec,
   prt: prtSpec,
   pvz: pvzSpec,
@@ -140,6 +142,7 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   step: stepSpec,
   sh3d: sh3dSpec,
   shapefile: shapefileSpec,
+  shapr: shaprSpec,
   skp: skpSpec,
   sldprt: sldprtSpec,
   stl: stlSpec,

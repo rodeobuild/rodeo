@@ -3,19 +3,27 @@
 # (github.com/cadmpeg/cadmpeg, Apache-2.0) at the commit pinned below, with the bridge in
 # web/scripts/cadmpeg-wasm/:
 #   web/vendor/cadmpeg-xt/          Parasolid B-rep of a bare transmit stream, tessellated
-#                                   (xt_mesh, xt_last_report); the SolidWorks codec only. wire.rs
+#                                   (xt_mesh, xt_last_report); the Parasolid codec only. wire.rs
 #                                   makes good what it can't decode from the body's wireframe
-#   web/vendor/cadmpeg/<format>/    one module per format, each reading that format and writing
-#                                   STEP in memory (to_step): sldprt, inventor, fcstd, f3d, nx, creo, solidedge, catia, alibre,
-#                                   ironcad, edrawings, pvz
-# and writes web/public/licences/cadmpeg.txt. cadmpeg-wasm.patch is three changes to cadmpeg, all
-# for wasm32-unknown-unknown, which has no threads and no 64-bit usize: the STEP step parser's
-# 64-bit layout assertion is gated to 64-bit targets; the shared parallelism() is 1 there and its
-# Schedule runs every item in turn without reading a clock, and the registry's validation takes its
-# serial branch, because spawning a thread or asking the time panics. The bare
-# Parasolid stream is read with cadmpeg's own transmit::decode (crates/cadmpeg-codec-sldprt/src/
-# transmit.rs), not a patch.
-# Needs rustup with the toolchain cadmpeg pins (rust-toolchain.toml, 1.97.0) and its
+#   web/vendor/cadmpeg/shared/      reads a file and writes STEP in memory (to_step), for FreeCAD, NX
+#                                   and the three whose bodies are Parasolid streams (x_t and x_b,
+#                                   Shapr3D, Plasticity)
+#   web/vendor/cadmpeg/f3d/         the same for Fusion
+# and writes web/public/licences/cadmpeg.txt.
+# The other formats have a module each in web/vendor/cadmpeg/<format>/, built from cadmpeg 98f2ce90
+# by this script as it was at commit 239e787d9, and this script leaves them alone. Most of a module
+# is code every format shares, and there is twice as much of it as at 98f2ce90. So the formats that
+# read alike share one module (8 MB to download, against 6 or more for each alone), Fusion, whose
+# reader is the biggest, has its own (11 MB; all together would be 14), and a format that gains
+# nothing stays as it is: over the public files, SolidWorks, Inventor, Creo, CATIA, Alibre and
+# IronCAD parts read the same with either (2026-12-27).
+# cadmpeg-wasm.patch is three changes to cadmpeg's
+# Parasolid kernel, all for general bodies (faces inside a solid, edges where three or more faces
+# meet), which Vectorworks writes: a body its regions name is kept, a shell may list its faces on
+# either side, and an edge's ring of faces may be longer than two. Without them such a body has no
+# faces. Drop each once cadmpeg reads them itself.
+# Needs rustup with the toolchain cadmpeg pins (rust-toolchain.toml, 1.97.1; RUSTUP_TOOLCHAIN=stable
+# does when that is the same release) and its
 # wasm32-unknown-unknown target, and wasm-bindgen-cli 0.2.118 (the version the bridge pins).
 # The bridge's release profile favours size (see cadmpeg-wasm/Cargo.toml). The modules are built
 # without their name and producers sections. If wasm-opt is on PATH, each module is also shrunk
@@ -25,12 +33,12 @@
 #   CADMPEG_WORK=<dir>       keep the source tree and bridge there (default: a temporary directory)
 #   CARGO_TARGET_DIR=<dir>   keep build outputs there (default: inside the work directory)
 set -eu
-PIN=98f2ce90e5b7f781dc0e0f937826930aa4fd54de
-FORMATS="sldprt inventor fcstd f3d nx creo solidedge catia alibre ironcad edrawings pvz"
+PIN=4d75f541505ba9c9513cd14245b66c9a4966afcc
+SHARED="fcstd nx parasolid"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PATCH="$HERE/cadmpeg-wasm.patch"
 WEB="$(cd "$HERE/.." && pwd)"
 BRIDGE_SRC="$HERE/cadmpeg-wasm"
+PATCH="$HERE/cadmpeg-wasm.patch"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 started=$(date +%s)
@@ -65,7 +73,8 @@ else
   [ "$(git -C "$SRC" rev-parse HEAD)" = "$PIN" ] || { echo "fetched commit is not $PIN" >&2; exit 1; }
   rm -rf "$SRC/.git"
 fi
-(cd "$SRC" && git apply "$PATCH")
+
+patch -s -p1 -d "$SRC" < "$PATCH"
 
 # The bridge sits beside the tree, so its path dependencies and cadmpeg's rust-toolchain.toml
 # resolve; cadmpeg's Cargo.lock pins every crate the builds share.
@@ -78,7 +87,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/target}"
 WASM="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/cadmpeg_wasm.wasm"
 
 build() {
-  # $1 cargo feature, $2 output directory, $3 output name
+  # $1 cargo features, $2 output directory, $3 output name
   (cd "$BRIDGE" && cargo build --release --target wasm32-unknown-unknown --features "$1")
   rm -rf "$2"
   mkdir -p "$2"
@@ -90,10 +99,8 @@ build() {
 }
 
 build xt "$WEB/vendor/cadmpeg-xt" cadmpeg_xt
-rm -rf "$WEB/vendor/cadmpeg"
-for format in $FORMATS; do
-  build "$format" "$WEB/vendor/cadmpeg/$format" cadmpeg
-done
+build "$SHARED" "$WEB/vendor/cadmpeg/shared" cadmpeg
+build f3d "$WEB/vendor/cadmpeg/f3d" cadmpeg
 
 {
   cat "$SRC/LICENSE"
@@ -104,6 +111,6 @@ done
 } > "$WEB/public/licences/cadmpeg.txt"
 
 echo "cadmpeg $PIN built in $(( $(date +%s) - started )) s"
-for module in "$WEB/vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm" $(for format in $FORMATS; do echo "$WEB/vendor/cadmpeg/$format/cadmpeg_bg.wasm"; done); do
+for module in "$WEB/vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm" "$WEB/vendor/cadmpeg/shared/cadmpeg_bg.wasm" "$WEB/vendor/cadmpeg/f3d/cadmpeg_bg.wasm"; do
   echo "$module: $(wc -c < "$module") bytes, gzip -9 $(gzip -9 -c "$module" | wc -c) bytes"
 done

@@ -1,18 +1,18 @@
 # Parasolid (.x_t, .x_b)
 
-Parasolid is the B-rep solid kernel of Siemens Digital Industries Software. Its transmit files, `.x_t` (text) and `.x_b` (binary), carry one part's topology and geometry, and most mid-range CAD programs (SolidWorks, NX, Onshape, Vectorworks, iCAD and others) keep their solids in Parasolid. The format is not published by Siemens; the Parasolid XT reference (October 2006) exists as a third-party archive, cited on Wikipedia. A transmit file is a text or binary header (`**PART1;`, `**PART2;`, `**PART3;`, `**END_OF_HEADER`, or in binary a `PS` magic and a length-prefixed schema name), then a stream of typed nodes (BODY, REGION, SHELL, FACE, LOOP, FIN, EDGE, VERTEX, POINT, and the surface and curve kinds), keyed by a schema (`SCH_<modeller>_<effective>_<base>`). Rodeo doesn't read a `.x_t` file on its own yet. It reads Parasolid bodies that other formats hold: Vectorworks' section 19 bodies, and the bodies inside SolidWorks and NX parts, through cadmpeg's WebAssembly, which decodes the nodes and tessellates the faces. Rodeo never sees the nodes; it gets triangles.
+Parasolid is the B-rep solid kernel of Siemens Digital Industries Software. Its transmit files, `.x_t` (text) and `.x_b` (binary), carry one part's topology and geometry, and most mid-range CAD programs (SolidWorks, NX, Onshape, Vectorworks, iCAD and others) keep their solids in Parasolid. The format is not published by Siemens; the Parasolid XT reference (October 2006) exists as a third-party archive, cited on Wikipedia. A transmit file is a text or binary header (`**PART1;`, `**PART2;`, `**PART3;`, `**END_OF_HEADER`, or in binary a `PS` magic and a length-prefixed schema name), then a stream of typed nodes (BODY, REGION, SHELL, FACE, LOOP, FIN, EDGE, VERTEX, POINT, and the surface and curve kinds), keyed by a schema (`SCH_<modeller>_<effective>_<base>`). Rodeo reads a `.x_t` or `.x_b` file on its own through cadmpeg's WebAssembly, which turns it into STEP, and the Parasolid bodies other formats hold: Vectorworks' section 19 bodies (a second module decodes the nodes and tessellates the faces), and the bodies inside SolidWorks, NX, Shapr3D and Plasticity files. Rodeo never sees the nodes; it gets STEP or triangles.
 
 | | |
 |---|---|
 | Kind | exchange |
-| Extensions | `.x_t`, `.x_b`; the survey also lists `.xmt_txt`, `.xmt_bin`, partition `.x_p` and delta `.x_d` (not read) |
+| Extensions | `.x_t`, `.x_b`, `.xmt_txt`, `.xmt_bin`; the survey also lists partition `.x_p` and delta `.x_d` (not read) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#parasolid-x_t-x_b) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the node layout is cadmpeg's (its source is not vendored here) and the Parasolid XT reference (archived, third party) |
-| Rodeo code | read: `web/packages/vwx/src/parasolid.ts` (queue, fit, faces by body), `web/src/convert/xtNode.ts` (Node mesher), `web/vendor/cadmpeg-xt/` (`xt_mesh`, `xt_last_report`), the bridge `web/scripts/cadmpeg-wasm/src/lib.rs` and `web/scripts/cadmpeg-wasm.patch` (exposes the bare stream's header and decoder); worker `web/src/app/parasolid.worker.ts` (not this page's); write: none |
+| Rodeo code | read, a file on its own: `web/packages/mcad/src/read.ts` (`xt`), `web/packages/mcad/src/info.ts` (the version row; a file is told by its banner), `web/vendor/cadmpeg/shared/`; bodies in a Vectorworks file: `web/packages/vwx/src/parasolid.ts` (queue, fit, faces by body), `web/src/convert/xtNode.ts` (Node mesher), `web/vendor/cadmpeg-xt/` (`xt_mesh`, `xt_last_report`), the bridge `web/scripts/cadmpeg-wasm/src/lib.rs` and `web/scripts/cadmpeg-wasm.patch` (exposes the bare stream's header and decoder); worker `web/src/app/parasolid.worker.ts` (not this page's); write: none |
 | Checks | `web/src/convert/parasolid.check.ts` (queueing, box fit, area rule, triangle cap, held tokens, trap, worker round trip, public demos), `web/scripts/cadmpeg-wasm.test.mjs` (both builds) |
 | References | open-source survey (`kernels-neutral`, Parasolid entry): [monozukuri-ai/parasolid-kit](https://github.com/monozukuri-ai/parasolid-kit) (Python, MIT; the schema-key catalogue, SolidWorks 2014 to 2024 keys), [41Opty41/xtopen](https://github.com/41Opty41/xtopen) (Python, MIT; clean-room framing: header keys, `SCH_a_b_c`, form-1 and form-2 edits; also writes STEP AP214 and AP242), [khoanguyen-3fc/ps-parser](https://github.com/khoanguyen-3fc/ps-parser) (Python, MIT; binary, schema 13006, embedded schema deltas), [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Rust, Apache-2.0; Rodeo's reader), [41Opty41/solidcraft-parasolid](https://github.com/41Opty41/solidcraft-parasolid) (Rust WASM; licence not stated, facts only), [akiselev/xt-parser](https://github.com/akiselev/xt-parser) (Rust WIP with an `xt-reference.md`; no licence, facts only) |
 | Test files | public: the bodies `parasolid.check.ts` builds by hand, the public demo model that commit db9717a3 measures, and the public NIST, FreeCAD, SolidWorks, NX and Creo parts `native.check.ts` runs (their bodies inside the parts) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-27, cadmpeg 4d75f541 |
 
 ## Versions
 
@@ -20,11 +20,11 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| Parasolid text and binary | `**PART1;` ... `**END_OF_HEADER` (text); `PS` magic and a length-prefixed schema name (binary) | VERSIONS.md has one row: import 🟡, export ⬜. The bodies inside Vectorworks, SolidWorks and NX files are read; a `.x_t` file on its own isn't opened yet | 🟡 bodies read through cadmpeg-xt; a bare `.x_t` not opened |
+| Parasolid text and binary | `**PART1;` ... `**END_OF_HEADER` (text); `PS` magic and a length-prefixed schema name (binary) | VERSIONS.md has one row: import 🟡, export ⬜. The bodies inside Vectorworks, SolidWorks and NX files are read, and a file on its own since 2026-12-27 | 🟡 read through cadmpeg; a text file whose schema cadmpeg has no base for comes in empty |
 | Schema 13006 (base for embedded schemas) | `SCH_..._13006` base key | the common base; embedded schemas are deltas on it (form-1 and form-2 edits, per xtopen and ps-parser) | 🟡 read by cadmpeg (the keys Rodeo's bodies carry are not recorded in Rodeo) |
 | Schemas 26105 to 37102 (SolidWorks 2014 to 2024, iCAD 34101 and 37102) | `SCH_2700199_26105_13006`, `SCH_3501251_35102_13006`, `SCH_3701229_37102_13006` and others | survey (parasolid-kit): exact profiles for these keys; an unknown key falls back to its family | 🟡 SolidWorks bodies read through cadmpeg; per-key coverage not measured |
 | Schema 3000000 (Onshape) and 25001 (Parasolid 8 to 16 standard keys) | `SCH_3000000_30000` and others | survey: exact profiles in parasolid-kit | ⬜ not tested |
-| Text transmit `.xmt_txt` and binary `.xmt_bin` | `**PART1;` | the same as `.x_t` and `.x_b` under the other suffix (survey) | ⬜ not tested |
+| Text transmit `.xmt_txt` and binary `.xmt_bin` | `**PART1;` | the same as `.x_t` and `.x_b` under the other suffix (survey) | 🟡 opened as those are |
 
 ## Ledger
 
@@ -35,7 +35,7 @@ Every part of a Parasolid transmit file, from the outside in, and the node types
 Code: `web/packages/vwx/src/parasolid.ts`, `web/scripts/cadmpeg-wasm/src/lib.rs` (`xt_mesh` requires the `PS` signature first)
 
 - [ ] 🟡 **Bare stream signature `PS`** — binary — Rodeo: reads (through cadmpeg) — `xt_mesh` takes "one bare Parasolid stream (`PS` signature first)" and fails when the header is not there. The bridge's `transfer_bare_parasolid` reads the header with the sldprt reader's parser (patch)
-- [ ] ⬜ **Text header `**PART1;` `**PART2;` `**PART3;` lines and `**END_OF_HEADER`** — text — Rodeo: — the bare path asks for `PS` first, so a text `.x_t` is not known to pass; the header lines are not parsed by Rodeo
+- [ ] 🟡 **Header lines `**PART1;` `**PART2;` `**PART3;` and `**END_OF_HEADER`** — text and binary files — Rodeo: reads (through cadmpeg) — a file opens with a banner line of the character set, by which Rodeo tells it, then these; checked on a public body given a header (`cadmpeg-wasm.test.mjs`: 139 faces, one solid). A bare stream with no header is not a file and is refused
 - [ ] 🟡 **Binary header: schema name, length-prefixed, after `PS`** — binary — Rodeo: reads (through cadmpeg) — the schema name picks the node layout; the schema's key is not kept by Rodeo
 - [ ] 🟡 **GUISE=transmit and SCH=`<key>`** — text and binary — Rodeo: reads (through cadmpeg) — keys read by cadmpeg; Rodeo records none
 - [ ] 🟡 **Schema key `SCH_a_b_c`** (modeller, effective schema, base) — both — Rodeo: reads (through cadmpeg) — the key's four parts are the survey's (xtopen); which keys cadmpeg knows is not measured here
@@ -80,7 +80,8 @@ Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJ
 
 ## Open questions
 
-- **Text `.x_t`.** The bridge's bare path asks for the `PS` signature first, and the text transmit starts with `**PART1;`. Whether cadmpeg takes a text stream at all is not checked. The survey's xtopen reads text forms; cadmpeg's source is not vendored here.
+- **Text `.x_t`.** cadmpeg at 4d75f541 knows the node layouts of base schemas 11000, 11004 and 13006, and a few others' by number. The one public text file tried, a cylinder IronCAD wrote in a newer schema with no embedded base, comes in with no faces, so Rodeo refuses it as empty. A text file on base 13006 is not checked: none public was found.
+- **Which programs' files read.** Bodies on base 13006 with their schema embedded read (SolidWorks, NX and Onshape write those). Which text schemas NX, Solid Edge and SolidWorks export by default is not measured.
 - **Schema keys in use.** Rodeo doesn't record which schema key each Vectorworks section 19 body carries. The survey's catalogue (parasolid-kit) lists the keys SolidWorks, iCAD and Onshape write; a Vectorworks key would tell which profile applies.
 - **Refusals.** Measured 2026-12-27 on the 446 bodies of the public Dover Dam drawing whose edges don't make all their faces (6,593 faces). The module of 2026-11-09 refused 230 faces and decoded nothing of 11 bodies; the one at cadmpeg 98f2ce90 refuses 30 of all 6,593 and decodes every body, and the wireframe fills 22 of the 30. What it refuses: a face with an edge whose curve is undecoded ("the edge has no parameter range"), a blend or undecoded surface it can't run a point back onto, and a face with a loop left out ("does not state its boundary in full"). The 8 left are the last kind, on a cone, a cylinder and six planes: the loop left out isn't looked into. Which node keeps it is open.
 - **Units.** Metres are converted to millimetres inside cadmpeg, and Rodeo's fit then accepts only a power-of-ten factor. A body whose stream is in a different unit than its section 0 gives no faces (`box`), and nothing says which unit the stream holds.
@@ -89,8 +90,8 @@ Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJ
 
 ## Next
 
-1. Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has no opener for it yet). Moves the bare-signature line to ✅ for binary and makes the `.x_b` row 🟡 on its own.
-2. Test a text `.x_t` through the bare path; if cadmpeg refuses it, record the reason and find the text reader. Moves the text header line.
+1. Try real `.x_b` files from SolidWorks, NX and Onshape, whole parts and assemblies. Moves the version row.
+2. Give a text file whose schema has no known base a layout (the survey's catalogues list the profiles), starting with IronCAD's cylinder. Moves the text open question.
 3. Keep the schema key of each body in the drawing's record (not only the body's bytes), and check Vectorworks' keys against parasolid-kit's catalogue. Moves the schema-key line from 🟡 to ✅.
 4. Find why a face's loop is left out ("does not state its boundary in full", 8 faces of 6,593 on Dover Dam). Moves the refused-face lines.
 5. Read the partition and delta streams of a standalone `.x_p` and `.x_d`, starting from the sldprt decoder. Moves the partition and delta lines from ⬜.

@@ -18,9 +18,10 @@ export const SEND_EXTENSIONS: readonly string[] = [
   "catpart", "citygml", "cityjson", "cmpt", "dae", "db1", "dgn", "dwf", "dwfx", "dwg", "dxf", "e57", "emf", "eprt",
   "f3d", "fbx", "fcstd", "gbxml", "gdtf", "geo", "glb", "gltf", "gml", "hgl", "hpg", "hpgl", "i3dm", "ics", "ifc",
   "ifcjson", "ifcxml", "ifczip", "iges", "igs", "ipt", "jt", "kmz", "landxml", "las", "laz", "lwo", "ma", "max", "mb",
-  "ms3d", "ndw", "nwc", "nwd", "obj", "off", "par", "pla", "pln", "plt", "ply", "pnts", "prt", "psm", "pvz",
-  "rodeo", "rvm", "rvt", "sab", "sat", "sh3d", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp", "stpz",
-  "tpl", "u3d", "usd", "usda", "usdc", "usdz", "vox", "vwx", "wmf", "wrl", "wrz", "x", "x3d", "x3dv", "x3dz", "zae",
+  "ms3d", "mvr", "ndw", "nwc", "nwd", "obj", "off", "par", "pla", "plasticity", "pln", "plt", "ply", "pnts", "prt", "psm",
+  "pvz", "rodeo", "rvm", "rvt", "sab", "sat", "sh3d", "shapr", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp",
+  "stpz", "tpl", "u3d", "usd", "usda", "usdc", "usdz", "vox", "vwx", "wmf", "wrl", "wrz", "x", "x3d", "x3dv", "x3dz",
+  "x_b", "x_t", "xmt_bin", "xmt_txt", "zae",
 ];
 
 /** The Work Like looks a link page offers as "Open as" chips, in View › Work Like's order (web/src/app/looks/looks.ts). */

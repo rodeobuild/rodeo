@@ -1,6 +1,7 @@
 // Checks the cadmpeg WebAssembly bridge in Node: the Parasolid mesher (vendor/cadmpeg-xt) on bare
-// transmit streams, and one STEP converter per format (vendor/cadmpeg/<format>) on that format's
-// corpus files.
+// transmit streams, and each format's STEP converter (vendor/cadmpeg/shared, or
+// vendor/cadmpeg/<format>) on that format's corpus files. The same bare streams, given a transmit
+// file's header or put in a Plasticity file, are read as files of those formats too.
 //
 //   node web/scripts/cadmpeg-wasm.test.mjs
 //
@@ -23,10 +24,14 @@ const XT_ANGLE_DEG = 15;
 const XT_MAX_TRIANGLES = 10_000_000;
 
 // Streams whose tessellation is known, by file name prefix, from the build that wrote these tests.
-const KNOWN_XT = [['nist_ctc_03_asme1_nx1980_rc-000b1e44', { faces: 139, triangles: 4752 }]];
+const KNOWN_XT = [['nist_ctc_03_asme1_nx1980_rc-000b1e44', { faces: 139, triangles: 3912 }]];
 
-// The corpus files each format's module converts, relative to the corpus directory. Each format
-// has its own module; a module refuses every other format.
+// The formats read by the shared module; the others have a module each.
+const SHARED = ['fcstd', 'nx', 'xt', 'shapr3d', 'plasticity'];
+const moduleOf = (format) => (SHARED.includes(format) ? 'shared' : format);
+
+// The corpus files each format's module converts, relative to the corpus directory. A module
+// refuses a file of a format it doesn't read.
 const NATIVE = {
   sldprt: [
     'nist-pmi/sldprt/nist_ftc_06_asme1_rd_sw1802.SLDPRT',
@@ -190,7 +195,7 @@ async function testXt() {
 }
 
 async function testNative(format) {
-  console.log(`\n${format}: corpus files to STEP in memory (cadmpeg/${format})`);
+  console.log(`\n${format}: corpus files to STEP in memory (cadmpeg/${moduleOf(format)})`);
   if (!existsSync(corpus)) {
     console.log(`  skipped: no corpus at ${corpus}`);
     return;
@@ -199,7 +204,7 @@ async function testNative(format) {
     console.log('  skipped: no public file in the corpus for this format');
     return;
   }
-  const native = await load(`cadmpeg/${format}`, 'cadmpeg');
+  const native = await load(`cadmpeg/${moduleOf(format)}`, 'cadmpeg');
   const rows = [];
   for (const relative of NATIVE[format]) {
     const path = join(corpus, relative);
@@ -230,12 +235,12 @@ async function testNative(format) {
   }
   table(['file', 'format', 'level', 'STEP bytes', 'ms', 'warnings', 'header'], rows);
 
-  // Unrecognized bytes are refused, and so is a file of another format: the module has only its own
-  // codec registered.
-  // the next format with a file in the corpus, read by this module: it must refuse that file
+  // Unrecognized bytes are refused, and so is a file of a format another module reads: the next
+  // one with a file in the corpus.
   const names = Object.keys(NATIVE).filter((name) => NATIVE[name].length > 0);
-  const other = names[(names.indexOf(format) + 1) % names.length];
-  const foreign = other && other !== format ? NATIVE[other][0] : undefined;
+  const after = [...names.slice(names.indexOf(format) + 1), ...names.slice(0, names.indexOf(format))];
+  const other = after.find((name) => moduleOf(name) !== moduleOf(format));
+  const foreign = other ? NATIVE[other][0] : undefined;
   const foreignPath = foreign ? join(corpus, foreign) : undefined;
   const tries = [
     ['an unrecognized byte string', new Uint8Array([0x50, 0x4b, 0x00, 0x00, 0x01]), 'junk.bin'],
@@ -254,7 +259,75 @@ async function testNative(format) {
   }
 }
 
+/** A bare binary stream as a .x_b file: Parasolid's transmit header, then the stream. */
+function transmitFile(stream) {
+  const schema = /SCH_[A-Z0-9_]+/.exec(stream.subarray(0, 400).toString('latin1'))?.[0] ?? '';
+  const header = [
+    '**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz**************************',
+    '**PARASOLID !"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~0123456789**************************',
+    '**PART1;', 'MC=unknown;', 'APPL=unknown;', 'FORMAT=binary;', 'GUISE=transmit;', 'KEY=unknown;', 'FILE=unknown;', 'DATE=unknown;',
+    '**PART2;', `SCH=${schema};`, 'USFLD_SIZE=0;', '**PART3;',
+    '**END_OF_HEADER*****************************************************************', '',
+  ].join('\n');
+  return Buffer.concat([Buffer.from(header, 'latin1'), stream]);
+}
+
+/** A Plasticity file holding one bare stream as its body, in the given unit. */
+function plasticityFile(stream, unit) {
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: '2.1', generator: 'check' }, units: { length: unit, angle: 'degree' },
+    nodes: [{ item: 0, name: 'Part', hidden: false, material: 0 }], items: [{ bufferView: 0, lods: [] }],
+    meshes: [], groups: [], empties: [], images: [], objects: [], constructionPlanes: [], viewports: [],
+    materials: [{ id: 1, name: 'Red', type: 'physical', pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1], metallicFactor: 0, roughnessFactor: 1 } }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: stream.length }],
+  }));
+  const chunk = (tag, bytes) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32LE(bytes.length, 0);
+    head.write(tag, 4, 'latin1');
+    return Buffer.concat([head, bytes]);
+  };
+  const rest = Buffer.concat([chunk('JSON', json), chunk('BIN\0', stream)]);
+  const head = Buffer.alloc(18);
+  head.write('plasticity', 0, 'latin1');
+  head.writeUInt32LE(1, 10);
+  head.writeUInt32LE(18 + rest.length, 14);
+  return Buffer.concat([head, rest]);
+}
+
+async function testParasolidFiles() {
+  console.log('\nxt and plasticity: a known body as a file of each (cadmpeg/shared)');
+  if (!existsSync(fixtures)) {
+    console.log(`  skipped: no fixtures at ${fixtures}`);
+    return;
+  }
+  const native = await load('cadmpeg/shared', 'cadmpeg');
+  const [prefix, known] = KNOWN_XT[0];
+  const stream = readFileSync(join(fixtures, readdirSync(fixtures).find((name) => name.startsWith(prefix))));
+  const files = [
+    ['known.x_b', 'xt', transmitFile(stream)],
+    ['known.plasticity', 'plasticity', plasticityFile(stream, 'millimeter')],
+    ['inches.plasticity', 'plasticity', plasticityFile(stream, 'inch')],
+  ];
+  const sizes = [];
+  for (const [name, format, bytes] of files) {
+    const converted = native.to_step(bytes, name);
+    const step = Buffer.from(converted.step).toString('latin1');
+    const faces = (step.match(/ADVANCED_FACE\s*\(/g) ?? []).length;
+    const solids = (step.match(/MANIFOLD_SOLID_BREP\s*\(/g) ?? []).length;
+    check(converted.format === format, `${name}: the module reads ${format}, found ${converted.format}`);
+    check(faces === known.faces && solids === 1, `${name}: ${known.faces} faces in one solid, found ${faces} in ${solids}`);
+    const points = [...step.matchAll(/CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-+.\dE]+)/g)].map((m) => Math.abs(Number(m[1])));
+    sizes.push(Math.max(...points));
+    console.log(`  ${name}: ${faces} faces, ${solids} solid, furthest x ${sizes.at(-1).toFixed(3)}, ${JSON.parse(converted.warnings).length} warnings`);
+    converted.free();
+  }
+  // a stream is in metres whatever unit the file shows its numbers in
+  check(sizes.every((size) => Math.abs(size - sizes[0]) < 1e-6), 'the body is the same size in each file');
+}
+
 await testXt();
+await testParasolidFiles();
 for (const format of Object.keys(NATIVE)) await testNative(format);
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) failed`);
 process.exitCode = failures === 0 ? 0 : 1;

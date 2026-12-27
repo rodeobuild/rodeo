@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isCompoundFile } from "@rodeo.build/codecs";
+import { isCompoundFile, zipFiles } from "@rodeo.build/codecs";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { probeCatiaTs } from "./catiaProbe.ts";
 import { probeSolidEdgeTs } from "./solidEdgeProbe.ts";
@@ -27,7 +27,7 @@ const bytes = readFileSync(new URL("../mcad.wasm", import.meta.url));
 await wasm.use(bytes);
 check(wasm.inUse(), `mcad.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
 
-const FORMATS: CadFormat[] = ["sldprt", "inventor", "fcstd", "f3d", "nx", "creo", "solidedge", "catia", "alibre", "ironcad", "edrawings", "pvz"];
+const FORMATS: CadFormat[] = ["sldprt", "inventor", "fcstd", "f3d", "nx", "creo", "solidedge", "catia", "alibre", "ironcad", "edrawings", "pvz", "xt", "shapr3d", "plasticity"];
 const FOLDERS = ["catia", "solidedge", "ironcad", "alibre", "sldprt", "inventor", "creo", "f3d", "fcstd", "edrawings", "pvz"];
 
 /** Arrays and typed arrays as plain arrays, objects with their keys in order: what differ compares. */
@@ -100,10 +100,13 @@ for (const folder of FOLDERS) {
 }
 if (all.length === 0) console.log(`skip samples: no CAD samples under ${samples}`);
 
+const text = (s: string): Uint8Array => new TextEncoder().encode(s);
 const made = new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8]);
+// the openings the last three formats are told by, as samples of their own
+const openings = [made, zipFiles([["workspace", text("SQLite format 3\0")]]), zipFiles([["other", made]]), text("SQLite format 3\0 and its pages"), text("plasticity\u0001\0\0\0"), text("plasticit")];
 for (const path of [...all, "(made up)"]) {
   const label = path === "(made up)" ? path : path.slice(samples.length + 1);
-  const originals = path === "(made up)" ? [made] : [new Uint8Array(readFileSync(path))];
+  const originals = path === "(made up)" ? openings : [new Uint8Array(readFileSync(path))];
   for (const original of originals) {
     for (const b of variants(original)) {
       const at = `${label} (${b.length} bytes)`;

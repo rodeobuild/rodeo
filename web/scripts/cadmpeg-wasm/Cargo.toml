@@ -15,12 +15,12 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
-# Parasolid B-rep of a bare transmit stream, tessellated to triangles. Only the SolidWorks codec
-# (the Parasolid reader) is compiled in.
+# Parasolid B-rep of a bare transmit stream, tessellated to triangles. Only the Parasolid kernel is
+# compiled in, not its file codec.
 xt = [
-  "dep:cadmpeg-codec-sldprt",
   "dep:cadmpeg-core",
   "dep:cadmpeg-ir",
+  "dep:cadmpeg-parasolid",
   "dep:cadmpeg-tessellate",
   "dep:js-sys",
   "dep:serde_json",
@@ -49,17 +49,19 @@ alibre = ["native", "cadmpeg-registry/alibre"]
 ironcad = ["native", "cadmpeg-registry/ironcad"]
 edrawings = ["native", "cadmpeg-registry/edrawings"]
 pvz = ["native", "cadmpeg-registry/pvz"]
+# Three formats whose bodies are Parasolid streams and nothing else: one module, since the kernel is nearly all of it.
+parasolid = ["native", "cadmpeg-registry/xt", "cadmpeg-registry/shapr3d", "cadmpeg-registry/plasticity"]
 
 [dependencies]
 # Pinned to the version the generated JavaScript glue is built against.
 wasm-bindgen = "=0.2.118"
 js-sys = { version = "0.3", optional = true }
 serde_json = { version = "1", optional = true }
-cadmpeg-codec-sldprt = { path = "../cadmpeg/crates/cadmpeg-codec-sldprt", optional = true }
 cadmpeg-container = { path = "../cadmpeg/crates/cadmpeg-container", optional = true }
 cadmpeg-core = { path = "../cadmpeg/crates/cadmpeg-core", optional = true }
 cadmpeg-ir = { path = "../cadmpeg/crates/cadmpeg-ir", optional = true }
 cadmpeg-measure = { path = "../cadmpeg/crates/cadmpeg-measure", optional = true }
+cadmpeg-parasolid = { path = "../cadmpeg/crates/cadmpeg-parasolid", optional = true }
 cadmpeg-tessellate = { path = "../cadmpeg/crates/cadmpeg-tessellate", optional = true }
 # No default codecs: each format feature above names the one codec it compiles in.
 cadmpeg-registry = { path = "../cadmpeg/crates/cadmpeg-registry", default-features = false, optional = true }

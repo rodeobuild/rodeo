@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4726 parts: 721 ✅, 2906 🟡, 429 🟠, 670 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+86 pages, 4745 parts: 721 ✅, 2917 🟡, 430 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -74,9 +74,11 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 24 | 1 | 11 | 0 | 12 | 4% | 50% | 2026-12-07 | Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests th… |
 | [FreeCAD (.FCStd)](fcstd.md) | 22 | 9 | 4 | 0 | 9 | 41% | 59% | 2026-12-08 | Read a schema-2 and a schema-3 document and record each in its version row. |
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
-| [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 10 | 0 | 12 | 0% | 45% | 2026-12-07 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
+| [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 10 | 0 | 12 | 0% | 45% | 2026-12-27 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
 | [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 9 | 4 | 9 | 0% | 41% | 2026-12-07 | Check the 2025 L2 reads and the 2026 L0 reads against a second source (a Solid Edge export of the same part a… |
-| [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
+| [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-27 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
+| [Shapr3D (.shapr)](shapr.md) | 10 | 0 | 4 | 1 | 5 | 0% | 40% | 2026-12-27 | Open a real file from each of the three layouts (bodies line, materials line). |
+| [Plasticity (.plasticity)](plasticity.md) | 9 | 0 | 6 | 0 | 3 | 0% | 67% | 2026-12-27 | Open a real file from each scene version and compare its size and colours with the program (units line, bodie… |
 | [Alibre Design (.AD_PRT, .AD_ASM, .AD_SMP)](alibre.md) | 7 | 0 | 3 | 0 | 4 | 0% | 43% | 2026-12-07 | Add an Alibre assembly refusal message that says the assembly's parts are not read (moves the assembly line). |
 | [IronCAD (.ics)](ironcad.md) | 7 | 0 | 5 | 0 | 2 | 0% | 71% | 2026-12-07 | Find an older IronCAD release and record its stream names (moves the releases row). |
 | [eDrawings (.eprt, .easm, .edrw)](edrawings.md) | 3 | 0 | 0 | 1 | 2 | 0% | 0% | 2026-12-08 | Find a public `.eprt` (a vendor sample, or one exported from a public model) and run it through the reader, m… |
@@ -97,7 +99,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
 | [My Virtual Rig (.mvr)](mvr.md) | 39 | 17 | 14 | 0 | 8 | 44% | 79% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
 | [JT (.jt)](jt.md) | 36 | 7 | 20 | 2 | 7 | 19% | 75% | 2026-12-07 | Normals, colours and texture coordinates of the topologically compressed rep (JT 9 and 10: the Deering normal… |
-| [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
+| [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 21 | 4 | 8 | 0% | 64% | 2026-12-27 | Try real `.x_b` files from SolidWorks, NX and Onshape, whole parts and assemblies. Moves the version row. |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
 | [OpenCascade BREP (.brep, .brp)](brep.md) | 16 | 14 | 2 | 0 | 0 | 88% | 100% | 2026-12-07 | Find a V2 file written by OpenCascade (an OCCT 7.0 to 7.5 era tool) and tick V2. |
 

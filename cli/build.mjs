@@ -59,8 +59,8 @@ const wasm = [
   [join(web, "node_modules/rhino3dm/rhino3dm.wasm"), "rhino3dm.wasm"],
   [join(web, "node_modules/occt-import-js/dist/occt-import-js.wasm"), "occt-import-js.wasm"],
   [join(web, "vendor/rvt-rs/rvt_bg.wasm"), "rvt_bg.wasm"],
-  // the Parasolid mesher (1.6 MB). The CAD part readers (cadmpeg, about 72 MB in all) are not bundled: each
-  // is read only where its WebAssembly is beside the bundle in cadmpeg/<format>/, else the command says the
+  // the Parasolid mesher (4.8 MB). The CAD part readers (cadmpeg, about 250 MB in all) are not bundled: each
+  // is read only where its WebAssembly is beside the bundle in cadmpeg/, as in vendor/cadmpeg, else the command says the
   // file needs the full Rodeo build.
   [join(web, "vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm"), "cadmpeg_xt_bg.wasm"],
 ];

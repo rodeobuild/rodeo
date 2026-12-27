@@ -303,6 +303,8 @@ const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
   ironcad: compoundFile([["Brep Data", box3], ["Shape Data", box3], ["Document Data", box3]]),
   edrawings: zipFiles([["eModel", box3]]),
   pvz: zipFiles([["Structure.pvs", box3]]),
+  shapr3d: zipFiles([["workspace", box3]]),
+  plasticity: concat([bytesOf("plasticity"), box3]),
 };
 
 // each format names its app; a .prt that the reader names by none is NX or Creo
@@ -320,6 +322,10 @@ const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
     ["ironcad", "Part.ics", "IronCAD"],
     ["edrawings", "Part.eprt", "eDrawings"],
     ["pvz", "Part.pvz", "Creo View"],
+    ["xt", "Part.X_T", "Parasolid"],
+    ["xt", "Part.xmt_bin", "Parasolid"],
+    ["shapr3d", "Part.shapr", "Shapr3D"],
+    ["plasticity", "Part.plasticity", "Plasticity"],
   ];
   for (const [id, name, app] of apps) {
     // a .prt tries NX first, so Creo's row refuses NX to reach Creo
@@ -342,6 +348,8 @@ const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
   check(sniffOf("solidedge", box3) === "it is not a compound file", "CAD sniff: a STEP text is not a compound file");
   check(sniffOf("solidedge", compoundFile([["Versions", box3]])) === "no Solid Edge streams (JSitesList and PSMroots) are in it", "CAD sniff: a compound file with other streams is not Solid Edge");
   check(sniffOf("pvz", box3) === "it is not a ZIP package" && sniffOf("edrawings", zipFiles([["other", box3]])) === "it has no eModel member", "CAD sniff: a ZIP without its member or not a ZIP is refused");
+  check(sniffOf("shapr3d", bytesOf("SQLite format 3\0")) === null && sniffOf("shapr3d", zipFiles([["other", box3]])) === "it has no workspace member" && sniffOf("shapr3d", box3) === "it is neither a ZIP package nor a workspace database", "CAD sniff: a Shapr3D file is a package with a workspace, or its bare database");
+  check(sniffOf("plasticity", box3) === "it does not open with Plasticity's signature", "CAD sniff: a file without Plasticity's name at its start is refused");
 
   const se = standIn(() => converted(box3, "solidedge"));
   await refused(() => readNative(box3, "Part.par", se.convert, load), "the reader can't open this Solid Edge part (it is not a compound file)", "CAD sniff: a .par that is not a compound file is refused");

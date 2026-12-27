@@ -1,72 +1,95 @@
-diff --git a/crates/cadmpeg-codec-step/src/parse.rs b/crates/cadmpeg-codec-step/src/parse.rs
-index 7214262..04cc564 100644
---- a/crates/cadmpeg-codec-step/src/parse.rs
-+++ b/crates/cadmpeg-codec-step/src/parse.rs
-@@ -78,6 +78,7 @@ pub(crate) enum Value {
- #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
- pub(crate) struct Text(Box<str>);
+--- a/crates/cadmpeg-parasolid/src/xt/topology/mod.rs
++++ b/crates/cadmpeg-parasolid/src/xt/topology/mod.rs
+@@ -2166,6 +2166,25 @@
+         })
+     }
  
-+#[cfg(target_pointer_width = "64")]
- const _: () = assert!(std::mem::size_of::<Value>() == 24);
- 
- impl Text {
-diff --git a/crates/cadmpeg-core/src/parallelism.rs b/crates/cadmpeg-core/src/parallelism.rs
---- a/crates/cadmpeg-core/src/parallelism.rs
-+++ b/crates/cadmpeg-core/src/parallelism.rs
-@@ -21,11 +21,24 @@
-         std::env::var(THREADS_ENV)
-             .ok()
-             .and_then(|value| value.parse::<NonZeroUsize>().ok())
--            .or_else(|| std::thread::available_parallelism().ok())
-+            .or_else(|| available_threads().ok())
-             .map_or(1, NonZeroUsize::get)
-     })
- }
- 
-+/// The threads the platform offers. wasm32-unknown-unknown has none, and spawning one panics,
-+/// so every site runs serially there.
-+#[cfg(target_arch = "wasm32")]
-+fn available_threads() -> std::io::Result<NonZeroUsize> {
-+    Ok(NonZeroUsize::MIN)
-+}
-+
-+/// The threads the platform offers.
-+#[cfg(not(target_arch = "wasm32"))]
-+fn available_threads() -> std::io::Result<NonZeroUsize> {
-+    std::thread::available_parallelism()
-+}
-+
- /// Time the items of one [`Schedule::ordered`] call run on the calling thread
- /// before the rest start worker threads, so that a short call starts none.
- const SERIAL_SPAN: Duration = Duration::from_millis(5);
-@@ -77,8 +90,16 @@
-         start: impl FnOnce() -> Option<S>,
-         parallel: impl Fn(&S, usize) -> P + Sync,
-     ) -> Ordered<R, P> {
--        let started = Instant::now();
-         let mut done = Vec::with_capacity(count);
-+        // wasm32-unknown-unknown has no threads to start later and no clock to say when: every item runs here.
-+        if cfg!(target_arch = "wasm32") {
-+            done.extend((0..count).map(serial));
-+            return Ordered {
-+                serial: done,
-+                parallel: Vec::new(),
++    /// Whether a FIN's `other` chain comes back to it with every fin on the same edge. Two faces meet at a
++    /// manifold edge, so the chain is a pair; at an edge of a general body it goes round three or more.
++    fn radial_ring_closes(&self, fin_xmt: u32, fields: &FinFields) -> bool {
++        let mut other = fields.other;
++        for _ in 0..self.kind_count(NodeKind::Fin) {
++            let Some(target) = other.map(u32::from).filter(|target| *target > 1) else {
++                return other == fields.other;
 +            };
++            if target == fin_xmt {
++                return true;
++            }
++            let Some(next) = self.fin_fields_of(target).filter(|next| next.edge == fields.edge) else {
++                return false;
++            };
++            other = next.other;
 +        }
-+        let started = Instant::now();
-         while done.len() < count && started.elapsed() < self.serial_span {
-             done.push(serial(done.len()));
++        false
++    }
++
+     fn backward_fin_ring(&self, loop_xmt: u32, first: u32) -> Option<Vec<u32>> {
+         let mut current = first;
+         let mut seen = BTreeSet::new();
+@@ -2188,11 +2207,8 @@
+             {
+                 return None;
+             }
+-            if let Some(other_xmt) = fields.other.filter(|target| u32::from(*target) > 1) {
+-                let other = self.fin_fields_of(u32::from(other_xmt))?;
+-                if other.other.map(u32::from) != Some(current) || other.edge != fields.edge {
+-                    return None;
+-                }
++            if !self.radial_ring_closes(current, &fields) {
++                return None;
+             }
+             let backward = fields.backward.filter(|target| u32::from(*target) > 1)?;
+             self.fin_target_fields(Some(backward))?;
+@@ -2266,13 +2282,8 @@
+             if fields.loop_xmt.map(u32::from) != Some(loop_xmt) || !vertex_resolves {
+                 return Err(invalid_fin);
+             }
+-            if let Some(other_xmt) = fields.other.filter(|target| u32::from(*target) > 1) {
+-                let other = self
+-                    .fin_fields_of(u32::from(other_xmt))
+-                    .ok_or(invalid_fin)?;
+-                if other.other.map(u32::from) != Some(current) || other.edge != fields.edge {
+-                    return Err(invalid_fin);
+-                }
++            if !self.radial_ring_closes(current, &fields) {
++                return Err(invalid_fin);
+             }
+             if let Some(previous) = previous {
+                 if fields.backward.map(u32::from) != Some(previous) {
+@@ -2416,10 +2427,13 @@
+     fn shell_face_count(&self, shell: &Node) -> Option<usize> {
+         let fields = shell.shell_fields()?;
+         if fields.last_face.is_some() {
+-            (fields.last_face == fields.first_face).then_some(())?;
+-            self.get_target(NodeKind::Face, fields.first_face)
+-                .and_then(Node::face_fields)
+-                .filter(|face| face.shell.map(u32::from) == Some(shell.xmt()))?;
++            // A general body's shell states two face lists: the faces it lies behind (first_face) and those it lies
++            // in front of (last_face here). Each face names the shell behind it, so only the first list is checked.
++            if fields.first_face.is_some() {
++                self.get_target(NodeKind::Face, fields.first_face)
++                    .and_then(Node::face_fields)
++                    .filter(|face| face.shell.map(u32::from) == Some(shell.xmt()))?;
++            }
+             let count = self.faces_by_shell.get(&shell.xmt()).map_or(0, Vec::len);
+             return (count != 0).then_some(count);
          }
-diff --git a/crates/cadmpeg-registry/src/validation.rs b/crates/cadmpeg-registry/src/validation.rs
---- a/crates/cadmpeg-registry/src/validation.rs
-+++ b/crates/cadmpeg-registry/src/validation.rs
-@@ -69,7 +69,8 @@
-         .filter_map(|descriptor| descriptor.codec())
-         .any(|codec| document.native.namespace(codec.id().as_str()).is_some());
-     let has_measure = geometry.measures(document);
--    let run_parallel = has_native || has_measure;
-+    // One thread at most on a target with no threads (wasm32): the serial branch below.
-+    let run_parallel = cadmpeg_core::parallelism() > 1 && (has_native || has_measure);
-     if !run_parallel {
-         let mut report = match source {
-             Some(source) => validate_neutral_with_source_fidelity_for_decode(ctx, document, source),
+--- a/crates/cadmpeg-parasolid/src/xt/topology/primary_edges.rs
++++ b/crates/cadmpeg-parasolid/src/xt/topology/primary_edges.rs
+@@ -637,6 +637,8 @@
+         .filter_map(|candidate| candidate.materialize(stream)?.shell_fields()?.body)
+         .map(u32::from)
+         .collect();
++    // A BODY with a mesh-era field list is kept when a REGION names it: a general body's shells name no body.
++    let region_bodies: BTreeSet<u32> = regions.values().filter_map(|region| region.body).collect();
+     let ownership: Vec<NodeCandidate> = Graph::select_unique_candidates(ownership);
+     let selected: BTreeSet<u32> = ownership.iter().map(|candidate| candidate.xmt()).collect();
+     let parts = child_parts(&bodies, &regions, &named_bodies, &selected);
+@@ -646,6 +648,7 @@
+             let xmt = candidate.xmt();
+             !mesh_bodies.contains(&candidate.pos)
+                 || named_bodies.contains(&xmt)
++                || region_bodies.contains(&xmt)
+                 || parts.values().any(|members| members.contains(&xmt))
+         })
+         .collect();

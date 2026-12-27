@@ -308,9 +308,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** faces on some procedural surfaces (blends, sweeps and the like with no stored approximation) are left out, and the import's note counts them by kind. ACIS solids inside DWG and DXF files come in with the drawing, as before.
 
-### SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings and Creo View parts
+### SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings, Creo View, Parasolid, Shapr3D and Plasticity parts
 
-**File › Import › Import CAD Parts…** (or dropping a `.sldprt`, `.ipt`, `.FCStd`, `.f3d`, `.prt`, `.par`, `.psm`, `.CATPart`, `.AD_PRT`, `.AD_SMP`, `.ics`, `.eprt` or `.pvz`) reads a part from these apps' own files, without exporting it first. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0), as WebAssembly, turns the part into STEP, which then comes in as a STEP import does: in millimetres, z up, triangulated the same way. Each app's reader (3 to 7 MB to download) loads only when its first file is imported, and the conversion runs beside the page, so the drawing stays usable meanwhile.
+**File › Import › Import CAD Parts…** (or dropping a `.sldprt`, `.ipt`, `.FCStd`, `.f3d`, `.prt`, `.par`, `.psm`, `.CATPart`, `.AD_PRT`, `.AD_SMP`, `.ics`, `.eprt`, `.pvz`, `.x_t`, `.x_b`, `.shapr` or `.plasticity`) reads a part from these apps' own files, without exporting it first. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0), as WebAssembly, turns the part into STEP, which then comes in as a STEP import does: in millimetres, z up, triangulated the same way. Each app's reader (3 to 11 MB to download) loads only when its first file is imported, and the conversion runs beside the page, so the drawing stays usable meanwhile.
 
 - The group holding the part is named after the file and its app: "Bracket (SolidWorks part)".
 - A `.prt` is an NX or a Creo part; Rodeo tries NX's reader, then Creo's.
@@ -322,6 +322,7 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 - Colours mostly don't come through, so most parts come in grey.
 - Assemblies (`.sldasm`, `.iam`, `.asm`, `.CATProduct`, `.AD_ASM`) point at their part files, which don't come with them. For these Rodeo says to export STEP from the app instead.
 - Solid Edge has been tried on public ST5 and 2026 parts. eDrawings and Creo View files are read the same way, but no file saved by those programs has been tried yet, and CATIA has been tried on one V5 part only.
+- Shapr3D and Plasticity files are read, but no file saved by those programs has been tried yet. A Parasolid text file (`.x_t`) written by a newer program can come in empty, and is then refused: save it as `.x_b`, or export STEP.
 - A file holding only sketches or drawings has nothing to import, and is refused with that said.
 - cadmpeg is young: it reads most parts whole, but some come in missing faces. Check a part against its app before relying on it.
 

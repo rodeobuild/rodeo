@@ -56,9 +56,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Autodesk FormIt | .axm | unknown | closed | 1 |
 | form·Z | .fmz | unknown | closed | 1 |
 | MoI 3D | .moi3d | unknown | closed | 1 |
-| Plasticity | .plasticity | unknown | closed | 1 |
 | Rhino | .wrm | sequential binary | closed | 1 |
-| Shapr3D | .shapr | unknown | closed | 1 |
 
 ## 3D content tools
 

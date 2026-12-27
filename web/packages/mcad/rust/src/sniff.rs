@@ -1,6 +1,7 @@
 //! ../src/sniff.ts's sniffOf in Rust, step for step: the reason a file's bytes are not the format's, or None when they may
 //! be. A compound file (Solid Edge, IronCAD, Alibre) must hold the stream names its format writes, read from the directory
-//! alone; CATIA's V5 container opens with its magic; a ZIP package (eDrawings, Creo View) must hold its structure member.
+//! alone; CATIA's V5 container opens with its magic; a ZIP package (eDrawings, Creo View) must hold its structure member;
+//! a Shapr3D file is a ZIP with its workspace database or that database alone; a Plasticity file opens with its name.
 //! A damaged file (a directory or ZIP the reader can't open) is handed to the TypeScript, which gives the reason.
 
 use rodeo_codecs::cfb::{is_compound_file, read_compound_file};
@@ -69,6 +70,24 @@ pub fn sniff_of(format: &str, bytes: &[u8]) -> R<Option<String>> {
                 Some("it has no eModel member".to_string())
             } else {
                 Some("it has no .pvs structure member".to_string())
+            }
+        }
+        "shapr3d" => {
+            if bytes.starts_with(b"SQLite format 3\0") {
+                return Ok(None);
+            }
+            let zip = unzip(bytes).map_err(|_| to_typescript("it is neither a ZIP package nor a workspace database"))?;
+            if zip.names().iter().any(|n| *n == "workspace") {
+                None
+            } else {
+                Some("it has no workspace member".to_string())
+            }
+        }
+        "plasticity" => {
+            if bytes.starts_with(b"plasticity") {
+                None
+            } else {
+                Some("it does not open with Plasticity's signature".to_string())
             }
         }
         _ => None,

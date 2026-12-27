@@ -66,14 +66,14 @@ import { satSpec } from "@rodeo.build/acis/info";
 import { bcfSpec } from "@rodeo.build/bcf/info";
 import { gbxmlSpec } from "@rodeo.build/gbxml/info";
 import { landxmlSpec } from "@rodeo.build/landxml/info";
-import { alibreSpec, catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, parSpec, prtSpec, pvzSpec, sldprtSpec } from "@rodeo.build/mcad/info";
+import { alibreSpec, catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, parSpec, plasticitySpec, prtSpec, pvzSpec, shaprSpec, sldprtSpec, xtSpec } from "@rodeo.build/mcad/info";
 import { fcstdSpec } from "@rodeo.build/fcstd/info";
 import { planSpec } from "@rodeo.build/plan/info";
 
 // Support (how far a version is supported in one direction) and VersionRow (one version of a format) are the
 // format packages' own (@rodeo.build/format's contract.ts), so a package's versions drop into this ledger as they are.
 export type { Support, VersionRow } from "@rodeo.build/format";
-import { versionRow as row, type Support, type VersionRow } from "@rodeo.build/format";
+import { versionRow as row, type VersionRow } from "@rodeo.build/format";
 
 /** A format and its versions, oldest first. */
 export interface FormatVersions {
@@ -93,9 +93,6 @@ export interface FormatVersions {
 }
 
 
-
-/** A format with one version that matters: a single row. */
-const single = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow[] => [row(id, name, year, marker, read, write, note)];
 
 /** Every format in the ledger, in the order the document lists them. */
 export const LEDGER: readonly FormatVersions[] = [
@@ -121,6 +118,8 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "ironcad", name: "IronCAD", extensions: ["ics"], group: "app", versions: ironcadSpec.versions },
   { format: "edrawings", name: "eDrawings", extensions: ["eprt", "easm", "edrw"], group: "app", versions: edrawingsSpec.versions },
   { format: "pvz", name: "Creo View", extensions: ["pvz"], group: "app", versions: pvzSpec.versions },
+  { format: "shapr", name: "Shapr3D", extensions: ["shapr"], group: "app", versions: shaprSpec.versions },
+  { format: "plasticity", name: "Plasticity", extensions: ["plasticity"], group: "app", versions: plasticitySpec.versions },
   { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", check: "the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from", versions: allplanSpec.versions },
   { format: "plan", name: "Chief Architect", extensions: ["plan"], group: "app", versions: planSpec.versions },
   { format: "nwd", name: "Navisworks", extensions: navisworksSpec.extensions, group: "app", versions: navisworksSpec.versions },
@@ -145,11 +144,11 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "step", name: "STEP", extensions: ["stp", "step"], group: "exchange", writes: "ap214", check: "OpenCascade reads it back (occt-import-js, and the OCP Python package), and each entity is checked against the schema's EXPRESS", versions: stepSpec.versions },
   { format: "brep", name: "OpenCascade BREP", extensions: brepSpec.extensions, group: "exchange", versions: brepSpec.versions },
   { format: "iges", name: "IGES", extensions: ["igs", "iges"], group: "exchange", writes: "5.3", check: "OpenCascade reads it back", versions: igesSpec.versions },
-  { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
+  { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: xtSpec.versions },
   { format: "sat", name: "ACIS", extensions: satSpec.extensions, group: "exchange", versions: satSpec.versions },
   { format: "jt", name: "JT", extensions: jtSpec.extensions, group: "exchange", versions: jtSpec.versions },
-  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: mvrSpec.versions },
-  { format: "bcf", name: "BCF", extensions: bcfSpec.extensions, group: "exchange", check: "bcf.check reads buildingSMART's 72 public test files; their own snapshots are the ground truth for the cameras", versions: bcfSpec.versions },
+  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: mvrSpec.versions.map((v) => (v.id === "1.5" ? { ...v, note: `${v.note}. The editor writes a drawing's instruments in this version (Stage > Lighting Paperwork > Export MVR)` } : v)) },
+  { format: "bcf", name: "BCF", extensions: bcfSpec.extensions, group: "exchange", writes: "2.1", check: "bcf.check reads buildingSMART's 72 public test files; their own snapshots are the ground truth for the cameras", versions: bcfSpec.versions },
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", check: "gdtf.xsd (github.com/mvrdevelopment/tools) validates description.xml; pygdtf (open-stage) reads the file", versions: gdtfSpec.versions },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: shapefileSpec.writes, check: "pyshp (MIT) reads a written set back, its record counts and bounds; GDAL's ogrinfo does the same where it runs", versions: shapefileSpec.versions },
   { format: "geojson", name: "GeoJSON", extensions: geojsonSpec.extensions, group: "exchange", versions: geojsonSpec.versions },

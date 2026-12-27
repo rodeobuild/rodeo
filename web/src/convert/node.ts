@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IfcReader } from "@rodeo.build/ifc/read";
 import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, readConverted } from "@rodeo.build/mcad/read";
@@ -19,7 +19,7 @@ import { loadXtMesherNode } from "./xtNode.ts";
 
 let wasmDir: string | null = null;
 
-/** Where the bundled WebAssembly sits when the converter isn't run from the source tree: the format packages' modules, rvt_bg.wasm and cadmpeg_xt_bg.wasm beside it, a CAD reader's under cadmpeg/<format>/. */
+/** Where the bundled WebAssembly sits when the converter isn't run from the source tree: the format packages' modules, rvt_bg.wasm and cadmpeg_xt_bg.wasm beside it, a CAD reader's under cadmpeg/, in the folder it has in vendor/cadmpeg. */
 export function setWasmDir(dir: string): void {
   wasmDir = dir;
   // the format packages' own modules sit there too (cli/build.mjs)
@@ -31,7 +31,8 @@ const cadModules = new Map<string, Promise<Cadmpeg>>();
 
 /** The WebAssembly a CAD format is read from: beside the bundle (the folder setWasmDir names), else the source tree's vendor/cadmpeg; null when it isn't there. */
 function cadWasmPath(format: CadFormat): string | null {
-  const path = wasmDir ? join(wasmDir, "cadmpeg", format, "cadmpeg_bg.wasm") : fileURLToPath(WASM[format]());
+  const source = fileURLToPath(WASM[format]());
+  const path = wasmDir ? join(wasmDir, "cadmpeg", basename(dirname(source)), "cadmpeg_bg.wasm") : source;
   return existsSync(path) ? path : null;
 }
 

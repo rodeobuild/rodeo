@@ -6,7 +6,7 @@
 // could not convert) come back with the model, and a file it can't read, or one with no shapes in it (a file
 // of sketches or drawings), is refused with the reason.
 //
-// Each format has its own module and WebAssembly, which the program loads and passes in as `convert` (the editor's
+// The formats are split over several WebAssembly modules, which the program loads and passes in as `convert` (the editor's
 // loaders are web/src/app/cadmpegLoaders.ts), only for a file of that format, once. A .prt is NX or Creo: NX is tried first, Creo only when NX can't read it. Before a module is
 // loaded, the file's bytes are sniffed (sniffOf): a compound file must hold the stream names of its format,
 // a CATIA file must open with its V5_CFV2 magic, and a ZIP package must hold its own structure member. A file
@@ -29,8 +29,8 @@ import { wasm } from "./wasm.ts";
 
 export { sniffOf } from "./sniff.ts";
 
-/** The formats cadmpeg reads, each with its own module and WebAssembly. */
-export type CadFormat = "sldprt" | "inventor" | "fcstd" | "f3d" | "nx" | "creo" | "solidedge" | "catia" | "alibre" | "ironcad" | "edrawings" | "pvz";
+/** The formats cadmpeg reads. */
+export type CadFormat = "sldprt" | "inventor" | "fcstd" | "f3d" | "nx" | "creo" | "solidedge" | "catia" | "alibre" | "ironcad" | "edrawings" | "pvz" | "xt" | "shapr3d" | "plasticity";
 
 /** What a format's to_step gives, as the module's Converted object does: the STEP file, the format read, its support level and its warnings (a JSON array of strings). */
 export interface CadmpegConverted {
@@ -95,6 +95,9 @@ const APPS: Readonly<Record<CadFormat, string>> = {
   ironcad: "IronCAD",
   edrawings: "eDrawings",
   pvz: "Creo View",
+  xt: "Parasolid",
+  shapr3d: "Shapr3D",
+  plasticity: "Plasticity",
 };
 
 /** A file name's entry: the formats it may be read as, in the order they are tried, the app it says, and whether the file is a part or an assembly. */
@@ -123,6 +126,10 @@ const BY_EXTENSION: readonly Named[] = [
   { test: /\.eprt$/i, formats: ["edrawings"], app: "eDrawings" },
   { test: /\.easm$/i, formats: ["edrawings"], app: "eDrawings", kind: "assembly" },
   { test: /\.pvz$/i, formats: ["pvz"], app: "Creo View" },
+  // Parasolid's own transmit files, text and binary, under both of the suffixes programs give them
+  { test: /\.(x_t|x_b|xmt_txt|xmt_bin)$/i, formats: ["xt"], app: "Parasolid" },
+  { test: /\.shapr$/i, formats: ["shapr3d"], app: "Shapr3D" },
+  { test: /\.plasticity$/i, formats: ["plasticity"], app: "Plasticity" },
 ];
 
 /** The formats a file's name may be read as, in the order they are tried; none for a name that isn't a CAD part. */

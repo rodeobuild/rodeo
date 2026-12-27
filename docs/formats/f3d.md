@@ -8,11 +8,11 @@ A Fusion design is a ZIP archive. Its members hold the design's modules (Manifes
 | Extensions | `.f3d` (`.f3z` packages are not read) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#fusion-f3d) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; cadmpeg's `docs/formats/f3d.md` (CC-BY-4.0, not vendored here) and the survey's readers |
-| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `MODULES.f3d`, `WASM.f3d`), `web/packages/step/src/read.ts`; the module `web/vendor/cadmpeg/f3d/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`, the largest part reader at about 19.5 MB); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `MODULES.f3d`, `WASM.f3d`), `web/packages/step/src/read.ts`; the module `web/vendor/cadmpeg/f3d/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`, the largest part reader, 48 MB and 11 MB to download, built from cadmpeg 4d75f541); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
 | Checks | `web/src/import/native.check.ts` (the reader, plus the corpus of every public Fusion part it finds) |
 | References | open-source survey (`mcad-native`, Fusion entry): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `f3d.md`, the payload table), [AlexSabaka/ezf3d](https://github.com/AlexSabaka/ezf3d) (Python, MIT, alpha; the ASM body walk and an edge-to-curve check), [monozukuri-ai/buildf3d](https://github.com/monozukuri-ai/buildf3d) (Rust with Python API, MIT; ZIP member CRC checks, appearances and canvases), [Bake-Ware/fission](https://github.com/Bake-Ware/fission) (Rust; replays a timeline into features; no licence, facts only), [halfn0rmal/fission540](https://github.com/halfn0rmal/fission540) (Python, GPL-3.0; stops at components) |
 | Test files | public: the Fusion designs `native.check.ts` runs through the reader (the public corpus; ezf3d's four designs are the author's) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-27: 295 public files through cadmpeg 4d75f541 against the module before (98f2ce90): none refused where 5 were, bodies no longer joined twice, more parts of a design, bodies named, 12.9 s down to 5.7 s for the lot |
 
 ## Versions
 
@@ -64,6 +64,8 @@ Code: `web/packages/mcad/src/read.ts`, `web/packages/step/src/read.ts`
 - [ ] ⬜ **Document properties (title, number, author)** — all — Rodeo: — not read
 
 ## Open questions
+
+- **A leftover box.** In one public design (its name says it separates shells) the module before gave a box beside the mesh body and the one of 2026-12-27 doesn't. The mesh itself is read by neither.
 
 - **Older designs.** The survey gives the zstd files as current and the DEFLATE-only files as older, but its note on InventorLoader (it fails on current files because they predate the zstd switch) reads both ways. Which of the two cadmpeg reads, and what the switch year is, are not recorded in Rodeo.
 - **Level.** The survey gives L5 in cadmpeg's readme. What L5 covers (bodies only, or features too) is not stated in the survey.

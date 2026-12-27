@@ -1,13 +1,13 @@
 // @rodeo.build/mcad: reads the parts of SolidWorks, Inventor, Fusion 360, NX and Creo, CATIA, Solid Edge, Alibre, IronCAD,
-// eDrawings and Creo View. cadmpeg (a Rust reader compiled to WebAssembly, one module per program) turns each file into a
-// STEP file, which @rodeo.build/step reads. The program loads the readers and passes them in: `convert` is the converter
+// eDrawings and Creo View, and Parasolid, Shapr3D and Plasticity files. cadmpeg (a Rust reader compiled to WebAssembly, in
+// several modules) turns each file into a STEP file, which @rodeo.build/step reads. The program loads the readers and passes them in: `convert` is the converter
 // (it runs one format's module on a file's bytes), `load` is OpenCascade's loader (@rodeo.build/brep), and `xt` meshes
 // the Parasolid streams of a Solid Edge part that cadmpeg can't read (optional). No DOM and no Node APIs.
 
 import type { FormatLib, FormatSpec, ReadOptions } from "@rodeo.build/format";
 import type { OcctLoader } from "@rodeo.build/brep";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, alibreSpec, parSpec, prtSpec, pvzSpec, sldprtSpec } from "./info.ts";
+import { catpartSpec, edrawingsSpec, f3dSpec, iptSpec, ironcadSpec, alibreSpec, parSpec, plasticitySpec, prtSpec, pvzSpec, shaprSpec, sldprtSpec, xtSpec } from "./info.ts";
 import { readNative, type CadConvert, type XtMeshStreams } from "./read.ts";
 
 export * from "./info.ts";
@@ -44,6 +44,9 @@ export const alibre = libOf(alibreSpec);
 export const ironcad = libOf(ironcadSpec);
 export const edrawings = libOf(edrawingsSpec);
 export const pvz = libOf(pvzSpec);
+export const x_t = libOf(xtSpec);
+export const shapr = libOf(shaprSpec);
+export const plasticity = libOf(plasticitySpec);
 
 /** Every format this package reads, by its id. */
-export const CAD_LIBS = { sldprt, ipt, f3d, prt, catpart, par, alibre, ironcad, edrawings, pvz } as const;
+export const CAD_LIBS = { sldprt, ipt, f3d, prt, catpart, par, alibre, ironcad, edrawings, pvz, x_t, shapr, plasticity } as const;

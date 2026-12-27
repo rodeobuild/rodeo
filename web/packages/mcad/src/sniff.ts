@@ -16,7 +16,8 @@ export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
  * Why a file's bytes are not the format's, or null when they may be (the sniff before its module is loaded).
  * Compound files (Solid Edge, IronCAD, Alibre) must hold the stream names their format writes, read from the
  * directory only (readCompoundFile: no stream is read). CATIA's V5 container opens with its `V5_CFV2` magic.
- * ZIP packages (eDrawings, Creo View) must hold their structure member (eModel, a .pvs). The other formats
+ * ZIP packages (eDrawings, Creo View) must hold their structure member (eModel, a .pvs). A Shapr3D file is a ZIP with
+ * its workspace database, or that database on its own; a Plasticity file opens with its name. The other formats
  * are told apart by their readers, which is what they were before, so they always pass here.
  */
 export function sniffOfTs(format: CadFormat, bytes: Uint8Array): string | null {
@@ -55,7 +56,22 @@ export function sniffOfTs(format: CadFormat, bytes: Uint8Array): string | null {
       const ok = format === "edrawings" ? members.has("eModel") : [...members.keys()].some((path) => /\.pvs$/i.test(path));
       return ok ? null : format === "edrawings" ? "it has no eModel member" : "it has no .pvs structure member";
     }
+    case "shapr3d": {
+      if (startsWithText(bytes, "SQLite format 3\0")) return null;
+      try {
+        return unzip(bytes).has("workspace") ? null : "it has no workspace member";
+      } catch {
+        return "it is neither a ZIP package nor a workspace database";
+      }
+    }
+    case "plasticity":
+      return startsWithText(bytes, "plasticity") ? null : "it does not open with Plasticity's signature";
     default:
       return null;
   }
+}
+
+/** Whether `bytes` open with `text` (ASCII). */
+function startsWithText(bytes: Uint8Array, text: string): boolean {
+  return [...text].every((c, i) => bytes[i] === c.charCodeAt(0));
 }

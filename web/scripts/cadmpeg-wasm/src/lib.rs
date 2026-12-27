@@ -19,11 +19,33 @@ mod wire;
 #[cfg(feature = "xt")]
 mod xt {
     use std::cell::RefCell;
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, HashMap};
 
-    use cadmpeg_codec_sldprt::transmit;
     use cadmpeg_core::decode::{u64_from_index, DecodeArena, DecodeContext, DecodePolicy};
-    use cadmpeg_ir::CadIr;
+    use cadmpeg_core::dialect::{DialectLayers, DialectMatch};
+    use cadmpeg_core::CodecError;
+    use cadmpeg_ir::annotations::StreamHandle;
+    use cadmpeg_ir::document::SourceMeta;
+    use cadmpeg_ir::unknown::UnknownRecord;
+    use cadmpeg_ir::{AnnotationBuilder, CadIr};
+    use cadmpeg_parasolid::registry_ids::FORMAT;
+    use cadmpeg_parasolid::xt::carrier::blend::state_blend_supports_in_rail_order;
+    use cadmpeg_parasolid::xt::carrier::intersection::AbsentLimit;
+    use cadmpeg_parasolid::xt::driver::{self, XtHost, XtHostHooks};
+    use cadmpeg_parasolid::xt::emitted::project::site::complete_boundaries;
+    use cadmpeg_parasolid::xt::emitted::project::EdgeAdmission;
+    use cadmpeg_parasolid::xt::graph::ParsedStreams;
+    use cadmpeg_parasolid::xt::identity::{
+        ParasolidAnnotationProfile, ParasolidIdentityProfile, XtProfiles,
+    };
+    use cadmpeg_parasolid::xt::layout_profile::ParasolidFixedLayout;
+    use cadmpeg_parasolid::xt::policy::{
+        EmittedProjectionHost, IdentityCandidate, ParasolidProjectionPolicy, XtExactness, XtKeySources,
+        XtProjectionSite,
+    };
+    use cadmpeg_parasolid::xt::topology::{DummyFinEnd, UnpairedFinLink};
+    use cadmpeg_parasolid::xt::{XtKind, XtOrigin, XtStream};
+    use cadmpeg_parasolid::Carrier;
     use cadmpeg_tessellate::{Options, Tessellator};
     use js_sys::Float64Array;
     use serde_json::json;
@@ -83,20 +105,172 @@ mod xt {
         LAST_REPORT.with(|last| last.borrow().clone())
     }
 
-    /// The model of one bare Parasolid stream: cadmpeg's standalone transmit decoder (the same B-rep
-    /// builder as a SolidWorks partition) moves its topology into an empty model, in millimetres.
+    /// What the kernel asks of the file around a stream. There is none here: no attributes, no
+    /// assembly, no source bytes kept. Where a stream leaves something out, it is read as cadmpeg's
+    /// SolidWorks reader reads it.
+    struct Bare {
+        admitted: u64,
+    }
+
+    /// Charges the entities the completed boundary adds to the call's budget.
+    struct Admission<'a, 'ctx>(&'a DecodeContext<'ctx>);
+
+    impl EdgeAdmission for Admission<'_, '_> {
+        fn admit_entity(&mut self) -> Result<(), CodecError> {
+            self.0.charge_entities(1, "admit Parasolid boundary entity")?;
+            Ok(())
+        }
+    }
+
+    /// The kernel's own naming, except that a derived curve or trim takes its composite name, the only
+    /// one it states.
+    struct Naming<'p>(ParasolidProjectionPolicy<'p>);
+
+    impl EmittedProjectionHost for Naming<'_> {
+        fn profiles(&self) -> XtProfiles<'_> {
+            self.0.profiles()
+        }
+
+        fn identity_key(&self, site: XtProjectionSite, candidate: &IdentityCandidate<'_>) -> XtKeySources {
+            if candidate.composite.is_some() {
+                return XtKeySources::Composite;
+            }
+            self.0.identity_key(site, candidate)
+        }
+
+        fn annotation_label(&self, site: XtProjectionSite) -> Option<&'static str> {
+            self.0.annotation_label(site)
+        }
+
+        fn annotation_exactness(&self, site: XtProjectionSite) -> Option<XtExactness> {
+            self.0.annotation_exactness(site)
+        }
+
+        fn annotation_fields(&self, site: XtProjectionSite) -> &'static [(&'static str, XtExactness)] {
+            self.0.annotation_fields(site)
+        }
+    }
+
+    impl XtHostHooks for Bare {
+        fn completes_boundaries(&self) -> bool {
+            true
+        }
+
+        fn chart_edge_tolerance(&self) -> bool {
+            true
+        }
+
+        fn dummy_fin_end(&self) -> DummyFinEnd {
+            DummyFinEnd::VertexFinRing
+        }
+
+        fn unpaired_fin_link(&self) -> UnpairedFinLink {
+            UnpairedFinLink::BackwardRing
+        }
+
+        fn absent_limit(&self) -> AbsentLimit {
+            AbsentLimit::ChartEnd
+        }
+
+        fn keeps_loops_before_chain_cut(&self) -> bool {
+            true
+        }
+
+        // as the SolidWorks reader asks: faces no stored body reaches make a body of their own
+        fn requires_stored_ownership(&self) -> bool {
+            true
+        }
+
+        fn source_meta(&mut self, _parsed: &ParsedStreams<'_>) -> Result<SourceMeta, CodecError> {
+            let kernel = cadmpeg_core::dialect_id!("parasolid:unknown");
+            let layers = DialectLayers::of(DialectMatch::residual(kernel));
+            Ok(SourceMeta::classified(layers, BTreeMap::new()))
+        }
+
+        fn admitted_entities(&mut self) -> (&mut u64, &'static str) {
+            (&mut self.admitted, "admit Parasolid entities")
+        }
+
+        fn extract_native(
+            &mut self,
+            _ctx: &DecodeContext<'_>,
+            _parsed: &mut ParsedStreams<'_>,
+        ) -> Result<(), CodecError> {
+            Ok(())
+        }
+
+        fn apply_body_selection(&mut self, _ir: &mut CadIr) -> Result<(), CodecError> {
+            Ok(())
+        }
+
+        fn attach_native(
+            &mut self,
+            _ctx: &DecodeContext<'_>,
+            _ir: &mut CadIr,
+            _annotations: &mut AnnotationBuilder,
+            _unknowns: &mut Vec<UnknownRecord>,
+        ) -> Result<(), CodecError> {
+            Ok(())
+        }
+
+        fn retain_stream_data(
+            &mut self,
+            _ctx: &DecodeContext<'_>,
+            _stream_index: usize,
+            _stream: &XtStream<'_>,
+            _unknown: &mut UnknownRecord,
+        ) -> Result<(), CodecError> {
+            Ok(())
+        }
+    }
+
+    /// The stream's model. This calls the kernel itself rather than cadmpeg's `.x_t` codec, which
+    /// brings its writer and its file metadata along.
     fn transfer(bytes: &[u8]) -> Result<CadIr, String> {
         let arena = DecodeArena::new();
         let policy = DecodePolicy::desktop();
         let ctx = DecodeContext::for_loaded_input(&arena, &policy, u64_from_index(bytes.len()))
             .map_err(|error| format!("transfer: {error}"))?;
-        let stream = cadmpeg_ir::stream_name!("bare-parasolid");
-        let decoded = transmit::decode(&ctx, bytes, &stream).map_err(|error| format!("transfer: {error}"))?;
-        ctx.finish_session().map_err(|error| format!("transfer: {error}"))?;
-        let decoded = decoded.ok_or_else(|| "bytes carry no Parasolid transmit header".to_owned())?;
-        let mut ir = CadIr::empty();
-        ir.geometry = decoded.geometry;
-        Ok(ir)
+        let streams = [XtStream {
+            bytes,
+            origin: XtOrigin {
+                carrier: Carrier::new("stream".to_owned()),
+                offset: 0,
+                compressed: false,
+            },
+            kind: XtKind::Plain,
+            schema: None,
+            mesh_file: None,
+        }];
+        let identity = ParasolidIdentityProfile::new(FORMAT);
+        let mut hooks = Bare { admitted: 0 };
+        let mut host = XtHost {
+            profiles: XtProfiles::new(&identity, &ParasolidAnnotationProfile),
+            stream_base: 0,
+            container_stream: StreamHandle::new(cadmpeg_ir::stream_name!("parasolid:container")),
+            codec_format: cadmpeg_ir::codec_id!("parasolid"),
+            part_codec: FORMAT,
+            profile: &ParasolidFixedLayout,
+            hooks: &mut hooks,
+        };
+        let profiles = host.profiles;
+        let mut decoded = driver::decode(&ctx, &streams, &mut host)
+            .map_err(|failure| format!("transfer: {failure}"))?
+            .map_err(|_| "the stream decodes to no faces".to_owned())?;
+        // the seams, trims and edge ranges a stream leaves to its reader; without them the
+        // tessellator refuses the face
+        complete_boundaries(
+            &ctx,
+            None,
+            &mut decoded,
+            &Naming(ParasolidProjectionPolicy::new(profiles)),
+            &cadmpeg_ir::stream_name!("parasolid:stream"),
+            &mut Admission(&ctx),
+        )
+        .map_err(|failure| format!("transfer: {failure}"))?;
+        state_blend_supports_in_rail_order(&ctx, &mut decoded.ir, &decoded.completed_rail_orders)
+            .map_err(|limit| format!("transfer: {}", CodecError::from(limit)))?;
+        Ok(decoded.ir)
     }
 
     #[derive(Default)]
@@ -288,8 +462,11 @@ mod native {
     use std::io::Cursor;
 
     use cadmpeg_container::compound::read_detection_prefix;
-    use cadmpeg_core::decode::{u64_from_index, DecodeArena, DecodeContext, DecodePolicy, View};
+    use cadmpeg_core::decode::{
+        u64_from_index, DecodeArena, DecodeContext, DecodePolicy, NativeDemand, View,
+    };
     use cadmpeg_ir::codec::write::{target::TargetRequest, EncodeInput};
+    use cadmpeg_ir::codec::ContentDigest;
     use cadmpeg_ir::report::strictness::Strictness;
     use cadmpeg_ir::report::Severity;
     use cadmpeg_ir::Codec;
@@ -354,10 +531,13 @@ mod native {
         let inputs = InputCatalog::with_builtins();
         let encoder = build_encoder(Format::Step);
         let policy = DecodePolicy::desktop();
-        let depth = encoder.request();
+        // As the CLI's convert asks: what STEP needs, and no other format's own records.
+        let demand = encoder
+            .demand()
+            .with_native(NativeDemand::Format(encoder.id().static_codec_id()));
 
         let arena = DecodeArena::new();
-        let ctx = DecodeContext::new(&arena, &policy, depth);
+        let ctx = DecodeContext::new(&arena, &policy, demand);
         let mut source = Cursor::new(bytes);
         let mut prefix = read_detection_prefix(&ctx, &mut source, DETECTION_PREFIX_LEN)
             .map_err(|error| format!("{file_name}: {error}"))?;
@@ -383,7 +563,7 @@ mod native {
             codes: std::collections::BTreeSet::new(),
         };
         let decoded =
-            codec.decode_with_context(&ctx, View::over_retained(&prefix), &decode_strictness);
+            codec.decode_with_context(&ctx, View::over_retained(&prefix), &decode_strictness, ContentDigest::Omit);
         ctx.finish_session()
             .map_err(|error| format!("{file_name}: {error}"))?;
         let input_bytes = u64_from_index(prefix.len());
