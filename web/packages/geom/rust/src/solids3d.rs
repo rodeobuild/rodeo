@@ -294,8 +294,6 @@ fn unit3(a: P3) -> P3 {
     [a[0] / n, a[1] / n, a[2] / n]
 }
 
-/// A closed section (anticlockwise, x and y across the path) along a path of 3D points, its ends closed or, with
-/// `closed`, joined; its x stays square to `up` where one is given, else its frame is carried along (sweep)
 /// The direction of a sweep's section at path point i (sweepTs's pathDirAt): the chord between the neighbours, or where that
 /// has no length, the nearest segment with a length before the point, else the first after it.
 fn path_dir(path: &[P3], closed: bool, i: usize) -> P3 {
@@ -328,6 +326,8 @@ fn path_dir(path: &[P3], closed: bool, i: usize) -> P3 {
     unit3(chord)
 }
 
+/// A closed section (anticlockwise, x and y across the path) along a path of 3D points, its ends closed or, with
+/// `closed`, joined; its x stays square to `up` where one is given, else its frame is carried along (sweep)
 fn sweep(path: &[P3], section: &[P2], closed: bool, up: Option<P3>) -> Result<Solid, String> {
     let n = path.len();
     if n == 0 {
