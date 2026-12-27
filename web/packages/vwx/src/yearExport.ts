@@ -407,6 +407,114 @@ const pluginFor2021: YearRule = (body) => {
   return out;
 };
 
+// Walls (68). A straight wall's record is its line and heights to +0xa7 (of the body); a u32 style, a flag and zeros;
+// two flags; an f64 1000; its settings; ten texts of its style; and its breaks (FORMAT.md §7). 2027 has four zeros more
+// before the two flags and one after. Both flags are 1 in every 2026 and 2027 wall here and 0 in every 2023 one. The
+// closure's name ("Wall Closure-1") stands before the settings, after them and in each break from 2024 on and nowhere in
+// 2023. Measured on the four rosetta walls that are there both as 2027 and as saved for 2023, which these give byte for
+// byte. No 2024 or 2025 wall is at hand: that the names come in 2024 and the flags in 2026 is by
+// the lengths of their breaks (FORMAT.md) and the settings byte 2026 has. A curved wall has more before its flags, and
+// a wall of a style with texts isn't read past them: such a wall is left.
+const WALL_STYLE = 0xa7;
+const WALL_FLAGS = WALL_STYLE + 9;
+const WALL_SETTINGS = WALL_FLAGS + 12;
+/** the settings before their four lists, each a u16 count and 22 bytes a layer with 2 between two lists */
+const WALL_LISTS = 557;
+const WALL_LAYER = 22;
+const STYLE_TEXTS = 10;
+/** what a break holds after its name: a cap, and a half or a peak */
+const CAP_REST = 587;
+/** three flags of a cap that a drawing saved for 2023 has at 0, where the same drawing has 1 in 2027 */
+const CAP_FLAGS = [0, 361, 542];
+const HALF_REST = 579;
+
+const wallFor2026: YearRule = (body) =>
+  body.length > WALL_SETTINGS + 5 && zeros(body, WALL_STYLE + 5, 8) && body[WALL_FLAGS + 4] === 1 && body[WALL_FLAGS + 5] === 1 && body[WALL_FLAGS + 6] === 0
+    ? without(without(body, WALL_FLAGS + 6, 1), WALL_STYLE + 9, 4)
+    : null;
+
+const wallFor2025: YearRule = (body) => {
+  if (body.length <= WALL_SETTINGS || body[WALL_FLAGS] !== 1 || body[WALL_FLAGS + 1] !== 1) return null;
+  const out = body.slice();
+  out.fill(0, WALL_FLAGS, WALL_FLAGS + 2);
+  return out;
+};
+
+/** The length of a wall's settings at `at`, or -1 where its four lists don't agree on how many layers it has. */
+function wallSettings(body: Uint8Array, at: number): number {
+  let p = at + WALL_LISTS;
+  if (p + 2 > body.length) return -1;
+  const layers = u16At(body, p);
+  for (let list = 0; list < 4; list++) {
+    if (p + 2 > body.length || u16At(body, p) !== layers) return -1;
+    p += 2 + WALL_LAYER * layers + (list < 3 ? 2 : 0);
+  }
+  return p <= body.length ? p - at : -1;
+}
+
+const wallFor2023: YearRule = (body) => {
+  if (body.length < WALL_SETTINGS + 2 || u16At(body, WALL_SETTINGS) !== 1) return null;
+  const kept: [number, number][] = [];
+  const cleared: number[] = [];
+  let from = 0;
+  let gone = 0;
+  let p = WALL_SETTINGS;
+  // leaves out the `head` bytes at p and the text after them
+  const drop = (head: number): boolean => {
+    if (!textAt(body, p + head)) return false;
+    kept.push([from, p]);
+    const size = head + 4 + u32At(body, p + head);
+    p += size;
+    gone += size;
+    from = p;
+    return true;
+  };
+  if (!drop(2)) return null;
+  const settings = wallSettings(body, p);
+  if (settings < 0) return null;
+  p += settings;
+  if (!drop(0)) return null;
+  for (let i = 0; i < STYLE_TEXTS; i++) {
+    if (!textAt(body, p)) return null;
+    p += 4 + u32At(body, p);
+  }
+  if (p + 2 > body.length) return null;
+  const breaks = u16At(body, p);
+  p += 2;
+  for (let i = 0; i < breaks; i++) {
+    if (p + 24 > body.length) return null;
+    const kind = body[p + 10];
+    p += 20;
+    if (!drop(0)) return null;
+    if (kind === 1) {
+      const own = wallSettings(body, p);
+      if (own < 0) return null;
+      p += own + 20;
+    } else if (kind === 4) {
+      for (const flag of CAP_FLAGS) cleared.push(p + flag - gone);
+      p += CAP_REST;
+    }
+    else if (kind === 2 || kind === 3) p += HALF_REST;
+    else return null;
+  }
+  if (p !== body.length) return null;
+  kept.push([from, p]);
+  const out = new Uint8Array(kept.reduce((n, [a, b]) => n + b - a, 0));
+  let at = 0;
+  for (const [a, b] of kept) {
+    out.set(body.subarray(a, b), at);
+    at += b - a;
+  }
+  for (const q of cleared) out[q] = 0;
+  return out;
+};
+
+/** Whether a wall's record is laid out as a later year than `year` lays it out. */
+export function wallOfLaterYear(record: Uint8Array, year: number): boolean {
+  const body = record.subarray(HEAD);
+  return (year < 2027 && wallFor2026(body) !== null) || (year < 2026 && wallFor2025(body) !== null) || (year < 2024 && wallFor2023(body) !== null);
+}
+
 // ---- the steps ------------------------------------------------------------------------------------
 
 const STYLES = [102, 107, 127];
@@ -414,12 +522,13 @@ const forTypes = (types: readonly number[], rule: YearRule): [number, YearRule][
 
 /** The rules that take a drawing from the layout of year + 1 to `year`'s, by record type. */
 const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
-  2026: new Map<number, YearRule>([[16, symbolFor2026], [86, pluginFor2026], ...forTypes(STYLES, styleFor2026)]),
+  2026: new Map<number, YearRule>([[16, symbolFor2026], [68, wallFor2026], [86, pluginFor2026], ...forTypes(STYLES, styleFor2026)]),
   2025: new Map<number, YearRule>([
     [16, symbolFor2025],
     [19, materialFor2025],
     [31, layerFor2025],
     [43, viewFor2025],
+    [68, wallFor2025],
     [69, componentsFor2025],
     [86, pluginFor2025],
     [122, viewportFor2025],
@@ -430,7 +539,7 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
     [43, viewFor2024],
     [122, viewportFor2024],
   ]),
-  2023: new Map<number, YearRule>([[16, symbolFor2023], [86, pluginFor2023], [122, viewportFor2023], ...forTypes(STYLES, styleFor2023)]),
+  2023: new Map<number, YearRule>([[16, symbolFor2023], [68, wallFor2023], [86, pluginFor2023], [122, viewportFor2023], ...forTypes(STYLES, styleFor2023)]),
   // 2022 has its own components (69), and the default wall, slab and roof styles (102, 107, 127: see above).
   // Layers, view settings and viewports are the same in 2022 as in 2023 on the four rosetta cases.
   2022: new Map<number, YearRule>([
@@ -452,8 +561,7 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
 /**
  * The types whose step to the year below has no rule, by the year the step leads to, with the name
  * the notes use. A record of such a type stays in the layout of the year above and is counted.
- * Walls (68) hold a style's settings and blocks of their own: they change in 2026, 2025 and 2023, and
- * nothing is measured for them below 2023. Symbol definitions (16), plug-in objects (86) and materials
+ * Nothing is measured for walls (68) below 2023. Symbol definitions (16), plug-in objects (86) and materials
  * (19) have no 2022 save that pairs with a 2023 one: the 2022 saves hold symbol definitions of 356
  * bytes (2023's are 290), plug-in objects of 378 (2023's are 351), walls of 1648 and materials of 235
  * (2023's are 223). The 2022 walls and slabs at 450 bytes are not all one body (the default one is
@@ -468,9 +576,6 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
  * shorter too (0x9dc, not 0x9e0), so 2020 is not written.
  */
 const UNDETERMINED: Readonly<Record<number, ReadonlyMap<number, string>>> = {
-  2026: new Map([[68, "wall"]]),
-  2025: new Map([[68, "wall"]]),
-  2023: new Map([[68, "wall"]]),
   2022: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"]]),
   2021: new Map([[68, "wall"], [19, "material"], [107, "slab style"], [127, "wall style"], [43, "view settings"]]),
   2020: new Map([[3, "type 3 record"], [16, "symbol definition"], [31, "layer"], [43, "view settings"], [54, "symbol library"], [57, "class list"], [65, "type 65 record"], [69, "component list"], [78, "type 78 record"], [84, "solid"], [86, "plug-in object"], [122, "viewport"]]),
@@ -502,16 +607,19 @@ export function recordsForYear(records: readonly Uint8Array[], from: number, to:
       }
     }
   }
+  const left = new Set<number>();
   for (let year = from - 1; year >= to; year--) {
     const rules = STEPS[year];
     if (!rules) continue;
-    out = out.map((rec) => {
+    out = out.map((rec, i) => {
       const rule = rules.get(rec[TYPE_AT]);
       if (!rule) return rec;
       const body = rec.subarray(HEAD);
       const made = rule(body);
       if (made === null) {
-        if (report) bump(report.unfit, rec[TYPE_AT]);
+        // counted once, however many of its steps it doesn't fit
+        if (report && !left.has(i)) bump(report.unfit, rec[TYPE_AT]);
+        left.add(i);
         return rec;
       }
       if (year === 2025 && rec[TYPE_AT] === 86 && report && pluginFlagged(body)) report.flaggedPlugins++;

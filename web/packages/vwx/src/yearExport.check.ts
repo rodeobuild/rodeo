@@ -191,7 +191,7 @@ function layer2026(name: string): Uint8Array {
   // a layer already in the 2024 layout inside a newer drawing is left alone, and counted
   const report = newReport();
   assert.deepEqual(down(31, y2024, 2026, 2023, report), y2024);
-  assert.equal(report.unfit.get(31), 2, "left at both steps that have a layer rule");
+  assert.equal(report.unfit.get(31), 1, "once, though two of the steps have a layer rule");
 }
 console.log("ok  layers: the u16 after the height comes back for 2025, the 18 bytes go for 2024");
 
@@ -275,6 +275,7 @@ console.log("ok  components: 296-byte blocks become 294-byte ones for 2025");
   const from27 = newReport();
   recordsForYear([wall], 2027, 2022, from27);
   assert.deepEqual([...from27.undetermined], [[68, 1]], "a wall is counted once on the way to 2022");
+  assert.deepEqual([...from27.unfit], [[68, 1]], "and one that isn't laid out as a wall is left at the steps before it");
   // 2022 changes no other type it has a rule for: a layer, view settings and a viewport pass through as 2023 has them
   const layer = record(31, filler(618, 4));
   const view = record(43, filler(253, 8));
@@ -336,7 +337,7 @@ for (const type of [102, 107, 127]) {
   const report = newReport();
   const y2023 = down(102, body, 2027, 2023);
   assert.deepEqual(down(102, y2023, 2027, 2023, report), y2023, "a style with no closure name is left");
-  assert.equal(report.unfit.get(102), 3);
+  assert.equal(report.unfit.get(102), 1, "and counted once");
 }
 console.log("ok  styles: 4 bytes and a tail byte go for 2026, the flag turns over for 2025, both closure names go for 2023");
 
@@ -396,14 +397,14 @@ console.log("ok  symbol definitions and plug-in objects: their last fields move 
   assert.equal(out[0], rect, "a type with no rule is the same record");
   assert.equal(out[1], wall);
   assert.equal(out[2], material);
-  assert.deepEqual([...report.undetermined], [[68, 1]], "walls are counted as undetermined");
-  assert.deepEqual([...report.unfit], [[19, 1]], "a material without the 2027 u16 is left as it is");
+  assert.deepEqual([...report.undetermined], [], "every type here has a rule down to 2023");
+  assert.deepEqual([...report.unfit], [[68, 1], [19, 1]], "a record 68 not laid out as a wall, and a material without the 2027 u16, are left as they are");
   const near = newReport();
   recordsForYear([wall, material], 2027, 2026, near);
-  assert.deepEqual([...near.undetermined], [[68, 1]], "a material is 2026's as it is");
+  assert.deepEqual([...near.unfit], [[68, 1]], "a material is 2026's as it is");
   const late = newReport();
   recordsForYear([wall, material], 2025, 2024, late);
-  assert.deepEqual([...late.undetermined], [], "neither changes between 2025 and 2024");
+  assert.deepEqual([...late.unfit], [], "neither changes between 2025 and 2024");
 
   // a 2027 material (225 bytes, u16 2 at +0xd2) goes to 2023 as the 2023 save of resource.material.simple
   // has it: 223 bytes without that u16, every other byte the same. Built here, not read from the corpus.
@@ -433,10 +434,10 @@ console.log("ok  symbol definitions and plug-in objects: their last fields move 
   const c = readContainer(blank);
   const withWall = writeContainer(c.header, concat([c.raw, record(68, filler(900, 3)), record(68, filler(700, 4))]));
   const { bytes, notes } = exportForYear(withWall, 2023);
-  assert.deepEqual(notes, ["2 walls keep their Vectorworks 2026 layout, which Vectorworks 2023 may not read"]);
+  assert.deepEqual(notes, ["2 records were not laid out as Vectorworks 2026 lays them out and were left as they were"]);
   assert.equal(fileYear(bytes), 2023);
 }
-console.log("ok  other records pass through; walls are left and said so, materials take the 2027 u16 out");
+console.log("ok  other records pass through; what isn't laid out as its year has it is left and said so, materials take the 2027 u16 out");
 
 // ---- 2021 and 2020: the format numbers, the 2021 header, and the 2022 to 2021 wall style ---------------------
 
@@ -505,6 +506,21 @@ if (rosettaDir) {
   assert.equal(got.length, 1, "one material in the export");
   assert.deepEqual(got[0], want[0], "the 2027 material, exported to 2023, is the 2023 save's material");
   console.log("ok  rosetta resource.material.simple: 2027 source exported to 2023 has the save's material body");
+
+  // the walls Vectorworks saved both as 2027 and for 2023: every byte from the line on, breaks and curtain wall among them
+  let walls = 0;
+  for (const name of ["building.wall.straight", "building.wall.with_door_window", "resource.wall_style.named", "building.curtain_wall.straight"]) {
+    const [theirs27, theirs23]: Uint8Array[][] = [`${rosettaDir}/sources/${name}.vwx`, `${rosettaDir}/files/${name}/${name}.v2023.vwx`].map((f) => bodiesOf(new Uint8Array(readFileSync(f)), 68).map((b) => record(68, b)));
+    assert.equal(theirs27.length, theirs23.length);
+    const report = newReport();
+    recordsForYear(theirs27, 2027, 2023, report).forEach((d, i) => {
+      assert.deepEqual(d.subarray(0x9e), theirs23[i].subarray(0x9e), `${name}: wall ${i}`);
+      walls++;
+    });
+    assert.deepEqual([...report.unfit], []);
+  }
+  assert.ok(walls >= 4);
+  console.log(`ok  rosetta: ${walls} walls of 2027 laid out for 2023 are the ones Vectorworks saved for it`);
 }
 
 // The four rosetta cases saved by Vectorworks for 2022 (and for 2023): components (69) from the 2027

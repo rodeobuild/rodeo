@@ -618,7 +618,7 @@ down.
 |---|---|---|---|---|---|
 | layer (31) | → 2025 | 2 zero bytes go in at +0x1ce: 2025 and before have a u16 after the elevation and height (+0x1be, +0x1c6), 2026 doesn't | 6 of 6 | 537 of 537 but for 10 with a saved view Vectorworks moved (9 elevated layers, +0x175; one linked layer) | 12 of 13 (one layer's state bits at +0x88) |
 | | → 2024 | 18 bytes go at +0x1ac (zero in every layer seen): 2025 put them before the elevation, which is at +0x1ac in 2024 and before (§5) | 6 of 6 | | 13 of 13 |
-| view settings (43) | → 2025 | the u32 at +0xfa (7) goes: 2026 added it after `u32 11, u32 2` | 4 of 4 | 140 of 140 but for the same 9 saved views | 1 of 1 but for a byte at +0x1c that differs in every year's save |
+| view settings (43) | → 2025 | the u32 at +0xfa goes, the current phase's name index: 2026 added it after the active layer's and class's (§2) | 4 of 4 | 140 of 140 but for the same 9 saved views | 1 of 1 but for a byte at +0x1c that differs in every year's save |
 | | → 2024 | 18 zero bytes go at +0xe0 | 4 of 4 | | 1 of 1 |
 | components (69) | → 2025 | the record is `u16 count`, then a block per component: 296 bytes from 2026, 294 before. Each block loses the u16 at +0x80 (the component's number, from 0, after its 128-byte name), and the count written again after the last block goes | 12 of 12 | 432 of 432 (two of them two-component wall styles) | 2 of 2 |
 | | → 2022 | each 294-byte block loses 10 bytes from +0x82 (nine zeros, and a first byte that is 3 in the third component of each case and 0 in the other eight): 284 bytes | 12 of 12 blocks in the four 2022 saves (the name area left out) | | |
@@ -628,6 +628,9 @@ down.
 | style settings (102, 107, 127) | → 2026 | 4 zero bytes go at +0x28; the byte 7 into the last 66 goes | 12 of 12 (default content) | 419 of 419: 416 default, 2 slab styles with the flag the other way, 1 named wall style with 88 more bytes | |
 | | → 2025 | the u8 at +0x2e becomes a u16 holding the opposite (1 for 0, 0 for 1); the byte 6 into the last 65 (a flag: 1 in a wall style) goes | 12 of 12 | | 2 of 2 (127 differs in content) |
 | | → 2023 | the u16 at +0x30 and the closure name after it (`u32 length + UTF-16`, "Wall Closure-1") go, and the second closure name, which ends 64 bytes before the end | 12 of 12 | | 3 of 3 |
+| wall (68) | → 2026 | the four zeros at +0xb0 go, and the zero after the two flags that follow (+0xb4, both 1) | none in the four cases | 4 of 4 through all the steps, from the line at +0x4e on | |
+| | → 2025 | the two flags (+0xb0) become 0 | | | |
+| | → 2023 | every closure name goes: the u16 1 and the name before the settings (+0xbc), the one after them, and each break's; three flags of a cap (0, 361 and 542 after its name) become 0 | | | |
 | symbol definition (16) | → 2026 | its last 18 bytes are `u8 A, f64 D, u64 B, u8 C` in 2027 and `u64 B, u8 C, u8 A, f64 D` in 2026 (A is 1, D 0 or 1000) | none in the four cases; public 2026 and 2027 files have the two orders | 19 of 19 (all with B and C zero) | |
 | | → 2025 | A and D go; B's low byte again and 10 zero bytes take their place (292 → 294 bytes) | | | 10 of 10 |
 | | → 2023 | B is a u32 (294 → 290 bytes) | | | 10 of 10 |
@@ -641,14 +644,17 @@ What that leaves open:
   2026 and 2025 flags differ in more than one byte, and no export holds a
   plug-in object with a flag set. `exportForYear` counts such objects in its
   notes.
-- **Walls (68)** hold a style's settings at +0x8e (so they change at the
-  same three steps) and then blocks of their own, 611 bytes in 2027, which
-  lose 4 bytes and two flags somewhere on the way to 2023; a wall with a door
-  or window holds more closure names. Not worked out. **Materials (19)**
-  lose a u16 (`00 02`) before a text in 2025, at a place that moves with what
-  comes before it. Both are left in the layout they have, and the notes say
-  how many: a wall or material in an exported file is not what the year
-  expects, and what Vectorworks does with it is not known.
+- **Walls (68)** step down to 2023 since 2026-12-27 (§7, "A plain wall as
+  Vectorworks has it", has the layout). The whole way from 2027 to 2023 is
+  byte for byte Vectorworks' own for the corpus's four walls that are saved
+  both ways, a wall with a door and a window and a curtain wall among them.
+  Where each change falls between the two is not: no 2024 or 2025 wall is at
+  hand, so that the names come in 2024 and the flags in 2026 is by the lengths
+  of the breaks (§7) and a 2026 drawing's walls. A curved wall (35 bytes more
+  before its flags) and one of a style whose ten texts are filled in are left
+  and counted. Nothing is known below 2023. **Materials (19)** lose a u16
+  (`00 02`) before a text in 2025, at a place that moves with what comes
+  before it; one it isn't found in is left and counted.
 - **2022** is written for the default styles only. Against its own 2023 save
   (the four cases): the layers, view settings and viewports agree after the
   session bytes; the components lose 10 bytes from +0x82 in each block (the
@@ -669,9 +675,9 @@ What that leaves open:
   export is read by Rodeo, in the 2021 layout) gives the 2021 body as the 2022
   body cut to 266 bytes (symbols) or 280 (plug-ins), with the two flag bytes
   zeroed (symbols at +252, plug-ins at +264). Both 2021 saves hold zeros there.
-  View settings (43) do not step: the 2018 export reads as 288 bytes against the
-  2022 save's 283, with 14 bytes differing, and no 2021 body of the same drawing
-  is known. **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
+  View settings (43) are 2022's in 2021 (both 2021 saves here read by the same
+  layout, §2), but are still counted as not worked out; the 2018 export's lists
+  are laid out another way, told in §2. **2020** (format 203): its settings block is 4 bytes shorter; the 4 bytes are
   not found, so it is not written. Its record bodies are in §1.4a.
 - **The 2022 saves' other differences are data**: the name table (55) gains
   `NNA_IfcSlab` (+30 bytes) and one record format (47) with two records (48),
@@ -732,8 +738,8 @@ source of resource.material.simple is 225 bytes, its 2023 save 223: the 2027 bod
 the way to 2025, checked on that one material. A wall (68) is 79 bytes longer in 2027 than in its
 2023 save in three cases (143 in one with a door and window): two "Wall Closure-1" name blocks,
 two 00 00 00 01 words, a 5-byte run and four flag bytes that are 01 in 2027 and 00 in 2023. The
-corpus has no 2024 to 2026 wall to split those into steps, so walls stay in the 2027 layout on
-export. The header bytes 0x8f and the record-header bytes are tabled in docs/formats/vwx.md.
+corpus has no 2024 to 2026 wall to split those into steps; since 2026-12-27 they are placed by other
+drawings' walls (the table above). The header bytes 0x8f and the record-header bytes are tabled in docs/formats/vwx.md.
 
 **A rule checks before it moves bytes.** A record that isn't laid out as the
 year above lays it out (a layer Rodeo made from an older template, a style

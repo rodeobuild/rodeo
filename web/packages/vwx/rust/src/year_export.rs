@@ -547,6 +547,123 @@ fn plugin_for_2021(body: &[u8]) -> R<Option<Vec<u8>>> {
     cut_and_clear(body, 378, 280, 264)
 }
 
+// walls (68): yearExport.ts's wallFor2026, wallFor2025 and wallFor2023, and what they are measured on
+const WALL_STYLE: usize = 0xa7;
+const WALL_FLAGS: usize = WALL_STYLE + 9;
+const WALL_SETTINGS: usize = WALL_FLAGS + 12;
+/// the settings before their four lists, each a u16 count and 22 bytes a layer with 2 between two lists
+const WALL_LISTS: usize = 557;
+const WALL_LAYER: usize = 22;
+const STYLE_TEXTS: usize = 10;
+/// what a break holds after its name: a cap, and a half or a peak
+const CAP_REST: usize = 587;
+const HALF_REST: usize = 579;
+/// three flags of a cap that a drawing saved for 2023 has at 0
+const CAP_FLAGS: [usize; 3] = [0, 361, 542];
+
+fn wall_for_2026(body: &[u8]) -> R<Option<Vec<u8>>> {
+    if body.len() <= WALL_SETTINGS + 5 || !zeros(body, WALL_STYLE + 5, 8) || body[WALL_FLAGS + 4] != 1 || body[WALL_FLAGS + 5] != 1 || body[WALL_FLAGS + 6] != 0 {
+        return Ok(None);
+    }
+    Ok(Some(without(&without(body, WALL_FLAGS + 6, 1)?, WALL_STYLE + 9, 4)?))
+}
+fn wall_for_2025(body: &[u8]) -> R<Option<Vec<u8>>> {
+    if body.len() <= WALL_SETTINGS || body[WALL_FLAGS] != 1 || body[WALL_FLAGS + 1] != 1 {
+        return Ok(None);
+    }
+    let mut out = body.to_vec();
+    out[WALL_FLAGS..WALL_FLAGS + 2].fill(0);
+    Ok(Some(out))
+}
+
+/// The length of a wall's settings at `at`, where its four lists agree on how many layers it has.
+fn wall_settings(body: &[u8], at: usize) -> Option<usize> {
+    let mut p = at + WALL_LISTS;
+    if p + 2 > body.len() {
+        return None;
+    }
+    let layers = u16_at(body, p);
+    for list in 0..4 {
+        if p + 2 > body.len() || u16_at(body, p) != layers {
+            return None;
+        }
+        p += 2 + WALL_LAYER * layers as usize + if list < 3 { 2 } else { 0 };
+    }
+    (p <= body.len()).then(|| p - at)
+}
+
+/// A wall's body read past, and what is left of it: the runs between the names dropped, and the caps' flags in what they make.
+struct WallCut<'a> {
+    body: &'a [u8],
+    out: Vec<u8>,
+    from: usize,
+    p: usize,
+    cleared: Vec<usize>,
+}
+impl WallCut<'_> {
+    /// Leaves out the `head` bytes at p and the text after them.
+    fn drop_name(&mut self, head: usize) -> Option<()> {
+        if !text_at(self.body, self.p + head) {
+            return None;
+        }
+        self.out.extend_from_slice(&self.body[self.from..self.p]);
+        self.p += head + 4 + u32_at(self.body, self.p + head) as usize;
+        self.from = self.p;
+        Some(())
+    }
+    fn run(&mut self) -> Option<()> {
+        self.drop_name(2)?;
+        self.p += wall_settings(self.body, self.p)?;
+        self.drop_name(0)?;
+        for _ in 0..STYLE_TEXTS {
+            if !text_at(self.body, self.p) {
+                return None;
+            }
+            self.p += 4 + u32_at(self.body, self.p) as usize;
+        }
+        if self.p + 2 > self.body.len() {
+            return None;
+        }
+        let breaks = u16_at(self.body, self.p);
+        self.p += 2;
+        for _ in 0..breaks {
+            if self.p + 24 > self.body.len() {
+                return None;
+            }
+            let kind = self.body[self.p + 10];
+            self.p += 20;
+            self.drop_name(0)?;
+            match kind {
+                1 => self.p += wall_settings(self.body, self.p)? + 20,
+                4 => {
+                    // the run from the name's end starts where what is kept so far ends
+                    for flag in CAP_FLAGS {
+                        self.cleared.push(self.out.len() + flag);
+                    }
+                    self.p += CAP_REST;
+                }
+                2 | 3 => self.p += HALF_REST,
+                _ => return None,
+            }
+        }
+        if self.p != self.body.len() {
+            return None;
+        }
+        self.out.extend_from_slice(&self.body[self.from..]);
+        for &q in &self.cleared {
+            self.out[q] = 0;
+        }
+        Some(())
+    }
+}
+fn wall_for_2023(body: &[u8]) -> R<Option<Vec<u8>>> {
+    if body.len() < WALL_SETTINGS + 2 || u16_at(body, WALL_SETTINGS) != 1 {
+        return Ok(None);
+    }
+    let mut cut = WallCut { body, out: Vec::with_capacity(body.len()), from: 0, p: WALL_SETTINGS, cleared: Vec::new() };
+    Ok(cut.run().map(|_| cut.out))
+}
+
 type Rule = fn(&[u8]) -> R<Option<Vec<u8>>>;
 
 const STYLES: [u8; 3] = [102, 107, 127];
@@ -557,6 +674,7 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
     match year {
         2026 => match ty {
             16 => Some(symbol_for_2026),
+            68 => Some(wall_for_2026),
             86 => Some(plugin_for_2026),
             _ if style => Some(style_for_2026),
             _ => None,
@@ -566,6 +684,7 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
             19 => Some(material_for_2025),
             31 => Some(layer_for_2025),
             43 => Some(view_for_2025),
+            68 => Some(wall_for_2025),
             69 => Some(components_for_2025),
             86 => Some(plugin_for_2025),
             122 => Some(viewport_for_2025),
@@ -580,6 +699,7 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
         },
         2023 => match ty {
             16 => Some(symbol_for_2023),
+            68 => Some(wall_for_2023),
             86 => Some(plugin_for_2023),
             122 => Some(viewport_for_2023),
             _ if style => Some(style_for_2023),
@@ -604,10 +724,7 @@ fn rule_of(year: i64, ty: u8) -> Option<Rule> {
 }
 
 /// UNDETERMINED: by the year a step leads to, the types whose step has no rule, and their names in the notes.
-const UNDETERMINED: [(i64, &[(u8, &str)]); 6] = [
-    (2026, &[(68, "wall")]),
-    (2025, &[(68, "wall")]),
-    (2023, &[(68, "wall")]),
+const UNDETERMINED: [(i64, &[(u8, &str)]); 3] = [
     (2022, &[(68, "wall"), (16, "symbol definition"), (86, "plug-in object"), (19, "material")]),
     (2021, &[(68, "wall"), (19, "material"), (107, "slab style"), (127, "wall style"), (43, "view settings")]),
     (
@@ -659,16 +776,21 @@ pub fn records_for_year<'a>(records: &[std::borrow::Cow<'a, [u8]>], from: i64, t
         }
     }
     let mut out: Vec<std::borrow::Cow<'a, [u8]>> = records.to_vec();
+    let mut left = vec![false; out.len()];
     let mut year = from - 1;
     while year >= to {
         if matches!(year, 2021..=2026) {
-            for rec in out.iter_mut() {
+            for (rec, left) in out.iter_mut().zip(left.iter_mut()) {
                 let Some(&ty) = rec.get(TYPE_AT) else { continue };
                 let Some(rule) = rule_of(year, ty) else { continue };
                 // rec.subarray(HEAD): empty for a record shorter than its header (no rule takes an empty body)
                 let body: &[u8] = rec.get(HEAD..).unwrap_or(&[]);
                 let Some(made) = rule(body)? else {
-                    bump(&mut report.unfit, ty);
+                    // counted once, however many of its steps it doesn't fit
+                    if !*left {
+                        bump(&mut report.unfit, ty);
+                    }
+                    *left = true;
                     continue;
                 };
                 if year == 2025 && ty == 86 && plugin_flagged(body) {
