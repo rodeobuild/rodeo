@@ -410,10 +410,25 @@ pub fn mtext_entity<S: Colour>(
     // the text is group 3 pieces (each up to 250 characters) followed by group 1
     let mut raw: String = e.pairs.iter().filter(|p| p.code == 3.0).map(|p| p.value.text()).collect();
     raw.push_str(&text_at(e, 1.0));
-    // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
-    let dx = num_of(e, 11.0, 0.0);
-    let dy = num_of(e, 21.0, 0.0);
-    let rotation = if dx != 0.0 || dy != 0.0 { js::atan2(dy, dx) / DEG } else { num_of(e, 50.0, 0.0) / DEG };
+    // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians. Only the MTEXT's own
+    // groups count: an embedded object after 101 has groups of its own with the same codes (read.ts, mtextEntity)
+    let embedded_at = e.pairs.iter().position(|p| p.code == 101.0).unwrap_or(e.pairs.len());
+    let own_num = |code: f64| -> f64 {
+        match e.pairs[..embedded_at].iter().find(|p| p.code == code) {
+            Some(p) => {
+                let n = crate::read::parse_num(&p.value.text());
+                if n.is_nan() {
+                    0.0
+                } else {
+                    n
+                }
+            }
+            None => 0.0,
+        }
+    };
+    let dx = own_num(11.0);
+    let dy = own_num(21.0);
+    let rotation = if dx != 0.0 || dy != 0.0 { js::atan2(dy, dx) / DEG } else { own_num(50.0) / DEG };
     // attachment point 1 to 9: top, middle or bottom row, left, centre or right column
     let attach = js::min(9.0, js::max(1.0, js::round(num_of(e, 71.0, 1.0))));
     let h_align = 1.0 + js::rem(attach - 1.0, 3.0);

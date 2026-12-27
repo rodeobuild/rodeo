@@ -3189,10 +3189,18 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   }
   // the text is group 3 pieces (each up to 250 characters) followed by group 1
   const raw = e.pairs.filter((p) => p.code === 3).map((p) => p.value).join("") + (rawOf(e, 1) ?? "");
-  // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
-  const dx = numOf(e, 11);
-  const dy = numOf(e, 21);
-  const rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : numOf(e, 50) / DEG;
+  // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians. Only the MTEXT's own
+  // groups count: AutoCAD 2018 writes an embedded object after 101, with groups 11 and 21 of its own, and a text with
+  // no direction of its own (no 11, no 50) is level
+  const embeddedAt = e.pairs.findIndex((p) => p.code === 101);
+  const head = embeddedAt < 0 ? e.pairs : e.pairs.slice(0, embeddedAt);
+  const ownNum = (code: number): number => {
+    const p = head.find((q) => q.code === code);
+    return p ? parseNum(p.value) || 0 : 0;
+  };
+  const dx = ownNum(11);
+  const dy = ownNum(21);
+  const rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : ownNum(50) / DEG;
   // attachment point 1 to 9: top, middle or bottom row, left, centre or right column
   const attach = Math.min(9, Math.max(1, Math.round(numOf(e, 71, 1))));
   const hAlign = 1 + ((attach - 1) % 3);
