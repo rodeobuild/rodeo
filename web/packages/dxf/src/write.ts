@@ -47,7 +47,6 @@ import { flatDxfGather } from "./dxfGatherFlat.ts";
 import { warmDxfGather } from "./warmWrite.ts";
 export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
-import { joinParts } from "@rodeo.build/codecs";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD, dxfLightOf, lightPairs } from "./dxfLights.ts";
@@ -1228,9 +1227,16 @@ function ltypeEntry(w: Writer, handle: string, owner: string, name: string, desc
   dashes.forEach((v, i) => w.pair(49, num(i % 2 === 0 ? v : -v)).pair(74, "0"));
 }
 
+/** The text of a Writer's piece, about this long (the pairs are added whole, so a piece runs over by one pair). */
+const PIECE_CHARS = 1 << 20;
+
 /** Accumulates DXF group code / value pairs. A file after R12 is given its context. */
 export class Writer {
-  private readonly lines: string[] = [];
+  /** the file's text in pieces of about PIECE_CHARS, in order (a file is never an array of its pairs, nor one long string) */
+  private readonly pieces: string[] = [];
+  /** the pairs since the last piece, each one's text, and their length */
+  private buf: string[] = [];
+  private chars = 0;
 
   /** the pen of the object being written, set before each object is emitted; null when it has none */
   pen: Ink | null = null;
@@ -1239,15 +1245,29 @@ export class Writer {
   constructor(readonly ctx: Ctx | null = null, readonly paper = false) {}
 
   pair(code: number, value: string): this {
-    this.lines.push(String(code), value);
+    const text = code + "\n" + value + "\n";
+    this.buf.push(text);
+    this.chars += text.length;
+    if (this.chars >= PIECE_CHARS) this.seal();
     return this;
   }
 
   /** Adds another writer's pairs after these, as they are (its handles and owners are already its own). */
   append(other: Writer): this {
-    // one by one: a spread of a big drawing's lines (past about 120,000) overflows the call stack
-    for (const line of other.lines) this.lines.push(line);
+    this.seal();
+    other.seal();
+    // its pieces as they are: no spread of its lines, which overflows the call stack, and no array of its pairs, which for a
+    // big drawing's file is past the longest array a JS engine makes (the 2007 DXF of a private sample: "Invalid array length")
+    for (const piece of other.pieces) this.pieces.push(piece);
     return this;
+  }
+
+  /** The pairs so far, joined, go into `pieces`. */
+  private seal(): void {
+    if (this.buf.length === 0) return;
+    this.pieces.push(this.buf.join(""));
+    this.buf = [];
+    this.chars = 0;
   }
 
   /** Group 1 text as this file stores it. */
@@ -1257,9 +1277,7 @@ export class Writer {
 
   /** The pairs as text, one line each and a newline after the last; in pieces, so a big file is never one string. */
   parts(): string[] {
-    const parts = joinParts(this.lines, "\n");
-    if (parts.length) parts[parts.length - 1] += "\n";
-    return parts;
+    return this.buf.length === 0 ? [...this.pieces] : [...this.pieces, this.buf.join("")];
   }
 }
 
