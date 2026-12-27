@@ -3,6 +3,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import { fillSiteChrome } from "./src/site/chrome.ts";
+import { fixPointerIndexing } from "./src/features/render/wgslPointers.ts";
 
 // Dev-only: GET /__sample.vwx serves ../samples/sample.vwx when present,
 // and GET /__samples/<path> any other file under ../samples (the multi-version
@@ -182,11 +183,28 @@ function readBuild(): string {
 }
 const buildName = readBuild();
 
+// three-gpu-pathtracer's wavefront kernels, and three-mesh-bvh's functions they call, index WGSL pointers straight
+// (p[i]), which Edge 113 and other Chromium before 123 refuse to compile: the path tracer then draws black. Their
+// modules are rewritten to (*p)[i] (wgslPointers.ts).
+// RODEO_KEEP_WGSL_POINTERS=1 builds them as the library ships them, to compare pictures.
+function wgslPointers(): Plugin {
+  return {
+    name: "rodeo-wgsl-pointers",
+    enforce: "pre",
+    transform(code, id) {
+      if (process.env.RODEO_KEEP_WGSL_POINTERS) return null;
+      if (!/[\\/](three-gpu-pathtracer|three-mesh-bvh)[\\/]src[\\/].*\.js$/.test(id)) return null;
+      const fixed = fixPointerIndexing(code);
+      return fixed === code ? null : { code: fixed, map: null };
+    },
+  };
+}
+
 // Relative base so the build also works from file:// inside Electron/Tauri.
 export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
-  plugins: [siteChrome(), devSample(), devPages(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn(), devBlog()])],
+  plugins: [siteChrome(), wgslPointers(), devSample(), devPages(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn(), devBlog()])],
   // the format packages (packages/<name>) by their npm names, from their sources, as tsconfig.json's paths map them
   resolve: {
     alias: [

@@ -14,6 +14,7 @@ import { type AtlasBlit, uprightAtlasBlit } from "./atlasUpload.ts";
 import { BvhBuilder } from "./bvhBuilder.ts";
 import { asTraced, frameSize, TraceFinisher } from "./pathtrace.ts";
 import { webgpuAvailable } from "./gpuSupport.ts";
+import { probeShaders } from "./wgslProbe.ts";
 import type { RenderScene, SceneChange } from "./sceneBuilder.ts";
 import type { RenderSettings } from "./settings.ts";
 import type { EngineKind, MotionFrame, TraceEngine } from "./traceEngine.ts";
@@ -595,11 +596,25 @@ export class GpuEngine implements TraceEngine {
       throw new Error("the WebGPU path tracer has been disposed");
     }
     const device = (renderer.backend as unknown as { device: GPUDevice }).device;
+    // a device that cannot compile the kernels' kind of shader is refused here, before any picture is drawn
+    try {
+      await probeShaders(device);
+    } catch (err) {
+      renderer.dispose();
+      throw err;
+    }
     device.lost.then((info) => {
       if (this.disposed) return;
       this.broken = true;
       this.built = false;
       console.warn(`openvwx: the WebGPU device was lost (${info.reason}): ${info.message}`);
+    });
+    // a shader this browser refuses is only heard of here, once its pipeline is made: the picture would stay black
+    device.addEventListener("uncapturederror", (e) => {
+      if (this.disposed || this.picture !== null || !(e.error instanceof GPUValidationError)) return;
+      this.broken = true;
+      this.built = false;
+      console.warn(`openvwx: WebGPU refused the path tracer's work before its first picture: ${e.error.message}`);
     });
     keepAtlasUpright();
     const tracer = new WebGPUPathTracer(renderer);
