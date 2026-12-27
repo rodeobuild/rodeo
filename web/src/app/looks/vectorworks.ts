@@ -1,4 +1,5 @@
-// View › Work Like › Vectorworks: Vectorworks 2026 for Windows in its Architect workspace, light.
+// View › Work Like › Vectorworks: Vectorworks 2026 for Windows in its Architect workspace, light to start
+// (View › Appearance › Dark gives its dark greys; the colours are in vectorworks.css).
 // Its menu bar and menus are Rodeo's own (Rodeo's menus already follow Vectorworks'), the bars
 // over the drawing are laid out as Vectorworks has them, and the palettes sit in the same two
 // sidebars: Basic, Tool Sets and Snapping on the left; Object Info with Navigation and Attributes

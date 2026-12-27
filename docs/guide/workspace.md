@@ -574,6 +574,8 @@ A look changes:
 
 Every button, key and typed command runs Rodeo's own tool or menu command. The buttons of the Archicad, AutoCAD, Revit, Rhino and SketchUp looks have coloured icons, one picture per command, painted in each application's colours; they are drawn for Rodeo, not copied from the applications. The Illustrator and Vectorworks looks keep Rodeo's line icons, one colour as Illustrator's are. Where Rodeo has nothing that does what an application's command does, the look leaves that command out rather than run something else. On a phone Rodeo keeps its touch layout, whatever the look.
 
+The Vectorworks look follows View › Appearance: light is its start, and Dark (or System on a dark computer) gives its chrome, palettes and menus Vectorworks' dark greys. The drawing stays white paper unless Dark Canvas is on.
+
 ### When a layout differs from its application
 
 A layout's controls are meant to be its application's: the menus and where each command sits, the words, the keys, the mouse, the typed commands and the small habits, such as Vectorworks' X pressed twice to deselect. One that does something else in Rodeo is a bug: **Help › Report a Bug…** tells us. The tools behind them are Rodeo's and the same in every layout, so something the application can do that Rodeo can't do at all is a feature: **Help › Request a Feature…**. Once built, it is there in every layout. The keys the browser keeps (above) are the one difference on purpose.

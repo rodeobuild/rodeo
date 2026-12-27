@@ -9,6 +9,8 @@
 
 Vectorworks' own default keys for its tools, menus, palettes and arrow keys, with its tool letters and numbers the only single keys that pick tools (`toolKeys: "own"`). Each line gives the Windows key, and the Mac key where the list gives a different one. The layout keys the tools, the Ctrl (⌘) menu keys that Rodeo has a command for, the number pad and the arrow keys. Keys the browser keeps are ⛔. Not built yet: Move Page, Component Join, NURBS, Rotate View, Texture and the Vectorworks-only habits (see Next).
 
+Its chrome follows View › Appearance: light is the start, and Dark (or System on a dark computer) gives Vectorworks' dark greys, set in `vectorworks.css` with the colours in `--vw-*` variables; the drawing stays white paper unless Dark Canvas is on.
+
 ## Keys
 
 ### Tools

@@ -1,29 +1,63 @@
-/* View › Work Like › Vectorworks (vectorworks.ts): Vectorworks 2026's light Windows chrome. Every
+/* View › Work Like › Vectorworks (vectorworks.ts): Vectorworks 2026's Windows chrome, light or dark. Every
    rule is under :root[data-look="vectorworks"], so nothing leaks into Rodeo or the other looks. The
-   colours are plain greys and one blue, with square corners and no glass. */
+   colours are plain greys and one blue, with square corners and no glass. Each colour is a --vw-*
+   variable declared at the top: the light values are the look's own, and the dark ones (Dark, and
+   System on a dark computer) are set over them below, so the rules themselves never change. */
 
 :root[data-look="vectorworks"] {
-  /* Rodeo's tokens, set light: the chrome, the palettes' bodies, the text and the fills */
+  /* the look's colours, light (the start) */
+  --vw-chrome: #e9e9e9; /* the menu strip, the View bar, the Mode bar, the dock, the status rows */
+  --vw-chrome-line: #c2c2c2; /* the hairlines between the bars, and the field edges */
+  --vw-edge: #a6a6a6; /* the palettes' and menus' edges, the tab's edge */
+  --vw-paper: #ffffff; /* menus, the active palette tab */
+  --vw-field: #ffffff; /* the fields (the Command line's field, the combos and inputs) */
+  --vw-field-line: #c2c2c2;
+  --vw-body: #f5f5f5; /* the palettes' bodies */
+  --vw-head: linear-gradient(#f3f3f3, #dcdcdc); /* the palettes' title rows */
+  --vw-ink: #1a1a1a; /* text */
+  --vw-ink-soft: #3a3a3a; /* the palette tabs */
+  --vw-ink-mid: #4a4a4a; /* the palettes' buttons */
+  --vw-ink-note: #5a5a5a; /* the menus' notes */
+  --vw-text-soft: rgba(0, 0, 0, 0.78);
+  --vw-text-2: rgba(0, 0, 0, 0.62);
+  --vw-text-3: rgba(0, 0, 0, 0.45);
+  --vw-divider: rgba(0, 0, 0, 0.1);
+  --vw-fill: rgba(0, 0, 0, 0.035);
+  --vw-fill-hover: rgba(0, 0, 0, 0.07);
+  --vw-fill-strong: rgba(0, 0, 0, 0.11);
+  --vw-press: rgba(0, 0, 0, 0.09);
+  --vw-ring: rgba(0, 0, 0, 0.1);
+  --vw-hover: #d5e6f8; /* a menu row or a menu-strip title under the pointer */
+  --vw-open: #c4dbf3; /* the menu strip's open title */
+  --vw-open-line: #8fb6e3;
+  --vw-blue: #3478d4; /* the one accent: selection, the active tool */
+  --vw-blue-soft: rgba(52, 120, 212, 0.2);
+  --vw-blue-tool: rgba(52, 120, 212, 0.22);
+  --vw-accent-text: #ffffff;
+  --vw-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --vw-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+
+  /* Rodeo's tokens, set from the look's colours */
   --font: "Segoe UI", system-ui, sans-serif;
-  --chrome: #e9e9e9;
-  --chrome-border: #c2c2c2;
-  --surface: #f5f5f5;
-  --surface-2: #ffffff;
-  --text: #1a1a1a;
-  --text-soft: rgba(0, 0, 0, 0.78);
-  --text-2: rgba(0, 0, 0, 0.62);
-  --text-3: rgba(0, 0, 0, 0.45);
-  --divider: rgba(0, 0, 0, 0.1);
-  --fill: rgba(0, 0, 0, 0.035);
-  --fill-hover: rgba(0, 0, 0, 0.07);
-  --fill-strong: rgba(0, 0, 0, 0.11);
-  --ring: rgba(0, 0, 0, 0.1);
-  --select: rgba(52, 120, 212, 0.2);
-  --accent: #3478d4;
-  --accent-text: #ffffff;
-  --pill: #e9e9e9;
-  --pill-border: #c2c2c2;
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --chrome: var(--vw-chrome);
+  --chrome-border: var(--vw-chrome-line);
+  --surface: var(--vw-body);
+  --surface-2: var(--vw-paper);
+  --text: var(--vw-ink);
+  --text-soft: var(--vw-text-soft);
+  --text-2: var(--vw-text-2);
+  --text-3: var(--vw-text-3);
+  --divider: var(--vw-divider);
+  --fill: var(--vw-fill);
+  --fill-hover: var(--vw-fill-hover);
+  --fill-strong: var(--vw-fill-strong);
+  --ring: var(--vw-ring);
+  --select: var(--vw-blue-soft);
+  --accent: var(--vw-blue);
+  --accent-text: var(--vw-accent-text);
+  --pill: var(--vw-chrome);
+  --pill-border: var(--vw-chrome-line);
+  --shadow: var(--vw-shadow);
   --row-h: 22px;
   --glass-bg: var(--chrome);
   --glass-bg-float: var(--chrome);
@@ -40,27 +74,112 @@
   /* the look's own rows (looks.css) */
   --lk-font: "Segoe UI", system-ui, sans-serif;
   --lk-font-size: 12px;
-  --lk-bar: #e9e9e9;
-  --lk-bar-text: #1a1a1a;
-  --lk-bar-border: #c2c2c2;
-  --lk-title: #e9e9e9;
-  --lk-title-text: #1a1a1a;
-  --lk-accent: #3478d4;
-  --lk-btn-hover: rgba(0, 0, 0, 0.07);
-  --lk-btn-on: rgba(52, 120, 212, 0.2);
-  --lk-btn-text: #1a1a1a;
+  --lk-bar: var(--vw-chrome);
+  --lk-bar-text: var(--vw-ink);
+  --lk-bar-border: var(--vw-chrome-line);
+  --lk-title: var(--vw-chrome);
+  --lk-title-text: var(--vw-ink);
+  --lk-accent: var(--vw-blue);
+  --lk-btn-hover: var(--vw-fill-hover);
+  --lk-btn-on: var(--vw-blue-soft);
+  --lk-btn-text: var(--vw-ink);
   --lk-radius: 0;
-  --lk-field: #ffffff;
-  --lk-field-text: #1a1a1a;
-  --lk-field-border: #c2c2c2;
-  --lk-status: #e9e9e9;
-  --lk-status-text: rgba(0, 0, 0, 0.62);
-  --lk-status-on: #1a1a1a;
-  --lk-status-on-bg: rgba(0, 0, 0, 0.11);
-  --lk-toolbox: #e9e9e9;
-  --lk-toolbox-border: #c2c2c2;
+  --lk-field: var(--vw-field);
+  --lk-field-text: var(--vw-ink);
+  --lk-field-border: var(--vw-field-line);
+  --lk-status: var(--vw-chrome);
+  --lk-status-text: var(--vw-text-2);
+  --lk-status-on: var(--vw-ink);
+  --lk-status-on-bg: var(--vw-fill-strong);
+  --lk-toolbox: var(--vw-chrome);
+  --lk-toolbox-border: var(--vw-chrome-line);
 
   color-scheme: light;
+}
+
+/* Dark: the same variables, set to the dark palette. Window greys (about #2b2b2b), palettes a shade
+   lighter, title rows a little darker, one blue for what is selected, square corners, no gradients
+   except the title rows' faint one. Text is at least 4.5:1 on its ground. */
+:root[data-look="vectorworks"][data-theme="dark"] {
+  --vw-chrome: #2b2b2b;
+  --vw-chrome-line: #1f1f1f;
+  --vw-edge: #4a4a4a;
+  --vw-paper: #3a3a3a;
+  --vw-field: #1e1e1e;
+  --vw-field-line: #555555;
+  --vw-body: #323232;
+  --vw-head: linear-gradient(#303030, #262626);
+  --vw-ink: #e6e6e6;
+  --vw-ink-soft: #d0d0d0;
+  --vw-ink-mid: #c2c2c2;
+  --vw-ink-note: #b0b0b0;
+  --vw-text-soft: #cacaca;
+  --vw-text-2: #b8b8b8;
+  --vw-text-3: #acacac;
+  --vw-divider: rgba(255, 255, 255, 0.1);
+  --vw-fill: rgba(255, 255, 255, 0.04);
+  --vw-fill-hover: rgba(255, 255, 255, 0.06);
+  --vw-fill-strong: rgba(255, 255, 255, 0.12);
+  --vw-press: rgba(255, 255, 255, 0.12);
+  --vw-ring: rgba(255, 255, 255, 0.1);
+  --vw-hover: #33506f;
+  --vw-open: #3a5d86;
+  --vw-open-line: #4a90e2;
+  --vw-blue: #4a90e2;
+  --vw-blue-soft: rgba(74, 144, 226, 0.22);
+  --vw-blue-tool: rgba(74, 144, 226, 0.3);
+  --vw-accent-text: #0d1117;
+  --vw-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  --vw-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+
+  --border: rgba(255, 255, 255, 0.12);
+  --viewport: #2b2b2b;
+  --btn: rgba(255, 255, 255, 0.1);
+  --btn-strong: #e6e6e6;
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-look="vectorworks"][data-theme="system"] {
+    --vw-chrome: #2b2b2b;
+    --vw-chrome-line: #1f1f1f;
+    --vw-edge: #4a4a4a;
+    --vw-paper: #3a3a3a;
+    --vw-field: #1e1e1e;
+    --vw-field-line: #555555;
+    --vw-body: #323232;
+    --vw-head: linear-gradient(#303030, #262626);
+    --vw-ink: #e6e6e6;
+    --vw-ink-soft: #d0d0d0;
+    --vw-ink-mid: #c2c2c2;
+    --vw-ink-note: #b0b0b0;
+    --vw-text-soft: #cacaca;
+    --vw-text-2: #b8b8b8;
+    --vw-text-3: #acacac;
+    --vw-divider: rgba(255, 255, 255, 0.1);
+    --vw-fill: rgba(255, 255, 255, 0.04);
+    --vw-fill-hover: rgba(255, 255, 255, 0.06);
+    --vw-fill-strong: rgba(255, 255, 255, 0.12);
+    --vw-press: rgba(255, 255, 255, 0.12);
+    --vw-ring: rgba(255, 255, 255, 0.1);
+    --vw-hover: #33506f;
+    --vw-open: #3a5d86;
+    --vw-open-line: #4a90e2;
+    --vw-blue: #4a90e2;
+    --vw-blue-soft: rgba(74, 144, 226, 0.22);
+    --vw-blue-tool: rgba(74, 144, 226, 0.3);
+    --vw-accent-text: #0d1117;
+    --vw-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    --vw-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+
+    --border: rgba(255, 255, 255, 0.12);
+    --viewport: #2b2b2b;
+    --btn: rgba(255, 255, 255, 0.1);
+    --btn-strong: #e6e6e6;
+
+    color-scheme: dark;
+  }
 }
 
 /* ---- the menu bar: Windows' 22 px strip of titles ---------------------------------------------- */
@@ -69,15 +188,15 @@
   height: 22px;
   padding: 0 2px;
   gap: 0;
-  background: #e9e9e9;
-  border-bottom: 1px solid #c2c2c2;
+  background: var(--vw-chrome);
+  border-bottom: 1px solid var(--vw-chrome-line);
 }
 
 :root[data-look="vectorworks"] .menu-strip-title {
   height: 22px;
   padding: 0 7px;
   border-radius: 0;
-  color: #1a1a1a;
+  color: var(--vw-ink);
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 12px;
   line-height: 22px;
@@ -85,14 +204,14 @@
 }
 
 :root[data-look="vectorworks"] .menu-strip-title:hover {
-  background: #d5e6f8;
-  color: #1a1a1a;
+  background: var(--vw-hover);
+  color: var(--vw-ink);
 }
 
 :root[data-look="vectorworks"] .menu-strip-title.open {
-  background: #c4dbf3;
-  color: #1a1a1a;
-  box-shadow: inset 0 0 0 1px #8fb6e3;
+  background: var(--vw-open);
+  color: var(--vw-ink);
+  box-shadow: inset 0 0 0 1px var(--vw-open-line);
 }
 
 /* ---- drop-down menus: light, square, with rows of 22 px ----------------------------------------- */
@@ -100,13 +219,13 @@
 :root[data-look="vectorworks"] .menu-panel {
   min-width: 180px;
   padding: 2px;
-  background: #ffffff;
-  border: 1px solid #a6a6a6;
+  background: var(--vw-paper);
+  border: 1px solid var(--vw-edge);
   border-radius: 0;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--vw-pop-shadow);
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 12px;
-  color: #1a1a1a;
+  color: var(--vw-ink);
 }
 
 :root[data-look="vectorworks"] .menu-item {
@@ -114,13 +233,13 @@
   padding: 0 14px 0 4px;
   gap: 6px;
   border-radius: 0;
-  color: #1a1a1a;
+  color: var(--vw-ink);
   cursor: default;
 }
 
 :root[data-look="vectorworks"] .menu-item:hover:not([aria-disabled="true"]),
 :root[data-look="vectorworks"] .menu-item.checked {
-  background: #d5e6f8;
+  background: var(--vw-hover);
 }
 
 :root[data-look="vectorworks"] .menu-item[aria-disabled="true"] {
@@ -128,7 +247,7 @@
 }
 
 :root[data-look="vectorworks"] .menu-why {
-  color: #5a5a5a;
+  color: var(--vw-ink-note);
   font-size: 11px;
 }
 
@@ -142,8 +261,8 @@
   height: 30px;
   gap: 0;
   padding: 0 4px;
-  background: #e9e9e9;
-  border-bottom: 1px solid #c2c2c2;
+  background: var(--vw-chrome);
+  border-bottom: 1px solid var(--vw-chrome-line);
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -161,11 +280,11 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   font-size: 12px;
-  color: #1a1a1a;
+  color: var(--vw-ink);
 }
 
 :root[data-look="vectorworks"] #viewbar .pill-sep {
-  background: #c2c2c2;
+  background: var(--vw-chrome-line);
   margin: 0 3px;
 }
 
@@ -173,15 +292,15 @@
 :root[data-look="vectorworks"] .lk-options-slot {
   min-height: 28px;
   padding: 0 4px;
-  background: #e9e9e9;
-  border-bottom: 1px solid #c2c2c2;
+  background: var(--vw-chrome);
+  border-bottom: 1px solid var(--vw-chrome-line);
 }
 
 :root[data-look="vectorworks"] .lk-options-slot #modebar {
   height: 26px;
   min-height: 26px;
   padding: 0 2px;
-  color: #1a1a1a;
+  color: var(--vw-ink);
   font-size: 12px;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -201,32 +320,32 @@
 
 :root[data-look="vectorworks"] .dock {
   font-family: "Segoe UI", system-ui, sans-serif;
-  background: #e9e9e9;
-  border-color: #c2c2c2;
+  background: var(--vw-chrome);
+  border-color: var(--vw-chrome-line);
 }
 
 :root[data-look="vectorworks"] .pal {
-  background: #f5f5f5;
+  background: var(--vw-body);
   font-size: 12px;
   border-radius: 0;
 }
 
 :root[data-look="vectorworks"] .dock-col > .pal + .pal {
-  border-top: 1px solid #a6a6a6;
+  border-top: 1px solid var(--vw-edge);
 }
 
 :root[data-look="vectorworks"] .pal.floating {
-  border: 1px solid #a6a6a6;
+  border: 1px solid var(--vw-edge);
   border-radius: 0;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--vw-pop-shadow);
 }
 
 :root[data-look="vectorworks"] .pal-head {
   height: 22px;
   padding: 0 4px 0 8px;
-  background: linear-gradient(#f3f3f3, #dcdcdc);
-  border-bottom: 1px solid #c2c2c2;
-  color: #1a1a1a;
+  background: var(--vw-head);
+  border-bottom: 1px solid var(--vw-chrome-line);
+  color: var(--vw-ink);
 }
 
 :root[data-look="vectorworks"] .pal-title {
@@ -238,12 +357,12 @@
   width: 18px;
   height: 18px;
   border-radius: 0;
-  color: #4a4a4a;
+  color: var(--vw-ink-mid);
 }
 
 :root[data-look="vectorworks"] .pal-btn:hover {
-  background: rgba(0, 0, 0, 0.09);
-  color: #1a1a1a;
+  background: var(--vw-press);
+  color: var(--vw-ink);
 }
 
 /* the palette tabs (Object Info with Navigation and Attributes): square tabs in the title row */
@@ -257,13 +376,13 @@
   border-radius: 0;
   font-size: 12px;
   font-weight: 400;
-  color: #3a3a3a;
+  color: var(--vw-ink-soft);
 }
 
 :root[data-look="vectorworks"] .pal-htab.active {
-  background: #ffffff;
-  color: #1a1a1a;
-  box-shadow: inset 0 0 0 1px #a6a6a6;
+  background: var(--vw-paper);
+  color: var(--vw-ink);
+  box-shadow: inset 0 0 0 1px var(--vw-edge);
 }
 
 /* the tool palette: buttons in a tight grid, the icon and its name */
@@ -276,16 +395,27 @@
 :root[data-look="vectorworks"] .tool {
   height: 28px;
   border-radius: 0;
-  color: #1a1a1a;
+  color: var(--vw-ink);
 }
 
 :root[data-look="vectorworks"] .tool:hover {
-  background: rgba(0, 0, 0, 0.07);
+  background: var(--vw-fill-hover);
 }
 
 :root[data-look="vectorworks"] .tool.active {
-  background: rgba(52, 120, 212, 0.22);
-  box-shadow: inset 0 0 0 1px #3478d4;
+  background: var(--vw-blue-tool);
+  box-shadow: inset 0 0 0 1px var(--vw-blue);
+}
+
+/* the active tool's key is the ink in dark, so it reads on the blue (light keeps its own grey) */
+:root[data-look="vectorworks"][data-theme="dark"] .tool.active .tool-key {
+  color: var(--vw-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-look="vectorworks"][data-theme="system"] .tool.active .tool-key {
+    color: var(--vw-ink);
+  }
 }
 
 /* the palettes' rows: compact, with Windows' 22 px height */
