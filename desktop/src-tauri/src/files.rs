@@ -237,9 +237,16 @@ pub fn read_range(file: &mut File, total: u64, start: u64, end: u64) -> Result<V
     Ok(buf)
 }
 
+/// The file a save writes: where `target` is a symbolic link, the file it points to. Renaming over the
+/// link itself would replace the link with the drawing and leave the file it names as it was.
+pub fn write_target(target: PathBuf) -> PathBuf {
+    fs::canonicalize(&target).unwrap_or(target)
+}
+
 /// Starts a write to `target`: a temp file beside it, which write_end commits by renaming it over
 /// `target` (the target is untouched until then). Shared by the user's files and the kept copies.
 pub fn begin_write(shell: &Shell, target: PathBuf) -> Result<WriteToken, String> {
+    let target = write_target(target);
     let dir = target.parent().ok_or_else(|| "the file has no folder".to_string())?.to_path_buf();
     let temp = dir.join(format!(".{}.rodeo-{:08x}.tmp", name_of(&target), rand::random::<u32>()));
     begin_write_at(shell, target, temp)
@@ -271,6 +278,8 @@ pub fn begin_write_at(shell: &Shell, target: PathBuf, temp: PathBuf) -> Result<W
 /// Writes a small file whole: a temp file beside it, synced, then renamed over it. Used for the
 /// app's own small files (recent list, window geometry); a crash leaves the old one.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let path = write_target(path.to_path_buf());
+    let path = path.as_path();
     let dir = path.parent().ok_or_else(|| "the file has no folder".to_string())?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let temp = dir.join(format!(".{}.rodeo-{:08x}.tmp", name_of(path), rand::random::<u32>()));
@@ -668,7 +677,27 @@ fn open_with_system(url: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::external_url_ok;
+    use super::{external_url_ok, write_target};
+
+    #[test]
+    fn a_save_through_a_link_writes_the_file_it_points_to() {
+        // a symbolic link to the drawing: the save must keep the link and write the drawing it names
+        let dir = std::env::temp_dir().join(format!("rodeo-link-{:08x}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.vwx");
+        let link = dir.join("link.vwx");
+        std::fs::write(&real, b"old").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        #[cfg(unix)]
+        {
+            assert_eq!(write_target(link.clone()), std::fs::canonicalize(&real).unwrap());
+            // a file that is not there yet keeps the path it was given
+            let fresh = dir.join("new.vwx");
+            assert_eq!(write_target(fresh.clone()), fresh);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn external_links() {
