@@ -5,7 +5,7 @@
 // The clock is frozen and the GUIDs come from a seeded source, so both must give the same bytes.
 
 import { readFileSync } from "node:fs";
-import { create, createVff } from "openskp";
+import { create, createVff, parseSkp } from "openskp";
 import { ClassicRecorder } from "./classicRecord.ts";
 import { type Shadow, VffRecorder } from "./vffRecord.ts";
 import { wasm } from "./wasm.ts";
@@ -77,6 +77,27 @@ for (const [name, make] of CASES)
     });
     check(bytes[0].equals(bytes[1]), `${name}, ${year}: openskp's bytes (${bytes[0].length}${bytes[0].equals(bytes[1]) ? "" : ` against ${bytes[1].length}: ${bytes[1].subarray(0, 120).toString("latin1").replace(/[^ -~]/g, ".")}`})`);
   }
+
+// A component that ends in a guide line, with its relationship list straight after: openskp 1.9 to 1.11 took the list for
+// padding, lost its place in the definitions and read a shorter top-level list, with nothing said (its fix, 2026-12-19,
+// is why web/vendor/openskp is ahead of npm). Their own test's file, made the same way.
+{
+  const b = create();
+  b.addInstance(b.addComponentDefinition("Guide", (d) => void d.addConstructionLine([1, 2, 3], { point2: [4, 6, 3] })));
+  const bytes = Buffer.from(b.toBytes());
+  const count = bytes.indexOf(Buffer.from("Guide", "utf16le")) - 26; // the GUID, a null reference and the count come before the name
+  const relationship = Buffer.from([1, 0, 0, 0, 0xff, 0xff, 1, 0, 13, 0, ...Buffer.from("CRelationship"), 0, 0, 0, 0, 0, 0, 0]);
+  const file = Uint8Array.from(Buffer.concat([bytes.subarray(0, count - 4), relationship, bytes.subarray(count + 4)]));
+  let read = "";
+  try {
+    const m = parseSkp(file.buffer);
+    const guide = [...m.definitions.values()].find((d) => d.name === "Guide");
+    read = `${guide?.constructionLines[0]?.end} in ${m.root.instances.length} instance`;
+  } catch (err) {
+    read = String(err);
+  }
+  check(read === "4,6,3 in 1 instance", `a component that ends in a guide line, then its relationships: ${read}`);
+}
 
 if (failures) {
   console.log(`${failures} failed`);

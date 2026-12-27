@@ -16,6 +16,8 @@
     "allowImportingTsExtensions": true,
     // the format packages (packages/<name>), imported by their npm names from their sources
     "paths": {
+      // openskp built from its newest source, ahead of its releases (scripts/openskp-vendor.sh)
+      "openskp": ["./vendor/openskp/index"],
       "@rodeo.build/psd/*": ["./packages/psd/src/*.ts"],
       "@rodeo.build/search/*": ["./packages/search/src/*.ts"],
       "@rodeo.build/qr/*": ["./packages/qr/src/*.ts"],

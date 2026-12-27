@@ -208,6 +208,8 @@ export default defineConfig({
   // the format packages (packages/<name>) by their npm names, from their sources, as tsconfig.json's paths map them
   resolve: {
     alias: [
+      // openskp built from its newest source, ahead of its releases (scripts/openskp-vendor.sh)
+      { find: /^openskp$/, replacement: resolve(import.meta.dirname, "vendor/openskp/index.js") },
       // "@rodeo.build/<name>/info", and the deep imports of a package that opens its modules (@rodeo.build/vwx/types)
       { find: /^@rodeo\.build\/([\w-]+)\/([\w/-]+)$/, replacement: `${resolve(import.meta.dirname, "packages")}/$1/src/$2.ts` },
       { find: /^@rodeo\.build\/([\w-]+)$/, replacement: `${resolve(import.meta.dirname, "packages")}/$1/src/index.ts` },
