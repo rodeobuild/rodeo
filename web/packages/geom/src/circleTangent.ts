@@ -7,11 +7,15 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 
-/** A line segment from a to b, tangent on its extent. */
+/**
+ * A line segment from a to b, tangent on its extent. With `extend`, the line runs on past its ends, so a circle may
+ * touch it beyond them.
+ */
 export interface TangentLine {
   readonly kind: "line";
   readonly a: Pt;
   readonly b: Pt;
+  readonly extend?: boolean;
 }
 
 /** A circle or an arc of it: centre c, radius r, and its sweep from `start` (radians, ccw) by `sweep`; no sweep is a full circle. */
@@ -206,7 +210,7 @@ function tangentOn(o: TangentObject, c: Pt, r: number): Pt | null {
     const foot = { x: c.x - signed * n.x, y: c.y - signed * n.y };
     const len2 = (o.b.x - o.a.x) ** 2 + (o.b.y - o.a.y) ** 2;
     const t = ((foot.x - o.a.x) * (o.b.x - o.a.x) + (foot.y - o.a.y) * (o.b.y - o.a.y)) / len2;
-    return t >= -TOL && t <= 1 + TOL ? foot : null;
+    return o.extend || (t >= -TOL && t <= 1 + TOL) ? foot : null;
   }
   const d = Math.hypot(c.x - o.c.x, c.y - o.c.y);
   if (!(d > 0)) return null;

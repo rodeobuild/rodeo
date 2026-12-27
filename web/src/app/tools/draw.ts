@@ -22,11 +22,12 @@ import {
   typedPoint,
 } from "../databar.ts";
 import { ANGLE_STEP_DEG, dist, normalizeRect, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
-import { tangentThree, type TangentObject } from "@rodeo.build/geom/circleTangent";
+import { tangentThree, type TangentObject, type TangentSolution } from "@rodeo.build/geom/circleTangent";
 import { ownLayout } from "../ownLayout.ts";
 import { store, type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeKeys, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import { ACCENT } from "../renderer.ts";
 import { pickObject } from "../hittest.ts";
 import { isDerivedId } from "../scene.ts";
 import { toast } from "../toast.ts";
@@ -437,6 +438,8 @@ export class CircleTool extends TwoPointTool {
   private circleMode: CircleMode = "centre";
   /** the objects picked in Three Tangents mode, with the point each was picked at */
   private tangents: { obj: TangentObject; at: Pt }[] = [];
+  /** the object under the pointer while two are picked: the third, if it is picked */
+  private hover: { obj: TangentObject; at: Pt } | null = null;
 
   modes(): ToolModes {
     return {
@@ -458,6 +461,7 @@ export class CircleTool extends TwoPointTool {
     }
     if (e.key === "Escape" && this.circleMode === "tangent" && this.tangents.length > 0) {
       this.tangents = [];
+      this.hover = null;
       this.env.requestDraw();
       return true;
     }
@@ -466,36 +470,73 @@ export class CircleTool extends TwoPointTool {
 
   override down(p: PointerInfo): void {
     if (this.circleMode === "centre") return super.down(p);
-    const hit = this.pickTangent(p);
+    const hit = this.pickTangent(p, false);
     if (!hit) return;
     this.tangents.push(hit);
+    this.hover = null;
     if (this.tangents.length === 3) {
-      const sols = tangentThree([this.tangents[0]!.obj, this.tangents[1]!.obj, this.tangents[2]!.obj], [this.tangents[0]!.at, this.tangents[1]!.at, this.tangents[2]!.at]);
+      const sol = this.solve(this.tangents);
       this.tangents = [];
-      const best = sols[0];
-      if (best && best.r > MIN_WORLD) addAndSelect({ kind: "arc", center: best.c, radius: best.r, startAngle: 0, sweepAngle: 360 });
+      if (sol && sol.r > MIN_WORLD) addAndSelect({ kind: "arc", center: sol.c, radius: sol.r, startAngle: 0, sweepAngle: 360 });
       else toast("No circle touches all three.", "info");
     }
     this.env.requestDraw();
   }
 
   override move(p: PointerInfo): void {
-    if (this.circleMode === "centre") super.move(p);
+    if (this.circleMode === "centre") return super.move(p);
+    // with two picked, the object under the pointer is the third, and the circle is drawn while it is hovered
+    this.hover = this.tangents.length === 2 ? this.pickTangent(p, true) : null;
+    this.env.requestDraw();
   }
 
   override overlay(g: Painter): void {
-    if (this.circleMode === "centre") super.overlay(g);
+    if (this.circleMode === "centre") return super.overlay(g);
+    for (const t of this.tangents) highlightTangent(g, t.obj);
+    if (this.tangents.length !== 2 || !this.hover) return;
+    highlightTangent(g, this.hover.obj);
+    const sol = this.solve([...this.tangents, this.hover]);
+    if (!sol) return;
+    withPreview(g, () => {
+      const C = g.toScreen(sol.c);
+      const R = dist(C, g.toScreen({ x: sol.c.x + sol.r, y: sol.c.y }));
+      g.ctx.beginPath();
+      g.ctx.arc(C.x, C.y, R, 0, Math.PI * 2);
+      g.ctx.stroke();
+    });
   }
 
-  /** The line, arc, circle or polyline segment under the pointer, as a tangent object; null when none. */
-  private pickTangent(p: PointerInfo): { obj: TangentObject; at: Pt } | null {
-    const layerId = store.activeLayerId;
-    if (!layerId) return null;
-    const hit = pickObject(this.env.scene, this.env.view, p.screen, [layerId], (o) => !isDerivedId(o.id));
+  override cancel(): void {
+    this.tangents = [];
+    this.hover = null;
+    super.cancel();
+  }
+
+  /**
+   * The circle nearest the picks that touches the three objects. When none touches them inside the ends of its lines,
+   * the lines run on past their ends.
+   */
+  private solve(picks: readonly { obj: TangentObject; at: Pt }[]): TangentSolution | null {
+    const objs = picks.map((t) => t.obj) as [TangentObject, TangentObject, TangentObject];
+    const ats = picks.map((t) => t.at) as [Pt, Pt, Pt];
+    let sols = tangentThree(objs, ats);
+    if (sols.length === 0) {
+      sols = tangentThree(objs.map((o) => (o.kind === "line" ? { ...o, extend: true } : o)) as [TangentObject, TangentObject, TangentObject], ats);
+    }
+    return sols[0] ?? null;
+  }
+
+  /**
+   * The line, arc, circle or straight side under the pointer, as a tangent object; null when none. Sides are a line's,
+   * a polyline's segments, and a rectangle's or polygon's sides. Lookups are over every layer the cursor snaps to.
+   */
+  private pickTangent(p: PointerInfo, silent: boolean): { obj: TangentObject; at: Pt } | null {
+    const layers = this.env.scene.snappableLayers(store.activeLayerId).map((l) => l.id);
+    if (layers.length === 0) return null;
+    const hit = pickObject(this.env.scene, this.env.view, p.screen, layers, (o) => !isDerivedId(o.id));
     const shape = hit ? store.session?.doc.object(hit.id)?.shape : undefined;
     if (!shape) return null;
     const at = p.pos;
-    if (shape.kind === "line" && shape.points.length >= 2) return { obj: { kind: "line", a: shape.points[0]!, b: shape.points[1]! }, at };
     if (shape.kind === "arc" && shape.center && shape.rx !== undefined && (shape.ry === undefined || shape.ry === shape.rx)) {
       const full = (shape.sweepAngle ?? 360) >= 360;
       const rad = Math.PI / 180;
@@ -504,10 +545,12 @@ export class CircleTool extends TwoPointTool {
         at,
       };
     }
-    if (shape.kind === "polyline" && shape.points.length >= 2) {
-      // the segment nearest the pointer
-      const pts = shape.points;
-      const n = shape.closed ? pts.length : pts.length - 1;
+    const pts = shape.points;
+    const straight = shape.kind === "line" || shape.kind === "polyline" || shape.kind === "polygon" || shape.kind === "rect";
+    if (straight && pts.length >= 2) {
+      // the side nearest the pointer
+      const closed = shape.kind === "polygon" || shape.kind === "rect" || (shape.kind === "polyline" && shape.closed);
+      const n = closed ? pts.length : pts.length - 1;
       let best: { a: Pt; b: Pt; d: number } | null = null;
       for (let i = 0; i < n; i++) {
         const a = pts[i]!;
@@ -517,7 +560,7 @@ export class CircleTool extends TwoPointTool {
       }
       return best ? { obj: { kind: "line", a: best.a, b: best.b }, at } : null;
     }
-    toast("Circles tangent to three objects take lines, arcs and polylines.", "info");
+    if (!silent) toast("Circles tangent to three objects take lines, arcs, circles and polygons.", "info");
     return null;
   }
 
@@ -573,4 +616,27 @@ function distToSeg(p: Pt, a: Pt, b: Pt): number {
   const len2 = dx * dx + dy * dy;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Draws a picked tangent object solid in the accent colour, so the picks stay visible while the circle is chosen. */
+function highlightTangent(g: Painter, obj: TangentObject): void {
+  const { ctx } = g;
+  ctx.save();
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+  if (obj.kind === "line") strokeScreen(g, [obj.a, obj.b], false);
+  else {
+    // sampled in document units, so the arc reads the same whichever way the view is turned
+    const steps = 64;
+    const a0 = obj.start ?? 0;
+    const sweep = obj.sweep ?? Math.PI * 2;
+    const pts: Pt[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + (sweep * k) / steps;
+      pts.push({ x: obj.c.x + obj.r * Math.cos(a), y: obj.c.y + obj.r * Math.sin(a) });
+    }
+    strokeScreen(g, pts, false);
+  }
+  ctx.restore();
 }

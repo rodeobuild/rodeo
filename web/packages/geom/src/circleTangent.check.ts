@@ -32,7 +32,7 @@ function validate(objs: readonly TangentObject[], sols: { c: Pt; r: number; tang
         const signed = ((s.c.x - o.a.x) * -dy + (s.c.y - o.a.y) * dx) / len;
         const onLine = Math.abs(d(t, s.c) - s.r) < 1e-6 && Math.abs(Math.abs(signed) - s.r) < 1e-6;
         const within = ((t.x - o.a.x) * dx + (t.y - o.a.y) * dy) / (len * len);
-        return onLine && within >= -1e-9 && within <= 1 + 1e-9;
+        return onLine && (o.extend === true || (within >= -1e-9 && within <= 1 + 1e-9));
       }
       const dc = d(s.c, o.c);
       return Math.abs(dc - (o.r + s.r)) < 1e-6 || Math.abs(dc - Math.abs(o.r - s.r)) < 1e-6;
@@ -80,6 +80,15 @@ const arcOnly = [{ kind: "circle" as const, c: { x: 0, y: 0 }, r: 5, start: 0, s
 const arcs = tangentTwoRadius(arcOnly, 1, [{ x: 5, y: 4 }, { x: 9, y: 4 }]);
 check(arcs.every((s) => s.tangents[0]!.x >= -1e-9 && s.tangents[0]!.y >= -1e-9), "tangent points on a quarter arc lie on its sweep");
 check(validate(arcOnly, arcs), "the arc answers touch the arc and the line");
+
+// the extension fallback: a circle of radius 1 touching the line y = 0 beyond its ends, which lie at x in [2, 3] (the segment
+// is short), reached only when the lines run on past their ends
+const shortLine = [seg({ x: 2, y: 0 }, { x: 3, y: 0 }), seg({ x: 5, y: -10 }, { x: 5, y: 10 }), seg({ x: -5, y: -10 }, { x: -5, y: 10 })] as const;
+const inside = tangentThree(shortLine, [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: -5, y: 0 }]);
+check(inside.length === 0, "no circle touches the three inside the short line's ends");
+const extendedLine = [{ kind: "line" as const, a: { x: 2, y: 0 }, b: { x: 3, y: 0 }, extend: true }, shortLine[1], shortLine[2]] as const;
+const past = tangentThree(extendedLine, [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: -5, y: 0 }]);
+check(past.length > 0 && validate(extendedLine, past), "with the line run on past its ends, the circles touch all three");
 
 console.log(failures ? `${failures} failures` : "all checks passed");
 process.exit(failures ? 1 : 0);
