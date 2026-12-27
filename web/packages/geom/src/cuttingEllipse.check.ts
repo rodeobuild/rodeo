@@ -83,5 +83,11 @@ check(split.length >= 1 && split.every((s) => s.kind === "arc"), "a split ellips
 check(Math.abs(distanceToPath(ell, { x: 0, y: 20 }) - (20 - RY)) < 1e-6, "distance to an ellipse from above is to its top");
 check(Math.abs(distanceToPath(ell, { x: 30, y: 0 }) - 20) < 1e-3, "distance to an ellipse from the right is to its right end");
 
+// two coincident ellipses share every point: they are not crossed (as two coincident circles are not)
+const same1 = path(arc(0, 0, 10, RY));
+const same2 = path(arc(0, 0, 10, RY));
+check(intersections(same1, [same2]).length === 0, "coincident ellipses have no crossings");
+check(intersections(ell, [path(arc(0, 0, 10, RY, 0, 180))]).length === 0, "an ellipse and a half of itself have no crossings");
+
 console.log(failures ? `${failures} failures` : "all checks passed");
 process.exit(failures ? 1 : 0);

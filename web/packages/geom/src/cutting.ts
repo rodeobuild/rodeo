@@ -570,6 +570,9 @@ function lineEllipse(s: Seg, e: ArcPath): Pt[] {
  * that is zero), found by a golden-section search. The caller checks each arc's own sweep.
  */
 function conicCross(A: ArcPath, B: ArcPath): Pt[] {
+  // coincident ellipses share every point: no crossing, as coincident circles have none
+  const tol = 1e-9 * Math.max(1, A.radius);
+  if (dist(A.centre, B.centre) <= tol && Math.abs(A.radius - B.radius) <= tol && Math.abs(ryOf(A) - ryOf(B)) <= tol) return [];
   const g = (f: number): number => {
     const p = arcPointAt(A, A.start + f * A.sweep);
     const x = (p.x - B.centre.x) / B.radius;
@@ -585,6 +588,8 @@ function conicCross(A: ArcPath, B: ArcPath): Pt[] {
   const N = 720;
   const gs: number[] = [];
   for (let k = 0; k <= N; k++) gs.push(g(k / N));
+  // g zero along the whole sweep: the curves lie on one another, so there is no crossing to report
+  if (gs.filter((v) => Math.abs(v) < 1e-12).length > N / 2) return [];
   for (let k = 0; k < N; k++) {
     const g0 = gs[k]!;
     const g1 = gs[k + 1]!;
