@@ -25743,5 +25743,6 @@
   "Files of hundreds of megabytes open and export whole.": "數百 MB 的檔案可以完整開啟和匯出。",
   "Rhino files over 400 MB open.": "可以開啟超過 400 MB 的 Rhino 檔案。",
   "Very big drawings export to DXF and IFC.": "超大圖面可以匯出為 DXF 和 IFC。",
-  "Path tracing works in older versions of Edge and Chrome.": "路徑追蹤可在較舊版本的 Edge 和 Chrome 中使用。"
+  "Path tracing works in older versions of Edge and Chrome.": "路徑追蹤可在較舊版本的 Edge 和 Chrome 中使用。",
+  "Beams and columns sit where Archicad draws them.": "樑和柱位於 Archicad 繪製的位置。"
 }

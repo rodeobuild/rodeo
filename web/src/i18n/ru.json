@@ -25617,5 +25617,6 @@
   "Files of hundreds of megabytes open and export whole.": "Файлы в сотни мегабайт открываются и экспортируются целиком.",
   "Rhino files over 400 MB open.": "Файлы Rhino больше 400 МБ открываются.",
   "Very big drawings export to DXF and IFC.": "Очень большие чертежи экспортируются в DXF и IFC.",
-  "Path tracing works in older versions of Edge and Chrome.": "Трассировка путей работает в более старых версиях Edge и Chrome."
+  "Path tracing works in older versions of Edge and Chrome.": "Трассировка путей работает в более старых версиях Edge и Chrome.",
+  "Beams and columns sit where Archicad draws them.": "Балки и колонны стоят там, где их чертит Archicad."
 }
