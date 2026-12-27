@@ -76,11 +76,11 @@
   --divider: rgba(255, 255, 255, 0.06);
   --border: rgba(255, 255, 255, 0.09);
 
-  /* text: 15.9, 11.5, 7.6 and 4.5 to 1 on --chrome */
+  /* text: 15.9, 11.5, 7.6 and 5.9 to 1 on --chrome; --text-3 is 4.6 to 1 on the lightest surface (--surface-3) */
   --text: #f2f3f5;
   --text-soft: #cfd1d4;
   --text-2: #a8abb0;
-  --text-3: #7d8086;
+  --text-3: #92959a;
 
   /* fills laid over any surface */
   --fill: rgba(255, 255, 255, 0.05);
@@ -185,7 +185,7 @@ html.i18n-pending body {
   --text: #16181d;
   --text-soft: #35383e;
   --text-2: #52555c;
-  --text-3: #74777f;
+  --text-3: #606368;
   --fill: rgba(16, 20, 30, 0.045);
   --fill-hover: rgba(16, 20, 30, 0.07);
   --fill-strong: rgba(16, 20, 30, 0.1);
@@ -236,7 +236,7 @@ html.i18n-pending body {
     --text: #16181d;
     --text-soft: #35383e;
     --text-2: #52555c;
-    --text-3: #74777f;
+    --text-3: #606368;
     --fill: rgba(16, 20, 30, 0.045);
     --fill-hover: rgba(16, 20, 30, 0.07);
     --fill-strong: rgba(16, 20, 30, 0.1);
