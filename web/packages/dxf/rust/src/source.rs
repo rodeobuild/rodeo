@@ -117,6 +117,19 @@ fn upper_of(e: &Entry, code: f64) -> String {
     trim(&text_at(e, code)).to_uppercase()
 }
 
+/// An entry's owner, upper case, or "" (ownerOf): its 330 group outside a 102 reactor list, which holds 330 groups too.
+fn owner_of(e: &Entry) -> String {
+    let mut in_reactors = false;
+    for p in &e.pairs {
+        if p.code == 102.0 {
+            in_reactors = p.value.text().trim().starts_with('{');
+        } else if p.code == 330.0 && !in_reactors {
+            return p.value.text().trim().to_uppercase();
+        }
+    }
+    String::new()
+}
+
 /// An entry's own handle: upper case, or "" (handleOf).
 fn handle_of(e: &Entry) -> String {
     upper_of(e, 5.0)
@@ -305,7 +318,7 @@ pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[E
             }
             continue;
         }
-        last = if num_of(e, 67.0, 0.0) == 1.0 { Some(upper_of(e, 330.0)) } else { None };
+        last = if num_of(e, 67.0, 0.0) == 1.0 { Some(owner_of(e)) } else { None };
         if let Some(l) = &last {
             paper_owned.push(e.clone());
             paper_all.push(e.clone());
@@ -376,7 +389,7 @@ pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[E
     }
     sheets.sort_by(|a, b| a.tab.partial_cmp(&b.tab).unwrap_or(Ordering::Equal));
     // paper entities whose owner is no layout's paper (or the MODEL layout's, which has none) are left out and counted
-    let orphans = paper_owned.iter().filter(|e| !owned.contains(&upper_of(e, 330.0))).count();
+    let orphans = paper_owned.iter().filter(|e| !owned.contains(&owner_of(e))).count();
     PaperSource { sheets, empty, orphans }
 }
 

@@ -998,7 +998,20 @@ export function paperSheetOf(paper: readonly Entry[], layerNames: ReadonlyMap<st
 }
 
 /**
- * The paper spaces of a file: each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
+ * An entity's owner, upper case, or "": its 330 group outside a 102 reactor list (ACAD_REACTORS holds 330 groups of its own,
+ * which come first in the entity; in text_in_viewports.dxf the owner comes after the list).
+ */
+function ownerOf(e: Entry): string {
+  let inReactors = false;
+  for (const p of e.pairs) {
+    if (p.code === 102) inReactors = p.value.trim().startsWith("{");
+    else if (p.code === 330 && !inReactors) return p.value.trim().toUpperCase();
+  }
+  return "";
+}
+
+/**
+ * A file with no LAYOUT objects (R12 and older) each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
  * VIEWPORTs its paper block owns. The layout's block is the 330 after its AcDbLayout marker, found among the block records
  * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
  * LAYOUT objects (R12 and older) has one paper space, if it holds anything, as a sheet "Paper space" sized by $PLIMMIN and $PLIMMAX.
@@ -1024,7 +1037,7 @@ export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: reado
       }
       continue;
     }
-    last = numOf(e, 67) === 1 ? (rawOf(e, 330) ?? "").trim().toUpperCase() : null;
+    last = numOf(e, 67) === 1 ? ownerOf(e) : null;
     if (last !== null) {
       paperOwned.push(e);
       paperAll.push(e);
@@ -1069,7 +1082,7 @@ export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: reado
   }
   sheets.sort((a, b) => a.tab - b.tab);
   // paper entities whose owner is no layout's paper (or the MODEL layout's, which has none) are left out and counted
-  const orphans = paperOwned.filter((e) => !owned.has((rawOf(e, 330) ?? "").trim().toUpperCase())).length;
+  const orphans = paperOwned.filter((e) => !owned.has(ownerOf(e))).length;
   return { sheets, empty, orphans };
 }
 
