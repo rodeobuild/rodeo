@@ -17,10 +17,15 @@ export interface SaveFormat {
   readonly mime: string;
   /** whether the format holds the whole drawing (2D, 3D, sheets, records); the others hold what they can */
   readonly whole: boolean;
+  /** whether it is a page or a picture of the drawing (PDF, SVG, EPS, EMF): Save As to one is a copy, and the window stays on the drawing */
+  readonly page: boolean;
 }
 
 /** A template: a drawing saved for starting others from (File › New from Template). */
-export const TEMPLATE_FORMAT: SaveFormat = { id: "vwx", label: "Vectorworks template", ext: ["sta"], mime: "application/octet-stream", whole: true };
+export const TEMPLATE_FORMAT: SaveFormat = { id: "vwx", label: "Vectorworks template", ext: ["sta"], mime: "application/octet-stream", whole: true, page: false };
+
+/** The formats that are a page or a picture, not something to go on drawing in. */
+const PAGES: ReadonlySet<string> = new Set(["pdf", "svg", "eps", "emf"]);
 
 /** Every format a drawing is saved in, in the converter table's order. */
 export const SAVE_FORMATS: readonly SaveFormat[] = FORMATS.filter((f) => f.writeExtensions.length > 0).map((f) => ({
@@ -29,6 +34,7 @@ export const SAVE_FORMATS: readonly SaveFormat[] = FORMATS.filter((f) => f.write
   ext: f.writeExtensions,
   mime: f.mime,
   whole: f.kind === "drawing",
+  page: PAGES.has(f.id),
 }));
 
 /** The extension a file name ends in, lower case and without the dot, or "" for none. */

@@ -26,6 +26,11 @@ check("saveFormatOf: a drawing's own format by its extension", () => {
   assert.equal(id(saveFormatOf("plan.stp")), "step");
 });
 
+check("a page or a picture of the drawing is a copy; every other format can be the drawing's own", () => {
+  assert.deepEqual(SAVE_FORMATS.filter((f) => f.page).map((f) => f.id).sort(), ["emf", "eps", "pdf", "svg"]);
+  assert.equal(TEMPLATE_FORMAT.page, false);
+});
+
 check("saveFormatOf: a template is .sta, a vwx format", () => {
   assert.equal(saveFormatOf("house.sta"), TEMPLATE_FORMAT);
   assert.equal(TEMPLATE_FORMAT.id, "vwx");

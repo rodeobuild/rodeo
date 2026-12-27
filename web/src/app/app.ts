@@ -4561,11 +4561,13 @@ export class App {
     }
   }
 
-  /** The drawing's file as it is now, once Rodeo has written it: the next Save compares with this. */
+  /** The drawing's file as it is now, once Rodeo has written it: the next Save compares with this. A copy written elsewhere is not its file. */
   private async noteWritten(session: EditSession, handle: FileSystemFileHandle): Promise<void> {
     const d = this.drawingOf(session);
+    const own = store.session === session ? store.handle : d?.handle;
+    if (!d || !own || (own !== handle && !(await own.isSameEntry(handle).catch(() => false)))) return;
     const now = await handle.getFile().catch(() => null);
-    if (d && now) d.seen = stampOf(now);
+    if (now) d.seen = stampOf(now);
   }
 
   private drawingOf(session: EditSession): OpenDrawing | undefined {
@@ -4603,8 +4605,9 @@ export class App {
    * File > Save As…: asks where, and in which format, to save the drawing. The name suggested is the
    * drawing's own format's, with "-edited" added to a file that exists. A .vwx (or template) is written
    * as before and the window moves to that file; a file in any other format Rodeo writes is written as
-   * its export writes it (asking what that asks) and the window moves to it too. Where the browser can't
-   * pick a place, the drawing is downloaded in the format picked in a small dialog.
+   * its export writes it (asking what that asks) and the window moves to it too, but for a page or a picture
+   * (PDF, SVG…) of a drawing that isn't one: that is a copy, and the window stays on the drawing with its
+   * unsaved changes. Where the browser can't pick a place, the drawing is downloaded in the format picked in a small dialog.
    */
   async saveAs(): Promise<void> {
     const session = store.session;
@@ -4612,6 +4615,8 @@ export class App {
     const first = defaultSaveFormat(store.fileName);
     const formats = saveFormatsFrom(first);
     const suggested = nameIn(this.untitled ? store.fileName : `${baseOf(store.fileName)}-edited`, first);
+    const copies = (format: SaveFormat): boolean => format.page && format !== first;
+    const copied = (name: string): void => toast(`Saved a copy as ${name}.`, "info");
     try {
       const target = await chooseSaveTarget(suggested, formats, "Save As");
       if (!target) return;
@@ -4620,17 +4625,20 @@ export class App {
         const format = saveFormatOf(target.handle.name) ?? (await askFormatFor(target.handle.name, formats));
         if (!format) return;
         this.storeLayerView();
+        const copy = copies(format);
         const markSaved = (): void => {
-          if (store.session === session) session.markSaved();
+          if (!copy && store.session === session) session.markSaved();
         };
-        const version = await this.saveToHandle(session, format, target.handle, true, markSaved, "Save As");
+        const version = await this.saveToHandle(session, format, target.handle, !copy, markSaved, "Save As");
         if (version === null) return;
         if (version !== undefined) keepFileVersion(target.handle, version);
+        if (copy) return copied(target.handle.name);
         if (store.session === session) {
           store.handle = target.handle;
           store.fileName = target.handle.name;
           store.overwriteConfirmed = true;
           this.untitled = false;
+          await this.noteWritten(session, target.handle);
         }
         void rememberRecent(target.handle);
       } else {
@@ -4644,10 +4652,11 @@ export class App {
             written = await this.writeDrawingAs(choice.format, (_name, blob) => download(choice.name, blob), true);
           },
           () => {
-            if (written && store.session === session) session.markSaved();
+            if (written && !copies(choice.format) && store.session === session) session.markSaved();
           },
         );
         if (!written) return;
+        if (copies(choice.format)) return copied(choice.name);
       }
       store.emit("session", "file");
     } catch (err) {
