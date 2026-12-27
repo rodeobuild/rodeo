@@ -24,11 +24,15 @@ export interface ChainPath {
   readonly closed: boolean;
 }
 
-/** A circular arc; `closed` marks a full circle. */
+/**
+ * A circular arc; `closed` marks a full circle. With `ry` set it is an elliptical arc (axis-aligned, `radius` its
+ * x radius): its angles are parametric, as the shape's are.
+ */
 export interface ArcPath {
   readonly kind: "arc";
   readonly centre: Pt;
   readonly radius: number;
+  readonly ry?: number;
   /** start angle in degrees */
   readonly start: number;
   /** signed sweep in degrees; negative runs clockwise */
@@ -102,13 +106,16 @@ function readPath(shape: Shape): CutPath | null {
     case "arc": {
       const rx = shape.rx;
       const c = shape.center;
-      if (!c || rx === undefined || !(rx > 0) || (shape.ry ?? rx) !== rx) return null;
+      const ry = shape.ry ?? rx;
+      if (!c || rx === undefined || !(rx > 0) || ry === undefined || !(ry > 0)) return null;
       const sweep = shape.sweepAngle ?? 360;
       if (!(Math.abs(sweep) > 0)) return null;
       return {
         kind: "arc",
         centre: c,
         radius: rx,
+        // a circle keeps no ry, so its arithmetic stays as it was
+        ...(ry !== rx ? { ry } : {}),
         start: shape.startAngle ?? 0,
         sweep,
         closed: Math.abs(sweep) >= 360,
@@ -143,10 +150,7 @@ export function isLineOrArc(path: CutPath): boolean {
 
 /** The point at parameter t. Closed paths wrap; open ones are clamped to their ends. */
 export function pointAtTs(path: CutPath, t: number): Pt {
-  if (path.kind === "arc") {
-    const a = degToRad(path.start + t * path.sweep);
-    return { x: path.centre.x + path.radius * Math.cos(a), y: path.centre.y + path.radius * Math.sin(a) };
-  }
+  if (path.kind === "arc") return arcPointAt(path, path.start + t * path.sweep);
   const n = path.pts.length;
   const u = path.closed ? mod(t, n) : clamp(t, 0, n - 1);
   const seg = Math.min(Math.floor(u), path.closed ? n - 1 : n - 2);
@@ -155,6 +159,7 @@ export function pointAtTs(path: CutPath, t: number): Pt {
 
 /** Parameter of the point of `path` nearest to `p`. */
 export function nearestParamTs(path: CutPath, p: Pt): number {
+  if (path.kind === "arc" && isEllipseArc(path)) return nearestArcFraction(path, p);
   if (path.kind === "arc") {
     const f = arcFraction(path, angleOf(path.centre, p), false);
     if (f !== null) return f;
@@ -231,7 +236,7 @@ export function cutPiecesTs(path: CutPath, t0: number, t1: number): NewShape[] {
   if (!(t1 - t0 > TOL)) return [];
   if (path.kind === "arc") {
     const startAngle = mod(path.start + t0 * path.sweep, 360);
-    return [{ kind: "arc", center: path.centre, radius: path.radius, startAngle, sweepAngle: (t1 - t0) * path.sweep }];
+    return [{ kind: "arc", center: path.centre, radius: path.radius, ...radiusYOf(path), startAngle, sweepAngle: (t1 - t0) * path.sweep }];
   }
   const n = path.pts.length;
   const pts: Pt[] = [pointAtTs(path, t0)];
@@ -327,14 +332,14 @@ export function meetExtendedTs(first: CutPath, second: CutPath, near: Pt): Pt | 
 export function moveEndTs(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
   if (path.kind === "arc") {
     const s = path.sweep < 0 ? -1 : 1;
-    const theta = angleOf(path.centre, to);
+    const theta = arcAngleOf(path, to);
     const far = path.start + path.sweep;
     const [start, sweep] =
       end === 1
         ? [path.start, s * mod(s * (theta - path.start), 360)]
         : [theta, s * mod(s * (far - theta), 360)];
     if (Math.abs(sweep) <= ANG_TOL) return null;
-    return { kind: "arc", center: path.centre, radius: path.radius, startAngle: mod(start, 360), sweepAngle: sweep };
+    return { kind: "arc", center: path.centre, radius: path.radius, ...radiusYOf(path), startAngle: mod(start, 360), sweepAngle: sweep };
   }
   if (path.source !== "line" || path.pts.length !== 2) return null;
   const [a, b] = path.pts;
@@ -356,7 +361,7 @@ export function distanceToPathTs(path: CutPath, p: Pt): number {
 export function pathOutline(path: CutPath): Outline {
   if (path.kind === "chain") return { pts: path.pts, closed: path.closed };
   return {
-    pts: ellipsePoints(path.centre, path.radius, path.radius, path.start, path.sweep, arcSteps(path.sweep)),
+    pts: ellipsePoints(path.centre, path.radius, ryOf(path), path.start, path.sweep, arcSteps(path.sweep)),
     closed: false,
   };
 }
@@ -374,7 +379,7 @@ export function shapeOutline(shape: NewShape): Outline | null {
         pts: ellipsePoints(
           shape.center,
           shape.radius,
-          shape.radius,
+          shape.radiusY ?? shape.radius,
           shape.startAngle,
           shape.sweepAngle,
           arcSteps(shape.sweepAngle),
@@ -412,6 +417,63 @@ function projection(p: Pt, a: Pt, b: Pt): number {
   return len2 > 0 ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2 : 0;
 }
 
+/** The y radius of an arc: its radius for a circle. */
+function ryOf(a: ArcPath): number {
+  return a.ry ?? a.radius;
+}
+
+/** Whether an arc is an ellipse (its radii differ). */
+function isEllipseArc(a: ArcPath): boolean {
+  return a.ry !== undefined;
+}
+
+/** Whether a path is an elliptical arc: such paths run in TypeScript (the module's cutting code takes circles only). */
+function isEllipse(path: CutPath): boolean {
+  return path.kind === "arc" && isEllipseArc(path);
+}
+
+/** The radiusY an arc's new shape takes: none for a circle. */
+function radiusYOf(a: ArcPath): { radiusY?: number } {
+  return isEllipseArc(a) ? { radiusY: a.ry } : {};
+}
+
+/** The point at parametric angle `theta` (degrees) of an arc's ellipse, or of its circle. */
+function arcPointAt(a: ArcPath, theta: number): Pt {
+  const t = degToRad(theta);
+  return { x: a.centre.x + a.radius * Math.cos(t), y: a.centre.y + ryOf(a) * Math.sin(t) };
+}
+
+/** The parametric angle (degrees) of p on an arc's ellipse; the circle's angle for a circle. */
+function arcAngleOf(a: ArcPath, p: Pt): number {
+  if (!isEllipseArc(a)) return angleOf(a.centre, p);
+  return (Math.atan2((p.y - a.centre.y) / ryOf(a), (p.x - a.centre.x) / a.radius) * 180) / Math.PI;
+}
+
+/** The fraction of an elliptical arc's sweep nearest p: sampled, then refined by a golden-section search. */
+function nearestArcFraction(path: ArcPath, p: Pt): number {
+  const N = 720;
+  const d = (f: number): number => dist(p, pointAtTs(path, f));
+  let best = 0;
+  let bestD = Infinity;
+  for (let k = 0; k <= N; k++) {
+    const dd = d(k / N);
+    if (dd < bestD) {
+      bestD = dd;
+      best = k;
+    }
+  }
+  let lo = Math.max(0, (best - 1) / N);
+  let hi = Math.min(1, (best + 1) / N);
+  const g = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 60; i++) {
+    const m1 = hi - g * (hi - lo);
+    const m2 = lo + g * (hi - lo);
+    if (d(m1) < d(m2)) hi = m2;
+    else lo = m1;
+  }
+  return (lo + hi) / 2;
+}
+
 /**
  * Fraction (0 to 1) of an arc's sweep at angle `theta` (degrees). Null when the
  * angle is off the sweep, unless `whole` (then the fraction is taken modulo a turn).
@@ -444,7 +506,7 @@ function wholeOf(path: CutPath): Piece | null {
 
 /** Local parameter of p on a piece (a segment or sweep fraction), or null when p is off a bounded piece. */
 function localOn(pc: Piece, p: Pt): number | null {
-  if (pc.kind === "arc") return arcFraction(pc.arc, angleOf(pc.arc.centre, p), pc.whole);
+  if (pc.kind === "arc") return arcFraction(pc.arc, arcAngleOf(pc.arc, p), pc.whole);
   const t = projection(p, pc.a, pc.b);
   return pc.whole || (t >= -EDGE_TOL && t <= 1 + EDGE_TOL) ? t : null;
 }
@@ -462,8 +524,105 @@ function pieceHits(a: Piece, b: Piece): Hit[] {
 
 /** Where the lines or circles of two pieces cross. The caller checks each piece's own extent. */
 function crossings(a: Piece, b: Piece): Pt[] {
-  if (a.kind === "seg") return b.kind === "seg" ? linesCross(a, b) : lineCircle(a, b.arc);
-  return b.kind === "seg" ? lineCircle(b, a.arc) : circlesCross(a.arc, b.arc);
+  if (a.kind === "seg") return b.kind === "seg" ? linesCross(a, b) : lineArc(a, b.arc);
+  return b.kind === "seg" ? lineArc(b, a.arc) : arcArcCross(a.arc, b.arc);
+}
+
+/** Where a segment's line meets an arc's circle or ellipse (up to two points). */
+function lineArc(s: Seg, arc: ArcPath): Pt[] {
+  return isEllipseArc(arc) ? lineEllipse(s, arc) : lineCircle(s, arc);
+}
+
+/** Where two arcs meet: circles by their formula, anything with an ellipse by conicCross. */
+function arcArcCross(A: ArcPath, B: ArcPath): Pt[] {
+  return isEllipseArc(A) || isEllipseArc(B) ? conicCross(A, B) : circlesCross(A, B);
+}
+
+/**
+ * Where the infinite line through a segment meets an ellipse (up to two points). Its frame stretches the ellipse to a
+ * unit circle, where the line is a quadratic in its distance u along the line; a double root is a touch, counted once.
+ */
+function lineEllipse(s: Seg, e: ArcPath): Pt[] {
+  const len = dist(s.a, s.b);
+  if (!(len > LEN_TOL)) return [];
+  const ux = (s.b.x - s.a.x) / len;
+  const uy = (s.b.y - s.a.y) / len;
+  const rx = e.radius;
+  const ry = ryOf(e);
+  const px = (s.a.x - e.centre.x) / rx;
+  const py = (s.a.y - e.centre.y) / ry;
+  const dx = ux / rx;
+  const dy = uy / ry;
+  const A = dx * dx + dy * dy;
+  const B = 2 * (px * dx + py * dy);
+  const C = px * px + py * py - 1;
+  const disc = B * B - 4 * A * C;
+  const scale = B * B + Math.abs(4 * A * C);
+  if (disc < -TANGENT_TOL * scale) return [];
+  const k = Math.sqrt(Math.max(disc, 0));
+  const us = disc <= TANGENT_TOL * scale ? [-B / (2 * A)] : [(-B - k) / (2 * A), (-B + k) / (2 * A)];
+  return us.map((u) => ({ x: s.a.x + ux * u, y: s.a.y + uy * u }));
+}
+
+/**
+ * Where an elliptical arc meets another arc (a circle or an ellipse): the arc's own parameter is sampled and the other
+ * curve's implicit form (zero on it) is followed for sign changes, bisected, and for touches (a minimum of its size
+ * that is zero), found by a golden-section search. The caller checks each arc's own sweep.
+ */
+function conicCross(A: ArcPath, B: ArcPath): Pt[] {
+  const g = (f: number): number => {
+    const p = arcPointAt(A, A.start + f * A.sweep);
+    const x = (p.x - B.centre.x) / B.radius;
+    const y = (p.y - B.centre.y) / ryOf(B);
+    return x * x + y * y - 1;
+  };
+  const at = (f: number): Pt => arcPointAt(A, A.start + f * A.sweep);
+  const out: Pt[] = [];
+  const push = (f: number): void => {
+    const p = at(f);
+    if (!out.some((q) => dist(p, q) <= 1e-9 * Math.max(1, A.radius))) out.push(p);
+  };
+  const N = 720;
+  const gs: number[] = [];
+  for (let k = 0; k <= N; k++) gs.push(g(k / N));
+  for (let k = 0; k < N; k++) {
+    const g0 = gs[k]!;
+    const g1 = gs[k + 1]!;
+    if (g0 === 0) push(k / N);
+    else if (g1 !== 0 && g0 < 0 !== g1 < 0) {
+      let lo = k / N;
+      let hi = (k + 1) / N;
+      let glo = g0;
+      for (let i = 0; i < 60; i++) {
+        const m = (lo + hi) / 2;
+        const gm = g(m);
+        if (gm < 0 === glo < 0) {
+          lo = m;
+          glo = gm;
+        } else hi = m;
+      }
+      push((lo + hi) / 2);
+    }
+  }
+  // touches: a local minimum of the size of g that reaches zero
+  for (let k = 1; k < N; k++) {
+    const a = Math.abs(gs[k - 1]!);
+    const b = Math.abs(gs[k]!);
+    const c = Math.abs(gs[k + 1]!);
+    if (!(b <= a && b <= c) || b > 1e-3) continue;
+    let lo = (k - 1) / N;
+    let hi = (k + 1) / N;
+    const r = (Math.sqrt(5) - 1) / 2;
+    for (let i = 0; i < 60; i++) {
+      const m1 = hi - r * (hi - lo);
+      const m2 = lo + r * (hi - lo);
+      if (Math.abs(g(m1)) < Math.abs(g(m2))) hi = m2;
+      else lo = m1;
+    }
+    const f = (lo + hi) / 2;
+    if (Math.abs(g(f)) < 1e-9) push(f);
+  }
+  return out;
 }
 
 /** Where the infinite lines through two segments cross; none when they are parallel. */
@@ -523,7 +682,7 @@ function circlesCross(A: ArcPath, B: ArcPath): Pt[] {
 function boxOf(path: CutPath): BBox {
   if (path.kind === "arc") {
     const { x, y } = path.centre;
-    return { x0: x - path.radius, y0: y - path.radius, x1: x + path.radius, y1: y + path.radius };
+    return { x0: x - path.radius, y0: y - ryOf(path), x1: x + path.radius, y1: y + ryOf(path) };
   }
   return bboxOfPoints(path.pts) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
 }
@@ -583,24 +742,28 @@ function ptOf(f: number[]): Pt {
 
 /** The point at parameter t (pointAtTs, in geom.wasm when in use). */
 export function pointAt(path: CutPath, t: number): Pt {
+  if (isEllipse(path)) return pointAtTs(path, t);
   const out = wasm.call(210, [pathArg(path), t]);
   return out !== NO_WASM ? ptOf(out as number[]) : pointAtTs(path, t);
 }
 
 /** Parameter of the point of `path` nearest to `p` (nearestParamTs, in geom.wasm when in use). */
 export function nearestParam(path: CutPath, p: Pt): number {
+  if (isEllipse(path)) return nearestParamTs(path, p);
   const out = wasm.call(209, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as number) : nearestParamTs(path, p);
 }
 
 /** Which end of a line or arc lies nearer `p` (nearerEndTs, in geom.wasm when in use). */
 export function nearerEnd(path: CutPath, p: Pt): 0 | 1 {
+  if (isEllipse(path)) return nearerEndTs(path, p);
   const out = wasm.call(211, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as 0 | 1) : nearerEndTs(path, p);
 }
 
 /** Distance from `p` to the nearest point of `path` (distanceToPathTs, in geom.wasm when in use). */
 export function distanceToPath(path: CutPath, p: Pt): number {
+  if (isEllipse(path)) return distanceToPathTs(path, p);
   const out = wasm.call(208, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as number) : distanceToPathTs(path, p);
 }
@@ -611,6 +774,7 @@ export function trimRange(
   t: number,
   hits: readonly number[],
 ): { readonly t0: number; readonly t1: number } | null {
+  if (isEllipse(path)) return trimRangeTs(path, t, hits);
   const out = wasm.call(201, [pathArg(path), t, Float64Array.from(hits)]);
   if (out === NO_WASM) return trimRangeTs(path, t, hits);
   if (out === null) return null;
@@ -620,18 +784,21 @@ export function trimRange(
 
 /** Parameters on `path` where it meets any of `others`, sorted (intersectionsTs, in geom.wasm when in use). */
 export function intersections(path: CutPath, others: readonly CutPath[]): number[] {
+  if (isEllipse(path) || others.some(isEllipse)) return intersectionsTs(path, others);
   const out = wasm.call(202, [pathArg(path), others.map((o) => pathArg(o))]);
   return out !== NO_WASM ? (out as number[]) : intersectionsTs(path, others);
 }
 
 /** The part of `path` from t0 to t1 as new shapes (cutPiecesTs, in geom.wasm when in use). */
 export function cutPieces(path: CutPath, t0: number, t1: number): NewShape[] {
+  if (isEllipse(path)) return cutPiecesTs(path, t0, t1);
   const out = wasm.call(203, [pathArg(path), t0, t1]);
   return out !== NO_WASM ? shapesOfCut(path, out) : cutPiecesTs(path, t0, t1);
 }
 
 /** `path` cut at each of the sorted parameters `hits` (splitAtAllTs, in geom.wasm when in use). */
 export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
+  if (isEllipse(path)) return splitAtAllTs(path, hits);
   const out = wasm.call(204, [pathArg(path), Float64Array.from(hits)]);
   if (out === NO_WASM) return splitAtAllTs(path, hits);
   const pieces = (out as unknown[]).flatMap((cut) => shapesOfCut(path, cut));
@@ -641,6 +808,7 @@ export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
 
 /** Where `first` (a line, or an arc's circle) meets `second`, nearest `near` (meetPointTs, in geom.wasm when in use). */
 export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null {
+  if (isEllipse(first) || isEllipse(second)) return meetPointTs(first, second, near);
   const out = wasm.call(205, [pathArg(first), pathArg(second), [near.x, near.y]]);
   if (out === NO_WASM) return meetPointTs(first, second, near);
   return out === null ? null : ptOf(out as number[]);
@@ -648,6 +816,7 @@ export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null 
 
 /** Where two lines or arcs would meet if both ran on, nearest `near` (meetExtendedTs, in geom.wasm when in use). */
 export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | null {
+  if (isEllipse(first) || isEllipse(second)) return meetExtendedTs(first, second, near);
   const out = wasm.call(206, [pathArg(first), pathArg(second), [near.x, near.y]]);
   if (out === NO_WASM) return meetExtendedTs(first, second, near);
   return out === null ? null : ptOf(out as number[]);
@@ -655,6 +824,7 @@ export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | nu
 
 /** `path` with one end moved to `to` (moveEndTs, in geom.wasm when in use). */
 export function moveEnd(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
+  if (isEllipse(path)) return moveEndTs(path, end, to);
   const out = wasm.call(207, [pathArg(path), end, [to.x, to.y]]);
   if (out === NO_WASM) return moveEndTs(path, end, to);
   if (out === null) return null;

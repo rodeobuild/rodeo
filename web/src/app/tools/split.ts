@@ -1,7 +1,7 @@
 // Split: click a point on an object to split it there. A line, arc, open polyline or open
 // polygon becomes two objects that meet at the point. A closed polygon, rectangle or circle is
 // opened there into one open shape that starts and ends at the point (the Vectorworks point
-// split). The point is the snapped position, moved onto the object. Text, images and ellipses
+// split). The point is the snapped position, moved onto the object. Text and images
 // are refused. Splitting a full circle leaves it looking the same: it is still a full sweep.
 // Line Split mode: drag (or click, click) a line across objects, and each one it crosses on the
 // active layer is split wherever it crosses; a closed polygon or rectangle cut across becomes
