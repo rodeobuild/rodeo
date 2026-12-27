@@ -22,6 +22,51 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-27T12:03:00Z",
+    "vectorworks-saves-whole",
+    "Better files for Vectorworks",
+    `A drawing you save for Vectorworks 2021 to 2027 now holds the parts Vectorworks puts in its own files. Some were missing before.
+- To bring a drawing you saved here earlier up to date, open it and save it again.
+- It opens in Vectorworks on the layer you were on here.
+- Walls are laid out for the year you save for, from 2023 on.`,
+    "filecheck",
+  ),
+  release(
+    "2026-12-27T12:02:00Z",
+    "vectorworks-files-as-drawn",
+    "Vectorworks files come in as drawn",
+    `Symbols, sheets and solids look the way they do in Vectorworks.
+- Scaled symbols are the right size.
+- PDF pages placed in a drawing show.
+- A file opens on the layer or sheet it was saved on, with its model in 3D.
+- Curved solids keep all their faces.
+- Meshes show in Wireframe, Hidden Line and Sketch.
+- Graphics on panels read the right way round, in the right tint.
+- Wall, slab and roof styles come in from 2018 and 2019 files.`,
+    "solids",
+  ),
+  release(
+    "2026-12-27T12:01:00Z",
+    "archicad-roofs-and-surfaces",
+    "Archicad walls stop at the roof",
+    `Walls no longer stick up through the roofs they are trimmed to, and roof edges no longer flicker.
+- Surfaces and curtain walls look as they do in Archicad.
+- Archicad 21 projects open with their lines, texts and dimensions.
+- Layers of helper objects start hidden.
+- A project that was cut short while copying says so.`,
+    "building",
+  ),
+  release(
+    "2026-12-27T12:00:00Z",
+    "very-big-files",
+    "Very big files",
+    `Files of hundreds of megabytes open and export whole.
+- Rhino files over 400 MB open.
+- Very big drawings export to DXF and IFC.
+- Path tracing works in older versions of Edge and Chrome.`,
+    "speed",
+  ),
+  release(
     "2026-12-25T02:31:00Z",
     "archicad-layouts-whole",
     "Whole Archicad layouts",
