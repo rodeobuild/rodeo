@@ -3,7 +3,7 @@
 
 /**
  * The report of the previous `xt_mesh` call, as JSON:
- * `{"faces", "tessellated", "refused", "triangles", "reasons"}`. `reasons` holds one
+ * `{"faces", "tessellated", "patched", "refused", "triangles", "reasons"}`. `reasons` holds one
  * `"face <id>: <reason>"` string per refused face, up to 200, then `"... N more"`.
  */
 export function xt_last_report(): string;
@@ -19,15 +19,20 @@ export function xt_last_report(): string;
  * y, z numbers, nine per triangle, in millimetres. Faces the tessellator refuses are skipped
  * and listed in `xt_last_report`. Fails when the stream does not decode, no face tessellates,
  * or the total passes `max_triangles`.
+ *
+ * `wire` is the wireframe the file keeps beside the stream, when it has one: polylines in the
+ * body's own unit, each a count and then that many x, y, z. With it, an edge whose curve cadmpeg
+ * leaves undecoded takes its polyline, and a face still refused, or meshed far off its edges, is filled from its boundary
+ * (`wire.rs`) and counted in the report's `patched` instead of its `refused`.
  */
-export function xt_mesh(bytes: Uint8Array, chord_rel: number, angle_deg: number, max_triangles: number): Float64Array;
+export function xt_mesh(bytes: Uint8Array, chord_rel: number, angle_deg: number, max_triangles: number, wire?: Float64Array | null): Float64Array;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly xt_last_report: (a: number) => void;
-    readonly xt_mesh: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly xt_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number, c: number) => void;
     readonly __wbindgen_export2: (a: number, b: number) => number;

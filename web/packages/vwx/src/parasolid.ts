@@ -12,6 +12,7 @@
 // edges' faces only where they cover more (XT_MORE_AREA): where they cover the same, they are the same
 // faces made finer, and where they cover less, cadmpeg left faces out.
 
+import { bodyWire } from "./bodyWire.ts";
 import type { Vec3 } from "./types.ts";
 
 /** Mesh settings: chord tolerance as a share of the body's diagonal, and the largest angle between facets, degrees. */
@@ -31,6 +32,8 @@ export const XT_BATCH = 50;
 export const XT_MORE_AREA = 1.01;
 /** How far the decoded box may miss the points' box, as a share of the points' box diagonal. */
 const BOX_TOL = 0.01;
+/** How far the decoded box may reach past the points' box, as a share of the same: the points lie on the edges, and a face bows out past them. */
+const BOW_TOL = 0.03;
 
 /** A body's box in its own frame. */
 export interface Box {
@@ -48,9 +51,12 @@ export interface XtJob {
   owner: object;
 }
 
-/** cadmpeg's mesher: xt_mesh (which fails once the total passes maxTriangles), and xt_last_report for the call before. */
+/**
+ * cadmpeg's mesher: xt_mesh (which fails once the total passes maxTriangles), and xt_last_report for the call before.
+ * With the body's wireframe (bodyWire.ts) it makes good the edges and faces it can't decode by themselves.
+ */
 export interface XtMesher {
-  mesh(xt: Uint8Array, chordRel: number, angleDeg: number, maxTriangles: number): Float64Array;
+  mesh(xt: Uint8Array, chordRel: number, angleDeg: number, maxTriangles: number, wire?: Float64Array): Float64Array;
   report(): string;
 }
 
@@ -63,9 +69,22 @@ export interface XtResult {
   trap?: boolean;
 }
 
+/** What the mesher takes of a job: its section 19 bytes, and its body's wireframe when it has one. */
+export interface XtInput {
+  id: number;
+  xt: Uint8Array;
+  wire?: Float64Array;
+}
+
 /** Page to worker: a batch of jobs, each with a copy of its section 19 bytes. */
 export interface XtRequest {
-  jobs: { id: number; xt: Uint8Array }[];
+  jobs: XtInput[];
+}
+
+/** What the mesher takes of `job`, whose section 19 bytes are `xt` (its own, or read back from the file). */
+export function xtInput(job: XtJob, xt: Uint8Array = job.xt): XtInput {
+  const wire = bodyWire(job.data);
+  return wire ? { id: job.id, xt, wire } : { id: job.id, xt };
 }
 
 /** Worker to page: the batch's results, or why the worker could not mesh any of it. `restart` says cadmpeg trapped, so the worker must be replaced. */
@@ -94,10 +113,10 @@ export function isTrap(err: unknown): boolean {
 export function stopsAfterTrap(mesher: XtMesher): XtMesher {
   let trapped = false;
   return {
-    mesh(xt, chordRel, angleDeg, maxTriangles) {
+    mesh(xt, chordRel, angleDeg, maxTriangles, wire) {
       if (trapped) throw new WebAssembly.RuntimeError("cadmpeg stopped on an earlier solid; reload to read more");
       try {
-        return mesher.mesh(xt, chordRel, angleDeg, maxTriangles);
+        return mesher.mesh(xt, chordRel, angleDeg, maxTriangles, wire);
       } catch (err) {
         if (isTrap(err)) trapped = true;
         throw err;
@@ -226,7 +245,8 @@ export function xtScale(tris: Float64Array, box: Box): number {
 
 /**
  * cadmpeg's triangles in Rodeo's millimetres, or null. The triangles are scaled by xtScale, and the
- * scaled box must agree with the points' box within BOX_TOL of its diagonal at both corners.
+ * scaled box must agree with the points' box within BOX_TOL of its diagonal at both corners, or reach
+ * past it by no more than BOW_TOL (the points lie on the edges, and a face bows out past them).
  */
 export function fitXt(tris: Float64Array, box: Box): Float64Array | null {
   if (tris.length < 9) return null;
@@ -234,8 +254,11 @@ export function fitXt(tris: Float64Array, box: Box): Float64Array | null {
   if (Number.isNaN(scale)) return null;
   const { lo, hi } = boundsOf(tris);
   const tol = BOX_TOL * diagonal(box.min, box.max);
+  const bow = BOW_TOL * diagonal(box.min, box.max);
   for (let k = 0; k < 3; k++) {
-    if (!(Math.abs(lo[k] * scale - box.min[k]) <= tol && Math.abs(hi[k] * scale - box.max[k]) <= tol)) return null;
+    const under = box.min[k] - lo[k] * scale;
+    const over = hi[k] * scale - box.max[k];
+    if (!(under >= -tol && under <= bow && over >= -tol && over <= bow)) return null;
   }
   return scale === 1 ? tris : tris.map((v) => v * scale);
 }
@@ -319,7 +342,7 @@ export function applyXt(results: readonly XtResult[]): XtApplied {
  * (one past the cap says so). A trap fails its job and the rest of the batch (no triangles, not meshed),
  * and its job says `trap`: the mesher can't be used again.
  */
-export function meshJobs(jobs: readonly { id: number; xt: Uint8Array }[], mesher: XtMesher): XtResult[] {
+export function meshJobs(jobs: readonly XtInput[], mesher: XtMesher): XtResult[] {
   const out: XtResult[] = [];
   let trapped = false;
   for (const job of jobs) {
@@ -328,7 +351,7 @@ export function meshJobs(jobs: readonly { id: number; xt: Uint8Array }[], mesher
       continue;
     }
     try {
-      const triangles = mesher.mesh(job.xt, XT_CHORD_REL, XT_ANGLE_DEG, XT_MAX_TRIANGLES);
+      const triangles = mesher.mesh(job.xt, XT_CHORD_REL, XT_ANGLE_DEG, XT_MAX_TRIANGLES, job.wire);
       out.push({ id: job.id, triangles, report: mesher.report() });
     } catch (err) {
       const trap = isTrap(err);
@@ -347,7 +370,7 @@ export function meshJobs(jobs: readonly { id: number; xt: Uint8Array }[], mesher
 export function drainXt(mesher: XtMesher): XtApplied {
   const total: XtApplied = { faces: 0, box: 0, size: 0, none: 0, same: 0, refused: 0, trapped: 0 };
   for (let jobs = pendingXt(XT_BATCH); jobs.length; jobs = pendingXt(XT_BATCH)) {
-    const a = applyXt(meshJobs(jobs, mesher));
+    const a = applyXt(meshJobs(jobs.map((j) => xtInput(j)), mesher));
     total.faces += a.faces;
     total.box += a.box;
     total.size += a.size;

@@ -437,6 +437,7 @@ Code: `web/packages/vwx/src/parasolid.ts`, `web/src/app/parasolid.worker.ts`, `w
 
 - [ ] 🟡 **Bodies waiting for Parasolid faces** — 2023 on — Rodeo: reads — the bodies whose edges don't make all their faces are kept, and the faces that come back are keyed by each body's record data; a generation changes when faces arrive
 - [ ] 🟡 **Free-form surfaces** — 2023 on — Rodeo: reads (edges only) — free-form surfaces show only their edges; their Parasolid faces are meshed by cadmpeg when the worker runs
+- [ ] 🟡 **The body's own wireframe as a repair (sections 0, 13 and 14)** — 2022 on — Rodeo: reads (2026-12-27, `bodyWire.ts`, `web/scripts/cadmpeg-wasm/src/wire.rs`) — the polylines go to the mesher beside section 19: an edge whose curve cadmpeg leaves undecoded takes the polyline that joins its vertices, and a face still refused is filled from its boundary with triangles of the least area. Used only when half the model's vertices lie on the polylines' ends. In a private sample's 30 bodies (433 faces) 68 faces were missing, and none is now
 - [ ] ⬜ **Site model NURBS drape (113)** — 2023 on — Rodeo: — — the site model's drape and generic solids' NURBS child (111) are not read
 
 ## Open questions

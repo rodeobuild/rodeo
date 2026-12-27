@@ -23,7 +23,7 @@ const XT_ANGLE_DEG = 15;
 const XT_MAX_TRIANGLES = 10_000_000;
 
 // Streams whose tessellation is known, by file name prefix, from the build that wrote these tests.
-const KNOWN_XT = [['nist_ctc_03_asme1_nx1980_rc-000b1e44', { faces: 139, triangles: 5010 }]];
+const KNOWN_XT = [['nist_ctc_03_asme1_nx1980_rc-000b1e44', { faces: 139, triangles: 4752 }]];
 
 // The corpus files each format's module converts, relative to the corpus directory. Each format
 // has its own module; a module refuses every other format.
@@ -125,7 +125,7 @@ async function testXt() {
     check(Number.isInteger(triangles) && triangles > 0, `${name}: triangles in whole multiples of 9`);
     check(mesh.every(Number.isFinite), `${name}: every coordinate is finite`);
     check(report.triangles === triangles, `${name}: report counts the triangles returned`);
-    check(report.refused === report.faces - report.tessellated, `${name}: refused faces are counted`);
+    check(report.patched === 0 && report.refused === report.faces - report.tessellated, `${name}: refused faces are counted, and none is patched without a wireframe`);
     const known = KNOWN_XT.find(([prefix]) => name.startsWith(prefix));
     if (known) {
       check(report.faces === known[1].faces, `${name}: ${known[1].faces} faces`);

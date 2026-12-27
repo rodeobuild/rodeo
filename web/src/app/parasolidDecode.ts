@@ -9,7 +9,7 @@
 // batch keeps the faces its edges make, and the next batch starts a new worker.
 
 import { heldEntry, tokenOf } from "@rodeo.build/vwx/held";
-import { applyXt, cancelXt, pendingXt, XT_BATCH, type XtJob, type XtReply, type XtRequest, type XtResult } from "@rodeo.build/vwx/parasolid";
+import { applyXt, cancelXt, pendingXt, xtInput, XT_BATCH, type XtJob, type XtReply, type XtRequest, type XtResult } from "@rodeo.build/vwx/parasolid";
 
 /** The least time between redraws while faces keep arriving, ms. */
 const REDRAW_MS = 1500;
@@ -49,7 +49,7 @@ async function send(jobs: XtJob[], redraw: () => void): Promise<void> {
   // stopped while reading (its drawing closed)
   if (batch !== jobs) return;
   const unread: XtResult[] = jobs.filter((_, i) => !read[i]).map((j) => ({ id: j.id, triangles: null, error: "its Parasolid data can't be read from the drawing's file" }));
-  const request: XtRequest = { jobs: jobs.flatMap((j, i) => (read[i] ? [{ id: j.id, xt: read[i] }] : [])) };
+  const request: XtRequest = { jobs: jobs.flatMap((j, i) => (read[i] ? [xtInput(j, read[i])] : [])) };
   if (!request.jobs.length) {
     finish(unread, redraw);
     return;
@@ -72,7 +72,7 @@ async function send(jobs: XtJob[], redraw: () => void): Promise<void> {
   };
   w.onerror = fail;
   batchTimer = window.setTimeout(fail, BATCH_MS);
-  w.postMessage(request, request.jobs.map((j) => j.xt.buffer));
+  w.postMessage(request, request.jobs.flatMap((j) => (j.wire ? [j.xt.buffer, j.wire.buffer] : [j.xt.buffer])));
 }
 
 /** A body's Parasolid data as a copy of its own, to move to the worker: read back from the file when it was held there. */

@@ -14,6 +14,9 @@ fn js_error(message: impl Display) -> JsError {
 }
 
 #[cfg(feature = "xt")]
+mod wire;
+
+#[cfg(feature = "xt")]
 mod xt {
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -27,6 +30,12 @@ mod xt {
     use wasm_bindgen::prelude::*;
 
     use super::js_error;
+    use super::wire::Wire;
+
+    /// The most vertices one face's mesh takes. A face with a crease or a pole the angle limit can't meet is
+    /// split down to the chord, slower the more vertices it has (one took 124 s to reach 200,000, and is as
+    /// good at this many in 1.5 s); past it the mesh stays as fine as it got.
+    const FACE_VERTICES: usize = 20_000;
 
     /// Reasons kept in the report; the rest are counted and omitted.
     const MAX_REASONS: usize = 200;
@@ -45,22 +54,29 @@ mod xt {
     /// y, z numbers, nine per triangle, in millimetres. Faces the tessellator refuses are skipped
     /// and listed in `xt_last_report`. Fails when the stream does not decode, no face tessellates,
     /// or the total passes `max_triangles`.
+    ///
+    /// `wire` is the wireframe the file keeps beside the stream, when it has one: polylines in the
+    /// body's own unit, each a count and then that many x, y, z. With it, an edge whose curve cadmpeg
+    /// leaves undecoded takes its polyline, and a face still refused, or meshed far off its edges, is filled from its boundary
+    /// (`wire.rs`) and counted in the report's `patched` instead of its `refused`.
     #[wasm_bindgen]
     pub fn xt_mesh(
         bytes: &[u8],
         chord_rel: f64,
         angle_deg: f64,
         max_triangles: u32,
+        wire: Option<Vec<f64>>,
     ) -> Result<Float64Array, JsError> {
         let mut report = Report::default();
-        let outcome = mesh(bytes, chord_rel, angle_deg, max_triangles, &mut report);
+        let wire = wire.unwrap_or_default();
+        let outcome = mesh(bytes, chord_rel, angle_deg, max_triangles, &wire, &mut report);
         LAST_REPORT.with(|last| *last.borrow_mut() = report.to_json());
         let triangles = outcome.map_err(js_error)?;
         Ok(Float64Array::from(triangles.as_slice()))
     }
 
     /// The report of the previous `xt_mesh` call, as JSON:
-    /// `{"faces", "tessellated", "refused", "triangles", "reasons"}`. `reasons` holds one
+    /// `{"faces", "tessellated", "patched", "refused", "triangles", "reasons"}`. `reasons` holds one
     /// `"face <id>: <reason>"` string per refused face, up to 200, then `"... N more"`.
     #[wasm_bindgen]
     pub fn xt_last_report() -> String {
@@ -87,6 +103,7 @@ mod xt {
     struct Report {
         faces: usize,
         tessellated: usize,
+        patched: usize,
         refused: usize,
         triangles: usize,
         reasons: Vec<String>,
@@ -103,6 +120,7 @@ mod xt {
             let mut value = json!({
                 "faces": self.faces,
                 "tessellated": self.tessellated,
+                "patched": self.patched,
                 "refused": self.refused,
                 "triangles": self.triangles,
                 "reasons": reasons,
@@ -119,9 +137,10 @@ mod xt {
         chord_rel: f64,
         angle_deg: f64,
         max_triangles: u32,
+        wire: &[f64],
         report: &mut Report,
     ) -> Result<Vec<f64>, String> {
-        let result = mesh_inner(bytes, chord_rel, angle_deg, max_triangles, report);
+        let result = mesh_inner(bytes, chord_rel, angle_deg, max_triangles, wire, report);
         if let Err(error) = &result {
             report.error = Some(error.clone());
         }
@@ -133,6 +152,7 @@ mod xt {
         chord_rel: f64,
         angle_deg: f64,
         max_triangles: u32,
+        wire: &[f64],
         report: &mut Report,
     ) -> Result<Vec<f64>, String> {
         if !(chord_rel.is_finite() && chord_rel > 0.0) {
@@ -145,7 +165,7 @@ mod xt {
             return Err("max_triangles must be at least 1".into());
         }
         let max_triangles = max_triangles as usize;
-        let ir = transfer(bytes)?;
+        let mut ir = transfer(bytes)?;
         report.faces = ir.geometry.faces.len();
         if ir.geometry.faces.is_empty() {
             return Err("the stream decodes to no faces".into());
@@ -157,19 +177,31 @@ mod xt {
             angle: angle_deg.to_radians(),
             ..Options::default()
         };
+        let wire = Wire::fit(wire, &ir);
+        if let Some(wire) = &wire {
+            wire.lend_curves(&mut ir);
+        }
         let mut tessellator = Tessellator::new(&ir, options);
         let mut corners = Vec::new();
         for group in face_groups(&ir) {
             // Each face of a body with n faces may take 1/(2n) of the cap, so a body meshes to
-            // about max_triangles at most, however many faces it has.
+            // about max_triangles at most, however many faces it has, and none more than FACE_VERTICES.
             tessellator.set_options(Options {
-                max_vertices: (max_triangles / (2 * group.len())).max(64),
+                max_vertices: (max_triangles / (2 * group.len())).clamp(64, FACE_VERTICES),
                 ..options
             });
             for index in group {
                 let face = &ir.geometry.faces[index];
                 match tessellator.face(&face.id) {
                     Ok(mesh) => {
+                        if let Some(wire) = &wire {
+                            let points: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+                            if let Some(patch) = wire.instead(&ir, face, &points, options.chord / 2.0) {
+                                report.patched += 1;
+                                corners.extend(patch.into_iter().flatten().flatten());
+                                continue;
+                            }
+                        }
                         report.tessellated += 1;
                         for triangle in &mesh.triangles {
                             for &corner in triangle {
@@ -183,6 +215,11 @@ mod xt {
                         }
                     }
                     Err(refusal) => {
+                        if let Some(patch) = wire.as_ref().and_then(|wire| wire.patch(&ir, face, options.chord / 2.0)) {
+                            report.patched += 1;
+                            corners.extend(patch.into_iter().flatten().flatten());
+                            continue;
+                        }
                         report.refused += 1;
                         if report.reasons.len() < MAX_REASONS {
                             report

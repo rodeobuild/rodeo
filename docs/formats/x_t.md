@@ -51,7 +51,7 @@ Code: `web/vendor/cadmpeg-xt/cadmpeg_xt.d.ts`, `web/scripts/cadmpeg-wasm/src/lib
 - [ ] 🟡 **BODY** — both — Rodeo: reads (through cadmpeg) — `face_groups` walks each body's regions and shells to group faces, so the faces of one body are meshed together under the cap (1/(2n) each)
 - [ ] 🟡 **REGION** — both — Rodeo: reads (through cadmpeg) — walked from a body to its shells in `face_groups`; regions of a body with no shells contribute no faces
 - [ ] 🟡 **SHELL** — both — Rodeo: reads (through cadmpeg) — `shell.faces()` gives each shell's faces; a face on two shells is counted once
-- [ ] 🟡 **FACE** — both — Rodeo: reads (through cadmpeg) — tessellated (`tessellator.face(id)`), corners as flat x, y, z in millimetres, nine numbers a triangle. A refused face is skipped and reported (`refused`, the reason, up to 200 reasons then `... N more`). Face colour and attributes not read
+- [ ] 🟡 **FACE** — both — Rodeo: reads (through cadmpeg) — tessellated (`tessellator.face(id)`), corners as flat x, y, z in millimetres, nine numbers a triangle. A refused face is filled from its boundary when the caller gives the body's wireframe (`patched`, `wire.rs`; see below), else skipped and reported (`refused`, the reason, up to 200 reasons then `... N more`). No face takes more than 20,000 vertices: one with a crease the angle limit can't meet took 124 s to reach 200,000 (2026-12-27). Face colour and attributes not read
 - [ ] 🟠 **LOOP** — both — Rodeo: — cadmpeg builds loops for the tessellator; Rodeo never sees them
 - [ ] 🟠 **FIN (fin, the coedge of an edge in a loop)** — both — Rodeo: — cadmpeg builds them; not seen by Rodeo
 - [ ] 🟠 **EDGE** — both — Rodeo: — cadmpeg builds them for the tessellator; Rodeo's own edges in `core/faces3d` are Vectorworks', not Parasolid's
@@ -72,7 +72,7 @@ Code: `web/vendor/cadmpeg-xt/cadmpeg_xt.d.ts`, `web/scripts/cadmpeg-wasm/src/lib
 Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJobs`, `drainXt`), `web/src/convert/xtNode.ts`
 
 - [ ] 🟡 **Tessellation settings** — both — Rodeo: reads — chord 0.002 of the body's diagonal (`XT_CHORD_REL`), normals up to 20 degrees (`XT_ANGLE_DEG`), a cap of 5,000,000 triangles per body (`XT_MAX_TRIANGLES`; over it the body keeps its edges' faces)
-- [ ] 🟡 **Power-of-ten fit to the body's box** — both — Rodeo: reads — the scale is the power of ten nearest the ratio of the body's box diagonal to the mesh's; the scaled mesh must lie within 1% of the diagonal of the section-0 points' box at both corners, else refused (`box`)
+- [ ] 🟡 **Power-of-ten fit to the body's box** — both — Rodeo: reads — the scale is the power of ten nearest the ratio of the body's box diagonal to the mesh's; the scaled mesh must lie within 1% of the diagonal of the section-0 points' box at both corners, or reach past it by up to 3% (a face bows out past the edges the points lie on), else refused (`box`)
 - [ ] 🟡 **Area rule** — both — Rodeo: reads — decoded faces are kept only where they cover at least 1.01 times the area of the faces the body's edges make (`XT_MORE_AREA`); the same area means the same faces made finer, less means cadmpeg left faces out
 - [ ] 🟡 **Batches and trapping** — both — Rodeo: reads — 50 bodies a batch (`XT_BATCH`); a WebAssembly trap (cadmpeg is built with `panic = "abort"`) fails its batch and no later body is meshed in that page (`stopsAfterTrap`)
 - [ ] 🟡 **Held tokens for big files** — both — Rodeo: reads — a body whose Parasolid data is held in a source file of over 256 MB is read back from its held token (checked in `parasolid.check.ts`)
@@ -82,7 +82,7 @@ Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJ
 
 - **Text `.x_t`.** The bridge's bare path asks for the `PS` signature first, and the text transmit starts with `**PART1;`. Whether cadmpeg takes a text stream at all is not checked. The survey's xtopen reads text forms; cadmpeg's source is not vendored here.
 - **Schema keys in use.** Rodeo doesn't record which schema key each Vectorworks section 19 body carries. The survey's catalogue (parasolid-kit) lists the keys SolidWorks, iCAD and Onshape write; a Vectorworks key would tell which profile applies.
-- **Refusals.** cadmpeg's report lists each refused face with a reason, and Rodeo keeps only the count. Which surface and node kinds are refused, and how often, is not measured.
+- **Refusals.** Measured 2026-12-27 on the 446 bodies of the public Dover Dam drawing whose edges don't make all their faces (6,593 faces). The module of 2026-11-09 refused 230 faces and decoded nothing of 11 bodies; the one at cadmpeg 98f2ce90 refuses 30 of all 6,593 and decodes every body, and the wireframe fills 22 of the 30. What it refuses: a face with an edge whose curve is undecoded ("the edge has no parameter range"), a blend or undecoded surface it can't run a point back onto, and a face with a loop left out ("does not state its boundary in full"). The 8 left are the last kind, on a cone, a cylinder and six planes: the loop left out isn't looked into. Which node keeps it is open.
 - **Units.** Metres are converted to millimetres inside cadmpeg, and Rodeo's fit then accepts only a power-of-ten factor. A body whose stream is in a different unit than its section 0 gives no faces (`box`), and nothing says which unit the stream holds.
 - **Procedural surfaces.** Whether cadmpeg tessellates offset, sweep, spun and blend surfaces, and how the Vectorworks bodies that are such surfaces come out, is not measured.
 - **Text and binary parity.** Whether the same body in `.x_t` and `.x_b` tessellates the same is not checked.
@@ -92,7 +92,7 @@ Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJ
 1. Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has no opener for it yet). Moves the bare-signature line to ✅ for binary and makes the `.x_b` row 🟡 on its own.
 2. Test a text `.x_t` through the bare path; if cadmpeg refuses it, record the reason and find the text reader. Moves the text header line.
 3. Keep the schema key of each body in the drawing's record (not only the body's bytes), and check Vectorworks' keys against parasolid-kit's catalogue. Moves the schema-key line from 🟡 to ✅.
-4. Count refusals by surface kind through cadmpeg's report (the reasons are already there), and keep the counts. Moves the refused-face lines.
+4. Find why a face's loop is left out ("does not state its boundary in full", 8 faces of 6,593 on Dover Dam). Moves the refused-face lines.
 5. Read the partition and delta streams of a standalone `.x_p` and `.x_d`, starting from the sldprt decoder. Moves the partition and delta lines from ⬜.
 6. Read the TRANSFORMATION record and check a body placed by a transform against its section-0 box. Moves the transformation line.
 7. Test the procedural surfaces (offset, sweep, spun, blend) with a public corpus body, and say which are tessellated. Moves the procedural-surface lines from ⬜.

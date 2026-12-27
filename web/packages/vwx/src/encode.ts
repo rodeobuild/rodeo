@@ -4,6 +4,8 @@
 // bottom, right) with y up, arc angles in QuickDraw degrees. Every function
 // here either mutates a buffer the caller owns or returns a new buffer.
 
+import { bodySections } from "./bodyWire.ts";
+export { bodySections };
 import { f64, readUtf16, setF64, setI32, setU16, setU64, u16, u32, setU32 } from "./bytes.ts";
 import {
   LIGHT,
@@ -876,31 +878,7 @@ export function fitPlanBoxes(d: Uint8Array, b: BBox): void {
  */
 export const BODY_IN_PARENT: ReadonlySet<number> = new Set([38, 84, SLAB]);
 
-const BODY_SECTIONS = 0x5a;
-const BODY_BASE = 0x60;
-const BODY_SLOTS = 16;
 const BODY_POINTS = 0;
-
-/**
- * A body record's sections, id to [start, end): +0x5a holds 16 (u16 id, u32 offset) slots, offsets
- * counted from +0x60; slot 0 is (number of sections, end offset), unused slots have id 0xffff.
- * Null when they don't read.
- */
-export function bodySections(d: Uint8Array): Map<number, [number, number]> | null {
-  if (d.length < BODY_SECTIONS + 6 * BODY_SLOTS) return null;
-  const count = u16(d, BODY_SECTIONS);
-  const end = BODY_BASE + u32(d, BODY_SECTIONS + 2);
-  if (count === 0 || count >= BODY_SLOTS || end > d.length) return null;
-  const list: [number, number][] = [];
-  for (let i = 1; i <= count; i++) {
-    const id = u16(d, BODY_SECTIONS + 6 * i);
-    if (id !== 0xffff) list.push([id, BODY_BASE + u32(d, BODY_SECTIONS + 6 * i + 2)]);
-  }
-  list.sort((a, b) => a[1] - b[1]);
-  const out = new Map<number, [number, number]>();
-  list.forEach(([id, at], i) => out.set(id, [at, i + 1 < list.length ? list[i + 1][1] : end]));
-  return out;
-}
 
 /** A body's cached points (x, y, z) carried through m in plan and raised by dz; its other sections only number them. */
 export function moveBodyPoints(d: Uint8Array, m: Affine, dz = 0): void {

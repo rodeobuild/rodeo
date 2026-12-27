@@ -2,7 +2,7 @@
 
 /**
  * The report of the previous `xt_mesh` call, as JSON:
- * `{"faces", "tessellated", "refused", "triangles", "reasons"}`. `reasons` holds one
+ * `{"faces", "tessellated", "patched", "refused", "triangles", "reasons"}`. `reasons` holds one
  * `"face <id>: <reason>"` string per refused face, up to 200, then `"... N more"`.
  * @returns {string}
  */
@@ -34,18 +34,26 @@ export function xt_last_report() {
  * y, z numbers, nine per triangle, in millimetres. Faces the tessellator refuses are skipped
  * and listed in `xt_last_report`. Fails when the stream does not decode, no face tessellates,
  * or the total passes `max_triangles`.
+ *
+ * `wire` is the wireframe the file keeps beside the stream, when it has one: polylines in the
+ * body's own unit, each a count and then that many x, y, z. With it, an edge whose curve cadmpeg
+ * leaves undecoded takes its polyline, and a face still refused, or meshed far off its edges, is filled from its boundary
+ * (`wire.rs`) and counted in the report's `patched` instead of its `refused`.
  * @param {Uint8Array} bytes
  * @param {number} chord_rel
  * @param {number} angle_deg
  * @param {number} max_triangles
+ * @param {Float64Array | null} [wire]
  * @returns {Float64Array}
  */
-export function xt_mesh(bytes, chord_rel, angle_deg, max_triangles) {
+export function xt_mesh(bytes, chord_rel, angle_deg, max_triangles, wire) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
-        wasm.xt_mesh(retptr, ptr0, len0, chord_rel, angle_deg, max_triangles);
+        var ptr1 = isLikeNone(wire) ? 0 : passArrayF64ToWasm0(wire, wasm.__wbindgen_export2);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.xt_mesh(retptr, ptr0, len0, chord_rel, angle_deg, max_triangles, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -134,9 +142,20 @@ heap.push(undefined, null, true, false);
 
 let heap_next = heap.length;
 
+function isLikeNone(x) {
+    return x === undefined || x === null;
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }

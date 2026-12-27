@@ -3,14 +3,16 @@
 # (github.com/cadmpeg/cadmpeg, Apache-2.0) at the commit pinned below, with the bridge in
 # web/scripts/cadmpeg-wasm/:
 #   web/vendor/cadmpeg-xt/          Parasolid B-rep of a bare transmit stream, tessellated
-#                                   (xt_mesh, xt_last_report); the SolidWorks codec only
+#                                   (xt_mesh, xt_last_report); the SolidWorks codec only. wire.rs
+#                                   makes good what it can't decode from the body's wireframe
 #   web/vendor/cadmpeg/<format>/    one module per format, each reading that format and writing
 #                                   STEP in memory (to_step): sldprt, inventor, fcstd, f3d, nx, creo, solidedge, catia, alibre,
 #                                   ironcad, edrawings, pvz
 # and writes web/public/licences/cadmpeg.txt. cadmpeg-wasm.patch is three changes to cadmpeg, all
 # for wasm32-unknown-unknown, which has no threads and no 64-bit usize: the STEP step parser's
-# 64-bit layout assertion is gated to 64-bit targets; the shared parallelism() is 1 there, and
-# the registry's validation takes its serial branch, because spawning a thread panics. The bare
+# 64-bit layout assertion is gated to 64-bit targets; the shared parallelism() is 1 there and its
+# Schedule runs every item in turn without reading a clock, and the registry's validation takes its
+# serial branch, because spawning a thread or asking the time panics. The bare
 # Parasolid stream is read with cadmpeg's own transmit::decode (crates/cadmpeg-codec-sldprt/src/
 # transmit.rs), not a patch.
 # Needs rustup with the toolchain cadmpeg pins (rust-toolchain.toml, 1.97.0) and its
@@ -69,7 +71,7 @@ fi
 # resolve; cadmpeg's Cargo.lock pins every crate the builds share.
 mkdir -p "$BRIDGE/src"
 cp "$BRIDGE_SRC/Cargo.toml" "$BRIDGE/"
-cp "$BRIDGE_SRC/src/lib.rs" "$BRIDGE/src/"
+cp "$BRIDGE_SRC"/src/*.rs "$BRIDGE/src/"
 cp "$SRC/Cargo.lock" "$SRC/rust-toolchain.toml" "$BRIDGE/"
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/target}"

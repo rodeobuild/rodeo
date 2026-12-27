@@ -9,6 +9,7 @@ use rodeo_format::Value;
 type R<T> = Result<T, String>;
 
 const BOX_TOL: f64 = 0.01;
+const BOW_TOL: f64 = 0.03;
 
 /// A body's box: min and max, each a Vec3.
 pub struct Box3 {
@@ -71,7 +72,7 @@ pub fn xt_scale(tris: &[f64], b: &Box3) -> f64 {
 }
 
 /// fitXt: the triangles in Rodeo's millimetres, or None; kept only when the scaled box agrees with the body's box within
-/// BOX_TOL of its diagonal at both corners.
+/// BOX_TOL of its diagonal at both corners, or reaches past it by no more than BOW_TOL.
 pub fn fit_xt(tris: &[f64], b: &Box3) -> Option<Vec<f64>> {
     if tris.len() < 9 {
         return None;
@@ -82,8 +83,11 @@ pub fn fit_xt(tris: &[f64], b: &Box3) -> Option<Vec<f64>> {
     }
     let (lo, hi) = bounds_of(tris);
     let tol = BOX_TOL * diagonal(&b.min, &b.max);
+    let bow = BOW_TOL * diagonal(&b.min, &b.max);
     for k in 0..3 {
-        if !((lo[k] * scale - b.min[k]).abs() <= tol && (hi[k] * scale - b.max[k]).abs() <= tol) {
+        let under = b.min[k] - lo[k] * scale;
+        let over = hi[k] * scale - b.max[k];
+        if !(under >= -tol && under <= bow && over >= -tol && over <= bow) {
             return None;
         }
     }

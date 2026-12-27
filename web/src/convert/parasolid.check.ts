@@ -14,10 +14,11 @@ import { loadXtMesherNode } from "./xtNode.ts";
 import { setF64, setU16, setU32 } from "@rodeo.build/vwx/bytes";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { TOKEN, tokenOf } from "@rodeo.build/vwx/held";
+import { bodyWire } from "@rodeo.build/vwx/bodyWire";
 import { bodySections } from "@rodeo.build/vwx/encode";
 import { Model } from "@rodeo.build/vwx/model";
 import { bodyGeometry } from "@rodeo.build/vwx/model3d";
-import { type Box, XT_ANGLE_DEG, XT_BATCH, XT_CHORD_REL, XT_MAX_TRIANGLES, XT_MORE_AREA, applyXt, cancelXt, drainXt, facesArea, fitXt, meshJobs, parasolidGeneration, pendingXt, waitingXt, xtFaces, xtScale, type XtMesher } from "@rodeo.build/vwx/parasolid";
+import { type Box, XT_ANGLE_DEG, XT_BATCH, XT_CHORD_REL, XT_MAX_TRIANGLES, XT_MORE_AREA, applyXt, cancelXt, drainXt, facesArea, fitXt, meshJobs, parasolidGeneration, pendingXt, waitingXt, xtFaces, xtInput, xtScale, type XtMesher } from "@rodeo.build/vwx/parasolid";
 import type { Rec } from "@rodeo.build/vwx/records";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 
@@ -116,6 +117,8 @@ console.log("-- scale fit");
   check(hundredth !== null && Math.max(...Array.from(hundredth).filter((_, i) => i % 3 === 0)) === 1000, "a mesh a hundredth of the size is scaled by one hundred");
   check(fitXt(boxTriangles([0, 0, 0], [1000, 1000, 200]), BOX) !== null, "a mesh already at the body's size is kept as it is");
   check(fitXt(boxTriangles([50, 0, 0], [150, 100, 20]), BOX) === null, "a mesh whose box is off by 5% of the diagonal is refused");
+  check(fitXt(boxTriangles([0, 0, -2], [100, 100, 20]), BOX) !== null, "a mesh that bows out past the edges by 1.4% of the diagonal is kept");
+  check(fitXt(boxTriangles([0, 0, 2], [100, 100, 20]), BOX) === null, "a mesh that falls short of them by as much is refused");
   check(fitXt(boxTriangles([0, 0, 0], [1000 / 3, 1000 / 3, 200 / 3]), BOX) === null, "a mesh a third of the size (no power of ten) is refused");
   check(fitXt(boxTriangles([0, 0, Number.NaN], [100, 100, 20]), BOX) === null, "a mesh with a NaN corner is refused");
   check(fitXt(new Float64Array(0), BOX) === null, "an empty mesh is refused");
@@ -213,9 +216,11 @@ check(late.faces === 0 && xtFaces(closing) === undefined, "a result for a closed
 const batch = [1, 2, 3].map(() => bodyData([...wire([...square, ...stray]), [SEC_XT, XT]]));
 for (const d of batch) bodyGeometry(rec(d), owner);
 const calls: [number, number, number, number][] = [];
+const wires: (Float64Array | undefined)[] = [];
 const mesher: XtMesher = {
-  mesh(xt, chord, angle, cap) {
+  mesh(xt, chord, angle, cap, edges) {
     calls.push([chord, angle, xt.length, cap]);
+    wires.push(edges);
     return TENTH;
   },
   report: () => JSON.stringify({ faces: 12, tessellated: 12, refused: 1, triangles: 12, reasons: [] }),
@@ -223,6 +228,18 @@ const mesher: XtMesher = {
 const drained = drainXt(mesher);
 check(drained.faces === 3 && drained.refused === 3 && waitingXt() === 0, "drain meshes every waiting body and stores its faces");
 check(calls.length === 3 && calls.every(([c, a, n, cap]) => c === 0.002 && a === 20 && n === XT.length && cap === 5_000_000), "each body is meshed at 0.002 and 20 degrees, capped at 5,000,000 triangles, with its own section 19 bytes");
+{
+  // the edges the mesher repairs faces from: each run's count of points, then their x, y, z
+  const runs = [...square, ...stray].flatMap(([a, b]) => [2, ...a, ...b]);
+  check(wires.length === 3 && wires.every((w) => w !== undefined && same(w, runs)), "and with its own edges, a count and the points of each");
+  const curve = new Uint8Array(6);
+  setU16(curve, 0, 3);
+  setU32(curve, 2, 1);
+  const curved = bodyData([[0, f64s([9, 9, 9, 0, 0, 0, 1, 0, 0, 1, 1, 0])], [13, curve]]);
+  check(same(bodyWire(curved) ?? [], [3, 0, 0, 0, 1, 0, 0, 1, 1, 0]), "a curved edge gives all its points, from its own first one");
+  setU32(curve, 2, 2);
+  check(bodyWire(bodyData([[0, f64s([9, 9, 9, 0, 0, 0, 1, 0, 0, 1, 1, 0])], [13, curve]])) === null, "an edge that runs past the body's points is left out, and a body with no edge gives none");
+}
 const throwing: XtMesher = {
   mesh() {
     throw new Error("does not decode");
@@ -352,7 +369,7 @@ async function demos(target: string): Promise<void> {
       for (let jobs = pendingXt(XT_BATCH); jobs.length && !poisoned; jobs = pendingXt(XT_BATCH)) {
         for (const job of jobs) {
           const t = performance.now();
-          const [result] = meshJobs([job], mesher);
+          const [result] = meshJobs([xtInput(job)], mesher);
           const ms = performance.now() - t;
           decodeMs += ms;
           const scale = result.triangles ? xtScale(result.triangles, job.box) : NaN;
