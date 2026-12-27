@@ -62,7 +62,7 @@ export const vwx: FormatLib<EditSession, EditSession> = {
   read: (bytes, options) => (looksLikeMcd(bytes) ? mcdSession(bytes, options?.name ?? "drawing.mcd").session : openVwx(bytes, options?.name ?? "untitled.vwx")),
   /** the drawing in its own year, or in `options.version` (one of VWX_EXPORT_YEARS) when that is older */
   write: (session, options) => {
-    const bytes = session.doc.toBytes();
+    const bytes = session.doc.toVectorworksBytes();
     return options?.version === undefined ? bytes : exportForAnyYear(bytes, Number(options.version)).bytes;
   },
 };

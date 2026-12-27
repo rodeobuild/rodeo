@@ -1,0 +1,97 @@
+// A drawing's records in the form Vectorworks itself writes them, for a .vwx that leaves Rodeo.
+//
+// Rodeo keeps an object it made as the plainest record that draws right here, and until December 2026 it saved it so. Nobody
+// here has Vectorworks, and a drawing of such records crashed it, so what a file may hold is learned from files it wrote
+// (FORMAT.md, "What a genuine file always has"), and vectorworksForm makes a drawing keep to that:
+//
+//   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
+//   formSkeleton.ts  the records every drawing has beside its objects
+//   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts, formWalls.ts)
+//
+// Records Vectorworks wrote already keep to it, and come back as the same arrays: a genuine file saved again is byte for
+// byte what it was. A drawing Rodeo saved earlier is mended by opening it and saving it. The editor's own records are not
+// changed (Model.toBytes): cloud saves, live editing and undo keep to those.
+
+import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
+import { completeSkeleton, Names } from "./formSkeleton.ts";
+import { fileYear } from "./yearExport.ts";
+import { u16 } from "./bytes.ts";
+
+const NAME = 0x1a;
+const CLASS_LIST = 57;
+const HATCHES = 65;
+const HATCH = 66;
+const LAYER = 31;
+const GROUP = 11;
+/** the class list's own records; everything else attached to it belongs with its members */
+const CLASS_LIST_OWN: ReadonlySet<string> = new Set(["OUER", "TCMB", "TMFH", "TSKS", "CSSP", "MBFO", "LIFO", "lcwr"]);
+
+/** The oldest year whose files these rules were learned from; an older layout is left as it is. */
+const OLDEST = 2020;
+const NEWEST = 2027;
+
+/** Resources in the list Vectorworks keeps them in: record formats, textures and worksheets the class list's members, hatches the hatch list's. */
+function placeResources(form: Form): void {
+  const list = form.document.find((n) => typeOf(n.data) === CLASS_LIST);
+  const hatches = form.document.find((n) => typeOf(n.data) === HATCHES);
+  if (!list) return;
+  const own = (n: FormNode): boolean => typeOf(n.data) === 76 && CLASS_LIST_OWN.has(tagOf(n.data));
+  if (!list.aux.every(own)) {
+    list.members = [...list.members, ...list.aux.filter((n) => !own(n))];
+    list.aux = list.aux.filter(own);
+  }
+  if (hatches && list.members.some((n) => typeOf(n.data) === HATCH)) {
+    hatches.members = [...hatches.members, ...list.members.filter((n) => typeOf(n.data) === HATCH)];
+    list.members = list.members.filter((n) => typeOf(n.data) !== HATCH);
+  }
+}
+
+/** Every layer has a name index of its own (few are in the name table: the layer's record holds its name). */
+function nameLayers(form: Form, names: Names): void {
+  const seen = new Set<number>();
+  for (const layer of form.layers) {
+    if (typeOf(layer.data) !== LAYER) continue;
+    const k = u16(layer.data, NAME);
+    if (k !== 0 && !seen.has(k)) {
+      seen.add(k);
+      continue;
+    }
+    layer.data = layer.data.slice();
+    const made = names.fresh();
+    layer.data[NAME] = made & 0xff;
+    layer.data[NAME + 1] = made >> 8;
+    seen.add(made);
+  }
+}
+
+/** A viewport's annotation settings (tag "mnna") are the first member of its annotation group, not attached to the group. */
+function placeAnnotationSettings(nodes: readonly FormNode[]): void {
+  const settings = (n: FormNode): boolean => typeOf(n.data) === 76 && tagOf(n.data) === "mnna";
+  for (const n of nodes) {
+    if (typeOf(n.data) === GROUP && n.aux.some(settings)) {
+      n.members = [...n.aux.filter(settings), ...n.members];
+      n.aux = n.aux.filter((a) => !settings(a));
+    }
+    placeAnnotationSettings(n.aux);
+    placeAnnotationSettings(n.members);
+  }
+}
+
+/** The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. */
+export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[]): { header: Uint8Array; records: readonly Uint8Array[] } {
+  const year = fileYear(header);
+  if (year === null || year < OLDEST || year > NEWEST) return { header, records };
+  const form = readForm(records);
+  if (!form) return { header, records };
+  const names = new Names(form);
+  const head = completeSkeleton(header, form, names, year);
+  placeResources(form);
+  placeAnnotationSettings(form.layers);
+  nameLayers(form, names);
+  names.finish();
+  const out = writeForm(form);
+  // nothing is written that doesn't read back by the grammar the form is for
+  if (formFaults(out).length) return { header, records };
+  const same = head === header && out.length === records.length && out.every((d, i) => d === records[i]);
+  return same ? { header, records } : { header: head, records: out };
+}

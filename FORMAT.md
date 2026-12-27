@@ -887,6 +887,43 @@ The root has two lists back to back:
    Each layer and everything under it is one contiguous run of records, so
    reordering layers means permuting those runs.
 
+### What a genuine file always has
+
+Learned on 2026-12-27 from 370 files Vectorworks 2020 to 2027 saved (342 of them
+rosetta's), 1.1 million records, with no exception but those named. Nobody here
+has Vectorworks, and a user's drawing of plain Rodeo records crashed it, so these
+are the rules a .vwx Rodeo writes keeps to (`vectorworksForm.ts`, which every save,
+export and conversion to .vwx goes through; `vectorworksLint.ts` lists what breaks
+them, `vectorworksForm.check.ts` runs it). They are what the files show, not what
+Vectorworks is known to need.
+
+* **The lists.** A record with a non-zero +0x10 is followed by its aux list, which
+  ends at the record whose +0x08 is 0 and has no terminator. A container (11, 16,
+  24, 31, 34, 38, 40, 51, 54, 57, 63, 65, 68, 71, 78, 83, 84, 86, 92) then holds its
+  members, always up to a terminator. A viewport (122) is not a container: it has
+  aux records only. The document list reads as an aux list, the layer list as
+  members.
+* **+0x2f**, low four bits: 1 for a member, 2 for an aux record. A record's aux
+  list and its members share one owner (+0x26), which no other record's use. Type
+  128 has neither: 0 and no owner.
+* **The next free name index**, u32 at +0x50 of record 33, is past every name index
+  in use, mostly by one. (It was taken for a count of the entries after it.)
+* **The document list** always has 33, 54, 55, 57, 65, 74, 79, 80, 88, 102, 107, 124,
+  127 and the dictionaries NCLS, NCVS, NDCD, lgdr, lpVU, ocwr, olts, orwr, pOfW, shsm,
+  spVU, tsBD, vrpd and xsae; from 2021 NCSW and TCMB, from 2023 1CFI, oxdr and rOSC,
+  from 2026 LSHP.
+* **The class list (57)** always has aux OUER, TMFH and TSKS (TCMB from 2021) and
+  members 78, 94, 112, VtlM, LTLL, LTLS and LRTS. Record formats, textures, line
+  types, gradients and worksheets are its members, not its aux records; hatches (66)
+  are members of the hatch list (65).
+* **A layer** always has aux mgpl, ccDT and ldom, and a name index of its own.
+* **A viewport's** annotation settings (`mnna`) are the first member of the group
+  tagged `onna`.
+
+Rodeo's own blank from before 2026-12-05 had 11 records: its class list and layer
+said they had aux records and had none, and most of the document list was missing.
+A drawing started from it is completed on saving from today's blank.
+
 ## 3. Name table (type 55)
 
 ```

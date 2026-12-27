@@ -4733,7 +4733,7 @@ export class App {
       await out(nameIn(store.fileName, format), await documentBlob(session));
       return true;
     }
-    const older = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
+    const older = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toVectorworksBytes()), year);
     const said = noteSummary(older.notes, year);
     if (said) toast(said + ".", "info");
     await out(nameIn(store.fileName, format), new Blob([older.bytes as BlobPart], { type: "application/octet-stream" }));
@@ -4837,7 +4837,7 @@ export class App {
         downloadBlob(year === null ? `${baseName(store.fileName)}.vwx` : `${baseName(store.fileName)} v${year}.vwx`, await documentBlob(session));
         return;
       }
-      const out = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
+      const out = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toVectorworksBytes()), year);
       downloadBlob(`${baseName(store.fileName)} v${year}.vwx`, new Blob([out.bytes as BlobPart], { type: "application/octet-stream" }));
       const said = noteSummary(out.notes, year);
       if (said) toast(said + ".", "info");

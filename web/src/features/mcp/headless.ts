@@ -49,7 +49,7 @@ const OLD_NAMES: Readonly<Record<string, string>> = {
   vwx_build: "drawing_build",
 };
 /** Read names that are not reads: they save, hand out bytes, or change what an open drawing shows. */
-const NOT_READS: ReadonlySet<string> = new Set(["toBytes", "write", "openSymbol", "openAnnotations"]);
+const NOT_READS: ReadonlySet<string> = new Set(["toBytes", "toVectorworksBytes", "write", "openSymbol", "openAnnotations"]);
 /** Edit names that are not drawing changes: listeners, collaboration and undo bookkeeping, kept out as the agents' tools keep them. */
 const NOT_EDITS: ReadonlySet<string> = new Set([
   "onChange",

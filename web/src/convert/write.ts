@@ -93,9 +93,9 @@ async function writeBytes(
   const doc = drawing.session.doc;
   switch (id) {
     case "vwx": {
-      if (version === undefined) return doc.toBytes();
+      if (version === undefined) return doc.toVectorworksBytes();
       // saved as it is, then made the file Vectorworks of that year saves
-      const older = exportForAnyYear(doc.toBytes(), Number(version));
+      const older = exportForAnyYear(doc.toVectorworksBytes(), Number(version));
       notes.push(...older.notes);
       return older.bytes;
     }

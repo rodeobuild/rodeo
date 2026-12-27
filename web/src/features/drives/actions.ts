@@ -90,7 +90,7 @@ async function saveCopy(label: string, name: string, write: (bytes: Uint8Array) 
   let bytes: Uint8Array;
   let source: DocumentSource;
   try {
-    bytes = await documentBytes(session);
+    bytes = await documentBytes(session, { vectorworks: true });
     source = await write(bytes);
   } finally {
     stop();

@@ -80,6 +80,8 @@ export interface WriteToFile {
   readonly follow: boolean;
   readonly onProgress?: (fraction: number) => void;
   readonly signal?: AbortSignal;
+  /** the records as Rodeo keeps them (a recovery copy), not in Vectorworks' own form as a file to open there has them */
+  readonly asKept?: boolean;
 }
 
 /** Writes the drawing to `handle`'s file a slice at a time, replacing it only once all is written. */
@@ -94,7 +96,7 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
   /** whether the file replaced is one held parts were read from */
   let replacing = false;
   try {
-    written = await session.doc.write(sink, { ...deflater(), onProgress: options.onProgress, signal: options.signal });
+    written = await session.doc.write(sink, { ...deflater(), onProgress: options.onProgress, signal: options.signal, vectorworks: !options.asKept });
     if (before) {
       for (const table of heldTables()) {
         for (const entry of table.entries) {
@@ -122,7 +124,7 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
 }
 
 /** The drawing written out, in parts (each a slice of the file, the header patched once its size is known). */
-async function writtenParts(session: EditSession, onProgress?: (fraction: number) => void): Promise<Uint8Array<ArrayBuffer>[]> {
+async function writtenParts(session: EditSession, vectorworks: boolean, onProgress?: (fraction: number) => void): Promise<Uint8Array<ArrayBuffer>[]> {
   const parts: Uint8Array<ArrayBuffer>[] = [];
   const { deflate: send, ahead } = deflater();
   // a worker is given a copy: should it stop, the run is compressed here and the drawing is written all the same
@@ -132,14 +134,14 @@ async function writtenParts(session: EditSession, onProgress?: (fraction: number
       write: async (bytes) => void parts.push(bytes as Uint8Array<ArrayBuffer>),
       patch: async (at, bytes) => parts[0].set(bytes, at),
     },
-    { deflate, ahead, onProgress },
+    { deflate, ahead, onProgress, vectorworks },
   );
   return parts;
 }
 
-/** The drawing as a .vwx file to download or send, without its bytes in one piece. */
+/** The drawing as a .vwx file to download or send, in Vectorworks' own form, without its bytes in one piece. */
 export async function documentBlob(session: EditSession, onProgress?: (fraction: number) => void): Promise<Blob> {
-  return new Blob(await writtenParts(session, onProgress), { type: "application/octet-stream" });
+  return new Blob(await writtenParts(session, true, onProgress), { type: "application/octet-stream" });
 }
 
 /** a drawing whose records come to less is written on the page at once: it takes a few milliseconds */
@@ -155,12 +157,13 @@ function isSmall(session: EditSession): boolean {
 /**
  * The drawing as .vwx bytes, as it is now: an edit made while it is written isn't in them. toBytes() for a small one; a
  * bigger one is written a slice at a time and compressed in the workers, so an autosave doesn't stop the page, and parts
- * still in its file are read back as it goes.
+ * still in its file are read back as it goes. The records are as Rodeo keeps them, unless `vectorworks` asks for a file
+ * Vectorworks is to open.
  */
-export async function documentBytes(session: EditSession): Promise<Uint8Array> {
+export async function documentBytes(session: EditSession, { vectorworks = false }: { readonly vectorworks?: boolean } = {}): Promise<Uint8Array> {
   const holds = session.doc.holdsParts();
-  if (!holds && isSmall(session)) return session.doc.toBytes();
-  const parts = await writtenParts(session);
+  if (!holds && isSmall(session)) return vectorworks ? session.doc.toVectorworksBytes() : session.doc.toBytes();
+  const parts = await writtenParts(session, vectorworks);
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

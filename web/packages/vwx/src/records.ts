@@ -852,6 +852,12 @@ export function joinRecords(recs: Rec[]): Uint8Array {
   return concat(recs.map((r) => r.data));
 }
 
+/** joinRecords for records held as bytes alone: one after another, each stamped with its length, as an edit may leave an old one there. */
+export function joinRecordBytes(records: readonly Uint8Array[]): Uint8Array {
+  for (const d of records) stampLength(d);
+  return concat([...records]);
+}
+
 /**
  * joinRecords for a list's chunks (a Chunked's chunkArrays, read in order: the drawing's own list, which a save need not
  * make flat): the same bytes as joinRecords of the list's records, each record's size written first, then copied in order

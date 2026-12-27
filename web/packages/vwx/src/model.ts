@@ -10,6 +10,7 @@ import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, col
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
+import { vectorworksForm } from "./vectorworksForm.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
 import { countDataFlat, countFlat } from "./listStats.ts";
@@ -96,7 +97,7 @@ import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { type PlacedPage, type PlacedPdf, isPdfCrop, isPlacedPdf, placedPdfOf } from "./placedPdf.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsIf, filterRecsOfType, findRecOfType, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsIf, filterRecsOfType, findRecOfType, joinRecordBytes, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -2198,6 +2199,19 @@ export class Model implements VwxDocument {
     return writeContainer(this.header, joinRecordChunks(this.recChunks.chunkArrays()));
   }
 
+  /** The header and records in Vectorworks' own form; the records are the drawing's own list when they are in it already. */
+  private vectorworksForm(): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
+    const records = this.recs.map((r) => r.data);
+    const form = vectorworksForm(this.header, records);
+    return { ...form, same: form.records === records };
+  }
+
+  toVectorworksBytes(): Uint8Array {
+    if (this.holdsParts()) throw new Error("this drawing is too large to write out at once: parts of it are still in its file");
+    const form = this.vectorworksForm();
+    return form.same ? this.toBytes() : writeContainer(form.header, joinRecordBytes(form.records));
+  }
+
   holdsParts(): boolean {
     // on the module's copy when its tree is built (model_gather.rs's op 1108 reads the held records in place: nothing crosses).
     // Read on the module only from HOLDS_PARTS_MIN_RECORDS records up: on the sample Entertainment (small) the module's
@@ -2212,7 +2226,11 @@ export class Model implements VwxDocument {
     return false;
   }
 
-  write(sink: VwxSink, options?: WriteOptions): Promise<Written> {
+  write(sink: VwxSink, options?: WriteOptions & { readonly vectorworks?: boolean }): Promise<Written> {
+    if (options?.vectorworks) {
+      const form = this.vectorworksForm();
+      return writeVwx(form.header, form.records, sink, options);
+    }
     return writeVwx(this.header, this.recs.map((r) => r.data), sink, options);
   }
 

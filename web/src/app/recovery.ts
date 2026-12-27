@@ -462,7 +462,7 @@ const keptStore: RecoveryStore = {
   write: async (key, session, name, savedAt) => {
     const base = String(key);
     // the drawing first: a JSON without its drawing would name a file that is not there
-    await writeToFile(session, asHandle(new KeptHandle(`${base}.vwx`)), { follow: false });
+    await writeToFile(session, asHandle(new KeptHandle(`${base}.vwx`)), { follow: false, asKept: true });
     await keptWriteSmall(`${base}.json`, new TextEncoder().encode(JSON.stringify({ name, savedAt })));
   },
   remove: (key) => removeKept(String(key)),
