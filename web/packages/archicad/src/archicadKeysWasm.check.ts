@@ -3,7 +3,7 @@
 // textureKeysTs, paletteTableTs, archicadNotesTs), value for value (differ), on thousands of made-up inputs: file names and
 // parameters with extensions, cases, spaces and non-ASCII letters; numbers from zero, -0, NaN and infinities to 1e21 and 1e-7;
 // fills and surfaces of every kind; palettes with good, short, upper-case and broken CSS colours; notes with hidden, used and
-// unused layers, problem records that share keys, and counts past a thousand. Where the TypeScript throws, the module must too
+// unused layers, problem records that share keys, and counts past a thousand; layers that only double another. Where the TypeScript throws, the module must too
 // (wasm.strict throws, or hands the input to the TypeScript, which is counted and not compared). Timed at the end: the
 // TypeScript against the module, warm, per call.
 //
@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { openingRunKeyTs, objectRunKeyTs, archicadNotesTs } from "./building.ts";
+import { openingRunKeyTs, objectRunKeyTs, archicadNotes, archicadNotesTs } from "./building.ts";
 import { imageFillKeysTs, textureKeysTs } from "./imageColors.ts";
 import { paletteTableTs } from "./model.ts";
 import type { ArchicadRead } from "./read.ts";
@@ -166,6 +166,36 @@ for (let i = 0; i < 4000; i++) {
   if (p.handed) handed++;
   compared++;
   if (Array.isArray(tsNotes) && tsNotes.length) nonEmpty++;
+}
+
+// the helper layers of a project saved with every layer showing (archicadNotes with `shownIn`): made-up elements, most of them on
+// the first layer, the rest copies of those (cut smaller, shifted, renamed or as they are) on layers fewer combinations show
+{
+  let hid = 0;
+  for (let i = 0; i < 3000; i++) {
+    const layers = 2 + Math.floor(rand() * 5);
+    const most = 30 + Math.floor(rand() * 60);
+    const n = (): number => pick([0, 1, 2.5, -0.5, -1.5, 3.49, 10, 1000, rand() * 50 - 25]);
+    const main = Array.from({ length: most }, () => ({ category: 0, name: pick(["R-1", "R-2", "W", "", "Ä"]), at: [n(), n(), n(), n(), n()] }));
+    const extra = Array.from({ length: Math.floor(rand() * 7) }, () => {
+      const m = pick(main);
+      const by = pick([0, 0, 0, 0.2, 1, -1]);
+      return { category: 1 + Math.floor(rand() * (layers - 1)), name: rand() < 0.9 ? m.name : "other", at: [m.at[0]! + by, m.at[1]! + by, m.at[2]! - by, m.at[3]! - by, m.at[4]! + pick([0, 0, 0, 1, NaN])] };
+    });
+    const all = [...main, ...extra];
+    // each element a wall whose line and height give its box
+    const elements = [all.map((e) => ({ category: e.category, name: e.name, start: { x: e.at[0]!, y: e.at[1]! }, end: { x: e.at[2]!, y: e.at[3]! }, bottom: 0, height: e.at[4]! }))];
+    const shownIn = Array.from({ length: layers }, (_, k) => (k ? pick([0, 0, 1, 3, 9]) : 9));
+    const fresh = (): Category[] => shownIn.map(() => ({ name: "c" }) as unknown as Category);
+    const [tsCats, rustCats] = [fresh(), fresh()];
+    const tsNotes = archicadNotesTs(new Map(), tsCats, elements, [], false, shownIn);
+    const rustNotes = archicadNotes(new Map(), rustCats, elements, [], false, shownIn);
+    const d = differ([rustNotes, rustCats], [tsNotes, tsCats]);
+    check(d === "", `helper layers ${i}: ${d}`);
+    if (tsNotes.length) hid++;
+    compared++;
+  }
+  check(hid > 200 && hid < 2800, `helper layers are found in some and not in others (${hid} of 3000)`);
 }
 
 // timings: the TypeScript and the module, per call, on one opening key and a palette of 300 colours (warm, best of three)

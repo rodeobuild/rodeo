@@ -290,7 +290,7 @@ const reads: { name: string; arch: ArchicadRead }[] = [];
     if (d && !firstDiff) firstDiff = d;
   }
   check(firstDiff === "", `archicadSetup: ${reads.length} public projects agree (${firstDiff || "no difference"})`);
-  const minimal = { stories: [], layers: [], surfaces: [], buildingMaterials: [], composites: [], modules: [], lineTypes: [], pens: { modelPens: [] } } as unknown as ArchicadRead["attributes"];
+  const minimal = { stories: [], layers: [], layerCombinations: [], surfaces: [], buildingMaterials: [], composites: [], modules: [], lineTypes: [], pens: { modelPens: [] } } as unknown as ArchicadRead["attributes"];
   const bases = [...reads.map((r) => r.arch.attributes), minimal];
   let madeDiff = "";
   for (let c = 0; c < SETUP_CASES; c++) {
@@ -451,7 +451,7 @@ function runHelperTs(ts: ReturnType<typeof archicadSetup>, c: HelperCall): unkno
 
 const helperBases: { attributes: any; classifications: any; properties: any }[] = [];
 for (const r of reads) helperBases.push({ attributes: r.arch.attributes, classifications: r.arch.classifications, properties: r.arch.properties });
-helperBases.push({ attributes: { stories: [], layers: [], surfaces: [], buildingMaterials: [], composites: [], modules: [], lineTypes: [], pens: { modelPens: [] } }, classifications: undefined, properties: undefined });
+helperBases.push({ attributes: { stories: [], layers: [], layerCombinations: [], surfaces: [], buildingMaterials: [], composites: [], modules: [], lineTypes: [], pens: { modelPens: [] } }, classifications: undefined, properties: undefined });
 
 for (let c = 0; c < HELPER_CASES; c++) {
   const base = pick(helperBases);

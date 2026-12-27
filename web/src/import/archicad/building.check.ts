@@ -15,7 +15,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "@rodeo.build/archicad/attributes";
-import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "@rodeo.build/archicad/building";
+import { arcPoints, archicadBuilding, cutBodies, edgeChains, helperLayers, panelBox, panelPartBodies, revolvedFaces } from "@rodeo.build/archicad/building";
 import { memberSection } from "@rodeo.build/archicad/bodies";
 import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
@@ -1017,6 +1017,22 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   check(whole!.filter((f) => f.length === 9).length === 8, "a revolved shell: its corners on the axis make triangles, not quads");
   const half = revolvedFaces({ matrix, revolved: { profile, closed: true, angle: Math.PI, segments: 4 } }, 0);
   check(half?.length === 6 + 2, `a part-revolved shell is capped at both ends (${half?.length} faces)`);
+}
+
+// a project saved with every layer showing: a layer no working combination shows, and one whose elements only double another's
+{
+  // forty walls on layer 0; a second roof over the first (cut smaller), each on its layer; a massing volume; a lone tree
+  const wall = (i: number): number[] => [i * 1000, 0, i * 1000 + 900, 300, 3000];
+  const used = [...Array.from({ length: 40 }, () => 0), 1, 2, 3, 4];
+  const names = [...Array.from({ length: 40 }, () => "WAL"), "RFC-1", "RFC-1", "MASS", "TREE"];
+  const places = [...Array.from({ length: 40 }, (_, i) => wall(i)), [0, 0, 9000, 5000, 6000], [100, 0, 8900, 5000, 6000], [0, 0, 40000, 300, 6000], [-5000, 0, -4000, 1000, 7000]].flat();
+  // how many combinations show each layer: the first roof 9, the second 3, the massing none, the tree 1
+  const hides = helperLayers(used, [9, 9, 3, 0, 1], { names, places });
+  check([...hides].sort().join() === "2,3", `the doubled roof's layer and the massing's start hidden, the tree's doesn't (${hides.join(", ")})`);
+  const moved = places.slice();
+  moved[5 * 41 + 4] = 6500;
+  check(helperLayers(used, [9, 9, 3, 1, 1], { names, places: moved }).length === 0, "a roof at another height is no copy, and a layer some combination shows stays");
+  check(helperLayers(used, [0, 9, 9, 9, 9], { names, places }).length === 0, "nothing is hidden when it would be most of the building");
 }
 
 if (failures) {

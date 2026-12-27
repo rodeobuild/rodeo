@@ -174,7 +174,7 @@ export async function archicadBuildingOfFile(file: Uint8Array, fileName: string,
     const { drawn, behind = 0, ...view } = v;
     return { ...view, items: drawn ? viewItems(drawn, d.drawnStyles, d.drawnCategory, own, behind) : own };
   });
-  const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured);
+  const notes = archicadNotes(state.approximated, categories, [walls, slabs, openings, objects], m.problems, d.textured, state.shownIn);
   sortByDrawOrder(drawing);
   const model = archicadModelOf(fileName, { storeys: m.storeys, categories, materials: d.materials, textures, walls, slabs, openings, objects, lights: m.lights ?? [], drawing, skipped: state.skipped, notes, views, cameras: d.cameras, lineCounts: state.lineCounts });
   return withPartPictures(model, () => readLibraryFiles(objectsInFile(file, LIBRARY)).files, pictures?.decoder);

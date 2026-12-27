@@ -301,6 +301,7 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
 
   // categories: Archicad's layers, then any an element names that the file doesn't list
   const categories: Category[] = a.layers.map((l) => ({ name: l.name.trim() || `Layer ${l.index}`, hidden: l.hidden || undefined }));
+  const shownIn = layersShownIn(a);
   const byLayer = new Map(a.layers.map((l, i) => [l.index, i]));
   const categoryOf = (layer: number | null | undefined): number => {
     const known = layer === null || layer === undefined ? undefined : byLayer.get(layer);
@@ -451,6 +452,7 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     storeyOf,
     elevation,
     categories,
+    shownIn,
     categoryOf,
     materials,
     buildingMaterials,
@@ -475,6 +477,21 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
 
 /** The state archicadSetup returns. */
 export type ArchicadSetup = ReturnType<typeof archicadSetup>;
+
+/** Fewer layer combinations than this that hide something say too little of which layers are helpers (helperLayers). */
+const WORKING_COMBINATIONS = 5;
+
+/**
+ * How many of the layer combinations that hide some layer show each of the file's layers. Undefined unless the project was
+ * saved with every layer showing, as one of its combinations has it, and WORKING_COMBINATIONS others hide some.
+ */
+function layersShownIn(a: ArchicadAttributes): number[] | undefined {
+  if (a.layers.some((l) => l.hidden)) return undefined;
+  const off = a.layerCombinations.map((c) => new Set(c.layers.filter((l) => l.hidden).map((l) => l.layer)));
+  const working = off.filter((s) => s.size);
+  if (working.length < WORKING_COMBINATIONS || working.length === off.length) return undefined;
+  return a.layers.map((l) => working.filter((s) => !s.has(l.index)).length);
+}
 
 /**
  * The walls stage of archicadBuilding, after archicadSetup: a straight, upright wall of one thickness is a wall (`walls`),
@@ -2824,7 +2841,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const { views, cameras, textures, textured } = archicadDrafting(r, setup, { walls, slabs, objects }, { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker }, draw, order, outlineAttrs, palette, imageColors, textureImages);
 
   // ---- notes -------------------------------------------------------------------------------------
-  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems, r.solidOperations?.problems ? { "solid element operations": r.solidOperations.problems } : {}], textured);
+  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems, r.solidOperations?.problems ? { "solid element operations": r.solidOperations.problems } : {}], textured, setup.shownIn);
 
   sortByDrawOrder(drawing);
 
@@ -2835,7 +2852,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
  * archicadBuilding's notes, from the setup's approximations, its categories, the elements (walls, slabs, openings and objects),
  * the reads' problems (attributes, construction, structure, drafting, library parts) and whether textures were laid. A file can
  * keep every layer that holds model elements turned off (a sample project saved with only a layer of 2D drawing showing); its 3D
- * would open empty, so those layers start shown (`categories` is changed). buildingRoute.ts makes them from the module's answer.
+ * would open empty, so those layers start shown (`categories` is changed). One saved with every layer turned on shows its helpers
+ * too (massing volumes, cutting bodies, a second set of roofs for the roof plan), lying in the same planes as the building: with
+ * `shownIn` (the setup's), those start hidden (helperLayers). buildingRoute.ts makes them from the module's answer.
  */
 export function archicadNotes(
   approximated: ReadonlyMap<string, unknown>,
@@ -2843,8 +2862,9 @@ export function archicadNotes(
   elements: readonly (readonly { readonly category: number }[])[],
   problemsByRead: readonly Readonly<Record<string, number>>[],
   textured: boolean,
+  shownIn?: readonly number[],
 ): string[] {
-  // the module makes the notes and names the categories to show; the layers' hidden flags are cleared here
+  // the module makes the notes and names the categories to show or hide; the layers' hidden flags are set here
   const out = wasm.call(505, {
     approximated: [...approximated.keys()],
     hidden: categories.map((c) => !!c.hidden),
@@ -2852,10 +2872,63 @@ export function archicadNotes(
     problemKeys: problemsByRead.flatMap((r) => Object.keys(r)),
     problemValues: problemsByRead.flatMap((r) => Object.values(r)),
     textured,
-  }) as { notes: string[]; unhide: number[] } | typeof NO_WASM;
-  if (out === NO_WASM) return archicadNotesTs(approximated, categories, elements, problemsByRead, textured);
+    ...(shownIn ? { shownIn, ...placesOf(elements) } : {}),
+  }) as { notes: string[]; unhide: number[]; hide: number[] } | typeof NO_WASM;
+  if (out === NO_WASM) return archicadNotesTs(approximated, categories, elements, problemsByRead, textured, shownIn);
   for (const i of out.unhide) categories[i]!.hidden = undefined;
+  for (const i of out.hide) categories[i]!.hidden = true;
   return out.notes;
+}
+
+/**
+ * Each element's name, and where it stands: the box round it in plan and its top (mm: least x and y, greatest x, y and z; its
+ * foot is left out, as a wall that goes up into a roof takes the roof's away). NaN for an opening, which stands in its wall.
+ */
+export function placesOf(elements: readonly (readonly { readonly category: number }[])[]): { names: string[]; places: number[] } {
+  const names: string[] = [];
+  const places: number[] = [];
+  for (const e of elements.flat() as Partial<Wall & Slab & BuildingObject>[]) {
+    let at = [NaN, NaN, NaN, NaN, NaN];
+    if (e.bodies?.length) {
+      at = [Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const body of e.bodies) {
+        const b = boxOf(body.xyz);
+        at = [Math.min(at[0]!, b[0]!), Math.min(at[1]!, b[1]!), Math.max(at[2]!, b[3]!), Math.max(at[3]!, b[4]!), Math.max(at[4]!, b[5]!)];
+      }
+    } else if (e.start && e.end) at = [Math.min(e.start.x, e.end.x), Math.min(e.start.y, e.end.y), Math.max(e.start.x, e.end.x), Math.max(e.start.y, e.end.y), e.bottom! + e.height!];
+    else if (e.outline) {
+      const b = boxOf(e.outline.flatMap((p) => [p.x, p.y, e.bottom! + e.thickness!]));
+      at = [b[0]!, b[1]!, b[3]!, b[4]!, b[5]!];
+    }
+    names.push(e.name ?? "");
+    places.push(...at);
+  }
+  return { names, places };
+}
+
+/** Helper layers hold no more than this share of the model's elements: more, and the project works some other way. */
+const HELPERS_SHARE = 0.05;
+
+/**
+ * The layers (categories) to hide of a project saved with every layer showing: those only a combination that shows everything
+ * has on (`shownIn` 0), and those that only double another: each of their elements stands, as it is or with some cut off it, in
+ * one of the same name and top on a layer that more of the combinations show. None when they would be more than HELPERS_SHARE
+ * of the elements.
+ */
+export function helperLayers(used: readonly number[], shownIn: readonly number[], { names, places }: { names: readonly string[]; places: readonly number[] }): number[] {
+  const layers = [...new Set(used)].filter((c) => shownIn[c] !== undefined);
+  // each layer's elements
+  const on = new Map<number, number[]>();
+  used.forEach((c, i) => (on.get(c) ?? on.set(c, []).get(c)!).push(i));
+  const at = (i: number, k: number): number => Math.round(places[5 * i + k]!);
+  const stands = (i: number, j: number): boolean =>
+    names[i] !== "" && names[i] === names[j] && at(i, 4) === at(j, 4) && at(i, 0) >= at(j, 0) && at(i, 1) >= at(j, 1) && at(i, 2) <= at(j, 2) && at(i, 3) <= at(j, 3);
+  const off = layers.filter((c) => shownIn[c] === 0);
+  for (const b of layers) {
+    if (off.includes(b)) continue;
+    if (layers.some((a) => shownIn[a]! > shownIn[b]! && on.get(b)!.every((i) => on.get(a)!.some((j) => stands(i, j))))) off.push(b);
+  }
+  return off.reduce((n, c) => n + on.get(c)!.length, 0) > used.length * HELPERS_SHARE ? [] : off;
 }
 
 /** archicadNotes in TypeScript (the module's op 505 gives the same notes; it is the fallback). */
@@ -2865,6 +2938,7 @@ export function archicadNotesTs(
   elements: readonly (readonly { readonly category: number }[])[],
   problemsByRead: readonly Readonly<Record<string, number>>[],
   textured: boolean,
+  shownIn?: readonly number[],
 ): string[] {
   const notes = [...approximated.keys()];
   const used = new Set<number>(elements.flatMap((list) => list.map((e) => e.category)));
@@ -2872,6 +2946,10 @@ export function archicadNotesTs(
   if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
     for (const c of usedCategories) c.hidden = undefined;
     notes.push("Every layer with model elements was hidden in the file; they're shown");
+  } else if (shownIn) {
+    const hide = helperLayers(elements.flatMap((list) => list.map((e) => e.category)), shownIn, placesOf(elements));
+    for (const i of hide) categories[i]!.hidden = true;
+    if (hide.length) notes.push("The file was saved with every layer showing; its helper layers start hidden");
   }
   const problems = Object.values(Object.assign({}, ...problemsByRead) as Record<string, number>).reduce((s, n) => s + n, 0);
   if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);

@@ -321,6 +321,8 @@ pub struct Setup {
     pub module_floors: Vec<Value>,
     ground: f64,
     pub categories: Vec<Value>,
+    /// how many working layer combinations show each layer (layers_shown_in), for the notes
+    pub shown_in: Option<Vec<f64>>,
     by_layer: Vec<(Value, Value)>,
     pub materials: Vec<Value>,
     by_surface: Vec<(Value, Value)>,
@@ -413,6 +415,7 @@ impl Setup {
             let hidden = if truthy(l.get("hidden")) { l.get("hidden").clone() } else { Value::Undefined };
             categories.push(Value::Obj(Obj::new().set("name", name).set("hidden", hidden).0));
         }
+        let shown_in = layers_shown_in(a);
         let by_layer = map_of(layers.iter().enumerate().map(|(i, l)| (l.get("index").clone(), Value::Num(i as f64))).collect());
 
         // materials: the surfaces, name trimmed or "Surface <index>", colour in 0..1, transparency / 100 or undefined
@@ -443,6 +446,7 @@ impl Setup {
             module_floors,
             ground,
             categories,
+            shown_in,
             by_layer,
             materials,
             by_surface,
@@ -835,12 +839,32 @@ impl Setup {
         Value::from(
             Obj::new()
                 .set("categories", Value::Arr(self.categories.clone()))
+                .set("shownIn", self.shown_in.clone().map_or(Value::Undefined, Value::Nums))
                 .set("skipped", Value::Obj(skipped.0))
                 .set("approximated", approximated)
                 .set("lineCounts", Value::Obj(Obj::new().set("dashed", lc.dashed).set("symbols", lc.symbols).set("solidSymbols", lc.solid_symbols).set("symbolLines", lc.symbol_lines).set("symbolPieces", lc.symbol_pieces).0))
                 .set("symbolBudget", Value::Obj(Obj::new().set("left", self.symbol_left).0)),
         )
     }
+}
+
+/// Fewer layer combinations than this that hide something say too little of which layers are helpers (building_notes.rs).
+const WORKING_COMBINATIONS: usize = 5;
+
+/// How many of the layer combinations that hide some layer show each of the file's layers (building.ts's layersShownIn). None unless
+/// the project was saved with every layer showing, as one of its combinations has it, and WORKING_COMBINATIONS others hide some.
+fn layers_shown_in(a: &Value) -> Option<Vec<f64>> {
+    let layers = arr(a.get("layers"));
+    if layers.iter().any(|l| truthy(l.get("hidden"))) {
+        return None;
+    }
+    let combinations = arr(a.get("layerCombinations"));
+    let off: Vec<Vec<&Value>> = combinations.iter().map(|c| arr(c.get("layers")).iter().filter(|l| truthy(l.get("hidden"))).map(|l| l.get("layer")).collect()).collect();
+    let working: Vec<&Vec<&Value>> = off.iter().filter(|s| !s.is_empty()).collect();
+    if working.len() < WORKING_COMBINATIONS || working.len() == off.len() {
+        return None;
+    }
+    Some(layers.iter().map(|l| working.iter().filter(|s| !s.iter().any(|x| key_eq(x, l.get("index")))).count() as f64).collect())
 }
 
 /// One put of the sink: `{ category, shape, attrs, gradient, line, symbol }`.
