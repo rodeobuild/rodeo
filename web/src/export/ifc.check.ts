@@ -594,7 +594,7 @@ for (const version of IFC_VERSIONS) {
     const kq = (kp.Qto_SpaceBaseQuantities ?? {}) as Record<string, number>;
     const hq = (hp.Qto_SpaceBaseQuantities ?? {}) as Record<string, number>;
     const common = kp.Pset_SpaceCommon ?? {};
-    check(common.Reference === "101" && common.IsExternal === false && near(common.NetPlannedArea as number, 11, 1e-6), `Pset_SpaceCommon: its reference, not external, its planned net area 11 m² (${JSON.stringify(common)})`);
+    check(common.Reference === "101" && common.IsExternal === undefined && near(common.NetPlannedArea as number, 11, 1e-6), `Pset_SpaceCommon: its reference, no IsExternal (not known), its planned net area 11 m² (${JSON.stringify(common)})`);
     check(near(kq.NetFloorArea, 12, 1e-6) && near(kq.GrossFloorArea, 12, 1e-6) && near(kq.NetPerimeter, 14000) && near(kq.GrossPerimeter, 14000), `quantities: 12 m² net and gross, 14 m of perimeter (${JSON.stringify(kq)})`);
     check(near(kq.NetVolume, 28.8, 1e-6) && near(kq.GrossVolume, 0) && near(kq.Height, 2400), `quantities: 28.8 m³ net, no gross volume, 2400 mm high (${kq.NetVolume}, ${kq.GrossVolume}, ${kq.Height})`);
     const covering = kp.Pset_SpaceCoveringRequirements ?? {};

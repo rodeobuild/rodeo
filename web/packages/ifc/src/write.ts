@@ -1549,10 +1549,10 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     const relate = (set: string): void => void add(`IFCRELDEFINESBYPROPERTIES(${root(guidFor())},$,$,(${space}),${set})`);
     const m2 = (field: string): string => real(measured(sp, field, units) / 1e6);
 
-    // Pset_SpaceCommon: its number, not external, and its proposed area as its net planned area (when that is finite)
+    // Pset_SpaceCommon: its number, and its proposed area as its net planned area (when that is finite). Rodeo's rooms
+    // say nothing of being external, so IsExternal is left out rather than written as false
     const common: string[] = [];
     if (number) common.push(single("Reference", `IFCLABEL(${stepString(number)})`));
-    common.push(single("IsExternal", "IFCBOOLEAN(.F.)"));
     const planned = measured(sp, F.proposedArea, units);
     if (planned > 0 && Number.isFinite(planned)) common.push(single("NetPlannedArea", `IFCAREAMEASURE(${m2(F.proposedArea)})`));
     relate(add(`IFCPROPERTYSET(${root(guidFor())},'Pset_SpaceCommon',$,(${common.join(",")}))`));
