@@ -254,13 +254,13 @@ impl<'a> Writer<'a> {
             step_string(&plugin)
         ));
 
-        // Pset_SpaceCommon: its number, not external, and its proposed area as its net planned area (when finite)
+        // Pset_SpaceCommon: its number, and its proposed area as its net planned area (when finite). Rodeo's rooms say
+        // nothing of being external, so IsExternal is left out rather than written as false
         let mut common: Vec<String> = Vec::new();
         if !number.is_empty() {
             let v = format!("IFCLABEL({})", step_string(&number));
             common.push(self.single("Reference", &v));
         }
-        common.push(self.single("IsExternal", "IFCBOOLEAN(.F.)"));
         let units = self.input.units.clone();
         let units = units.as_deref();
         let planned = vwx_space::measured(&fields, F_PROPOSED_AREA, units);
@@ -268,10 +268,13 @@ impl<'a> Writer<'a> {
             let v = format!("IFCAREAMEASURE({})", real(planned / 1e6));
             common.push(self.single("NetPlannedArea", &v));
         }
-        let g = self.guid_for(None)?;
-        let root = self.root(&g);
-        let set = self.add(&format!("IFCPROPERTYSET({root},'Pset_SpaceCommon',$,({}))", common.join(",")));
-        self.relate(&space, &set)?;
+        // a property set holds at least one property, so a room with neither has no set
+        if !common.is_empty() {
+            let g = self.guid_for(None)?;
+            let root = self.root(&g);
+            let set = self.add(&format!("IFCPROPERTYSET({root},'Pset_SpaceCommon',$,({}))", common.join(",")));
+            self.relate(&space, &set)?;
+        }
 
         // Qto_SpaceBaseQuantities: areas in m², volumes in m³, lengths in mm (the file's units); one with no finite value is left out
         let sized: [(&str, &str, f64); 7] = [

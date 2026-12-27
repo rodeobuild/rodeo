@@ -433,7 +433,7 @@ for (const version of IFC_VERSIONS) {
       });
       sets.set(id, { name: String(val(set.Name)), props });
     }
-    check(sets.size === 9, `${sets.size} property sets: one per record with a named field (2), the door's Pset_DoorCommon (1), each room's Space record and Pset_SpaceCommon (4), its covering set (1), the slab's Pset_SlabCommon with its style as Reference (1)`);
+    check(sets.size === 8, `${sets.size} property sets: one per record with a named field (2), the door's Pset_DoorCommon (1), each room's Space record (2), the kitchen's Pset_SpaceCommon (1; the hall has no number or planned area, so no such set), its covering set (1), the slab's Pset_SlabCommon with its style as Reference (1)`);
     const slabSet = [...sets.values()].find((x) => x.name === "Pset_SlabCommon");
     check(!!slabSet && slabSet.props.length === 1 && slabSet.props[0].name === "Reference" && slabSet.props[0].value === "Floor 200", "the slab's Pset_SlabCommon names its style, Floor 200, as its Reference");
 
@@ -599,7 +599,7 @@ for (const version of IFC_VERSIONS) {
     check(near(kq.NetVolume, 28.8, 1e-6) && near(kq.GrossVolume, 0) && near(kq.Height, 2400), `quantities: 28.8 m³ net, no gross volume, 2400 mm high (${kq.NetVolume}, ${kq.GrossVolume}, ${kq.Height})`);
     const covering = kp.Pset_SpaceCoveringRequirements ?? {};
     check(covering.FloorCovering === "Oak" && covering.WallCovering === "Paint, Tile" && covering.CeilingCovering === "Plaster" && covering.SkirtingBoardCovering === "Timber", `coverings: the floor, the wall finishes where they differ, the ceiling and the base (${JSON.stringify(covering)})`);
-    check(near(hq.NetFloorArea, 2, 1e-6) && near(hq.Height, 2000) && !hp.Pset_SpaceCoveringRequirements && !hp.Pset_SpaceCommon?.NetPlannedArea, "the hall: 2 m² and 2000 mm high, with no coverings or planned area");
+    check(near(hq.NetFloorArea, 2, 1e-6) && near(hq.Height, 2000) && !hp.Pset_SpaceCoveringRequirements && !hp.Pset_SpaceCommon, "the hall: 2 m² and 2000 mm high, with no coverings, and no Pset_SpaceCommon as it would be empty");
     check(kp.Space?.Name === "Kitchen" && kp.Space?.Number === "101", "a Space's own parameters are its property set too");
 
     // types: each slab, column, beam, door and window is related to a type of its own kind, and the slab's build-up is its

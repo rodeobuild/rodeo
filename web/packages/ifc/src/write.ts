@@ -1555,7 +1555,8 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     if (number) common.push(single("Reference", `IFCLABEL(${stepString(number)})`));
     const planned = measured(sp, F.proposedArea, units);
     if (planned > 0 && Number.isFinite(planned)) common.push(single("NetPlannedArea", `IFCAREAMEASURE(${m2(F.proposedArea)})`));
-    relate(add(`IFCPROPERTYSET(${root(guidFor())},'Pset_SpaceCommon',$,(${common.join(",")}))`));
+    // a property set holds at least one property, so a room with neither has no set
+    if (common.length) relate(add(`IFCPROPERTYSET(${root(guidFor())},'Pset_SpaceCommon',$,(${common.join(",")}))`));
 
     // Qto_SpaceBaseQuantities: areas in m², volumes in m³, lengths in mm (the file's units); one with no finite value is left out
     const sized: [string, string, number][] = [
