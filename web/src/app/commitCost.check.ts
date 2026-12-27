@@ -20,10 +20,10 @@ import { listStats } from "../../packages/vwx/src/listStats.ts";
 import { writeBuilding } from "./buildingWrite.ts";
 import { seedImportRandom } from "../convert/seededImports.ts";
 
-/** the baselines: the saved drawing's sha256 and length, from the edit path before any change of the record lists */
+/** the baselines: the saved drawing's sha256 and length, from the edit path before any change of the record lists (since 2026-12-27 with one layer marked active, not every one) */
 const BASELINE: Record<string, { sha: string; length: number }> = {
-  "synth 85": { sha: "e4b619311ddc735f20d59175125abb8590f187aafd79165a426d962cf15cbea6", length: 141206 },
-  revit: { sha: "ddf460171b5c4f7c059916764cbd6beb79a126439b4f5fa249c8e0f9a8e5a841", length: 471024 },
+  "synth 85": { sha: "248d2e37f64b63a7b5d4f8dfb24f622d8eda99afb9f5f2d9540e561a8ddfafec", length: 141206 },
+  revit: { sha: "3f12726f8e3742ffd073f4b1a1e66326f720e9d52dcc97072f453047c5b47a3b", length: 471019 },
 };
 
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");

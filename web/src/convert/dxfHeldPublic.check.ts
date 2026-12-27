@@ -50,18 +50,13 @@ let handed = 0;
 let differences = 0;
 const handedBy = new Map<string, number>();
 
-/** The first place two part lists differ, shown with a little of each (or the count when they differ in number). */
-function firstDiff(got: readonly string[], want: readonly string[]): string {
-  if (got.length !== want.length) return `${got.length} parts against ${want.length}`;
-  for (let i = 0; i < want.length; i++) {
-    const a = got[i]!;
-    const b = want[i]!;
-    if (a === b) continue;
-    let k = 0;
-    while (k < a.length && k < b.length && a[k] === b[k]) k++;
-    return `part ${i} at ${k}: ${JSON.stringify(a.slice(Math.max(0, k - 40), k + 40))} against ${JSON.stringify(b.slice(Math.max(0, k - 40), k + 40))}`;
-  }
-  return "";
+/** The first place two files' texts differ, shown with a little of each. Each writer cuts its text into parts of its own. */
+function firstDiff(gotParts: readonly string[], wantParts: readonly string[]): string {
+  const [a, b] = [gotParts.join(""), wantParts.join("")];
+  if (a === b) return "";
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return `at ${k}: ${JSON.stringify(a.slice(Math.max(0, k - 40), k + 40))} against ${JSON.stringify(b.slice(Math.max(0, k - 40), k + 40))}`;
 }
 
 /** Compares the converter's route (exportDxfParts) with the TypeScript's for one drawing and version. */
@@ -104,6 +99,7 @@ for (const path of files) {
       handed++;
       const key = `${from} ${version}`;
       handedBy.set(key, (handedBy.get(key) ?? 0) + 1);
+      console.log(`handed back: ${what} ${version}`);
     }
     compare(what, doc, version, from, "warm");
   }

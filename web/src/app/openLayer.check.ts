@@ -55,9 +55,10 @@ const marked = (on: readonly number[]): Uint8Array => {
   });
   return writeContainer(c.header, joinRecords(recs));
 };
-for (const on of [[1], [2], [], [0, 1, 2]]) {
+// one flagged layer is kept; where none or several are, the first visible design layer is made the one (activeLayer.ts)
+for (const [on, one] of [[[1], 1], [[2], 2], [[], 0], [[0, 1, 2], 0], [[1, 2], 1]] as const) {
   const got = openVwx(marked(on), "marked.vwx").doc.layers().map((l) => l.active === true);
-  check(got.length === 3 && got.every((a, i) => a === on.includes(i)), `flags on ${JSON.stringify(on)} read back (${got.join(", ")})`);
+  check(got.length === 3 && got.every((a, i) => a === (i === one)), `flags on ${JSON.stringify(on)} open with layer ${one} alone marked (${got.join(", ")})`);
 }
 
 console.log(failed ? `${failed} failed` : "all passed");
