@@ -3208,7 +3208,10 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const runs = lines.flat();
   const first = runs[0];
   const uniform = runs.every((r) => sizeOf(r) === sizeOf(first) && r.color === first.color && r.index === first.index);
-  if (!first || uniform) {
+  // the line pitch: group 44's factor and group 73's exact spacing are the stacking's, so a text that sets either is stacked line by line
+  const factor = Math.min(4, Math.max(0.25, numOf(e, 44, 1) || 1));
+  const exact = numOf(e, 73, 1) === 2;
+  if (!first || (uniform && factor === 1 && !exact)) {
     const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
     const shapeStyle = first ? { ...style, color: first.color, index: first.index } : own;
     push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
@@ -3220,8 +3223,6 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   // line pitch: group 44's factor of AutoCAD's 3-on-5 spacing, 5/3 of the cap height (ezdxf's leading()). Group 73 is 2 for
   // exact spacing (the pitch is the MTEXT's own height's, taller runs do not open it) and 1 for at least (a taller run on a
   // line opens it, the pitch never drops below the MTEXT's own height). Sizes are cap heights, the DXF's, as the pitch is.
-  const factor = Math.min(4, Math.max(0.25, numOf(e, 44, 1) || 1));
-  const exact = numOf(e, 73, 1) === 2;
   const pitch = (k: number): number => LEADING * factor * (exact ? ownSize : Math.max(ownSize, lineSizes[k]));
   const block = lineSizes.reduce((sum, _s, k) => sum + pitch(k), 0);
   let up = attach <= 3 ? 0 : attach <= 6 ? block / 2 : block;

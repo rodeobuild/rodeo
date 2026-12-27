@@ -427,7 +427,12 @@ pub fn mtext_entity<S: Colour>(
         None => true,
         Some(f) => runs.iter().all(|r| size_of(r) == size_of(f) && r.color == f.color && r.index == f.index),
     };
-    if first.is_none() || uniform {
+    // the line pitch: group 44's factor and group 73's exact spacing are the stacking's, so a text that sets either is stacked line by line
+    let factor_in = num_of(e, 44.0, 1.0);
+    let factor_in = if factor_in == 0.0 || factor_in.is_nan() { 1.0 } else { factor_in };
+    let factor = js::min(4.0, js::max(0.25, factor_in));
+    let exact = num_of(e, 73.0, 1.0) == 2.0;
+    if first.is_none() || (uniform && factor == 1.0 && !exact) {
         let text = lines
             .iter()
             .map(|line| line.iter().map(|r| r.text.as_str()).collect::<String>())
@@ -463,10 +468,6 @@ pub fn mtext_entity<S: Colour>(
         })
         .collect();
     // line pitch: group 44's factor (AutoCAD's 3-on-5 spacing), and group 73 for exact (2) or at-least (1) spacing
-    let factor_in = num_of(e, 44.0, 1.0);
-    let factor_in = if factor_in == 0.0 || factor_in.is_nan() { 1.0 } else { factor_in };
-    let factor = js::min(4.0, js::max(0.25, factor_in));
-    let exact = num_of(e, 73.0, 1.0) == 2.0;
     let pitch = |k: usize| LEADING * factor * (if exact { own_size } else { js::max(own_size, line_sizes[k]) });
     let block = (0..line_sizes.len()).fold(0.0, |sum, k| sum + pitch(k));
     let mut up = if attach <= 3.0 {

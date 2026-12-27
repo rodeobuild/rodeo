@@ -466,7 +466,8 @@ function imageMap(): Map<string, Uint8Array> {
           { code: 41, value: String(width) },
           { code: 42, value: String(width * 0.9) },
           { code: 43, value: String(drawn) },
-          { code: 44, value: "1" },
+          { code: 44, value: lines === 2 ? "2" : "1" },
+          { code: 73, value: lines === 5 ? "2" : "1" },
           { code: 71, value: "1" },
           { code: 1, value: text },
         ];
