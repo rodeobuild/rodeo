@@ -1022,8 +1022,19 @@ pub fn parse_svg_report(text: &str, images: Vec<(String, Vec<u8>)>) -> Result<(V
     r.vb = view;
     r.diag = ((view.w * view.w + view.h * view.h) / 2.0).sqrt();
     r.mm = s * MM_PER_PX;
-    // user (x, y) to drawing units: origin at the viewBox's left, y up from its bottom
-    let root0: M = [kx, 0.0, 0.0, -ky, -view.x * kx, (view.y + view.h) * ky];
+    // user (x, y) to drawing units: origin at the viewBox's left, y up from its bottom. A viewBox aligned in a viewport
+    // larger than it (the alignment of preserveAspectRatio, not `none`) starts that far in, from the viewport's corner
+    let root0: M = if none {
+        [kx, 0.0, 0.0, -ky, -view.x * kx, (view.y + view.h) * ky]
+    } else {
+        let align = if par[0] == "defer" { par.get(1).copied().unwrap_or("xMidYMid") } else { par[0] };
+        let ax = if align.contains("xMin") { 0.0 } else if align.contains("xMax") { 1.0 } else { 0.5 };
+        let ay = if align.contains("YMin") { 0.0 } else if align.contains("YMax") { 1.0 } else { 0.5 };
+        let vh = height / s;
+        let ox = (width / s - view.w) * ax;
+        let oy = (vh - view.h) * ay;
+        [1.0, 0.0, 0.0, -1.0, ox - view.x, view.y + vh - oy]
+    };
 
     let root_style = r.style_of(&initial_style(), &r.decl_of(0));
     let m0 = mul(root0, parse_transform(attr(root_node, "transform")));

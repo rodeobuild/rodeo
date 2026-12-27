@@ -2060,8 +2060,18 @@ export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Ar
   reader.vb = view;
   reader.diag = Math.sqrt((view.w * view.w + view.h * view.h) / 2);
   reader.mm = s * MM_PER_PX;
-  // user (x, y) to drawing units: origin at the viewBox's left, y up from its bottom
-  const root0: M = [kx, 0, 0, -ky, -view.x * kx, (view.y + view.h) * ky];
+  // user (x, y) to drawing units: origin at the viewBox's left, y up from its bottom. A viewBox aligned in a viewport
+  // larger than it (the alignment of preserveAspectRatio, not `none`) starts that far in, from the viewport's corner
+  let root0: M = [kx, 0, 0, -ky, -view.x * kx, (view.y + view.h) * ky];
+  if (!none) {
+    const align = par[0] === "defer" ? (par[1] ?? "xMidYMid") : (par[0] ?? "xMidYMid");
+    const ax = /xMin/.test(align) ? 0 : /xMax/.test(align) ? 1 : 0.5;
+    const ay = /YMin/.test(align) ? 0 : /YMax/.test(align) ? 1 : 0.5;
+    const vh = H / s;
+    const ox = (W / s - view.w) * ax;
+    const oy = (vh - view.h) * ay;
+    root0 = [1, 0, 0, -1, ox - view.x, view.y + vh - oy];
+  }
 
   const rootStyle = reader.styleOf(INITIAL, reader.declOf(root));
   const m0 = mul(root0, parseTransform(root.attrs.transform));
