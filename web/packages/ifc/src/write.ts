@@ -151,7 +151,10 @@ export function ifcValue(f: RecordField): string {
   if (typeof v === "boolean") return `IFCBOOLEAN(.${v ? "T" : "F"}.)`;
   // a field openvwx can't read is ""
   if (typeof v === "string") return f.kind === "other" ? "$" : `IFCLABEL(${stepString(v)})`;
-  return Number.isFinite(v) ? `IFCREAL(${real(v)})` : "$";
+  // an integer field is an IfcInteger, as the file gave it (an IfcInteger read in is an integer, and an IfcReal stays real)
+  if (!Number.isFinite(v)) return "$";
+  if (f.kind === "integer" && Number.isSafeInteger(Math.round(v))) return `IFCINTEGER(${Math.round(v)})`;
+  return `IFCREAL(${real(v)})`;
 }
 
 /**

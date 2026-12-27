@@ -465,6 +465,14 @@ pub fn push_if_value(out: &mut String, kind: Option<&str>, value: &Value) {
             }
         }
         Value::Num(x) if x.is_finite() => {
+            // an integer field is an IfcInteger (Math.round, as write.ts: a whole number a JS safe integer)
+            if kind == Some("integer") {
+                let r = (*x + 0.5).floor();
+                if r.abs() <= 9007199254740991.0 {
+                    out.push_str(&format!("IFCINTEGER({})", r as i64));
+                    return;
+                }
+            }
             out.push_str("IFCREAL(");
             push_real_text(out, real_num(*x));
             out.push(')');
