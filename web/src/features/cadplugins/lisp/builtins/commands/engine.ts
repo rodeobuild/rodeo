@@ -53,6 +53,8 @@ export interface Want {
   readonly points?: boolean;
   readonly numbers?: boolean;
   readonly text?: boolean;
+  /** a text that may hold spaces: a script's space is part of it, where it is Enter for anything else */
+  readonly spaces?: boolean;
   readonly entity?: boolean;
   readonly selection?: boolean;
   readonly keywords?: readonly Kw[];
@@ -105,6 +107,8 @@ export interface CmdState {
   penText: string;
   /** marks of UNDO BEGIN groups still open */
   undoMarks: number[];
+  /** the last built-in command started: an empty line at the prompt repeats it */
+  repeatable: string | null;
 }
 
 const STATES = new WeakMap<Interp, CmdState>();
@@ -112,7 +116,7 @@ const STATES = new WeakMap<Interp, CmdState>();
 export function stateOf(it: Interp): CmdState {
   let st = STATES.get(it);
   if (!st) {
-    st = { active: null, last: null, pen: "bylayer", penText: "BYLAYER", undoMarks: [] };
+    st = { active: null, last: null, pen: "bylayer", penText: "BYLAYER", undoMarks: [], repeatable: null };
     STATES.set(it, st);
   }
   return st;
@@ -598,6 +602,7 @@ async function startNamed(it: Interp, raw: string): Promise<void> {
     throw new LispError(`Unknown command "${name}". Press F1 for help.`);
   }
   const session = new Session(def.name, def.impl, new Cx(it));
+  st.repeatable = def.name;
   st.active = session;
   setActiveVar(it, true);
   try {
@@ -611,6 +616,16 @@ async function startNamed(it: Interp, raw: string): Promise<void> {
     st.active = null;
     setActiveVar(it, false);
   }
+}
+
+/**
+ * An empty line of a script, which is Enter: with no command in progress it repeats the last command, as
+ * Enter does at AutoCAD's prompt; with one in progress it ends the command's question, as Enter does.
+ */
+export async function enterLine(it: Interp): Promise<void> {
+  const st = stateOf(it);
+  if (st.active === null && st.repeatable !== null) await startNamed(it, st.repeatable);
+  else await runCommandArgs(it, [""], false);
 }
 
 /**

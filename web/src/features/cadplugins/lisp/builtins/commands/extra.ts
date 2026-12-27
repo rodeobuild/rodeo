@@ -538,7 +538,7 @@ defCommand("DDEDIT", ["TEXTEDIT"], async function* (cx) {
   const id = selectionOne(obj);
   const e = readObject(cx, id);
   if (e.kind !== "text") throw new LispError("DDEDIT: that object has no text to edit");
-  const t = textOf(yield { prompt: "Enter new text:", text: true });
+  const t = textOf(yield { prompt: "Enter new text:", text: true, spaces: true });
   if (t === null || t === "") return;
   cx.doc.reshape(id, { kind: "text", at: e.at ?? [0, 0, 0], text: t, height: e.height ?? 0, angle: e.angle ?? 0, hAlign: e.hAlign, vAlign: e.vAlign });
 });

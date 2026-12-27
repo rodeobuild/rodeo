@@ -8,13 +8,11 @@ import { arcThrough, arcWithRadius, ringFaces, sweepCcw } from "@rodeo.build/geo
 import { circumcentre } from "@rodeo.build/geom/lispRegion";
 import {
   Cx,
-  add,
   angleRad,
   defCommand,
   degOf,
   dist2,
   keywordOf,
-  mul,
   numberOf,
   pointOf,
   radOf,
@@ -367,14 +365,10 @@ defCommand("TEXT", [], async function* (cx) {
   const height = numberOf(yield { prompt: "Specify height <...>:", numbers: true }) ?? Number(sysvar(cx.it, "TEXTSIZE", 0.2));
   const r = yield { prompt: "Specify rotation angle of text <0>:", numbers: true, points: true };
   const rot = numberOf(r) ?? (pointOf(r) ? degOf(angleRad(at, pointOf(r) as V3)) : 0);
-  let pos: V3 = at;
-  for (;;) {
-    const s = textOf(yield { prompt: "Enter text:", text: true });
-    if (s === null || s === "") return;
-    cx.emit({ kind: "text", at: cx.toMm(pos), text: s, height: cx.len(height), angle: rot, hAlign: just[0], vAlign: just[1] });
-    // the next line goes below this one
-    pos = add(pos, mul([Math.sin(radOf(rot)), -Math.cos(radOf(rot)), 0], height * 1.5));
-  }
+  // one line and it ends, as AutoCAD's does for a program or a script (typed by hand it asks for another)
+  const s = textOf(yield { prompt: "Enter text:", text: true, spaces: true });
+  if (s === null || s === "") return;
+  cx.emit({ kind: "text", at: cx.toMm(at), text: s, height: cx.len(height), angle: rot, hAlign: just[0], vAlign: just[1] });
 });
 
 // ---- MTEXT ------------------------------------------------------------------------------------
@@ -386,7 +380,7 @@ defCommand("MTEXT", [], async function* (cx) {
   if (opposite.kind === "enter" || keywordOf(opposite) !== null) throw new LispError("MTEXT: that option isn't supported yet");
   const lines: string[] = [];
   for (;;) {
-    const s = textOf(yield { prompt: "Enter text:", text: true });
+    const s = textOf(yield { prompt: "Enter text:", text: true, spaces: true });
     if (s === null || s === "") break;
     lines.push(s);
   }

@@ -16,10 +16,12 @@ import { ending, keptBytes } from "../kinds.ts";
 import { askEntities, askEntity, askPoint, askText, cancelPageAsk, clearPageLines, drawPageLines, endPageEvents, nextPageEvent, setPageStatus } from "../pageUi.ts";
 import type { Package } from "../store.ts";
 import type { Interp } from "./eval.ts";
+import { abandonPending } from "./builtins/commands/engine.ts";
 import "./dcl/dcl.css";
 import { domDialogView } from "./dcl/render.ts";
 import { createLisp } from "./families.ts";
 import type { LispFiles, LispUi } from "./host.ts";
+import { runScriptText } from "./script.ts";
 import { LispError } from "./types.ts";
 
 /** AutoCAD's first nine index colours, for the lines a program draws for a moment; the rest draw in the accent colour. */
@@ -199,7 +201,8 @@ async function during(session: EditSession, what: string, body: (state: Loaded) 
   state.it.stopped = false;
   const mark = doc.beginUndo();
   try {
-    await body(state);
+    // a command left waiting when the program ends, or fails, ends with it, so that the next program's first is a command
+    await body(state).finally(() => abandonPending(state.it));
   } catch (err) {
     if (!(err instanceof LispError)) {
       // the drawing refused something the program asked for (a shape it can't hold): told as the program's error
@@ -233,11 +236,7 @@ export async function runCommand(name: string): Promise<void> {
   });
 }
 
-/**
- * Runs a script file (.scr): each line is what would be typed at AutoCAD's command line. A line that
- * starts with "(" is AutoLISP; any other is a command's name and its answers, a space or the end of
- * the line being Enter.
- */
+/** Runs a script file (.scr) on the drawing in front, as one undo step. */
 export async function runScript(path: string): Promise<void> {
   const session = store.session;
   if (!session) {
@@ -246,20 +245,7 @@ export async function runScript(path: string): Promise<void> {
   }
   const pkg = packages.find((p) => path in p.files);
   const text = pkg ? new TextDecoder().decode(keptBytes(pkg.files[path] as string)) : "";
-  await during(session, base(path), async (state) => {
-    for (const raw of text.split(/\r?\n/)) {
-      const line = raw.replace(/^\s+/, "");
-      if (line.startsWith(";")) continue;
-      if (line.startsWith("(")) await state.it.evalText(line, path);
-      else {
-        // each word answers one prompt; the line's end is one more Enter
-        const words = line === "" ? [""] : [...line.split(" "), ""];
-        const quoted = words.map((w) => `"${w.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(" ");
-        await state.it.evalText(`(command ${quoted})`, path);
-      }
-    }
-    await state.it.evalText("(command)", path);
-  });
+  await during(session, base(path), (state) => runScriptText(state.it, text, path));
 }
 
 /** Stops the program running on the drawing in front, if any. */

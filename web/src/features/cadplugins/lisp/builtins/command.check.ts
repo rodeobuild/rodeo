@@ -7,6 +7,7 @@
 import type { Ent } from "../../guestDoc.ts";
 import { done, kit, ok, same } from "../checkKit.ts";
 import { sysvar } from "../host.ts";
+import { enterLine } from "./commands/engine.ts";
 
 const near = (got: number, want: number, what: string): void => ok(Math.abs(got - want) < 1e-6, `${what}: got ${got}, want ${want}`);
 const pt = (p: readonly number[] | undefined, want: readonly number[], what: string): void => {
@@ -33,6 +34,13 @@ const blockedByTables = (got: unknown, want: unknown, what: string): void => {
   const k = kit();
   await k.run('(command "_.line" (list 0 0) (list 10 0) "" "_.erase" (entlast) "")');
   same(kinds(k.doc.all(), "line").length, 0, "command: (entlast) after a LINE's closing \"\" is the new line, and ERASE takes it");
+
+  // an empty line at the prompt (a script's Enter) repeats the last command; a LINE waits for two points
+  const k3 = kit();
+  await k3.run('(command "_.line" "0,0" "5,0" "")');
+  await enterLine(k3.it);
+  await k3.run('(command "10,0" "10,10" "")');
+  same(kinds(k3.doc.all(), "line").length, 2, "command: an empty line repeats the LINE before it");
 
   // apply and a value of the name still take the eager form
   const k2 = kit();
@@ -256,7 +264,8 @@ const blockedByTables = (got: unknown, want: unknown, what: string): void => {
   same(k.doc.all().length, 2, "DONUT: a disc for each centre");
 
   k = kit();
-  await k.run('(command "_.TEXT" "1,2" 2.5 0 "Hello" "")');
+  await k.run('(command "_.TEXT" "1,2" 2.5 0 "Hello")(command "_.LINE" "0,0" "5,0" "")');
+  same(kinds(k.doc.all(), "line").length, 1, "TEXT: it ends with its line, so the next command is a command");
   let ts = kinds(k.doc.all(), "text");
   same(ts.length, 1, "TEXT: one line of text");
   same(ts[0]?.text, "Hello", "TEXT: the string");
