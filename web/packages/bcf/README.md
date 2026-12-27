@@ -26,8 +26,8 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 |---|---|---|---|---|
 | BCF 1.0 |  | untested | — | no 1.0 file found |
 | BCF 2.0 | `VersionId="2.0"` | partly | — | 33 public files: topics, comments and cameras as saved views and a worksheet; components' selection, visibility and colours counted |
-| BCF 2.1 | `VersionId="2.1"` | partly | — | 20 public files, as 2.0 |
-| BCF 3.0 | `VersionId="3.0"` | partly | — | 19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model |
+| BCF 2.1 | `VersionId="2.1"` | partly | partly | 20 public files, as 2.0; written from the model with topics, comments, viewpoints, cameras, components and snapshots (the models' and documents' own files are not written) |
+| BCF 3.0 | `VersionId="3.0"` | partly | partly | 19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model; written as 2.1 is, with comments and viewpoints inside the Topic |
 <!-- versions:end -->
 
 What is known of the format part by part, and what is still unknown: [docs/formats/bcf.md](https://github.com/rodeobuild/rodeo/blob/main/docs/formats/bcf.md).

@@ -104,6 +104,18 @@ Code: `web/packages/bcf/src/bcfViews.ts`, `web/src/app/bcfImport.ts`
 - [ ] ⬜ **Selection, visibility and colouring applied to the model** — all — Rodeo: — — counted in the message ("component selection", "visibility list", "colouring"). They name components by IfcGuid; Rodeo's imported IFC objects keep the GlobalId on their `IFC` record (see [ifc.md](ifc.md)), so they can be found, but nothing is applied yet
 - [ ] ⬜ **Lines, clipping planes, snapshots and bitmaps in the drawing** — all — Rodeo: — — counted in the message ("line", "clipping plane", "snapshot"); none drawn
 
+### Writing (2.1 and 3.0)
+
+Code: `web/packages/bcf/src/write.ts` (`writeBcf`, and `bcf.write` in `index.ts`), checked by `web/packages/bcf/src/bcfWrite.check.ts`, which writes a two-topic model in each version and reads it back with the reader. On 2026-12-27 the 76 public files were read, written as 2.1 and as 3.0, and held against buildingSMART's own schemas (markup, visinfo, project, version) with xmllint: all are valid, except that a camera's true field of view is written where 2.1's schema allows only 45 to 60 degrees.
+
+- [x] ✅ **Topics** — 2.1, 3.0 — Rodeo: writes — the Topic's attributes (Guid, TopicType, TopicStatus), Title, Priority, Index, Labels, the dates and authors, DueDate, AssignedTo, Stage, Description, ReferenceLinks and RelatedTopic, in the schemas' order; 2.1 writes one Labels element per label, 3.0 wraps them. What a version requires is always there: a date and an author (the first comment's, else 1970 and "Unknown"), and in 3.0 a type and a status ("Issue", "Open"). 3.0's Guids are in lower case, as its schema demands. Markup characters are escaped.
+- [x] ✅ **Comments** — 2.1 (beside the Topic), 3.0 (in Comments) — Rodeo: writes — Date, Author, Comment, the Viewpoint reference, ModifiedDate and ModifiedAuthor. 2.0's Status and VerbalStatus have no place in 2.1 and 3.0: the last one gives the topic its status when it has none; ReplyToComment is left out.
+- [x] ✅ **Viewpoints: camera, components, lines, clipping planes, snapshot** — 2.1, 3.0 — Rodeo: writes — a .bcfv per viewpoint (`Viewpoint_<guid>.bcfv`) with a perspective camera (FieldOfView) or an orthogonal one (ViewToWorldScale), the AspectRatio in 3.0 only (4:3 when not known; 2.1 has none), Selection, Visibility (always, in 2.1), Coloring (3.0 puts a Components element inside each Color, 2.1 does not), Lines and ClippingPlanes; its snapshot is written under the name it had. 2.1 files the viewpoint as Viewpoints beside the Topic, 3.0 as ViewPoint inside it.
+- [ ] 🟡 **Header > File and project.bcfp** — 2.1, 3.0 — Rodeo: writes the model file's name, date, reference, IfcProject and IfcSpatialStructureElement, and the project's id and name; the model's own bytes are not put in the zip, and the markup's reference is the only link.
+- [x] ✅ **extensions.xml** — 3.0 — Rodeo: writes — the types, statuses, priorities, labels, users and stages the topics use. No schema for it was at hand to check it with.
+- [ ] ⬜ **Documents, bitmaps and BIM snippets** — 2.1, 3.0 — Rodeo: — not written (the reader reads them; the writer has nothing to put in them yet).
+- Not opened in a BCF viewer yet, and the editor has no menu row for it: an Export BCF would take the saved 3D views, their notes and a snapshot of each.
+
 ### Files not yet read (3.0 and later)
 
 - [ ] 🟡 **Document content, referenced by `DocumentGuid`** — 3.0 — Rodeo: reads — the bytes of `documents/<guid>` (any case), named by `documents.xml`'s `Filename`. The one public document is empty (0 bytes), so a document with content is checked on a built file only
@@ -128,6 +140,7 @@ Things seen in files that nobody has explained yet, with where they were seen (a
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
+0. Open a written .bcfzip in a BCF viewer (BIMcollab, Solibri, xBIM) for 2.1 and 3.0, then give the editor an Export BCF of its saved 3D views. Also write the header's model file bytes and documents if a viewer needs them.
 1. Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalId each imported IFC object keeps on its `IFC` record. Moves the selection, visibility and colouring placing line from ⬜, and needs the 2.0 visibility rule below
 2. Settle the 2.0 visibility rule for the files that mix colours or selection with `Visible="true"` (ComponentColoring, SelectedComponent, DecomposedObjects): the pure visibility cases agree with their 2.1 and 3.0 pairs by guid, but these have no pair, so they need a viewer (BIMcollab Zoom, Solibri, BlenderBIM) or a writer's own text. Moves the 2.0 Visible-flag line from 🟡 to ✅
 3. Import a bundled model with the topics: 8 public files carry the `.ifc` their GUIDs belong to (`Header > File > Reference`, now found in the zip). Importing it first would place the issues' views on their model in one step. Moves the `Header > File` line to ✅

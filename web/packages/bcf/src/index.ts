@@ -3,16 +3,18 @@
 // No DOM and no Node APIs. Its reader is also in Rust (bcf.wasm), which reads the same issues faster once handed to
 // `wasm` (see wasm.ts).
 
-import { NO_WASM, type FormatLib } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, type WriteOptions } from "@rodeo.build/format";
 import { unzip } from "@rodeo.build/codecs";
 import { bcfSpec } from "./info.ts";
 import { readBcf as readBcfTs, type BcfFile } from "./read.ts";
 import { wasm } from "./wasm.ts";
+import { writeBcf, BCF_WRITE_VERSIONS, type BcfWriteVersion } from "./write.ts";
 
 export { bcfSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { type BcfFile, type BcfTopic, type BcfCamera } from "./read.ts";
 export { bcfRows, bcfView, bcfViews, freeName } from "./bcfViews.ts";
+export { writeBcf, BCF_WRITE_VERSIONS, type BcfWriteVersion } from "./write.ts";
 
 /**
  * Reads a BCF file (a .bcf or .bcfzip) into its issues as data: with bcf.wasm once handed to `wasm`, else read.ts.
@@ -47,7 +49,12 @@ export function withZipReaders(file: BcfFile, bytes: Uint8Array): BcfFile {
 }
 
 /** The format with its reader: the issues as data (a BcfFile); it draws nothing. */
-export const bcf: FormatLib<BcfFile> = {
+export const bcf: FormatLib<BcfFile, BcfFile> = {
   ...bcfSpec,
   read: (bytes, options) => readBcf(bytes, options?.name ?? ""),
+  write: (model, options?: WriteOptions) => {
+    const version = options?.version ?? bcfSpec.writes;
+    if (!BCF_WRITE_VERSIONS.includes(version as BcfWriteVersion)) throw new Error(`BCF ${version} is not written; it writes ${BCF_WRITE_VERSIONS.join(", ")}`);
+    return writeBcf(model, version as BcfWriteVersion);
+  },
 };

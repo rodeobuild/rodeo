@@ -17,11 +17,13 @@ export const bcfSpec: FormatSpec = {
   long: "BIM Collaboration Format (issues, viewpoints and cameras)",
   extensions: ["bcf", "bcfzip"],
   mime: "application/octet-stream",
+  // 2.1 is the one most BCF programs read; 3.0 is offered beside it
+  writes: "2.1",
   versions: [
     versionRow("1.0", "BCF 1.0", undefined, undefined, "untested", "no", "no 1.0 file found"),
     versionRow("2.0", "BCF 2.0", undefined, 'VersionId="2.0"', "part", "no", "33 public files: topics, comments and cameras as saved views and a worksheet; components' selection, visibility and colours counted"),
-    versionRow("2.1", "BCF 2.1", undefined, 'VersionId="2.1"', "part", "no", "20 public files, as 2.0"),
-    versionRow("3.0", "BCF 3.0", undefined, 'VersionId="3.0"', "part", "no", "19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model"),
+    versionRow("2.1", "BCF 2.1", undefined, 'VersionId="2.1"', "part", "part", "20 public files, as 2.0; written from the model with topics, comments, viewpoints, cameras, components and snapshots (the models' and documents' own files are not written)"),
+    versionRow("3.0", "BCF 3.0", undefined, 'VersionId="3.0"', "part", "part", "19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model; written as 2.1 is, with comments and viewpoints inside the Topic"),
    ],
   detect: (bytes) => zipWithBcf(bytes),
 };
