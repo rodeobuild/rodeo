@@ -1120,13 +1120,25 @@ export function transformRecord(src: Uint8Array, type: number, m: Affine): Uint8
       });
     }
     case 10: {
-      // text turns with the transform but keeps its size; mirrored text stays readable
+      // text turns with the transform but keeps its size; mirrored text stays readable. Its origin goes through m, so the
+      // anchor must follow the glyphs to the mirror image of their box: a mirror that reverses the reading direction swaps
+      // left and right; one that keeps it (the text's up direction reversed) swaps top and bottom. Centre stays.
       const f = readTextFrame(d, readText(d));
       let u = applyLinear(m, f.u);
       const len = Math.hypot(u.x, u.y);
       u = { x: u.x / len, y: u.y / len };
-      if (det < 0 && u.x < -1e-9) u = { x: -u.x, y: -u.y };
-      writeTextFrame(d, { ...f, o: applyAffine(m, f.o), u: { x: clean(u.x), y: clean(u.y) } });
+      let reversed = false;
+      if (det < 0 && u.x < -1e-9) {
+        u = { x: -u.x, y: -u.y };
+        reversed = true;
+      }
+      let hAlign = f.hAlign;
+      let vAlign = f.vAlign;
+      if (det < 0) {
+        if (reversed) hAlign = f.hAlign === 1 ? 3 : f.hAlign === 3 ? 1 : f.hAlign;
+        else vAlign = ({ 1: 5, 2: 4, 4: 2, 5: 1 } as Record<number, number>)[f.vAlign] ?? f.vAlign;
+      }
+      writeTextFrame(d, { ...f, o: applyAffine(m, f.o), u: { x: clean(u.x), y: clean(u.y) }, hAlign, vAlign });
       return d;
     }
     case 11: {

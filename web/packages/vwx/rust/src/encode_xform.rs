@@ -635,16 +635,38 @@ pub fn transform_record(src: &[u8], ty: u32, m: &Affine) -> R<Option<Vec<u8>>> {
             arc_record(&d, apply_affine(m, center), rx2, Some(ry2), start_out, sweep_out)
         }
         10 => {
-            // text turns with the transform but keeps its size; mirrored text stays readable
+            // text turns with the transform but keeps its size; mirrored text stays readable. Its origin goes through m, so the
+            // anchor follows the glyphs to the mirror image of their box: a mirror that reverses the reading direction swaps
+            // left and right; one that keeps it swaps top and bottom. Centre stays.
             let text = read_text(&d)?;
             let fr = read_text_frame(&d, &text)?;
             let mut u = apply_linear(m, fr.u);
             let len = js::hypot2(u.x, u.y);
             u = Pt { x: u.x / len, y: u.y / len };
+            let mut reversed = false;
             if det < 0.0 && u.x < -1e-9 {
                 u = Pt { x: -u.x, y: -u.y };
+                reversed = true;
             }
-            let next = TextFrame { o: apply_affine(m, fr.o), u: Pt { x: clean(u.x), y: clean(u.y) }, ..fr };
+            let (mut h_align, mut v_align) = (fr.h_align, fr.v_align);
+            if det < 0.0 {
+                if reversed {
+                    if fr.h_align == 1.0 {
+                        h_align = 3.0;
+                    } else if fr.h_align == 3.0 {
+                        h_align = 1.0;
+                    }
+                } else {
+                    v_align = match fr.v_align as i64 {
+                        1 => 5.0,
+                        2 => 4.0,
+                        4 => 2.0,
+                        5 => 1.0,
+                        _ => fr.v_align,
+                    };
+                }
+            }
+            let next = TextFrame { o: apply_affine(m, fr.o), u: Pt { x: clean(u.x), y: clean(u.y) }, h_align, v_align, ..fr };
             write_text_frame(&mut d, &next)?;
             Ok(Some(d))
         }
