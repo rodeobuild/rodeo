@@ -64,7 +64,7 @@ export const RELEASES: readonly Release[] = [
     "Very big files",
     `Files of hundreds of megabytes open and export whole.
 - Rhino files over 400 MB open.
-- Very big drawings export to DXF and IFC.
+- Very big drawings export to DXF, IFC and SketchUp.
 - Path tracing works in older versions of Edge and Chrome.`,
     "speed",
   ),

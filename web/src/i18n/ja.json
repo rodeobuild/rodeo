@@ -25759,7 +25759,7 @@
   "Very big files": "とても大きなファイル",
   "Files of hundreds of megabytes open and export whole.": "数百MBのファイルも、すべて開いて書き出せます。",
   "Rhino files over 400 MB open.": "400 MBを超えるRhinoファイルを開けます。",
-  "Very big drawings export to DXF and IFC.": "とても大きな図面をDXFとIFCに書き出せます。",
+  "Very big drawings export to DXF, IFC and SketchUp.": "とても大きな図面をDXF、IFC、SketchUpに書き出せます。",
   "Path tracing works in older versions of Edge and Chrome.": "古いバージョンのEdgeとChromeでもパストレースが動きます。",
   "Beams, columns, doors and windows sit where Archicad draws them.": "梁、柱、ドア、窓が、Archicadが描くとおりの位置に入ります。",
   "Skylights cut their roofs.": "天窓が屋根を切り抜きます。"
