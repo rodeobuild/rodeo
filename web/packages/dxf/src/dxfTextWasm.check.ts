@@ -452,6 +452,27 @@ function imageMap(): Map<string, Uint8Array> {
       n++;
     }
   }
+  // with AutoCAD's drawn height (43, for 1 to 5 lines) and widest line (42): the lines it drew, from the same text
+  for (const text of texts) {
+    for (const width of [4, 9, 17]) {
+      for (const lines of [1, 2, 3, 5]) {
+        const drawn = 1.5 * (1 + ((lines - 1) * 5) / 3);
+        const pairs = [
+          { code: 10, value: "1" },
+          { code: 20, value: "2" },
+          { code: 40, value: "1.5" },
+          { code: 41, value: String(width) },
+          { code: 42, value: String(width * 0.9) },
+          { code: 43, value: String(drawn) },
+          { code: 44, value: "1" },
+          { code: 71, value: "1" },
+          { code: 1, value: text },
+        ];
+        sameFile("entities (MTEXT wrapped to drawn lines)", `0\nSECTION\n2\nENTITIES\n0\nMTEXT\n8\n0\n${pairs.map((p) => `${p.code}\n${p.value}`).join("\n")}\n0\nENDSEC\n0\nEOF\n`, images);
+        n++;
+      }
+    }
+  }
   console.log(`MTEXT wrap cases: ${n}`);
 }
 

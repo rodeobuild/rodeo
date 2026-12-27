@@ -3198,7 +3198,10 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const own = mtextStyle(e, style);
   const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
   // the text wraps at its width (41), as AutoCAD sets it, so a paragraph too long for it comes in as lines
-  const lines = wrapMtextLines(mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index }), numOf(e, 41), sizeOf);
+  // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew: they tell how many lines it wrapped to
+  // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
+  const drawn = numOf(e, 75) > 0 ? { lines: 0, widest: 0 } : { lines: mtextDrawnLines(numOf(e, 40), numOf(e, 43), numOf(e, 44, 1)), widest: numOf(e, 42) };
+  const lines = wrapMtextLines(mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index }), numOf(e, 41), sizeOf, drawn);
   const runs = lines.flat();
   const first = runs[0];
   const uniform = runs.every((r) => sizeOf(r) === sizeOf(first) && r.color === first.color && r.index === first.index);
@@ -3579,13 +3582,65 @@ export function isIdeograph(ch: string): boolean {
 }
 
 /**
+ * The number of lines AutoCAD drew an MTEXT in, from group 43 (the drawn height): one line is its text height (group 40), and
+ * each line after it adds a pitch of 5/3 of the cap height times the line spacing factor (group 44). 0 when the file does not
+ * give a height. Checked on DXF files from AutoCAD and other programs: one line is 43 of about 1.0 times 40, two lines about 2.67.
+ */
+export function mtextDrawnLines(height: number, drawnHeight: number, factor: number): number {
+  const f = Math.min(4, Math.max(0.25, factor || 1));
+  if (!(height > 0) || !(drawnHeight > 0)) return 0;
+  return Math.max(1, Math.round(1 + (drawnHeight / height - 1) / (LEADING * f)));
+}
+
+/**
  * An MTEXT's lines broken where they pass its width (group 41, the reference rectangle's width, which AutoCAD wraps the text at;
  * the file keeps the text whole). A line breaks after the last space or beside an ideograph that still fits, or inside a word
  * that is wider than the width. Each character is as wide as Helvetica sets it at its run's size; an ideograph is one em.
  * Paragraphs that fit, and a width of 0, come back as they were.
+ *
+ * When AutoCAD's drawn lines are known (`drawn`, from groups 43 and 42), the paragraphs stand as they are when they already
+ * make that many lines or fewer; otherwise the letters are scaled (from 0.6 to 1.5 times Helvetica, nearest to 1 first) to the
+ * factor that wraps them to that many lines with the widest line nearest group 42. Without them, a line passing the width by
+ * less than 5 per cent is left whole.
  */
-export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun) => number): MRun[][] {
+export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun) => number, drawn: { lines: number; widest: number } = { lines: 0, widest: 0 }): MRun[][] {
   if (!(width > 0)) return lines;
+  if (drawn.lines > 0) {
+    const paragraphs = lines.length;
+    if (drawn.lines <= paragraphs) return lines;
+    let best: { out: MRun[][]; gap: number; scale: number } | null = null;
+    for (let k = 0; k <= 90; k++) {
+      // 1, then 0.99 and 1.01, out to 0.6 and 1.5
+      for (const scale of k === 0 ? [1] : [1 - k * 0.01, 1 + k * 0.01]) {
+        if (scale < 0.6 || scale > 1.5) continue;
+        const scaled = (r: MRun): number => sizeOf(r) * scale;
+        const out = wrapMtextLinesAt(lines, width, scaled, 1);
+        if (out.length !== drawn.lines) continue;
+        const gap = drawn.widest > 0 ? Math.abs(widestLine(out, scaled) - drawn.widest) : 0;
+        if (!best || gap < best.gap) best = { out, gap, scale };
+      }
+    }
+    return best ? best.out : wrapMtextLinesAt(lines, width, sizeOf, 1.05);
+  }
+  return wrapMtextLinesAt(lines, width, sizeOf, 1.05);
+}
+
+/** The width of the widest of some lines, drawn as Helvetica sets them at each run's size (how group 42 measures them). */
+function widestLine(lines: MRun[][], sizeOf: (r: MRun) => number): number {
+  let widest = 0;
+  for (const line of lines) {
+    const chars: { ch: string; run: MRun }[] = [];
+    for (const run of line) for (const ch of run.text) chars.push({ ch, run });
+    const helv = helveticaWidths(chars.map((c) => c.ch));
+    let total = 0;
+    chars.forEach((c, i) => (total += (isIdeograph(c.ch) ? 1 : helv[i]) * (sizeOf(c.run) / CAP_HEIGHT)));
+    widest = Math.max(widest, total);
+  }
+  return widest;
+}
+
+/** wrapMtextLines with a given sizeOf: a line stays whole when it is within `slack` times the width. */
+function wrapMtextLinesAt(lines: MRun[][], width: number, sizeOf: (r: MRun) => number, slack: number): MRun[][] {
   const out: MRun[][] = [];
   for (const line of lines) {
     const chars: { ch: string; run: MRun }[] = [];
@@ -3597,7 +3652,7 @@ export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun)
       for (let k = from; k < to; k++) total += w[k];
       return total;
     };
-    if (fits(0, chars.length) <= width) {
+    if (fits(0, chars.length) <= width * slack) {
       out.push(line);
       continue;
     }

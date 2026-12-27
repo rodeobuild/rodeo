@@ -544,16 +544,24 @@ fn mtext_entity(c: &mut Ctx) -> R<Body> {
     let height = c.m.bd();
     let attach = c.m.bs();
     c.m.bs(); // drawing direction
-    c.m.bd();
-    c.m.bd(); // extents
+    // the extents AutoCAD drew the text in: its height (group 43) and widest line (group 42)
+    let extents_height = c.m.bd();
+    let extents_width = c.m.bd();
     let value = text(c)?;
+    // the line spacing style and factor (groups 73 and 44) follow the text
+    let spacing_style = c.m.bs();
+    let spacing_factor = c.m.bd();
     // its style's handle comes after the common handles, as in a TEXT
     let style = c.h.handle(c.handle)?;
     let mut pairs = at(10.0, (ins.x, ins.y));
     pairs.extend(at(11.0, (dir.x, dir.y)));
     pairs.push(num(40.0, height));
     pairs.push(num(41.0, width));
+    pairs.push(num(42.0, extents_width));
+    pairs.push(num(43.0, extents_height));
+    pairs.push(num(44.0, spacing_factor));
     pairs.push(num(71.0, attach));
+    pairs.push(num(73.0, spacing_style));
     pairs.push(pair(1.0, value));
     Ok(Body { typ: "MTEXT".to_string(), pairs, r#ref: None, data: None, style: Some(style) })
 }

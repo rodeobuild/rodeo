@@ -249,9 +249,69 @@ pub fn is_ideograph(ch: char) -> bool {
     (0x2e80..=0x9fff).contains(&c) || (0xac00..=0xd7af).contains(&c) || (0xf900..=0xfaff).contains(&c) || (0xff00..=0xffef).contains(&c) || (0x20000..=0x2fa1f).contains(&c)
 }
 
-/// An MTEXT's lines broken where they pass its width (read.ts's wrapMtextLines): after the last space or beside an ideograph that
-/// still fits, or inside a word wider than the width. Each character is as wide as Helvetica sets it at its run's size.
-pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64) -> Vec<Vec<MRun>> {
+/// The number of lines AutoCAD drew an MTEXT in, from group 43 (read.ts's mtextDrawnLines): one line is its text height (group 40),
+/// each line after it a pitch of 5/3 of the cap height times the line spacing factor (group 44). 0 when the file gives no height.
+pub fn mtext_drawn_lines(height: f64, drawn_height: f64, factor: f64) -> usize {
+    let f = js::min(4.0, js::max(0.25, if factor == 0.0 || factor.is_nan() { 1.0 } else { factor }));
+    if !(height > 0.0) || !(drawn_height > 0.0) {
+        return 0;
+    }
+    js::max(1.0, js::round(1.0 + (drawn_height / height - 1.0) / (LEADING * f))) as usize
+}
+
+/// The width of the widest of some lines, drawn as Helvetica sets them at each run's size (how group 42 measures them).
+fn widest_line(lines: &[Vec<MRun>], size_of: &dyn Fn(&MRun) -> f64) -> f64 {
+    let mut widest = 0.0f64;
+    for line in lines {
+        let mut total = 0.0;
+        for r in line {
+            for ch in r.text.chars() {
+                let em = if is_ideograph(ch) { 1.0 } else { helvetica_width(&ch.to_string()) };
+                total += em * (size_of(r) / CAP_HEIGHT);
+            }
+        }
+        widest = js::max(widest, total);
+    }
+    widest
+}
+
+/// An MTEXT's lines broken where they pass its width (read.ts's wrapMtextLines). With AutoCAD's drawn lines (`drawn_lines`,
+/// from groups 43 and 42; 0 when unknown) the paragraphs stand when they make that many lines or fewer; otherwise the letters
+/// are scaled (0.6 to 1.5, nearest to 1 first) to the factor that wraps them to that many lines with the widest line nearest
+/// `widest`. Without them a line passing the width by less than 5 per cent stays whole.
+pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, drawn_lines: usize, widest: f64) -> Vec<Vec<MRun>> {
+    if drawn_lines == 0 {
+        return wrap_mtext_lines_at(lines, width, size_of, 1.05);
+    }
+    if drawn_lines <= lines.len() {
+        return lines;
+    }
+    let mut best: Option<(Vec<Vec<MRun>>, f64)> = None;
+    for k in 0..=90 {
+        // 1, then 0.99 and 1.01, out to 0.6 and 1.5
+        let scales: Vec<f64> = if k == 0 { vec![1.0] } else { vec![1.0 - k as f64 * 0.01, 1.0 + k as f64 * 0.01] };
+        for scale in scales {
+            if scale < 0.6 || scale > 1.5 {
+                continue;
+            }
+            let scaled = |r: &MRun| size_of(r) * scale;
+            let out = wrap_mtext_lines_at(lines.clone(), width, &scaled, 1.0);
+            if out.len() != drawn_lines {
+                continue;
+            }
+            let gap = if widest > 0.0 { (widest_line(&out, &scaled) - widest).abs() } else { 0.0 };
+            if best.as_ref().map_or(true, |(_, g)| gap < *g) {
+                best = Some((out, gap));
+            }
+        }
+    }
+    match best {
+        Some((out, _)) => out,
+        None => wrap_mtext_lines_at(lines, width, size_of, 1.05),
+    }
+}
+
+fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, slack: f64) -> Vec<Vec<MRun>> {
     if !(width > 0.0) {
         return lines;
     }
@@ -268,7 +328,7 @@ pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRu
             .collect();
         let fits = |from: usize, to: usize| -> f64 { w[from..to].iter().sum() };
         let n = chars.len();
-        if fits(0, n) <= width {
+        if fits(0, n) <= width * slack {
             out.push(line);
             continue;
         }
@@ -357,7 +417,10 @@ pub fn mtext_entity<S: Colour>(
         _ => r.height,
     };
     // the text wraps at its width (41), as AutoCAD sets it
-    let lines = wrap_mtext_lines(mtext_runs(&raw, base)?, num_of(e, 41.0, 0.0), &size_of);
+    // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew (read.ts): they tell how many lines it wrapped to
+    // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
+    let (drawn_lines, widest) = if num_of(e, 75.0, 0.0) > 0.0 { (0, 0.0) } else { (mtext_drawn_lines(num_of(e, 40.0, 0.0), num_of(e, 43.0, 0.0), num_of(e, 44.0, 1.0)), num_of(e, 42.0, 0.0)) };
+    let lines = wrap_mtext_lines(mtext_runs(&raw, base)?, num_of(e, 41.0, 0.0), &size_of, drawn_lines, widest);
     let runs: Vec<&MRun> = lines.iter().flatten().collect();
     let first = runs.first().copied();
     let uniform = match first {

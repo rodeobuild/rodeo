@@ -3376,12 +3376,20 @@ function mtextEntity(c: Ctx): Body {
   const height = m.bd();
   const attach = m.bs();
   m.bs(); // drawing direction
-  m.bd();
-  m.bd(); // extents
+  // the extents AutoCAD drew the text in: its height (group 43) and widest line (group 42)
+  const extentsHeight = m.bd();
+  const extentsWidth = m.bd();
   const value = text(c);
+  // the line spacing style and factor (groups 73 and 44) follow the text
+  const spacingStyle = m.bs();
+  const spacingFactor = m.bd();
   // its style's handle comes after the common handles, as in a TEXT
   const style = c.h.handle(c.handle);
-  return { type: "MTEXT", pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(41, width), pair(71, attach), pair(1, value)], style };
+  return {
+    type: "MTEXT",
+    pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(41, width), pair(42, extentsWidth), pair(43, extentsHeight), pair(44, spacingFactor), pair(71, attach), pair(73, spacingStyle), pair(1, value)],
+    style,
+  };
 }
 
 /** INSERT and MINSERT: the block, where, how scaled and turned, and for MINSERT the array. */
