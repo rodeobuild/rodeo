@@ -1055,15 +1055,11 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
       // the segment's own copy of its profile, as the element has it (stretched where the profile stretches,
       // there when the project no longer has the profile), else the project's
       const profile = section.parts.length ? { parts: section.parts } : section.profile !== null ? profiles.get(section.profile) : undefined;
-      // the profile's box centred on the axis, as the axis is the section's centre
       const parts = profile?.parts.map((part) => part.contours.map((c) => contourWithArcs(c.points.map((p) => ({ x: p.x * M, y: p.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))))) ?? [];
-      const all = parts.flat(2);
-      if (all.length) {
-        const cx = (Math.min(...all.map((p) => p.x)) + Math.max(...all.map((p) => p.x))) / 2;
-        const cy = (Math.min(...all.map((p) => p.y)) + Math.max(...all.map((p) => p.y))) / 2;
+      if (parts.some((rings) => rings.some((ring) => ring.length))) {
         const bodies = parts
           .map((rings, k): Body => {
-            const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
+            const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x * across, y: p.y }))));
             return { ...flatFaces(memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy)), ...(own ?? paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface)) };
           })
           .filter((b) => faceCount(b) > 0);
