@@ -2,7 +2,7 @@
 
 Other open-source CAD, BIM and stage projects meet the same files and the same geometry as Rodeo, and their issues and commits say where it goes wrong. This folder is the record of reading them: [considered.tsv](considered.tsv) has a line for each issue or commit somebody looked into, so the next sweep starts where the last one stopped.
 
-First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 543 have been looked into; most have not.
+First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 545 have been looked into; most have not.
 
 ## considered.tsv
 
@@ -41,7 +41,7 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 | [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 3 |  |  |  |
 | [xiangechen/chili3d](https://github.com/xiangechen/chili3d) | AGPL-3.0 | 8719c3c6 2026-12-23 | 524 |  | 1 |  | 1 |
 | [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) | LGPL-3.0 | 198386d5 2026-12-27 | 516 | 1 | 3 | 5 |  |
-| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 | 1 | 10 | 3 | 3 |
+| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 | 2 | 10 | 2 | 3 |
 | [3dneweraai/3d-new-era-ai](https://github.com/3dneweraai/3d-new-era-ai) | Apache-2.0 | 3593d38 2026-12-23 | 337 | 4 | 5 | 4 | 3 |
 | [laanlabs/openPlan3D](https://github.com/laanlabs/openPlan3D) | MIT | afd4f46 2026-12-27 | 336 | 3 | 4 | 1 |  |
 | [mlightcad/realdwg-web](https://github.com/mlightcad/realdwg-web) | MIT | 3a0d309 2026-12-27 | 325 |  | 3 | 1 |  |
