@@ -472,7 +472,7 @@ const UNDETERMINED: Readonly<Record<number, ReadonlyMap<number, string>>> = {
   2025: new Map([[68, "wall"]]),
   2023: new Map([[68, "wall"]]),
   2022: new Map([[68, "wall"], [16, "symbol definition"], [86, "plug-in object"], [19, "material"]]),
-  2021: new Map([[68, "wall"], [19, "material"], [107, "slab style"], [127, "roof style"], [43, "view settings"]]),
+  2021: new Map([[68, "wall"], [19, "material"], [107, "slab style"], [127, "wall style"], [43, "view settings"]]),
   2020: new Map([[3, "type 3 record"], [16, "symbol definition"], [31, "layer"], [43, "view settings"], [54, "symbol library"], [57, "class list"], [65, "type 65 record"], [69, "component list"], [78, "type 78 record"], [84, "solid"], [86, "plug-in object"], [122, "viewport"]]),
 };
 

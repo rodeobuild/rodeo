@@ -13,7 +13,10 @@ const SAME: &[u8] = &[2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 
 /// Types whose bodies are 2018+'s without the material slot.
 const SLOTTED: &[u8] = &[3, 4, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122];
 /// Types left out with what they hold.
-const LEFT_OUT: &[u8] = &[30, 42, 96, 102, 107, 127, 128];
+const LEFT_OUT: &[u8] = &[30, 42, 96, 128];
+
+/// A slab, wall or roof style's list (102, 107, 127): 2017's 78 bytes from Vectorworks 2018, 2021's 74 from 2019.
+const STYLE_2021: usize = 74;
 
 const COMP_HEAD: usize = 2;
 const COMP_OLD: usize = 280;
@@ -229,6 +232,9 @@ pub fn early_body(typ: u8, body: &[u8]) -> R<Conv> {
     }
     if LEFT_OUT.contains(&typ) {
         return Ok(Conv::Null);
+    }
+    if matches!(typ, 102 | 107 | 127) {
+        return if body.len() == STYLE_2021 { Ok(Conv::Bytes(body.to_vec())) } else { late_body(typ, body) };
     }
     if matches!(typ, 41 | 13 | 15 | 34 | 81) {
         return late_body(typ, body);

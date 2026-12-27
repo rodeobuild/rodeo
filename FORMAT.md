@@ -483,7 +483,8 @@ list, record formats, viewports), which therefore needs no conversion.
 | 3D body (114) | | | 2017's layout (§1.3); 2022 drops the cached body, so the pairs can't compare it. The converted bodies build the same 3D (95 meshes, 688 triangles) as the 2022 file | 30 |
 | record data (48) | n | n | kept as it is: a field count of 0 at +0x04 and no per-field bytes, the values from +0x06, as the 2018+ reader takes a count of 0; a count other than 0 is not converted | 55 (every value equal; 2022 keeps a per-field byte in two) |
 | slab and wall components (69) | 2 + 280 n | 2 + 284 n | a u16 count, then blocks; in each block the u16 at +0x86 moves to +0x80, the six bytes from +0x80 move to +0x82, and four zero bytes come in at +0x88 (so the layer edges at +0x8a and +0x92 land at +0x8e and +0x96) | 4 (Mac exact; Windows equal but the 128-byte name, zeros in 2018 and a path in 2022) |
-| slab and wall styles (102, 107, 127), profile caches (42) | 78 (styles) | 450 (styles) | laid out differently; one pair per style type, not worked out | 6 |
+| roof, slab and wall styles (102, 107, 127) | 78 (2018), 74 (2019) | 450 | read as 2021's 74 bytes, 2018's without the 4 at +38; the 2022 body only known for the defaults | 6 |
+| profile caches (42) | | | left out | |
 
 **Not in the pairs:** viewports (122), slabs (71), meshes (40, 41), NURBS
 (111), dimensions. One viewport (Vectorworks 2019) is 2018+'s without the
@@ -972,8 +973,8 @@ issue sheet), 74 font list (see §4.1). A fill pattern −n (§4.2) names the
 hatch, tile or gradient resource whose name index is n.
 
 Unidentified types in the sample: 26–28, 39, 43, 44, 62, 65, 69, 70,
-77–79, 88, 102, 107, 112, 123, 124, 127. (102 holds the slab styles slabs
-(71) name; 107 those of slab plug-ins.)
+77–79, 88, 102, 107, 112, 123, 124, 127. (102 holds the roof styles roof
+faces (71) name; 107 the slab styles of slab plug-ins; 127 wall styles.)
 
 **Stored bounds.** A polygon's or polyline's bbox (+0x68) is not always its
 vertices': 1,703 of the 19,390 in the 2023 demo differ, and 991 lie

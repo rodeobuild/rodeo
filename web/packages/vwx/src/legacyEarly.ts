@@ -42,13 +42,16 @@ const SAME = new Set([2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 
 /** Types whose bodies are 2018+'s without the material slot; 40, 71, 111 and 122 (not in the pairs) by their sizes and where Rodeo's fields land. */
 const SLOTTED = new Set([3, 4, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
 /**
- * Types left out with what they hold, as in 2017: the style lists of slabs, slab plug-ins and walls
- * (102, 107, 127; their components (69) go with them, see componentsBody), profile caches (42), the
+ * Types left out with what they hold, as in 2017: profile caches (42), the
  * dash table (30, read into the line types) and a line type (96) it doesn't name, and a type 128
  * (empty records in the 2018 install drawings, with no 2022 twin). Record data (48) is kept: see
  * recordDataBody.
  */
-const LEFT_OUT = new Set([30, 42, 96, 102, 107, 127, 128]);
+const LEFT_OUT = new Set([30, 42, 96, 128]);
+
+/** A slab, wall or roof style's list (102, 107, 127): 2017's 78 bytes from Vectorworks 2018, 2021's 74 from 2019 (ten public and private files, every one of the two sizes). */
+const STYLES = new Set([102, 107, 127]);
+const STYLE_2021 = 74;
 
 /**
  * A component block of a wall, slab or roof style (69): a u16 count, then 280-byte blocks in 2018
@@ -239,6 +242,7 @@ export function earlyBody(type: number, body: Uint8Array): BodyConversion {
   // a line type saved in the 2018+ shape (274 bytes, its dashes in it; no dash table): Vectorworks 2019 writes these
   if (type === 96 && body.length === LINE_TYPE_NEW) return body;
   if (LEFT_OUT.has(type)) return null;
+  if (STYLES.has(type)) return body.length === STYLE_2021 ? body : lateBody(type, body);
   // mesh faces and the 2017 rule's sized types (rounded rectangles, symbols, sweeps, lights)
   if (type === 41 || type === 13 || type === 15 || type === 34 || type === 81) return lateBody(type, body);
   if (type === 48) return recordDataBody(body);

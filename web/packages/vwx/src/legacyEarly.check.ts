@@ -142,7 +142,12 @@ check(
   }),
   "   shapes, groups, worksheets, layers and viewports gain the material slot",
 );
-check([30, 42, 69, 102, 107, 127].every((t) => earlyBody(t, plain) === null), "   styles and components, profile caches and the dash table are left out");
+check([30, 42, 69, 102, 107, 127].every((t) => earlyBody(t, plain) === null), "   profile caches and the dash table, and styles and components of another size, are left out");
+{
+  const style = Uint8Array.from({ length: 78 }, (_, i) => i + 1);
+  const cut = Uint8Array.from([...style.subarray(0, 38), ...style.subarray(42)]);
+  check([102, 107, 127].every((t) => same(made(t, style), cut) && same(made(t, cut), cut)), "   wall, slab and roof styles come in: 2018's 78 bytes as 74, 2019's 74 as they are");
+}
 check(earlyBody(250, plain) === undefined, "   a type not named is not converted here");
 
 // ---- line types -----------------------------------------------------------------------------------
