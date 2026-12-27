@@ -1287,6 +1287,10 @@ for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
         const out = linearDimension(r);
         return out && { ...out, text: flat.index.get(out.text) };
       });
+      checkFree("linearDimension with data", 914, treeArgs(flat, r, true), () => {
+        const out = linearDimension(r, true);
+        return out && { ...out, text: flat.index.get(out.text) };
+      });
       if (quiet(() => linearDimension(r))) freeHits.dim++;
     }
     // keptPart and contourAt on each owner's triangles of the record (its own bounds give the plane)

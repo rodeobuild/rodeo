@@ -294,8 +294,8 @@ pub fn sheet_held(t: &Tree, i: usize) -> Result<Vec<(usize, f64)>, String> {
 // ---- linearDimension ----------------------------------------------------------------------------------------------------
 
 /// linearDimension(r): the plain linear dimension a new one copies, as {a, b, u, offset, gap, over, ext, text} (text the
-/// index of its text record), or null.
-pub fn linear_dimension(t: &Tree, i: usize) -> Result<Option<Value>, String> {
+/// index of its text record), or null. `data_too` lets record data attached to it be (linearDimension's dataToo).
+pub fn linear_dimension(t: &Tree, i: usize, data_too: bool) -> Result<Option<Value>, String> {
     let d = t.data[i];
     if t.ty(i) != DIMENSION || d.len() != DIM_LENGTH {
         return Ok(None);
@@ -305,7 +305,7 @@ pub fn linear_dimension(t: &Tree, i: usize) -> Result<Option<Value>, String> {
         let k = aux_count(t, o);
         t.children(o).iter().take(k).all(|&c| t.ty(c) == AUX_RECORD)
     };
-    if !own_data(i) {
+    if !data_too && !own_data(i) {
         return Ok(None);
     }
     let kids = object_children(t, i);
@@ -416,7 +416,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                     None => Value::Null,
                 }),
                 913 => Ok(Value::Arr(sheet_held(&t, i)?.into_iter().map(|(r, s)| Value::Arr(vec![Value::Num(r as f64), Value::Num(s)])).collect())),
-                _ => Ok(linear_dimension(&t, i)?.unwrap_or(Value::Null)),
+                _ => Ok(linear_dimension(&t, i, matches!(input.at(3), Value::Bool(true)))?.unwrap_or(Value::Null)),
             }
         }
         // recOfData: the reads the Rec constructor makes of the record's bytes (ownerLo, ownerHi, kind)

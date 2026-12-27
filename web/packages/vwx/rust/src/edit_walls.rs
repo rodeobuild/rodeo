@@ -17,6 +17,7 @@ const BODY: u32 = 114;
 const SLAB: u32 = 71;
 const LIGHT: u32 = 81;
 const VIEWPORT: u32 = 122;
+const DIMENSION: u32 = 63;
 const MESH: u32 = 40;
 const MESH_FACE: u32 = 41;
 /// edit.ts's WALL_END_TOLERANCE and the WALL_DRAWING set (lines, polygons, loci, polylines)
@@ -123,7 +124,7 @@ pub fn is_wall_insert(ty: u32, parent: Option<u32>) -> bool {
 }
 
 fn copied(ty: u32) -> bool {
-    movable().contains(&ty) || [BODY, PLUGIN, WALL, SLAB].contains(&ty) || ty == LIGHT || ty == VIEWPORT
+    movable().contains(&ty) || [BODY, PLUGIN, WALL, SLAB].contains(&ty) || ty == LIGHT || ty == VIEWPORT || ty == DIMENSION
 }
 
 /// copyable over the object tree (a node's type and its object children, as movedWalk walks them).

@@ -38,6 +38,7 @@ const RECORD_FORMAT: u32 = 47;
 const TEXTURE: u32 = 97;
 const LIGHT: u32 = 81;
 const VIEWPORT: u32 = 122;
+const DIMENSION: u32 = 63;
 const GENERIC_SOLID: u32 = 113;
 const MESH_FACE: u32 = 41;
 
@@ -952,11 +953,11 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
 
 // ---- readClipboard --------------------------------------------------------------------------------------------------
 
-/// edit.ts's COPIED: MOVABLE, TURNABLE, LIGHT and VIEWPORT.
+/// edit.ts's COPIED: MOVABLE, TURNABLE, LIGHT, VIEWPORT and dimensions.
 fn copied_set() -> Vec<u32> {
     let mut v = movable();
     v.extend(turnable());
-    v.extend([LIGHT, VIEWPORT]);
+    v.extend([LIGHT, VIEWPORT, DIMENSION]);
     v
 }
 
