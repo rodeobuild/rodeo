@@ -316,6 +316,39 @@ const line26 = add(LINE, payload(LINE, 26, (o) => { const c = header(o, 26, 0, 4
 const line25own = add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 2, 1); o.f64(-3, 1, -5, 2).u8(0); }, onPlan, 3));
 // a broken line: its geometry is cut short
 add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 7, 3); o.u8(1, 2); }));
+const [LINE21, POLY21, DIM21] = [newGuid(), newGuid(), newGuid()];
+// Archicad 21: no class GUID repeated (the versions of the class and its bases, then 04 00 03 00 00), the layer and story as u16s,
+// the geometry 0x14 past the class part, as 22 has them. A line, a polyline, a dimension with its point and the point's own data.
+{
+  const chain = { drawn: [7, 1, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 6, 0, 4, 0, 3, 0, 0], poly: [9, 0, 2, 0, 1, 0, 1, 0, 6, 0, 4, 0, 3, 0, 0], point: [1, 0, 3, 0, 0] };
+  const payload21 = (cls: string, versions: readonly number[], body: (o: Out) => void, links: readonly Link[]): Uint8Array => {
+    const o = new Out().guid(cls).u8(2, 0, 0).u32(7).u32(0).u32(9).u32(0).u32(0).u8(...versions);
+    body(o);
+    const start = o.at;
+    o.patch32(35, start - 39);
+    o.u32(0).u16(1);
+    for (const [tag, kind, ...targets] of links) {
+      o.u8(tag).guid(kind);
+      if (tag === 0x01 || tag === 0x02) o.u32(targets.length);
+      for (const t of targets) o.guid(t);
+    }
+    o.u8(0);
+    o.patch32(start, o.at - start - 4);
+    return Uint8Array.from(o.bytes);
+  };
+  const header21 = (o: Out, layer: number, story: number): number => {
+    const k = o.at;
+    o.u8(3).u16(layer).u16(story).to(k + 0xd).u16(1).to(k + 0x13).u32(42);
+    return o.at;
+  };
+  const drawn21 = (o: Out, c: number, pen: number, lineType: number): void => void o.u8(pen, 0).u16(0xfffe).u16(1).u32(lineType).to(c + 0x14);
+  add(LINE, payload21(LINE, chain.drawn, (o) => { drawn21(o, header21(o, 14, 1), 4, 2); o.f64(0.736, 0.142, 0.736, 0.015).u8(0); }, onPlan), LINE21);
+  add(POLYLINE, payload21(POLYLINE, chain.poly, (o) => { drawn21(o, header21(o, 14, 1), 5, 0); o.u16(3).u16(0x3b).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 1, 2, 0, 0]], [], true); o.zeros(12); }, onPlan), POLY21);
+  const [at, point] = [newGuid(), newGuid()];
+  add(DIM_ELEM_DERIVED, payload21(DIM_ELEM_DERIVED, chain.point, (o) => o.f64(0.05, 3.525, 10.5, 7.6).zeros(60), [[0x12, L.dimDerived, point]]), at);
+  add(DIM_ELEM, payload21(DIM_ELEM, chain.drawn, (o) => { header21(o, 0, 0); o.zeros(39).f64(0.4).zeros(8); }, [[0x11, L.dimDerived, at], [0x12, L.owner, plan]]), point);
+  add(DIM, payload21(DIM, chain.poly, (o) => { header21(o, 55, 0); o.u8(0).f64(10.7, 7.6).zeros(2).f64(1, 0).zeros(40); }, [...onPlan, [0x01, L.dimParts, point]]), DIM21);
+}
 // an arc: quarter of an ellipse, clockwise
 add(ARC, payload(ARC, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 5, 1); o.f64(10, 20, 2, 0.5, 0.5, 0, Math.PI / 2).zeros(32).u8(1, 0); }, onPlan));
 // a polyline with a curved middle edge (Archicad 27)

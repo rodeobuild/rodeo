@@ -430,7 +430,20 @@ export function frameOf(d: Uint8Array): { gen: Gen; D: number; drawnVersion: num
     const gen = chainLayout(d, at, Math.min(d.length, 39 + u32(d, 35)));
     return { gen, D: gen === 28 ? D + 4 + u32(d, D) : D, drawnVersion: gen === 25 && at >= 16 ? u16(d, at - 16) : -1 };
   }
-  return null;
+  const D = unrepeated(d);
+  return D < 0 ? null : { gen: 22, D, drawnVersion: -1 };
+}
+
+/**
+ * Where an Archicad 21 object's own data starts, -1 when it is no such object. 21 doesn't repeat the class GUID: the versions
+ * of the class and its bases end 04 00 03 00 00 (a dimension's derived data, built on nothing, has its one version, then
+ * 03 00 00) and the data follows, laid out as Archicad 22's from there on (docs/formats/pln.md).
+ */
+function unrepeated(d: Uint8Array): number {
+  if (d.length < 60 || 39 + u32(d, 35) > d.length) return -1;
+  if (u16(d, OBJECT_DATA) === 1 && d[41] === 3 && d[42] === 0 && d[43] === 0) return 44;
+  for (let p = OBJECT_DATA + 2; p + 5 <= 64; p++) if (d[p] === 4 && d[p + 1] === 0 && d[p + 2] === 3 && d[p + 3] === 0 && d[p + 4] === 0) return p + 5;
+  return -1;
 }
 
 function headerFits(d: Uint8Array, k: number, gen: Gen): boolean {

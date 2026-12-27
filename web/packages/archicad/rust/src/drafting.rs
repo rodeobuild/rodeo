@@ -130,7 +130,33 @@ pub fn frame_of(d: &[u8]) -> Option<Frame> {
         }
         at += 1;
     }
-    None
+    let dd = unrepeated(d);
+    if dd < 0 {
+        None
+    } else {
+        Some(Frame { gen: 22, d: dd, drawn_version: -1 })
+    }
+}
+
+/// drafting.ts's unrepeated: where an Archicad 21 object's own data starts, -1 when it is no such object. 21 doesn't repeat the
+/// class GUID: the versions of the class and its bases end 04 00 03 00 00 (a dimension's derived data has its one version,
+/// then 03 00 00) and the data follows, laid out as Archicad 22's.
+fn unrepeated(d: &[u8]) -> i64 {
+    let len = d.len() as i64;
+    if len < 60 || 39 + u32(d, 35) as i64 > len {
+        return -1;
+    }
+    if u16(d, OBJECT_DATA) == 1 && byte(d, 41) == 3 && byte(d, 42) == 0 && byte(d, 43) == 0 {
+        return 44;
+    }
+    let mut p = OBJECT_DATA + 2;
+    while p + 5 <= 64 {
+        if byte(d, p) == 4 && byte(d, p + 1) == 0 && byte(d, p + 2) == 3 && byte(d, p + 3) == 0 && byte(d, p + 4) == 0 {
+            return p + 5;
+        }
+        p += 1;
+    }
+    -1
 }
 
 fn header_fits(d: &[u8], k: i64, gen: u32) -> bool {

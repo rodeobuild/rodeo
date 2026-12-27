@@ -338,9 +338,43 @@ add(LABEL, payload(LABEL, 25, (o) => { const c = header(o, 25, 0, 4, 1); o.to(c)
 
 // ---- reading it back ---------------------------------------------------------------------------
 
+const [LINE21, POLY21, DIM21] = [newGuid(), newGuid(), newGuid()];
+// Archicad 21: no class GUID repeated (the versions of the class and its bases, then 04 00 03 00 00), the layer and story as u16s,
+// the geometry 0x14 past the class part, as 22 has them. A line, a polyline, a dimension with its point and the point's own data.
+{
+  const chain = { drawn: [7, 1, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 6, 0, 4, 0, 3, 0, 0], poly: [9, 0, 2, 0, 1, 0, 1, 0, 6, 0, 4, 0, 3, 0, 0], point: [1, 0, 3, 0, 0] };
+  const payload21 = (cls: string, versions: readonly number[], body: (o: Out) => void, links: readonly Link[]): Uint8Array => {
+    const o = new Out().guid(cls).u8(2, 0, 0).u32(7).u32(0).u32(9).u32(0).u32(0).u8(...versions);
+    body(o);
+    const start = o.at;
+    o.patch32(35, start - 39);
+    o.u32(0).u16(1);
+    for (const [tag, kind, ...targets] of links) {
+      o.u8(tag).guid(kind);
+      if (tag === 0x01 || tag === 0x02) o.u32(targets.length);
+      for (const t of targets) o.guid(t);
+    }
+    o.u8(0);
+    o.patch32(start, o.at - start - 4);
+    return Uint8Array.from(o.bytes);
+  };
+  const header21 = (o: Out, layer: number, story: number): number => {
+    const k = o.at;
+    o.u8(3).u16(layer).u16(story).to(k + 0xd).u16(1).to(k + 0x13).u32(42);
+    return o.at;
+  };
+  const drawn21 = (o: Out, c: number, pen: number, lineType: number): void => void o.u8(pen, 0).u16(0xfffe).u16(1).u32(lineType).to(c + 0x14);
+  add(LINE, payload21(LINE, chain.drawn, (o) => { drawn21(o, header21(o, 14, 1), 4, 2); o.f64(0.736, 0.142, 0.736, 0.015).u8(0); }, onPlan), LINE21);
+  add(POLYLINE, payload21(POLYLINE, chain.poly, (o) => { drawn21(o, header21(o, 14, 1), 5, 0); o.u16(3).u16(0x3b).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 1, 2, 0, 0]], [], true); o.zeros(12); }, onPlan), POLY21);
+  const [at, point] = [newGuid(), newGuid()];
+  add(DIM_ELEM_DERIVED, payload21(DIM_ELEM_DERIVED, chain.point, (o) => o.f64(0.05, 3.525, 10.5, 7.6).zeros(60), [[0x12, L.dimDerived, point]]), at);
+  add(DIM_ELEM, payload21(DIM_ELEM, chain.drawn, (o) => { header21(o, 0, 0); o.zeros(39).f64(0.4).zeros(8); }, [[0x11, L.dimDerived, at], [0x12, L.owner, plan]]), point);
+  add(DIM, payload21(DIM, chain.poly, (o) => { header21(o, 55, 0); o.u8(0).f64(10.7, 7.6).zeros(2).f64(1, 0).zeros(40); }, [...onPlan, [0x01, L.dimParts, point]]), DIM21);
+}
+
 const r = readDrafting(objects);
 const ln = (g: string) => r.lines.find((l) => l.guid === g);
-check(r.lines.length === 5 && r.problems["VBElem::Line"] === 1, "five lines decode, the broken one is counted");
+check(r.lines.length === 6 && r.problems["VBElem::Line"] === 1, "six lines decode, the broken one is counted");
 const a = ln(line25);
 check(!!a && a.pen === 7 && a.lineType === 3 && a.layer === 4 && a.story === 2 && a.order === 3 && near(a.end.x, 3.5) && near(a.end.y, -4), "an Archicad 25 line: pen, line type, layer, story, order, points");
 check(!!a && a.owner === plan && a.ownerKind === "floorPlan" && a.floor === floor && a.group === group, "its owner, story Floor and group");
@@ -354,6 +388,12 @@ const l26 = ln(line26);
 check(!!l26 && l26.pen === 1 && l26.story === 1 && near(l26.begin.x, 0.579) && near(l26.end.x, 0.515) && near(l26.end.y, 0.215), "an Archicad 26 line: 25's header, its points 28 bytes further on (drawn part version 4)");
 const l25own = ln(line25own);
 check(!!l25own && l25own.pen === 2 && near(l25own.begin.x, -3) && near(l25own.end.y, 2), "a 25 line with its drawn part's version (3) written keeps its points at c+0x18");
+const l21 = ln(LINE21);
+check(!!l21 && l21.pen === 4 && l21.lineType === 2 && l21.layer === 14 && l21.story === 1 && l21.sequence === 42 && near(l21.begin.x, 0.736) && near(l21.end.y, 0.015) && l21.ownerKind === "floorPlan", "an Archicad 21 line: its header after the versions, no class GUID repeated");
+const p21 = r.polylines.find((l) => l.guid === POLY21);
+check(!!p21 && p21.closed && p21.pen === 5 && p21.shape.points.length === 8 && near(p21.shape.points[5], 2), "an Archicad 21 polyline");
+const d21 = r.dimensions.find((l) => l.guid === DIM21);
+check(!!d21 && d21.layer === 55 && near(d21.linePoint.x, 10.7) && near(d21.direction.x, 1) && d21.points.length === 1 && near(d21.points[0]!.onLine?.x ?? 0, 10.5), "an Archicad 21 dimension, its point's place on its line from the point's own data");
 const arc = r.arcs[0];
 check(!!arc && near(arc.center.y, 20) && near(arc.radius, 2) && near(arc.ratio, 0.5) && near(arc.endAngle, Math.PI / 2) && arc.reflected && !arc.whole, "an arc of an ellipse, clockwise");
 check(!!arc && near(offItsEnds(objects.get(ARC)!.find((o) => o.guid === ellipse)!.data, arc) ?? 1, 0), "its second radius is its first over the ratio stored: it runs between the ends its record keeps");
