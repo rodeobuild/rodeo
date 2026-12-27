@@ -26,6 +26,20 @@ const blockedByTables = (got: unknown, want: unknown, what: string): void => {
   }
 };
 
+// ---- (command) takes each argument as it is needed ---------------------------------------------------
+
+{
+  // (entlast) is read after the LINE before it has run: it is the line LINE just made, so ERASE takes it
+  const k = kit();
+  await k.run('(command "_.line" (list 0 0) (list 10 0) "" "_.erase" (entlast) "")');
+  same(kinds(k.doc.all(), "line").length, 0, "command: (entlast) after a LINE's closing \"\" is the new line, and ERASE takes it");
+
+  // apply and a value of the name still take the eager form
+  const k2 = kit();
+  await k2.run('(apply (quote command) (list "_.line" "0,0" "5,0" ""))');
+  same(kinds(k2.doc.all(), "line").length, 1, "command: apply still runs the command");
+}
+
 // ---- LINE -------------------------------------------------------------------------------------------
 
 {

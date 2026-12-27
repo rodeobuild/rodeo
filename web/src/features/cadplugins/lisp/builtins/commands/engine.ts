@@ -571,7 +571,7 @@ function setActiveVar(it: Interp, on: boolean): void {
   setSysvar(it, "CMDACTIVE", on ? 1n : 0n);
 }
 
-async function endActive(it: Interp): Promise<void> {
+export async function endActive(it: Interp): Promise<void> {
   const st = stateOf(it);
   const s = st.active;
   st.active = null;
@@ -620,36 +620,49 @@ async function startNamed(it: Interp, raw: string): Promise<void> {
  * whole-command form) a command still waiting at the end is cancelled and raises an error.
  */
 export async function runCommandArgs(it: Interp, args: readonly Val[], strict: boolean): Promise<void> {
-  const st = stateOf(it);
   if (args.length === 0) {
     await endActive(it);
     return;
   }
-  for (const raw of args) {
-    if (st.active === null) {
-      if (raw === null || raw === "") continue;
-      if (typeof raw !== "string") throw new LispError(`bad argument type: stringp: ${prin1(raw)}`);
-      await startNamed(it, raw);
-    } else {
-      const s = st.active;
-      const want = s.waiting;
-      if (want !== null && want.orCommand && typeof raw === "string" && !(want.keywords && matchKeyword(want.keywords, raw)) && DEFS.has(normName(raw))) {
-        await endActive(it);
-        await startNamed(it, raw);
-        continue;
-      }
-      try {
-        await s.feed(raw);
-      } catch (e) {
-        await endActive(it);
-        throw e;
-      }
-      if (s.done) {
-        st.active = null;
-        setActiveVar(it, false);
-      }
-    }
+  for (const raw of args) await feedCommandArg(it, raw);
+  await endStrict(it, strict);
+}
+
+/**
+ * Gives one argument to the command in progress (or starts the command it names). (command ...) takes
+ * each argument just before it is needed, so an argument such as (entlast) sees what the command before
+ * it made; vl-cmdf takes them all first (runCommandArgs).
+ */
+export async function feedCommandArg(it: Interp, raw: Val): Promise<void> {
+  const st = stateOf(it);
+  if (st.active === null) {
+    if (raw === null || raw === "") return;
+    if (typeof raw !== "string") throw new LispError(`bad argument type: stringp: ${prin1(raw)}`);
+    await startNamed(it, raw);
+    return;
   }
+  const s = st.active;
+  const want = s.waiting;
+  if (want !== null && want.orCommand && typeof raw === "string" && !(want.keywords && matchKeyword(want.keywords, raw)) && DEFS.has(normName(raw))) {
+    await endActive(it);
+    await startNamed(it, raw);
+    return;
+  }
+  try {
+    await s.feed(raw);
+  } catch (e) {
+    await endActive(it);
+    throw e;
+  }
+  if (s.done) {
+    st.active = null;
+    setActiveVar(it, false);
+  }
+}
+
+/** command-s and vl-cmdf's whole-command form: a command still waiting at the end is cancelled, with an error. */
+export async function endStrict(it: Interp, strict: boolean): Promise<void> {
+  const st = stateOf(it);
   if (strict && st.active !== null) {
     const name = st.active.name;
     await endActive(it);
