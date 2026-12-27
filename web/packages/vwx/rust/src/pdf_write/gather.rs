@@ -683,6 +683,7 @@ fn item_of(
     obj: Rec,
     m: Option<&Affine>,
     crop: &Option<Clip>,
+    page_box: Option<BBox>,
     grayed: bool,
     layer: &str,
     style: Option<&Value>,
@@ -696,10 +697,10 @@ fn item_of(
         None => base.clone(),
     };
     // write.ts skips an object with no geometry or no bounds: the bounds first, while the shape is whole
-    let clip_box = crop.as_ref().map(|c| c.b);
+    let clip_box = crop.as_ref().map(|c| c.b).or(page_box);
     let attrs = drawn_attrs(obj.p.attrs.clone(), obj.p.wireframe, style);
     // a pen reaches past the outline, so an object just outside the box shows when its pen is inside (write.ts's reachedBounds)
-    let reach = if crop.is_some() { write_draw::pen_reach(attrs) } else { 0.0 };
+    let reach = if clip_box.is_some() { write_draw::pen_reach(attrs) } else { 0.0 };
     let Some(bx) = reached_bounds(&shape, reach, clip_box) else { return Ok(None) };
     if !is_finite_box(&bx) {
         return Ok(None);
@@ -733,6 +734,15 @@ fn item_of(
 /// collect(doc, layer, classes, includeHidden): a layer's items, design-layer viewports' drawings first, and the
 /// union of their bounds.
 fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
+    // a sheet on its own page keeps only the objects that page shows (collect in write.ts)
+    let page_box = match layer.get("page") {
+        Value::Undefined | Value::Null if str_of(layer.get("kind")) == Some("sheet") => None,
+        p if str_of(layer.get("kind")) == Some("sheet") => {
+            let (w, h) = (num(p.get("width")), num(p.get("height")));
+            Some(BBox { x0: -w / 2.0, y0: -h / 2.0, x1: w / 2.0, y1: h / 2.0 })
+        }
+        _ => None,
+    };
     let per_inch = MM_PER_INCH * paper_scale(layer);
     let layer_id = str_of(layer.get("id")).unwrap_or("").to_string();
     // reserved for the layer's own objects, one item at most each (a viewport's items past them grow the list): the list is not
@@ -792,7 +802,7 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
                 }
                 let style = if styles.is_empty() { None } else { styles.iter().rev().find(|(k, _)| str_of(k) == Some(obj.id())).map(|(_, s)| s) };
                 let page = if uncropped { paper_scale(layer) } else { 1.0 };
-                if let Some((item, bx)) = item_of(drawing, listed, obj, Some(&m), &crop, grayed, shown_id, style, per_inch, page, numbers)? {
+                if let Some((item, bx)) = item_of(drawing, listed, obj, Some(&m), &crop, None, grayed, shown_id, style, per_inch, page, numbers)? {
                     items.push(item);
                     boxes.push(bx);
                 }
@@ -830,7 +840,7 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
                 continue;
             }
             let style = if styles.is_empty() { None } else { styles.iter().rev().find(|(k, _)| str_of(k) == Some(obj.id())).map(|(_, s)| s) };
-            if let Some((item, bx)) = item_of(drawing, listed, obj, None, &clip, visibility == "grayed", &layer_id, style, per_inch, paper_scale(layer), numbers)? {
+            if let Some((item, bx)) = item_of(drawing, listed, obj, None, &clip, page_box, visibility == "grayed", &layer_id, style, per_inch, paper_scale(layer), numbers)? {
                 items.push(item);
                 boxes.push(bx);
             }

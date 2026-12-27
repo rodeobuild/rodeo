@@ -49,7 +49,7 @@ import { deflate } from "@rodeo.build/codecs";
 import { wasm } from "./wasm.ts";
 import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
-import { arcPoint, findLayer, shapeBounds, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+import { arcPoint, findLayer, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { glyphWidth, infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
@@ -780,6 +780,8 @@ function collect(
   const boxes: BBox[] = [];
   // markers are paper sized: world mm per paper inch on this page (plan viewports' drawings are carried onto the sheet first)
   const perInch = MM_PER_INCH * paperScale(layer);
+  // a sheet on its own page keeps only the objects that page shows: one far off the paper isn't written at all (sheetPage)
+  const pageBox: BBox | undefined = layer.kind === "sheet" && layer.page ? { x0: -layer.page.width / 2, y0: -layer.page.height / 2, x1: layer.page.width / 2, y1: layer.page.height / 2 } : undefined;
   // design-layer viewports draw the layers they show on their design layer the same way, uncropped
   for (const vp of doc.viewports(layer.id)) {
     // a class override sets the colours, weight and opacity the viewport draws its class with
@@ -842,9 +844,10 @@ function collect(
       continue;
     }
     const geom = geometryOf(obj.shape);
-    const box = geom ? shownBounds(obj.shape, obj.clip) : null;
-    if (!geom || !box || !isFiniteBox(box)) continue;
     const style = styles?.get(obj.id);
+    const bounds = obj.clip ?? pageBox;
+    const box = geom ? reachedBounds(obj.shape, bounds ? penReach(drawnAttrs(obj, style)) : 0, bounds) : null;
+    if (!geom || !box || !isFiniteBox(box)) continue;
     items.push({
       geom,
       attrs: drawnAttrs(obj, style),
