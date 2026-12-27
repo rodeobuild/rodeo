@@ -134,6 +134,13 @@ for (const version of ["2.1", "3.0"] as BcfWriteVersion[]) {
   check(m30.includes(`Guid="${TOPIC_B}"`) && m21.includes(`Guid="${TOPIC_B.toUpperCase()}"`), "3.0: Guids are in lower case");
   check(/<Visibility DefaultVisibility="true"\/>/.test(text(bare, "2.1", /bcfv/)) && !/Coloring/.test(text(bare, "2.1", /bcfv/)), "2.1: a selection has its Visibility, and a colour on nothing is left out");
   check(/<TopicStatus>Closed</.test(text(bare, "3.0", /extensions/)), "3.0: extensions.xml lists what the topics use");
+  // characters XML 1.0 forbids (a vertical tab from a word processor) are left out of the text; tab and line feed stay
+  const dirty = { ...bare, topics: [{ ...bare.topics[0], title: "Wall\u000B one\u0001", description: "a\u000Cb\tc\nd\u0000" }] } as BcfFile;
+  for (const v of ["2.1", "3.0"] as BcfWriteVersion[]) {
+    const xml = text(dirty, v, /markup/);
+    // a character XML 1.0 forbids would be found by this range, so any of them in the markup fails the check
+    check(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(xml) && /<Title>Wall one<\/Title>/.test(xml) && /<Description>ab\tc\nd<\/Description>/.test(xml), `${v}: a vertical tab, form feed and control characters are left out of the text, tab and line feed kept`);
+  }
 }
 
 {

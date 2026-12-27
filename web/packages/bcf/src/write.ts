@@ -16,9 +16,15 @@ export type BcfWriteVersion = (typeof BCF_WRITE_VERSIONS)[number];
 const enc = new TextEncoder();
 const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
 
-/** A text as XML: its markup characters escaped. */
+/**
+ * A text as XML: its markup characters escaped, and the characters XML 1.0 has no form for left out (a vertical tab or a
+ * form feed pasted from a word processor, say): one of them makes the whole markup unparseable, even written as a
+ * reference. Tab, line feed and carriage return stay.
+ */
 function esc(v: string | number | boolean): string {
-  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  return String(v)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
 /** An element holding a text, or nothing when the text is undefined. */
