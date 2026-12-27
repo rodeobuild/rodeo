@@ -2233,9 +2233,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       return;
     }
     case "LEADER": {
-      // the leader's line; its arrowhead and annotation are objects of their own or left out
+      // the leader's line, and its arrowhead at the first point, pointing along the first segment, unless group 71 is 0;
+      // the annotation is an object of its own, left out
       const pts = e.pairs.filter((p) => p.code === 10).length;
       push(w, e.type, layer, pts >= 2 ? polylineShape(m, tracePoints(lwVertices(e), false), false) : null, style);
+      const [tip, toward] = repeatedPoints(e, 10);
+      if (tip && toward && numOf(e, 71, 1) !== 0) leaderArrow(w, place, m, e, layer, style, tip, toward, numOf(e, LEADER_ARROW, DEFAULT_ARROW), "");
       return;
     }
     case "MULTILEADER":
@@ -5128,13 +5131,21 @@ export function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: P
  */
 export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[]): Entry[] {
   const names = new Map<string, string>();
+  // each dimension style's arrowhead size: DIMASZ (41) times DIMSCALE (40), the size a LEADER's arrowhead is drawn at
+  const arrows = new Map<string, number>();
   for (const r of tables) {
     const handle = (rawOf(r, 5) ?? "").trim().toUpperCase();
     const name = (rawOf(r, 2) ?? "").trim();
     if (r.type === "BLOCK_RECORD" && handle && name) names.set(handle, name);
+    if (r.type === "DIMSTYLE" && name) arrows.set(name.toUpperCase(), numOf(r, 41, DEFAULT_ARROW) * (numOf(r, 40, 1) > 0 ? numOf(r, 40, 1) : 1));
   }
   const nameOf = (handle: string): string => names.get(handle.trim().toUpperCase()) ?? "";
   return entities.map((e): Entry => {
+    if (e.type === "LEADER") {
+      // the LEADER's dimension style (group 3, else Standard) gives the size of its arrowhead
+      const style = (rawOf(e, 3) ?? "").trim().toUpperCase() || "STANDARD";
+      return { ...e, pairs: [...e.pairs, { code: LEADER_ARROW, value: String(arrows.get(style) ?? DEFAULT_ARROW) }] };
+    }
     if (e.type !== "MULTILEADER") return e;
     const { context } = leaderGroups(e);
     const name = nameOf(rawOf(context, 341) ?? "");
@@ -5142,6 +5153,14 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
     return { ...e, pairs: name && numOf(context, 296) === 1 ? [...pairs, { code: 2, value: name }] : pairs };
   });
 }
+
+/**
+ * The arrowhead size a LEADER is drawn with: leadersNamed adds it to the leader as this group, which no DXF file uses (DXF
+ * stops at 1071), with DIMASZ times DIMSCALE from its dimension style. DEFAULT_ARROW is the ISO default, 2.5, for a style
+ * that is not in the file.
+ */
+export const LEADER_ARROW = 9001;
+const DEFAULT_ARROW = 2.5;
 
 /** The section markers of a MULTILEADER's groups, by code: what opens one at each depth, and its close is the next code up. */
 const LEADER_MARKERS: Readonly<Record<number, string>> = { 300: "CONTEXT_DATA{", 302: "LEADER{", 304: "LEADER_LINE{" };

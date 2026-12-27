@@ -85,21 +85,40 @@ pub fn leader_groups(e: &Entry) -> Leaders {
     }
 }
 
-/// read.ts's leadersNamed: the MULTILEADERs with their blocks named the way a DWG reader names them (see read.ts).
+/// The group leadersNamed adds to a LEADER: its arrowhead size (read.ts's LEADER_ARROW, which no DXF file uses).
+pub const LEADER_ARROW: f64 = 9001.0;
+/// The ISO default arrowhead size for a dimension style the file does not hold (read.ts's DEFAULT_ARROW).
+const DEFAULT_ARROW: f64 = 2.5;
+
+/// read.ts's leadersNamed: the MULTILEADERs with their blocks named the way a DWG reader names them (see read.ts), and each
+/// LEADER given its arrowhead size: DIMASZ times DIMSCALE of its dimension style (group 3, else Standard).
 pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
     let mut names: HashMap<String, String> = HashMap::new();
+    let mut arrows: HashMap<String, f64> = HashMap::new();
     for r in tables {
         let handle = js::trim(&text_at(r, 5.0)).to_uppercase();
         let name = js::trim(&text_at(r, 2.0)).to_string();
         if r.kind == "BLOCK_RECORD" && !handle.is_empty() && !name.is_empty() {
-            names.insert(handle, name);
+            names.insert(handle, name.clone());
+        }
+        if r.kind == "DIMSTYLE" && !name.is_empty() {
+            let scale = num_of(r, 40.0, 1.0);
+            arrows.insert(name.to_uppercase(), num_of(r, 41.0, DEFAULT_ARROW) * if scale > 0.0 { scale } else { 1.0 });
         }
     }
     let name_of = |handle: &str| -> String { names.get(&js::trim(handle).to_uppercase()).cloned().unwrap_or_default() };
-    // Each entity is moved through: only a multileader is rebuilt, and the others are handed back as they are.
+    // Each entity is moved through: a multileader is rebuilt and a leader gets its arrow size, the others are handed back as they are.
     entities
         .into_iter()
         .map(|e| {
+            if e.kind == "LEADER" {
+                let style = js::trim(&text_at(&e, 3.0)).to_uppercase();
+                let style = if style.is_empty() { "STANDARD".to_string() } else { style };
+                let size = arrows.get(&style).copied().unwrap_or(DEFAULT_ARROW);
+                let mut pairs = e.pairs.clone();
+                pairs.push(Pair { code: LEADER_ARROW, value: PairValue::Text(js::num_to_string(size).into()) });
+                return Entry { kind: e.kind, pairs, extra: e.extra };
+            }
             if e.kind != "MULTILEADER" {
                 return e;
             }
@@ -113,6 +132,16 @@ pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
             Entry { kind: e.kind, pairs, extra: e.extra }
         })
         .collect()
+}
+
+/// read.ts's LEADER case: its arrowhead at the first point, pointing along the first segment, unless group 71 is 0 (the line itself
+/// is the caller's). Sized by the group leadersNamed gave it.
+pub fn leader_arrow_of<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entry, layer: &str, style: &W::Style) -> Result<(), String> {
+    let pts = repeated_points(e, 10.0);
+    if pts.len() < 2 || num_of(e, 71.0, 1.0) == 0.0 {
+        return Ok(());
+    }
+    leader_arrow(w, place, m, e, layer, style, pts[0], pts[1], num_of(e, LEADER_ARROW, DEFAULT_ARROW), "")
 }
 
 /// The section markers of a MULTILEADER's groups, by code: the text that opens a section at each depth.
@@ -790,6 +819,8 @@ pub fn call(op: u32, args: &Value) -> Result<Value, String> {
                 None
             };
             c.walk.push("LEADER", &c.layer, shape, &c.own);
+            let place = ProbePlace { by_block: c.place.by_block.clone() };
+            leader_arrow_of(&mut c.walk, &place, &c.m, &e, &c.layer, &c.own)?;
             Ok(walk_value(&c.walk))
         }
         // multileaderEntities({m, layer, own, ..., entity}): the MULTILEADER case

@@ -900,7 +900,8 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
         "LEADER" => {
             let pts = e.pairs.iter().filter(|p| p.code == 10.0).count();
             let shape = if pts >= 2 { polyline_shape_of(&m, &trace_points(&lw_vertices(e, false), false), false) } else { None };
-            w.push(kind, &layer, shape, style)
+            w.push(kind, &layer, shape, style.clone())?;
+            crate::leader::leader_arrow_of(w, place, &m, e, &layer, &style)
         }
         "MULTILEADER" => crate::leader::multileader(w, place, &m, e, &layer, &style),
         "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => dimension(w, place, &m, e, &layer, &style),

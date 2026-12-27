@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import type { DxfDrawing, DxfLineType, DxfStyle, Walk } from "./read.ts";
-import { applyPt, entriesOf, leaderArrows, leadersNamed, lwVertices, mlinePartStyle, mlineShapes, mlineStyleOf, multileader, numericCode, parseDxf, dxfPlacements, pointOf, polylineShape, push, rawOf, readPairs, sectionsOf, same, toleranceShapes, tracePoints } from "./read.ts";
+import { applyPt, entriesOf, leaderArrow, leaderArrows, leadersNamed, lwVertices, repeatedPoints, mlinePartStyle, mlineShapes, mlineStyleOf, multileader, numericCode, parseDxf, dxfPlacements, pointOf, polylineShape, push, rawOf, readPairs, sectionsOf, same, toleranceShapes, tracePoints } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -419,6 +419,10 @@ function leaderTs(input: Record<string, unknown>, entity: E): () => unknown {
     const pts = entity.pairs.filter((q) => q.code === 10).length;
     const shape = pts >= 2 ? polylineShape(m, tracePoints(lwVertices(entity as never), false), false) : null;
     push(w, entity.type, input.layer as string, shape, dxfStyle(input.own as never));
+    // its arrowhead (read.ts's LEADER case): the first point, toward the second, unless group 71 is 0, sized by leadersNamed's group
+    const [tip, toward] = repeatedPoints(entity as never, 10);
+    const arrow = tip && toward && Number(entity.pairs.find((q) => q.code === 71)?.value ?? 1) !== 0;
+    if (arrow) leaderArrow(w, placeOf(input) as never, m, entity as never, input.layer as string, dxfStyle(input.own as never), tip, toward, Number(entity.pairs.find((q) => q.code === 9001)?.value ?? 2.5), "");
     tally(`LEADER ${shape ? "drawn" : "none"}`);
     return walkOut(w);
   };
