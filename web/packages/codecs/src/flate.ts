@@ -78,10 +78,19 @@ let fixedDist: Table | null = null;
 export function inflate(z: Uint8Array): Uint8Array {
   if (z.length < 2 || (z[0] & 0x0f) !== 8 || ((z[0] << 8) | z[1]) % 31 !== 0) throw new Error("not a zlib stream");
   if (z[1] & 0x20) throw new Error("the zlib stream needs a preset dictionary");
-  return inflateBlocks(z, 2, NO_BYTES);
+  return inflateBlocks(z, 2, NO_BYTES, MAX_INFLATED_BYTES);
 }
 
+/**
+ * The most a stream may inflate to: 1 GB. A packed file of a few megabytes can hold far more than that once inflated
+ * (a zip bomb), and inflating it without a limit runs the browser out of memory instead of refusing the file.
+ */
+export const MAX_INFLATED_BYTES = 1 << 30;
+
 const NO_BYTES = new Uint8Array(0);
+
+/** the error a stream gets when it inflates past its limit (the same words as flate.rs gives) */
+const INFLATED_TOO_BIG = "it inflates to more than 1 GB";
 
 /**
  * The bytes a raw deflate stream (RFC 1951: blocks, no zlib or gzip header) inflates to. `dictionary` is what came
@@ -89,11 +98,16 @@ const NO_BYTES = new Uint8Array(0);
  * before it); it is not part of what is returned. Throws on a damaged stream.
  */
 export function inflateRaw(raw: Uint8Array, dictionary: Uint8Array = NO_BYTES): Uint8Array {
-  return inflateBlocks(raw, 0, dictionary);
+  return inflateBlocks(raw, 0, dictionary, MAX_INFLATED_BYTES);
+}
+
+/** inflateRaw with its own limit on the bytes it may give back (refused above it, as MAX_INFLATED_BYTES is). */
+export function inflateRawWithin(raw: Uint8Array, dictionary: Uint8Array, limit: number): Uint8Array {
+  return inflateBlocks(raw, 0, dictionary, limit);
 }
 
 /** The deflate blocks of `z` from byte `start`, inflated after `dictionary`; the bytes after the dictionary. */
-function inflateBlocks(z: Uint8Array, start: number, dictionary: Uint8Array): Uint8Array {
+function inflateBlocks(z: Uint8Array, start: number, dictionary: Uint8Array, limit: number): Uint8Array {
   let pos = start;
   let buf = 0;
   let have = 0;
@@ -129,6 +143,7 @@ function inflateBlocks(z: Uint8Array, start: number, dictionary: Uint8Array): Ui
   out.set(dictionary);
   let n = dictionary.length;
   const room = (k: number): void => {
+    if (n + k > limit) throw new Error(INFLATED_TOO_BIG);
     if (n + k <= out.length) return;
     let size = out.length * 2;
     while (size < n + k) size *= 2;

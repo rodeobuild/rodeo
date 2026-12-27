@@ -1,5 +1,5 @@
 {
   "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
-  "sources": "e7c71c571a4c030e5e5904ea6acb5801871a42f7a8368c30e6cdcab2b1eec1ac",
-  "wasm": "100d85b0a153e0f70f3af4c1ae1291cdc07fa83f42ad0003b871d17506fa8d0e"
+  "sources": "b0478c9acd3fe65a301ba8c21da7b6288229c77acc3c95302d1e263bb4438e9e",
+  "wasm": "a500680d14dfedb34538c4b268c140415306289f598f387df106bac06d6e3be1"
 }

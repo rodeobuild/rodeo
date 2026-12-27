@@ -226,17 +226,23 @@ pub fn inflate(z: &[u8]) -> Result<Vec<u8>, String> {
     if z[1] & 0x20 != 0 {
         return Err("the zlib stream needs a preset dictionary".into());
     }
-    inflate_blocks(z, 2, &[])
+    inflate_blocks(z, 2, &[], MAX_INFLATED)
 }
+
+/// The most a stream may inflate to: 1 GB (flate.ts's MAX_INFLATED_BYTES). Past it a stream is refused, not inflated.
+pub const MAX_INFLATED: usize = 1 << 30;
+
+/// The error a stream gets when it inflates past its limit (flate.ts's INFLATED_TOO_BIG).
+const INFLATED_TOO_BIG: &str = "it inflates to more than 1 GB";
 
 /// The bytes a raw deflate stream (RFC 1951: blocks, no zlib or gzip header) inflates to. `dictionary` is what came
 /// before it, which its back-references may reach into; it is not part of what is returned. Fails on a damaged stream.
 pub fn inflate_raw(raw: &[u8], dictionary: &[u8]) -> Result<Vec<u8>, String> {
-    inflate_blocks(raw, 0, dictionary)
+    inflate_blocks(raw, 0, dictionary, MAX_INFLATED)
 }
 
 /// The deflate blocks of `z` from byte `start`, inflated after `dictionary`: the bytes after the dictionary.
-fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, String> {
+fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     let mut bits = Bits { z, pos: start, buf: 0, have: 0 };
     let mut out: Vec<u8> = Vec::with_capacity(1024.max(dictionary.len() + z.len() * 4));
     out.extend_from_slice(dictionary);
@@ -264,6 +270,9 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
             if bits.pos + len > z.len() {
                 return Err("the zlib stream ends early".into());
             }
+            if out.len() + len > limit {
+                return Err(INFLATED_TOO_BIG.into());
+            }
             out.extend_from_slice(&z[bits.pos..bits.pos + len]);
             bits.pos += len;
             continue;
@@ -284,6 +293,9 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
         loop {
             let sym = bits.sym(lit).ok_or(BAD_CODE)? as usize;
             if sym < 256 {
+                if out.len() >= limit {
+                    return Err(INFLATED_TOO_BIG.into());
+                }
                 out.push(sym as u8);
             } else if sym == 256 {
                 break;
@@ -303,6 +315,9 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
                 }
                 // the `len` bytes from `d` back, in runs: what is copied repeats every d bytes, so each run may be
                 // as long as everything from the source on (d, 2d, 4d...)
+                if out.len() + len > limit {
+                    return Err(INFLATED_TOO_BIG.into());
+                }
                 let src = out.len() - d;
                 let mut left = len;
                 while left > 0 {

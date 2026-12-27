@@ -4,7 +4,7 @@
 // complete code, or zlib refuses the stream ("invalid literal/lengths set") while Rodeo's own inflate reads it.
 
 import { deflateRawSync, inflateRawSync, inflateSync } from "node:zlib";
-import { deflate, inflate, inflateRaw } from "./flate.ts";
+import { deflate, inflate, inflateRaw, inflateRawWithin, MAX_INFLATED_BYTES } from "./flate.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -103,6 +103,28 @@ check(zlibReads(deflate(new Uint8Array(70_000).fill(65)), new Uint8Array(70_000)
   check(b1 && b2, "a code-length code with more codes than room is refused, as zlib refuses it");
   const [c1, c2] = refused(pack([...header, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
   check(c1 && c2, "a code-length code with room left over is refused, as zlib refuses it");
+}
+
+// the output limit: a stream that inflates past it is refused with the reason, not inflated until memory runs out.
+// Zeros (matches, a zip bomb's shape) and random bytes (stored blocks) each give a stream far smaller than its output.
+{
+  const zeros = new Uint8Array(deflateRawSync(new Uint8Array(4 << 20)));
+  const noise = new Uint8Array(1 << 20);
+  for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24 ^ (i >>> 7);
+  const stored = new Uint8Array(deflateRawSync(noise, { level: 0 }));
+  const refused = (f: () => unknown): string => {
+    try {
+      f();
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  check(refused(() => inflateRawWithin(zeros, new Uint8Array(0), 1 << 20)) === "it inflates to more than 1 GB", "zeros past the limit: refused with the reason");
+  check(same(inflateRawWithin(zeros, new Uint8Array(0), 8 << 20), new Uint8Array(4 << 20)), "zeros under the limit: all four MB come back");
+  check(refused(() => inflateRawWithin(stored, new Uint8Array(0), 512 << 10)) === "it inflates to more than 1 GB", "stored blocks past the limit: refused");
+  check(same(inflateRawWithin(stored, new Uint8Array(0), 2 << 20), noise), "stored blocks under the limit: the same bytes");
+  check(MAX_INFLATED_BYTES === 1 << 30, "the limit a file gets is 1 GB");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
