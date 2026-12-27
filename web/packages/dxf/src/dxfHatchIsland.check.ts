@@ -83,5 +83,32 @@ check(islandRings([[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]], 0).length 
 check(islandRings(normal, 9).length === 4, "islandRings keeps every loop for an unknown style");
 check(islandRings([], 1).length === 0, "islandRings of no loops is empty");
 
+// an edge loop (flags 0) whose line edges are listed out of order, each the wrong way round: joined end to end it is
+// the square again, not a bow tie (an associative hatch lists its edges in their source objects' order)
+function lineLoop(edges: [number, number, number, number][]): Pair[] {
+  const out: Pair[] = [{ code: 92, value: "0" }, { code: 93, value: String(edges.length) }];
+  for (const [x0, y0, x1, y1] of edges) {
+    out.push({ code: 72, value: "1" }, { code: 10, value: String(x0) }, { code: 20, value: String(y0) });
+    out.push({ code: 11, value: String(x1) }, { code: 21, value: String(y1) });
+  }
+  return out;
+}
+const walked: [number, number, number, number][] = [
+  [0, 0, 10, 0],
+  [10, 0, 10, 10],
+  [10, 10, 0, 10],
+  [0, 10, 0, 0],
+];
+const shuffled: [number, number, number, number][] = [walked[1], walked[3], walked[0], [0, 10, 10, 10]];
+const area = (r: Pt[]): number => Math.abs(r.reduce((s, p, i) => s + (r[(i + 1) % r.length].x - p.x) * (r[(i + 1) % r.length].y + p.y), 0)) / 2;
+const edgeLoop = (edges: [number, number, number, number][]): Entry => ({
+  type: "HATCH",
+  pairs: [{ code: 70, value: "1" }, { code: 91, value: "1" }, ...lineLoop(edges), { code: 76, value: "1" }],
+});
+const w = hatchOf(edgeLoop(walked)).rings;
+check(w.length === 1 && w[0].length === 4 && area(w[0]) === 100, "a walked edge loop is the 10 by 10 square");
+const s = hatchOf(edgeLoop(shuffled)).rings;
+check(s.length === 1 && s[0].length === 4 && area(s[0]) === 100, "edges listed out of order and turned round join to the same square");
+
 console.log(failures === 0 ? "all pass" : `${failures} failed`);
 if (failures) process.exit(1);

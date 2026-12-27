@@ -2996,24 +2996,63 @@ export function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: bool
   return out;
 }
 
-/** A loop's edges joined end to end, each turned round when its far end is the one that meets the last. */
+/**
+ * A loop's edges joined end to end. An associative HATCH lists its edges in the order of their source objects, not
+ * walked round the loop, so the next edge is the unused one whose end is nearest either end of the chain, turned
+ * round as it needs (SketchCraft-style reassembly, OpenCADStudio 2f96f7bfc). In a walked loop that is the next edge
+ * in the file, at distance zero, so the joined loop is the same as before.
+ */
 export function chain(pieces: readonly Pt[][]): Pt[] {
   const d2 = (a: Pt, b: Pt): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-  const out: Pt[] = [];
-  pieces.forEach((piece, k) => {
-    let run = piece;
-    if (k === 0 && pieces.length > 1) {
-      // the first edge runs towards whichever end of the second it is nearer
-      const next = pieces[1];
-      const end = piece[piece.length - 1];
-      const start = piece[0];
-      const near = (p: Pt): number => Math.min(d2(p, next[0]), d2(p, next[next.length - 1]));
-      if (near(start) < near(end)) run = [...piece].reverse();
-    } else if (out.length > 0 && d2(out[out.length - 1], piece[piece.length - 1]) < d2(out[out.length - 1], piece[0])) {
-      run = [...piece].reverse();
+  if (pieces.length === 0) return [];
+  const used = pieces.map(() => false);
+  let first = pieces[0];
+  if (pieces.length > 1) {
+    // the first edge runs towards whichever end of the second it is nearer
+    const next = pieces[1];
+    const end = first[first.length - 1];
+    const start = first[0];
+    const near = (p: Pt): number => Math.min(d2(p, next[0]), d2(p, next[next.length - 1]));
+    if (near(start) < near(end)) first = [...first].reverse();
+  }
+  let out: Pt[] = [];
+  for (const p of first) if (out.length === 0 || !same(out[out.length - 1], p)) out.push(p);
+  used[0] = true;
+  for (let step = 1; step < pieces.length; step++) {
+    const head = out[0];
+    const tail = out[out.length - 1];
+    // the nearest unused edge end: 0 tail to start, 1 tail to end, 2 head to start, 3 head to end
+    let best = -1;
+    let bestSide = 0;
+    let bestD = Infinity;
+    pieces.forEach((piece, k) => {
+      if (used[k] || piece.length === 0) return;
+      const ends = [piece[0], piece[piece.length - 1]];
+      [tail, tail, head, head].forEach((c, side) => {
+        const d = d2(c, ends[side % 2]);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+          bestSide = side;
+        }
+      });
+    });
+    if (best < 0) break;
+    used[best] = true;
+    const piece = pieces[best];
+    const atTail = bestSide < 2;
+    // a tail join runs the edge from its start, a head join from its end
+    const reversed = bestSide % 2 === 0 ? !atTail : atTail;
+    const run = reversed ? [...piece].reverse() : piece;
+    if (atTail) {
+      for (const p of run) if (!same(out[out.length - 1], p)) out.push(p);
+    } else {
+      const merged: Pt[] = [];
+      for (const p of run) if (merged.length === 0 || !same(merged[merged.length - 1], p)) merged.push(p);
+      for (const p of out) if (!same(merged[merged.length - 1], p)) merged.push(p);
+      out = merged;
     }
-    for (const p of run) if (out.length === 0 || !same(out[out.length - 1], p)) out.push(p);
-  });
+  }
   if (out.length > 1 && same(out[0], out[out.length - 1])) out.pop();
   return out;
 }

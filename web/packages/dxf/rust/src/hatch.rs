@@ -272,32 +272,79 @@ pub fn chain(pieces: &[Vec<Pt>]) -> Result<Vec<Pt>, String> {
     if pieces.iter().any(|p| p.is_empty()) {
         return Err(to_typescript("an edge with no points"));
     }
+    if pieces.is_empty() {
+        return Ok(Vec::new());
+    }
     let d2 = |a: Pt, b: Pt| js::pow(a.x - b.x, 2.0) + js::pow(a.y - b.y, 2.0);
+    let mut used = vec![false; pieces.len()];
+    // the first edge runs towards whichever end of the second it is nearer
+    let mut first: Vec<Pt> = pieces[0].clone();
+    if pieces.len() > 1 {
+        let next = &pieces[1];
+        let end = pieces[0][pieces[0].len() - 1];
+        let start = pieces[0][0];
+        let near = |p: Pt| js::min(d2(p, next[0]), d2(p, next[next.len() - 1]));
+        if near(start) < near(end) {
+            first.reverse();
+        }
+    }
     let mut out: Vec<Pt> = Vec::new();
-    for (k, piece) in pieces.iter().enumerate() {
-        let mut run: Vec<Pt> = piece.clone();
-        if k == 0 && pieces.len() > 1 {
-            // the first edge runs towards whichever end of the second it is nearer
-            let next = &pieces[1];
-            let end = piece[piece.len() - 1];
-            let start = piece[0];
-            let near = |p: Pt| js::min(d2(p, next[0]), d2(p, next[next.len() - 1]));
-            if near(start) < near(end) {
-                run.reverse();
+    for p in first {
+        if out.last().map_or(true, |l| !same(*l, p)) {
+            out.push(p);
+        }
+    }
+    used[0] = true;
+    // the next edge is the unused one whose end is nearest either end of the chain (read.ts chain)
+    for _ in 1..pieces.len() {
+        let head = out[0];
+        let tail = out[out.len() - 1];
+        let mut best: Option<usize> = None;
+        let mut best_side = 0usize;
+        let mut best_d = f64::INFINITY;
+        for (k, piece) in pieces.iter().enumerate() {
+            if used[k] {
+                continue;
             }
-        } else if let Some(last) = out.last().copied() {
-            if d2(last, piece[piece.len() - 1]) < d2(last, piece[0]) {
-                run.reverse();
+            let ends = [piece[0], piece[piece.len() - 1]];
+            for side in 0..4usize {
+                let c = if side < 2 { tail } else { head };
+                let d = d2(c, ends[side % 2]);
+                if d < best_d {
+                    best_d = d;
+                    best = Some(k);
+                    best_side = side;
+                }
             }
         }
-        for p in run {
-            let fresh = match out.last() {
-                None => true,
-                Some(l) => !same(*l, p),
-            };
-            if fresh {
-                out.push(p);
+        let Some(k) = best else { break };
+        used[k] = true;
+        let piece = &pieces[k];
+        let at_tail = best_side < 2;
+        let reversed = if best_side % 2 == 0 { !at_tail } else { at_tail };
+        let mut run: Vec<Pt> = piece.clone();
+        if reversed {
+            run.reverse();
+        }
+        if at_tail {
+            for p in run {
+                if out.last().map_or(true, |l| !same(*l, p)) {
+                    out.push(p);
+                }
             }
+        } else {
+            let mut merged: Vec<Pt> = Vec::new();
+            for p in run {
+                if merged.last().map_or(true, |l| !same(*l, p)) {
+                    merged.push(p);
+                }
+            }
+            for p in out.iter().copied() {
+                if merged.last().map_or(true, |l| !same(*l, p)) {
+                    merged.push(p);
+                }
+            }
+            out = merged;
         }
     }
     if out.len() > 1 && same(out[0], out[out.len() - 1]) {
