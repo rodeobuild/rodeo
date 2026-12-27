@@ -60,8 +60,8 @@ fn see_through(faces: Vec<Vec<f64>>) -> Value {
     Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).set("color", Value::Undefined).0)
 }
 
-/// A profile's parts, read once per stage and kept for every member of it: each part's rings (centred on the profile's
-/// bounds, cleaned, in mm) and its building material, plus its paint once it is first needed.
+/// A profile's parts, read once per stage and kept for every member of it: each part's rings (about the profile's own
+/// origin, cleaned, in mm) and its building material, plus its paint once it is first needed.
 struct PartGeom {
     rings: Vec<Vec<P>>,
     material: Value,
@@ -74,13 +74,14 @@ struct ProfileGeom {
     parts: Vec<PartGeom>,
 }
 
-/// The profile geometries of one stage, keyed by the address of the profile's Value (they live in the stage's input).
-type ProfileCache = HashMap<usize, ProfileGeom>;
+/// The profile geometries of one stage, keyed by the address of the profile's Value (they live in the stage's input) and by
+/// whether its x is turned round.
+type ProfileCache = HashMap<(usize, bool), ProfileGeom>;
 
-/// A profile's parts as building.ts reads them for every member: each contour's points and arcs, the rings' centre over all
-/// points, and each ring moved by it.
-fn profile_geometry<'c>(cache: &'c mut ProfileCache, pr: &Value) -> R<&'c mut ProfileGeom> {
-    let key = pr as *const Value as usize;
+/// A profile's parts as building.ts reads them for every member: each contour's points and arcs, and each ring with its x the
+/// way `across` (1 or -1) says.
+fn profile_geometry<'c>(cache: &'c mut ProfileCache, pr: &Value, across: f64) -> R<&'c mut ProfileGeom> {
+    let key = (pr as *const Value as usize, across < 0.0);
     match cache.entry(key) {
         std::collections::hash_map::Entry::Occupied(e) => Ok(e.into_mut()),
         std::collections::hash_map::Entry::Vacant(v) => {
@@ -96,16 +97,11 @@ fn profile_geometry<'c>(cache: &'c mut ProfileCache, pr: &Value) -> R<&'c mut Pr
                 raw.push(rings);
                 materials.push(part.get("buildingMaterial").clone());
             }
-            let all: Vec<&P> = raw.iter().flatten().flatten().collect();
             let mut parts = Vec::new();
-            let has_points = !all.is_empty();
+            let has_points = raw.iter().flatten().any(|ring| !ring.is_empty());
             if has_points {
-                let xs: Vec<f64> = all.iter().map(|p| p.x).collect();
-                let ys: Vec<f64> = all.iter().map(|p| p.y).collect();
-                let cx = (js::min_of(&xs) + js::max_of(&xs)) / 2.0;
-                let cy = (js::min_of(&ys) + js::max_of(&ys)) / 2.0;
                 for (rings, material) in raw.iter().zip(materials) {
-                    let moved: Vec<Vec<P>> = rings.iter().map(|ring| clean_ring(&ring.iter().map(|p| P { x: p.x - cx, y: p.y - cy }).collect::<Vec<P>>())).collect();
+                    let moved: Vec<Vec<P>> = rings.iter().map(|ring| clean_ring(&ring.iter().map(|p| P { x: p.x * across, y: p.y }).collect::<Vec<P>>())).collect();
                     parts.push(PartGeom { rings: moved, material, paint: None });
                 }
             }
@@ -115,8 +111,10 @@ fn profile_geometry<'c>(cache: &'c mut ProfileCache, pr: &Value) -> R<&'c mut Pr
 }
 
 /// building.ts's memberBodies: a member's bodies along `from` → `to`: a profile part by part in their materials, else its
-/// section's box or cylinder, or the see-through box of its profile's bounds. None when the member has no body.
-fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut ProfileCache, from: V3, to: V3, seg: &Value, turn_by: f64) -> R<Option<Vec<Value>>> {
+/// section's box or cylinder, or the see-through box of its profile's bounds. A profile's own origin is on that line, its x
+/// the way `across` says. None when the member has no body.
+#[allow(clippy::too_many_arguments)]
+fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut ProfileCache, from: V3, to: V3, seg: &Value, turn_by: f64, across: f64) -> R<Option<Vec<Value>>> {
     let section = seg.get("section");
     let surface = seg.get("surface");
     // materialOfSurface(seg.surface) !== undefined ? paintOf(seg.surface) : paintOf(buildingMaterials' surface of seg.material ?? -1)
@@ -137,7 +135,7 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut Profil
             None
         };
         if let Some(pr) = profile {
-            let geom = profile_geometry(cache, pr)?;
+            let geom = profile_geometry(cache, pr, across)?;
             if geom.has_points {
                 let mut bodies: Vec<Value> = Vec::new();
                 for part in geom.parts.iter_mut() {
@@ -206,30 +204,26 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         let z0 = fnum(&setup.elevation(&storey)?);
         let seg: &Value = strict_list(b.get("segments"))?.first().unwrap_or(&undef);
         let section: &Value = seg.get("section");
-        // the section's centre line: from Archicad's cache, else the reference line raised by the anchor
+        // the section's middle line: from Archicad's cache, else the reference line moved by the anchor
         let (from, to): (V3, V3) = if truthy(b.get("axis")) {
             let ax = need(b.get("axis"))?;
             let (ab, ae) = (ax.get("begin"), ax.get("end"));
             ([field(ab, "x") * M, field(ab, "y") * M, z0 + field(ab, "z") * M], [field(ae, "x") * M, field(ae, "y") * M, z0 + field(ae, "z") * M])
         } else {
-            let depth = match section.get("kind").as_str() {
-                Some("rectangular") => field(section, "height"),
-                Some("circular") => field(section, "diameter"),
-                _ => 0.0,
-            };
-            let row = (field(b, "anchor") / 3.0).floor();
-            let z = z0 + (field(b, "level") + if row == 0.0 { depth / 2.0 } else if row == 2.0 { -depth / 2.0 } else { 0.0 }) * M;
-            let len = js::hypot2(field(b.get("end"), "x") - field(b.get("begin"), "x"), field(b.get("end"), "y") - field(b.get("begin"), "y")) * M;
-            (
-                [field(b.get("begin"), "x") * M, field(b.get("begin"), "y") * M, z],
-                [field(b.get("end"), "x") * M, field(b.get("end"), "y") * M, z + js::tan(field(b, "slant")) * len],
-            )
+            let middle = anchor_middle(section, field(b, "anchor"), truthy(b.get("mirrored")));
+            let (bx, by, ex, ey) = (field(b.get("begin"), "x"), field(b.get("begin"), "y"), field(b.get("end"), "x"), field(b.get("end"), "y"));
+            let z = z0 + (field(b, "level") + middle.y) * M;
+            let (dx, dy) = (ex - bx, ey - by);
+            let len = js::hypot2(dx, dy);
+            let right = if len != 0.0 && !len.is_nan() { P { x: (dy / len) * middle.x, y: (-dx / len) * middle.x } } else { P { x: 0.0, y: 0.0 } };
+            ([(bx + right.x) * M, (by + right.y) * M, z], [(ex + right.x) * M, (ey + right.y) * M, z + js::tan(field(b, "slant")) * len * M])
         };
         // a curved beam: its centre line along the arc, in pieces of at most 5 degrees
         let along: Vec<V3> = if truthy(b.get("arc")) { arc_points(from, to, fnum(b.get("arc"))) } else { vec![from, to] };
         let mut pieces: Vec<Option<Vec<Value>>> = Vec::new();
         for w in along.windows(2) {
-            pieces.push(member_bodies(setup, &profiles, &mut cache, w[0], w[1], seg, 0.0)?);
+            // the member's own x is to the left of the line
+            pieces.push(member_bodies(setup, &profiles, &mut cache, w[0], w[1], seg, 0.0, if truthy(b.get("mirrored")) { 1.0 } else { -1.0 })?);
         }
         if pieces.iter().any(|p| p.is_none()) {
             setup.skip("beams with no section", 1.0);
@@ -276,13 +270,21 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
             Value::Undefined | Value::Null => &null,
             s => s,
         };
-        let origin = col.get("origin");
-        let o = P { x: field(origin, "x") * M, y: field(origin, "y") * M };
         // a column that leans runs along its axis as Archicad last drew it (the 3D cache)
         let ax = col.get("axis");
         if matches!(ax, Value::Undefined) {
             return Err(rodeo_format::wasm::to_typescript("a column whose axis is missing"));
         }
+        // its section's middle in plan: the cache's, else the origin moved by the anchor
+        let rotation = field(col, "rotation");
+        let origin = col.get("origin");
+        let o = if truthy(ax) {
+            P { x: field(ax.get("begin"), "x") * M, y: field(ax.get("begin"), "y") * M }
+        } else {
+            let middle = anchor_middle(section, field(col, "anchor"), truthy(col.get("mirrored")));
+            let (cos, sin) = (js::cos(rotation), js::sin(rotation));
+            P { x: (field(origin, "x") + middle.x * cos - middle.y * sin) * M, y: (field(origin, "y") + middle.x * sin + middle.y * cos) * M }
+        };
         let leans = !matches!(ax, Value::Null) && js::hypot2(field(ax.get("end"), "x") - field(ax.get("begin"), "x"), field(ax.get("end"), "y") - field(ax.get("begin"), "y")) > 1e-3;
         if !truthy(ax) && truthy(col.get("slant")) && (field(col, "slant") - std::f64::consts::PI / 2.0).abs() > 1e-6 {
             setup.approx("slanted columns with no 3D of their own stand upright");
@@ -290,9 +292,8 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         let from: V3 = if leans { [field(ax.get("begin"), "x") * M, field(ax.get("begin"), "y") * M, e0 + field(ax.get("begin"), "z") * M] } else { [o.x, o.y, bottom] };
         let to: V3 = if leans { [field(ax.get("end"), "x") * M, field(ax.get("end"), "y") * M, e0 + field(ax.get("end"), "z") * M] } else { [o.x, o.y, bottom + height] };
         // a leaning member's section frame starts square to its lean, an upright one's at plan x
-        let rotation = field(col, "rotation");
         let turn = if leans { rotation - js::atan2(field(ax.get("end"), "x") - field(ax.get("begin"), "x"), -(field(ax.get("end"), "y") - field(ax.get("begin"), "y"))) } else { rotation };
-        let bodies = if height > 0.0 { member_bodies(setup, &profiles, &mut cache, from, to, seg, turn)? } else { None };
+        let bodies = if height > 0.0 { member_bodies(setup, &profiles, &mut cache, from, to, seg, turn, if truthy(col.get("mirrored")) { -1.0 } else { 1.0 })? } else { None };
         let Some(bodies) = bodies else {
             setup.skip("columns with no section", 1.0);
             continue;
@@ -324,6 +325,19 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         }
     }
     Ok(())
+}
+
+/// anchorMiddle: where a beam's or column's section has its middle, from the point its anchor (0..8: rows from the top, each
+/// left to right) is on, x to the right and y up, in the section's own units; a profile has its own origin there (0, 0).
+pub fn anchor_middle(s: &Value, anchor: f64, mirrored: bool) -> P {
+    let (w, h) = match s.get("kind").as_str() {
+        Some("rectangular") => (field(s, "width"), field(s, "height")),
+        Some("circular") => (field(s, "diameter"), field(s, "diameter")),
+        _ => (0.0, 0.0),
+    };
+    let (col, row) = (anchor % 3.0, (anchor / 3.0).floor());
+    let x = if col == 0.0 { w / 2.0 } else if col == 2.0 { -w / 2.0 } else { 0.0 };
+    P { x: if mirrored { -x } else { x }, y: if row == 0.0 { -h / 2.0 } else if row == 2.0 { h / 2.0 } else { 0.0 } }
 }
 
 /// A drawing item as archicadBuilding's draw makes it (no gradient, line or symbol).

@@ -31,12 +31,19 @@
 // reference line begin x,y and end x,y, the arc angle (0 straight, else the curved beam's central
 // angle), a u32, attributes and pens, and at +0x61 the slant angle (0 level, positive rising toward
 // the end; found where the 3D cache's end is higher by tan(slant)·length). The anchor (i32, 0..8,
-// the section point on the reference line) opens the block before the header (in 25 at block+97,
-// else block+1); 16 bytes on, a byte says whether the 3D cache follows: 01 00 01 00 01 00 00 00 01
+// the point of the section that is on the reference line, in rows from the top, each left to right
+// looking along the beam) opens the block before the header (at block+97 in 25 and 27's 522-byte and
+// 23's 113-byte blocks, whose first 97 bytes are 0, else block+1: 26 has its layout 28's block); 16
+// bytes on, a byte says whether the 3D cache follows: 01 00 01 00 01 00 00 00 01
 // 00 then four 3D points: the reference line begin and end (z = level and level + slant rise) and
-// the same line moved to the section's centre (z + height/2 for anchors 0-2, - height/2 for 6-8, 0
-// for 3-5; that is the evidence for which row is which). Some Archicad 25 beams and columns have no
-// cache (a 0x72-byte block).
+// the same line moved sideways to the section's centre, but up or down the wrong way (z + height/2
+// for anchors 0-2, - height/2 for 6-8, 0 for 3-5): Archicad's own live sections and elevations draw
+// every rectangular beam hanging under its line for 0-2 and standing on it for 6-8, in all six
+// public projects compared (2026-12-27), and sideways where the cache has it. At +0x5f a flag
+// mirrors the section left to right (it agrees with the cache in all 136 beams off their middle).
+// A complex profile stands with its own origin on the line, whatever the anchor, its x to the
+// right of the line, or to the left where mirrored; the cache then has no shift. Some beams and
+// columns have no cache (0x72- and 876-byte blocks).
 //
 // Segments. A beam owns its segments (link type a72c76d5…, in order; a column 21864427…). A
 // segment's class data (in 29 after the same 16 + 4 + m bytes, in 28 after 4 + m) is u32 n, `01 00 01 00 00 00`, two
@@ -64,7 +71,10 @@
 // top-linked story), the height (meaningful when the top isn't linked), the bottom offset (from the
 // home story), the slant direction angle, the origin x,y, pen/attributes, two f64 (0.08), at +0x4f
 // the slant angle (π/2 upright) and at +0x57 the axis rotation (the 3D cache's local axes are cos/sin
-// of it). The top-linked story is a link (2dbcbe5e…) to an EDB::FloorIndirection whose own link
+// of it). At +0x4d a flag mirrors the section left to right. The anchor is the point of the section
+// that stands on the origin, rows from the back (y) to the front, each left to right, and the cache's
+// second pair of points is the middle's line (all 92 of the columns off their middle in two public
+// projects, as their sections draw them); a complex profile stands with its own origin there. The top-linked story is a link (2dbcbe5e…) to an EDB::FloorIndirection whose own link
 // (805bf9ba…) is the EDB::Floor; columns without it are not top-linked and their height is the
 // stored one. The block before the header is a beam's (anchor, cache with bottom and top points), so
 // the cached height is the distance between them.
@@ -315,9 +325,11 @@ export interface Beam extends ElementBase {
   readonly slant: number;
   /** central angle of a curved beam, 0 when straight */
   readonly arc: number;
-  /** section anchor 0..8 on the reference line (0-2 the section sits above it, 6-8 below, 3-5 centred) */
+  /** the section's point on the reference line, 0..8: rows from the top (0-2 the section hangs under the line, 6-8 it stands on it), each left to right looking along the beam */
   readonly anchor: number;
-  /** the section-centre line from the 3D cache (story-relative z), when the beam has one */
+  /** whether the section is mirrored left to right */
+  readonly mirrored: boolean;
+  /** the section's middle line (story-relative z) after the 3D cache, when the beam has one; a profile's origin line */
   readonly axis: { readonly begin: Point3; readonly end: Point3 } | null;
   /** segments in order (one for most beams) */
   readonly segments: readonly AssemblySegment[];
@@ -342,9 +354,12 @@ export interface Column extends ElementBase {
   readonly slant: number;
   /** the direction a slanted column leans */
   readonly slantDirection: number;
-  /** its axis from the 3D cache, bottom to top (story-relative z), when it has one */
+  /** its section's middle line from the 3D cache, bottom to top (story-relative z), when it has one; a profile's origin line */
   readonly axis: { readonly begin: Point3; readonly end: Point3 } | null;
+  /** the section's point on the origin, 0..8: rows from the back, each left to right */
   readonly anchor: number;
+  /** whether the section is mirrored left to right */
+  readonly mirrored: boolean;
   readonly segments: readonly AssemblySegment[];
 }
 
@@ -646,7 +661,10 @@ function elementStart(d: Uint8Array, f: Frame, withBlock: boolean): { header: nu
   if (withBlock) {
     if (p + 4 > f.end) return null;
     const n = u32(d, p);
-    anchor = f.version === 25 ? p + 4 + 97 : p + 5;
+    // 97 zeros come first in 23 to 25 and 27; 26, whose elements are laid out as 25's, has 28's block
+    let zeros = f.version === 25;
+    for (let q = p + 4; zeros && q < p + 4 + 97 && q < f.end; q++) zeros = d[q] === 0;
+    anchor = zeros ? p + 4 + 97 : p + 5;
     p += 4 + n;
   }
   if (f.version === 29) p += 4;
@@ -768,7 +786,7 @@ function id22(d: Uint8Array, at: number, to: number): { id: string; layer: numbe
  * geometry fields at E+9 (level), E+0x11 and E+0x19 (begin), E+0x21 and E+0x29 (end), E+0x31 (arc) and E+0x61 (slant),
  * with E = the class data start + 82 (the level, begin and end match 26 in all 11 beams at that E). Its ID is the
  * empty string at +35 in every beam; the 3D cache (the anchor and the axis) is not located in 22, so the axis is null
- * and the anchor 0. Its segments read as in 25 (their attribute references are not located in 22 either).
+ * and the anchor the middle (4, as all 11 of its 26 twin's). Its segments read as in 25 (their attribute references are not located in 22 either).
  */
 function readBeam22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, f: Frame): Beam | null {
   const d = o.data;
@@ -798,7 +816,8 @@ function readBeam22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObjec
     level,
     slant,
     arc,
-    anchor: 0,
+    anchor: 4,
+    mirrored: false,
     axis: null,
     segments,
   };
@@ -839,7 +858,9 @@ function readBeam(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
     slant,
     arc,
     anchor,
-    axis: pts ? { begin: pts[2], end: pts[3] } : null,
+    mirrored: d[e + 0x5f] !== 0,
+    // the cache's middle line, whose shift up or down is the wrong way round
+    axis: pts ? { begin: { ...pts[2], z: 2 * pts[0].z - pts[2].z }, end: { ...pts[3], z: 2 * pts[1].z - pts[3].z } } : null,
     segments,
   };
 }
@@ -850,7 +871,7 @@ function readBeam(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
  * it, at E = class data start + 97 (the top offset at E+4, as 26's +4, is -4.1 in both twins; the stored height at E+0xc,
  * the bottom offset at E+0x14, the slant direction at E+0x1c), are 25's fields moved: origin at E+0x2c and E+0x34 (26's
  * +0x24, +0x2c), slant at E+0x5f (26's +0x4f). Its rotation (0 in both twins) is not located in 22, so it reads as 0.
- * The 3D cache is not located, so the axis and height are null.
+ * The 3D cache is not located, so the axis and height are null, and the anchor the middle (4, as both twins').
  */
 function readColumn22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, f: Frame): Column | null {
   const d = o.data;
@@ -886,7 +907,8 @@ function readColumn22(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObj
     slant,
     slantDirection,
     axis: null,
-    anchor: 0,
+    anchor: 4,
+    mirrored: false,
     segments,
   };
 }
@@ -931,8 +953,9 @@ function readColumn(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObjec
     rotation,
     slant,
     slantDirection,
-    axis: pts ? { begin: pts[0], end: pts[1] } : null,
+    axis: pts ? { begin: pts[2], end: pts[3] } : null,
     anchor: i32(d, start.anchor),
+    mirrored: d[e + 0x4d] !== 0,
     segments,
   };
 }
@@ -983,7 +1006,8 @@ function readColumn21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObj
     slant,
     slantDirection,
     axis: null,
-    anchor: 0,
+    anchor: 4,
+    mirrored: false,
     segments,
   };
 }

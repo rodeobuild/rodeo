@@ -244,6 +244,7 @@ const structure = {
       slant: 0,
       arc: 0,
       anchor: 4,
+      mirrored: false,
       axis: null,
       // profile 93, which the project's attributes don't have: drawn from the segment's own copy, 0.24 m square
       segments: [{ guid: "bseg", section: { kind: "profile", profileObject: "p", profile: 93, parts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: [{ x: -0.12, y: -0.12 }, { x: 0.12, y: -0.12 }, { x: 0.12, y: 0.12 }, { x: -0.12, y: 0.12 }, { x: -0.12, y: -0.12 }], arcs: [] }] }] }, bounds: null, material: null, surface: 1 }],
@@ -269,18 +270,19 @@ const structure = {
       slantDirection: 0,
       axis: null,
       anchor: 4,
+      mirrored: false,
       segments: [{ guid: "seg", section: { kind: "rectangular", width: 0.3, height: 0.4 }, bounds: null, material: null, surface: 1 }],
     } as Column,
     // a column leaning as its 3D cache has it (3 m across for 4 m up), and one that keeps a slant but stands upright
     {
       ...base("lean", F0, 0, 1),
-      origin: { x: 8, y: 8 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 0, height: 5, rotation: 0, slant: Math.atan2(4, 3), slantDirection: 0, anchor: 4,
+      origin: { x: 8, y: 8 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 0, height: 5, rotation: 0, slant: Math.atan2(4, 3), slantDirection: 0, anchor: 4, mirrored: false,
       axis: { begin: { x: 8, y: 8, z: 0 }, end: { x: 11, y: 8, z: 4 } },
       segments: [{ guid: "lseg", section: { kind: "circular", diameter: 0.2 }, bounds: null, material: null, surface: 1 }],
     } as Column,
     {
       ...base("post", F0, 0, 1),
-      origin: { x: 9, y: 9 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 2, height: 2, rotation: 0, slant: (50 * Math.PI) / 180, slantDirection: 0, anchor: 4,
+      origin: { x: 9, y: 9 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 2, height: 2, rotation: 0, slant: (50 * Math.PI) / 180, slantDirection: 0, anchor: 4, mirrored: false,
       axis: { begin: { x: 9, y: 9, z: 0 }, end: { x: 9, y: 9, z: 2 } },
       segments: [{ guid: "pseg", section: { kind: "circular", diameter: 0.08 }, bounds: null, material: null, surface: 1 }],
     } as Column,
@@ -1100,6 +1102,63 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   check(whole!.filter((f) => f.length === 9).length === 8, "a revolved shell: its corners on the axis make triangles, not quads");
   const half = revolvedFaces({ matrix, revolved: { profile, closed: true, angle: Math.PI, segments: 4 } }, 0);
   check(half?.length === 6 + 2, `a part-revolved shell is capped at both ends (${half?.length} faces)`);
+}
+
+// where a beam's and a column's section stands on its line or point: by its anchor, either way round, and a profile by its
+// own origin (Archicad's own sections draw them so; the reader's cache has the height the wrong way round)
+{
+  const rect = { kind: "rectangular", width: 0.2, height: 0.4 };
+  // an L: 0 to 0.3 m across and 0.1 m down to 0.5 m up
+  const corner = [{ x: 0, y: -0.1 }, { x: 0.3, y: -0.1 }, { x: 0.3, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.5 }, { x: 0, y: 0.5 }, { x: 0, y: -0.1 }];
+  const profile = { kind: "profile", profileObject: "p", profile: null, parts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: corner, arcs: [] }] }] };
+  const member = (section: unknown) => [{ guid: "s", section, bounds: null, material: null, surface: 1 }];
+  const beamAt = (id: string, section: unknown, anchor: number, mirrored: boolean, axis: unknown = null) =>
+    ({ ...base(id, F0, 0, 1), begin: { x: 0, y: 30 }, end: { x: 4, y: 30 }, level: 2, slant: 0, arc: 0, anchor, mirrored, axis, segments: member(section) }) as unknown as Beam;
+  const columnAt = (id: string, section: unknown, anchor: number, mirrored: boolean, rotation = 0, axis: unknown = null) =>
+    ({ ...base(id, F0, 0, 1), origin: { x: 5, y: 5 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 2, height: 2, rotation, slant: Math.PI / 2, slantDirection: 0, axis, anchor, mirrored, segments: member(section) }) as unknown as Column;
+  const line = (x: number, y: number) => ({ begin: { x, y, z: 0 }, end: { x, y, z: 2 } });
+  const m = archicadBuilding(
+    {
+      ...read,
+      construction: { ...construction, walls: [], slabs: [], openings: [], roofs: [], meshes: [], morphs: [], shells: [] },
+      structure: {
+        ...structure,
+        curtainWalls: [],
+        beams: [beamAt("hung", rect, 1, false), beamAt("stood", rect, 7, false), beamAt("mid", rect, 4, false), beamAt("left", rect, 0, false), beamAt("leftm", rect, 0, true), beamAt("right", rect, 8, false), beamAt("ell", profile, 1, false), beamAt("ellm", profile, 7, true), beamAt("cached", rect, 0, false, { begin: { x: 0, y: 29.9, z: 1.8 }, end: { x: 4, y: 29.9, z: 1.8 } })],
+        columns: [columnAt("cmid", rect, 4, false), columnAt("cright", rect, 5, false), columnAt("crightm", rect, 5, true), columnAt("cback", rect, 1, false), columnAt("cturned", rect, 1, false, Math.PI / 2), columnAt("cell", profile, 5, false), columnAt("cellm", profile, 5, true), columnAt("ccached", rect, 5, false, 0, line(4.9, 5))],
+      },
+      libparts: { ...libparts, doors: [], windows: [], objects: [] },
+    } as unknown as ArchicadRead,
+    "Members.pla",
+    palette,
+  );
+  const span = (id: string): string => {
+    const f = m.objects.find((o) => o.name === id.toUpperCase())?.bodies.flatMap((b) => facesOf(b).flat()) ?? [];
+    const of = (k: number) => { const v = f.filter((_, i) => i % 3 === k); return `${Math.round(Math.min(...v))}..${Math.round(Math.max(...v))}`; };
+    return id.startsWith("c") && id !== "cached" ? `${of(0)} ${of(1)}` : `${of(1)} ${of(2)}`;
+  };
+  const rows: [string, string, string][] = [
+    ["hung", "29900..30100 1600..2000", "a beam held by its top's middle hangs under its line"],
+    ["stood", "29900..30100 2000..2400", "one held by its foot's middle stands on it"],
+    ["mid", "29900..30100 1800..2200", "one held by its middle is about it"],
+    ["left", "29800..30000 1600..2000", "one held by its top left hangs to the right of its line"],
+    ["leftm", "30000..30200 1600..2000", "and to the left when mirrored"],
+    ["right", "30000..30200 2000..2400", "one held by its foot's right stands to the left"],
+    ["ell", "29700..30000 1900..2500", "a profiled beam has its profile's origin on the line, its x to the right"],
+    ["ellm", "30000..30300 1900..2500", "and to the left when mirrored, whatever its anchor"],
+    ["cached", "29800..30000 1600..2000", "a beam with a cached middle line runs along it"],
+    ["cmid", "4900..5100 4800..5200", "a column held by its middle is about its point"],
+    ["cright", "4800..5000 4800..5200", "one held by its right is to the left of it"],
+    ["crightm", "5000..5200 4800..5200", "and to the right when mirrored"],
+    ["cback", "4900..5100 4600..5000", "one held by its back is in front of it"],
+    ["cturned", "5000..5400 4900..5100", "and turns about it"],
+    ["cell", "5000..5300 4900..5500", "a profiled column has its profile's origin on its point"],
+    ["cellm", "4700..5000 4900..5500", "and its x the other way when mirrored"],
+    ["ccached", "4800..5000 4800..5200", "a column with a cached middle stands on it"],
+  ];
+  for (const [id, wanted, what] of rows) check(span(id) === wanted, `${what} (${span(id)})`);
+  const plan = m.drawing.map((d) => (d.shape.kind === "polygon" ? d.shape.points : [])).filter((p) => p.length === 4);
+  check(plan.some((p) => near(Math.min(...p.map((q) => q.x)), 4800) && near(Math.max(...p.map((q) => q.x)), 5000)), "a column's outline in plan is where its body is");
 }
 
 // a project saved with every layer showing: a layer no working combination shows, and one whose elements only double another's

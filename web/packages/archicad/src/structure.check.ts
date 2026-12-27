@@ -146,15 +146,16 @@ const FACES = {
 const FLOOR = g();
 const pt = (x: number, y: number, z: number): Out => new Out().f64(x, y, z);
 
-function beam(v: Version, withCache: boolean, lead?: Out): { guid: string; segment: string } {
+function beam(v: Version, withCache: boolean, lead?: Out, as26 = false): { guid: string; segment: string } {
   const guid = g();
   const segment = g();
   const shape = g();
-  // the block: the anchor (here 1, the section above the line), then the 3D cache
-  const block = new Out().zeros(v === 25 ? 97 : 1).u32(1).zeros(12);
+  // the block: the anchor (here 1, the section hanging under the line), then the 3D cache, whose middle line is over it all
+  // the same, as Archicad has it; 26 has 25's elements with 28's block
+  const block = new Out().zeros(v === 25 && !as26 ? 97 : 1).u32(1).u8(0, 0, 0xca, 0, 0, 0x82, 0, 1, 0, 2, 0, 0);
   if (withCache) block.u8(1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0).u8(...pt(1, 2, 0.5).bytes, ...pt(4, 6, 0.5).bytes, ...pt(1, 2, 0.7).bytes, ...pt(4, 6, 0.7).bytes).f64(0, 5);
   else block.u8(0).zeros(40);
-  const post = new Out().u8(0).f64(0, 0.5, 1, 2, 4, 6, 0).u32(0).zeros(0x61 - 0x3d).f64(0.125).zeros(16);
+  const post = new Out().u8(0).f64(0, 0.5, 1, 2, 4, 6, 0).u32(0).zeros(0x5f - 0x3d).u8(v > 27 ? 1 : 0, 0).f64(0.125).zeros(16);
   add(
     CLASS.beam,
     guid,
@@ -181,6 +182,7 @@ beam(27, true);
 // the list as M2V House's beam has it: 01 00, a count of 2, then two GUIDs each after 06 00
 const guidList = new Out().u8(1, 0).u32(2).u8(1, 0).u32(2).u16(6).zeros(16).u8(1, 0, 0, 0).u16(6).zeros(16).u32(2);
 const listed = beam(25, false, guidList);
+const beam26 = beam(25, true, undefined, true);
 
 // ---- a column with a circular section and a linked top -----------------------------------------------
 
@@ -191,11 +193,12 @@ const INDIRECTION = g();
   const segment = g();
   const capital = g();
   const shape = g();
-  const block = new Out().zeros(1).u32(4).zeros(12).u8(1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0).u8(...pt(3, 3, 0.25).bytes, ...pt(3, 3, 3.25).bytes, ...pt(3, 3, 0.25).bytes, ...pt(3, 3, 3.25).bytes).f64(0, 3);
+  const block = new Out().zeros(1).u32(4).zeros(12).u8(1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0).u8(...pt(3, 3, 0.25).bytes, ...pt(3, 3, 3.25).bytes, ...pt(3.1, 2.9, 0.25).bytes, ...pt(3.1, 2.9, 3.25).bytes).f64(0, 3);
   const post = new Out()
     .u32(1)
     .f64(-0.1, 2.75, 0.25, 0, 3, 3)
-    .zeros(0x4f - 0x34)
+    .zeros(0x4d - 0x34)
+    .u8(1, 0)
     .f64(Math.PI / 2, 0.3)
     .zeros(200 - 0x5f);
   add(
@@ -525,7 +528,9 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
 
 {
   const r = readStructure(objects);
-  check(r.beams.length === 6 && r.problems.Beam === 1, "six beams read, the cut-short one counted under problems");
+  check(r.beams.length === 7 && r.problems.Beam === 1, "seven beams read, the cut-short one counted under problems");
+  const b26 = r.beams.find((x) => x.guid === beam26.guid);
+  check(!!b26 && b26.anchor === 1 && !!b26.axis && near(b26.axis.begin.z, 0.3) && near(b26.level, 0.5), "an Archicad 26 beam (25's layout, 28's block) reads its anchor and its middle line");
   const lb = r.beams.find((x) => x.guid === listed.guid);
   check(!!lb && lb.id === "B-25" && near(lb.level, 0.5) && near(lb.slant, 0.125) && lb.segments.length === 1, "a beam with a GUID list before its ID reads its ID and the fields after it");
   for (const [i, v] of ([25, 27, 28, 29] as const).entries()) {
@@ -541,7 +546,8 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       near(b.end.y, 6) &&
       near(b.slant, 0.125) &&
       b.anchor === 1 &&
-      (v === 25 ? b.axis === null : !!b.axis && near(b.axis.begin.z, 0.7)) &&
+      b.mirrored === v > 27 &&
+      (v === 25 ? b.axis === null : !!b.axis && near(b.axis.begin.z, 0.3) && near(b.axis.end.z, 0.3) && near(b.axis.end.x, 4)) &&
       b.segments.length === 1 &&
       b.segments[0].guid === beams[i].segment &&
       b.segments[0].material === 4 &&
@@ -551,7 +557,7 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       near(b.segments[0].section.height, 0.4) &&
       !!b.segments[0].bounds &&
       near(b.segments[0].bounds.maxY, 0.4);
-    check(ok, `Archicad ${v} beam: header, reference line, level, slant, anchor, ${v === 25 ? "no 3D cache" : "section axis"}, segment, material, surface, section, box`);
+    check(ok, `Archicad ${v} beam: header, reference line, level, slant, anchor, side, ${v === 25 ? "no 3D cache" : "section axis"}, segment, material, surface, section, box`);
   }
   const c = r.columns[0];
   check(
@@ -567,12 +573,16 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       c.topFloor === TOP_FLOOR &&
       near(c.slant, Math.PI / 2) &&
       near(c.rotation, 0.3) &&
+      c.mirrored &&
+      !!c.axis &&
+      near(c.axis.begin.x, 3.1) &&
+      near(c.axis.end.y, 2.9) &&
       c.segments[0]?.section?.kind === "circular" &&
       near(c.segments[0].section.diameter, 0.35) &&
       c.segments[0].material === 6 &&
       c.segments[0].surface === null &&
       c.segments[1]?.surface === 11,
-    "column: origin, offsets, stored and cached height, top story through its indirection, slant, rotation, circular section, material, a surface only where it overrides",
+    "column: origin, offsets, stored and cached height, top story through its indirection, slant, rotation, side, its middle's line, circular section, material, a surface only where it overrides",
   );
   const w = r.curtainWalls[0];
   const poly = w?.panels[0]?.polygon ?? [];

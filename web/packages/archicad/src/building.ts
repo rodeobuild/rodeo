@@ -1042,8 +1042,11 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
   const { skip, approx, storeyOf, elevation, categoryOf, classified, byFloor, paintOf, materialOfSurface, materialOfBuilding, buildingMaterials } = setup;
   const st = r.structure;
   const profiles = new Map(r.attributes.profiles.map((p) => [p.index, p]));
-  /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
-  const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
+  /**
+   * a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials, its own origin on
+   * that line and its x the way `across` (1 or −1) says; a profile not in the file is the see-through box of its bounds
+   */
+  const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number, across: number): Body[] | null => {
     const section = seg?.section ?? null;
     // the segment's own surface where it overrides, else its materials'
     const own = materialOfSurface(seg?.surface) !== undefined ? paintOf(seg?.surface) : null;
@@ -1076,24 +1079,25 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
     const z0 = elevation(storey);
     const seg = b.segments[0];
     const section = seg?.section;
-    // the section's centre line: from Archicad's cache, else the reference line raised by the anchor
+    // the section's middle line: from Archicad's cache, else the reference line moved by the anchor
     let from: Vec;
     let to: Vec;
     if (b.axis) {
       from = [b.axis.begin.x * M, b.axis.begin.y * M, z0 + b.axis.begin.z * M];
       to = [b.axis.end.x * M, b.axis.end.y * M, z0 + b.axis.end.z * M];
     } else {
-      const depth = section?.kind === "rectangular" ? section.height : section?.kind === "circular" ? section.diameter : 0;
-      const row = Math.floor(b.anchor / 3);
-      const z = z0 + (b.level + (row === 0 ? depth / 2 : row === 2 ? -depth / 2 : 0)) * M;
-      const len = Math.hypot(b.end.x - b.begin.x, b.end.y - b.begin.y) * M;
-      from = [b.begin.x * M, b.begin.y * M, z];
-      to = [b.end.x * M, b.end.y * M, z + Math.tan(b.slant) * len];
+      const middle = anchorMiddle(section ?? null, b.anchor, b.mirrored);
+      const z = z0 + (b.level + middle.y) * M;
+      const d = { x: b.end.x - b.begin.x, y: b.end.y - b.begin.y };
+      const len = Math.hypot(d.x, d.y);
+      const right = len ? { x: (d.y / len) * middle.x, y: (-d.x / len) * middle.x } : { x: 0, y: 0 };
+      from = [(b.begin.x + right.x) * M, (b.begin.y + right.y) * M, z];
+      to = [(b.end.x + right.x) * M, (b.end.y + right.y) * M, z + Math.tan(b.slant) * len * M];
     }
     // a curved beam: its centre line along the arc (counter-clockwise from begin to end where the angle is
     // positive, as a curved wall's; S-Office's chained ones meet tangent so), in pieces of at most 5°
     const along = b.arc ? arcPoints(from, to, b.arc) : [from, to];
-    const pieces = along.slice(1).map((p, k) => memberBodies(along[k], p, seg, 0));
+    const pieces = along.slice(1).map((p, k) => memberBodies(along[k], p, seg, 0, b.mirrored ? 1 : -1)); // the member's own x is to the left of the line
     const bodies = pieces.every(Boolean) ? pieces.flatMap((x) => x!) : null;
     if (!bodies) {
       skip("beams with no section");
@@ -1120,17 +1124,20 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
       col.height !== null ? col.height * M : topStorey !== undefined ? elevation(topStorey) + col.topOffset * M - bottom : col.storedHeight * M;
     const seg = col.segments[0];
     const section = seg?.section ?? null;
-    const o = { x: col.origin.x * M, y: col.origin.y * M };
     // A column that leans runs along its axis as Archicad last drew it (the 3D cache): its slant angle alone
     // doesn't say (Recreation's upright posts keep 50°), and the lean's direction follows its rotation.
     const ax = col.axis;
+    // its section's middle in plan: the cache's, else the origin moved by the anchor
+    const middle = anchorMiddle(section, col.anchor, col.mirrored);
+    const [cos, sin] = [Math.cos(col.rotation), Math.sin(col.rotation)];
+    const o = ax ? { x: ax.begin.x * M, y: ax.begin.y * M } : { x: (col.origin.x + middle.x * cos - middle.y * sin) * M, y: (col.origin.y + middle.x * sin + middle.y * cos) * M };
     const leans = ax !== null && Math.hypot(ax.end.x - ax.begin.x, ax.end.y - ax.begin.y) > 1e-3;
     if (!ax && col.slant && Math.abs(col.slant - Math.PI / 2) > 1e-6) approx("slanted columns with no 3D of their own stand upright");
     const from: Vec = leans ? [ax.begin.x * M, ax.begin.y * M, elevation(storey) + ax.begin.z * M] : [o.x, o.y, bottom];
     const to: Vec = leans ? [ax.end.x * M, ax.end.y * M, elevation(storey) + ax.end.z * M] : [o.x, o.y, bottom + height];
     // a leaning member's section frame starts square to its lean (memberFrame), an upright one's at plan x
     const turn = leans ? col.rotation - Math.atan2(ax.end.x - ax.begin.x, -(ax.end.y - ax.begin.y)) : col.rotation;
-    const bodies = height > 0 ? memberBodies(from, to, seg, turn) : null;
+    const bodies = height > 0 ? memberBodies(from, to, seg, turn, col.mirrored ? -1 : 1) : null;
     if (!bodies) {
       skip("columns with no section");
       continue;
@@ -3850,6 +3857,17 @@ export function placer(pl: { origin: { x: number; y: number; z: number }; matrix
 
 type Section = { kind: "rectangular"; width: number; height: number } | { kind: "circular"; diameter: number } | { kind: "profile"; profileObject: string | null; profile: number | null };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * Where a beam's or column's section has its middle, from the point its anchor (0..8: rows from the top, each left to right)
+ * is on, x to the right and y up, in the section's own units; a profile has its own origin there (0, 0).
+ */
+export function anchorMiddle(s: Section | null, anchor: number, mirrored: boolean): Pt {
+  const [w, h] = s?.kind === "rectangular" ? [s.width, s.height] : s?.kind === "circular" ? [s.diameter, s.diameter] : [0, 0];
+  const [col, row] = [anchor % 3, Math.floor(anchor / 3)];
+  const x = col === 0 ? w / 2 : col === 2 ? -w / 2 : 0;
+  return { x: mirrored ? -x : x, y: row === 0 ? -h / 2 : row === 2 ? h / 2 : 0 };
+}
 
 /** A member's body: its section along `from` → `to`; a profiled one is the box of its profile, drawn see-through. */
 export function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {

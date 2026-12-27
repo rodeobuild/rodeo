@@ -4,8 +4,8 @@
 // On the six public projects under ~/Desktop/openvwx-scratch/version-samples (pln and plan, recursively, never committed),
 // and on made-up structures over DEMO.pln's and Pavilion_Final.pla's reads: zero-length, slanted, curved, NaN and huge
 // coordinates, a profile that doesn't exist, a column on a missing story, zero-width sections, a curtain wall with no frames
-// or panels, and curtain walls with their frames' and panels' library parts. A curtain panel with its own library part
-// in a public project is handed over too (it runs GDL, which is G6c's). Run from web/:
+// or panels, curtain walls with their frames' and panels' library parts, and beams and columns on each of the nine anchors,
+// either side round, cached or not. Run from web/:
 //   npx tsx packages/archicad/src/archicadFrameWasm.check.ts </dev/null
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -140,6 +140,10 @@ if (demo && pavilion) {
     { ...beam, segments: [{ ...beam.segments[0], section: rect(0, 300) }] },
     { ...beam, axis: null, anchor: 0, segments: [{ ...beam.segments[0], section: rect(200, 400) }] },
     { ...beam, axis: null, anchor: 6, segments: [{ ...beam.segments[0], section: { kind: "circular", diameter: 250 } }] },
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap((anchor) => [
+      { ...beam, axis: null, anchor, mirrored: anchor % 2 === 0, slant: anchor * 0.05, begin: pt(1, 2), end: pt(4, 6 - anchor), segments: [{ ...beam.segments[0], section: rect(0.2, 0.4) }] },
+      { ...beam, axis: null, anchor, mirrored: anchor % 2 === 1, begin: pt(1, 2), end: pt(4, 6), arc: anchor * 0.1, segments: [{ ...beam.segments[0], section: { kind: "circular", diameter: 0.25 } }] },
+    ]),
     { ...beam, floor: 987654, story: 987654 },
     // a profile of its own parts (two parts, one with an arc and a hole's contour), and the project's first profile by index
     {
@@ -159,7 +163,7 @@ if (demo && pavilion) {
       ],
     },
     ...(demo.attributes.profiles.length
-      ? [{ ...beam, segments: [{ ...beam.segments[0], section: { kind: "profile", profile: demo.attributes.profiles[0].index, parts: [] } }] }]
+      ? [false, true].map((mirrored) => ({ ...beam, mirrored, segments: [{ ...beam.segments[0], section: { kind: "profile", profile: demo.attributes.profiles[0].index, parts: [] } }] }))
       : []),
   ];
   const columns = [
@@ -172,6 +176,14 @@ if (demo && pavilion) {
     { ...column, origin: { x: 1e12, y: -1e12 } },
     { ...column, segments: [{ ...column.segments[0], section: { kind: "profile", profile: 555, parts: [] } }] },
     { ...column, segments: [{ ...column.segments[0], section: { kind: "circular", diameter: 400 } }] },
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap((anchor) => [
+      { ...column, axis: null, anchor, mirrored: anchor % 2 === 0, rotation: anchor * 0.3, origin: pt(3, 4), segments: [{ ...column.segments[0], section: rect(0.3, 0.5) }] },
+      { ...column, axis: axis([3.1, 4.1, 0], [3.1, 4.1, 3]), anchor, mirrored: anchor % 2 === 1, rotation: -anchor * 0.3, origin: pt(3, 4), segments: [{ ...column.segments[0], section: rect(0.3, 0.5) }] },
+    ]),
+    // a profile column, both ways round
+    ...(demo.attributes.profiles.length
+      ? [false, true].map((mirrored) => ({ ...column, mirrored, rotation: 0.4, segments: [{ ...column.segments[0], section: { kind: "profile", profile: demo.attributes.profiles[0].index, parts: [] } }] }))
+      : []),
     { ...column, floor: 987654, story: 987654 },
     { ...column, segments: [{ ...column.segments[0], section: rect(0, 0) }] },
   ];

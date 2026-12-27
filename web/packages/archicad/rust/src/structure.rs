@@ -356,7 +356,9 @@ pub fn element_start(d: &[u8], f: &construction::Frame, with_block: bool) -> Opt
             return None;
         }
         let n = u32(d, p) as i64;
-        anchor = Some(if f.version == 25 { p + 4 + 97 } else { p + 5 });
+        // 97 zeros come first in 23 to 25 and 27; 26, whose elements are laid out as 25's, has 28's block
+        let zeros = f.version == 25 && (p + 4..(p + 4 + 97).min(f.end)).all(|q| d[q as usize] == 0);
+        anchor = Some(if zeros { p + 4 + 97 } else { p + 5 });
         p += 4 + n;
     }
     if f.version == 29 {
@@ -587,7 +589,7 @@ fn id_22(d: &[u8], at: i64, to: i64) -> Option<(Vec<u16>, i64, i64)> {
 }
 
 /// readBeam22 (structure.ts): an Archicad 22 beam. Its geometry is 25's at E = class data start + 82 (level at E+9,
-/// begin E+0x11, end E+0x21, arc E+0x31, slant E+0x61); the anchor and 3D axis are not located in 22 (0 and null).
+/// begin E+0x11, end E+0x21, arc E+0x31, slant E+0x61); the anchor and 3D axis are not located in 22 (the middle, 4, and null).
 pub fn read_beam_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
     let Some((id, layer, story)) = id_22(d, f.at, f.end) else { return Ok(None) };
     let e = f.at + 82;
@@ -616,7 +618,8 @@ pub fn read_beam_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, 
             .set("level", level)
             .set("slant", slant)
             .set("arc", arc)
-            .set("anchor", 0.0)
+            .set("anchor", 4.0)
+            .set("mirrored", false)
             .set("axis", axis_value(None))
             .set("segments", Value::Arr(segments))
             .into(),
@@ -625,7 +628,7 @@ pub fn read_beam_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, 
 
 /// readColumn22 (structure.ts): an Archicad 22 column. Its class data starts at 97 after the header's start: the top
 /// offset (E+4), stored height (E+0xc), bottom offset (E+0x14), slant direction (E+0x1c), origin (E+0x2c, E+0x34) and
-/// slant (E+0x5f). Rotation is 0 (not located); the 3D cache is not located (axis and height null, anchor 0).
+/// slant (E+0x5f). Rotation is 0 (not located); the 3D cache is not located (axis and height null, anchor the middle, 4).
 pub fn read_column_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
     let Some((id, layer, story)) = id_22(d, f.at, f.end) else { return Ok(None) };
     let e = f.at + 97;
@@ -660,7 +663,8 @@ pub fn read_column_22(guid: Guid, d: &[u8], f: &construction::Frame, by: &ByGuid
             .set("slant", slant)
             .set("slantDirection", slant_direction)
             .set("axis", axis_value(None))
-            .set("anchor", 0.0)
+            .set("anchor", 4.0)
+            .set("mirrored", false)
             .set("segments", Value::Arr(segments))
             .into(),
     ))
@@ -703,7 +707,9 @@ pub fn read_beam(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems) -> 
             .set("slant", slant)
             .set("arc", arc)
             .set("anchor", anchor_value as f64)
-            .set("axis", axis_value(pts.map(|p| (p[2], p[3]))))
+            .set("mirrored", d[(e + 0x5f) as usize] != 0)
+            // the cache's middle line, whose shift up or down is the wrong way round
+            .set("axis", axis_value(pts.map(|p| (P3 { z: 2.0 * p[0].z - p[2].z, ..p[2] }, P3 { z: 2.0 * p[1].z - p[3].z, ..p[3] }))))
             .set("segments", Value::Arr(segments))
             .into(),
     ))
@@ -758,8 +764,9 @@ pub fn read_column(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems) -
             .set("rotation", rotation)
             .set("slant", slant)
             .set("slantDirection", slant_direction)
-            .set("axis", axis_value(pts.map(|p| (p[0], p[1]))))
+            .set("axis", axis_value(pts.map(|p| (p[2], p[3]))))
             .set("anchor", i32(d, anchor) as f64)
+            .set("mirrored", d[(e + 0x4d) as usize] != 0)
             .set("segments", Value::Arr(segments))
             .into(),
     ))
@@ -816,7 +823,8 @@ fn read_column_21(guid: Guid, d: &[u8], _by: &ByGuid) -> R<Option<Value>> {
             .set("slant", slant)
             .set("slantDirection", slant_direction)
             .set("axis", Value::Null)
-            .set("anchor", 0.0)
+            .set("anchor", 4.0)
+            .set("mirrored", false)
             .set("segments", Value::Arr(segments))
             .into(),
     ))
