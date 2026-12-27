@@ -132,6 +132,7 @@ import {
   subtreeEnd,
   upsideDownText,
   viewportRotation, viewportBox } from "./model.ts";
+import { isActive, setActive, settledLayer } from "./activeLayer.ts";
 import { FONT_LIST, isNarrowFont, readFontList, withFont } from "./fonts.ts";
 import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
@@ -1939,6 +1940,8 @@ export class Session implements EditSession {
     d = concat([d.subarray(0, at), packStr(name), packStr(""), d.subarray(end)]);
     setU64(d, 0, BigInt(d.length));
     setU16(d, 0x1a, this.freshName());
+    // the layer copied may be the active one: a new one isn't, or two would be
+    setActive(d, false);
     d[kindAt] = want;
     setI16(d, LAYER_VIS, 0);
     if (want === 1) {
@@ -1983,6 +1986,7 @@ export class Session implements EditSession {
       d = concat([d.subarray(0, at), packStr(name), packStr(texts.title), d.subarray(texts.end)]);
       setU64(d, 0, BigInt(d.length));
       setU16(d, 0x1a, this.freshName());
+      setActive(d, false);
       // a story's levels each name one layer: the copy is on none, at the elevation it had (which is absolute)
       if (d[layerKindAt(d)] === 1) setU16(d, LAYER_STORY, 0);
       recs[0] = d;
@@ -2004,6 +2008,12 @@ export class Session implements EditSession {
       throw new Error("a document needs at least one design layer");
     }
     const p = this.plan();
+    if (isActive(l.data)) {
+      // another is the active one, as every drawing has one
+      const left = this.doc.layerRecs.filter((r) => r !== l);
+      const next = settledLayer(left.map((r) => ({ data: r.data, objects: objectChildren(r).length > 0 })));
+      if (next >= 0) setActive(p.mut(left[next].index), true);
+    }
     p.remove(l.index, subtreeEnd(l));
     if (!isSheet(l)) this.renameStoryLevels(p, new Map([[this.doc.layerName(l), ""]]));
     this.commit(p, "all", [layerId]);

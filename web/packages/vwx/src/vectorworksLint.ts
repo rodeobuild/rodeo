@@ -4,6 +4,7 @@
 
 import { formFaults, type FormNode, readForm, tagOf, typeOf } from "./formTree.ts";
 import { kindOf, missingRecords } from "./formSkeleton.ts";
+import { isActive } from "./activeLayer.ts";
 import { u16, u32 } from "./bytes.ts";
 
 const NAME = 0x1a;
@@ -39,6 +40,8 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   const layers = form.layers.filter((l) => typeOf(l.data) === 31).map((l) => u16(l.data, NAME));
   if (layers.includes(0)) say("a layer with no name index");
   if (new Set(layers).size !== layers.length) say("two layers with one name index");
+  const active = form.layers.filter((l) => typeOf(l.data) === 31 && isActive(l.data)).length;
+  if (active !== 1) say(`${active} layers are flagged as the active one, not 1`);
   const document = form.document.find((n) => kindOf(n.data) === "33");
   if (document && u32(document.data, 0x50) <= highest) say("the next free name index is one already in use");
   void header;

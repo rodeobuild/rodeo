@@ -1726,14 +1726,14 @@ export interface VwxDocument {
   recordFormatFields(format: number): RecordField[] | null;
   /** Serialise to .vwx bytes. Throws when parts of it were left in its file as it opened (holdsParts): write() writes those. */
   toBytes(): Uint8Array;
-  /** toBytes for a file Vectorworks is to open: the records in Vectorworks' own form (vectorworksForm.ts), which mends a drawing Rodeo saved before it knew that form. */
-  toVectorworksBytes(): Uint8Array;
+  /** toBytes for a file Vectorworks is to open: the records in Vectorworks' own form (vectorworksForm.ts), which mends a drawing Rodeo saved before it knew that form. It opens on `activeLayer` (a layer's id), or on the layer the drawing says when not told. */
+  toVectorworksBytes(activeLayer?: string | null): Uint8Array;
   /** Calls `fn` once, before the records next change: the first set of the records or the first rebuild. Their bytes are as they were until then. */
   beforeChange(fn: () => void): void;
   /** Whether parts of it are still in the file it was opened from, or another (held.ts): only write() can write it out. */
   holdsParts(): boolean;
   /** Writes it out as .vwx to `sink` a slice at a time, held parts and all: the bytes toBytes() gives, or with `vectorworks` those toVectorworksBytes() gives. */
-  write(sink: VwxSink, options?: WriteOptions & { readonly vectorworks?: boolean }): Promise<Written>;
+  write(sink: VwxSink, options?: WriteOptions & { readonly vectorworks?: boolean; readonly activeLayer?: string | null }): Promise<Written>;
 }
 
 /** Mutating API with undo/redo. Every method is one undoable step. */

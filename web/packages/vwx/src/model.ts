@@ -10,6 +10,7 @@ import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, col
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
+import { settleOnOpen } from "./activeLayer.ts";
 import { vectorworksForm } from "./vectorworksForm.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
@@ -1562,6 +1563,7 @@ export class Model implements VwxDocument {
       this.datas = c.records;
       if (c.runs) noteRuns(this.dataList.chunkArrays(), c.runs);
     }
+    settleOnOpen(this.dataList);
     this.rebuild();
   }
 
@@ -2200,15 +2202,16 @@ export class Model implements VwxDocument {
   }
 
   /** The header and records in Vectorworks' own form; the records are the drawing's own list when they are in it already. */
-  private vectorworksForm(): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
+  private vectorworksForm(activeLayer?: string | null): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
     const records = this.recs.map((r) => r.data);
-    const form = vectorworksForm(this.header, records);
+    const active = activeLayer ? this.layerRecs.find((l) => guidOf(l) === activeLayer) : null;
+    const form = vectorworksForm(this.header, records, active?.data);
     return { ...form, same: form.records === records };
   }
 
-  toVectorworksBytes(): Uint8Array {
+  toVectorworksBytes(activeLayer?: string | null): Uint8Array {
     if (this.holdsParts()) throw new Error("this drawing is too large to write out at once: parts of it are still in its file");
-    const form = this.vectorworksForm();
+    const form = this.vectorworksForm(activeLayer);
     return form.same ? this.toBytes() : writeContainer(form.header, joinRecordBytes(form.records));
   }
 
@@ -2226,9 +2229,9 @@ export class Model implements VwxDocument {
     return false;
   }
 
-  write(sink: VwxSink, options?: WriteOptions & { readonly vectorworks?: boolean }): Promise<Written> {
+  write(sink: VwxSink, options?: WriteOptions & { readonly vectorworks?: boolean; readonly activeLayer?: string | null }): Promise<Written> {
     if (options?.vectorworks) {
-      const form = this.vectorworksForm();
+      const form = this.vectorworksForm(options.activeLayer);
       return writeVwx(form.header, form.records, sink, options);
     }
     return writeVwx(this.header, this.recs.map((r) => r.data), sink, options);

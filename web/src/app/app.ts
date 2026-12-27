@@ -31,7 +31,7 @@ import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, type HandedFile, type HandedHow, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
 import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater, restInflaters } from "./inflate.ts";
-import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
+import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, tellActiveLayer, vectorworksBytes, writeToFile } from "./writeOut.ts";
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
 import { isRodeoName, looksLikeRodeo } from "@rodeo.build/vwx/rodeoFile";
@@ -681,6 +681,8 @@ export class App {
     if (last && RENDER_MODES.includes(last.mode as RenderMode)) this.renderMode3d = last.mode as RenderMode;
     if (last && last.projection !== store.viz3d.projection) setViz({ projection: last.projection });
     applyTurnSteps();
+    // a .vwx opens in Vectorworks on the layer the person was on here
+    tellActiveLayer((s) => (s === store.session ? store.activeLayerId : null));
     this.text = new TextEditor(byId("text-host"), this.view);
     // a tool drawing in the 3D view measures by the plan view standing in for it there (draw3d.ts)
     const app = this;
@@ -4733,7 +4735,7 @@ export class App {
       await out(nameIn(store.fileName, format), await documentBlob(session));
       return true;
     }
-    const older = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toVectorworksBytes()), year);
+    const older = exportForAnyYear(await withHeldImages(session.doc, () => vectorworksBytes(session)), year);
     const said = noteSummary(older.notes, year);
     if (said) toast(said + ".", "info");
     await out(nameIn(store.fileName, format), new Blob([older.bytes as BlobPart], { type: "application/octet-stream" }));
@@ -4837,7 +4839,7 @@ export class App {
         downloadBlob(year === null ? `${baseName(store.fileName)}.vwx` : `${baseName(store.fileName)} v${year}.vwx`, await documentBlob(session));
         return;
       }
-      const out = exportForAnyYear(await withHeldImages(session.doc, () => session.doc.toVectorworksBytes()), year);
+      const out = exportForAnyYear(await withHeldImages(session.doc, () => vectorworksBytes(session)), year);
       downloadBlob(`${baseName(store.fileName)} v${year}.vwx`, new Blob([out.bytes as BlobPart], { type: "application/octet-stream" }));
       const said = noteSummary(out.notes, year);
       if (said) toast(said + ".", "info");

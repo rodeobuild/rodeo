@@ -15,6 +15,16 @@ import { sourcesOf } from "./drawingSources.ts";
 /** files this big open with their big unread parts left in them */
 export const HOLD_FROM = 256 << 20;
 
+let activeLayerOf: (session: EditSession) => string | null = () => null;
+
+/** How to find the layer the person is on in a drawing, which a file for Vectorworks opens on (null: as the drawing itself says). */
+export function tellActiveLayer(of: (session: EditSession) => string | null): void {
+  activeLayerOf = of;
+}
+
+/** The drawing as .vwx bytes for Vectorworks (toVectorworksBytes), opening on the layer the person is on. */
+export const vectorworksBytes = (session: EditSession): Uint8Array => session.doc.toVectorworksBytes(activeLayerOf(session));
+
 /** Only mark a completed snapshot saved if no local edit (including undo/redo) happened while writing it. */
 export async function saveSnapshot<T>(session: EditSession, write: () => Promise<T>, saved: () => void): Promise<T> {
   let changed = false;
@@ -96,7 +106,7 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
   /** whether the file replaced is one held parts were read from */
   let replacing = false;
   try {
-    written = await session.doc.write(sink, { ...deflater(), onProgress: options.onProgress, signal: options.signal, vectorworks: !options.asKept });
+    written = await session.doc.write(sink, { ...deflater(), onProgress: options.onProgress, signal: options.signal, vectorworks: !options.asKept, activeLayer: activeLayerOf(session) });
     if (before) {
       for (const table of heldTables()) {
         for (const entry of table.entries) {
@@ -134,7 +144,7 @@ async function writtenParts(session: EditSession, vectorworks: boolean, onProgre
       write: async (bytes) => void parts.push(bytes as Uint8Array<ArrayBuffer>),
       patch: async (at, bytes) => parts[0].set(bytes, at),
     },
-    { deflate, ahead, onProgress, vectorworks },
+    { deflate, ahead, onProgress, vectorworks, activeLayer: activeLayerOf(session) },
   );
   return parts;
 }
@@ -162,7 +172,7 @@ function isSmall(session: EditSession): boolean {
  */
 export async function documentBytes(session: EditSession, { vectorworks = false }: { readonly vectorworks?: boolean } = {}): Promise<Uint8Array> {
   const holds = session.doc.holdsParts();
-  if (!holds && isSmall(session)) return vectorworks ? session.doc.toVectorworksBytes() : session.doc.toBytes();
+  if (!holds && isSmall(session)) return vectorworks ? vectorworksBytes(session) : session.doc.toBytes();
   const parts = await writtenParts(session, vectorworks);
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

@@ -12,6 +12,7 @@
 // byte what it was. A drawing Rodeo saved earlier is mended by opening it and saving it. The editor's own records are not
 // changed (Model.toBytes): cloud saves, live editing and undo keep to those.
 
+import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { completeSkeleton, Names } from "./formSkeleton.ts";
 import { fileYear } from "./yearExport.ts";
@@ -77,12 +78,24 @@ function placeAnnotationSettings(nodes: readonly FormNode[]): void {
   }
 }
 
-/** The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. */
-export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[]): { header: Uint8Array; records: readonly Uint8Array[] } {
+/** One layer is the active one: `told` (a layer's record) when given, else as settledLayer says. */
+function markActiveLayer(form: Form, told?: Uint8Array | null): void {
+  const layers = form.layers.filter((n) => typeOf(n.data) === LAYER);
+  const at = settledLayer(layers.map((n) => ({ data: n.data, objects: n.members.some((m) => isObject(m.data)) })), told);
+  layers.forEach((n, i) => {
+    if (isActive(n.data) === (i === at)) return;
+    n.data = n.data.slice();
+    setActive(n.data, i === at);
+  });
+}
+
+/** The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. `active` is the record of the layer to open on. */
+export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[], active?: Uint8Array | null): { header: Uint8Array; records: readonly Uint8Array[] } {
   const year = fileYear(header);
   if (year === null || year < OLDEST || year > NEWEST) return { header, records };
   const form = readForm(records);
   if (!form) return { header, records };
+  markActiveLayer(form, active);
   const names = new Names(form);
   const head = completeSkeleton(header, form, names, year);
   placeResources(form);

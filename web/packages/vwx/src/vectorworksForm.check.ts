@@ -10,15 +10,17 @@ import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { whitePng } from "./builtins.ts";
 import { u16, u32 } from "./bytes.ts";
-import { readContainer } from "./container.ts";
+import { readContainer, writeContainer } from "./container.ts";
 import { formFaults, readForm, typeOf } from "./formTree.ts";
 import { kindOf } from "./formSkeleton.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
-import { splitRecords } from "./records.ts";
+import { joinRecordBytes, splitRecords } from "./records.ts";
 import type { EditSession, Pt } from "./types.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
 import { madeHeader } from "./yearExport.ts";
+import { exportForAnyYear } from "./oldYearExport.ts";
+import { VWX_EXPORT_YEARS } from "./info.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -94,6 +96,52 @@ for (const [name, draw] of KINDS) {
   check(doc.layers().length === 1 && l.name === s.doc.layers()[0].name && drawn !== undefined, "its layer and rectangle are still there");
   check(drawn?.attrs?.fillPattern === 1 && doc.color(drawn.attrs.fillBack).toLowerCase() === "#c86432", "the rectangle keeps the colour the person picked");
   check(doc.classes().some((c) => c.name === "Old Class"), "and the class they made");
+}
+
+// ---- the active layer ------------------------------------------------------------------------------------------
+
+{
+  const FLAGS = 0x1f;
+  const layersOf = (bytes: Uint8Array): Uint8Array[] => recordsOf(bytes).filter((d) => d[0x19] === 31);
+  const flagged = (bytes: Uint8Array): number[] => layersOf(bytes).flatMap((d, i) => (d[FLAGS] & 1 ? [i] : []));
+  const s = newDrawing();
+  const first = designLayer(s);
+  const second = s.createLayer("Upper");
+  const sheet = s.createLayer("S-1", "sheet");
+  const copy = s.duplicateLayer(first, "Copy");
+  check(flagged(s.doc.toBytes()).length === 1, "new layers and a copied one leave the drawing with one active layer");
+  const ids = s.doc.layers().map((l) => l.id);
+  const inFile = (bytes: Uint8Array): string => openVwx(bytes, "a.vwx").doc.layers()[flagged(bytes)[0]].id;
+  check(flagged(s.doc.toVectorworksBytes(second)).length === 1 && inFile(s.doc.toVectorworksBytes(second)) === second, "a file opens on the layer the writer is told");
+  check(inFile(s.doc.toVectorworksBytes(sheet)) === sheet, "on a sheet too");
+  check(inFile(s.doc.toVectorworksBytes("nowhere")) === first && inFile(s.doc.toVectorworksBytes()) === first, "and on the drawing's own when told none it has");
+  s.deleteLayer(first);
+  check(flagged(s.doc.toBytes()).length === 1 && ids.length === 4 && copy !== first, "deleting the active layer makes another the active one");
+  s.undo();
+  check(flagged(s.doc.toBytes()).length === 1 && inFile(s.doc.toBytes()) === first, "and undoing that gives it back");
+
+  // as Rodeo saved them before: no layer flagged, or every one
+  for (const [name, bit] of [["none", 0], ["every layer", 1]] as const) {
+    const t = newDrawing();
+    const upper = t.createLayer("Upper");
+    t.addObject(upper, { kind: "line", a: P(0, 0), b: P(1000, 500) });
+    const c = readContainer(t.doc.toBytes());
+    const records = splitRecords(c.raw).map((r) => r.data);
+    for (const d of records) if (d[0x19] === 31) d[FLAGS] = 0x40 | bit;
+    const before = writeContainer(c.header, joinRecordBytes(records));
+    check(flagged(before).length === (bit ? 2 : 0), `a drawing with ${name} flagged, as saved before`);
+    check(lintVectorworks(c.header, records).some((w) => w.includes("active one")), "  is found wrong");
+    const doc = openVwx(before, "b.vwx").doc;
+    check(flagged(doc.toBytes()).length === 1 && inFile(doc.toBytes()) === upper, "  opens with one: the visible design layer with something on it");
+    check(flagged(doc.toVectorworksBytes()).length === 1, "  and is saved with one");
+  }
+
+  // the older years too
+  for (const year of VWX_EXPORT_YEARS) {
+    const out = exportForAnyYear(s.doc.toVectorworksBytes(second), year);
+    // read as the file has it: opening it would settle the layer
+    check(flagged(out.bytes).length === 1, `saved for ${year}, one layer is the active one`);
+  }
 }
 
 // ---- the lists themselves --------------------------------------------------------------------------------------
