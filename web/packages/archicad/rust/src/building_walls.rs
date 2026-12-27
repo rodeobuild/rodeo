@@ -889,11 +889,14 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     }
     let objects = Objects::from_gathered(&gathered);
     // archicadBuilding's Solid Element Operations (solidOperations.ts, read as decodeArchicad reads them): the whole model only
-    let solid_read: Option<SolidOperations> = if whole { Some(read_solid_operations(&objects)?) } else { None };
+    let mut solid_read: Option<SolidOperations> = if whole { Some(read_solid_operations(&objects)?) } else { None };
     if stop == 3 {
         return Ok(Value::Num(nodes(&classifications) + nodes(&properties)));
     }
     let construction = read_construction(&objects);
+    if let Some(r) = &mut solid_read {
+        r.crops = construction.walls.iter().any(|w| !w.crops.is_empty());
+    }
     if stop == 4 {
         let c = &construction;
         let n = c.walls.len() + c.slabs.len() + c.roofs.len() + c.meshes.len() + c.morphs.len() + c.shells.len() + c.openings.len();

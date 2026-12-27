@@ -7,7 +7,7 @@ use crate::construction::{
     box_at, base_of, f, find_bytes, finite, header_of, linked_first, need, point3_value, polygon_at, polygon_opt_value, polygon_value,
     read_roof, read_slab, read_wall, links_of, ByGuid, ConstructionBase, Point2, Point3, Polygon, PolygonArc, Wall, Slab, Roof,
     CLASS_BODY, CLASS_FLOOR_INDIRECTION, CLASS_MESH, CLASS_MORPH, CLASS_OPENING, CLASS_ROOF, CLASS_SHELL, CLASS_SHELL23, CLASS_SLAB, CLASS_WALL,
-    CLASS_WALL_FOOTPRINT, CLASS_WALL_PROFILE, LINK_DATABASE, LINK_FOOTPRINT_WALL, LINK_HOST, construction_class_name, slab_value,
+    CLASS_WALL_CROP, CLASS_WALL_FOOTPRINT, CLASS_WALL_PROFILE, LINK_DATABASE, LINK_FOOTPRINT_WALL, LINK_HOST, construction_class_name, slab_value,
     roof_value, wall_value,
 };
 use crate::construction_shells::{
@@ -211,7 +211,7 @@ fn class_list<'a, 'b>(objects: &'b Objects<'a>, cls: &Guid) -> &'b [Object<'a>] 
 /// GUID wins), the footprints, then each class read in the TypeScript's order, the objects that don't read counted.
 pub fn read_construction(objects: &Objects) -> Construction {
     let mut by_guid: ByGuid = HashMap::new();
-    for cls in [CLASS_BODY, CLASS_FLOOR_INDIRECTION, CLASS_WALL_PROFILE] {
+    for cls in [CLASS_BODY, CLASS_FLOOR_INDIRECTION, CLASS_WALL_PROFILE, CLASS_WALL_CROP] {
         for o in class_list(objects, &cls) {
             by_guid.insert(o.guid, o.data);
         }

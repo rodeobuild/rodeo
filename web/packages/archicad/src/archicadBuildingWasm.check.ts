@@ -9,9 +9,9 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, faceCount, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { differ, faceCount, facesOf, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { bodyOfFaces, type Body, type BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadSetup, archicadWalls, cutBodies } from "./building.ts";
+import { archicadSetup, archicadWalls, closedSolid, cutBodies, volumeOf } from "./building.ts";
 import { dashesOfLineType } from "./lineTypes.ts";
 import { readArchicad, type ArchicadRead } from "./read.ts";
 import { symbolStyleOf } from "./symbolLines.ts";
@@ -149,6 +149,13 @@ same("no cuts", [{ faces: box } as unknown as Body], { start: { x: 0, y: 0 }, u:
 same("empty body", [{ faces: [] } as unknown as Body], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 500, a1: 900, z0: 300, z1: 1200 }]);
 same("missing opening", [{ faces: box } as unknown as Body], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 9000, a1: 9500, z0: 300, z1: 1200 }]);
 same("opening in the wall", [{ faces: box, color: 1 } as unknown as Body], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 1000, a1: 1800, z0: 800, z1: 2000 }]);
+// a door against the wall's end leaves no sheet standing there: what is left closes, and is the wall less the door
+for (const [name, a0, a1] of [["end", 3000, 4000], ["begin", 0, 1000], ["end, but for rounding", 3000, 4000.0002]] as const) {
+  const at = { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } };
+  same(`opening at the ${name}`, [{ faces: box } as unknown as Body], at, [{ a0, a1, z0: 0, z1: 2100 }]);
+  const tris = cutBodies([flatOf({ faces: box })], at, [{ a0, a1, z0: 0, z1: 2100 }])!.flatMap((b) => facesOf(b).flatMap((f) => Array.from(f)));
+  check(closedSolid(tris) && Math.abs(volumeOf(tris) / 1e9 - (4 * 3 - 2.1) * 0.2) < 1e-6, `a door against the wall's ${name} leaves the rest of the wall whole (${(volumeOf(tris) / 1e9).toFixed(4)} m³)`);
+}
 same("two openings", [{ faces: box, name: "w" } as unknown as Body], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 500, a1: 900, z0: 300, z1: 1200 }, { a0: 2000, a1: 2600, z0: 0, z1: 2100 }]);
 
 check(firstDiff === "", `cutBodies: ${compared} cases (${nulls} kept whole as null, ${handedOver} handed to the TypeScript)${firstDiff ? ` first difference ${firstDiff}` : ""}`);

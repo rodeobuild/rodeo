@@ -157,6 +157,8 @@ const CLASS = {
    * this object's first polygon instead, linked back to the wall by a 12 link (see wallFootprints)
    */
   wallFootprint: "0d9d7c5f4ba84042a67df1458abafd0e",
+  /** a plane a wall is cropped to a roof by (WallCrop), which the wall names among its gables */
+  wallCrop: "5d2de9ad160b164988a4dbd9a73a34ae",
   /** a mesh's triangulation cache (its vertex table gives the outline heights the mesh's list leaves out; see meshCache.ts) */
   meshCache: MESH_CACHE_CLASS,
 } as const;
@@ -174,6 +176,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
   [CLASS.wallProfile]: "a wall's profile (class name not stored in any sample)",
   [CLASS.wallFootprint]: "a wall's footprint (class name not stored in any sample)",
+  [CLASS.wallCrop]: "a wall's crop to a roof (class name not stored in any sample)",
 };
 
 /** Link types (hex GUIDs) between the objects. */
@@ -255,6 +258,18 @@ export interface ConstructionBase {
 
 export type WallStructure = "basic" | "composite" | "profile";
 
+/** A plane a wall is cropped to (Archicad's Crop to Single-plane Roof): the wall is what is under it. */
+export interface WallCrop {
+  /**
+   * the plane's unit normal, turned up, and its distance (m) along it from the wall's begin at its foot: x along the
+   * reference line, y to its left, z up
+   */
+  readonly normal: Point3;
+  readonly distance: number;
+  /** the stretch of the reference line it crops (m from the begin; it may run past the ends); null for the whole wall */
+  readonly along: { readonly from: number; readonly to: number } | null;
+}
+
 export interface Wall extends ConstructionBase {
   /** reference line in plan */
   readonly begin: Point2;
@@ -313,8 +328,10 @@ export interface Wall extends ConstructionBase {
   readonly box: Box3 | null;
   /** doors and windows in the wall (their object GUIDs) */
   readonly openings: readonly string[];
-  /** gable records (GUIDs as stored) */
+  /** gable records (GUIDs as stored): the doors, windows and crops the wall keeps */
   readonly gables: readonly string[];
+  /** the planes it is cropped to, in the order it names them */
+  readonly crops: readonly WallCrop[];
 }
 
 export interface SlabEdge {
@@ -939,8 +956,37 @@ export function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
     box,
     openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
     gables,
+    crops: cropsOf(gables, byGuid),
     polygon,
   };
+}
+
+/** The crops among the objects a wall names in its gable records. */
+function cropsOf(gables: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): WallCrop[] {
+  return gables.flatMap((g) => {
+    const o = byGuid.get(g);
+    const crop = o && hex(o.data, 0, 16) === CLASS.wallCrop ? readWallCrop(o.data) : null;
+    return crop ? [crop] : [];
+  });
+}
+
+/**
+ * A wall's crop (136 of five public samples of Archicad 25 to 30): from the class data's start (12 zero bytes later in 29's and
+ * 30's), eight f64: the plane's normal and distance, then the stretch it crops as two distances along a direction (x and y), which
+ * is 1 or -1 along the reference line, or all four zero for the whole wall. Then 17 bytes the same in every one, an empty box and
+ * zeros, and a link to the wall. Null when it isn't so, or the plane doesn't look up.
+ */
+export function readWallCrop(d: Uint8Array): WallCrop | null {
+  const f = frameOf(d);
+  if (!f) return null;
+  const at = f.at + (f.version === 29 ? 12 : 0);
+  if (at + 64 > f.end) return null;
+  const [x, y, z, distance, a, b, dx, dy] = Array.from({ length: 8 }, (_, k) => f64(d, at + 8 * k)) as [number, number, number, number, number, number, number, number];
+  if (!finite(x, y, z, distance, a, b, dx, dy) || !(z > 0) || Math.abs(x * x + y * y + z * z - 1) > 1e-6) return null;
+  if (dx === 0 && dy === 0) return { normal: { x, y, z }, distance, along: null };
+  // along the reference line, but for the rounding of its angle (1 and 3.3e-16)
+  if (Math.abs(dy) > 1e-6 || Math.abs(Math.abs(dx) - 1) > 1e-6) return null;
+  return { normal: { x, y, z }, distance, along: dx > 0 ? { from: a, to: b } : { from: -b, to: -a } };
 }
 
 /**
@@ -1002,6 +1048,7 @@ export function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<str
     box: null,
     openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
     gables: [...h.gables],
+    crops: cropsOf(h.gables, byGuid),
     polygon: null,
   };
 }
@@ -1087,6 +1134,7 @@ export function readWall22(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<str
     box: null,
     openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
     gables: [...h.gables],
+    crops: cropsOf(h.gables, byGuid),
     polygon: null,
   };
 }
@@ -1853,7 +1901,7 @@ export function wallFootprints(list: readonly ArchicadObject[]): Map<string, Pol
 export function readConstruction(objects: ObjectsByClass): Construction {
   const problems: Record<string, number> = {};
   const byGuid = new Map<string, ArchicadObject>();
-  for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile, CLASS.meshCache]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
+  for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile, CLASS.meshCache, CLASS.wallCrop]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
   const footprints = wallFootprints(objects.get(CLASS.wallFootprint) ?? []);
   const each = <T>(cls: string, read: (o: ArchicadObject) => T): T[] => {
     const out: T[] = [];

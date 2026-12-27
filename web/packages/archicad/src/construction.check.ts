@@ -100,6 +100,8 @@ interface Opts {
   readonly story: number;
   readonly id: string;
   readonly wall?: boolean;
+  /** the objects a wall names in its gable records */
+  readonly gables?: readonly string[];
   /** extra bytes before the header in 29 (roofs keep 8) */
   readonly extra29?: number;
   readonly links?: readonly [number, string, readonly string[]][];
@@ -120,7 +122,8 @@ function element(cls: string, o: Opts, body: (w: Bytes) => void): Uint8Array {
   w.u8(0).attr(o.layer).u16(o.story & 0xffff).u16(0);
   if (o.version === 25) w.u32(0).attr(0);
   w.attr(0).u32(99);
-  if (o.wall) w.attr(0).attr(0);
+  if (o.wall) w.attr(0).attr(o.gables?.length ?? 0);
+  o.gables?.forEach((g, k) => w.u16(6).hex(g).u32(k + 1));
   w.str(o.id);
   body(w);
   w.patchU32(35, w.length - 39);
@@ -259,6 +262,45 @@ const INDIRECTION = GUID(0xb1);
   check(c.walls.length === 2 && Object.keys(c.problems).length === 0, "wall (28): decodes after its block, with no second gable list");
   check(w !== undefined && w.version === 28 && w.layer === 5 && w.story === 1 && near(w.begin.x, 1) && near(w.end.x, 6) && near(w.thickness, t) && near(w.height, 2.8) && w.structure === "basic", "wall (28): its header and fields as 27's");
   check(w !== undefined && near(w.faces.outside, off) && w.footprint !== null && onFaces(w) === 4 && near(w.box?.max.z ?? 0, 2.9), "wall (28): faces, footprint and cached box");
+}
+
+// ---- a wall cropped to a roof: the planes among the objects it names in its gable records -----------
+
+{
+  const DOOR_OBJECT = GUID(0xd1);
+  /** A crop object as 25 to 28 (264 bytes) and 29 and 30 (276) keep it: the plane, then the stretch it crops. */
+  const crop = (version: 27 | 29, v: readonly number[]): Uint8Array => {
+    const w = new Bytes().hex(CLASS.wallCrop).u8(2).u16(0).u32(7).u32(0).u32(1234).u32(0).u32(0);
+    w.hex(`0200${version === 29 ? "83" : "82"}0003000001`).hex(CLASS.wallCrop).u16(3).u16(2).u16(2).u16(1);
+    if (version === 29) w.zeros(12);
+    for (const x of v) w.f64(x);
+    w.hex("000001000000000002013b000000011f00").f64(1e35).f64(1e35).f64(-1e35).f64(-1e35).zeros(40);
+    w.patchU32(35, w.length - 39);
+    return w.put(new Bytes().u32(36).u16(1).u8(0x12).hex("1c911a36b9c3b9409a4379695cf9e18f").hex(GUID(0x31)).u8(0)).data();
+  };
+  const [ny, nz] = [Math.sin(-0.2), Math.cos(-0.2)];
+  const crops: [string, Uint8Array][] = [
+    [GUID(0xc1), crop(27, [0, ny, nz, 3.5, 0, 0, 0, 0])],
+    [GUID(0xc2), crop(29, [-0.6, 0, 0.8, 2.5, -1.5, 8.5, 1, 0])],
+    [GUID(0xc3), crop(27, [0.6, 0, 0.8, 7.5, -21, -8, -1, -3.3140642504808324e-16])],
+    // not planes that crop a wall from above: one that looks down, one whose normal isn't a unit's, one along another direction
+    [GUID(0xc4), crop(27, [0, 0, -1, 3, 0, 0, 0, 0])],
+    [GUID(0xc5), crop(27, [0, 1, 1, 3, 0, 0, 0, 0])],
+    [GUID(0xc6), crop(27, [0, 0, 1, 3, 0, 4, 0, 1])],
+  ];
+  const wall = element(CLASS.wall, { version: 28, layer: 5, story: 1, id: "W-crop", wall: true, gables: [DOOR_OBJECT, ...crops.map(([g]) => g)] }, (w) => {
+    const E = w.length;
+    w.f64(1).f64(2).f64(6).f64(2);
+    w.to(E, 0x38).attr(11).attr(12).attr(13).zeros(3).f64(0.3).f64(0.3).to(E, 0x91).f64(0).f64(5).f64(0.1);
+    w.to(E, 0xb8).u16(0).f64(Math.PI / 2).f64(Math.PI / 2).to(E, 0xd5).attr(21).to(E, 0xe1).u16(1).attr(31).u8(0).u32(0);
+    w.u8(0).i32(0).f64(0.1).zeros(3).u32(4).put(polygon([[{ x: 1, y: 2.1 }, { x: 1, y: 1.8 }, { x: 6, y: 1.8 }, { x: 6, y: 2.1 }]])).zeros(80);
+  });
+  const c = readConstruction(new Map([[CLASS.wall, [obj(GUID(0x31), wall)]], [CLASS.wallCrop, crops.map(([g, d]) => obj(g, d))]]));
+  const w = c.walls[0];
+  check(w?.gables.length === 7 && w.crops.length === 3, `a cropped wall: its three planes, and not its door or what isn't one (${w?.gables.length}, ${w?.crops.length})`);
+  check(!!w && near(w.crops[0].normal.y, ny) && near(w.crops[0].normal.z, nz) && near(w.crops[0].distance, 3.5) && w.crops[0].along === null, "a crop: its plane, over the whole wall");
+  check(!!w && near(w.crops[1].normal.x, -0.6) && w.crops[1].along?.from === -1.5 && w.crops[1].along.to === 8.5, "a crop in Archicad 29's layout: over a stretch of the reference line");
+  check(!!w && w.crops[2].along?.from === 8 && w.crops[2].along.to === 21, "a crop measured back along the line: the same stretch the right way round");
 }
 
 // ---- the same wall in Archicad 26 framing (2026-12-08): 25's chain, and a 41-byte block where 25's gable list starts --

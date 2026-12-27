@@ -37,6 +37,8 @@ pub const CLASS_FLOOR_INDIRECTION: Guid = g("4d04d664e803ec42bd568813cc6481cb");
 pub const CLASS_WALL_PROFILE: Guid = g("98652b46f057a541ae81739c8f487e04");
 /// a wall's footprint kept apart from the wall (Archicad 30; see wallFootprints)
 pub const CLASS_WALL_FOOTPRINT: Guid = g("0d9d7c5f4ba84042a67df1458abafd0e");
+/// a plane a wall is cropped to a roof by (WallCrop), which the wall names among its gables
+pub const CLASS_WALL_CROP: Guid = g("5d2de9ad160b164988a4dbd9a73a34ae");
 
 pub const LINK_FLOOR: Guid = g("0312b67984ae884da9c620ead705e0bc");
 pub const LINK_TOP_INDIRECTION: Guid = g("47cc487b6772fd4c91339214ea18fb99");
@@ -54,7 +56,7 @@ pub const LINK_HOST: Guid = g("5fb3f5490e3e4446a659d024c2c93228");
 pub const LINK_DATABASE: Guid = g("0b279bbd4703cf4d92cfd2d872117ba1");
 
 /// The classes this module reads (CONSTRUCTION_CLASSES in the TypeScript; the mesh cache's class is the second slice's).
-pub const CONSTRUCTION_CLASSES: [Guid; 12] = [
+pub const CONSTRUCTION_CLASSES: [Guid; 13] = [
     CLASS_SHELL23,
     CLASS_WALL,
     CLASS_SLAB,
@@ -67,6 +69,7 @@ pub const CONSTRUCTION_CLASSES: [Guid; 12] = [
     CLASS_FLOOR_INDIRECTION,
     CLASS_WALL_PROFILE,
     CLASS_WALL_FOOTPRINT,
+    CLASS_WALL_CROP,
 ];
 
 /// constructionClassName: the class's name as the samples store it, else its GUID's text.
@@ -84,6 +87,7 @@ pub fn construction_class_name(guid: &Guid) -> String {
         CLASS_FLOOR_INDIRECTION => "EDB::FloorIndirection",
         CLASS_WALL_PROFILE => "a wall's profile (class name not stored in any sample)",
         CLASS_WALL_FOOTPRINT => "a wall's footprint (class name not stored in any sample)",
+        CLASS_WALL_CROP => "a wall's crop to a roof (class name not stored in any sample)",
         _ => return guid_text(guid),
     };
     name.to_string()
@@ -153,6 +157,15 @@ pub struct Faces {
     pub inside_end: f64,
 }
 
+/// A plane a wall is cropped to (WallCrop in construction.ts): its unit normal, turned up, its distance along it from the wall's begin
+/// at its foot (x along the reference line, y to its left, z up; metres), and the stretch of the line it crops (none for all of it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallCrop {
+    pub normal: [f64; 3],
+    pub distance: f64,
+    pub along: Option<(f64, f64)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wall {
     pub base: ConstructionBase,
@@ -184,6 +197,8 @@ pub struct Wall {
     pub box3: Option<Box3>,
     pub openings: Vec<Guid>,
     pub gables: Vec<Guid>,
+    /// the planes it is cropped to, in the order it names them
+    pub crops: Vec<WallCrop>,
     pub polygon: Option<Polygon>,
 }
 
@@ -955,9 +970,49 @@ pub fn read_wall(o: &Object, by_guid: &ByGuid) -> R<Wall> {
         footprint,
         box3,
         openings,
+        crops: crops_of(&gables, by_guid)?,
         gables,
         polygon,
     })
+}
+
+/// The crops among the objects a wall names in its gable records (cropsOf).
+fn crops_of(gables: &[Guid], by_guid: &ByGuid) -> R<Vec<WallCrop>> {
+    let mut out = Vec::new();
+    for g in gables {
+        let Some(data) = by_guid.get(g).copied() else { continue };
+        if guid_at(data, 0) == CLASS_WALL_CROP {
+            out.extend(read_wall_crop(data)?);
+        }
+    }
+    Ok(out)
+}
+
+/// A wall's crop (readWallCrop): from the class data's start (12 zero bytes later in 29's and 30's), eight f64: the plane's normal and
+/// distance, then the stretch it crops as two distances along a direction (x and y), 1 or -1 along the reference line, or all four
+/// zero for the whole wall. None when it isn't so, or the plane doesn't look up.
+pub fn read_wall_crop(d: &[u8]) -> R<Option<WallCrop>> {
+    let Some(fr) = frame_of(d) else { return Ok(None) };
+    let at = fr.at + if fr.version == 29 { 12 } else { 0 };
+    if at + 64 > fr.end {
+        return Ok(None);
+    }
+    let mut v = [0.0; 8];
+    for (k, x) in v.iter_mut().enumerate() {
+        *x = f(d, at + 8 * k as i64)?;
+    }
+    let [x, y, z, distance, a, b, dx, dy] = v;
+    if !finite(&v) || !(z > 0.0) || (x * x + y * y + z * z - 1.0).abs() > 1e-6 {
+        return Ok(None);
+    }
+    if dx == 0.0 && dy == 0.0 {
+        return Ok(Some(WallCrop { normal: [x, y, z], distance, along: None }));
+    }
+    // along the reference line, but for the rounding of its angle (1 and 3.3e-16)
+    if dy.abs() > 1e-6 || (dx.abs() - 1.0).abs() > 1e-6 {
+        return Ok(None);
+    }
+    Ok(Some(WallCrop { normal: [x, y, z], distance, along: Some(if dx > 0.0 { (a, b) } else { (-b, -a) }) }))
 }
 
 /// An Archicad 21 wall, from the fields located on a public Archicad 21 archive (readWall21). Not located yet: the
@@ -1018,6 +1073,7 @@ pub fn read_wall_21(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
         box3: None,
         openings,
         gables: h.gables.clone(),
+        crops: crops_of(&h.gables, by_guid)?,
         polygon: None,
     })
 }
@@ -1105,6 +1161,7 @@ pub fn read_wall_22(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
         box3: None,
         openings,
         gables: h.gables.clone(),
+        crops: crops_of(&h.gables, by_guid)?,
         polygon: None,
     })
 }
@@ -1438,6 +1495,12 @@ pub fn header_value(h: &Header) -> Value {
         .into()
 }
 
+fn wall_crop_value(c: &WallCrop) -> Value {
+    let normal = Obj::new().set("x", c.normal[0]).set("y", c.normal[1]).set("z", c.normal[2]);
+    let along = c.along.map_or(Value::Null, |(from, to)| Obj::new().set("from", from).set("to", to).into());
+    Obj::new().set("normal", normal).set("distance", c.distance).set("along", along).into()
+}
+
 pub fn wall_value(w: &Wall) -> Value {
     let faces = Obj::new().set("outside", w.faces.outside).set("insideBegin", w.faces.inside_begin).set("insideEnd", w.faces.inside_end);
     let surfaces = Value::Arr(w.surfaces.iter().map(overridable_value).collect());
@@ -1469,6 +1532,7 @@ pub fn wall_value(w: &Wall) -> Value {
         .set("box", box3_value(&w.box3))
         .set("openings", guids(&w.openings))
         .set("gables", guids(&w.gables))
+        .set("crops", Value::Arr(w.crops.iter().map(wall_crop_value).collect()))
         .set("polygon", polygon_opt_value(&w.polygon))
         .into()
 }

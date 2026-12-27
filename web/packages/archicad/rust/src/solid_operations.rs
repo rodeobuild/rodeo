@@ -43,9 +43,9 @@ pub struct RoofTrim {
 }
 
 impl SolidOperations {
-    /// Whether nothing is cut: no operation, and no trim that keeps only the part under the roof.
+    /// Whether nothing is cut: no operation, no trim that keeps only the part under the roof, and no wall cropped to a roof.
     pub fn cuts_nothing(&self) -> bool {
-        self.operations.is_empty() && !self.trims.iter().any(cuts)
+        self.operations.is_empty() && !self.trims.iter().any(cuts) && !self.crops
     }
 }
 
@@ -58,6 +58,8 @@ pub fn cuts(t: &RoofTrim) -> bool {
 pub struct SolidOperations {
     pub operations: Vec<SolidOperation>,
     pub trims: Vec<RoofTrim>,
+    /// whether some wall is cropped to a roof (Wall::crops): not of these records, set once the walls are read
+    pub crops: bool,
     pub problems: usize,
 }
 
@@ -78,7 +80,7 @@ pub fn read_solid_operations(objects: &Objects) -> Result<SolidOperations, Strin
             None => problems += 1,
         }
     }
-    Ok(SolidOperations { operations, trims, problems })
+    Ok(SolidOperations { operations, trims, crops: false, problems })
 }
 
 fn trim_of(objects: &Objects, o: &Object) -> Result<Option<RoofTrim>, String> {

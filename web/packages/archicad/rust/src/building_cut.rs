@@ -64,14 +64,30 @@ pub(crate) fn with_flat_triangles(b: &Value, tris: &[f64]) -> Value {
     Value::Obj(o.0)
 }
 
-/// building.ts's cutBodies: the bodies with each cut taken out of each one's triangles; None where a cut can't be made. A body
+/// building.ts's WELD_MM: a cut's side this near (mm) a body's end is on it.
+const WELD_MM: f64 = 0.01;
+
+/// building.ts's cutBodies: the bodies with each cut taken out of each one's triangles; None where a cut can't be made. A cut that
+/// ends where the body does is taken past it, or the jamb and the end would be left standing on one another. A body
 /// with `faces` keeps that form (operation 431's input); a flat body is answered flat, as the TypeScript's `{ ...b, ...tris }`.
 pub fn cut_bodies(bodies: &[Value], frame: Frame, cuts: &[Opening]) -> Option<Vec<Value>> {
     let mut out: Vec<Value> = Vec::new();
     for b in bodies {
         let mut tris: Vec<f64> = faces_to_triangles(&body_faces(b));
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in tris.chunks_exact(3) {
+            let a = (p[0] - frame.sx) * frame.ux + (p[1] - frame.sy) * frame.uy;
+            if a < lo {
+                lo = a;
+            }
+            if a > hi {
+                hi = a;
+            }
+        }
         for c in cuts {
-            let r = cut_opening(&tris, frame, *c)?;
+            let a0 = if (c.a0 - lo).abs() <= WELD_MM { c.a0 - 1000.0 } else { c.a0 };
+            let a1 = if (c.a1 - hi).abs() <= WELD_MM { c.a1 + 1000.0 } else { c.a1 };
+            let r = cut_opening(&tris, frame, Opening { a0, a1, z0: c.z0, z1: c.z1 })?;
             tris = r.triangles;
         }
         let flat = matches!(b.get("faces"), Value::Undefined);

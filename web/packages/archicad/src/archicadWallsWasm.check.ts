@@ -39,7 +39,7 @@ import {
   type Polygon,
   type Wall,
 } from "./construction.ts";
-import { objectsInFile, type ArchicadObject } from "./objects.ts";
+import { hex, objectsInFile, type ArchicadObject } from "./objects.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -150,6 +150,8 @@ interface Opts {
   readonly story: number;
   readonly id: string;
   readonly wall?: boolean;
+  /** the objects a wall names in its gable records */
+  readonly gables?: readonly string[];
   /** extra bytes before the header in 29 (roofs keep 8) */
   readonly extra29?: number;
   readonly links?: readonly [number, string, readonly string[]][];
@@ -169,7 +171,8 @@ function element(cls: string, o: Opts, body: (w: Bytes) => void): Uint8Array {
   w.u8(0).attr(o.layer).u16(o.story & 0xffff).u16(0);
   if (o.version === 25) w.u32(0).attr(0);
   w.attr(0).u32(99);
-  if (o.wall) w.attr(0).attr(0);
+  if (o.wall) w.attr(0).attr(o.gables?.length ?? 0);
+  o.gables?.forEach((g, k) => w.u16(6).hex(g).u32(k + 1));
   w.str(o.id);
   body(w);
   w.patchU32(35, w.length - 39);
@@ -370,8 +373,26 @@ add("roof 25 left", "roof", element(CLASS.roof, { version: 25, layer: 2, story: 
 add("roof 25 right", "roof", element(CLASS.roof, { version: 25, layer: 2, story: 1, id: "R-2" }, roofBody25(1)));
 add("roof 29", "roof", element(CLASS.roof, { version: 29, layer: 2, story: 1, id: "R-3", extra29: 8 }, roofBody25(-1)));
 
-/** The file's objects by GUID for the made-up payloads: the floor indirection their top links to. */
-const allMade = new Map<string, ArchicadObject>([[INDIRECTION, { guid: INDIRECTION, data: indirectionData }]]);
+/** A plane a wall is cropped to, as 25 to 28 keep it and as 29 and 30 do (12 bytes more). */
+const cropData = (version: 27 | 29, v: readonly number[]): Uint8Array => {
+  const w = new Bytes().hex(CLASS.wallCrop).u8(2).u16(0).u32(7).u32(0).u32(1234).u32(0).u32(0);
+  w.hex(`0200${version === 29 ? "83" : "82"}0003000001`).hex(CLASS.wallCrop).u16(3).u16(2).u16(2).u16(1);
+  if (version === 29) w.zeros(12);
+  for (const x of v) w.f64(x);
+  w.hex("000001000000000002013b000000011f00").f64(1e35).f64(1e35).f64(-1e35).f64(-1e35).zeros(40);
+  w.patchU32(35, w.length - 39);
+  return w.data();
+};
+const CROPS: readonly [string, Uint8Array][] = [
+  [GUID(0xc1), cropData(27, [0, -0.6, 0.8, 3.5, 0, 0, 0, 0])],
+  [GUID(0xc2), cropData(29, [-0.6, 0, 0.8, 2.5, -1.5, 8.5, 1, 3.3140642504808324e-16])],
+  [GUID(0xc3), cropData(27, [0.6, 0, 0.8, 7.5, -21, 0, -1, 0])],
+  [GUID(0xc4), cropData(27, [0, 0, -1, 3, 0, 0, 0, 0])],
+];
+add("wall 27 cropped", "wall", element(CLASS.wall, { version: 27, layer: 5, story: 1, id: "W-27c", wall: true, gables: [DOOR, ...CROPS.map(([g]) => g)] }, wallBody27(0.3, 0.1, true)));
+
+/** The file's objects by GUID for the made-up payloads: the floor indirection their top links to, and the crops. */
+const allMade = new Map<string, ArchicadObject>([[INDIRECTION, indirectionData] as const, ...CROPS].map(([guid, data]) => [guid, { guid, data }]));
 
 // ---- the readers on the made-up payloads ---------------------------------------------------------------------------
 
@@ -385,6 +406,7 @@ function linkedObjects(data: Uint8Array, all: ReadonlyMap<string, ArchicadObject
       if (o) out.push([t, o.data]);
     }
   }
+  for (const [guid, o] of all) if (hex(o.data, 0, 16) === CLASS.wallCrop) out.push([guid, o.data]);
   return out;
 }
 
@@ -439,6 +461,18 @@ for (const m of made) {
     for (let x = 0; x < 1 + int(4); x++) flipped[int(flipped.length)] = pick([0, 1, 2, 3, 4, 0x80, 0xff, int(256)]);
     readBoth(m.kind, m.guid, flipped, allMade, `${m.name} flip ${f}`);
   }
+}
+// a wall cropped by planes cut short and with bytes changed
+{
+  const wall = made.find((m) => m.name === "wall 27 cropped")!;
+  check(readWall(wall, byGuidOf(CROPS)).crops.length === 3, "a wall's crops: its three planes, not the one that looks down");
+  for (const [guid, data] of CROPS)
+    for (let k = 0; k < 400; k++) {
+      const changed = k < data.length ? data.slice(0, k) : new Uint8Array(data);
+      if (k >= data.length) for (let x = 0; x < 1 + int(3); x++) changed[39 + int(changed.length - 39)] = pick([0, 1, 0x3f, 0x80, 0xbf, 0xf0, 0xff, int(256)]);
+      const pairs = CROPS.map(([g, d]): [string, Uint8Array] => [g, g === guid ? changed : d]);
+      same(`a crop changed ${k}`, () => readWall(wall, byGuidOf(pairs)), () => wasm.strict(140, [wall.data, wall.guid, pairs]));
+    }
 }
 check(!firstDiff, `made-up payloads agree (${compared} comparisons)${firstDiff ? `: ${firstDiff}` : ""}`);
 firstDiff = "";

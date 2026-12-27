@@ -112,6 +112,7 @@ const wall = (guid: string, extra: Partial<Wall>): Wall =>
     box: null,
     openings: [],
     gables: [],
+    crops: [],
     polygon: null,
     ...extra,
   }) as Wall;
