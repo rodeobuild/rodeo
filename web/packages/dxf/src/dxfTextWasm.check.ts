@@ -438,6 +438,8 @@ function imageMap(): Map<string, Uint8Array> {
     "   leading and trailing spaces   that wrap   ",
     "\\pxi-17,l17;BOARD ID:\tA\\PCLIENT:\tB\\PDRAWING SERIES:\tC",
     "\\pl3;indented\tfirst tab\\P\\pxt2;A\tB\\PC\tD",
+    "\\pxi-3,l4t4;1.\tfirst item of a list that wraps\\P2.\tsecond\\pxt1,r5,c8;\tx\tyy",
+    "\\pi1;\\pl*;indent reset\\pxt*;\tgrid",
   ];
   let n = 0;
   for (const text of texts) {

@@ -279,9 +279,9 @@ fn widest_line(lines: &[Vec<MRun>], size_of: &dyn Fn(&MRun) -> f64) -> f64 {
 /// from groups 43 and 42; 0 when unknown) the paragraphs stand when they make that many lines or fewer; otherwise the letters
 /// are scaled (0.6 to 1.5, nearest to 1 first) to the factor that wraps them to that many lines with the widest line nearest
 /// `widest`. Without them a line passing the width by less than 5 per cent stays whole.
-pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, drawn_lines: usize, widest: f64) -> Vec<Vec<MRun>> {
+pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, drawn_lines: usize, widest: f64, indents: &[ParaIndent]) -> Vec<Vec<MRun>> {
     if drawn_lines == 0 {
-        return wrap_mtext_lines_at(lines, width, size_of, 1.05);
+        return wrap_mtext_lines_at(lines, width, size_of, 1.05, indents);
     }
     if drawn_lines <= lines.len() {
         return lines;
@@ -295,7 +295,7 @@ pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRu
                 continue;
             }
             let scaled = |r: &MRun| size_of(r) * scale;
-            let out = wrap_mtext_lines_at(lines.clone(), width, &scaled, 1.0);
+            let out = wrap_mtext_lines_at(lines.clone(), width, &scaled, 1.0, indents);
             if out.len() != drawn_lines {
                 continue;
             }
@@ -307,16 +307,20 @@ pub fn wrap_mtext_lines(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRu
     }
     match best {
         Some((out, _)) => out,
-        None => wrap_mtext_lines_at(lines, width, size_of, 1.05),
+        None => wrap_mtext_lines_at(lines, width, size_of, 1.05, indents),
     }
 }
 
-fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, slack: f64) -> Vec<Vec<MRun>> {
+fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun) -> f64, slack: f64, indents: &[ParaIndent]) -> Vec<Vec<MRun>> {
     if !(width > 0.0) {
         return lines;
     }
     let mut out: Vec<Vec<MRun>> = Vec::new();
-    for line in lines {
+    for (k, line) in lines.into_iter().enumerate() {
+        // a paragraph's first row fills the width less its right indent; a wrapped row starts at the left indent and fills less it too
+        let indent = indents.get(k).copied().unwrap_or_default();
+        let first_cap = width - indent.right;
+        let rest_cap = width - indent.right - indent.left;
         // each character with the index of the run it is in
         let chars: Vec<(char, usize)> = line.iter().enumerate().flat_map(|(i, r)| r.text.chars().map(move |ch| (ch, i))).collect();
         let w: Vec<f64> = chars
@@ -328,14 +332,16 @@ fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun
             .collect();
         let fits = |from: usize, to: usize| -> f64 { w[from..to].iter().sum() };
         let n = chars.len();
-        if fits(0, n) <= width * slack {
+        if fits(0, n) <= first_cap * slack {
             out.push(line);
             continue;
         }
         let mut start = 0usize;
+        let mut row_no = 0usize;
         while start < n {
+            let cap = if row_no == 0 { first_cap } else { rest_cap };
             let mut end = start + 1;
-            while end < n && fits(start, end + 1) <= width {
+            while end < n && fits(start, end + 1) <= cap {
                 end += 1;
             }
             let mut brk = end;
@@ -366,7 +372,16 @@ fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun
                     row_run.push(run);
                 }
             }
+            // a wrapped row starts at the left indent, in spaces of its size (as a paragraph's first line does)
+            if row_no > 0 && indent.left > 0.0 && !row.is_empty() {
+                let count = js::round(indent.left / (helvetica_width(" ") * (row[0].height / CAP_HEIGHT)));
+                if count > 0.0 {
+                    let first = row[0].clone();
+                    row.insert(0, MRun { text: " ".repeat(count as usize), ..first });
+                }
+            }
             out.push(row);
+            row_no += 1;
             start = brk;
             while start < n && chars[start].0 == ' ' {
                 start += 1;
@@ -420,7 +435,8 @@ pub fn mtext_entity<S: Colour>(
     // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew (read.ts): they tell how many lines it wrapped to
     // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
     let (drawn_lines, widest) = if num_of(e, 75.0, 0.0) > 0.0 { (0, 0.0) } else { (mtext_drawn_lines(num_of(e, 40.0, 0.0), num_of(e, 43.0, 0.0), num_of(e, 44.0, 1.0)), num_of(e, 42.0, 0.0)) };
-    let lines = wrap_mtext_lines(mtext_runs(&raw, base)?, num_of(e, 41.0, 0.0), &size_of, drawn_lines, widest);
+    let (paragraph_lines, indents) = mtext_paragraphs(&raw, base)?;
+    let lines = wrap_mtext_lines(paragraph_lines, num_of(e, 41.0, 0.0), &size_of, drawn_lines, widest, &indents);
     let runs: Vec<&MRun> = lines.iter().flatten().collect();
     let first = runs.first().copied();
     let uniform = match first {
@@ -954,11 +970,13 @@ fn flush_run(lines: &mut [Vec<MRun>], text: &mut String, format: &MFormat) {
 /// read.ts's mtextRuns: an MTEXT's text as lines of runs. \P and \X start a line; \C, \c and \H set the format of the text
 /// after them, to the end of the { } group they are in or the next such code; \S stacks a fraction; \U+ and \M+ are one
 /// character each; the other codes that take a value are dropped with their value up to the ';'. Braces are not text.
-/// The paragraph state of an MTEXT (read.ts's mtextRuns): the first-line and left indents and the tab stops, in drawn units.
+/// An MTEXT paragraph's properties (read.ts's MParagraph), in drawing units: the first-line indent relative to the left, the left
+/// and right indents, and the tab stops.
 #[derive(Default)]
 struct Paragraph {
     first: f64,
     left: f64,
+    right: f64,
     stops: Vec<f64>,
 }
 
@@ -967,6 +985,14 @@ impl Paragraph {
     fn indent(&self) -> f64 {
         js::max(0.0, self.first + self.left)
     }
+}
+
+/// The indents a line closed with (read.ts's closed): its first-line start, its left and its right indent.
+#[derive(Clone, Copy, Default)]
+pub struct ParaIndent {
+    pub first: f64,
+    pub left: f64,
+    pub right: f64,
 }
 
 /// The width of some runs as Helvetica sets them, each character at its run's size (an ideograph one em), for the paragraph codes.
@@ -981,41 +1007,123 @@ fn mtext_width(parts: &[(&str, f64)]) -> f64 {
     total
 }
 
-/// A \p paragraph code (read.ts's paragraphCode): \pi, \pl and \pt, with x for text heights.
+/// A \p paragraph code's arguments (read.ts's paragraphCode, after ezdxf's notes): i, l, r, q (not drawn) and t (a comma list of
+/// numbers, each with an r or c prefix, drawn as plain stops). Values are factors of the MTEXT's own height; * resets; x is skipped.
 fn paragraph_code(body: &str, height: f64, para: &mut Paragraph) {
-    let x = body.starts_with('x');
-    let scale = if x { height } else { 1.0 };
-    let rest = if x { &body[1..] } else { body };
-    let mut tabs: Vec<f64> = Vec::new();
-    for item in rest.split(',') {
-        let mut chars = item.chars();
-        let key = chars.next();
-        let v = if item.chars().count() > 1 { js::to_number(&item[item.chars().next().map_or(0, |c| c.len_utf8())..]) } else { f64::NAN };
-        if !v.is_finite() {
-            continue;
+    let s: Vec<char> = body.chars().filter(|&c| c != 'x').collect();
+    let n = s.len();
+    let mut p = 0usize;
+    // a number at p (read.ts's NUMBER), or None; advances past it
+    let number = |p: &mut usize| -> Option<f64> {
+        let rest: String = s[*p..].iter().collect();
+        let len = number_len(&rest)?;
+        let value = js::to_number(&rest[..len]);
+        *p += rest[..len].chars().count();
+        Some(value)
+    };
+    while p < n {
+        let key = s[p];
+        p += 1;
+        if key == 'i' || key == 'l' || key == 'r' {
+            let value = if p < n && s[p] == '*' {
+                p += 1;
+                Some(0.0)
+            } else {
+                number(&mut p)
+            };
+            if let Some(v) = value {
+                match key {
+                    'i' => para.first = v * height,
+                    'l' => para.left = v * height,
+                    _ => para.right = v * height,
+                }
+            }
+        } else if key == 'q' {
+            if p < n && "lrcjd*".contains(s[p]) {
+                p += 1;
+            }
+        } else if key == 't' {
+            if p < n && s[p] == '*' {
+                p += 1;
+                para.stops = Vec::new();
+                continue;
+            }
+            let mut list: Vec<f64> = Vec::new();
+            loop {
+                if p < n && (s[p] == 'r' || s[p] == 'c') {
+                    p += 1;
+                }
+                match number(&mut p) {
+                    Some(v) => list.push(v * height),
+                    None => break,
+                }
+                // a comma then another tab stop (a number, or an r or c prefix and a number) goes on the list
+                let next: String = s[p.min(n)..].iter().take(4).collect();
+                let tab_next = next.len() > 1 && next.starts_with(',') && {
+                    let after = &next[1..];
+                    let after = after.strip_prefix('r').or_else(|| after.strip_prefix('c')).unwrap_or(after);
+                    number_len(after).is_some()
+                };
+                if tab_next {
+                    p += 1;
+                } else {
+                    break;
+                }
+            }
+            if !list.is_empty() {
+                para.stops = list;
+            }
         }
-        match key {
-            Some('i') => para.first = v * scale,
-            Some('l') => para.left = v * scale,
-            Some('t') => tabs.push(v * scale),
-            _ => {}
-        }
-    }
-    if !tabs.is_empty() {
-        para.stops = tabs;
     }
 }
 
-pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
+/// The byte length of the number at the start of `s` (read.ts's NUMBER: an optional sign, digits with an optional point, or a point
+/// and digits), or None when there is none.
+fn number_len(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        i += 1;
+    }
+    let digits_start = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    let int_digits = i - digits_start;
+    if i < b.len() && b[i] == b'.' {
+        let dot = i;
+        i += 1;
+        let frac_start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if int_digits == 0 && i == frac_start {
+            return None;
+        }
+        let _ = dot;
+    } else if int_digits == 0 {
+        return None;
+    }
+    Some(i)
+}
+
+/// An MTEXT's text as lines of runs, each line a paragraph, with each paragraph's indents (read.ts's mtextParagraphs).
+pub fn mtext_paragraphs(raw: &str, base: MFormat) -> Result<(Vec<Vec<MRun>>, Vec<ParaIndent>), String> {
+    let base_height = base.height;
     let c: Vec<char> = raw.chars().collect();
     let n = c.len();
     let mut lines: Vec<Vec<MRun>> = vec![Vec::new()];
     let mut groups: Vec<MFormat> = Vec::new();
     let mut format = base;
     let mut text = String::new();
-    // the paragraph codes and the indent each line closed with (see read.ts's mtextRuns)
+    // the paragraph in force (its codes persist into the next paragraph) and the indents each line closed with
     let mut para = Paragraph::default();
-    let mut indents: Vec<f64> = Vec::new();
+    let mut closed: Vec<ParaIndent> = Vec::new();
+    let close = |closed: &mut Vec<ParaIndent>, lines: &Vec<Vec<MRun>>, para: &Paragraph| {
+        let k = lines.len() - 1;
+        closed.resize(lines.len(), ParaIndent::default());
+        closed[k] = ParaIndent { first: para.indent(), left: js::max(0.0, para.left), right: js::max(0.0, para.right) };
+    };
     let find_semi = |from: usize| c[from..].iter().position(|&x| x == ';').map(|p| p + from);
     let mut i = 0;
     while i < n {
@@ -1079,13 +1187,12 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
             i += len - 1;
         } else if code == 'P' || code == 'X' {
             flush_run(&mut lines, &mut text, &format);
-            indents.resize(lines.len(), 0.0);
-            indents[lines.len() - 1] = para.indent();
+            close(&mut closed, &lines, &para);
             lines.push(Vec::new());
         } else if code == 'p' {
             let end = find_semi(i);
             let body: String = c[i + 1..end.unwrap_or(n)].iter().collect();
-            paragraph_code(&body, format.height, &mut para);
+            paragraph_code(&body, base_height, &mut para);
             i = end.unwrap_or(n);
         } else if code == '~' {
             text.push(' ');
@@ -1112,11 +1219,11 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
         i += 1;
     }
     flush_run(&mut lines, &mut text, &format);
-    // each paragraph starts at its indent, in spaces of its size (read.ts: the same rounding)
-    indents.resize(lines.len(), 0.0);
-    indents[lines.len() - 1] = para.indent();
+    close(&mut closed, &lines, &para);
+    // each paragraph starts at its first-line indent, in spaces of its size (read.ts: the same rounding)
+    closed.resize(lines.len(), ParaIndent::default());
     for (k, line) in lines.iter_mut().enumerate() {
-        let width = indents[k];
+        let width = closed[k].first;
         if width > 0.0 && !line.is_empty() {
             let first = line[0].clone();
             let count = js::round(width / (helvetica_width(" ") * (first.height / CAP_HEIGHT)));
@@ -1125,7 +1232,12 @@ pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
             }
         }
     }
-    Ok(lines)
+    Ok((lines, closed))
+}
+
+/// An MTEXT's text as lines of runs (read.ts's mtextRuns).
+pub fn mtext_runs(raw: &str, base: MFormat) -> Result<Vec<Vec<MRun>>, String> {
+    Ok(mtext_paragraphs(raw, base)?.0)
 }
 
 /// The text with its first character from `set` replaced (String.prototype.replace with a string pattern of one).

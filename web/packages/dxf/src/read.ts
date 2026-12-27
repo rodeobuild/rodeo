@@ -3204,7 +3204,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew: they tell how many lines it wrapped to
   // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
   const drawn = numOf(e, 75) > 0 ? { lines: 0, widest: 0 } : { lines: mtextDrawnLines(numOf(e, 40), numOf(e, 43), numOf(e, 44, 1)), widest: numOf(e, 42) };
-  const lines = wrapMtextLines(mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index }), numOf(e, 41), sizeOf, drawn);
+  const paragraphs = mtextParagraphs(raw, { height: numOf(e, 40), color: own.color, index: own.index });
+  const lines = wrapMtextLines(paragraphs.lines, numOf(e, 41), sizeOf, drawn, paragraphs.indents);
   const runs = lines.flat();
   const first = runs[0];
   const uniform = runs.every((r) => sizeOf(r) === sizeOf(first) && r.color === first.color && r.index === first.index);
@@ -3516,17 +3517,33 @@ interface MFormat {
  * width, tracking, obliquing, paragraph) are dropped with their value up to the ';'. Braces are not text.
  */
 export function mtextRuns(raw: string, base: MFormat): MRun[][] {
+  return mtextParagraphs(raw, base).lines;
+}
+
+/** An MTEXT paragraph's properties (\p codes), in drawing units: the first-line indent relative to the left, the left and right indents, and the tab stops. */
+interface MParagraph {
+  first: number;
+  left: number;
+  right: number;
+  stops: number[];
+}
+
+/**
+ * An MTEXT's text as lines of runs, each line a paragraph, with each paragraph's left and right indents. A paragraph starts at
+ * its first-line indent in spaces (\pi and \pl), a tab runs on to its next stop in spaces, and a wrapped line starts at the
+ * left indent (wrapMtextLines). The paragraph's properties persist into the next paragraph until a code changes them.
+ */
+export function mtextParagraphs(raw: string, base: MFormat): { lines: MRun[][]; indents: { left: number; right: number }[] } {
   const lines: MRun[][] = [[]];
   const groups: MFormat[] = [];
   let format: MFormat = base;
   let text = "";
-  // the paragraph codes (\p): the first-line and left indents, and the tab stops, in drawn units (a value after x is in text
-  // heights). A paragraph starts at its indent, in spaces; a tab runs on to its next stop in spaces. Right indents and
-  // alignments are not drawn, and a wrapped line keeps no left indent.
-  let first = 0;
-  let left = 0;
-  let stops: number[] = [];
-  const indents: number[] = [];
+  const para: MParagraph = { first: 0, left: 0, right: 0, stops: [] };
+  // the indents each line closed with: its first-line start (left plus first), its left and its right indent
+  const closed: { first: number; left: number; right: number }[] = [];
+  const close = (): void => {
+    closed[lines.length - 1] = { first: Math.max(0, para.first + para.left), left: Math.max(0, para.left), right: Math.max(0, para.right) };
+  };
   const flush = (): void => {
     if (text !== "") lines[lines.length - 1].push({ text, ...format });
     text = "";
@@ -3545,8 +3562,8 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
     if (ch === "\t") {
       // to the next tab stop from where the line is now (its indent and the text before the tab)
       const h = format.height;
-      const x = Math.max(0, first + left) + mtextWidth([...lines[lines.length - 1], { text, height: h }]);
-      const stop = [...stops].sort((a, b) => a - b).find((t) => t > x + 1e-9) ?? (Math.floor(x / (4 * h) + 1e-9) + 1) * 4 * h;
+      const x = Math.max(0, para.first + para.left) + mtextWidth([...lines[lines.length - 1], { text, height: h }]);
+      const stop = [...para.stops].sort((a, b) => a - b).find((t) => t > x + 1e-9) ?? (Math.floor(x / (4 * h) + 1e-9) + 1) * 4 * h;
       const space = helveticaWidths([" "])[0] * (h / CAP_HEIGHT);
       text += h > 0 && space > 0 ? " ".repeat(Math.max(1, Math.round((stop - x) / space))) : " ";
       continue;
@@ -3566,11 +3583,11 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
       i += esc[0].length - 1;
     } else if (code === "P" || code === "X") {
       flush();
-      indents[lines.length - 1] = Math.max(0, first + left);
+      close();
       lines.push([]);
     } else if (code === "p") {
       const end = raw.indexOf(";", i);
-      paragraphCode(raw.slice(i + 1, end < 0 ? undefined : end), format.height);
+      paragraphCode(raw.slice(i + 1, end < 0 ? undefined : end), base.height, para);
       i = end < 0 ? raw.length : end;
     } else if (code === "~") {
       text += " ";
@@ -3595,29 +3612,69 @@ export function mtextRuns(raw: string, base: MFormat): MRun[][] {
     // any other code switches a decoration (underline, overline, strike-through), which is dropped
   }
   flush();
-  indents[lines.length - 1] = Math.max(0, first + left);
+  close();
+  // each paragraph starts at its first-line indent, in spaces of its size (the same rounding as before)
+  const indents = lines.map((_line, k) => ({ left: closed[k]?.left ?? 0, right: closed[k]?.right ?? 0 }));
   lines.forEach((line, k) => {
-    const width = indents[k] ?? 0;
+    const width = closed[k]?.first ?? 0;
     if (width > 0 && line.length > 0) {
       const count = Math.round(width / (helveticaWidths([" "])[0] * (line[0].height / CAP_HEIGHT)));
       if (count > 0) line.unshift({ ...line[0], text: " ".repeat(count) });
     }
   });
-  return lines;
+  return { lines, indents };
+}
 
-  /** A \p paragraph code: \pi (first-line indent), \pl (left indent), \pt (tab stops, each a t value); x for text heights. */
-  function paragraphCode(body: string, height: number): void {
-    const scale = body.startsWith("x") ? height : 1;
-    const items = (body.startsWith("x") ? body.slice(1) : body).split(",");
-    const tabs: number[] = [];
-    for (const item of items) {
-      const v = item.length > 1 ? Number(item.slice(1)) : NaN;
-      if (!Number.isFinite(v)) continue;
-      if (item[0] === "i") first = v * scale;
-      else if (item[0] === "l") left = v * scale;
-      else if (item[0] === "t") tabs.push(v * scale);
+/**
+ * A \p paragraph code's arguments (ezdxf's notes): i (the first line, relative to l), l (the left indent), r (the right indent),
+ * q (the alignment, not drawn) and t (tab stops: a comma list of numbers, each with an r or c prefix, drawn as plain stops).
+ * Each value is a factor of the MTEXT's own height (group 40), whatever the current \H. The arguments need no commas between
+ * them (\pxi-3,l4t4); x may stand anywhere and is skipped; * resets an argument, and t* clears the stops.
+ */
+function paragraphCode(body: string, height: number, para: MParagraph): void {
+  const s = body.replace(/x/g, "");
+  const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)/;
+  let p = 0;
+  const number = (): number | null => {
+    const m = NUMBER.exec(s.slice(p));
+    if (!m) return null;
+    p += m[0].length;
+    return Number(m[0]);
+  };
+  while (p < s.length) {
+    const key = s[p++];
+    if (key === "i" || key === "l" || key === "r") {
+      const set = (v: number): void => {
+        if (key === "i") para.first = v * height;
+        else if (key === "l") para.left = v * height;
+        else para.right = v * height;
+      };
+      if (s[p] === "*") {
+        p++;
+        set(0);
+      } else {
+        const v = number();
+        if (v !== null) set(v);
+      }
+    } else if (key === "q") {
+      if (s[p] !== undefined && "lrcjd*".includes(s[p])) p++;
+    } else if (key === "t") {
+      if (s[p] === "*") {
+        p++;
+        para.stops = [];
+        continue;
+      }
+      const list: number[] = [];
+      for (;;) {
+        if (s[p] === "r" || s[p] === "c") p++;
+        const v = number();
+        if (v === null) break;
+        list.push(v * height);
+        if (s[p] === "," && /^[rc]?[+-]?\.?\d/.test(s.slice(p + 1))) p++;
+        else break;
+      }
+      if (list.length > 0) para.stops = list;
     }
-    if (tabs.length > 0) stops = tabs;
   }
 }
 
@@ -3662,7 +3719,13 @@ export function mtextDrawnLines(height: number, drawnHeight: number, factor: num
  * factor that wraps them to that many lines with the widest line nearest group 42. Without them, a line passing the width by
  * less than 5 per cent is left whole.
  */
-export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun) => number, drawn: { lines: number; widest: number } = { lines: 0, widest: 0 }): MRun[][] {
+export function wrapMtextLines(
+  lines: MRun[][],
+  width: number,
+  sizeOf: (r: MRun) => number,
+  drawn: { lines: number; widest: number } = { lines: 0, widest: 0 },
+  indents: readonly { left: number; right: number }[] = [],
+): MRun[][] {
   if (!(width > 0)) return lines;
   if (drawn.lines > 0) {
     const paragraphs = lines.length;
@@ -3673,15 +3736,15 @@ export function wrapMtextLines(lines: MRun[][], width: number, sizeOf: (r: MRun)
       for (const scale of k === 0 ? [1] : [1 - k * 0.01, 1 + k * 0.01]) {
         if (scale < 0.6 || scale > 1.5) continue;
         const scaled = (r: MRun): number => sizeOf(r) * scale;
-        const out = wrapMtextLinesAt(lines, width, scaled, 1);
+        const out = wrapMtextLinesAt(lines, width, scaled, 1, indents);
         if (out.length !== drawn.lines) continue;
         const gap = drawn.widest > 0 ? Math.abs(widestLine(out, scaled) - drawn.widest) : 0;
         if (!best || gap < best.gap) best = { out, gap, scale };
       }
     }
-    return best ? best.out : wrapMtextLinesAt(lines, width, sizeOf, 1.05);
+    return best ? best.out : wrapMtextLinesAt(lines, width, sizeOf, 1.05, indents);
   }
-  return wrapMtextLinesAt(lines, width, sizeOf, 1.05);
+  return wrapMtextLinesAt(lines, width, sizeOf, 1.05, indents);
 }
 
 /** The width of the widest of some lines, drawn as Helvetica sets them at each run's size (how group 42 measures them). */
@@ -3699,9 +3762,14 @@ function widestLine(lines: MRun[][], sizeOf: (r: MRun) => number): number {
 }
 
 /** wrapMtextLines with a given sizeOf: a line stays whole when it is within `slack` times the width. */
-function wrapMtextLinesAt(lines: MRun[][], width: number, sizeOf: (r: MRun) => number, slack: number): MRun[][] {
+function wrapMtextLinesAt(lines: MRun[][], width: number, sizeOf: (r: MRun) => number, slack: number, indents: readonly { left: number; right: number }[]): MRun[][] {
   const out: MRun[][] = [];
-  for (const line of lines) {
+  for (let k = 0; k < lines.length; k++) {
+    const line = lines[k];
+    // a paragraph's first row fills the width less its right indent; a wrapped row starts at the left indent and fills less it too
+    const indent = indents[k] ?? { left: 0, right: 0 };
+    const firstCap = width - indent.right;
+    const restCap = width - indent.right - indent.left;
     const chars: { ch: string; run: MRun }[] = [];
     for (const run of line) for (const ch of run.text) chars.push({ ch, run });
     const helv = helveticaWidths(chars.map((c) => c.ch));
@@ -3711,14 +3779,16 @@ function wrapMtextLinesAt(lines: MRun[][], width: number, sizeOf: (r: MRun) => n
       for (let k = from; k < to; k++) total += w[k];
       return total;
     };
-    if (fits(0, chars.length) <= width * slack) {
+    if (fits(0, chars.length) <= firstCap * slack) {
       out.push(line);
       continue;
     }
     let start = 0;
+    let rowNo = 0;
     while (start < chars.length) {
+      const cap = rowNo === 0 ? firstCap : restCap;
       let end = start + 1;
-      while (end < chars.length && fits(start, end + 1) <= width) end++;
+      while (end < chars.length && fits(start, end + 1) <= cap) end++;
       let brk = end;
       if (end < chars.length) {
         for (let j = end; j > start; j--) {
@@ -3741,7 +3811,13 @@ function wrapMtextLinesAt(lines: MRun[][], width: number, sizeOf: (r: MRun) => n
           from.push(run);
         }
       }
+      // a wrapped row starts at the left indent, in spaces of its size (as a paragraph's first line does)
+      if (rowNo > 0 && indent.left > 0 && row.length > 0) {
+        const count = Math.round(indent.left / (helveticaWidths([" "])[0] * (row[0].height / CAP_HEIGHT)));
+        if (count > 0) row.unshift({ ...row[0], text: " ".repeat(count) });
+      }
       out.push(row);
+      rowNo++;
       start = brk;
       while (start < chars.length && chars[start].ch === " ") start++;
     }

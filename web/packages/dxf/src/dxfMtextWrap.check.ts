@@ -3,7 +3,7 @@
 // dropped, runs keep their format, and a width of 0 leaves the text whole. Run from web/:
 //   npx tsx packages/dxf/src/dxfMtextWrap.check.ts </dev/null
 
-import { mtextDrawnLines, mtextRuns, wrapMtextLines } from "./read.ts";
+import { mtextDrawnLines, mtextParagraphs, mtextRuns, wrapMtextLines } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -46,6 +46,29 @@ const grid = mtextRuns("A\tB", base).map((line) => line.map((r) => r.text).join(
 check(/^A {8}B$/.test(grid[0]), "a tab runs to the default stop, four text heights on (A then 8 spaces, then B)");
 const stop = mtextRuns("\\pxt2;A\tB", base).map((line) => line.map((r) => r.text).join(""));
 check(/^A {3}B$/.test(stop[0]), "a tab stop in \\pxt is in text heights (A, 3 spaces, B)");
+
+// the paragraph codes (ezdxf's notes): values are factors of the MTEXT's own height (group 40), whatever a \H in the text says
+const line = (raw: string, h: number, width = 0): string[] => {
+  const p = mtextParagraphs(raw, { height: h, color: 0 });
+  const rows = width > 0 ? wrapMtextLines(p.lines, width, (r) => r.height, undefined, p.indents) : p.lines;
+  return rows.map((l) => l.map((r) => r.text).join(""));
+};
+// \pi1; at height 2.5 is 2.5 drawing units: 3 spaces of 0.97 each
+check(/^ {3}first$/.test(line("\\pi1;first", 2.5)[0]), "\\pi1; at height 2.5 indents the first line by 2.5 units (3 spaces)");
+// the indent is 2.5 units whatever a \H says: at 9 high a space is 3.5 units, so one space (group 40 is the base)
+check(/^ {1}first$/.test(line("\\H9;\\pi1;first", 2.5)[0]), "a \\H before the code leaves the indent in units of group 40 (one space at 9 high)");
+// the numbered list: l4t4 with no comma between, the first line at l + i = 1, a tab to the stop at 4
+const list = line("\\pxi-3,l4t4;1.\tfirst\\P2.\tsecond", 1);
+check(list.length === 2 && /^ {3}1\. {5}first$/.test(list[0]) && /^ {3}2\. {5}second$/.test(list[1]), "a numbered list: the first line at 1, the tab to stop 4 (l4t4 with no comma)");
+// a wrapped row of that list starts at the left indent, 4 units (10 spaces), and fills less of the width
+const wrappedList = line("\\pxi-3,l4t4;1.\tfirst words here\\P2.\tsecond", 1, 12);
+check(wrappedList.length >= 3 && wrappedList[1].startsWith(" ".repeat(10)), "a wrapped row starts at the left indent (10 spaces at 4 units)");
+// \pxt1,2; is two stops; the second is the one a tab reaches past the first (stop 1 takes one space, then B)
+check(/^A B$/.test(line("\\pxt1,2;A\tB", 1)[0]), "\\pxt1,2; reads two stops (the first takes one space after A)");
+check(/^A {5}B$/.test(line("\\pxt3,6;A\tB", 1)[0]), "\\pxt3,6; stop 3 is five spaces after A");
+// resets: \pl*, \pi*, t* empty the stops (the default grid is back: A then 8 spaces to 4 at height 1)
+check(line("\\pl2;\\pl*;a", 1)[0] === "a", "\\pl* resets the left indent to 0");
+check(/^A {8}B$/.test(line("\\pxt3;\\pxt*;A\tB", 1)[0]), "\\pxt*; empties the stops: the tab goes to the default grid of four");
 
 // the format of each run is kept on the lines it lands on
 const runs = wrapMtextLines(mtextRuns("{\\C1;red words here} plain", base), 6, size);
