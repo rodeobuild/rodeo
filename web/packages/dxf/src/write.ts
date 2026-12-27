@@ -796,11 +796,15 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
   entities.pen = null;
   const ext = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
 
+  // the file's current layer: the drawing's active design layer when it is written and not frozen, else layer 0
+  // (a class-named file has no layer per design layer to make current)
+  const active = layers.find((l) => l.active && l.kind === "design");
+  const currentLayer = !byClass && active && !frozenIn(active) ? dxfNames.get(active.id) ?? "0" : "0";
   const tableLayers: { name: string; hidden: boolean; ink?: Ink }[] = [
     ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: frozenIn(layer) }))),
     ...layers3d.values(),
   ];
-  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks, paperBlocks, layerHandleOf);
+  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks, paperBlocks, layerHandleOf, currentLayer);
 
   const header = new Writer(null, false, r12)
     .pair(0, "SECTION").pair(2, "HEADER")
@@ -810,6 +814,9 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     .pair(9, "$EXTMAX").pair(10, num(ext.x1)).pair(20, num(ext.y1)).pair(30, "0")
     .pair(9, "$MEASUREMENT").pair(70, "1")
     .pair(9, "$INSUNITS").pair(70, "4")
+    .pair(9, "$CLAYER").pair(8, currentLayer)
+    .pair(9, "$TEXTSTYLE").pair(7, "STANDARD")
+    .pair(9, "$LTSCALE").pair(40, "1")
     .pair(0, "ENDSEC");
 
   const tables = new Writer(null, false, r12).pair(0, "SECTION").pair(2, "TABLES");
@@ -1012,6 +1019,7 @@ function modernFile(
   blockDefs: BlockDef[],
   sheetBlocks: BlockDef[],
   layerHandle: (name: string) => string,
+  currentLayer: string,
 ): string[] {
   const { handles, owner: modelRecord } = ctx;
   const modelLayout = handles.next();
@@ -1132,6 +1140,10 @@ function modernFile(
     .pair(9, "$DWGCODEPAGE").pair(3, "ANSI_1252")
     .pair(9, "$MEASUREMENT").pair(70, "1")
     .pair(9, "$INSUNITS").pair(70, "4")
+    .pair(9, "$CLAYER").pair(8, currentLayer)
+    .pair(9, "$TEXTSTYLE").pair(7, "Standard")
+    .pair(9, "$DIMSTYLE").pair(2, "Standard")
+    .pair(9, "$LTSCALE").pair(40, "1")
     .pair(0, "ENDSEC");
 
   return [

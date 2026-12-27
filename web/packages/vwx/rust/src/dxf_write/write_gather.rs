@@ -100,6 +100,8 @@ pub struct Layer {
     pub design: bool,
     pub scale: f64,
     pub hidden: bool,
+    /// the layer the drawing was on (LayerInfo.active): the file's current layer when it is a design layer
+    pub active: bool,
     /// the sheet's page (Page Setup), mm
     pub page: Option<(f64, f64)>,
 }
@@ -546,6 +548,7 @@ pub fn gather_of_lists(l: GatherLists<'_>) -> R<Gather<'_>> {
                 design: text(field(l, "kind"))? == "design",
                 scale: vnum(field(l, "scale")),
                 hidden: matches!(field(l, "visibility"), Value::Str(s) if s == "hidden"),
+                active: matches!(field(l, "active"), Value::Bool(true)),
                 page,
             })
         })

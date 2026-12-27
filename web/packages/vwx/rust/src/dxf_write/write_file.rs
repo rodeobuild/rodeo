@@ -1095,12 +1095,29 @@ impl<'g> File<'g> {
         }
     }
 
+    /// The file's current layer (dxf.ts's currentLayer): the drawing's active design layer when it is written and not
+    /// frozen, else layer 0. A class-named file has none to make current.
+    fn current_layer(&self) -> String {
+        let g = self.g;
+        if self.by_class {
+            return "0".to_string();
+        }
+        self.picked
+            .iter()
+            .map(|&i| &g.layers[i])
+            .find(|l| l.active && l.design)
+            .filter(|l| !frozen_in(g, l))
+            .and_then(|l| self.dxf_names.get(&l.id).cloned())
+            .unwrap_or_else(|| "0".to_string())
+    }
+
     /// The R12 file (AC1009): the header, the tables, the blocks, the entities.
     fn r12_file(&mut self, entities: Writer, table: &[DxfLayer], ext: BBox) -> R<Parts> {
+        let current = self.current_layer();
         let mut header = Writer::new(None, false).with_r12(true);
         pairs(&mut header, &[("0", "SECTION"), ("2", "HEADER"), ("9", "$ACADVER"), ("1", "AC1009"), ("9", "$INSBASE"), ("10", "0"), ("20", "0"), ("30", "0")]);
         pairs(&mut header, &[("9", "$EXTMIN"), ("10", &num(ext.x0)), ("20", &num(ext.y0)), ("30", "0"), ("9", "$EXTMAX"), ("10", &num(ext.x1)), ("20", &num(ext.y1)), ("30", "0")]);
-        pairs(&mut header, &[("9", "$MEASUREMENT"), ("70", "1"), ("9", "$INSUNITS"), ("70", "4"), ("0", "ENDSEC")]);
+        pairs(&mut header, &[("9", "$MEASUREMENT"), ("70", "1"), ("9", "$INSUNITS"), ("70", "4"), ("9", "$CLAYER"), ("8", &current), ("9", "$TEXTSTYLE"), ("7", "STANDARD"), ("9", "$LTSCALE"), ("40", "1"), ("0", "ENDSEC")]);
 
         let mut tables = Writer::new(None, false).with_r12(true);
         pairs(&mut tables, &[("0", "SECTION"), ("2", "TABLES")]);
@@ -1303,7 +1320,7 @@ impl<'g> File<'g> {
         let seed = handles.seed();
         pairs(&mut header, &[("9", "$HANDSEED"), ("5", &seed), ("9", "$INSBASE"), ("10", "0"), ("20", "0"), ("30", "0")]);
         pairs(&mut header, &[("9", "$EXTMIN"), ("10", &num(ext.x0)), ("20", &num(ext.y0)), ("30", "0"), ("9", "$EXTMAX"), ("10", &num(ext.x1)), ("20", &num(ext.y1)), ("30", "0")]);
-        pairs(&mut header, &[("9", "$DWGCODEPAGE"), ("3", "ANSI_1252"), ("9", "$MEASUREMENT"), ("70", "1"), ("9", "$INSUNITS"), ("70", "4"), ("0", "ENDSEC")]);
+        pairs(&mut header, &[("9", "$DWGCODEPAGE"), ("3", "ANSI_1252"), ("9", "$MEASUREMENT"), ("70", "1"), ("9", "$INSUNITS"), ("70", "4"), ("9", "$CLAYER"), ("8", &self.current_layer()), ("9", "$TEXTSTYLE"), ("7", "Standard"), ("9", "$DIMSTYLE"), ("2", "Standard"), ("9", "$LTSCALE"), ("40", "1"), ("0", "ENDSEC")]);
 
         let mut out: Parts = Vec::new();
         parts_into(&mut out, &header);
