@@ -44,7 +44,7 @@ function arcPathOf(a: ChainArc): ArcPath {
 }
 
 /** Whether a path must run in TypeScript: an elliptical arc, or a chain with arc segments. */
-function needsTs(path: CutPath): boolean {
+export function needsTs(path: CutPath): boolean {
   return isEllipse(path) || (path.kind === "chain" && path.arcs !== undefined);
 }
 

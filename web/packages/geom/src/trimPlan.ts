@@ -9,11 +9,13 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { intersections, nearestParam, pathArg, trimRange, type CutPath } from "./cutting.ts";
+import { intersections, needsTs, nearestParam, pathArg, trimRange, type CutPath } from "./cutting.ts";
 import { wasm } from "./wasm.ts";
 
 /** The stretch a trim click at `at` removes from `path`, cut by `boundaries`; null when there is none (a closed path with fewer than two crossings). */
 export function trimPlan(path: CutPath, at: Pt, boundaries: readonly CutPath[]): { readonly t0: number; readonly t1: number } | null {
+  // the module knows circles and straight chains only: ellipses and polylines with arcs are cut here
+  if (needsTs(path) || boundaries.some(needsTs)) return trimPlanTs(path, at, boundaries);
   const args = trimPlanArgs(path, at, boundaries);
   const out = wasm.call(9001, args);
   if (out === NO_WASM) return trimPlanTs(path, at, boundaries);
@@ -72,12 +74,20 @@ export interface BoundaryList {
  * signature `sig` (what the boundaries depend on: a change of it drops the copy and makes the next one), and again when the
  * module lost it. `plan` answers trimPlanTs over the list without the object `skip`; undefined when no module answers, and
  * the caller then runs trimPlanTs over its own list.
+ *
+ * The module knows circles and straight chains only. An ellipse or a polyline with arcs on the layer is kept aside: the
+ * module's answer stands while none of them crosses the hovered path, and TypeScript plans over the whole list when one
+ * does, or when the hovered path is such a shape itself.
  */
 export class HeldTrimBoundaries {
   private key = 0;
   private token: object | null = null;
   private sig: string | null = null;
+  /** each object's position in the module's list */
   private positions = new Map<string, number>();
+  private list: BoundaryList = { ids: [], paths: [] };
+  /** the boundaries only TypeScript cuts exactly, left out of the module's list: their positions in `list` */
+  private aside: number[] = [];
 
   /** Lets the module drop the list (the layer changed). */
   drop(): void {
@@ -85,6 +95,8 @@ export class HeldTrimBoundaries {
     this.key = 0;
     this.sig = null;
     this.positions = new Map();
+    this.list = { ids: [], paths: [] };
+    this.aside = [];
     if (!key) return;
     if (this.token) registry.unregister(this.token);
     this.token = null;
@@ -97,6 +109,10 @@ export class HeldTrimBoundaries {
       this.drop();
       if (!this.hold(load)) return undefined;
       this.sig = sig;
+    }
+    const { ids, paths } = this.list;
+    if (needsTs(path) || (this.aside.length > 0 && intersections(path, this.aside.filter((i) => ids[i] !== skip).map((i) => paths[i]!)).length > 0)) {
+      return trimPlanTs(path, at, paths.filter((_, i) => ids[i] !== skip));
     }
     let out = this.ask(path, at, skip);
     if (out === -1) {
@@ -117,7 +133,10 @@ export class HeldTrimBoundaries {
   /** Keeps the list in the module under a new key. False when no module answers. */
   private hold(load: () => BoundaryList): boolean {
     const list = load();
-    const parts = list.paths.map(pathArg);
+    const aside: number[] = [];
+    const plain: number[] = [];
+    list.paths.forEach((path, i) => (needsTs(path) ? aside : plain).push(i));
+    const parts = plain.map((i) => pathArg(list.paths[i]!));
     let total = 0;
     for (const part of parts) total += part.length;
     const flat = new Float64Array(total);
@@ -133,7 +152,9 @@ export class HeldTrimBoundaries {
     this.key = key;
     this.token = {};
     registry.register(this, key, this.token);
-    this.positions = new Map(list.ids.map((id, i): [string, number] => [id, i]));
+    this.positions = new Map(plain.map((i, k): [string, number] => [list.ids[i]!, k]));
+    this.list = list;
+    this.aside = aside;
     return true;
   }
 }

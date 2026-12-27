@@ -223,5 +223,35 @@ for (let seed = 0; seed < 1000; seed++) {
 }
 console.log(`F: 4,000 asks over 1,000 grid layers, ${fRanges} with a range`);
 
+// G: layers with ellipses and polylines with arcs among the straight ones, which the module does not know: the plan must
+// still be trimPlanTs's, with such a shape hovered, crossed, or on the layer and nowhere near.
+let gExact = 0;
+for (let seed = 0; seed < 1000; seed++) {
+  const rnd = prng(0x0e110000 + seed);
+  const ellipse = (): CutPath => ({ kind: "arc", centre: { x: rnd() * 20 - 10, y: rnd() * 20 - 10 }, radius: 1 + rnd() * 6, ry: 1 + rnd() * 6, start: 0, sweep: 360, closed: true }) as CutPath;
+  // a side, a quarter circle and a side, as a rounded corner is
+  const corner = (): CutPath => {
+    const c = { x: rnd() * 16 - 8, y: rnd() * 16 - 8 };
+    const r = 1 + rnd() * 4;
+    return { kind: "chain", source: "polyline", pts: [{ x: c.x - 9, y: c.y - r }, { x: c.x, y: c.y - r }, { x: c.x + r, y: c.y }, { x: c.x + r, y: c.y + 9 }], closed: false, arcs: [null, { centre: c, radius: r, start: -90, sweep: 90 }, null] } as CutPath;
+  };
+  const base = layerOf(rnd, 1 + Math.floor(rnd() * 12));
+  const paths = base.paths.map((p) => (rnd() < 0.35 ? (rnd() < 0.5 ? ellipse() : corner()) : p));
+  const list: BoundaryList = { ids: base.ids, paths };
+  const holder = new HeldTrimBoundaries();
+  for (let move = 0; move < 4; move++) {
+    const on = Math.floor(rnd() * paths.length);
+    const inLayer = rnd() < 0.6;
+    const path = inLayer ? paths[on]! : rnd() < 0.3 ? ellipse() : randomPath(rnd);
+    const at = { x: rnd() * 20 - 10, y: rnd() * 20 - 10 };
+    const skip = inLayer ? list.ids[on]! : "not-in-layer";
+    const got = holder.plan(`g${seed}`, () => list, path, at, skip);
+    if (got && !Number.isInteger(got.t0)) gExact++;
+    check(same(got, want(list, path, at, skip)), `G ${seed} move ${move}: the held plan over a layer with arcs and ellipses matches trimPlanTs`);
+  }
+  holder.drop();
+}
+console.log(`G: 4,000 asks over 1,000 layers with ellipses and arcs, ${gExact} cut between vertices`);
+
 console.log(failures === 0 ?`all ${cases} cases pass, 0 failures` : `${failures} of ${cases} cases FAILED`);
 if (failures > 0) process.exitCode = 1;
