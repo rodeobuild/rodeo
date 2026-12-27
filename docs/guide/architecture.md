@@ -384,7 +384,7 @@ Rooms in a Revit model come in as Space objects, and **Export IFC…** writes ea
 - Nothing Rodeo writes has been opened in Vectorworks. A new Space has its parameters, boundary and drawing, but not the other records Vectorworks keeps on one.
 - A Space made by Vectorworks looks as Vectorworks drew it until you change it. Then Rodeo draws its boundary and volume, and Vectorworks' finish lines and shading go.
 - Its areas stay as Vectorworks measured them until its boundary moves.
-- A room found from walls stops at the walls' faces. Vectorworks steps into door openings, so its net areas are 1 % to 7 % larger in rooms with doors. Columns aren't left out.
+- A room found from walls stops at the walls' faces. Vectorworks steps into door openings, so its net areas are 1 % to 7 % larger in rooms with doors. Walls standing free in a room, round a shaft or a core, come off its net area; columns don't yet.
 - The gross boundary is to wall centre lines only.
 - Vectorworks has no Department field on a Space. Rodeo keeps it in the occupant organisation's name.
 - Room labels in Vectorworks drawings are separate Data Tags that Rodeo can't tie to their Space, so they don't follow an edit. Turn on Show Label for one that does.
