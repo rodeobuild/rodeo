@@ -134,6 +134,10 @@ export class CalloutTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     const mode = modeKeys() && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? MODE_KEYS[Number(e.key) - 1] : undefined;
     if (mode && !this.shoulder) {

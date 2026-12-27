@@ -104,6 +104,15 @@ export class DimensionTool extends BaseTool {
     return this.points[this.points.length - 1] ?? null;
   }
 
+  /** the last click: a further point, where the line goes, a measured point, or a picked line */
+  takeBack(): boolean {
+    if (this.placed && this.points.length === (this.mode === "ordinate" ? 1 : 2)) {
+      this.placed = null;
+      return true;
+    }
+    return (this.points.pop() ?? this.picked.pop()) !== undefined;
+  }
+
   hint(): string {
     return `${MODE_NAME[this.mode]}: ${this.step()} · 1–7 type`;
   }

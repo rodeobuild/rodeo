@@ -265,6 +265,15 @@ export class ArcTool extends BaseTool {
     this.reset();
   }
 
+  /** the last click: a point placed, the start on the circle, or the centre */
+  takeBack(): boolean {
+    if (this.placed.pop()) return true;
+    if (!this.centre) return false;
+    if (this.hasStart) this.hasStart = false;
+    else this.reset();
+    return true;
+  }
+
   key(e: KeyboardEvent): boolean {
     if (!e.metaKey && !e.ctrlKey && e.key >= "1" && e.key <= String(MODES.length)) {
       this.setMode(MODES[Number(e.key) - 1]);

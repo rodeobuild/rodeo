@@ -117,6 +117,10 @@ export class OvalTool extends BaseTool {
     dataBar.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     if (e.key === "Tab") return this.focusBar(e.shiftKey);
     if (e.key === "Escape" && this.start !== null) {

@@ -57,6 +57,11 @@ abstract class LeaderTool extends BaseTool {
     return this.points.at(-1) ?? null;
   }
 
+  takeBack(): boolean {
+    this.lastScreen = null;
+    return this.points.pop() !== undefined;
+  }
+
   cancel(): void {
     this.reset();
   }

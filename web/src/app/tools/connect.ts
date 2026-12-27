@@ -165,6 +165,10 @@ export class ConnectTool extends BaseTool {
     this.preview = [];
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     const mode = modeForKey(e, this.modes());
     if (mode) {

@@ -103,6 +103,10 @@ export class RevisionCloudTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.points.pop() !== undefined;
+  }
+
   key(e: KeyboardEvent): boolean {
     if (modeKeys() && (e.key === "1" || e.key === "2") && !e.metaKey && !e.ctrlKey && !e.altKey) {
       this.setMode(MODES[Number(e.key) - 1].id);

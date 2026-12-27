@@ -144,6 +144,10 @@ abstract class FixedPointTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     if (e.key !== "Escape" || !this.fixed) return false;
     this.reset();

@@ -119,6 +119,10 @@ export class MirrorTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     const mode = modeForKey(e, this.modes());
     if (mode) {

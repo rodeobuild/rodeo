@@ -228,6 +228,11 @@ export abstract class BaseTool implements Tool {
   down(_p: PointerInfo): void {}
   move(_p: PointerInfo): void {}
   up(_p: PointerInfo): void {}
+
+  /** takeBack for a tool of a click or two, whose Escape does no more than drop them */
+  protected dropped(): boolean {
+    return this.key(new KeyboardEvent("keydown", { key: "Escape" }));
+  }
   cancel(): void {}
   key(_e: KeyboardEvent): boolean {
     return false;
@@ -507,6 +512,8 @@ export class ToolController implements ToolOverlay {
   private readonly tools = new Map<ToolId, Tool>();
   private active: Tool;
   private panAnchor: Pt | null = null;
+  /** the main button is down on a press the active tool took */
+  private held = false;
   private spaceHeld = false;
   private hovering = false;
   private lastInfo: PointerInfo | null = null;
@@ -634,6 +641,7 @@ export class ToolController implements ToolOverlay {
   /** Abandons the pointer gesture in progress (a pan, or the tool's): no up follows it. */
   abortPointer(): void {
     this.panAnchor = null;
+    this.held = false;
     this.cancel();
     this.syncCursor();
   }
@@ -711,10 +719,20 @@ export class ToolController implements ToolOverlay {
     return (this.active.lastCorner?.() ?? null) !== null;
   }
 
-  /** ⌘Z while a shape is under way takes its last corner back first (a layout that copies a program undoes as that program does). */
+  /**
+   * ⌘Z while the tool is busy undoes that, not the drawing's last change: a drag still held is let go of, and a
+   * shape under way gives its last corner back, or is dropped by a tool that can't (a layout that copies a
+   * program undoes a shape under way as that program does).
+   */
   takeBack(): boolean {
-    if (!ownLayout() || !this.active.takeBack?.()) return false;
+    const { active } = this;
+    if (!ownLayout() || !active.takeBack?.()) {
+      const underWay = ownLayout() && !!active.snapFrom?.();
+      if (!underWay && !this.held) return false;
+      if (!underWay || !active.key(new KeyboardEvent("keydown", { key: "Backspace" }))) active.cancel();
+    }
     this.afterEvent();
+    this.syncCursor();
     return true;
   }
 
@@ -991,6 +1009,7 @@ export class ToolController implements ToolOverlay {
     capturePointer(this.canvas, e.pointerId);
     const info = this.infoFor(e, screen, this.clickCount(e, screen));
     this.lastInfo = info;
+    this.held = true;
     this.active.down(info);
     this.afterEvent();
   }
@@ -1006,6 +1025,8 @@ export class ToolController implements ToolOverlay {
       this.env.requestDraw();
       return;
     }
+    // a release the canvas never heard of
+    if (!(e.buttons & 1)) this.held = false;
     const info = this.infoFor(e, screen);
     this.lastInfo = info;
     store.cursor = info.pos;
@@ -1016,6 +1037,7 @@ export class ToolController implements ToolOverlay {
   }
 
   private onUp(e: PointerEvent): void {
+    if (e.button === 0) this.held = false;
     if (this.gate?.(e, "up")) return;
     if (this.panAnchor) {
       this.panAnchor = null;

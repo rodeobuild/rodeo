@@ -780,6 +780,10 @@ export abstract class OutlineTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.points.pop() !== undefined;
+  }
+
   key(e: KeyboardEvent): boolean {
     const mode = modeForKey(e, this.modes());
     if (mode) {

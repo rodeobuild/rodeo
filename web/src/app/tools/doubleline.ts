@@ -102,6 +102,12 @@ export class DoubleLineTool extends BaseTool {
     return this.points.at(-1) ?? null;
   }
 
+  takeBack(): boolean {
+    if (!this.points.pop()) return false;
+    this.syncBar();
+    return true;
+  }
+
   hint(): string {
     const finish = this.closed ? "Enter closes" : "Enter finishes";
     return this.points.length === 0

@@ -131,6 +131,10 @@ export class ClipTool extends BaseTool {
     this.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     if (!e.metaKey && !e.ctrlKey && ["1", "2", "3"].includes(e.key)) {
       this.setMode(MODES[Number(e.key) - 1]);

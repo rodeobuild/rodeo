@@ -89,6 +89,10 @@ export abstract class PathTool extends BaseTool {
     return this.path.points.at(-1) ?? null;
   }
 
+  takeBack(): boolean {
+    return this.path.points.pop() !== undefined;
+  }
+
   hint(): string {
     return this.path.points.length ? "Click the next corner · Enter ends · Click the first to close" : this.startHint();
   }

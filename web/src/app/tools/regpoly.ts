@@ -79,6 +79,10 @@ export class RegularPolygonTool extends BaseTool {
     dataBar.reset();
   }
 
+  takeBack(): boolean {
+    return this.dropped();
+  }
+
   key(e: KeyboardEvent): boolean {
     const mode = modeForKey(e, this.modes());
     if (mode) {
