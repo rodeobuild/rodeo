@@ -37,6 +37,7 @@ import { pictureTool } from "./pictureTool.ts";
 import { placeParts } from "@rodeo.build/agent/place";
 import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
 import { startAgentWasm } from "./agentWasm.ts";
+import { scriptFailure } from "./scriptFailure.ts";
 
 export interface OutFile {
   readonly name: string;
@@ -1659,11 +1660,17 @@ const TOOLS: Tool[] = [
     async run(a, ctx) {
       const code = str(a.code, "code");
       const logs: string[] = [];
+      // edits that went through before the script threw: each stays, as an undo step of its own
+      let edits = 0;
       // the code is the worker's own script (the sandbox allows no eval), run as an async body
       const worker = new PluginWorker(
         code,
         {
-          call: (method, x) => scriptCall(ctx, method, x),
+          call: async (method, x) => {
+            const out = await scriptCall(ctx, method, x);
+            if (method.startsWith("edit.") || (method === "drawing.call" && typeof x[1] === "string" && x[1].startsWith("edit."))) edits++;
+            return out;
+          },
           log: (level, text) => logs.push(level === "log" ? text : `[${level}] ${text}`),
           menu: () => {},
           uncaught: (e) => logs.push(`[uncaught] ${e.name}: ${e.message}`),
@@ -1682,7 +1689,7 @@ const TOOLS: Tool[] = [
         const log = logs.length ? `console:\n${logs.join("\n")}\n` : "";
         if (!outcome.ok) {
           const at = outcome.error.line ? ` (line ${outcome.error.line})` : "";
-          return { text: clip(`${log}${outcome.error.name}${at}: ${outcome.error.message}`, MAX_TEXT), error: true };
+          return { text: clip(`${log}${scriptFailure(`${outcome.error.name}${at}: ${outcome.error.message}`, edits)}`, MAX_TEXT), error: true };
         }
         return { text: clip(`${log}result: ${outcome.text ?? "undefined"}`, MAX_TEXT) };
       } finally {
