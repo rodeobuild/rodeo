@@ -43,6 +43,16 @@ export function isLockedObject(doc: VwxDocument | null | undefined, obj: ObjectI
   return false;
 }
 
+/** A locked object can't stay selected: Delete, a move or a flip would still reach it. Locked since it was picked: it goes out of the selection. */
+function dropLockedFromSelection(doc: VwxDocument): void {
+  if (store.selection.size === 0) return;
+  const keep = [...store.selection].filter((id) => {
+    const obj = doc.object(id);
+    return !obj || !isLockedObject(doc, obj);
+  });
+  if (keep.length < store.selection.size) setSelection(keep);
+}
+
 /** Locks or unlocks objects in the open drawing: `lock` added, `unlock` taken out. */
 function changeLocked(lock: Iterable<string>, unlock: Iterable<string>): void {
   const s = store.session;
@@ -51,6 +61,7 @@ function changeLocked(lock: Iterable<string>, unlock: Iterable<string>): void {
   for (const id of unlock) set.delete(id);
   for (const id of lock) set.add(id);
   bySession.set(s, set);
+  dropLockedFromSelection(s.doc);
   version++;
   for (const f of listeners) f();
   store.emit("display");
