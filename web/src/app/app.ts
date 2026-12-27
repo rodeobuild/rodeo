@@ -83,6 +83,8 @@ import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
 import { addArchicadCameras, archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
 import { importWorksheet, isWorksheetFile } from "./worksheetImport.ts";
+import { isPatternFile } from "./patternFile.ts";
+import { importResourcesFrom } from "./resourceImport.ts";
 import { importShapefileFiles, importShapefiles, isGeoName } from "./shapefileImport.ts";
 import { unzip } from "@rodeo.build/codecs";
 import { canCut2DSection, cut2DSection, cut3DSection } from "./cutSection.ts";
@@ -2453,6 +2455,12 @@ export class App {
     }
     if (isWorksheetFile(file.name)) {
       await importWorksheet(file);
+      return;
+    }
+    // a hatch pattern or line type file: its hatches and line types are ticked in the Import Resources list
+    if (isPatternFile(file.name)) {
+      if (!store.session) await this.newDrawing();
+      await importResourcesFrom(file, file.name);
       return;
     }
     try {

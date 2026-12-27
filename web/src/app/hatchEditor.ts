@@ -19,8 +19,10 @@ import { packHatchFamilies } from "@rodeo.build/geom/hatchLines";
 import { hatchPreviewSegments } from "@rodeo.build/geom/hatchPreview";
 import "./hatchEditor.css";
 
-const WHITE = 256;
-const BLACK = 257;
+export const WHITE = 256;
+export const BLACK = 257;
+/** a new hatch's lines, in mils */
+export const HATCH_WEIGHT = 4;
 /** the dialog's preview, CSS pixels */
 const PREVIEW_PX = 168;
 /** spacing below which a level would draw solid (mm) */
@@ -108,7 +110,7 @@ export function newHatch(): Promise<void> {
   return openEditor(null, "New Hatch", {
     page: true,
     background: WHITE,
-    lines: [lineOf({ angle: 45, spacing: 2, shift: 0, repeat: 2, dash: 1, base: { x: 0, y: 0 }, color: BLACK, weight: 4, orig: null })],
+    lines: [lineOf({ angle: 45, spacing: 2, shift: 0, repeat: 2, dash: 1, base: { x: 0, y: 0 }, color: BLACK, weight: HATCH_WEIGHT, orig: null })],
   });
 }
 

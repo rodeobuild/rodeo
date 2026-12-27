@@ -41,7 +41,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Program or standard | Formats with no page | Built as | Spec | Versions known |
 |---|---|---|---|--:|
 | Ashlar-Vellum / Graphite | .c6 .vc6 | custom binary | closed | 2 |
-| AutoCAD | .ctb .dws .dwt .lin .pat .pc3 .stb | DWG, custom binary, plain-text header then zlib-comp | closed | 6 |
+| AutoCAD | .ctb .dws .dwt .pc3 .stb | DWG, custom binary, plain-text header then zlib-comp | closed | 6 |
 | AutoSketch | .cad .skd .skf | custom binary | closed | 3 |
 | CGM (Computer Graphics Metafile) | .cgm | binary | closed | 3 |
 | DesignCAD | .dc .dcw .dw2 | text or custom, unknown | closed | 2 |

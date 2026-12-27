@@ -10,7 +10,9 @@
 // they are. A texture comes with its shaders' images and settings, and the shader record formats
 // the drawing lacks (one it has must hold the same fields). A record format that replaces the
 // drawing's keeps the values of the fields both have, of the same kind, in the records already
-// attached; the rest start at their defaults. All come in as one undo step. Geometric
+// attached; the rest start at their defaults. All come in as one undo step. AutoCAD's hatch pattern
+// and line type files (.pat, .lin) list their hatches and line types the same way, black on white, in
+// the unit chosen (patternFile.ts). Geometric
 // line types (whose dashes aren't simple lengths), symbols holding plug-in objects and the other
 // kinds don't import yet.
 
@@ -25,7 +27,6 @@ import {
   type HatchFill,
   type RecordField,
   type ResourceInfo,
-  type ResourceKind,
   type TextStyleSpec,
   type TextureData,
   type VwxDocument,
@@ -33,14 +34,15 @@ import {
 import "./batchRename.css";
 import { cancelXt } from "@rodeo.build/vwx/parasolid";
 import { h, nextPaint } from "./dom.ts";
-import { pickFile } from "./fileio.ts";
+import { PATTERN_TYPES, pickFile } from "./fileio.ts";
 import { gradientPreviews } from "./gradientEditor.ts";
 import { inflater } from "./inflate.ts";
-import { hatchPreviews } from "./hatchEditor.ts";
+import { BLACK, HATCH_WEIGHT, hatchPreviews, WHITE } from "./hatchEditor.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
 import { KIND_LABEL } from "./panels/resources.ts";
+import { dashesOfLineType, hatchOfPattern, isPatternFile, lineTypeProblem, readPatternFile, type FileLineType, type FilePattern, type PatternFile, type PatternUnit } from "./patternFile.ts";
 import { store } from "./state.ts";
 import { textStylePreviews } from "./textStyleEditor.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -48,16 +50,8 @@ import { errorMessage, toast } from "./toast.ts";
 type Kind = "hatch" | "gradient" | "line-type" | "symbol" | "texture" | "text-style" | "record-format";
 type Taken = "rename" | "replace" | "skip";
 
-/** each kind, and the drawing's kinds a new one of it is copied from (a first gradient comes from a hatch; a texture and a symbol definition have built-in ones) */
-const KINDS: readonly { readonly kind: Kind; readonly from: readonly ResourceKind[]; readonly one: string }[] = [
-  { kind: "hatch", from: ["hatch"], one: "hatch" },
-  { kind: "gradient", from: ["gradient", "hatch"], one: "gradient" },
-  { kind: "line-type", from: ["line-type"], one: "line type" },
-  { kind: "symbol", from: [], one: "symbol definition" },
-  { kind: "texture", from: [], one: "texture" },
-  { kind: "text-style", from: ["text-style", "hatch", "gradient"], one: "text style" },
-  { kind: "record-format", from: ["record-format"], one: "record format" },
-];
+/** the kinds listed, in the filter's order */
+const KINDS: readonly Kind[] = ["hatch", "gradient", "line-type", "symbol", "texture", "text-style", "record-format"];
 
 interface Item {
   readonly kind: Kind;
@@ -65,6 +59,9 @@ interface Item {
   readonly hatch?: HatchFill;
   readonly stops?: readonly GradientStop[];
   readonly dashes?: readonly number[];
+  /** a .pat file's hatch or a .lin file's line type, in the file's own unit */
+  readonly pattern?: FilePattern;
+  readonly lineType?: FileLineType;
   /** a symbol's contents, or why they can't be copied */
   readonly symbol?: ClipboardData;
   readonly texture?: TextureData;
@@ -155,30 +152,29 @@ function importDependencies(session: EditSession, from: EditSession, contents: r
     const d = doc();
     return d.classes().some((c) => c.name === name) || d.layers().some((l) => l.name === name) || d.stories().some((s) => s.name === name) || d.resources().some((r) => r.name === name);
   };
-  const has = (kind: ResourceKind): boolean => doc().resources().some((r) => r.kind === kind);
   const srcRes = new Map(src.resources().map((r) => [r.name, r]));
 
   for (const name of want("className")) if (!taken(name)) session.createClass(name);
   const dashes = new Map(src.lineTypes().map((t) => [t.name, t.dashes]));
   for (const name of want("lineType")) {
     const d = dashes.get(name);
-    if (d?.length && !taken(name) && has("line-type")) session.createLineType(name, d, lineTypePreviews(doc(), d));
+    if (d?.length && !taken(name)) session.createLineType(name, d, lineTypePreviews(doc(), d));
   }
   const match = paletteMatch(src, doc());
   for (const name of want("fill")) {
     const r = srcRes.get(name);
     if (!r || taken(name)) continue;
-    if (r.kind === "hatch" && r.hatch && has("hatch")) {
+    if (r.kind === "hatch" && r.hatch) {
       const hatch: HatchFill = { ...r.hatch, background: match(r.hatch.background), lines: r.hatch.lines.map((l) => ({ ...l, color: match(l.color) })) };
       session.createHatch(name, hatch, hatchPreviews(doc(), hatch));
-    } else if (r.kind === "gradient" && r.gradient?.length && (has("gradient") || has("hatch"))) {
+    } else if (r.kind === "gradient" && r.gradient?.length) {
       session.createGradient(name, r.gradient, gradientPreviews(doc(), r.gradient));
     }
   }
   for (const name of want("textStyle")) {
     const def = srcRes.get(name)?.textStyle;
     const font = def && src.fonts()[def.fontIndex];
-    if (!def || !font || taken(name) || !(has("text-style") || has("hatch") || has("gradient"))) continue;
+    if (!def || !font || taken(name)) continue;
     session.createTextStyle(name, { font, points: def.points, hAlign: def.hAlign, vAlign: def.vAlign }, textStylePreviews(doc(), font));
   }
   const formats = new Map(src.recordFormats().map((f) => [f.name, f.format]));
@@ -204,47 +200,9 @@ function importDependencies(session: EditSession, from: EditSession, contents: r
   }
 }
 
-/** Asks for a file Rodeo opens, then which of its symbols, textures, hatches, gradients, line types, text styles and record formats to bring in. */
-export async function importResources(): Promise<void> {
-  if (!store.session) return;
-  let picked;
-  try {
-    picked = await pickFile(false, true);
-  } catch (err) {
-    toast(`Import failed: ${errorMessage(err)}`);
-    return;
-  }
-  if (picked) await importResourcesFrom(picked.file, picked.name);
-}
-
-/**
- * Lists the symbols, textures, hatches, gradients, line types, text styles and record formats of the file `data` (named `fileName`) to bring in.
- * A .vwx or .sta streams in as before; any other file the converter reads (DWG, SketchUp, Rhino…) is read into a drawing first.
- */
-export async function importResourcesFrom(data: Uint8Array | Blob, fileName: string): Promise<void> {
-  if (!store.session) return;
-  const vwx = /\.(vwx|sta)$/i.test(fileName);
-  let from: EditSession;
-  const done = showLoading(`Reading ${fileName}…`);
-  try {
-    await nextPaint();
-    if (vwx) from = await openVwxStream(data instanceof Uint8Array ? bytesSource(data) : blobSource(data), fileName, { ...inflater(), onProgress: (f) => done.progress(f) });
-    else {
-      const { sourceDrawing } = await import("./convertLibraries.ts");
-      const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
-      from = await sourceDrawing(bytes, fileName);
-    }
-  } catch (err) {
-    toast(`Could not read ${fileName}: ${errorMessage(err)}`);
-    return;
-  } finally {
-    done();
-  }
-  const session = store.session;
-  if (!session) return;
-  const doc = session.doc;
+/** What `from` has to bring into `session`: its symbols, textures, hatches, gradients, line types, text styles and record formats. */
+function itemsOf(from: EditSession, session: EditSession): Item[] {
   const src = from.doc;
-
   const dashes = new Map(src.lineTypes().map((t) => [-t.style, t.dashes]));
   const items: Item[] = [];
   for (const r of src.resources()) {
@@ -279,6 +237,62 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
       items.push({ kind: "symbol", name: def.name, cant: errorMessage(err).replace(/\.$/, "") });
     }
   }
+  return items;
+}
+
+/** A .pat or .lin file's hatches and line types. */
+function patternItems(file: PatternFile): Item[] {
+  return [
+    ...file.hatches.map((p): Item => ({ kind: "hatch", name: p.name, pattern: p, ...(hatchOfPattern(p, "mm", BLACK, WHITE, HATCH_WEIGHT) ? {} : { cant: "none of its lines can be drawn" }) })),
+    ...file.lineTypes.map((t): Item => {
+      const why = lineTypeProblem(t);
+      return { kind: "line-type", name: t.name, lineType: t, ...(why ? { cant: why } : {}) };
+    }),
+  ];
+}
+
+/** Asks for a file Rodeo opens, then which of its symbols, textures, hatches, gradients, line types, text styles and record formats to bring in. */
+export async function importResources(): Promise<void> {
+  if (!store.session) return;
+  let picked;
+  try {
+    picked = await pickFile(false, true, PATTERN_TYPES);
+  } catch (err) {
+    toast(`Import failed: ${errorMessage(err)}`);
+    return;
+  }
+  if (picked) await importResourcesFrom(picked.file, picked.name);
+}
+
+/**
+ * Lists the symbols, textures, hatches, gradients, line types, text styles and record formats of the file `data` (named `fileName`) to bring in.
+ * A .vwx or .sta streams in as before; a .pat or .lin is read as it is; any other file the converter reads (DWG, SketchUp, Rhino…) is read into a drawing first.
+ */
+export async function importResourcesFrom(data: Uint8Array | Blob, fileName: string): Promise<void> {
+  if (!store.session) return;
+  const vwx = /\.(vwx|sta)$/i.test(fileName);
+  let from: EditSession | null = null;
+  let patterns: PatternFile | null = null;
+  const done = showLoading(`Reading ${fileName}…`);
+  try {
+    await nextPaint();
+    if (isPatternFile(fileName)) patterns = readPatternFile(data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer()));
+    else if (vwx) from = await openVwxStream(data instanceof Uint8Array ? bytesSource(data) : blobSource(data), fileName, { ...inflater(), onProgress: (f) => done.progress(f) });
+    else {
+      const { sourceDrawing } = await import("./convertLibraries.ts");
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+      from = await sourceDrawing(bytes, fileName);
+    }
+  } catch (err) {
+    toast(`Could not read ${fileName}: ${errorMessage(err)}`);
+    return;
+  } finally {
+    done();
+  }
+  const session = store.session;
+  if (!session) return;
+  const doc = session.doc;
+  const items = from ? itemsOf(from, session) : patternItems(patterns!);
   items.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   if (!items.length) {
     toast(`${fileName} has nothing to import.`, "info");
@@ -286,8 +300,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
   }
   const symbolsByName = new Map(items.filter((it) => it.kind === "symbol").map((it) => [it.name, it]));
   const ownSymbols = new Set(doc.symbolDefs().map((d) => d.name));
-  const match = paletteMatch(src, doc);
-  const ownKinds = new Set(doc.resources().map((r) => r.kind));
+  const match = from ? paletteMatch(from.doc, doc) : (index: number): number => index;
   // every name the drawing holds: names are shared by its classes, layers, stories and resources
   const used = new Set([...doc.classes().map((c) => c.name), ...doc.layers().map((l) => l.name), ...doc.stories().map((s) => s.name), ...doc.resources().map((r) => r.name)]);
   const resources = doc.resources();
@@ -311,7 +324,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
     "select",
     { cls: "menu-dialog-input menu-dialog-select br-input", attrs: { "aria-label": "Kind" } },
     h("option", { value: "", text: "All kinds" }),
-    ...KINDS.filter((k) => items.some((it) => it.kind === k.kind)).map((k) => h("option", { value: k.kind, text: KIND_LABEL[k.kind] })),
+    ...KINDS.filter((k) => items.some((it) => it.kind === k)).map((k) => h("option", { value: k, text: KIND_LABEL[k] })),
   );
   const taken = h(
     "select",
@@ -320,6 +333,14 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
     h("option", { value: "replace", text: "Replace the drawing's" }),
     h("option", { value: "skip", text: "Leave it out" }),
   );
+  // a .pat or .lin file seldom says what its sizes are in
+  const unit = h(
+    "select",
+    { cls: "menu-dialog-input menu-dialog-select br-input", attrs: { "aria-label": "Sizes in" } },
+    h("option", { value: "mm", text: "Millimetres" }),
+    h("option", { value: "in", text: "Inches" }),
+  );
+  if (patterns) unit.value = patterns.unit;
   const search = h("input", {
     cls: "menu-dialog-input org-search",
     placeholder: "Search",
@@ -338,12 +359,10 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
       .filter((it) => (!kindFilter.value || it.kind === kindFilter.value) && (!q || it.name.toLowerCase().includes(q)))
       .map((it) => {
         const ticked = !unticked.has(it);
-        const k = KINDS.find((x) => x.kind === it.kind)!;
         const same = resources.find((r) => r.kind === it.kind && r.name === it.name && (it.kind !== "record-format" || dataFormats.has(r.index)));
         const cant = it.cant ?? symbolWhy.get(it);
         let out: Outcome;
-        if (k.from.length && !k.from.some((f) => ownKinds.has(f))) out = { name: it.name, why: `This drawing has no ${k.one} to copy settings from yet.` };
-        else if (cant) out = { name: it.name, why: `${cant[0].toUpperCase()}${cant.slice(1)}.` };
+        if (cant) out = { name: it.name, why: `${cant[0].toUpperCase()}${cant.slice(1)}.` };
         else if (!names.has(it.name)) out = { name: it.name };
         else if (policy === "skip") out = { name: it.name, skip: true };
         else if (policy === "replace" && same) out = { name: it.name, replaces: same };
@@ -418,13 +437,10 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
     cls: "br-dialog",
     body: [
       h("div", { cls: "org-top" }, field("Kind", kindFilter), search),
-      h("div", { cls: "br-rules" }, field("Name taken", taken)),
+      h("div", { cls: "br-rules" }, field("Name taken", taken), ...(patterns ? [field("Sizes in", unit)] : [])),
       table,
       note,
-      h("p", {
-        cls: "muted",
-        text: "Geometric line types and symbols with plug-in objects can't be imported yet.",
-      }),
+      ...(patterns ? [] : [h("p", { cls: "muted", text: "Geometric line types and symbols with plug-in objects can't be imported yet." })]),
     ],
     check: () => {
       const rows = plan().filter((r) => r.ticked && !r.out.why && !r.out.skip);
@@ -437,7 +453,8 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
             if (it.kind === "symbol") continue;
             if (it.kind === "texture") session.importTexture(out.name, it.texture!, own?.index);
             else if (it.kind === "hatch") {
-              const hatch: HatchFill = { ...it.hatch!, background: match(it.hatch!.background), lines: it.hatch!.lines.map((l) => ({ ...l, color: match(l.color) })) };
+              const read = it.pattern ? hatchOfPattern(it.pattern, unit.value as PatternUnit, BLACK, WHITE, HATCH_WEIGHT)! : it.hatch!;
+              const hatch: HatchFill = { ...read, background: match(read.background), lines: read.lines.map((l) => ({ ...l, color: match(l.color) })) };
               const pngs = hatchPreviews(session.doc, hatch, own);
               if (own) session.editHatch(own.index, hatch, pngs);
               else session.createHatch(out.name, hatch, pngs);
@@ -458,16 +475,17 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
                 session.editRecordFormat(own.index, specs.map((f) => (kept.get(f.name) === f.kind ? { ...f, from: f.name } : f)));
               }
             } else {
-              const pngs = lineTypePreviews(session.doc, it.dashes!, own);
-              if (own) session.editLineType(own.index, it.dashes!, pngs);
-              else session.createLineType(out.name, it.dashes!, pngs);
+              const dashes = it.lineType ? dashesOfLineType(it.lineType, unit.value as PatternUnit)! : it.dashes!;
+              const pngs = lineTypePreviews(session.doc, dashes, own);
+              if (own) session.editLineType(own.index, dashes, pngs);
+              else session.createLineType(out.name, dashes, pngs);
             }
           }
           // symbols last, so the resources ticked above are there for them, and nested ones first
           const symbolRows = rows.filter((r) => r.it.kind === "symbol");
           if (!symbolRows.length) return;
           const order = symbolOrder(symbolRows.map((r) => r.it), symbolsByName, ownSymbols, usedElse);
-          importDependencies(session, from, order.map((it) => it.symbol!));
+          importDependencies(session, from!, order.map((it) => it.symbol!));
           const outcome = new Map(symbolRows.map((r) => [r.it, r.out]));
           for (const it of order) {
             const out = outcome.get(it);
@@ -483,7 +501,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
     },
   });
   // a source read for its resources lets go of its solids still waiting for Parasolid faces
-  cancelXt(from.doc);
+  if (from) cancelXt(from.doc);
   if (!result) return;
   const { count, nested } = result;
   toast(`Imported ${count} resource${count === 1 ? "" : "s"}${nested ? ` and ${nested} symbol${nested === 1 ? "" : "s"} nested in them` : ""} from ${fileName}.`, "info");

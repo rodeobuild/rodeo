@@ -864,6 +864,11 @@ html:root:not([data-look]) .menu-dialog.org-dialog .org-search {
   white-space: nowrap;
 }
 
+/* a muted cell stands on its row's line, not a note's space below it */
+.menu-dialog .org-row > .org-text.muted {
+  margin: 0;
+}
+
 .org-check {
   display: flex;
   justify-content: center;

@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-86 pages, 4754 parts: 724 ✅, 2918 🟡, 430 🟠, 682 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+87 pages, 4764 parts: 731 ✅, 2919 🟡, 430 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -163,6 +163,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Archicad library parts and GDL (.gsm, .gdl)](gsm.md) | 230 | 22 | 164 | 30 | 14 | 10% | 81% | 2026-12-06 | Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ c… |
 | [Grasshopper definitions (.gh, .ghx)](gh.md) | 65 | 21 | 35 | 4 | 5 | 32% | 86% | 2026-12-06 | Read every item of a persistent item, not only the first, once a real file with several is found. Moves Persi… |
 | [Vectorworks plug-ins (.vso, .vsm, .vst, .vlb)](vwplugin.md) | 36 | 2 | 27 | 1 | 6 | 6% | 81% | 2026-12-06 | Get a Vectorworks-written `.vso`, `.vsm` and `.vst` (the SDK's sample plug-ins, or a plug-in from Vectorworks… |
+| [AutoCAD patterns (.pat, .lin)](pat.md) | 10 | 7 | 1 | 0 | 2 | 70% | 80% | 2026-12-27 | Line types with text or shapes along them, once Rodeo can make one. |
 
 <!-- index:end -->
 

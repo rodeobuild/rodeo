@@ -100,6 +100,8 @@ const IMPORT_TYPES: FilePickerType[] = [
 /** Everything File > Open (and the start screen's Open) takes. Exported for pickerTypes.check.ts. */
 export const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...SVG_TYPES, ...HPGL_TYPES, ...DWF_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
 /** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
+/** Hatch pattern and line type files, which Import Resources takes besides drawings. */
+export const PATTERN_TYPES: FilePickerType[] = [{ description: "Hatch patterns and line types", accept: { "text/plain": [".pat", ".lin"] } }];
 const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
 
 /** Every extension `types` take, for an <input>'s accept. */
@@ -179,10 +181,10 @@ function pickWithInput(accept: string): Promise<PickedFile | null> {
  * Revit or Archicad file, a 3D model, a DXF, PDF or spreadsheet, a picture. Resolves null when the
  * picker is cancelled.
  */
-export async function pickFile(template = false, all = false): Promise<PickedFile | null> {
+export async function pickFile(template = false, all = false, more: readonly FilePickerType[] = []): Promise<PickedFile | null> {
   const sh = shell();
   // the types the picker offers, and the extensions an <input> takes for them
-  const types = template ? TEMPLATE_OPEN_TYPES : all ? OPEN_TYPES : [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...PICTURE_TYPES];
+  const types = [...(template ? TEMPLATE_OPEN_TYPES : all ? OPEN_TYPES : [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...PICTURE_TYPES]), ...more];
   if (sh) {
     const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     return ref ? await picked(ref) : null;
