@@ -163,6 +163,9 @@ function maxUJumpInTri(uv: Float64Array, t: number): number {
 }
 
 /** for every side triangle, u grows along ẑ × n where the xy corners separate */
+/** u with its sign turned: what neverMirrors holds for once every side runs leftwards seen from outside */
+const turned = (uv: Float64Array): Float64Array => uv.map((v, i) => (i % 2 === 0 ? -v : v));
+
 function neverMirrors(tris: Float64Array, uv: Float64Array, sides: number[]): boolean {
   for (const t of sides) {
     const [nx, ny] = triNormal(tris, t);
@@ -442,7 +445,7 @@ function sideTris(tris: Float64Array): number[] {
   check(boxUndist, "longestEdge on a box: every triangle stays undistorted (edge-length test)");
 }
 
-// --- 8. surfaceUV: sides and the roof equal autoPlane; the level faces run from the far side ----------
+// --- 8. surfaceUV: sides and the roof equal autoPlane; the end faces run leftwards seen from outside --
 {
   const B = box(100, 200, 50, 300, 400, 500);
   const s = Math.tan(Math.PI / 6);
@@ -457,15 +460,15 @@ function sideTris(tris: Float64Array): number[] {
   const autoR = mapUvs(R, spec({ mapType: "autoPlane" }));
   const surfR = mapUvs(R, spec({ mapType: "surfaceUV" }));
   check(surfR.every((v, i) => v === autoR[i]), "surfaceUV equals autoPlane (longestEdge off) on the sloping roof face");
-  // the box's top (+z) and bottom (−z) are level: surfaceUV runs su = xmax − x, autoPlane su = x − xmin
+  // the box's top (+z) and bottom (−z) are level: surfaceUV runs su = xmax − x on the top and x − xmin on the bottom, autoPlane su = x − xmin
   const levelT = [0, 1, 2, 3];
-  const xmin = 100, xmax = 400, W = xmax - xmin;
+  const xmin = 100, xmax = 400;
   const topBottomOk = levelT.every((t) => [0, 1, 2].every((k) => {
     const x = B[9 * t + 3 * k];
-    return near(surfB[6 * t + 2 * k] * 1000, xmax - x, 1e-6) && near(autoB[6 * t + 2 * k] * 1000, x - xmin, 1e-6)
-      && near(surfB[6 * t + 2 * k] + autoB[6 * t + 2 * k], W / 1000, 1e-9);
+    const top = B[9 * t + 2] === 550;
+    return near(surfB[6 * t + 2 * k] * 1000, top ? xmax - x : x - xmin, 1e-6) && near(autoB[6 * t + 2 * k] * 1000, x - xmin, 1e-6);
   }));
-  check(topBottomOk, "surfaceUV on the box's top and bottom: su = xmax − x (autoPlane's x − xmin), the two summing to the width");
+  check(topBottomOk, "surfaceUV on the box's ends: su = xmax − x on the top, x − xmin on the bottom; autoPlane x − xmin on both");
 }
 
 // --- 8a. surfaceUV on a level panel: flipped with an offset of its width, and unflipped ---------------
@@ -488,6 +491,23 @@ function sideTris(tris: Float64Array): number[] {
   const plain = mapUvs(PL, spec({ mapType: "surfaceUV", imageSize: S, aspect: ASPECT }));
   check(everyCorner(PL, plain, (x, y) => [(xmax - x) / S, (y - ymin) / (S * ASPECT)]),
     "surfaceUV on a level panel, no flip, no offset: u = (xmax − x) / S, so it grows with −x");
+  // a panel with a thickness, flipped with an offset of the image's width: the image reads from either end
+  const thick = box(x0, y0, z0, W, D, 16);
+  const both = mapUvs(thick, spec({ mapType: "surfaceUV", flip: true, offsetU: S, imageSize: S, aspect: ASPECT }));
+  let tops = 0, bottoms = 0, wrong = 0;
+  for (let t = 0; t < thick.length / 9; t++) {
+    const z = thick[9 * t + 2];
+    if (thick[9 * t + 5] !== z || thick[9 * t + 8] !== z) continue;
+    const top = z > z0 + 8;
+    if (top) tops++;
+    else bottoms++;
+    for (let k = 1; k < 3; k++) {
+      const dx = thick[9 * t + 3 * k] - thick[9 * t];
+      const du = both[6 * t + 2 * k] - both[6 * t];
+      if (Math.abs(dx) > 1e-9 && du * dx * (top ? 1 : -1) <= 0) wrong++;
+    }
+  }
+  check(tops === 2 && bottoms === 2 && wrong === 0, "surfaceUV flipped panel with a thickness: the image reads left to right on both ends, each seen from outside");
 }
 
 // --- 8b. boxMin: a half of a box maps as the whole box does -------------------------------------------
@@ -587,11 +607,14 @@ function sideTris(tris: Float64Array): number[] {
   const plainUv = mapUvs(P, spec({ mapType: "surfaceUV", aspect: 0.5 }));
   const sideSet = new Set(sideTris(P));
   let sidesOk = sideSet.size === 2 * N;
+  const round = (N * 2 * R * Math.sin(Math.PI / N)) / 1000;
   for (let t = 0; t < P.length / 9; t++) {
     if (isCap(P, t)) continue;
-    for (let j = 0; j < 6; j++) if (uvO[6 * t + j] !== perimUv[6 * t + j]) sidesOk = false;
+    for (let k = 0; k < 3; k++) {
+      if (!near(uvO[6 * t + 2 * k] + perimUv[6 * t + 2 * k], round, 1e-9) || uvO[6 * t + 2 * k + 1] !== perimUv[6 * t + 2 * k + 1]) sidesOk = false;
+    }
   }
-  check(sidesOk, "surfaceUV outline on a 64-sided prism: the sides equal perimeter's sides exactly (one smooth run round the whole loop)");
+  check(sidesOk, "surfaceUV outline on a 64-sided prism: the sides run round the whole loop as perimeter's do, the other way");
   const pAll = seamFree(P, uvO, sideSet, lowestXY(pts));
   check(pAll.continuous && near(pAll.spanAtSeam, (N * 2 * R * Math.sin(Math.PI / N)) / 1000, 1e-9),
     "surfaceUV outline on a 64-sided prism: u is continuous at every shared vertical edge, and the seam runs to the outline's whole length");
@@ -602,7 +625,7 @@ function sideTris(tris: Float64Array): number[] {
     capCount++;
     for (let j = 0; j < 6; j++) if (uvO[6 * t + j] !== plainUv[6 * t + j]) capsOk = false;
   }
-  check(capsOk && capCount === 2 * (N - 2), "surfaceUV outline on a 64-sided prism: the caps follow surfaceUV's far-side rule");
+  check(capsOk && capCount === 2 * (N - 2), "surfaceUV outline on a 64-sided prism: the caps follow surfaceUV's own rule");
 
   // (b) a box: every joint is 90°, so no run: identical to surfaceUV without outline on every triangle
   const B = box(100, 200, 50, 300, 400, 500);
@@ -705,10 +728,10 @@ function sideTris(tris: Float64Array): number[] {
     }
   }
   for (let i = 0; i < 4; i++) {
-    if (!near(spans[i][0], i, 1e-9) || !near(spans[i][1], i + 1, 1e-9)) spanOk = false;
+    if (!near(spans[i][0], 3 - i, 1e-9) || !near(spans[i][1], 4 - i, 1e-9)) spanOk = false;
   }
-  check(spanOk, "perimeter on a square prism: the four sides' u spans are [0,a], [a,2a], [2a,3a], [3a,4a] (÷ width), counter-clockwise from the lowest corner");
-  check(neverMirrors(P, uv, sides), "perimeter: no side mirrors (u grows counter-clockwise, along ẑ × the outward normal)");
+  check(spanOk, "perimeter on a square prism: the four sides' u spans are [0,a], [a,2a], [2a,3a], [3a,4a] (÷ width), clockwise from the lowest corner");
+  check(neverMirrors(P, turned(uv), sides), "perimeter: every side runs leftwards seen from outside, and reads once flipped (u grows clockwise, against ẑ × the outward normal)");
   let vOk = true;
   for (const t of sides) for (let k = 0; k < 3; k++) {
     const z = P[9 * t + 3 * k + 2];
@@ -776,8 +799,8 @@ function sideTris(tris: Float64Array): number[] {
     lMax = Math.max(lMax, c.u);
     lMin = Math.min(lMin, c.u);
   }
-  check(near(lMax, 16, 1e-9) && near(lMin, 0, 1e-9) && neverMirrors(LM, luv, sideTris(LM)),
-    "perimeter on an L-shaped prism: the outline's total (16 m here) is its length, and no side mirrors");
+  check(near(lMax, 16, 1e-9) && near(lMin, 0, 1e-9) && neverMirrors(LM, turned(luv), sideTris(LM)),
+    "perimeter on an L-shaped prism: the outline's total (16 m here) is its length, and every side runs the one way");
 
   // a square with a square hole: both loops map, with no NaN and each loop's own total
   const outer: [number, number][] = [[0, 0], [4000, 0], [4000, 4000], [0, 4000]];
@@ -799,7 +822,7 @@ function sideTris(tris: Float64Array): number[] {
     }
   }
   check(allFinite(huv) && near(holeHi - holeLo, 4, 1e-9) && near(outerHi, 16, 1e-9),
-    "perimeter on a prism with a hole: both loops map with no NaN; the hole's own total is 4 m, the outline's 16 m (the hole walks counter-clockwise too)");
+    "perimeter on a prism with a hole: both loops map with no NaN; the hole's own total is 4 m, the outline's 16 m (the hole walks the same way)");
 }
 
 // --- 11. cylinder ------------------------------------------------------------------------------------
@@ -951,7 +974,7 @@ function sameEitherWay(M: Float64Array, sp: MapSpec, which: (t: number) => boole
   ];
   check(capTypes.every(([, tp]) => sameEitherWay(bx, spec(tp), capsOnly)),
     "a box with only its caps inside out: plane, autoPlane (both), surfaceUV and perimeter give the same uvs");
-  // the square prism's spans, counter-clockwise from the lowest corner, for both windings
+  // the square prism's spans, clockwise from the lowest corner, for both windings
   const sq = prism([[0, 0], [1000, 0], [1000, 1000], [0, 1000]], 2000);
   for (const [label, M] of [["outward", sq], ["inward", swapped(sq)]] as const) {
     const uvS = mapUvs(M, spec({ mapType: "perimeter" }));
@@ -964,8 +987,8 @@ function sameEitherWay(M: Float64Array, sp: MapSpec, which: (t: number) => boole
       if (si < 0) continue;
       for (let k = 0; k < 3; k++) spanOf[si] = [Math.min(spanOf[si][0], uvS[6 * t + 2 * k]), Math.max(spanOf[si][1], uvS[6 * t + 2 * k])];
     }
-    check(spanOf.every((sp, i) => near(sp[0], i, 1e-9) && near(sp[1], i + 1, 1e-9)),
-      `perimeter on a square prism, ${label} winding: the spans are [0,a], [a,2a], [2a,3a], [3a,4a] counter-clockwise from the lowest corner`);
+    check(spanOf.every((sp, i) => near(sp[0], 3 - i, 1e-9) && near(sp[1], 4 - i, 1e-9)),
+      `perimeter on a square prism, ${label} winding: the spans are [0,a], [a,2a], [2a,3a], [3a,4a] clockwise from the lowest corner`);
   }
   // the panel as boxMappedUvs maps it, in both windings
   const SIZE = 2128, ASPECT = 1421 / 1259;

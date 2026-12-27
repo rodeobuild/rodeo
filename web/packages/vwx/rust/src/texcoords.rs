@@ -124,9 +124,9 @@ pub fn map_uvs(tris: &[f64], spec: &MapSpec) -> Vec<f64> {
         "autoPlane" => auto_plane_into(&src, n, spec.longest_edge, lo, &pl, &mut out, None),
         "surfaceUV" => {
             if spec.outline {
-                perimeter_into(&src, n, false, lo, &pl, &mut out, Some(hi[0]), true);
+                perimeter_into(&src, n, false, lo, &pl, &mut out, Some(hi), true);
             } else {
-                auto_plane_into(&src, n, false, lo, &pl, &mut out, Some(hi[0]));
+                auto_plane_into(&src, n, false, lo, &pl, &mut out, Some(hi));
             }
         }
         "cylinder" => radial_into(&src, n, &frame_of(spec), spec.radius, false, &pl, &mut out),
@@ -332,7 +332,7 @@ pub fn perimeter_distances(tris: &[f64], smooth_only: bool) -> Vec<f64> {
             step_to.push(to);
             cur = to;
         }
-        // a closed loop walks counter-clockwise seen from +z: reverse it when its signed area in xy is negative
+        // a closed loop walks clockwise seen from +z (a smooth run counter-clockwise): reverse it when its signed area in xy says otherwise
         let closed = !step_e.is_empty() && step_to[step_to.len() - 1] == s;
         let mut area = 0.0;
         if closed {
@@ -343,7 +343,7 @@ pub fn perimeter_distances(tris: &[f64], smooth_only: bool) -> Vec<f64> {
                 area += vx[f] * vy[g] - vx[g] * vy[f];
             }
         }
-        if closed && area < 0.0 {
+        if closed && (if smooth_only { area < 0.0 } else { area > 0.0 }) {
             step_e.reverse();
             step_from.reverse();
             step_to.reverse();
@@ -500,9 +500,9 @@ fn radial_into(src: &[f64], n: usize, f: &Frame, radius: f64, sphere: bool, pl: 
 }
 
 /// Each triangle on its own plane: u runs horizontally across the face, or along its flat face's longest boundary
-/// edge (faceEdgeVectors); v runs up the face. Measured from `lo`. A level face takes x and y, or, with `far`, runs
-/// across from the far side of the box.
-fn auto_plane_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Placement, out: &mut [f64], far: Option<f64>) {
+/// edge (faceEdgeVectors); v runs up the face. Measured from `lo`. A level face takes x and y, or, with `hi`, runs
+/// leftwards across it seen from outside.
+fn auto_plane_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Placement, out: &mut [f64], hi: Option<[f64; 3]>) {
     let (lx, ly, lz) = (lo[0], lo[1], lo[2]);
     let face = if longest { Some(face_edge_vectors(src, n)) } else { None };
     for t in 0..n {
@@ -518,10 +518,11 @@ fn auto_plane_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Plac
         let l2 = e2x * e2x + e2y * e2y + e2z * e2z;
         let l3 = e3x * e3x + e3y * e3y + e3z * e3z;
         if !(len > 1e-12 * js::max_of(&[l1, l2, l3])) || nz.abs() > LEVEL_NZ * len {
+            // Vectorworks' surface UV runs across the top from the far side of the object's box, across the bottom from the near one
+            let top = hi.filter(|h| !(src[i + 2] - lz < h[2] - src[i + 2]));
             for k in 0..3 {
-                // Vectorworks' surface UV runs across a level face from the far side of the object's box
-                let su = match far {
-                    Some(f) => f - src[i + 3 * k],
+                let su = match top {
+                    Some(h) => h[0] - src[i + 3 * k],
                     None => src[i + 3 * k] - lx,
                 };
                 put(out, 6 * t + 2 * k, su, src[i + 3 * k + 1] - ly, pl);
@@ -611,8 +612,8 @@ fn auto_plane_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Plac
 /// Perimeter: sides take their arc length along the outline across and z above the lower corner up; caps and any other
 /// triangle take autoPlane's coordinates.
 #[allow(clippy::too_many_arguments)]
-fn perimeter_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Placement, out: &mut [f64], far: Option<f64>, smooth_only: bool) {
-    auto_plane_into(src, n, longest, lo, pl, out, far);
+fn perimeter_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Placement, out: &mut [f64], hi: Option<[f64; 3]>, smooth_only: bool) {
+    auto_plane_into(src, n, longest, lo, pl, out, hi);
     let dist = perimeter_distances(src, smooth_only);
     let lz = lo[2];
     for t in 0..n {

@@ -141,7 +141,7 @@ import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, en
 import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, newGuid } from "./records.ts";
 import { offsetSense } from "./vwxDimension.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
-import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
+import { FILTER_COLOR, FILTER_NONE, IMAGE_COLOR_LAYOUT, IMAGE_FILTER, PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
 import { blankWorksheetTemplate, blockTemplate } from "./worksheetNew.ts";
 import { FormulaError, isError } from "./formula/ast.ts";
@@ -6505,6 +6505,8 @@ export class Session implements EditSession {
     [r, g, b].forEach((c, k) => {
       d = writeShaderField(d, e.fmt, at + k, c * scale);
     });
+    // white filters nothing
+    if (at === 5) d = writeShaderField(d, e.fmt, IMAGE_FILTER, [r, g, b].every((c) => c === 255) ? FILTER_NONE : FILTER_COLOR);
     const p = this.plan();
     p.set(e.rec.index, d);
     this.commit(p, "all", []);

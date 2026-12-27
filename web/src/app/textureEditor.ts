@@ -11,6 +11,7 @@ import { showDialog } from "./menubar.ts";
 import { previewPngs, previewSizes } from "./resourcePreview.ts";
 import { store } from "./state.ts";
 import { errorMessage } from "./toast.ts";
+import { tinted, tintOf } from "./textureTint.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./resourceEditor.css";
 import "./textureEditor.css";
@@ -30,8 +31,7 @@ const CHECK_PX = 6;
 const SQUARE_PX = 96;
 
 /**
- * What a preview shows: the image, untinted, or a colour, at an opacity. An image's filter colour is
- * kept in the file but not shown, as Rodeo's 3D view does not tint by it.
+ * What a preview shows: the image, multiplied by `rgb` (white leaves it as it is), or a colour, at an opacity.
  */
 interface Look {
   readonly image?: ImageBitmap;
@@ -51,7 +51,7 @@ function paintLook(canvas: HTMLCanvasElement, look: Look, tile: number | "fit"):
   const g = layer.getContext("2d");
   if (!g) return;
   if (look.image) {
-    const img = look.image;
+    const img = look.rgb === "#ffffff" ? look.image : tinted(look.image, look.rgb);
     if (tile === "fit") {
       const k = Math.min(width / img.width, height / img.height);
       g.drawImage(img, (width - img.width * k) / 2, (height - img.height * k) / 2, img.width * k, img.height * k);
@@ -305,7 +305,8 @@ export async function editTexture(index: number): Promise<void> {
   const taken = takenNames(doc, index);
   const bitmap = res.image ? await decode(res.image, res.imageMime ?? "image/png") : null;
   const imageUrl = res.image ? URL.createObjectURL(new Blob([new Uint8Array(res.image)], { type: res.imageMime ?? "image/png" })) : null;
-  const rgb0 = (res.shaders?.color?.rgb ?? DEFAULT_COLOUR).toLowerCase();
+  // an image whose filter is off keeps a colour it doesn't show: white, which filters nothing, stands for it
+  const rgb0 = pickerKind === "Image" ? (tintOf(res) ?? "#ffffff") : (res.shaders?.color?.rgb ?? DEFAULT_COLOUR).toLowerCase();
   const sizeStart = res.imageSize && res.imageSize > 0 ? formatLengthValue(res.imageSize, units) : "";
   const rows: FieldRow[] = [];
 
@@ -367,7 +368,8 @@ export async function editTexture(index: number): Promise<void> {
       .filter((f) => {
         if (f.kind !== "integer" && f.kind !== "boolean" && f.kind !== "number" && f.kind !== "dimension") return false;
         if (family === "color" && shader.kind === "Plain") return f.index < 3 || f.index > 5;
-        if (family === "color" && shader.kind === "Image") return f.index < 5 || f.index > 7;
+        // the filter and its colour are the picker's
+        if (family === "color" && shader.kind === "Image") return f.index < 4 || f.index > 7;
         if (family === "transparency" && shader.kind === "Plain") return f.index !== 3;
         return true;
       })
@@ -514,7 +516,7 @@ export async function editTexture(index: number): Promise<void> {
       const transparencyChanged = trRemoved || p.opacity !== null;
       const nothing = p.name === res.name && p.mm === null && !colourChanged && !p.fields.length && !p.removals.length && p.opacity === null;
       if (nothing) return { value: true };
-      // the previews follow the look, when it changed: a Plain colour's, and any transparency's; an image's filter colour is not shown, so it does not repaint them
+      // the previews follow the look, when it changed
       const tr = sections.find((x) => x.family === "transparency")!;
       let alpha = 1;
       if (!trRemoved) {
@@ -531,7 +533,7 @@ export async function editTexture(index: number): Promise<void> {
           for (const f of p.fields) s.setShaderField(index, f.family, f.index, f.value);
           for (const family of p.removals) s.removeTextureShader(index, family as "reflectivity" | "transparency" | "bump");
           if (p.opacity !== null) s.setTextureOpacity(index, p.opacity);
-          if (((pickerKind === "Plain" && colourChanged) || transparencyChanged) && canPaint) {
+          if ((colourChanged || transparencyChanged) && canPaint) {
             const pngs = previewPngs(previewSizes(doc, "texture", res), (c) => paintLook(c, { image: pickerKind === "Image" ? (bitmap ?? undefined) : undefined, rgb: rgbNow, alpha }, "fit"));
             s.setTexturePreviews(index, pngs);
           }

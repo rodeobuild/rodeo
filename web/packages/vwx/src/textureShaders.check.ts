@@ -164,6 +164,10 @@ check(shaderKind(4, 40) === "#40", "bump has no prototype 40: #40");
   const { tex, formats } = plainTexture([{ format: FORMAT_BASE, types, values: [1, 41, 1, 4, 1, 8934, 43746, 49135, 1] }]);
   const info = fullCheck(tex, formats);
   check(info.shaders?.color?.rgb === "#23aabf", `16-bit image filter colour 8934, 43746, 49135 reads #23aabf (got ${info.shaders?.color?.rgb})`);
+  check(info.shaders?.color?.filtered === undefined, "an image with its filter off keeps the colour and is not filtered");
+  const on = plainTexture([{ format: FORMAT_BASE, types, values: [1, 41, 1, 4, 3, 47, 36, 32, 1] }]);
+  const tinted = fullCheck(on.tex, on.formats).shaders?.color;
+  check(tinted?.filtered === true && tinted.rgb === "#2f2420", "an image with its filter on (field 4 = 3) is filtered by its colour");
   const white = plainTexture([{ format: FORMAT_BASE, types, values: [1, 41, 1, 4, 1, 65535, 65535, 65535, 1] }]);
   check(fullCheck(white.tex, white.formats).shaders?.color?.rgb === "#ffffff", "16-bit white reads #ffffff");
 }

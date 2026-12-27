@@ -76,7 +76,7 @@ In the 3D view a texture with a plain colour colours its faces, and a Plain tran
 
 **Limits:**
 
-- An image's **Filter color** is kept in the file and can be changed, but Rodeo doesn't tint the image by it: when Vectorworks applies it isn't known.
+- An image's **Filter color** tints it in the 3D view, renders and USDZ; other exports write the image as it is.
 - A texture's image can't be swapped for another, and shaders other than Plain transparency can't be added: Rodeo only writes shader settings it can copy from the drawing itself.
 - Plain transparency can be added only in a drawing that already has that shader (import a texture that has one first).
 - The settings of a shader are listed under the names in the drawing's file, which are in the language of the Vectorworks that saved it. Rodeo doesn't interpret them beyond colour and opacity.

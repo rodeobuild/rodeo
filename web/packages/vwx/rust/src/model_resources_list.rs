@@ -231,7 +231,12 @@ fn texture_shaders(doc: &Doc, formats: &std::collections::HashMap<u32, FormatDef
             let v = if prototype == 40.0 && layout_is(fmt, &PLAIN_COLOR_LAYOUT) {
                 kind_only(&kind).set("rgb", rgb_value(&values, 3))
             } else if prototype == 41.0 && layout_is(fmt, &IMAGE_COLOR_LAYOUT) {
-                kind_only(&kind).set("rgb", rgb_value(&values, 5))
+                let shown = kind_only(&kind).set("rgb", rgb_value(&values, 5));
+                // the image is multiplied by its filter colour (textureShaders.ts IMAGE_FILTER, FILTER_COLOR)
+                match values.get(4).map(|f| &f.value) {
+                    Some(RecVal::Num(n)) if *n == 3.0 => shown.set("filtered", true),
+                    _ => shown,
+                }
             } else {
                 kind_only(&kind)
             };

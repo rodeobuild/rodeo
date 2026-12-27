@@ -99,8 +99,8 @@ export function mapUvsTs(tris: Float64Array, spec: MapSpec): Float64Array {
       autoPlaneInto(src, n, spec.longestEdge, lo, pl, out);
       break;
     case "surfaceUV":
-      if (spec.outline) perimeterInto(src, n, false, lo, pl, out, hi[0], true);
-      else autoPlaneInto(src, n, false, lo, pl, out, hi[0]);
+      if (spec.outline) perimeterInto(src, n, false, lo, pl, out, hi, true);
+      else autoPlaneInto(src, n, false, lo, pl, out, hi);
       break;
     case "cylinder":
       radialInto(src, n, frameOf(spec), spec.radius, false, pl, out);
@@ -118,13 +118,13 @@ export function mapUvsTs(tris: Float64Array, spec: MapSpec): Float64Array {
 
 /**
  * The arc length along an extrude's outline for each corner of its side triangles: 3 numbers per
- * triangle, in mm, counter-clockwise seen from +z, starting at the outline's lowest (x, then y) point.
+ * triangle, in mm, clockwise seen from +z, as Vectorworks runs it, starting at the outline's lowest (x, then y) point.
  * NaN where a triangle is not a side (a cap, a sloping face or a degenerate triangle). A side's
  * corners all share the one segment, so the distance follows the segment's own direction; a closed
- * outline's last segment ends at its whole length. A closed loop walks counter-clockwise seen from +z
+ * outline's last segment ends at its whole length. A closed loop walks clockwise seen from +z
  * (by its signed area in xy), whatever the triangles' winding.
  * With smoothOnly, only the sides on a run of smooth outline (joints turning under 30°) are given, with
- * the distance measured from the run's first point in walk order (see smoothRuns); the rest are NaN.
+ * the distance measured from the run's first point in walk order (see smoothRuns), counter-clockwise; the rest are NaN.
  */
 export function perimeterDistances(tris: Float64Array, smoothOnly = false): Float64Array {
   const out = wasm.call(111, [tris, smoothOnly]);
@@ -285,7 +285,7 @@ export function perimeterDistancesTs(tris: Float64Array, smoothOnly = false): Fl
       stepTo.push(to);
       cur = to;
     }
-    // a closed loop walks counter-clockwise seen from +z: reverse it when its signed area in xy is negative
+    // a closed loop walks clockwise seen from +z (a smooth run counter-clockwise): reverse it when its signed area in xy says otherwise
     const closed = stepE.length > 0 && stepTo[stepTo.length - 1] === s;
     let area = 0;
     if (closed) {
@@ -295,7 +295,7 @@ export function perimeterDistancesTs(tris: Float64Array, smoothOnly = false): Fl
         area += vx[f] * vy[g] - vx[g] * vy[f];
       }
     }
-    if (closed && area < 0) {
+    if (closed && (smoothOnly ? area < 0 : area > 0)) {
       stepE.reverse();
       stepFrom.reverse();
       stepTo.reverse();
@@ -443,7 +443,7 @@ function radialInto(src: Float64Array, n: number, f: Frame, radius: number, sphe
  * or, with longest, along its flat face's longest boundary edge (faceEdgeVectors); v runs up the face. Measured from `lo`, the lower corner. A level face (|n.z| above LEVEL_NZ)
  * takes x and y. Triangles with no area count as level.
  */
-function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, far?: number): void {
+function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, hi?: [number, number, number]): void {
   const lx = lo[0];
   const ly = lo[1];
   const lz = lo[2];
@@ -461,9 +461,12 @@ function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [numb
     const l2 = e2x * e2x + e2y * e2y + e2z * e2z;
     const l3 = e3x * e3x + e3y * e3y + e3z * e3z;
     if (!(len > 1e-12 * Math.max(l1, l2, l3)) || Math.abs(nz) > LEVEL_NZ * len) {
+      // Vectorworks' surface UV runs leftwards across an end face seen from outside: from the far side of the object's box
+      // on the top, from the near side on the bottom. Thin panel extrudes in real drawings hold their image flipped with
+      // an offset of its width to read the right way round, whichever end they are seen from
+      const top = hi !== undefined && !(src[i + 2] - lz < hi[2] - src[i + 2]);
       for (let k = 0; k < 3; k++) {
-        // Vectorworks' surface UV runs across a level face from the far side of the object's box: thin panel extrudes in real drawings hold their image flipped with an offset of its width to read the right way round
-        const su = far !== undefined ? far - src[i + 3 * k] : src[i + 3 * k] - lx;
+        const su = top ? hi[0] - src[i + 3 * k] : src[i + 3 * k] - lx;
         put(out, 6 * t + 2 * k, su, src[i + 3 * k + 1] - ly, pl);
       }
       continue;
@@ -534,8 +537,8 @@ function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [numb
  * Perimeter: sides take their arc length along the outline (perimeterDistances) across and z above
  * the lower corner up; caps and any other triangle take autoPlane's coordinates.
  */
-function perimeterInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, far?: number, smoothOnly = false): void {
-  autoPlaneInto(src, n, longest, lo, pl, out, far);
+function perimeterInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, hi?: [number, number, number], smoothOnly = false): void {
+  autoPlaneInto(src, n, longest, lo, pl, out, hi);
   const dist = perimeterDistancesTs(src, smoothOnly);
   const lz = lo[2];
   for (let t = 0; t < n; t++) {

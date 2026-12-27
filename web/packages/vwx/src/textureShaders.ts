@@ -118,7 +118,11 @@ export function readShaderRecord(d: Uint8Array, fmt: FormatDef): ShaderRecord | 
 
 /** Field types the census found in every drawing holding these shaders. */
 export const PLAIN_COLOR_LAYOUT = [1, 1, 1, 1, 1, 1, 3]; // R, G, B at 3 to 5; brightness at 6
-export const IMAGE_COLOR_LAYOUT = [1, 1, 1, 1, 1, 1, 1, 1, 2]; // filter colour R, G, B at 5 to 7
+export const IMAGE_COLOR_LAYOUT = [1, 1, 1, 1, 1, 1, 1, 1, 2]; // filter at 4, its colour R, G, B at 5 to 7
+/** An Image colour's filter field (unnamed): 1 shows the image as it is, 3 multiplies it by the filter colour. */
+export const IMAGE_FILTER = 4;
+export const FILTER_NONE = 1;
+export const FILTER_COLOR = 3;
 export const PLAIN_TRANSPARENCY_LAYOUT = [1, 1, 1, 3]; // opacity at 3
 
 export function sameLayout(a: readonly number[], b: readonly number[]): boolean {
@@ -146,7 +150,7 @@ export function textureShaders(list: readonly ShaderRecord[]): TextureShaders {
     const kind = shaderKind(s.family, s.prototype);
     if (s.family === FAMILY_COLOR) {
       if (s.prototype === 40 && sameLayout(s.layout, PLAIN_COLOR_LAYOUT)) out.color = { kind, rgb: rgbAt(s.values, 3) };
-      else if (s.prototype === 41 && sameLayout(s.layout, IMAGE_COLOR_LAYOUT)) out.color = { kind, rgb: rgbAt(s.values, 5) };
+      else if (s.prototype === 41 && sameLayout(s.layout, IMAGE_COLOR_LAYOUT)) out.color = { kind, rgb: rgbAt(s.values, 5), ...(s.values[IMAGE_FILTER]?.value === FILTER_COLOR ? { filtered: true } : {}) };
       else out.color = { kind };
     } else if (s.family === FAMILY_REFLECTIVITY) {
       out.reflectivity = { kind };

@@ -982,7 +982,7 @@ export interface ResourceInfo {
    */
   shaders?: {
     /** "Plain", "Image", "Fresnel", "Noise", "Tiles", "Bricks", "Pavement"; absent when the texture has no colour shader */
-    color?: { kind: string; /** #rrggbb: a plain colour, or an image's filter colour */ rgb?: string };
+    color?: { kind: string; /** #rrggbb: a plain colour, or an image's filter colour */ rgb?: string; /** the image is multiplied by its filter colour (it keeps one it doesn't use) */ filtered?: true };
     reflectivity?: { kind: string };
     transparency?: { kind: string; /** 0–100, for "Plain" when the amount reads */ percent?: number };
     bump?: { kind: string };
@@ -2365,7 +2365,7 @@ export interface EditSession {
   setShaderField(index: number, family: TextureShader["family"], field: number, value: number | boolean): void;
   /**
    * Sets the texture's colour (#rrggbb). A Plain colour's R, G, B are written, or an Image colour's
-   * filter colour; channels are 0–255, or 0–65535 when the record's channels already are. Throws for
+   * filter colour, with the filter turned on (off for white); channels are 0–255, or 0–65535 when the record's channels already are. Throws for
    * any other colour kind or a texture with no colour shader.
    */
   setTextureColor(index: number, rgb: string): void;

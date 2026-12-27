@@ -40,6 +40,7 @@ import { GroundGrid, type GroundColours } from "./groundGrid.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
 import { capturePointer } from "./pointerCapture.ts";
+import { textureBitmap, tintOf } from "./textureTint.ts";
 
 /**
  * Hidden Line: white faces hide the edges behind them; Dashed Hidden Line also dashes those edges.
@@ -639,7 +640,7 @@ export class View3D {
   /** copies of the textures and masks whose faces do not repeat, by index, direction and kind (see textureFor) */
   private readonly clamped = new Map<string, THREE.Texture>();
   /** the image and mask bytes each texture was decoded from, by index: it is kept through a new model whose resource still has them */
-  private readonly textureBytes = new Map<number, { readonly image: Uint8Array; readonly mask: Uint8Array | undefined }>();
+  private readonly textureBytes = new Map<number, { readonly image: Uint8Array; readonly mask: Uint8Array | undefined; readonly tint: string | null }>();
   /**
    * the materials of the model before, freed once the new model has drawn: freed first, the shader
    * programs they share with the new model's would go with them and be compiled again
@@ -945,7 +946,7 @@ export class View3D {
       // a texture whose image the new model's resources still hold is kept: after an edit its picture is not decoded and sent to the GPU again
       this.dropTextures((idx, from) => {
         const res = this.resourceByIndex.get(idx);
-        return !res || !from || !sameBytes(res.image, from.image) || !sameBytes(res.mask, from.mask);
+        return !res || !from || !sameBytes(res.image, from.image) || !sameBytes(res.mask, from.mask) || tintOf(res) !== from.tint;
       });
       this.build(meshes);
       this.clouds.set(clouds);
@@ -3371,7 +3372,7 @@ export class View3D {
    * Frees the textures `stale` picks, by index and the bytes each was decoded from, with their masks
    * and clamped copies.
    */
-  private dropTextures(stale: (idx: number, from: { readonly image: Uint8Array; readonly mask: Uint8Array | undefined } | undefined) => boolean): void {
+  private dropTextures(stale: (idx: number, from: { readonly image: Uint8Array; readonly mask: Uint8Array | undefined; readonly tint: string | null } | undefined) => boolean): void {
     for (const [idx, tex] of [...this.textures]) {
       if (!stale(idx, this.textureBytes.get(idx))) continue;
       releaseTexture(tex);
@@ -3914,9 +3915,9 @@ export class View3D {
         continue;
       }
       this.loading.add(idx);
-      const from = { image: res.image, mask: res.mask };
-      const decode = (bytes: Uint8Array, mime: string | undefined) => createImageBitmap(new Blob([new Uint8Array(bytes)], { type: mime ?? "" }));
-      const done = Promise.all([decode(res.image, res.imageMime), res.mask?.length ? decode(res.mask, res.maskMime) : null]).then(
+      const from = { image: res.image, mask: res.mask, tint: tintOf(res) };
+      const mask = res.mask?.length ? createImageBitmap(new Blob([new Uint8Array(res.mask)], { type: res.maskMime ?? "" })) : null;
+      const done = Promise.all([textureBitmap({ ...res, image: res.image }), mask]).then(
         ([bitmap, maskBitmap]) => {
           if (serial !== this.serial) {
             bitmap.close();

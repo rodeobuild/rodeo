@@ -198,6 +198,7 @@ function textureRecords(s: EditSession, index: number): string[] {
   check(resourceNamed(s, "Picture")?.shaders?.color?.kind === "Image", "an image texture's colour is an Image colour");
   s.setTextureColor(img, "#aabbcc");
   check(resourceNamed(s, "Picture")?.shaders?.color?.rgb === "#aabbcc", "setTextureColor on an image texture sets its filter colour");
+  check(resourceNamed(s, "Picture")?.shaders?.color?.filtered === true, "and turns its filter on");
   s.setShaderField(img, "color", 8, false);
   const colour = shadersNow(s, img)[0];
   check(colour.image && colour.fields[5].kind === "boolean" && colour.fields[5].value === false, "setShaderField writes a boolean field of an image colour (the anti-aliasing)");

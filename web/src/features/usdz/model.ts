@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import type { Mesh3D, ResourceInfo } from "@rodeo.build/vwx";
 import { layerBoxes, meshExtents, sceneGroup, unionOf, type ScenePart } from "@rodeo.build/usd";
+import { textureBitmap } from "../../app/textureTint.ts";
 
 type Vec3 = [number, number, number];
 
@@ -182,7 +183,7 @@ function fillGroup(g: Group, offset: Vec3, k: number): { position: Float32Array;
 async function imageTexture(res: ResourceInfo): Promise<THREE.Texture | null> {
   if (!res.image?.length) return null;
   try {
-    const bitmap = await createImageBitmap(new Blob([new Uint8Array(res.image)], { type: res.imageMime ?? "" }));
+    const bitmap = await textureBitmap({ ...res, image: res.image });
     const tex = new THREE.Texture(bitmap);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
