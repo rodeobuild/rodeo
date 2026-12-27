@@ -8,6 +8,7 @@ import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type D
 import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
+import { entityHeights, placeRaised, type Raised } from "../import/dxfHeights.ts";
 import { placeSolidSymbols } from "../import/dxfSolidSymbols.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
 import { setLayerProps } from "../app/raster/layerProps.ts";
@@ -175,7 +176,9 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       }
     };
     const items: Item[] = [];
-    for (const p of placements) {
+    // a survey's points and 3D polylines at their heights, as the app places them (app/dxfImport.ts)
+    const raised: Raised[] = [];
+    for (const [entity, p] of placements.entries()) {
       let cls: number | undefined;
       let attrs: Partial<Attributes>;
       try {
@@ -183,6 +186,11 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
         attrs = attrsOf(p);
       } catch {
         leftOut(p);
+        continue;
+      }
+      const heights = entityHeights(drawing, entity);
+      if (heights) {
+        raised.push({ entity, heights, cls, attrs });
         continue;
       }
       // a picture is placed as the app places it (app/dxfImport.ts): drawn as a PNG at the box the app uses, and an
@@ -213,6 +221,10 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       for (const shape of shapes) items.push({ p, shape, cls, attrs });
     }
     place(items);
+    placeRaised(s, layerId, drawing, raised, drawing.mmPerUnit).forEach((id, k) => {
+      if (id === undefined) leftOut(placements[raised[k].entity]);
+      else count++;
+    });
     // a faded picture (283) is see-through by 100 less its fade, its pixels kept, as the app gives it (app/dxfImport.ts)
     const byFade = new Map<number, string[]>();
     for (const it of items) {

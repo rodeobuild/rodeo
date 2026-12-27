@@ -33,6 +33,7 @@ import {
   childrenMoveWith,
   planBounds,
   planFrame,
+  points3d,
   composeAffine,
   isIdentity,
   readFillMapping,
@@ -2523,6 +2524,15 @@ export class Model implements VwxDocument {
   dimensionOf(id: string): AnyDimensionFacts | null {
     const r = this.rec(id);
     return r && r.type === DIMENSION ? dimensionFactsOf(r.data, objectChildren(r)) : null;
+  }
+
+  /** The heights of a 3D locus's or 3D polygon's points in the model (mm), or null for any other object and for one all at 0. */
+  pointHeightsOf(id: string): number[] | null {
+    const r = this.rec(id);
+    const at = r && (r.type === LOCUS3D || r.type === POLY3D) ? points3d(r.data, r.type) : null;
+    if (!at) return null;
+    const z = Array.from({ length: at.n }, (_, i) => f64(r!.data, at.at + at.size * i + 16));
+    return z.every(Number.isFinite) && z.some((v) => v !== 0) ? z : null;
   }
 
   /** Attributes as drawn: the groups its BY_CLASS flags name come from its class. */

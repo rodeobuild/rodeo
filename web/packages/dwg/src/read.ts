@@ -2827,9 +2827,9 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       return { type: "VERTEX", pairs: [pair(70, flags), ...at(10, p), pair(42, bulge)] };
     }
     case 11: {
-      // VERTEX of a 3D polyline
+      // VERTEX of a 3D polyline, with its height (group 30), as a DXF one has
       const flags = m.byte();
-      return { type: "VERTEX", pairs: [pair(70, flags), ...at(10, m.bd3())] };
+      return { type: "VERTEX", pairs: [pair(70, flags), ...at3(10, m.bd3())] };
     }
     case 15: {
       // 2D POLYLINE; its vertices follow as objects of their own

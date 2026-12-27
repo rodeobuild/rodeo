@@ -54,7 +54,19 @@ export interface DxfSource {
   shownInViewport(): readonly string[];
   /** present only when the document gives dimensions' facts (DimensionSource) */
   dimensionOf?(id: string): WrittenDimensionFacts | null;
+  /** the points' heights of each 3D locus and 3D polygon that stands off the ground (raisedOf), by id */
+  raised(): ReadonlyMap<string, readonly number[]>;
 }
+
+/** Anything the DXF writer can ask for a 3D locus's or 3D polygon's heights: a document that gives them (null for any other object). */
+export interface HeightSource {
+  pointHeightsOf(id: string): number[] | null;
+}
+
+/** The object types that keep heights of their own in plan: a 3D locus and a 3D polygon; and a group. */
+const LOCUS3D_TYPE = 9;
+const POLY3D_TYPE = 25;
+const GROUP_TYPE = 11;
 
 /**
  * The gathered reads. `colors` is the colour table for every index the writer can ask for (COLOUR_RANGE, and each
@@ -80,6 +92,8 @@ export interface DxfGather {
   readonly viewportInfo: { id: string; info: ViewportInfo | null }[];
   /** the ids of the layers a viewport on any sheet shows (shownInViewport), picked or not */
   readonly shownInViewport: string[];
+  /** the points' heights of each 3D locus and 3D polygon that stands off the ground (raisedOf) */
+  readonly raised: { id: string; z: number[] }[];
   readonly model: Model3D;
 }
 
@@ -173,6 +187,8 @@ export function gatherDxf(doc: VwxDocument, opts: DxfOptions = {}): DxfGather {
   }
   // the layers a viewport on any sheet shows: a hidden design layer one shows is written on, not frozen
   const shownInViewport = shownInViewportOf(doc);
+  // the heights of what stands off the ground on the design layers picked
+  const raised = picked.flatMap((layer, i) => (layer.kind === "design" ? raisedOf(doc, objects[i]!.list) : []));
   // the colour table: every index named above (the palette's first 258, and each named pen, fill and hatch colour)
   const colors = [...colourIndices].sort((a, b) => a - b).map((index) => ({ index, css: doc.color(index) }));
   // the 3D model of the picked layers, as the writer's 3D pieces read it
@@ -195,8 +211,32 @@ export function gatherDxf(doc: VwxDocument, opts: DxfOptions = {}): DxfGather {
     viewports,
     viewportInfo,
     shownInViewport,
+    raised,
     model,
   };
+}
+
+/**
+ * The heights of a design layer's 3D loci and 3D polygons (a survey's points and contours), for those not all at 0. One in
+ * a plug-in object or a symbol is left out: its record is in that object's own frame, so its height is not the drawing's.
+ */
+export function raisedOf(doc: VwxDocument, list: readonly ObjectInfo[]): DxfGather["raised"] {
+  const source = doc as Partial<HeightSource>;
+  if (typeof source.pointHeightsOf !== "function") return [];
+  const out: DxfGather["raised"] = [];
+  let byId: Map<string, ObjectInfo> | null = null;
+  for (const o of list) {
+    if (o.type !== LOCUS3D_TYPE && o.type !== POLY3D_TYPE) continue;
+    let up = o.parentId;
+    while (up !== null) {
+      const parent: ObjectInfo | undefined = (byId ??= new Map(list.map((x) => [x.id, x]))).get(up);
+      if (parent?.type !== GROUP_TYPE) break;
+      up = parent.parentId;
+    }
+    const z = up === null ? source.pointHeightsOf(o.id) : null;
+    if (z) out.push({ id: o.id, z });
+  }
+  return out;
 }
 
 /**
@@ -221,6 +261,7 @@ export function dxfSourceOf(g: DxfGather): DxfSource {
   const dims = new Map(g.dimensions.map((d) => [d.id, d.facts] as const));
   const views = new Map(g.viewports.map((v) => [v.layer, v] as const));
   const infos = new Map(g.viewportInfo.map((v) => [v.id, v.info] as const));
+  const raised = new Map(g.raised.map((r) => [r.id, r.z] as const));
   const need = <T>(v: T | undefined, what: string): T => {
     if (v === undefined) throw new Error(`DXF gather has no ${what}`);
     return v;
@@ -241,6 +282,7 @@ export function dxfSourceOf(g: DxfGather): DxfSource {
     viewportIds: (id) => need(views.get(id), `viewports of ${id}`).ids,
     viewport: (id) => need(infos.get(id), `viewport ${id}`),
     shownInViewport: () => g.shownInViewport,
+    raised: () => raised,
   };
   if (g.dimensionsKnown) source.dimensionOf = (id) => need(dims.get(id), `dimension ${id}`);
   return source;
@@ -264,6 +306,7 @@ export function dxfSourceOfDocument(doc: VwxDocument): DxfSource {
     viewportIds: (id) => doc.viewportIds(id),
     viewport: (id) => doc.viewport(id),
     shownInViewport: () => shownInViewportOf(doc),
+    raised: () => new Map(doc.layers().flatMap((l) => (l.kind === "design" ? raisedOf(doc, doc.objects(l.id)) : [])).map((r) => [r.id, r.z] as const)),
   };
   const dimSource = doc as Partial<DimensionSource>;
   if (typeof dimSource.dimensionOf === "function") source.dimensionOf = (id) => dimSource.dimensionOf!(id);

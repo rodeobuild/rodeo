@@ -855,11 +855,11 @@ fn geometry_entity(c: &mut Ctx, typ: i64, name: &str) -> R<Body> {
             ("VERTEX".to_string(), v)
         }
         11 => {
-            // VERTEX of a 3D polyline
+            // VERTEX of a 3D polyline, with its height (group 30), as a DXF one has
             let flags = c.m.byte();
             let p = c.m.bd3();
             let mut v = vec![num(70.0, flags as f64)];
-            v.extend(at(10.0, (p.x, p.y)));
+            v.extend(at3(10.0, [p.x, p.y, p.z]));
             ("VERTEX".to_string(), v)
         }
         12 => {

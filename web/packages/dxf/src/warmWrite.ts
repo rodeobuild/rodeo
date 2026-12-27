@@ -63,6 +63,7 @@ export function warmDxfGather(version: DxfVersion): DxfGather {
     viewports: [],
     viewportInfo: [],
     shownInViewport: [],
+    raised: [],
     model,
   };
 }

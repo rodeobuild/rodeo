@@ -444,6 +444,40 @@ pub fn polyline(w: &mut Writer, pts: &[Pt], closed: bool, layer: &str, ltype: Op
     Ok(true)
 }
 
+/// raisedEntity: a 3D locus or 3D polygon at its points' heights: a POINT, or a 3D POLYLINE (flag 8) with a VERTEX (flag 32)
+/// for each point. A line that ends where it starts is a closed one (a contour, which is no face), without its last point.
+pub fn raised_entity(w: &mut Writer, s: &Shape, z: &[f64], layer: &str, ltype: Option<&str>) -> R<bool> {
+    let pts = points_of(s)?;
+    if s.kind == "locus" {
+        start(w, "POINT", layer, None, Some("AcDbPoint"));
+        w.pair_num("10", pts[0].x);
+        w.pair_num("20", pts[0].y);
+        w.pair_num("30", z[0]);
+        return Ok(true);
+    }
+    if pts.len() < 2 {
+        return Ok(false);
+    }
+    let last = pts.len() - 1;
+    let ring = !s.closed && last > 2 && pts[0].x == pts[last].x && pts[0].y == pts[last].y && z[0] == z[last];
+    start(w, "POLYLINE", layer, ltype, Some("AcDb3dPolyline"));
+    w.pair("66", "1");
+    w.pair("10", "0");
+    w.pair("20", "0");
+    w.pair("30", "0");
+    w.pair("70", if s.closed || ring { "9" } else { "8" });
+    for (p, &h) in pts.iter().zip(z).take(if ring { last } else { pts.len() }) {
+        start(w, "VERTEX", layer, None, Some("AcDbVertex"));
+        sub(w, "AcDb3dPolylineVertex");
+        w.pair_num("10", p.x);
+        w.pair_num("20", p.y);
+        w.pair_num("30", h);
+        w.pair("70", "32");
+    }
+    start(w, "SEQEND", layer, None, None);
+    Ok(true)
+}
+
 /// A HATCH's boundary loops (91 and each loop), shared by the solid, pattern and gradient HATCHes.
 pub fn boundary(w: &mut Writer, loops: &[Loop]) {
     w.pair_ns("91", loops.len() as f64);

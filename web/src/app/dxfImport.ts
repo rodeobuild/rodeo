@@ -55,6 +55,7 @@ import { colorMatcher, commitPage } from "./pdfImport.ts";
 import { fillRingGroups } from "@rodeo.build/dxf/fillRings";
 import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { pdfFilesIn, underlayPages, type PlacedUnderlay } from "./underlayPages.ts";
+import { entityHeights, placeRaised, type Raised } from "../import/dxfHeights.ts";
 import { placeSolidSymbols } from "../import/dxfSolidSymbols.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
@@ -674,6 +675,8 @@ function placeDrawing(
         }
       };
       const items: Item[] = [];
+      // a survey's points and 3D polylines at their heights (a sheet's paper is flat)
+      const raised: Raised[] = [];
       for (const [entity, p] of placements.entries()) {
         let cls: number;
         let attrs: Partial<Attributes>;
@@ -682,6 +685,11 @@ function placeDrawing(
           attrs = attrsOf(p);
         } catch {
           leftOut(p);
+          continue;
+        }
+        const heights = onSheet ? null : entityHeights(drawing, entity);
+        if (heights) {
+          raised.push({ entity, heights, cls, attrs });
           continue;
         }
         // an IMAGE whose picture came with the file and lies square to the axes is the picture; a turned
@@ -742,13 +750,27 @@ function placeDrawing(
         added(it.p, 1);
       }
       place(run);
+      // the ones at a height go in after the plan drawing, and with the 3D surfaces: a group that holds plan drawing shows
+      // only that from above
+      const raisedIds: string[] = [];
+      const raisedAt = placeRaised(s, layerId, drawing, raised, scale);
+      raisedAt.forEach((id, k) => {
+        const p = placements[raised[k].entity];
+        if (id === undefined) return leftOut(p);
+        raisedIds.push(id);
+        added(p, 1);
+      });
       // the objects made from each entity, for its GROUPs and its extended data
       const byEntity = new Map<number, string[]>();
       for (const it of items) if (it.id) byEntity.set(it.entity, [...(byEntity.get(it.entity) ?? []), it.id]);
+      const inPlan = new Set(byEntity.keys());
+      raisedAt.forEach((id, k) => id !== undefined && byEntity.set(raised[k].entity, [id]));
       const idsOf = (entity: number): readonly string[] => byEntity.get(entity) ?? [];
       keepXdata(s, drawing, idsOf);
       keepAttributes(s, drawing, idsOf);
       placeGroups(s, drawing, idsOf, ids);
+      // a GROUP of nothing but points and lines at their heights is a group among them
+      if (raisedIds.length) placeGroups(s, { ...drawing, groups: drawing.groups?.filter((g) => !g.entities.some((e) => inPlan.has(e))) }, idsOf, raisedIds);
       for (const id of placeLights(s, layerId, drawing, scale, classOf, skipped)) ids.push(id);
       // a faded picture (283) is see-through by 100 less its fade, as an underlay's page is, its pixels kept as they are
       const byFade = new Map<number, string[]>();
@@ -793,7 +815,7 @@ function placeDrawing(
           skipped[m.type] = (skipped[m.type] ?? 0) + 1;
         }
       }
-      const meshIds: string[] = [];
+      const meshIds: string[] = [...raisedIds];
       if (surfaces.length > 0) {
         // every surface's faces scaled into millimetres in one call (scaleNumbers in dxf.wasm; the TypeScript until it starts)
         const scaled = scaleFaces(surfaces.flatMap((it) => it.m.faces), scale);

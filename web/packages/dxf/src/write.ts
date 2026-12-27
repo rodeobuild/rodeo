@@ -448,6 +448,8 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     return true;
   };
 
+  // the heights of the 3D loci and 3D polygons that stand off the ground
+  const raised = doc.raised();
   // one object's entities into a writer: its fill (a HATCH under its outline) and its outline. False when nothing was written.
   const drawObject = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): boolean => {
     if (shape.kind === "light") return lightEntity(w, obj, layerName);
@@ -472,6 +474,8 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
       }
     }
     w.pen = pen;
+    const heights = raised.get(obj.id);
+    if (heights && heights.length === shape.points.length) return raisedEntity(w, shape, heights, layerName, ltype);
     return emit(w, shape, layerName, ltype);
   };
 
@@ -1432,6 +1436,30 @@ export function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: 
     if (bulges?.[i]) w.pair(42, num(bulges[i]));
   });
   w.pair(0, "SEQEND").pair(8, layer);
+  return true;
+}
+
+/**
+ * A 3D locus or 3D polygon at its points' heights: a POINT, or a 3D POLYLINE (flag 8) with a VERTEX (flag 32) for each point.
+ * A line that ends where it starts is a closed one (a contour, which is no face), without its last point.
+ */
+export function raisedEntity(w: Writer, s: Shape, z: readonly number[], layer: string, ltype: string | null): boolean {
+  if (s.kind === "locus") {
+    start(w, "POINT", layer, null, "AcDbPoint").pair(10, num(s.points[0]!.x)).pair(20, num(s.points[0]!.y)).pair(30, num(z[0]!));
+    return true;
+  }
+  if (s.points.length < 2) return false;
+  const last = s.points.length - 1;
+  const ring = !s.closed && last > 2 && s.points[0]!.x === s.points[last]!.x && s.points[0]!.y === s.points[last]!.y && z[0] === z[last];
+  start(w, "POLYLINE", layer, ltype, "AcDb3dPolyline").pair(66, "1")
+    .pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(70, s.closed || ring ? "9" : "8");
+  s.points.slice(0, ring ? last : undefined).forEach((p, i) => {
+    start(w, "VERTEX", layer, null, "AcDbVertex");
+    sub(w, "AcDb3dPolylineVertex");
+    w.pair(10, num(p.x)).pair(20, num(p.y)).pair(30, num(z[i]!)).pair(70, "32");
+  });
+  start(w, "SEQEND", layer, null);
   return true;
 }
 

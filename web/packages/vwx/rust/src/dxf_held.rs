@@ -139,6 +139,19 @@ fn colours_of(a: &Value, into: &mut Vec<f64>) {
     }
 }
 
+/// A 3D locus's and a 3D polygon's types, which keep heights of their own in plan (dxfGather.ts's raisedOf).
+const LOCUS3D_TYPE: f64 = 9.0;
+const POLY3D_TYPE: f64 = 25.0;
+
+/// pointHeightsOf: the heights of a 3D locus's or 3D polygon's points in the model, or None for a record that doesn't hold its
+/// points and for one all at 0.
+fn heights_of(doc: &Doc, rec: usize) -> R<Option<Vec<f64>>> {
+    let d = doc.tree.data[rec];
+    let Some(p) = crate::encode::points3d(d, doc.tree.ty(rec))? else { return Ok(None) };
+    let z = (0..p.n).map(|i| crate::dview::f64(d, p.at + p.size * i + 16)).collect::<R<Vec<f64>>>()?;
+    Ok(if z.iter().all(|v| v.is_finite()) && z.iter().any(|&v| v != 0.0) { Some(z) } else { None })
+}
+
 /// A record's guid as a map key (Tree::guid_bytes): no String per record.
 type GuidKey = [u8; 36];
 
@@ -156,6 +169,8 @@ struct ListObjs {
     dims: Vec<usize>,
     /// the symbol instances: each one's place in `objs` and the definition index it places
     insts: Vec<(usize, f64)>,
+    /// the 3D loci and 3D polygons held by nothing but groups (raisedOf's), by place in `objs`
+    loose3d: Vec<usize>,
 }
 
 impl ListObjs {
@@ -181,8 +196,28 @@ impl ListObjs {
         // the colour table is a map: each colour once is the same table
         colours.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         colours.dedup_by(|a, b| num_key(*a) == num_key(*b));
+        let mut by_id: HashMap<&str, &Value> = HashMap::default();
+        let mut loose3d = Vec::new();
+        for (k, o) in list.iter().enumerate() {
+            if !matches!(o.get("type").as_f64(), Some(LOCUS3D_TYPE | POLY3D_TYPE)) {
+                continue;
+            }
+            let mut up = o.get("parentId").as_str();
+            while let Some(id) = up {
+                if by_id.is_empty() {
+                    by_id.extend(list.iter().map(|x| (x.get("id").as_str().unwrap_or(""), x)));
+                }
+                match by_id.get(id) {
+                    Some(p) if p.get("type").as_f64() == Some(f64::from(GROUP_TYPE)) => up = p.get("parentId").as_str(),
+                    _ => break,
+                }
+            }
+            if up.is_none() {
+                loose3d.push(k);
+            }
+        }
         let objs = list.iter().map(CachedObj::of).collect::<R<Vec<_>>>()?;
-        Ok(ListObjs { objs, colours, dims, insts })
+        Ok(ListObjs { objs, colours, dims, insts, loose3d })
     }
 }
 
@@ -819,6 +854,21 @@ fn report(doc: &Doc, cache: &DxfCache, units: &str, options: &Value, three: &Hel
                 let lid = l.get("id").as_str().unwrap_or("");
                 if l.get("visibility").as_str() != Some("hidden") && !parsed.shown_in_viewport.iter().any(|x| x == lid) {
                     parsed.shown_in_viewport.push(lid.to_string());
+                }
+            }
+        }
+    }
+    // the heights of what stands off the ground on the design layers picked (raisedOf)
+    for (layer, (_, list)) in picked.iter().zip(&layer_lists) {
+        if layer.get("kind").as_str() != Some("design") || list.loose3d.is_empty() {
+            continue;
+        }
+        let recs = cache.top_recs(doc)?;
+        for &k in &list.loose3d {
+            let id = &list.objs[k].id;
+            if let Some(&rec) = guid_key(id).and_then(|key| recs.get(&key)) {
+                if let Some(z) = heights_of(doc, rec)? {
+                    parsed.raised.insert(id.clone(), z);
                 }
             }
         }

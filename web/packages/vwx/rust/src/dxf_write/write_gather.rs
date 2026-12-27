@@ -267,6 +267,8 @@ pub struct Gather<'g> {
     pub viewport_info: HashMap<String, Option<ViewInfo>>,
     /// the ids of the layers a viewport on any sheet shows (shownInViewport), picked or not
     pub shown_in_viewport: Vec<String>,
+    /// the points' heights of each 3D locus and 3D polygon that stands off the ground (raisedOf), by id
+    pub raised: HashMap<String, Vec<f64>>,
     pub model: Model<'g>,
 }
 
@@ -486,6 +488,9 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         out.colors.insert(vnum(field(c, "index")), text_ref(field(c, "css"))?);
     }
     out.shown_in_viewport = items(field(g, "shownInViewport")).iter().map(text).collect::<R<Vec<String>>>()?;
+    for r in items(field(g, "raised")) {
+        out.raised.insert(text(field(r, "id"))?, crate::types::number_list(field(r, "z")));
+    }
     for o in items(field(g, "objects")) {
         out.objects.insert(text(field(o, "layer"))?, list_of_block(o, "list")?);
     }
@@ -668,6 +673,7 @@ pub fn gather_of_lists(l: GatherLists<'_>) -> R<Gather<'_>> {
         viewport_ids,
         viewport_info,
         shown_in_viewport: Vec::new(),
+        raised: HashMap::default(),
         model,
     })
 }

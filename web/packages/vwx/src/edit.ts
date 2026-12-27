@@ -8790,6 +8790,7 @@ export class Session implements EditSession {
       for (const q of n.loci ?? []) {
         if (q.at.length !== 3 || !q.at.every(Number.isFinite)) continue;
         const d = this.instantiate({ recs: [locus3dRecord(q.at[0], q.at[1], q.at[2] + elevation, q.classIndex ?? cls)], parent: [-1] }, owner)[0];
+        if (q.attrs) writeAttrs(d, q.attrs);
         recs.push(d);
         roots.push(d);
         loci++;

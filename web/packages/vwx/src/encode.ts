@@ -207,7 +207,7 @@ export function planFrame(d: Uint8Array, type: number): Affine | null {
 }
 
 /** Where a 3D polygon's, mesh's or 3D locus's points start, how many there are and how far apart; null when they don't fit the record. */
-function points3d(d: Uint8Array, type: number): { at: number; n: number; size: number } | null {
+export function points3d(d: Uint8Array, type: number): { at: number; n: number; size: number } | null {
   if (type === LOCUS3D) return d.length >= LOCUS3D_LENGTH ? { at: LOCUS3D_AT, n: 1, size: 24 } : null;
   const [n, at, size] = type === POLY3D ? [d.length >= POLY3D_VERTS ? u16(d, POLY3D_COUNT) : 0, POLY3D_VERTS, 24] : [d.length >= MESH_VERTS ? u32(d, MESH_COUNT) : 0, MESH_VERTS, MESH_VERT_SIZE];
   return d.length >= at && at + size * n <= d.length ? { at, n, size } : null;

@@ -6,7 +6,7 @@
 
 use crate::dxf_write::write_dims::{any_dimension_layout, dimension_entity, dxf_light_of, light_pairs};
 use crate::dxf_write::write_entities::{
-    emit, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, pattern_hatch, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
+    emit, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, pattern_hatch, raised_entity, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
     PatternLine, ViewportSpec, Writer, R,
 };
 use crate::dxf_write::write_gather::{num_key, opt_text, text, AttrRef, Gather, Layer, Obj, View};
@@ -559,6 +559,11 @@ impl<'g> File<'g> {
             }
         }
         w.pen = pen;
+        if let Some(z) = self.g.raised.get(obj.id) {
+            if shape.points.as_ref().is_some_and(|p| p.len() == z.len()) {
+                return raised_entity(w, shape, z, layer, ltype.as_deref());
+            }
+        }
         emit(w, shape, layer, ltype.as_deref())
     }
 
