@@ -287,11 +287,35 @@ export function sweep(path: readonly Point3[], section: readonly Pt[], closed = 
   return solidOut(out);
 }
 
+/**
+ * The direction of a sweep's section at path point i: the chord between its neighbours. Where that chord has no length (the path
+ * turns back on itself, or doubles a point), the direction is that of the nearest segment with a length before the point, else
+ * the first after it, so no ring collapses. A path with no length anywhere has no direction to take and keeps the zero chord.
+ */
+function pathDirAt(path: readonly Point3[], closed: boolean, i: number): Point3 {
+  const n = path.length;
+  const chord = closed ? minus(path[(i + 1) % n], path[(i + n - 1) % n]) : minus(path[Math.min(i + 1, n - 1)], path[Math.max(i - 1, 0)]);
+  if (Math.hypot(chord[0], chord[1], chord[2]) >= 1e-6) return unit(chord);
+  // segment k runs from path[k] to path[k + 1]
+  const seg = (k: number): Point3 => minus(path[(k + 1) % n], path[k]);
+  const back = closed ? n : i;
+  for (let s = 1; s <= back; s++) {
+    const v = seg(closed ? (i - s + n) % n : i - s);
+    if (Math.hypot(v[0], v[1], v[2]) >= 1e-6) return unit(v);
+  }
+  const fwd = closed ? n : n - 1 - i;
+  for (let s = 0; s < fwd; s++) {
+    const v = seg(closed ? (i + s) % n : i + s);
+    if (Math.hypot(v[0], v[1], v[2]) >= 1e-6) return unit(v);
+  }
+  return unit(chord);
+}
+
 /** sweep's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
 export function sweepTs(path: readonly Point3[], section: readonly Pt[], closed = false, up?: Point3): Solid {
   const n = path.length;
   const sides = section.length;
-  const dirAt = (i: number): Point3 => unit(closed ? minus(path[(i + 1) % n], path[(i + n - 1) % n]) : minus(path[Math.min(i + 1, n - 1)], path[Math.max(i - 1, 0)]));
+  const dirAt = (i: number): Point3 => pathDirAt(path, closed, i);
   const first = dirAt(0);
   let side = unit(cross(first, Math.abs(first[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
   const rings = path.map((p, i) => {
@@ -299,7 +323,9 @@ export function sweepTs(path: readonly Point3[], section: readonly Pt[], closed 
     if (up) side = unit(cross(d, up));
     else {
       const k = dot(side, d);
-      side = unit([side[0] - k * d[0], side[1] - k * d[1], side[2] - k * d[2]]);
+      const carried: Point3 = [side[0] - k * d[0], side[1] - k * d[1], side[2] - k * d[2]];
+      // a turn that lines the section up with the new direction leaves nothing to carry: start it square to the direction again
+      side = Math.hypot(carried[0], carried[1], carried[2]) >= 1e-6 ? unit(carried) : unit(cross(d, Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
     }
     const across = cross(d, side);
     return section.map(({ x, y }): Point3 => [p[0] + x * side[0] + y * across[0], p[1] + x * side[1] + y * across[1], p[2] + x * side[2] + y * across[2]]);

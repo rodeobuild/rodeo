@@ -296,6 +296,38 @@ fn unit3(a: P3) -> P3 {
 
 /// A closed section (anticlockwise, x and y across the path) along a path of 3D points, its ends closed or, with
 /// `closed`, joined; its x stays square to `up` where one is given, else its frame is carried along (sweep)
+/// The direction of a sweep's section at path point i (sweepTs's pathDirAt): the chord between the neighbours, or where that
+/// has no length, the nearest segment with a length before the point, else the first after it.
+fn path_dir(path: &[P3], closed: bool, i: usize) -> P3 {
+    let n = path.len();
+    let chord = if closed {
+        minus3(path[(i + 1) % n], path[(i + n - 1) % n])
+    } else {
+        minus3(path[(i + 1).min(n - 1)], path[i.saturating_sub(1)])
+    };
+    let len = |v: P3| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len(chord) >= 1e-6 {
+        return unit3(chord);
+    }
+    // segment k runs from path[k] to path[k + 1]
+    let seg = |k: usize| minus3(path[(k + 1) % n], path[k]);
+    let back = if closed { n } else { i };
+    for s in 1..=back {
+        let v = seg(if closed { (i + n - s) % n } else { i - s });
+        if len(v) >= 1e-6 {
+            return unit3(v);
+        }
+    }
+    let fwd = if closed { n } else { n - 1 - i };
+    for s in 0..fwd {
+        let v = seg(if closed { (i + s) % n } else { i + s });
+        if len(v) >= 1e-6 {
+            return unit3(v);
+        }
+    }
+    unit3(chord)
+}
+
 fn sweep(path: &[P3], section: &[P2], closed: bool, up: Option<P3>) -> Result<Solid, String> {
     let n = path.len();
     if n == 0 {
@@ -303,13 +335,7 @@ fn sweep(path: &[P3], section: &[P2], closed: bool, up: Option<P3>) -> Result<So
         return Err(to_typescript("a sweep along an empty path"));
     }
     let sides = section.len();
-    let dir_at = |i: usize| -> P3 {
-        if closed {
-            unit3(minus3(path[(i + 1) % n], path[(i + n - 1) % n]))
-        } else {
-            unit3(minus3(path[(i + 1).min(n - 1)], path[i.saturating_sub(1)]))
-        }
-    };
+    let dir_at = |i: usize| -> P3 { path_dir(path, closed, i) };
     let first = dir_at(0);
     let mut side = unit3(cross3(first, if first[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }));
     let mut rings: Vec<Vec<P3>> = Vec::with_capacity(n);
@@ -319,7 +345,13 @@ fn sweep(path: &[P3], section: &[P2], closed: bool, up: Option<P3>) -> Result<So
             Some(u) => side = unit3(cross3(d, u)),
             None => {
                 let k = dot3(side, d);
-                side = unit3([side[0] - k * d[0], side[1] - k * d[1], side[2] - k * d[2]]);
+                let carried = [side[0] - k * d[0], side[1] - k * d[1], side[2] - k * d[2]];
+                // a turn that lines the section up with the new direction leaves nothing to carry: start it square to the direction again
+                side = if (carried[0] * carried[0] + carried[1] * carried[1] + carried[2] * carried[2]).sqrt() >= 1e-6 {
+                    unit3(carried)
+                } else {
+                    unit3(cross3(d, if d[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }))
+                };
             }
         }
         let across = cross3(d, side);
