@@ -457,6 +457,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return nearOrigin((await withWasm(import("@rodeo.build/i3s"), "i3s")).readI3s(bytes, name));
     case "gdtf":
       return (await withWasm(import("@rodeo.build/gdtf"), "gdtf")).parseGdtf(bytes).mesh;
+    case "mvr":
+      return (await import("@rodeo.build/mvr")).mvrMesh(bytes);
     case "ndw":
       return (await withWasm(import("@rodeo.build/allplan"), "allplan")).parseAllplan(bytes);
     case "skp":

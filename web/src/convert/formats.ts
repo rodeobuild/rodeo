@@ -8,6 +8,7 @@ import type { FormatSpec } from "@rodeo.build/format";
 import { threedsSpec } from "@rodeo.build/3ds/info";
 import { colladaSpec } from "@rodeo.build/collada/info";
 import { gdtfSpec } from "@rodeo.build/gdtf/info";
+import { mvrSpec } from "@rodeo.build/mvr/info";
 import { sh3dSpec } from "@rodeo.build/sh3d/info";
 import { c4dSpec } from "@rodeo.build/c4d/info";
 import { maxSpec } from "@rodeo.build/max/info";
@@ -109,6 +110,7 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(maxSpec, "3d"),
   fromSpec(threemfSpec, "3d"),
   fromSpec(gdtfSpec, "3d"),
+  fromSpec(mvrSpec, "3d"),
   fromSpec(threedsSpec, "3d"),
   fromSpec(usdSpec, "3d"),
   fromSpec(blendSpec, "3d"),

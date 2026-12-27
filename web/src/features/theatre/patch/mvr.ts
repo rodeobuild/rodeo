@@ -11,6 +11,8 @@ import { DEFAULT_TYPE, fixtureType, type Fixture } from "@rodeo.build/stage/fixt
 import { colorOf } from "@rodeo.build/stage/gels";
 import { uuidHashes } from "@rodeo.build/stage/mvrHash";
 import type { StageFrame } from "@rodeo.build/stage/stageFrame";
+import type { FocusPoint } from "@rodeo.build/stage/fixture";
+import type { MvrObject, Placement } from "@rodeo.build/mvr";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "@rodeo.build/gdtf";
 import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "@rodeo.build/gdtf";
 import { absoluteOf, inOrder, isPatched } from "./patch.ts";
@@ -290,4 +292,46 @@ export function mvrWarnings(fixture: MvrFixture, gdtf: GdtfFixture): string[] {
   const missing = mode.breaks.filter((b) => !given.has(b - 1));
   if (missing.length > 0) out.push(`${fixture.name}: mode ${mode.name} uses DMX break ${missing.join(", ")}, which the file gives no Address for`);
   return out;
+}
+
+/** The longest a beam reaches to a focus, in millimetres (60 m): past it the fixture is not focused on the floor. */
+const FOCUS_REACH_MM = 60000;
+
+/**
+ * Where an instrument's beam points, as Rodeo's aim and focus take it. A fixture's beam leaves along its local -Z (a
+ * fixture with the identity Matrix hangs pointing down): its direction is the image of -Z. Its plan direction is the
+ * aim (degrees anticlockwise from +x); where it meets the floor (z = 0), within 60 m, is its focus. A beam that points
+ * straight down has no plan direction, so no aim, and one that points up or flat has no floor to meet, so no focus.
+ */
+export function aimOf(p: Placement): { aimDeg?: number; focus?: FocusPoint } {
+  const origin = p.origin;
+  const d = [-p.axes[2][0], -p.axes[2][1], -p.axes[2][2]] as const;
+  const plan = Math.hypot(d[0], d[1]);
+  const out: { aimDeg?: number; focus?: FocusPoint } = {};
+  // + 0 turns a minus zero into zero
+  if (plan > 1e-6) out.aimDeg = (Math.atan2(d[1], d[0]) * 180) / Math.PI + 0;
+  if (d[2] < -1e-6 && origin[2] > 0) {
+    const t = -origin[2] / d[2];
+    if (t <= FOCUS_REACH_MM) out.focus = { x: origin[0] + t * d[0], y: origin[1] + t * d[1], z: 0 };
+  }
+  return out;
+}
+
+/** An MVR scene object's fixture as the editor's MvrFixture: its place, unit, GDTF spec and mode, address and breaks. */
+export function mvrFixtureOf(o: MvrObject, layer: string): MvrFixture {
+  const f = o.fixture;
+  const [x, y, z] = o.placement.origin;
+  return {
+    name: o.name,
+    x,
+    y,
+    z,
+    unit: f?.unit ?? "",
+    spec: f?.spec ?? "",
+    address: f?.address ?? 0,
+    layer,
+    rotation: o.placement.axes.flat(),
+    mode: f?.mode ?? "",
+    breaks: f?.breaks ?? [],
+  };
 }

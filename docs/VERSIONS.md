@@ -64,7 +64,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
 | [JT](#jt-jt) | 3 | 3 🟡❔ | ⬜ |
-| [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
+| [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | ⬜ |
 | [BCF](#bcf-bcf-bcfzip) | 4 | 4 🟡❔ | ⬜ |
 | [GDTF](#gdtf-gdtf) | 3 | 3 🟡❔ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
@@ -529,8 +529,8 @@ Checked without the program by: mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | MVR 1.4 | verMajor="1" verMinor="4" |  | 🟡 | ⬜ |  | two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam |
-| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read |
-| MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried |
+| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | ⬜ |  | the rig's layers, fixtures, trusses, supports, scene objects and groups, with their placements, the GDTF files inside, and each scene object's 3DS or glTF mesh; two public files with 73 instruments and 100 meshes read |
+| MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried; read the way 1.5 is |
 
 ### BCF (.bcf, .bcfzip)
 

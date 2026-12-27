@@ -27,6 +27,7 @@ import { stlSpec } from "@rodeo.build/stl/info";
 import { threedsSpec } from "@rodeo.build/3ds/info";
 import { colladaSpec } from "@rodeo.build/collada/info";
 import { gdtfSpec } from "@rodeo.build/gdtf/info";
+import { mvrSpec } from "@rodeo.build/mvr/info";
 import { sh3dSpec } from "@rodeo.build/sh3d/info";
 import { c4dSpec } from "@rodeo.build/c4d/info";
 import { maxSpec } from "@rodeo.build/max/info";
@@ -147,12 +148,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
   { format: "sat", name: "ACIS", extensions: satSpec.extensions, group: "exchange", versions: satSpec.versions },
   { format: "jt", name: "JT", extensions: jtSpec.extensions, group: "exchange", versions: jtSpec.versions },
-  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: [
-      row("1.4", "MVR 1.4", undefined, 'verMajor="1" verMinor="4"', "part", "no", "two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam"),
-      row("1.5", "MVR 1.5", undefined, 'verMajor="1" verMinor="5"', "part", "part", "Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read"),
-      row("1.6", "MVR 1.6", 2023, 'verMajor="1" verMinor="6"', "untested", "no", "no 1.6 file tried"),
-    ],
-  },
+  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: mvrSpec.versions },
   { format: "bcf", name: "BCF", extensions: bcfSpec.extensions, group: "exchange", check: "bcf.check reads buildingSMART's 72 public test files; their own snapshots are the ground truth for the cameras", versions: bcfSpec.versions },
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", check: "gdtf.xsd (github.com/mvrdevelopment/tools) validates description.xml; pygdtf (open-stage) reads the file", versions: gdtfSpec.versions },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: shapefileSpec.writes, check: "pyshp (MIT) reads a written set back, its record counts and bounds; GDAL's ogrinfo does the same where it runs", versions: shapefileSpec.versions },

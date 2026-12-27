@@ -509,6 +509,12 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 
 **Export 3MF…** writes the 3D model as a 3MF file for slicers, in millimetres, z up: each object a mesh with its colours (see-through ones keep their opacity), textures written with their coordinates, symbols as components placed by each instance, and each layer's name as its objects' part number.
 
+### MVR lighting scenes
+
+**Open, drop or Import MVR…** brings in a My Virtual Rig (`.mvr`) scene as a whole rig. Each layer of the file becomes a design layer of its name. Its fixtures come in as lighting instruments, placed at their positions with their unit numbers, DMX addresses, aim and focus, and their GDTF data (footprint, power, weight, beam). Its trusses, supports and other objects come in as meshes on the same layer, one group per object. The toast says what came in, for example "76 lights, 13 trusses, 2078 other objects".
+
+**Limits:** a truss or other object without geometry is counted as skipped. Textures are not read yet, and a beam's direction is taken as the instrument's local −Z (not yet checked in a lighting program).
+
 ### GDTF lighting fixtures
 
 **Import GDTF…** (or opening or dropping a `.gdtf`) brings a lighting fixture in as its 3D look: each part of the fixture (base, yoke, head, lens) where the file hangs it, scaled to the size the file gives, in metres. Fixtures from GDTF 1.0 to 1.2 open, as the GDTF Share library and manufacturers publish them.

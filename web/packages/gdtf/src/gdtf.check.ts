@@ -11,6 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfGeometry } from "./read.ts";
+import { gdtfSpec } from "./info.ts";
 import type { MeshPart } from "@rodeo.build/format";
 import { faceCount, facesOf } from "@rodeo.build/format";
 
@@ -164,6 +165,29 @@ check(a?.name === "a" && a.attrs.x === "1 & 2" && a.attrs.y === "q", "XML: attri
 check(a?.children.map((c) => c.name).join(",") === "b,c" && a?.text === "text <3>", "XML: children and text read, comments and declarations left out");
 check(parseXml("<a><b></a>").children[0]?.children.length === 1, "XML: a damaged file still gives its readable part (open tags closed at the end)");
 check(unescapeXml("&#65;&#x42;&amp;") === "AB&", "XML: character references and &amp; read");
+// a tag's quoted attribute may hold a ">" (the public MVR files name a Symdef "32ACEE->6 Schuku"): the tag does not end there
+const quoted = parseXml('<a name="32ACEE->6 Schuku" x=\'1 > 0\'><b/></a>').children[0];
+check(quoted?.attrs.name === "32ACEE->6 Schuku" && quoted.attrs.x === "1 > 0" && quoted.children.map((c) => c.name).join(",") === "b", "XML: a > inside quoted attribute values stays in its tag");
+
+// ---- detection --------------------------------------------------------------------
+
+/** A zip with one stored file, its local header only: the file name is followed directly by `data`. */
+function localZip(name: string, data: string): Uint8Array {
+  const n = enc.encode(name);
+  const d = enc.encode(data);
+  const out = new Uint8Array(30 + n.length + d.length);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, 0x04034b50, true);
+  v.setUint16(4, 20, true);
+  v.setUint32(18, d.length, true);
+  v.setUint32(22, d.length, true);
+  v.setUint16(26, n.length, true);
+  out.set(n, 30);
+  out.set(d, 30 + n.length);
+  return out;
+}
+check(gdtfSpec.detect(localZip("description.xml", "xml data")) === true, "detect: a description.xml name followed by a letter is a GDTF");
+check(gdtfSpec.detect(localZip("GeneralSceneDescription.xml", "<x/>")) === false, "detect: a GeneralSceneDescription.xml is not a GDTF");
 
 // ---- description -------------------------------------------------------------------
 

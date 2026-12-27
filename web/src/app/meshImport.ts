@@ -45,8 +45,13 @@ import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import { readRhinoAside } from "./rhinoRead.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
 import type { UsdFile } from "@rodeo.build/usd";
-import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
+import { attempt, selectionBounds, setEditGroup, zoomToSelection } from "./commands.ts";
+import { glide } from "./glide.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
+import type { BBox } from "@rodeo.build/vwx";
 import { appContext, fileIn } from "./ext.ts";
+import { mvrSummary, placeMvrScene, readMvrFile } from "../features/theatre/patch/exchange.ts";
+import type { MvrScene } from "@rodeo.build/mvr";
 import { h, nextPaint } from "./dom.ts";
 import { learnedSpeed, learnSpeed, openMs, placeMs, readSpeed, SPEED } from "./importPace.ts";
 import { showLoading, type Loading } from "./loading.ts";
@@ -71,7 +76,7 @@ import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf" | "mvr";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -156,6 +161,7 @@ const FORMAT_NAME: Record<Format, string> = {
   las: "LAS",
   e57: "E57",
   gdtf: "GDTF",
+  mvr: "MVR",
 };
 /** "a glTF", "an OBJ": the article each name takes as it is said */
 const A_FORMAT: Record<Format, string> = {
@@ -206,8 +212,10 @@ const A_FORMAT: Record<Format, string> = {
   las: "a LAS",
   e57: "an E57",
   gdtf: "a GDTF",
+  mvr: "an MVR",
 };
 const ACCEPT: Record<Format, string> = {
+  mvr: ".mvr,application/zip",
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
   gltf: ".glb,.gltf,.bin,.png,.jpg,.jpeg,.gif,.webp,.bmp,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga,.zip",
@@ -681,6 +689,82 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
   }
 }
 
+/** What a rig's part with no colour in the file is filled with: a truss's metal, and a plain grey for the rest. */
+const ALUMINIUM = { r: 0.76, g: 0.77, b: 0.79 };
+const PLAIN_GREY = { r: 0.58, g: 0.58, b: 0.6 };
+
+/**
+ * A .mvr file (a lighting rig) brought in: dropped, opened or chosen. The file is read first: one that can't be read, or
+ * has nothing in it, says so and makes no drawing; otherwise `newDrawing` makes the drawing it comes into. Each MVR layer is a design layer of its name; its lights are Rodeo Instruments; each other object is a group
+ * of its own on that layer, named as the file names it. The whole rig is one undo step, framed once it is in, and one toast
+ * says what came in (exchange.ts placeMvrScene).
+ */
+export async function importMvrFile(file: File, scene: Scene, view: View, newDrawing?: () => Promise<void> | void): Promise<void> {
+  let rig: MvrScene | null = null;
+  try {
+    rig = readMvrFile(file.name, new Uint8Array(await file.arrayBuffer()));
+  } catch (err) {
+    toast(`${file.name} can't be read: ${errorMessage(err)}.`);
+  }
+  if (!rig) {
+    fileIn(file, file.name, "not a readable MVR file");
+    return;
+  }
+  if (!rig.layers.some((l) => l.objects.length > 0)) {
+    toast(`${file.name} has nothing to place.`, "info");
+    fileIn(file, file.name, "nothing to place");
+    return;
+  }
+  if (newDrawing) await newDrawing();
+  if (!store.session) return;
+  const base = file.name.replace(/\.[^.]+$/, "") || "Rig";
+  // the 3D views frame the rig once it is in: the framing waits for the whole, below
+  appContext()?.view3d()?.frameNextModel();
+  const c: ImportCard = { card: null, start: performance.now(), readSpeed: null };
+  try {
+    const out = await placeMvrScene(base, rig, async (layerId, layerName, objects, join) => {
+      const groups: MeshTreeGroup[] = objects.map((o) => ({
+        name: o.name || o.kind,
+        parts: o.parts.map((q) => (q.color ? q : { ...q, color: o.kind === "truss" ? ALUMINIUM : PLAIN_GREY })),
+        groups: [],
+        instances: [],
+      }));
+      const model: MeshFile = { parts: [], skipped: {}, frame: { mm: 1, yUp: false }, title: layerName };
+      return importTree(file, "mvr", model, { symbols: [], top: { parts: [], groups, instances: [] } }, layerId, scene, view, c, { quiet: true, join, loose: true });
+    });
+    if (!out) return;
+    frameRig(scene, view, out.layers);
+    const { placed } = out;
+    const left = placed.warnings.length === 0 ? "" : ` Left out: ${placed.warnings.slice(0, 2).join("; ")}${placed.warnings.length > 2 ? `; and ${placed.warnings.length - 2} more` : ""}.`;
+    toast(`Placed ${mvrSummary(placed)} from ${file.name}.${left}`, "info");
+    for (const w of placed.warnings) note(`${file.name}: ${w}`);
+    fileIn(file, file.name);
+  } finally {
+    c.card?.();
+    c.card = null;
+  }
+}
+
+/**
+ * Frames the rig in 2D: the bounds of what was placed on each design layer, unioned (the selection only reads the active
+ * layer, so each layer is made active for its own part and the active layer is put back).
+ */
+function frameRig(scene: Scene, view: View, layers: readonly { readonly layerId: string; readonly ids: readonly string[] }[]): void {
+  const keep = store.activeLayerId;
+  let box: BBox | null = null;
+  try {
+    for (const { layerId, ids } of layers) {
+      store.activeLayerId = layerId;
+      setEditGroup(null, ids);
+      box = unionBBox(box, selectionBounds(scene));
+    }
+  } finally {
+    store.activeLayerId = keep;
+    setEditGroup(null, []);
+  }
+  if (box) glide(view, () => view.fit(box!));
+}
+
 /** importMesh once the units are asked: the file read, then placed, with `c`'s card showing how far it has got. */
 async function importRead(file: File, format: Format, given: MeshUnits | null, c: ImportCard, scene: Scene, view: View, units: MeshUnits | undefined, siblings: readonly File[]): Promise<void> {
   let asked = given;
@@ -911,7 +995,14 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
  * its symbols made and placed, all in one group named after the file, selected and zoomed to, as
  * one undo step. The tree is z up, in the units its frame says.
  */
-async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View, c: ImportCard): Promise<void> {
+/** How a tree is placed: `quiet` (no toast, no framing, no file card: the caller says it), `join` (its step joins the last one), `loose` (its objects on the layer, apart). */
+interface TreeOptions {
+  readonly quiet?: boolean;
+  readonly join?: boolean;
+  readonly loose?: boolean;
+}
+
+async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View, c: ImportCard, opts: TreeOptions = {}): Promise<string[]> {
   const mm = model.frame?.mm ?? 1;
   // a cloud's points are counted here, and never handed to the counting modules
   const counted = withoutClouds(tree);
@@ -919,15 +1010,17 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   const loose = treeLinesRouted(counted);
   const scans = treeClouds(tree);
   if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && scans.clouds === 0 && !model.lights?.length) {
-    toast(`Nothing to import in ${file.name}${leftOutOf(model.skipped)}.`, "info");
-    fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);
-    return;
+    if (!opts.quiet) {
+      toast(`Nothing to import in ${file.name}${leftOutOf(model.skipped)}.`, "info");
+      fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);
+    }
+    return [];
   }
   // a model opened as a drawing of its own (nothing drawn yet) keeps its objects apart, each picked on its
   // own as in the program it came from; into a drawing with things in it, it comes as one group
   const alone = !!store.session && drawingIsEmpty(store.session);
   // its 3D views (the panes' Perspective) framed the drawing while it was empty: the model is framed when it comes in
-  if (alone) appContext()?.view3d()?.frameNextModel();
+  if (alone && !opts.quiet) appContext()?.view3d()?.frameNextModel();
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes stay unnamed
   const meshParts = treeNodes(tree).reduce((k, n) => k + n.parts.length, 0);
   const named = format !== "skp" && meshParts <= MAX_NAMED;
@@ -942,8 +1035,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   const placing = await placingCard(c, file, faces, objects);
   // read once, before the drawing changes: in the middle of it, asking the layer has every object indexed
   const scale = layerScale(layerId);
-  const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
-    s.batch(() => {
+  const work = (s: NonNullable<typeof store.session>) => {
       const classOf = tagClasses(s);
       const colorOf = exactColors(s, [...treeColors(tree), ...(model.tags ?? []).map((t) => t.color)]);
       const styleOf = lineStyles(s, 1, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
@@ -996,7 +1088,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) },
         store.activeClassIndex,
         // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
-        { loose: alone, name: model.title ?? base },
+        { loose: alone || !!opts.loose, name: opts.loose ? undefined : (model.title ?? base) },
       );
       // a tag the file hides hides the class made for it (a class the drawing had keeps its own visibility)
       for (const tag of model.hiddenTags ?? []) {
@@ -1009,12 +1101,13 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       textures = textureOf.made();
       if (model.lights?.length) lights = placeMeshLights(s, layerId, model.lights, (p) => [p[0] * mm, p[1] * mm, p[2] * mm], (d) => [d[0], d[1], d[2]], classOf, lightSkips).length;
       return made;
-    }),
-  );
+  };
+  // one file's steps join the last step when asked (an MVR rig's layers are one undo step)
+  const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) => (opts.join ? s.followOn(() => work(s)) : s.batch(() => work(s))));
   if (r) placed(placing, faces, objects);
   if (!r) {
-    fileIn(file, file.name, "it could not be added to the drawing");
-    return;
+    if (!opts.quiet) fileIn(file, file.name, "it could not be added to the drawing");
+    return [];
   }
   // a Rhino file opened as a drawing of its own is exported back over itself, its objects kept as Rhino has them
   // where the drawing doesn't change them; curves that couldn't come in never count as deleted
@@ -1038,6 +1131,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       reportFailure("import", err, { step: "Rhino layouts" });
     }
   }
+  // a rig's pieces are framed and reported together by importMvrFile
+  if (opts.quiet) return r.value.ids;
   // fitted in the window; a model opened on its own is left unselected, so a click picks one thing
   setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);
@@ -1061,6 +1156,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
   toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
   fileIn(file, file.name);
+  return r.value.ids;
 }
 
 /** A part's property sets, where its reader gave them (an IFC element's, as `extras.ifc.psets`). */

@@ -46,13 +46,13 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4711 parts: 705 ✅, 2897 🟡, 432 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4715 parts: 715 ✅, 2902 🟡, 429 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 278 | 2 | 241 | 23 | 12 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 282 | 3 | 242 | 23 | 14 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 256 | 4 | 185 | 35 | 32 | 2% | 74% | 2026-12-16 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 248 | 39 | 143 | 44 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 202 | 11 | 154 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
@@ -95,7 +95,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
-| [My Virtual Rig (.mvr)](mvr.md) | 38 | 8 | 9 | 3 | 18 | 21% | 45% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
+| [My Virtual Rig (.mvr)](mvr.md) | 38 | 17 | 13 | 0 | 8 | 45% | 79% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
 | [JT (.jt)](jt.md) | 36 | 7 | 20 | 2 | 7 | 19% | 75% | 2026-12-07 | Normals, colours and texture coordinates of the topologically compressed rep (JT 9 and 10: the Deering normal… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |

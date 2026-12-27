@@ -105,6 +105,11 @@ Code: none
 - [ ] 🟠 **0.87 Matrix format** — 0.87 — Rodeo: — the spec's revision history says the Matrix and Rotation formats changed in 0.87. The only 0.87 file's Position (lib_XMLBroken.gdtf) reads the same way as 1.x (translation in the fourth column of the first three rows), but a pre-0.87 Position is not seen, so only 0.87 and up are read
 - [ ] 🟠 **Rotation type** — 0.87 to 1.2 — Rodeo: — the GDTF `Rotation` value type (3 by 3, row-major storage with column-major maths, `gdtf-spec.md`). No GDTF element in the samples uses it as read here; not read
 
+## Fixed 2026-12-27
+
+- **Tags with a `>` in an attribute.** The XML tag pattern ended a tag at the first `>`, so `name="32ACEE->6 Schuku"` lost its tag (seen in MVR scenes that name a Symdef so). The pattern now reads quoted values whole (read.ts `TAG`; gdtf.check.ts checks it).
+- **Detection with a letter after `description.xml`.** `info.ts` required a non-word character after the name, which fails when the file's bytes after the name start with a letter. The lookahead is gone; gdtf.check.ts checks a local header that runs straight into a letter.
+
 ## Open questions
 
 - Found with the Rust port (2026-12-09): the writer looked a fixture's kind up in a plain object, so a kind named like an Object.prototype key found a function instead of the ellipsoidal body; own keys only now.- **Power.** `gdtf-spec.md` and `gdtf.xsd` put PowerConsumption under Properties, one per connector, with a required `Connector` attribute and optional voltage and frequency ranges. No public file has one; the samples give the power on the Beam (`PowerConsumption` attribute: 216 W, 1000 W, 50 W). The reader takes the first Properties/PowerConsumption when one exists and never reads a second connector. Which connector's power to show is not decided.

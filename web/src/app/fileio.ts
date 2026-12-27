@@ -88,6 +88,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "CityJSON model", accept: { "application/json": [".json", ".cityjson", ".jsonl"] } },
   { description: "LAS or E57 point cloud", accept: { "application/octet-stream": [".las", ".laz", ".e57"] } },
   { description: "GDTF lighting fixture", accept: { "application/octet-stream": [".gdtf"] } },
+  { description: "My Virtual Rig lighting scene", accept: { "application/zip": [".mvr"] } },
 ];
 /** File > Open also takes what a drop imports into a drawing: each comes into a new one (app.ts openPicked). */
 const IMPORT_TYPES: FilePickerType[] = [

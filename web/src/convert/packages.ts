@@ -32,6 +32,7 @@ import { dwgSpec } from "@rodeo.build/dwg/info";
 import { dxfSpec } from "@rodeo.build/dxf/info";
 import { hpglSpec } from "@rodeo.build/hpgl/info";
 import { gdtfSpec } from "@rodeo.build/gdtf/info";
+import { mvrSpec } from "@rodeo.build/mvr/info";
 import { geojsonSpec } from "@rodeo.build/geojson/info";
 import { kmlSpec } from "@rodeo.build/kml/info";
 import { lwoSpec } from "@rodeo.build/lwo/info";
@@ -105,6 +106,7 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   fbx: fbxSpec,
   gbxml: gbxmlSpec,
   gdtf: gdtfSpec,
+  mvr: mvrSpec,
   geojson: geojsonSpec,
   gh: ghSpec,
   gltf: gltfSpec,

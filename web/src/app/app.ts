@@ -73,7 +73,7 @@ import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, to
 import { bytesRefusal, extensionName, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
-import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
+import { exportAdvice, importMesh, importMeshFile, importMvrFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "@rodeo.build/rvt/rvt";
@@ -500,8 +500,13 @@ function holdsObjects(doc: VwxDocument): boolean {
   return doc.layers().some((l) => doc.objects(l.id).length > 0);
 }
 
+/** A My Virtual Rig file (.mvr): a lighting scene; one opened as a drawing of its own has the drawing made once it is read. */
+function isRigName(name: string): boolean {
+  return /\.mvr$/i.test(name);
+}
+
 function importsIntoDrawing(name: string): boolean {
-  return /\.(dxf|pdf|shp|xml|json|jsonl)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
+  return /\.(dxf|pdf|shp|xml|json|jsonl|mvr)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
 }
 
 /** A file's first 4 KB as text, to tell an XML file's kind by its root element. */
@@ -2043,9 +2048,9 @@ export class App {
       if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl|dwfx?)$/i.test(name)) {
         kept = true;
         await this.openDwg(f, name, { siblings }, named);
-      } else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) {
+      } else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name) || isRigName(name)) {
         kept = !(isPsdHead(head) || pictureKindOf(head) || isWorksheetFile(name));
-        await this.openFile(f, Promise.resolve(null), siblings);
+        await this.openFile(f, Promise.resolve(null), siblings, true);
       } else {
         kept = !isWorksheetFile(name);
         // the blank drawing named after the file, which the import goes into. The file becomes its save
@@ -2326,12 +2331,13 @@ export class App {
       await this.openDwg(file, name, {}, null);
       return;
     }
-    if (importsIntoDrawing(name)) await this.newDrawing();
-    await this.openFile(file, Promise.resolve(null));
+    // (a rig makes its own drawing, once read: openFile)
+    if (importsIntoDrawing(name) && !isRigName(name)) await this.newDrawing();
+    await this.openFile(file, Promise.resolve(null), [], true);
   }
 
-  /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .stpz, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .par, .psm, .catpart, .ics, .ad_prt, .ad_smp, .eprt, .pvz, .fbx, .dae, .kmz, .blend, .ply, .3mf, .gdtf, .skp, .ndw) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
-  private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = []): Promise<void> {
+  /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .stpz, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .par, .psm, .catpart, .ics, .ad_prt, .ad_smp, .eprt, .pvz, .fbx, .dae, .kmz, .blend, .ply, .3mf, .gdtf, .mvr, .skp, .ndw) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
+  private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = [], own = false): Promise<void> {
     if (refuseTooSmall(file, file.name)) return;
     const h = await handle;
     const ready = await readableOrToast(file, file.name, h);
@@ -2345,7 +2351,7 @@ export class App {
     }
     if (gate && "rename" in gate) {
       toast(misnamedToast(gate.label, file.name), "info");
-      await this.openFile(gate.file, Promise.resolve(null), all);
+      await this.openFile(gate.file, Promise.resolve(null), all, own);
       return;
     }
     // a .rodeo file opens as a drawing of its own, with the files it kept (openRodeo); a Vectorworks file named .rodeo opens as what it is
@@ -2407,6 +2413,13 @@ export class App {
     // a LandXML or CityGML model is most often a plain .xml, known by its root element, and a CityJSON one a plain .json, by its "type"; an IFC-JSON .json, by its IFC entities
     const jsonHead = /\.jsonl?$/i.test(file.name) ? await textHead(file) : "";
     const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : /\.jsonl?$/i.test(file.name) ? jsonModelFormat(jsonHead) ?? (isIfcJsonHead(jsonHead) ? "ifc" : null) : null;
+    // a My Virtual Rig scene (a lighting rig) comes into the open drawing, or into a new one named after it when none is
+    // open or it is opened as its own (`own`); that one is made once the rig has been read, so a file that can't be read
+    // leaves no empty drawing behind (meshImport.ts importMvrFile)
+    if (isRigName(file.name)) {
+      await importMvrFile(file, this.scene, this.view, own || !store.session ? () => this.newDrawing(false, namedAs(file.name)) : undefined);
+      return;
+    }
     if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));

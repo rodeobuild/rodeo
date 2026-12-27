@@ -74,6 +74,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   worksheet: () => import("@rodeo.build/worksheet"),
   // the GDTF file writer and reader (their warm-up: write.ts; the MVR export's gdtfFile, and parseGdtf once warm)
   gdtf: () => import("@rodeo.build/gdtf"),
+  // the MVR reader (its rig read as a mesh, and the scene read for the placing)
+  mvr: () => import("@rodeo.build/mvr"),
   // the EPS and EMF page writers (their warm-up: eps/src/write.ts, emf/src/write.ts; warmExports runs them when File >
   // Export opens), so the first Export EPSF or EMF finds its writer compiled and wins at every size
   // the SVG writer (its warm-up: svg/src/write.ts, op 40 on a made-up gather; warmExports runs it when File > Export opens),

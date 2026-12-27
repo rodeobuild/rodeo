@@ -7,6 +7,7 @@ import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
 import { zipFiles } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
 import { colourOf, gdtfOf, gdtfsOf, gdtfTypesOf, instrumentTypeOf, modeOf, mvrMembers, mvrWarnings, mvrXml, parseMvr, typeKeyOf, unescapeXml, uuidOf, type MvrFixture } from "./mvr.ts";
+import { aimOf, mvrFixtureOf } from "./mvr.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -264,6 +265,46 @@ if (samples) {
       console.log(`row ${name} | refused: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+// The beam: a fixture with the identity Matrix hangs pointing down, so it is focused on the floor directly below it; a
+// beam along +X at the floor's height has an aim (0 degrees) and no focus; a beam tilted down meets the floor where
+// the ray does, within 60 m; one that would meet it past 60 m, or that points up, has no focus.
+{
+  const at = (u: [number, number, number], v: [number, number, number], w: [number, number, number], o: [number, number, number]) => ({ origin: o, axes: [u, v, w] as const });
+  const down = aimOf(at([1, 0, 0], [0, 1, 0], [0, 0, 1], [1000, 2000, 5000]));
+  assert.deepEqual(down.focus, { x: 1000, y: 2000, z: 0 });
+  assert.equal(down.aimDeg, undefined);
+  const flat = aimOf(at([0, 1, 0], [-1, 0, 0], [-1, 0, 0], [0, 0, 3000]));
+  assert.equal(flat.aimDeg, 0);
+  assert.equal(flat.focus, undefined);
+  const tilted = aimOf(at([1, 0, 0], [0, 1, 0], [-Math.SQRT1_2, 0, Math.SQRT1_2], [1000, 2000, 5000]));
+  assert.ok(tilted.focus && Math.abs(tilted.focus.x - 6000) < 1e-6 && Math.abs(tilted.focus.y - 2000) < 1e-6, "a tilted beam meets the floor where its ray does");
+  assert.ok(Math.abs((tilted.aimDeg ?? 1) - 0) < 1e-6);
+  assert.equal(aimOf(at([1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 100000])).focus, undefined, "a beam that meets the floor 100 m away is not focused");
+  assert.equal(aimOf(at([1, 0, 0], [0, 1, 0], [0, 0, -1], [0, 0, 5000])).focus, undefined, "a beam pointing up is not focused");
+  console.log("ok   the beam's aim and focus follow the Matrix (down, flat, tilted, 60 m, up)");
+}
+
+// The fixture adapter: an MVR scene object's place and data, as the editor's fixture reads them.
+{
+  const obj = {
+    kind: "fixture" as const,
+    name: "Par 1",
+    uuid: "P1",
+    groups: [] as string[],
+    placement: { origin: [1500, -2000, 4200] as const, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const },
+    parts: [],
+    fixture: { spec: "Par.gdtf", mode: "Default", unit: "7", address: 513, breaks: [{ address: 0, break: 1 }], colour: "", gdtf: undefined },
+  };
+  const f = mvrFixtureOf(obj, "Front Truss");
+  assert.equal(f.x, 1500);
+  assert.equal(f.z, 4200);
+  assert.equal(f.unit, "7");
+  assert.equal(f.address, 513);
+  assert.equal(f.layer, "Front Truss");
+  assert.equal(f.breaks.length, 1);
+  console.log("ok   an MVR fixture becomes the editor's fixture: place, unit, address, layer");
 }
 
 console.log("mvr.check.ts: all checks passed");

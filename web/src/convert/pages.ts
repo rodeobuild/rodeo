@@ -408,6 +408,20 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     writeLimits: "Each object is split at the format's limit of 65,535 vertices.",
   },
   {
+    id: "mvr",
+    short: "MVR",
+    long: "My Virtual Rig",
+    app: "lighting design software",
+    extensions: ["mvr"],
+    read: true,
+    write: false,
+    kind: "3d",
+    reads: "Rodeo reads a My Virtual Rig scene: its layers, fixtures, trusses, scenery, screens and groups, each with its place, its DMX unit and address, and its 3D mesh.",
+    writes: "",
+    versions: "MVR 1.4 and 1.5 scenes, with the GDTF fixture files and the 3DS or glTF meshes inside.",
+    readLimits: "Fixtures come in as their GDTF 3D look, and each object as its mesh. Textures are left out, and a light's beam is not drawn from the file.",
+  },
+  {
     id: "usdz",
     short: "USDZ",
     long: "USD",
@@ -695,6 +709,15 @@ export const VIEWER_PAGES: readonly ViewerPage[] = [
     h1: "Open 3D Studio (.3ds) models online",
     intro:
       "3DS is an older 3D format that many packages still read. Drop a 3DS file on the page to see each mesh in 3D, split by its material colour. The file is read on your computer, so nothing is uploaded.",
+  },
+  {
+    id: "mvr",
+    title: "MVR viewer online: open lighting rig files free | Rodeo",
+    description:
+      "Open a My Virtual Rig .mvr lighting scene in your browser, free. See the rig in 3D by layer, with its fixtures, trusses and scenery, then convert it to OBJ or glTF. Nothing is uploaded.",
+    h1: "Open My Virtual Rig (.mvr) scenes online",
+    intro:
+      "MVR is the scene file lighting design software trades: a rig's layers, fixtures, trusses and scenery, with their places and DMX addresses, and the fixture files they use. Drop an .mvr on the page to see the rig in 3D, one layer at a time. The file is read on your computer, so nothing is uploaded.",
   },
   {
     id: "usdz",

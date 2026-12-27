@@ -5,10 +5,13 @@
 
 import { head, versionRow, type FormatSpec } from "@rodeo.build/format";
 
-/** Whether a zip archive names a description.xml in its first or last 64 KB (its local or central directory). */
+/**
+ * Whether a zip archive names a description.xml in its first or last 64 KB (its local or central directory). The name may be
+ * followed by anything: a local header's name runs straight into the file's bytes, which may begin with a letter.
+ */
 function zipWithDescription(bytes: Uint8Array): boolean {
   if (head(bytes, 4) !== "PK\x03\x04") return false;
-  const near = (at: number): boolean => /(^|[^\w.])description\.xml(?![\w.])/i.test(head(bytes, 65536, at));
+  const near = (at: number): boolean => /(^|[^\w.])description\.xml/i.test(head(bytes, 65536, at));
   return near(0) || (bytes.length > 65536 && near(bytes.length - 65536));
 }
 
