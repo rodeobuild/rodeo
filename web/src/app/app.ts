@@ -22,7 +22,7 @@ import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportGlb } from "@rodeo.build/gltf";
 import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
-import { attempt, reconcile, setActiveLayer, setSelection, setZoom3d, zoomStep, zoomToSelection } from "./commands.ts";
+import { attempt, dropUnpickableFromSelection, reconcile, setActiveLayer, setSelection, setZoom3d, zoomStep, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { write3dmFile } from "./rhinoWrite.ts";
 import { writeModelFile } from "./modelWrite.ts";
@@ -1531,6 +1531,8 @@ export class App {
 
     // display modes and the active class decide which objects can be snapped to
     store.on(["display", "class"], () => this.snap.invalidate());
+    // Show or Gray leaves other layers out of picking: what was selected on them leaves the selection too
+    store.on("display", () => dropUnpickableFromSelection(this.scene));
     store.on(["session", "file", "selection", "layer", "class", "tool", "snap", "view", "display", "attrs"], () =>
       this.requestDraw(),
     );

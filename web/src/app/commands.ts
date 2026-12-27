@@ -105,6 +105,22 @@ export function pruneSelection(): void {
   if (kept.length !== store.selection.size) setSelection(kept);
 }
 
+/**
+ * Takes out of the selection the objects a click can no longer pick under the layer options (on a layer that Show or Gray
+ * leaves out), so Delete and a move don't reach them. Run when the display mode changes; undo and agents' selections are not
+ * touched.
+ */
+export function dropUnpickableFromSelection(scene: Scene): void {
+  const doc = store.session?.doc;
+  if (!doc || store.selection.size === 0) return;
+  const pick = store.editGroupId ? [store.activeLayerId] : scene.pickableLayers(store.activeLayerId);
+  const keep = [...store.selection].filter((id) => {
+    const o = doc.object(id);
+    return !o || pick.includes(o.layerId);
+  });
+  if (keep.length < store.selection.size) setSelection(keep);
+}
+
 /** Edits inside group `id` (null leaves group editing) and selects `select`. */
 export function setEditGroup(id: string | null, select: Iterable<string> = []): void {
   store.editGroupId = id;
