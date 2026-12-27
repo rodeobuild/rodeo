@@ -539,7 +539,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Scenes and the view the model was saved in become saved views.
 - A model placed with **Add Location** opens with its place and north as the drawing's georeferencing (**File › Document Settings › Georeferencing…**), unless the drawing already has one. Its shadow date and time aren't used.
 
-**Limits:** hidden geometry, dimensions that aren't drawn in plan and section planes lying flat are left out, and Rodeo says what it left out; radial dimensions aren't read. A dimension's length is shown as a decimal (SketchUp's architectural or fractional format isn't read). Arcs that are raised or tilted come in as lines.
+**Limits:** hidden geometry, screen texts (pinned to the window, not the model), dimensions that aren't drawn in plan and section planes lying flat are left out, and Rodeo says what it left out; radial dimensions aren't read. A dimension's length is shown as a decimal (SketchUp's architectural or fractional format isn't read). Arcs that are raised or tilted come in as lines.
 
 ### Archicad projects
 

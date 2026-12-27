@@ -468,6 +468,9 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
   const textsOf = (n: MeshTreeNode, d: Definition, m: Affine, tag: string, depth: number, skip: (kind: string, k?: number) => void, nested: boolean): void => {
     for (const t of d.texts) {
       if (t.hidden) skip("hidden text");
+      // a screen text is pinned to the window (leader type 0 with a screen position), not to the model: openskp gives
+      // it no place, or the origin in older files, so it is left out rather than set there
+      else if (t.leaderType === 0 && t.screenPosition) skip("screen text");
       else if (!t.point) skip("text");
       else addText(n, t, m, tag);
     }

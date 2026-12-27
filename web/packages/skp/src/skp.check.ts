@@ -477,6 +477,13 @@ vff.addFace([
 vff.addScene("Front", [0, -1000, 50], [0, 0, 0], [0, 0, 1], { perspective: true, fov: 50 });
 const scened = parseSkp(vff.toBytes()).views?.named.find((v) => v.name === "Front");
 check(!!scened && scened.projection === "perspective" && near(scened.location[1], -1000 * 25.4) && near(scened.frustum.top / scened.frustum.right, 0.75) && near(scened.frustum.top / scened.frustum.near, Math.tan((25 * Math.PI) / 180)), `a scene comes in as a named view at its eye, 4 by 3, its 50 degrees up the window's height (${scened?.projection})`);
+// a screen text (a note pinned to the window, not the model) is left out and counted: its anchor is no place in the model
+const screened = create();
+screened.addText("screen note", [0, 0, 0], undefined, { screenPosition: [0.4, 0.4] });
+screened.addText("model note", [5, 5, 0]);
+const screenRead = parseSkp(screened.toBytes());
+const screenTexts = (screenRead.tree?.top.shapes ?? []).flatMap((x) => (x.shape.kind === "text" ? [x.shape.text] : []));
+check(!screenTexts.includes("screen note") && screenTexts.includes("model note") && screenRead.skipped["screen text"] === 1, `a screen text is left out and counted, not put at the origin (${JSON.stringify(screenTexts)}, ${JSON.stringify(screenRead.skipped)})`);
 // a scene that hides a tag opens with that tag hidden and the model's other tags shown (SketchUp keeps the tags a scene hides)
 const tagged = create();
 const tagWalls = tagged.addLayer("Walls");
