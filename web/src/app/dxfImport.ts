@@ -20,6 +20,7 @@ import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
 import { parseDwf } from "@rodeo.build/dwf";
 import { dwgSource, dxfXrefSourceFor, parseDwg, xrefSourceFor, type DwgDrawing } from "@rodeo.build/dwg/read";
+import { tJoined } from "./i18n.ts";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import {
@@ -900,9 +901,19 @@ function placeDrawing(
       setActiveLayer(made.first);
       fitToPage(scene, view);
     }
-    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"}${made.viewports > 0 ? ` with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}` : ""}${made.tilted > 0 ? `; ${made.tilted} ${made.tilted === 1 ? "view in 3D is drawn as a plan" : "views in 3D are drawn as plans"}` : ""}${made.clipped > 0 ? `; ${made.clipped} ${made.clipped === 1 ? "viewport's clip shape" : "viewports' clip shapes"} couldn't be read` : ""}`, "info");
+    if (made.sheets > 0) toast(sheetsMade(made), "info");
   }
   return true;
+}
+
+/** What the drawing's layouts came in as, each clause a text of its own so a language can have it. */
+function sheetsMade(made: { sheets: number; viewports: number; tilted: number; clipped: number }): string {
+  const viewports = made.viewports === 1 ? "1 viewport" : `${made.viewports} viewports`;
+  const one = made.sheets === 1;
+  const parts = [made.viewports > 0 ? (one ? `Made ${made.sheets} sheet with ${viewports}` : `Made ${made.sheets} sheets with ${viewports}`) : one ? `Made ${made.sheets} sheet` : `Made ${made.sheets} sheets`];
+  if (made.tilted > 0) parts.push(made.tilted === 1 ? `${made.tilted} view in 3D is drawn as a plan` : `${made.tilted} views in 3D are drawn as plans`);
+  if (made.clipped > 0) parts.push(made.clipped === 1 ? `${made.clipped} viewport's clip shape couldn't be read` : `${made.clipped} viewports' clip shapes couldn't be read`);
+  return parts.length > 1 ? tJoined(parts) : parts[0]!;
 }
 
 /**
