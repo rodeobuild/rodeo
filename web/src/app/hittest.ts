@@ -21,6 +21,7 @@ import { cloudHit } from "./planClouds.ts";
 import { pickMask, rectMask } from "@rodeo.build/geom/boundsIndex";
 import { ownLayout } from "./ownLayout.ts";
 import { prefs } from "./prefs.ts";
+import { drawsPenTs } from "@rodeo.build/vwx";
 import { lineReach } from "./lineReach.ts";
 import { store } from "./state.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
@@ -201,11 +202,21 @@ function layerScaleOf(scene: Scene, layerId: string): number {
   return layer?.kind === "design" ? layer.scale : 1;
 }
 
+/** The weight an object's lines are drawn at, in mils; 0 when its pen draws nothing. */
+const weightOf = (obj: ObjectInfo): number => (obj.attrs && drawsPenTs(obj.attrs) ? obj.attrs.lineWeight : 0);
+
+/** The thickest line of each layer's object list, found once per list as Scene.pickBounds packs its boxes: a click is tested at every move of the pointer. */
+const thickest = new WeakMap<readonly ObjectInfo[], number>();
+
 /** The widest reach any line of `objects` has, so the candidates include every line a click can reach. */
 function maxReachOf(objects: readonly ObjectInfo[], view: View, tol: number, layerScale: number): number {
-  let reach = tol;
-  for (const obj of objects) if (obj.attrs) reach = Math.max(reach, lineReach(obj.attrs.lineWeight, view.scale, store.zoomLineThickness, layerScale, tol));
-  return reach;
+  let weight = thickest.get(objects);
+  if (weight === undefined) {
+    weight = 0;
+    for (const obj of objects) weight = Math.max(weight, weightOf(obj));
+    thickest.set(objects, weight);
+  }
+  return lineReach(weight, view.scale, store.zoomLineThickness, layerScale, tol);
 }
 
 /**
@@ -271,7 +282,7 @@ function clickHits(
     const closed = isClosedShape(shape);
     const filled = obj.attrs !== null && obj.attrs.fillPattern !== 0;
     // a line reaches half its drawn width from its centre line, where that is more than the pick reach
-    const reach = obj.attrs ? lineReach(obj.attrs.lineWeight, view.scale, store.zoomLineThickness, layerScale, tol) : tol;
+    const reach = lineReach(weightOf(obj), view.scale, store.zoomLineThickness, layerScale, tol);
     let group = groups.get(reach);
     if (!group) groups.set(reach, (group = { owners: [], rows: [] }));
     group.owners.push(i);
