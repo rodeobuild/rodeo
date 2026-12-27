@@ -353,11 +353,11 @@ async function checkVersion(label: string, model: RhinoModel, version: "8" | "5"
   const viaModule = writeSeeded(model, version);
   check(inUse, `${label}: rhino.wasm is in use for the second write`);
   await wasm.use(null);
-  // the same values: the file read back by Rodeo's reader, its GUIDs left out (ids, each object's source's GUID, and the
+  // the same values: the file read back by Rodeo's reader, its save times and GUIDs left out (ids, each object's source's GUID, and the
   // four-hex tag a layer name carries, made from a GUID). The writer draws random GUIDs and a running count, so the bytes
   // differ in those alone.
   const valuesOf = (out: Uint8Array): string =>
-    JSON.stringify(parse3dm(out, rhino), (k, v) => (/^(id|guid|uuid|serial|source)$/i.test(k) ? undefined : typeof v === "string" ? v.replace(/ \([0-9a-f]{4}\)$/, "") : v));
+    JSON.stringify(parse3dm(out, rhino), (k, v) => (/^(id|guid|uuid|serial|source|created|lastEdited)$/i.test(k) ? undefined : typeof v === "string" ? v.replace(/ \([0-9a-f]{4}\)$/, "") : v));
   check(valuesOf(viaModule) === valuesOf(bytes), `${label}: the file written with rhino.wasm in use reads back with the same values (${bytes.length} and ${viaModule.length} bytes)`);
   const { file, materials, objects } = readBack(bytes);
 
