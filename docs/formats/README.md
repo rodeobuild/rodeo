@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-86 pages, 4745 parts: 721 ✅, 2917 🟡, 430 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+86 pages, 4753 parts: 721 ✅, 2920 🟡, 430 🟠, 682 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -56,7 +56,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 256 | 4 | 185 | 35 | 32 | 2% | 74% | 2026-12-16 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 248 | 39 | 143 | 44 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 203 | 11 | 155 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
-| [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 107 | 0 | 91 | 8 | 8 | 0% | 85% | 2026-12-22 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |
+| [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 115 | 0 | 94 | 8 | 13 | 0% | 82% | 2026-12-27 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |
 | [Rhino (.3dm)](3dm.md) | 105 | 13 | 75 | 8 | 9 | 12% | 84% | 2026-12-08 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
 | [Blender (.blend)](blend.md) | 86 | 7 | 57 | 4 | 18 | 8% | 74% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 64 | 0 | 6 | 0% | 91% | 2026-12-08 | Confirm the north sign and find a real 2021+ file with a place: save a SketchUp model (2021 or later) with Ad… |

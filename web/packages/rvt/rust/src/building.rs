@@ -9,7 +9,7 @@ use crate::openings::{self, IfcOpening, WallBox, WallFrame};
 use rodeo_format::{js, Obj, Value};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -36,6 +36,7 @@ impl Hasher for Mix {
 }
 
 pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
+pub type Set<K> = HashSet<K, BuildHasherDefault<Mix>>;
 
 pub const FT: f64 = 304.8;
 const SLANT_SLACK: f64 = 0.1;
@@ -510,6 +511,10 @@ pub fn word_in(text: &str, words: &[&str], lead_ok: impl Fn(Option<char>) -> boo
 
 /// entourage(name, ex): what an RPC element stands for, from its name, else its box's shape (feet).
 pub fn entourage(name: &str, ex: Option<[f64; 3]>) -> Option<&'static str> {
+    // LINE_TREE: ^(M_)?(Tree|Shrub)\b, case-insensitive
+    if word_in(name.get(..2).filter(|m| m.eq_ignore_ascii_case("m_")).map_or(name, |_| &name[2..]), &["tree", "shrub"], |b| b.is_none(), true) {
+        return Some("tree");
+    }
     // RPC: (^|[^a-z])RPC\b, or ^Entourage\b, case-insensitive
     let rpc = word_in(name, &["rpc"], |b| b.map_or(true, |c| !c.is_ascii_alphabetic()), true) || word_in(name, &["entourage"], |b| b.is_none(), true);
     if !rpc {
@@ -559,6 +564,8 @@ pub struct Build {
     /// tree, person, vehicle, panel
     pub stand_ins: [i64; 4],
     pub flights: bool,
+    /// the elements drawn by their parts, by entity index (an Aggregate's whole, where one of its parts has a body)
+    pub wholes: Set<u64>,
     pub hosted_by: Map<u64, Vec<usize>>,
     /// holed, cut, from IFC, no body, failed, (unused), part open
     pub holes: [u64; 7],
@@ -595,6 +602,7 @@ impl Build {
             boxes: 0,
             stand_ins: [0; 4],
             flights: false,
+            wholes: Set::default(),
             hosted_by: Map::default(),
             holes: [0; 7],
             outlines: None,
@@ -682,12 +690,15 @@ pub fn category_by_key(key: &str) -> Option<&'static str> {
         "IFCSLAB" => "Floors",
         "IFCSLAB.ROOF" => "Roofs",
         "IFCSLAB.LANDING" => "Stairs",
+        "IFCSLAB.BASESLAB" => "Structural Foundations",
         "IFCROOF" => "Roofs",
         "IFCDOOR" => "Doors",
         "IFCWINDOW" => "Windows",
         "IFCCOLUMN" => "Columns",
         "IFCBEAM" => "Structural Framing",
-        "IFCMEMBER" => "Curtain Wall Mullions",
+        "IFCMEMBER" => "Structural Framing",
+        "IFCMEMBER.MULLION" => "Curtain Wall Mullions",
+        "IFCMEMBER.STRINGER" => "Stairs",
         "IFCPLATE" => "Curtain Panels",
         "IFCFOOTING" => "Structural Foundations",
         "IFCSTAIR" => "Stairs",
@@ -695,7 +706,10 @@ pub fn category_by_key(key: &str) -> Option<&'static str> {
         "IFCRAMP" => "Ramps",
         "IFCRAILING" => "Railings",
         "IFCCOVERING" => "Ceilings",
+        "IFCCOVERING.INSULATION" => "Insulation",
         "IFCFURNITURE" => "Furniture",
+        "IFCSYSTEMFURNITUREELEMENT" => "Furniture Systems",
+        "IFCFLOWTERMINAL" => "Plumbing Fixtures",
         "IFCSANITARYTERMINAL" => "Plumbing Fixtures",
         "IFCWASTETERMINAL" => "Plumbing Fixtures",
         "IFCLIGHTFIXTURE" => "Lighting Fixtures",
@@ -710,7 +724,14 @@ pub fn category_by_key(key: &str) -> Option<&'static str> {
         "IFCTRANSPORTELEMENT" => "Elevators",
         "IFCSHADINGDEVICE" => "Shading Devices",
         "IFCREINFORCINGBAR" => "Structural Rebar",
+        "IFCELEMENTASSEMBLY" => "Assemblies",
+        "IFCELEMENTASSEMBLY.BEAM_GRID" => "Structural Beam Systems",
+        "IFCELEMENTASSEMBLY.TRUSS" => "Structural Trusses",
+        "IFCCABLECARRIERSEGMENT.CONDUITSEGMENT" => "Conduits",
+        "IFCCABLECARRIERSEGMENT.CABLETRAYSEGMENT" => "Cable Trays",
+        "IFCGEOGRAPHICELEMENT" => "Site",
         "IFCSPACE" => "Rooms",
+        "IFCSPACE.NOTDEFINED" => "Spaces",
         "IFCBUILDINGELEMENTPROXY" => "Generic Models",
         _ => return None,
     })
@@ -1121,8 +1142,8 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
         }
     }
 
-    // a floor or roof (not a roof slab) drawn from its outline
-    if ty == "IFCSLAB" && truthy(ex) && loc_on && !truthy(e.get("solid_shape")) && predef != "ROOF" {
+    // a floor or roof (not a roof slab) drawn from its outline; a pile cap known only by its box is no slab
+    if ty == "IFCSLAB" && truthy(ex) && loc_on && !truthy(e.get("solid_shape")) && predef != "ROOF" && !(boxed && predef == "BASESLAB") {
         if let Some(outline) = profile_outline(ex.get("profile_override"), ex_w, ex_d) {
             let mut slab = base.clone();
             let pts: Vec<Value> = outline.iter().map(|&(x, y)| {
@@ -1225,8 +1246,8 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
         if boxed {
             b.boxes -= 1;
         }
-        // curtain walls are drawn by their panels and mullions, and a stair by its flights and landings
-        if ty != "IFCCURTAINWALL" && !(ty == "IFCSTAIR" && b.flights) {
+        // curtain walls are drawn by their panels and mullions, a stair by its flights and landings, and any other whole by its parts
+        if ty != "IFCCURTAINWALL" && !(ty == "IFCSTAIR" && b.flights) && !b.wholes.contains(&key(i)) {
             let msg = format!("{} without a body", category_name_lower(b, category));
             b.skip(&msg);
         }
@@ -1438,6 +1459,19 @@ pub fn begin(mut read: Value, file_name: &str, grids: Value, levels: &Value, ifc
 
     let flights = ents.iter().any(|e| matches!(e.get("ifc_type"), Value::Str(s) if s == "IFCSTAIRFLIGHT"));
 
+    // a sloped glazing's panels, a beam system's beams: the elements that are drawn by their parts
+    let mut wholes: Set<u64> = Set::default();
+    for e in ents.iter() {
+        if js_str(e.get("kind")) != "Aggregate" {
+            continue;
+        }
+        if let Value::Num(whole) = e.get("whole") {
+            if items(e.get("parts")).iter().any(|p| matches!(p, Value::Num(p) if bodies.contains_key(&js::map_key(*p)))) {
+                wholes.insert(js::map_key(*whole));
+            }
+        }
+    }
+
     // the doors and windows each wall hosts (by the wall's entity index)
     let mut hosted_by: Map<u64, Vec<usize>> = Map::default();
     for (i, e) in ents.iter().enumerate() {
@@ -1476,6 +1510,7 @@ pub fn begin(mut read: Value, file_name: &str, grids: Value, levels: &Value, ifc
         boxes: 0,
         stand_ins: [0; 4],
         flights,
+        wholes,
         hosted_by,
         holes: [0; 7],
         outlines: None,

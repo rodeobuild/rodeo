@@ -1,14 +1,14 @@
 // The worker a Revit import runs in (revitFile.ts starts it): it loads rvt-rs's WebAssembly, reads
 // the model, makes the drawing (revitImport.ts) and answers with its bytes, saying each step as it
-// goes. Then, with the drawing open, it loads the build of rvt-rs that has the slow last pass
-// (vendor/rvt-rs-detail), reads the file again for the elements only that pass draws in full and,
-// when there are any, answers with the drawing made again with them.
+// goes. Then, with the drawing open and elements in it still drawn as boxes, it loads the build of
+// rvt-rs that has the slow last pass (vendor/rvt-rs-detail), reads the file again for the elements
+// only that pass draws in full and, when there are any, answers with the drawing made again with them.
 
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { needSimd, withRetries } from "./rvtBrowser.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
-import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
+import { leftAsBoxes, readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
 import { revitDrawing, revitLevels, type RevitGridsMessage, type RevitReply, type RevitRequest } from "./revitImport.ts";
 import type { GridFile } from "@rodeo.build/rvt/rvtRecordGrids";
 import type { RecordClassIds } from "@rodeo.build/rvt/rvtClassIds";
@@ -72,8 +72,9 @@ self.onmessage = async (e: MessageEvent<RevitRequest | RevitGridsMessage>) => {
     post({ type: "error", message: err instanceof Error ? err.message : String(err), trapped: readerTrapped(err) && !e.data.plain, ...(memoryMb !== undefined ? { memoryMb } : {}) });
     return;
   }
-  // a model read plain was too big for the full read, so the slower one would fail the same way
-  if (read.plain) {
+  // a model read plain was too big for the full read, so the slower one would fail the same way; and one with every
+  // element drawn has nothing for it
+  if (read.plain || !leftAsBoxes(read.model).size) {
     post({ type: "detail", drawing: null, count: 0 });
     return;
   }

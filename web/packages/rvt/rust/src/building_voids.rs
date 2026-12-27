@@ -243,16 +243,16 @@ pub fn cut_voids(ents: &[Value], b: &mut Build) -> Vec<VoidRec> {
             rec("box", 0, 0, None, None);
             continue;
         }
-        let plan = building::plan_box(&bodies);
-        let inside_plan = match plan {
-            Some((x0, y0, x1, y1)) => ring.iter().all(|p| p.0 >= x0 - 1.0 && p.0 <= x1 + 1.0 && p.1 >= y0 - 1.0 && p.1 <= y1 + 1.0),
-            None => false,
+        let Some((x0, y0, x1, y1)) = building::plan_box(&bodies) else {
+            rec("outside", 0, 0, None, None);
+            continue;
         };
-        if !inside_plan {
+        let (rays, hits) = void_rays(&bodies, &ring, VOID_INSET);
+        // the reader cuts the openings out of the bodies it draws, one hanging off the body's edge too
+        if hits > 0 && !ring.iter().all(|p| p.0 >= x0 - 1.0 && p.0 <= x1 + 1.0 && p.1 >= y0 - 1.0 && p.1 <= y1 + 1.0) {
             rec("outside", 0, 0, None, None);
             continue;
         }
-        let (rays, hits) = void_rays(&bodies, &ring, VOID_INSET);
         // a body already open under the outline (Revit's saved mesh has the hole) or open in part is not cut at all
         if hits == 0 {
             rec("already open", rays, hits, None, None);

@@ -53,7 +53,7 @@ call it "a private sample".
 <!-- index:start -->
 Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it by hand.
 
-18 sections, 384 lines: 285 ✅, 1 🟡, 0 🟠, 2 ⬜, 96 ➖. **99% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 3 heavy files under a section with no line yet. **Weak points**: 66 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
+18 sections, 385 lines: 285 ✅, 1 🟡, 0 🟠, 3 ⬜, 96 ➖. **99% in Rust** (✅ of the lines that have work to port). **Unsurveyed**: 4 heavy files under a section with no line yet, and 1 under no section. **Weak points**: 66 (slower in Rust than the TypeScript, or not yet measured level; [OFFENDERS.md](OFFENDERS.md) ranks their causes).
 
 | Section | Lines | ✅ | 🟡 | 🟠 | ⬜ | ➖ | In Rust | Weak points | Unsurveyed | Claimed by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
@@ -63,7 +63,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Editing commands and calculators](commands.md) | 52 | 42 | 0 | 0 | 0 | 10 | 100% | 2 |  | clouds team (worktree-agent-ad59d8e5c4996443b, branch worktree-agent-ad59d8e5c4996443b, 2026-12-22; point-cloud lines only) |
 | [Dimensions and measuring](dims.md) | 7 | 5 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [File formats (readers and writers)](formats.md) | 33 | 23 | 0 | 0 | 2 | 8 | 92% | 7 |  | cad team (branch worktree-agent-a0c9ff9db51730e8d, 2026-12-22: CAD and STEP open speed) |
-| [Imports, exports and conversion placement](import.md) | 29 | 17 | 1 | 0 | 0 | 11 | 94% | 16 |  | rhinoopen (worktree-agent-a23b1e7cc167094fd, branch worktree-agent-a23b1e7cc167094fd, 2026-12-22; the Rhino face lines only) |
+| [Imports, exports and conversion placement](import.md) | 30 | 17 | 1 | 0 | 1 | 11 | 89% | 16 |  | rhinoopen (worktree-agent-a23b1e7cc167094fd, branch worktree-agent-a23b1e7cc167094fd, 2026-12-22; the Rhino face lines only) |
 | [Timelapse, embeds, Photoshop, branches and plug-ins](media.md) | 12 | 9 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Python scripts](python.md) | 7 | 2 | 0 | 0 | 0 | 5 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Pixel editing (raster)](raster.md) | 13 | 12 | 0 | 0 | 0 | 1 | 100% | 3 |  | the raster lane (the integration session works web/src/app/raster and the raster package; ask before taking lines). Its lane has been idle since 2026-12-20 with two unpushed commits (raster/rust/src/colour.rs, mask.rs and select/ops.ts). The last five lines (Colour modes, Pixel selection tools, Scripted pixel steps, Retouch and heal, Perspective crop) are also taken by the filter team rasterG (2026-12-21, new files only: rust/src/mode.rs and the rest, modules 36 to 40) and by the port-ledger session 2026-12-21, while that lane was idle. |
@@ -71,7 +71,7 @@ Written by `node web/scripts/port-ledger.ts write` from the pages; don't edit it
 | [Render, movies and pictures](render.md) | 14 | 11 | 0 | 0 | 0 | 3 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Site, terrain and site context](site.md) | 8 | 6 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Studies (sun, moon, tide, climate, ground)](studies.md) | 22 | 20 | 0 | 0 | 0 | 2 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
-| [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
+| [Theatre and events](theatre.md) | 46 | 30 | 0 | 0 | 0 | 16 | 100% |  | 1 | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [2D drawing tools](tools2d.md) | 53 | 47 | 0 | 0 | 0 | 6 | 100% | 1 |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [3D modelling tools](tools3d.md) | 17 | 16 | 0 | 0 | 0 | 1 | 100% |  |  | — (every line ported or judged 2026-12-21; the weak points below are open for an optimise pass) |
 | [Interface (stays TypeScript)](ui.md) | 13 | 1 | 0 | 0 | 0 | 12 | 100% | 4 | 3 | claude/rust-port-optimization-507bb5 (team preview, 2026-12-22) |

@@ -137,6 +137,10 @@ const expected: Record<string, { count: number; ranges?: [number, number][]; box
   "MAGN_66.rfa": { count: 0 },
   "empty.rfa": { count: 0 },
   "magnetar_Mullion_Rectangle.rfa": { count: 0 },
+  // Autodesk's basic sample family, saved by four releases: legs and a top, the same in each (rvt-rs v0.27 refused the files)
+  ...Object.fromEntries(
+    ["phi_rac_basic_sample_family-2016.rfa", "phi_rac_basic_sample_family-2019.rfa", "phi_racbasicsamplefamily-2025.rfa", "phi_racbasicsamplefamily-2027.rfa"].map((n) => [n, { count: 2, ranges: [[380.8, 457], [0, 380.8]] as [number, number][] }]),
+  ),
 };
 
 const folder = process.env.RVT_FAMILY_SAMPLES;
@@ -160,6 +164,8 @@ if (!folder) {
     for (const e of got.extrusions) {
       const bx = boxOf.get(e.id);
       const span = e.endMm - e.startMm;
+      // the box's layout is known for 2020 bodies alone: a family of another release gives its offsets and no box
+      if (!bx && !expected[name]?.boxes) continue;
       check(!!bx && [0, 1, 2].some((i) => Math.abs((bx.max[i] - bx.min[i]) * MM_PER_FOOT - span) < 0.05), `${name} extrusion ${e.id}: its box has an extent equal to the offsets' span (${span.toFixed(1)} mm)`);
     }
     const want = expected[name];

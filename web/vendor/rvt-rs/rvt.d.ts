@@ -55,8 +55,8 @@ export function modelToIfcStep(model: any): string;
  * coverage cannot satisfy the requested bar — the viewer uses this to
  * surface honest confidence rather than over-claiming geometry.
  *
- * Doors and windows are drawn from the meshes Revit saved for them, as
- * `rvt-ifc` does by default, on Revit 2023 to 2027 files.
+ * Every element that would be a bounding box is drawn from the mesh Revit
+ * saved for it, as `rvt-ifc` does by default, on Revit 2015 to 2027 files.
  */
 export function openRvtBytesWithDiagnosticsMode(bytes: Uint8Array, mode: string): any;
 

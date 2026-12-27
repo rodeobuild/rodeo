@@ -1,6 +1,6 @@
 diff --git a/.cargo/config.toml b/.cargo/config.toml
 new file mode 100644
-index 0000000..1684aff
+index 00000000..1684aff8
 --- /dev/null
 +++ b/.cargo/config.toml
 @@ -0,0 +1,5 @@
@@ -10,12 +10,12 @@ index 0000000..1684aff
 +[target.wasm32-unknown-unknown]
 +rustflags = ["-C", "target-feature=+simd128"]
 diff --git a/Cargo.toml b/Cargo.toml
-index 893779f..bb663fa 100644
+index 5781bd5d..b33ded45 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -73,7 +73,7 @@ unstable-research = []
+@@ -76,7 +76,7 @@ fast-alloc = ["dep:mimalloc"]
  # wrapper Revit uses for every on-disk file.
- cfb = "0.16"
+ cfb = "0.17"
  # DEFLATE / raw inflate — for the truncated-gzip streams Revit ships.
 -flate2 = "1.0"
 +flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
@@ -23,17 +23,17 @@ index 893779f..bb663fa 100644
  # where std's String::from_utf16 rejects the whole string.
  encoding_rs = "0.8"
 diff --git a/rvt-wasm/src/lib.rs b/rvt-wasm/src/lib.rs
-index 3332273..d0711a8 100644
+index 0dfc78c7..123051c7 100644
 --- a/rvt-wasm/src/lib.rs
 +++ b/rvt-wasm/src/lib.rs
-@@ -40,6 +40,7 @@ use rvt::ifc::{
- };
- use rvt::reader::{OpenLimits, ProjectPhase};
- use rvt::research::native_document::{NATIVE_RELEASES, Options};
-+use rvt::ifc::saved_meshes::SavedMeshLimits;
- use rvt::research::native_element_parameters;
- 
- fn err_str<E: std::fmt::Display>(e: E) -> JsValue {
+@@ -31,6 +31,7 @@ use rvt::ifc::{
+     SavedMeshChoice,
+     gltf::model_to_glb,
+     record_unread_streams, run_export_with_limits_and_control,
++    saved_meshes::SavedMeshLimits,
+     scene_graph::{
+         ElementInfoPanel, SceneNode, Schedule, build_scene_graph, build_schedule,
+         distinct_ifc_types, element_info_panel,
 @@ -84,6 +85,8 @@ pub fn open_rvt_bytes_with_diagnostics_mode(bytes: &[u8], mode: &str) -> Result<
          mode,
          OpenLimits::default(),
@@ -83,7 +83,7 @@ index 3332273..d0711a8 100644
      phase: Option<String>,
      control: &WalkerControl,
  ) -> Result<JsValue, JsValue> {
-@@ -274,11 +285,11 @@ fn export_with_control(
+@@ -274,11 +285,12 @@ fn export_with_control(
      // `saved_meshes` is false.
      let options = ExportOptions::default()
          .with_mode(quality_mode)
@@ -94,13 +94,14 @@ index 3332273..d0711a8 100644
 -        })
 +        .with_saved_meshes(saved_meshes)
 +        .with_family_extrusions(family_extrusions)
++        .with_undrawn_boxes_kept(true)
 +        .with_saved_mesh_limits(
 +            SavedMeshLimits::default().with_saved_element_provenance(saved_provenance),
 +        )
          .with_phase(phase);
      let run = run_export_with_limits_and_control(&mut rf, &options, walker_limits, control)
          .map_err(err_str)?;
-@@ -319,10 +330,33 @@ struct LimitsOptions {
+@@ -319,10 +331,35 @@ struct LimitsOptions {
      large_model: Option<bool>,
      max_stream_bytes: Option<f64>,
      max_inflate_bytes: Option<f64>,
@@ -111,7 +112,8 @@ index 3332273..d0711a8 100644
      phase: Option<PhaseOption>,
  }
  
-+/// `savedMeshes` as the page gives it: true or false, or "all".
++/// `savedMeshes` as the page gives it: true or false, "all", or "doors" for doors and
++/// windows alone, which reads less of the file.
 +#[derive(serde::Deserialize)]
 +#[serde(untagged)]
 +enum SavedMeshesOption {
@@ -125,8 +127,9 @@ index 3332273..d0711a8 100644
 +            Self::On(true) => Ok(SavedMeshChoice::Default),
 +            Self::On(false) => Ok(SavedMeshChoice::Off),
 +            Self::Scope(scope) if scope == "all" => Ok(SavedMeshChoice::All),
++            Self::Scope(scope) if scope == "doors" => Ok(SavedMeshChoice::DoorsAndWindows),
 +            Self::Scope(scope) => Err(JsValue::from_str(&format!(
-+                "savedMeshes must be true, false or \"all\", got {scope:?}"
++                "savedMeshes must be true, false, \"all\" or \"doors\", got {scope:?}"
 +            ))),
 +        }
 +    }
@@ -135,7 +138,7 @@ index 3332273..d0711a8 100644
  /// A phase as the page names it: its name, or its ElementId as a number.
  #[derive(serde::Deserialize)]
  #[serde(untagged)]
-@@ -349,7 +383,9 @@ impl PhaseOption {
+@@ -349,7 +386,9 @@ impl PhaseOption {
  struct ExportRequest {
      open_limits: OpenLimits,
      walker_limits: rvt::walker::WalkerLimits,
@@ -146,7 +149,7 @@ index 3332273..d0711a8 100644
      phase: Option<String>,
  }
  
-@@ -386,7 +422,13 @@ fn limits_from_js(limits: JsValue) -> Result<ExportRequest, JsValue> {
+@@ -386,7 +425,13 @@ fn limits_from_js(limits: JsValue) -> Result<ExportRequest, JsValue> {
      Ok(ExportRequest {
          open_limits,
          walker_limits,
@@ -161,7 +164,7 @@ index 3332273..d0711a8 100644
          phase: options.phase.map(PhaseOption::into_request).transpose()?,
      })
  }
-@@ -581,6 +623,29 @@ pub fn saved_parameters(bytes: Vec<u8>, ids: Vec<f64>, limits: JsValue) -> Resul
+@@ -581,6 +626,29 @@ pub fn saved_parameters(bytes: Vec<u8>, ids: Vec<f64>, limits: JsValue) -> Resul
      serde_json::to_string(&json).map_err(err_str)
  }
  
@@ -192,10 +195,10 @@ index 3332273..d0711a8 100644
  /// writes, each on the storey it puts it on.
  #[wasm_bindgen(js_name = buildSchedule)]
 diff --git a/src/elem_table.rs b/src/elem_table.rs
-index b02efdf..7a37127 100644
+index a1568779..4c64d4a0 100644
 --- a/src/elem_table.rs
 +++ b/src/elem_table.rs
-@@ -230,7 +230,10 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
+@@ -243,7 +243,10 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
          .filter_map(|stride| rising(stride).map(|(rises, tail)| (stride, rises, tail)))
          .filter(|&(_, rises, _)| rises + 1 == count)
          .min_by_key(|&(_, _, tail)| tail);
@@ -207,7 +210,7 @@ index b02efdf..7a37127 100644
          return fallback;
      };
      let (_, owner_at, owner_width) = record_fields(stride).expect("28 or 40");
-@@ -244,6 +247,95 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
+@@ -257,6 +260,95 @@ pub fn detect_layout(d: &[u8]) -> ElemTableLayout {
      }
  }
  
@@ -303,27 +306,23 @@ index b02efdf..7a37127 100644
  /// Parse only the header portion of Global/ElemTable. Sufficient for counts
  /// + invariants; full record decode is in `parse_records`.
  pub fn parse_header(rf: &mut RevitFile) -> Result<ElemTableHeader> {
-@@ -351,6 +443,19 @@ pub fn parse_records(rf: &mut RevitFile) -> Result<Vec<ElemRecord>> {
+@@ -366,6 +458,15 @@ pub(crate) fn parse_records_cached(rf: &mut RevitFile) -> Result<std::sync::Arc<
      let d = inflate(rf)?;
      parse_header_bytes(&d)?;
      let layout = detect_layout(&d);
++    // Rodeo: the ids the element records carry, for a table no record size fits.
 +    if layout.framing == RecordFraming::Implicit {
-+        let found = match rf.partition_ids_memo.clone() {
-+            Some(found) => found,
-+            None => {
-+                let found = std::sync::Arc::new(records_from_partitions(rf));
-+                rf.partition_ids_memo = Some(std::sync::Arc::clone(&found));
-+                found
-+            }
-+        };
++        let found = records_from_partitions(rf);
 +        if !found.is_empty() {
-+            return Ok(found.to_vec());
++            let records = std::sync::Arc::new(found);
++            rf.cache_elem_table_records(std::sync::Arc::clone(&records));
++            return Ok(records);
 +        }
 +    }
-     Ok(parse_records_from_bytes(
+     let records = std::sync::Arc::new(parse_records_from_bytes(
          &d,
          layout,
-@@ -470,3 +575,51 @@ pub fn parse_records_rough(rf: &mut RevitFile, max_records: usize) -> Result<Vec
+@@ -535,3 +636,51 @@ pub fn parse_records_rough(rf: &mut RevitFile, max_records: usize) -> Result<Vec
      }
      Ok(records)
  }
@@ -376,10 +375,45 @@ index b02efdf..7a37127 100644
 +    }
 +}
 diff --git a/src/ifc/export_pipeline.rs b/src/ifc/export_pipeline.rs
-index 82abb8e..3fc8bb1 100644
+index fe017cf6..4a4ed296 100644
 --- a/src/ifc/export_pipeline.rs
 +++ b/src/ifc/export_pipeline.rs
-@@ -268,6 +268,8 @@ pub enum ExportNote {
+@@ -162,6 +162,12 @@ pub struct ExportOptions {
+     /// an `IfcRelAggregates` (`rvt-ifc --nested-parts`, #2368). Off by default: Revit's own
+     /// export writes them unrelated.
+     pub nested_parts: bool,
++    /// Keep the record's box of a railing or a toposolid that no pass drew, where the
++    /// export writes such an element with no body (RE-509, RE-524), and a plant or a
++    /// piece of entourage drawn with lines alone, which the export leaves out (RE-557).
++    /// Rodeo: its editor draws a box see-through and says so, and an element with no
++    /// body isn't there.
++    pub keep_undrawn_boxes: bool,
+ }
+ 
+ impl Default for ExportOptions {
+@@ -184,6 +190,7 @@ impl Default for ExportOptions {
+             site: false,
+             site_lines: false,
+             nested_parts: false,
++            keep_undrawn_boxes: false,
+         }
+     }
+ }
+@@ -210,6 +217,13 @@ impl ExportOptions {
+         self
+     }
+ 
++    /// Whether a railing, a toposolid or a plant that no pass drew keeps its record's box.
++    #[must_use]
++    pub fn with_undrawn_boxes_kept(mut self, kept: bool) -> Self {
++        self.keep_undrawn_boxes = kept;
++        self
++    }
++
+     /// Set the fidelity switches of this export's Saved mesh pass. Available
+     /// with `unstable-research`.
+     #[cfg(feature = "unstable-research")]
+@@ -338,6 +352,8 @@ pub enum ExportNote {
          /// Of those, elements keeping their box because part of their saved
          /// graphics did not decode.
          partial: usize,
@@ -388,7 +422,7 @@ index 82abb8e..3fc8bb1 100644
          /// Triangles written in all.
          triangles: usize,
      },
-@@ -470,6 +472,7 @@ impl fmt::Display for ExportNote {
+@@ -574,6 +590,7 @@ impl fmt::Display for ExportNote {
                  candidates,
                  replaced,
                  partial,
@@ -396,7 +430,7 @@ index 82abb8e..3fc8bb1 100644
                  triangles,
              } => {
                  let what = if *scope == SavedMeshScope::All {
-@@ -480,7 +483,14 @@ impl fmt::Display for ExportNote {
+@@ -584,7 +601,14 @@ impl fmt::Display for ExportNote {
                  write!(
                      f,
                      "{replaced} of {candidates} {what} drawn from their saved graphics ({triangles} triangles); {partial} kept their box, their saved graphics not decoding whole"
@@ -412,7 +446,17 @@ index 82abb8e..3fc8bb1 100644
              }
              Self::SavedMeshesSkipped { error } => {
                  write!(f, "saved graphics not read, bodies unchanged: {error}")
-@@ -780,6 +790,7 @@ fn run_export_steps(
+@@ -926,6 +950,9 @@ fn run_export_steps(
+             Ok(report) => {
+                 railing_copies.extend(report.railing_copies);
+                 draw_nothing.extend(&report.draw_nothing);
++                if options.keep_undrawn_boxes {
++                    super::left_out::keep_planting(rf, &model, &mut draw_nothing);
++                }
+                 graphics_read = scope == SavedMeshScope::All;
+                 recount_exported(&mut diagnostics, &model);
+                 if report.candidates > 0 {
+@@ -934,6 +961,7 @@ fn run_export_steps(
                          candidates: report.candidates,
                          replaced: report.replaced,
                          partial: report.partial,
@@ -420,21 +464,79 @@ index 82abb8e..3fc8bb1 100644
                          triangles: report.triangles,
                      });
                  }
+@@ -1035,7 +1063,9 @@ fn run_export_steps(
+ 
+     // #1635 (RE-509), RE-524: a railing or a toposolid the pass did not draw from
+     // its mesh is written with no body rather than its record box.
+-    if withhold_railing_boxes(&mut model) + withhold_toposolid_boxes(rf, &mut model) > 0 {
++    if !options.keep_undrawn_boxes
++        && withhold_railing_boxes(&mut model) + withhold_toposolid_boxes(rf, &mut model) > 0
++    {
+         recount_exported(&mut diagnostics, &model);
+     }
+ 
+diff --git a/src/ifc/left_out.rs b/src/ifc/left_out.rs
+index 0a599d3e..96af233a 100644
+--- a/src/ifc/left_out.rs
++++ b/src/ifc/left_out.rs
+@@ -72,6 +72,26 @@ pub(super) fn nested_devices(
+     Ok(nested.map(|(_, (index, _))| *index).collect())
+ }
+ 
++/// Take the plants and the entourage out of `draw_nothing`, so that they stay in the model with
++/// their record's box (Rodeo, [`super::ExportOptions::keep_undrawn_boxes`]). A tree of Revit's
++/// older library is drawn with model lines alone: Revit shows it, but no surface of it.
++pub(super) fn keep_planting(
++    rf: &RevitFile,
++    model: &IfcModel,
++    draw_nothing: &mut BTreeSet<usize>,
++) {
++    use crate::partition_element_records::{OST_ENTOURAGE, OST_PLANTING};
++    if draw_nothing.is_empty() {
++        return;
++    }
++    let categories = rf.walked_builtin_categories();
++    let category = |index: &usize| {
++        let id = family_instance(model.entities.get(*index)?)?;
++        *categories.get(&u32::try_from(id).ok()?)?
++    };
++    draw_nothing.retain(|index| !matches!(category(index), Some(OST_PLANTING | OST_ENTOURAGE)));
++}
++
+ /// Whether Revit's exporter writes `entity` only with a body: a family instance written as none
+ /// of the entities that stand without one. An opening is what a family that only cuts can be
+ /// written as.
+diff --git a/src/ifc/reinforcing_bars.rs b/src/ifc/reinforcing_bars.rs
+index 0f08b162..370a44ab 100644
+--- a/src/ifc/reinforcing_bars.rs
++++ b/src/ifc/reinforcing_bars.rs
+@@ -23,8 +23,9 @@ const BAR_COMMON: &str = "Pset_ReinforcingBarCommon";
+ /// `BodySource` of a bar drawn along its saved centre line.
+ const BODY_SOURCE: &str = "native_rebar_centre_line";
+ 
+-/// The first file release whose exporter writes a set as one element.
+-const ONE_ELEMENT_FROM: u32 = 2025;
++/// The first file release a set is written as one element on. Revit's exporter does so from
++/// 2025 on; Rodeo on every release, a set being one element of the project.
++const ONE_ELEMENT_FROM: u32 = 2015;
+ 
+ /// revit-ifc's sub-element index of the bar in the first place of a set
+ /// (`IFCReinforcingBarSubElements.BarStart`), and how many places have one.
 diff --git a/src/ifc/saved_meshes.rs b/src/ifc/saved_meshes.rs
-index 97f25e4..73db083 100644
+index d66ba1ab..23dbe715 100644
 --- a/src/ifc/saved_meshes.rs
 +++ b/src/ifc/saved_meshes.rs
-@@ -76,7 +76,9 @@ use super::mesh_volume::{
- use super::mesh_wall_quantities::{
-     OpeningBox, WallFrame, WallMeshQuantities, wall_mesh_quantities,
- };
+@@ -95,7 +95,9 @@ use super::mesh_wall_quantities::{
+ use super::mesh_wall_tops;
+ use super::opening_voids::OpeningCutter;
+ use super::wall_axes;
 +use crate::native_graphics_traversal::CurveReading;
- use crate::native_saved_mesh::{GraphicsMeshes, Primitive};
+ use crate::native_saved_mesh::{GraphicsMeshes, Primitive, parts};
 +use crate::native_saved_scene::SavedElement;
  use crate::native_wall_cuts::WallCutKind;
  use std::collections::{BTreeMap, BTreeSet};
  use std::num::NonZeroUsize;
-@@ -121,6 +123,10 @@ pub struct SavedMeshReport {
+@@ -184,6 +186,10 @@ pub struct SavedMeshReport {
      /// Of those, elements keeping their box because part of their saved
      /// graphics did not decode (RE-224) or is outside the measured category (RE-443).
      pub partial: usize,
@@ -445,7 +547,16 @@ index 97f25e4..73db083 100644
      /// Triangles written in all.
      pub triangles: usize,
      /// Walls that embed a curtain wall, drawn as plain or stepped extrusions with nothing
-@@ -434,12 +440,14 @@ pub use crate::native_saved_mesh::recovery::SavedMeshRecovery;
+@@ -264,7 +270,7 @@ fn without_rendered_content(
+             rendered_assets: true,
+             site_marking_ids: None,
+         },
+-        |element| {
++        |element, _| {
+             let meshes = &element.meshes;
+             if meshes.primitives.is_empty()
+                 && meshes.excluded_rendered_assets == 0
+@@ -713,12 +719,14 @@ pub use crate::native_saved_mesh::recovery::SavedMeshRecovery;
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub struct SavedMeshLimits {
      max_graph_values: NonZeroUsize,
@@ -455,12 +566,12 @@ index 97f25e4..73db083 100644
  impl Default for SavedMeshLimits {
      fn default() -> Self {
          Self {
-             max_graph_values: NonZeroUsize::new(1_000_000).unwrap(),
+             max_graph_values: NonZeroUsize::new(crate::native_saved_scene::GRAPH_VALUES).unwrap(),
 +            saved_element_provenance: true,
          }
      }
  }
-@@ -452,6 +460,14 @@ impl SavedMeshLimits {
+@@ -731,6 +739,14 @@ impl SavedMeshLimits {
          self.max_graph_values = maximum;
          self
      }
@@ -475,7 +586,7 @@ index 97f25e4..73db083 100644
  }
  
  /// Replace each bounding-box body with the element's saved mesh, where the
-@@ -547,6 +563,8 @@ fn attach_impl(
+@@ -922,6 +938,8 @@ fn attach_impl(
      // #1645: why each box that keeps its box does; a box the pass does not take
      // as a candidate says so before it looks at any saved graphics.
      let mut refusals: Vec<(usize, String)> = Vec::new();
@@ -484,7 +595,7 @@ index 97f25e4..73db083 100644
      for (index, entity) in model.entities.iter().enumerate() {
          let IfcEntity::BuildingElement {
              ifc_type,
-@@ -578,6 +596,13 @@ fn attach_impl(
+@@ -959,6 +977,13 @@ fn attach_impl(
          match (id, not_taken) {
              (Some(id), None) => {
                  report.candidates += 1;
@@ -498,29 +609,20 @@ index 97f25e4..73db083 100644
                  by_id.entry(id).or_default().push(index);
              }
              (_, Some(why)) => {
-@@ -716,8 +741,11 @@ fn attach_impl(
+@@ -1160,6 +1185,7 @@ fn attach_impl(
              .copied()
              .collect::<BTreeSet<_>>(),
          max_graph_values: limits.max_graph_values.get(),
 +        saved_element_provenance: limits.saved_element_provenance,
          max_graph_objects: 1_000_000,
          value_source: Some("saved_graphics"),
-+        // Rodeo: saved graphics of Revit 2015 to 2022 too (the pre-2023 route).
-+        releases: crate::native_document::NATIVE_RELEASES,
          ..Default::default()
-     };
-     // RE-387: the volume of each body drawn from a mesh of flat faces.
-@@ -760,22 +788,42 @@ fn attach_impl(
-     // Each element is taken as it is meshed and its decoded graphs freed with
-     // its batch of shared symbols, rather than all held until the last one is
-     // meshed (#1075).
--    crate::native_saved_scene::extract_in_batches_with_recovery(
--        rf,
--        &options,
--        3,
--        control,
--        recovery,
--        |element| {
+@@ -1273,9 +1299,23 @@ fn attach_impl(
+     // One element's placement, shared by the ordinary pass and the
+     // rendered-content pass (`rendered`), so an element the second draws is
+     // drawn exactly as any other.
+-    let mut place = |mut element: crate::native_saved_scene::SavedElement,
+-                     rendered: bool|
 +    // Rodeo's passes. Pass one is upstream's decode with Rodeo's admission
 +    // gates; an element it leaves boxed whose saved graphics did not decode
 +    // whole is decoded once more with Rodeo's retry rules on (pass two), a
@@ -531,122 +633,71 @@ index 97f25e4..73db083 100644
 +    let retry_wanted: std::cell::RefCell<BTreeSet<u64>> = Default::default();
 +    let band_wanted: std::cell::RefCell<BTreeSet<u64>> = Default::default();
 +    let admitted_ids: std::cell::RefCell<BTreeSet<u64>> = Default::default();
-+    let retry_beams: std::cell::RefCell<BTreeMap<u64, usize>> = Default::default();
 +    let mut pass_one_partial: BTreeSet<u64> = BTreeSet::new();
-+    let mut railings = RailPass::default();
-+    let all_scope = scope == SavedMeshScope::All;
-+    let mut visit = |element: SavedElement,
++    let mut drawn_railings: BTreeMap<u64, usize> = BTreeMap::new();
++    let mut place = |mut element: SavedElement,
++                     rendered: bool,
 +                     curves: &dyn Fn(f64) -> Option<CurveReading>|
-+     -> anyhow::Result<()> {
+      -> anyhow::Result<()> {
 +        let retrying = pass.get() > 1;
-+        let mut mesh_body: Option<[usize; 1]> = None;
-+        if !retrying {
-             if by_id.contains_key(&element.identity.element_id) {
-                 seen.insert(element.identity.element_id);
-             }
-             let category = u32::try_from(element.identity.element_id)
-                 .ok()
-                 .and_then(|id| categories.get(&id).copied().flatten());
-+            let id = element.identity.element_id;
-             if element.meshes.has_collapsed_ruled_profile
-                 && category != Some(crate::partition_element_records::OST_DUCT_FITTING)
-             {
-+                // Rodeo: decoded again under the retry rules, which admit it
-+                // only through every gate.
-+                if by_id.contains_key(&id) {
-+                    retry_wanted.borrow_mut().insert(id);
-+                    pass_one_partial.insert(id);
-+                }
-                 // Preserve an existing decoder refusal for a body already partial.
-                 // Complete bodies outside the measured category keep their boxes;
-                 // their meshes must not supply quantities or raised wall bodies either.
-@@ -814,7 +862,6 @@ fn attach_impl(
-                     wall_quantities.push((*index, found));
-                 }
-             }
--            let mut mesh_body: Option<[usize; 1]> = None;
-             if let Some([index]) = beam_lines
-                 .get(&element.identity.element_id)
-                 .map(Vec::as_slice)
-@@ -824,10 +871,19 @@ fn attach_impl(
-                 // is a record box that holds more than the beam: drawn from its
-                 // mesh, as a box is.
-                 if whole
--                    && box_section_holds_more(&model.entities[*index], &element.meshes.primitives)
-+                    && (box_section_holds_more(&model.entities[*index], &element.meshes.primitives)
-+                        || (all_scope && plain_beam_section(&model.entities[*index])))
-                 {
-                     report.candidates += 1;
-                     mesh_body = Some([*index]);
-+                } else if all_scope && !whole && plain_beam_section(&model.entities[*index]) {
-+                    // Rodeo: a plain beam whose mesh decoded in part is
-+                    // decoded again by the retry, and drawn from its mesh only
-+                    // where that is admitted; otherwise it stays on its line.
-+                    mesh_body = Some([*index]);
-+                    retry_beams
+         if let Some(shifts) = railings.get(&element.identity.element_id) {
+             let whole = partial_refusal(&element.meshes, strict).is_none();
+             if whole && !element.meshes.primitives.is_empty() {
+@@ -1313,7 +1353,11 @@ fn attach_impl(
+                 .insert(element.identity.element_id);
+             return Ok(());
+         }
+-        let refusal = if element.meshes.has_collapsed_ruled_profile
++        // Rodeo: the retry decodes such a body by its own rules, and admits it
++        // only through every gate below.
++        let refusal = if retrying {
++            None
++        } else if element.meshes.has_collapsed_ruled_profile
+             && category != Some(crate::partition_element_records::OST_DUCT_FITTING)
+         {
+             Some(COLLAPSED_RULED_CATEGORY_REFUSAL)
+@@ -1329,6 +1373,12 @@ fn attach_impl(
+             // their meshes must not supply quantities or raised wall bodies either.
+             let reason = partial_refusal(&element.meshes, strict).unwrap_or_else(|| refusal.into());
+             if let Some(indices) = by_id.get(&element.identity.element_id) {
++                if refusal == COLLAPSED_RULED_CATEGORY_REFUSAL {
++                    retry_wanted
 +                        .borrow_mut()
-+                        .insert(element.identity.element_id, *index);
-                 } else if let Some(found) = whole
-                     .then(|| beam_mesh_quantities(&element.meshes.primitives))
-                     .flatten()
-@@ -886,182 +942,365 @@ fn attach_impl(
-                 raise_embed_host(model, index, &element.meshes, &mut report);
-                 return Ok(());
++                        .insert(element.identity.element_id);
++                    pass_one_partial.insert(element.identity.element_id);
++                }
+                 report.partial += indices.len();
+                 refusals.extend(indices.iter().map(|index| (*index, reason.clone())));
              }
--            let indices: &[usize] = match &mesh_body {
--                Some(index) => index,
--                None => match by_id.get(&element.identity.element_id) {
--                    Some(indices) => indices,
--                    None => return Ok(()),
--                },
--            };
--            // A Tag carried by several entities (a slab's pieces) is ambiguous:
--            // leave them as they are.
--            let [index] = indices else {
--                refusals.extend(
--                    indices
--                        .iter()
--                        .map(|index| (*index, SAVED_MESH_ELEMENT_ID_SHARED.to_string())),
--                );
--                return Ok(());
--            };
--            let primitives = &element.meshes.primitives;
--            let partial = partial_refusal(&element.meshes);
--            if primitives.is_empty() {
+@@ -1339,6 +1389,10 @@ fn attach_impl(
+             return Ok(());
+         }
+         let mut mesh_body: Option<[usize; 1]> = None;
++        // Rodeo: what a mesh says of a body drawn another way is read in the
++        // first pass alone. (The block keeps upstream's indentation, so that
++        // the patch stays small.)
++        if !retrying {
+         if let Some([index]) = walls.get(&element.identity.element_id).map(Vec::as_slice) {
+             let id = u32::try_from(element.identity.element_id).ok();
+             let layers = id.and_then(|id| layer_counts.get(&id).copied());
+@@ -1569,6 +1623,7 @@ fn attach_impl(
+                 Some(why) => refusals.push((*index, why)),
+             }
+         }
 +        }
-+        let rodeo_beam = retry_beams
-+            .borrow()
-+            .get(&element.identity.element_id)
-+            .copied();
-+        if retrying && rodeo_beam.is_some() {
-+            mesh_body = rodeo_beam.map(|index| [index]);
-+        }
-+        let rodeo_beam = rodeo_beam.is_some();
-+        let indices: &[usize] = match &mesh_body {
-+            Some(index) => index,
-+            None => match by_id.get(&element.identity.element_id) {
-+                Some(indices) => indices,
-+                None => return Ok(()),
-+            },
-+        };
-+        // A Tag carried by several entities (a slab's pieces) is ambiguous:
-+        // leave them as they are.
-+        let [index] = indices else {
-+            refusals.extend(
-+                indices
-+                    .iter()
-+                    .map(|index| (*index, SAVED_MESH_ELEMENT_ID_SHARED.to_string())),
-+            );
-+            return Ok(());
-+        };
-+        let primitives = &element.meshes.primitives;
-+        let partial = partial_refusal(&element.meshes);
+         let indices: &[usize] = match &mesh_body {
+             Some(index) => index,
+             None => match by_id.get(&element.identity.element_id) {
+@@ -1588,25 +1643,58 @@ fn attach_impl(
+         };
+         let primitives = &element.meshes.primitives;
+         let partial = partial_refusal(&element.meshes, strict).filter(|_| mesh_body.is_none());
 +        let id = element.identity.element_id;
 +        let turned = turned_ids.contains(&id);
 +        // Rodeo: an element pass one leaves boxed for a decoder failure is
 +        // decoded again by the retry; a retry's refusal leaves pass one's
 +        // reason and counts as they were.
-+        if !retrying && partial.is_some() && (mesh_body.is_none() || rodeo_beam) {
++        if !retrying && partial.is_some() {
 +            retry_wanted.borrow_mut().insert(id);
 +        }
 +        if retrying
@@ -658,133 +709,63 @@ index 97f25e4..73db083 100644
 +        {
 +            band_wanted.borrow_mut().insert(id);
 +        }
-+        if primitives.is_empty() {
-+            if !retrying && !rodeo_beam {
-                 refusals.push((
-                     *index,
-                     partial.unwrap_or_else(|| SAVED_MESH_NO_MESH.to_string()),
-                 ));
--                return Ok(());
+         if primitives.is_empty() {
+-            if partial.is_none() {
+-                empties.insert(element.identity.element_id, *index);
++            if !retrying {
++                if partial.is_none() {
++                    empties.insert(id, *index);
++                }
++                refusals.push((
++                    *index,
++                    partial.unwrap_or_else(|| SAVED_MESH_NO_MESH.to_string()),
++                ));
              }
--            if let Some(partial) = partial {
-+            return Ok(());
-+        }
+-            refusals.push((
+-                *index,
+-                partial.unwrap_or_else(|| SAVED_MESH_NO_MESH.to_string()),
+-            ));
+             return Ok(());
+         }
+-        if let Some(partial) = partial {
+-            report.partial += 1;
+-            refusals.push((*index, partial));
 +        // Rodeo (RE-224 admission): a partial mesh whose few failed faces
 +        // leave its decoded faces the body is admitted after the gates.
 +        let failed: Vec<&String> = element
 +            .meshes
 +            .diagnostics
 +            .iter()
-+            .filter(|diagnostic| leaves_partial(diagnostic))
++            .filter(|diagnostic| leaves_partial(diagnostic, strict))
 +            .collect();
 +        let partial_admissible =
 +            partial.is_some() && partial_failures_admissible(&failed, primitives.len());
 +        if let Some(partial) = partial.as_ref().filter(|_| !partial_admissible) {
-+            if !retrying && !rodeo_beam {
-                 report.partial += 1;
--                refusals.push((*index, partial));
--                return Ok(());
++            if !retrying {
++                report.partial += 1;
 +                pass_one_partial.insert(id);
 +                refusals.push((*index, partial.clone()));
-             }
--            let IfcEntity::BuildingElement {
--                ifc_type,
--                location_feet: Some(origin),
--                rotation_radians,
--                solid_shape,
--                property_set: Some(set),
--                ..
--            } = &mut model.entities[*index]
--            else {
--                return Ok(());
--            };
--            let (vertices, triangles) = local_mesh(primitives, *origin, *rotation_radians);
--            if triangles.is_empty() {
-+            return Ok(());
-+        }
-+        let IfcEntity::BuildingElement {
-+            ifc_type,
-+            location_feet: Some(origin),
-+            rotation_radians,
++            }
+             return Ok(());
+         }
+         let IfcEntity::BuildingElement {
+             ifc_type,
+             location_feet: Some(origin),
+             rotation_radians,
 +            extrusion,
-+            solid_shape,
-+            property_set: Some(set),
-+            ..
-+        } = &mut model.entities[*index]
-+        else {
-+            return Ok(());
-+        };
-+        let (vertices, triangles) = local_mesh(primitives, *origin, *rotation_radians);
-+        if triangles.is_empty() {
-+            if !retrying && !rodeo_beam {
-                 refusals.push((*index, SAVED_MESH_NO_TRIANGLES.to_string()));
--                return Ok(());
--            }
--            let has_parts = matches!(
--                ifc_type.to_ascii_uppercase().as_str(),
--                "IFCDOOR" | "IFCWINDOW" | "IFCLIGHTFIXTURE"
--            );
--            if let Some(runs) = has_parts
--                .then(|| part_material_runs(primitives, &style_materials, &part_material_info))
--                .flatten()
--            {
--                part_runs.push((*index, runs));
-             }
--            let volume = all_faces_flat(primitives)
--                .then(|| closed_mesh_volume(&vertices, &triangles))
--                .flatten();
--            let plate_width = volume
--                .filter(|_| ifc_type.eq_ignore_ascii_case("IFCPLATE"))
--                .and_then(|volume| box_plan_width(&vertices, &triangles, volume));
--            let column_volume = ifc_type
--                .eq_ignore_ascii_case("IFCCOLUMN")
--                .then(|| oriented_mesh_volume(primitives, *origin))
--                .flatten();
--            let column_height = ifc_type
--                .eq_ignore_ascii_case("IFCCOLUMN")
--                .then(|| {
--                    let (low, high) = vertices
--                        .iter()
--                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
--                            (low.min(v[2]), high.max(v[2]))
--                        });
--                    high - low
--                })
--                .filter(|height| height.is_finite() && *height > 0.0);
--            // RE-418: the mullion's own axis, from its record, turned into the
--            // element's frame as its mesh is.
--            let member = volume
--                .filter(|_| ifc_type.eq_ignore_ascii_case("IFCMEMBER"))
--                .and_then(|_| {
--                    let id = u32::try_from(element.identity.element_id).ok()?;
--                    let axis = *mullion_axes.as_deref()?.get(&id)?;
--                    let turn = (*rotation_radians).unwrap_or(0.0);
--                    let (sin, cos) = (-turn).sin_cos();
--                    let local = [
--                        axis[0] * cos - axis[1] * sin,
--                        axis[0] * sin + axis[1] * cos,
--                        axis[2],
--                    ];
--                    let prism = prism_along(&vertices, &triangles, local)?;
--                    // The end faces' centres in the model's frame, where mullions
--                    // are compared with one another.
--                    let (sin, cos) = turn.sin_cos();
--                    let world = |p: [f64; 3]| {
--                        [
--                            origin[0] + p[0] * cos - p[1] * sin,
--                            origin[1] + p[0] * sin + p[1] * cos,
--                            origin[2] + p[2],
--                        ]
--                    };
--                    let placed = Placed {
--                        axis,
--                        ends: prism.ends.map(|end| world(end.centre)),
--                        areas: prism.ends.map(|end| end.area),
--                    };
--                    let kept = kept_ends.as_deref().and_then(|kept| kept.get(&id).copied());
--                    Some(MemberMesh {
-+            return Ok(());
-+        }
+             solid_shape,
+             property_set: Some(set),
+             ..
+@@ -1616,9 +1704,42 @@ fn attach_impl(
+         };
+         let (vertices, triangles) = local_mesh(primitives, *origin, *rotation_radians);
+         if triangles.is_empty() {
+-            refusals.push((*index, SAVED_MESH_NO_TRIANGLES.to_string()));
++            if !retrying {
++                refusals.push((*index, SAVED_MESH_NO_TRIANGLES.to_string()));
++            }
+             return Ok(());
+         }
 +        if let Err(refused) = rodeo_gates(
 +            &element,
 +            ifc_type,
@@ -797,67 +778,7 @@ index 97f25e4..73db083 100644
 +            partial.is_some(),
 +            curves,
 +        ) {
-+            if refused.railing && partial.is_none() {
-+                // Kept for the rail pass (pass four), which can add the
-+                // rails the railing's own records sweep.
-+                railings.refused.insert(
-+                    id,
-+                    RefusedRailing {
-                         index: *index,
--                        kept,
--                        prism,
--                        placed,
--                    })
--                });
--            // RE-423: a beam's mesh, where it is a closed solid of flat faces, as
--            // the prism Revit's export extrudes its profile into.
--            let beam = volume
--                .filter(|_| ifc_type.eq_ignore_ascii_case("IFCBEAM"))
--                .and_then(|_| beam_quantities(&vertices, &triangles));
--            // RE-424: a column's mesh, where it is a closed solid of flat faces, as
--            // the vertical prism Revit's export extrudes its profile into.
--            let column = volume
--                .filter(|_| ifc_type.eq_ignore_ascii_case("IFCCOLUMN"))
--                .and_then(|_| column_quantities(&vertices, &triangles));
--            report.replaced += 1;
--            report.triangles += triangles.len();
--            *solid_shape = Some(SolidShape::TriangulatedFaceSet {
--                vertices_feet: vertices,
--                triangles,
--            });
--            if let Some(volume) = volume {
--                volumes.push((*index, volume));
--            }
--            if let Some(member) = member {
--                members.push(member);
--            }
--            if let Some(beam) = beam {
--                beams.push((*index, beam));
--            }
--            if let Some(column) = column {
--                columns.push((*index, column));
--            }
--            if let Some(volume) = column_volume {
--                column_volumes.push((*index, volume));
--            }
--            if let Some(height) = column_height {
--                column_heights.push((*index, height));
--            }
--            if let Some(width) = plate_width {
--                plate_widths.push((*index, width));
-+                        vertices,
-+                        triangles,
-+                    },
-+                );
-             }
--            for property in &mut set.properties {
--                if property.name == "BodySource" {
--                    property.value = PropertyValue::Text(SAVED_MESH_BODY_SOURCE.into());
--                } else if property.name == SPACE_OUTLINE_SOURCE_PROPERTY {
--                    property.value = PropertyValue::Text(SPACE_OUTLINE_SAVED_MESH.into());
--                } else if property.name == "ProfileResolved" {
--                    property.value = PropertyValue::Boolean(false);
-+            if !retrying && !rodeo_beam {
++            if !retrying {
 +                if refused.counts_partial {
 +                    report.partial += 1;
 +                    pass_one_partial.insert(id);
@@ -865,160 +786,46 @@ index 97f25e4..73db083 100644
 +                refusals.push((*index, refused.reason));
 +                if turned && mesh_body.is_none() {
 +                    retry_wanted.borrow_mut().insert(id);
-                 }
-             }
--            // What describes a body that is no longer the outline block or the
--            // box: where its outline came from and why its shape was not drawn.
--            set.properties.retain(|property| {
--                !matches!(
--                    property.name.as_str(),
--                    "ProfileSource"
--                        | "ProfileVertexCount"
--                        | "ProfileVoidCount"
--                        | SLAB_SHAPE_REFUSAL_PROPERTY
--                )
++                }
++            }
 +            return Ok(());
 +        }
 +        if partial.is_some() {
 +            report.partial_admitted += 1;
 +        }
 +        if ifc_type.as_str() == "IFCRAILING" {
-+            railings.admitted.insert(id, *index);
++            drawn_railings.insert(id, *index);
 +        }
 +        admitted_ids.borrow_mut().insert(id);
-+        let has_parts = matches!(
-+            ifc_type.to_ascii_uppercase().as_str(),
-+            "IFCDOOR" | "IFCWINDOW" | "IFCLIGHTFIXTURE"
-+        );
-+        if let Some(runs) = has_parts
-+            .then(|| part_material_runs(primitives, &style_materials, &part_material_info))
-+            .flatten()
-+        {
-+            part_runs.push((*index, runs));
-+        }
-+        let volume = all_faces_flat(primitives)
-+            .then(|| closed_mesh_volume(&vertices, &triangles))
-+            .flatten();
-+        let plate_width = volume
-+            .filter(|_| ifc_type.eq_ignore_ascii_case("IFCPLATE"))
-+            .and_then(|volume| box_plan_width(&vertices, &triangles, volume));
-+        let column_volume = ifc_type
-+            .eq_ignore_ascii_case("IFCCOLUMN")
-+            .then(|| oriented_mesh_volume(primitives, *origin))
-+            .flatten();
-+        let column_height = ifc_type
-+            .eq_ignore_ascii_case("IFCCOLUMN")
-+            .then(|| {
-+                let (low, high) = vertices
-+                    .iter()
-+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
-+                        (low.min(v[2]), high.max(v[2]))
-+                    });
-+                high - low
-+            })
-+            .filter(|height| height.is_finite() && *height > 0.0);
-+        // RE-418: the mullion's own axis, from its record, turned into the
-+        // element's frame as its mesh is.
-+        let member = volume
-+            .filter(|_| ifc_type.eq_ignore_ascii_case("IFCMEMBER"))
-+            .and_then(|_| {
-+                let id = u32::try_from(element.identity.element_id).ok()?;
-+                let axis = *mullion_axes.as_deref()?.get(&id)?;
-+                let turn = (*rotation_radians).unwrap_or(0.0);
-+                let (sin, cos) = (-turn).sin_cos();
-+                let local = [
-+                    axis[0] * cos - axis[1] * sin,
-+                    axis[0] * sin + axis[1] * cos,
-+                    axis[2],
-+                ];
-+                let prism = prism_along(&vertices, &triangles, local)?;
-+                // The end faces' centres in the model's frame, where mullions
-+                // are compared with one another.
-+                let (sin, cos) = turn.sin_cos();
-+                let world = |p: [f64; 3]| {
-+                    [
-+                        origin[0] + p[0] * cos - p[1] * sin,
-+                        origin[1] + p[0] * sin + p[1] * cos,
-+                        origin[2] + p[2],
-+                    ]
-+                };
-+                let placed = Placed {
-+                    axis,
-+                    ends: prism.ends.map(|end| world(end.centre)),
-+                    areas: prism.ends.map(|end| end.area),
-+                };
-+                let kept = kept_ends.as_deref().and_then(|kept| kept.get(&id).copied());
-+                Some(MemberMesh {
-+                    index: *index,
-+                    kept,
-+                    prism,
-+                    placed,
-+                })
-             });
--            Ok(())
--        },
-+        // RE-423: a beam's mesh, where it is a closed solid of flat faces, as
-+        // the prism Revit's export extrudes its profile into.
-+        let beam = volume
-+            .filter(|_| ifc_type.eq_ignore_ascii_case("IFCBEAM"))
-+            .and_then(|_| beam_quantities(&vertices, &triangles));
-+        // RE-424: a column's mesh, where it is a closed solid of flat faces, as
-+        // the vertical prism Revit's export extrudes its profile into.
-+        let column = volume
-+            .filter(|_| ifc_type.eq_ignore_ascii_case("IFCCOLUMN"))
-+            .and_then(|_| column_quantities(&vertices, &triangles));
-+        report.replaced += 1;
-+        report.triangles += triangles.len();
-+        *solid_shape = Some(SolidShape::TriangulatedFaceSet {
-+            vertices_feet: vertices,
-+            triangles,
-+        });
-+        if let Some(volume) = volume {
-+            volumes.push((*index, volume));
-+        }
-+        if let Some(member) = member {
-+            members.push(member);
-+        }
-+        if let Some(beam) = beam {
-+            beams.push((*index, beam));
-+        }
-+        if let Some(column) = column {
-+            columns.push((*index, column));
-+        }
-+        if let Some(volume) = column_volume {
-+            column_volumes.push((*index, volume));
-+        }
-+        if let Some(height) = column_height {
-+            column_heights.push((*index, height));
-+        }
-+        if let Some(width) = plate_width {
-+            plate_widths.push((*index, width));
-+        }
-+        for property in &mut set.properties {
-+            if property.name == "BodySource" {
-+                property.value = PropertyValue::Text(SAVED_MESH_BODY_SOURCE.into());
-+            } else if property.name == SPACE_OUTLINE_SOURCE_PROPERTY {
-+                property.value = PropertyValue::Text(SPACE_OUTLINE_SAVED_MESH.into());
-+            } else if property.name == "ProfileResolved" {
-+                property.value = PropertyValue::Boolean(false);
-+            }
-+        }
-+        // What describes a body that is no longer the outline block or the
-+        // box: where its outline came from and why its shape was not drawn.
-+        set.properties.retain(|property| {
-+            !matches!(
-+                property.name.as_str(),
-+                "ProfileSource"
-+                    | "ProfileVertexCount"
-+                    | "ProfileVoidCount"
-+                    | SLAB_SHAPE_REFUSAL_PROPERTY
-+            )
-+        });
-+        Ok(())
-+    };
-+    crate::native_saved_scene::extract_in_batches_with_recovery(
-+        rf, &options, 3, control, recovery, &mut visit,
+         // #2424: a site element's saved graphics can be a family of
+         // annotated model lines. Its sampled curves are turned into the
+         // element's own frame and kept for its FootPrint representation.
+@@ -1845,7 +1966,7 @@ fn attach_impl(
+             rendered_assets: false,
+             site_marking_ids: Some(&site_marking_ids),
+         },
+-        |element| place(element, false),
++        |element, curves| place(element, false, curves),
      )?;
+     // The candidates read again at detail 3 with the rendered-asset reading
+     // on. One this reading leaves empty is refused as it was at detail 3 (no
+@@ -1867,10 +1988,10 @@ fn attach_impl(
+                 rendered_assets: true,
+                 site_marking_ids: Some(&site_marking_ids),
+             },
+-            |element| {
++            |element, curves| {
+                 let id = element.identity.element_id;
+                 let empty = element.meshes.primitives.is_empty();
+-                place(element, true)?;
++                place(element, true, curves)?;
+                 if !empty {
+                     drawn.insert(id);
+                 }
+@@ -1891,6 +2012,55 @@ fn attach_impl(
+             }
+         }
+     }
 +    // Pass two: the elements pass one left boxed for a decoder failure.
 +    let mut late: BTreeSet<u64> = BTreeSet::new();
 +    let retry_ids: BTreeSet<u64> = retry_wanted
@@ -1028,21 +835,28 @@ index 97f25e4..73db083 100644
 +        .collect();
 +    if !retry_ids.is_empty() {
 +        pass.set(2);
-+        let retry_options = crate::native_document::Options {
-+            selected_ids: retry_ids.clone(),
-+            ..options.clone()
++        let mut again = |rf: &mut crate::RevitFile, ids: BTreeSet<u64>, band: bool| {
++            let again = crate::native_document::Options {
++                selected_ids: ids,
++                ..options.clone()
++            };
++            with_rodeo_rules(band, || {
++                crate::native_saved_scene::extract_in_batches_with_recovery(
++                    rf,
++                    &again,
++                    3,
++                    // Each of these elements is counted already.
++                    &control.without_progress(),
++                    recovery,
++                    crate::native_saved_scene::BatchPass {
++                        rendered_assets: false,
++                        site_marking_ids: None,
++                    },
++                    |element, curves| place(element, false, curves),
++                )
++            })
 +        };
-+        let result = with_rodeo_rules(false, || {
-+            crate::native_saved_scene::extract_in_batches_with_recovery(
-+                rf,
-+                &retry_options,
-+                3,
-+                control,
-+                recovery,
-+                &mut visit,
-+            )
-+        });
-+        result?;
++        again(rf, retry_ids.clone(), false)?;
 +        // Pass three: a curved shell the retry still refuses for open edges,
 +        // its ruled faces cut in bands along their twist.
 +        let band_ids: BTreeSet<u64> = band_wanted
@@ -1052,71 +866,45 @@ index 97f25e4..73db083 100644
 +            .collect();
 +        if !band_ids.is_empty() {
 +            pass.set(3);
-+            let band_options = crate::native_document::Options {
-+                selected_ids: band_ids,
-+                ..options.clone()
-+            };
-+            let result = with_rodeo_rules(true, || {
-+                crate::native_saved_scene::extract_in_batches_with_recovery(
-+                    rf,
-+                    &band_options,
-+                    3,
-+                    control,
-+                    recovery,
-+                    &mut visit,
-+                )
-+            });
-+            result?;
++            again(rf, band_ids, true)?;
 +        }
 +        late.extend(retry_ids.intersection(&admitted_ids.borrow()).copied());
 +    }
-+    drop(visit);
 +    for id in &late {
-+        railings.refused.remove(id);
 +        if pass_one_partial.contains(id) {
 +            report.partial = report.partial.saturating_sub(1);
 +        }
 +    }
-+    // Pass four: the continuous rails a railing's own records sweep (Revit
-+    // keeps a top rail or handrail as a profile and the path it follows, with
-+    // no faces), added to its mesh. A railing refused only for not filling its
-+    // record box is kept where the whole then fills the box, or ends at the
-+    // height its records give its highest rail. A railing drawn above gets
-+    // its rails where every one of them is swept and the whole still lies in
-+    // its box; nothing else drawn above changes.
-+    let mut late_indices: BTreeSet<usize> = late
+     // A candidate the pass did not hand back is refused as at detail 3. One it
+     // handed back empty was refused by `place` already.
+     for id in candidates.difference(&drawn) {
+@@ -1902,6 +2072,25 @@ fn attach_impl(
+             }
+         }
+     }
++    let late_indices: BTreeSet<usize> = late
 +        .iter()
 +        .filter_map(|id| by_id.get(id))
 +        .flatten()
 +        .copied()
 +        .collect();
-+    if !(railings.refused.is_empty() && railings.admitted.is_empty()) {
-+        let ids: BTreeSet<u64> = railings
-+            .refused
-+            .keys()
-+            .chain(railings.admitted.keys())
-+            .copied()
-+            .collect();
++    refusals.retain(|(index, _)| !late_indices.contains(index));
++    // Pass four: the continuous rails a railing's own records sweep (Revit
++    // keeps a top rail or handrail as a profile and the path it follows, with
++    // no faces), added to its mesh ([`add_rails`]).
++    if !drawn_railings.is_empty() {
++        let ids: BTreeSet<u64> = drawn_railings.keys().copied().collect();
 +        let rails = crate::research::native_rails::railing_rails(rf, &ids)?;
-+        for (id, railing) in railings.refused {
-+            if let Some(found) = rails.get(&id) {
-+                let index = railing.index;
-+                if admit_railing(railing, found, model, &mut report) {
-+                    late_indices.insert(index);
-+                }
-+            }
-+        }
-+        for (id, index) in railings.admitted {
++        for (id, index) in drawn_railings {
 +            if let Some(found) = rails.get(&id) {
 +                add_rails(index, found, model, &mut report);
 +            }
 +        }
 +    }
-+    refusals.retain(|(index, _)| !late_indices.contains(index));
-     drop_column_box_quantities(model, &column_volumes);
-     shorten_column_box_lengths(model, &column_heights);
-     model.part_materials.extend(part_runs);
-@@ -1089,6 +1328,602 @@ fn attach_impl(
+     report.draw_nothing =
+         without_rendered_content(rf, &options, empties, strict, recovery, control)?;
+     // #2424: the site model lines only become a FootPrint representation
+@@ -1952,6 +2141,508 @@ fn attach_impl(
      Ok(report)
  }
  
@@ -1142,36 +930,20 @@ index 97f25e4..73db083 100644
 +    f()
 +}
 +
-+/// Rodeo: whether `entity`, a beam drawn along its line ([`BEAM_AXIS_BODY_SOURCE`]),
-+/// is drawn as the plain rectangle its record box gives (along its line, or
-+/// swept along a sloped centreline) rather than a section its type resolves
-+/// (an I or a tube): its saved mesh, Revit's own section, is drawn instead.
-+fn plain_beam_section(entity: &IfcEntity) -> bool {
-+    matches!(
-+        entity,
-+        IfcEntity::BuildingElement {
-+            solid_shape: None | Some(SolidShape::SweptPath { .. }),
-+            ..
-+        }
-+    )
-+}
-+
 +/// Why one of Rodeo's admission gates kept an element's box.
 +struct GateRefusal {
 +    reason: String,
 +    /// Counted among the report's partial elements, as RE-224's are.
 +    counts_partial: bool,
-+    /// Refused by the railing rule (RE-303) alone.
-+    railing: bool,
 +}
 +
 +/// Rodeo's admission gates for a decoded body (`vertices` and `triangles` in
 +/// the element's frame), after upstream's: a body with a face Rodeo's retry
 +/// drew by its own fallbacks must fill its record box or have it completed by
 +/// its lines; a turned instance the retry decodes must fill its box; a shell
-+/// admitted only through the seam tolerance may not span its box; a railing's
-+/// mesh must fill its box (RE-303); a partial mesh admitted under RE-224 must
-+/// fill its box on every axis with no triangle spanning it.
++/// admitted only through the seam tolerance may not span its box; a partial
++/// mesh admitted under RE-224 must fill its box on every axis with no triangle
++/// spanning it.
 +#[allow(clippy::too_many_arguments)]
 +fn rodeo_gates(
 +    element: &SavedElement,
@@ -1188,7 +960,6 @@ index 97f25e4..73db083 100644
 +    let refuse = |reason: &str, counts_partial: bool| GateRefusal {
 +        reason: format!("rodeo: {reason}"),
 +        counts_partial,
-+        railing: false,
 +    };
 +    let retry = crate::research::native_parametric_surface::new_rules();
 +    let (sin, cos) = (-rotation_radians.unwrap_or(0.0)).sin_cos();
@@ -1256,15 +1027,6 @@ index 97f25e4..73db083 100644
 +    if element.meshes.seam_admitted_shell && giant {
 +        return Err(refuse("seam-admitted shell spans its record box", false));
 +    }
-+    // RE-303: a railing's saved mesh is taken only where it fills its record
-+    // box: every vertex within the box and each extent of it reached, to
-+    // within 0.5 ft.
-+    if ifc_type == "IFCRAILING" && !railing_mesh_fills_box(vertices, extrusion) {
-+        return Err(GateRefusal {
-+            railing: true,
-+            ..refuse("railing mesh does not fill its record box", true)
-+        });
-+    }
 +    // RE-224 partial admission: the decoded faces must fill the record box on
 +    // every axis, each vertex within it to 0.5 ft, with no triangle spanning
 +    // it, and the element must not be a railing.
@@ -1312,85 +1074,14 @@ index 97f25e4..73db083 100644
 +        })
 +}
 +
-+/// The railings passes one to three leave to pass four, by element id.
-+#[derive(Default)]
-+struct RailPass {
-+    /// Refused by the railing rule alone (RE-303).
-+    refused: BTreeMap<u64, RefusedRailing>,
-+    /// Drawn from their saved mesh: the entity each one draws.
-+    admitted: BTreeMap<u64, usize>,
-+}
-+
-+/// A railing's mesh, in its element's frame, that the railing rule refused
-+/// (RE-303), and the entity it would draw.
-+struct RefusedRailing {
-+    index: usize,
-+    vertices: Vec<[f64; 3]>,
-+    triangles: Vec<BrepTriangle>,
-+}
-+
-+/// Pass four's admission of a railing the railing rule refused: its mesh with
-+/// its swept rails, kept where the whole fills its record box or reaches the
-+/// top its records give it ([`reaches_railing_top`]).
-+fn admit_railing(
-+    railing: RefusedRailing,
-+    rails: &crate::research::native_rails::RailingRails,
-+    model: &mut IfcModel,
-+    report: &mut SavedMeshReport,
-+) -> bool {
-+    let Some(sweeps) = &rails.sweeps else {
-+        return false;
-+    };
-+    let IfcEntity::BuildingElement {
-+        location_feet: Some(origin),
-+        rotation_radians,
-+        extrusion,
-+        solid_shape,
-+        property_set: Some(set),
-+        ..
-+    } = &mut model.entities[railing.index]
-+    else {
-+        return false;
-+    };
-+    let RefusedRailing {
-+        mut vertices,
-+        mut triangles,
-+        ..
-+    } = railing;
-+    append_rails(
-+        &mut vertices,
-+        &mut triangles,
-+        sweeps,
-+        *origin,
-+        *rotation_radians,
-+    );
-+    let top = rails.top.map(|z| z - origin[2]);
-+    if !(railing_mesh_fills_box(&vertices, extrusion.as_ref())
-+        || reaches_railing_top(&vertices, extrusion.as_ref(), top))
-+    {
-+        return false;
-+    }
-+    report.partial = report.partial.saturating_sub(1);
-+    report.replaced += 1;
-+    report.triangles += triangles.len();
-+    *solid_shape = Some(SolidShape::TriangulatedFaceSet {
-+        vertices_feet: vertices,
-+        triangles,
-+    });
-+    for property in &mut set.properties {
-+        if property.name == "BodySource" {
-+            property.value = PropertyValue::Text(SAVED_MESH_BODY_SOURCE.into());
-+        }
-+    }
-+    true
-+}
-+
 +/// Pass four's rails for a railing passes one to three drew from its saved
 +/// mesh. Revit 2013 and later draw a railing's top rail and handrails as
 +/// elements of their own with no faces, so a railing whose balusters and
-+/// posts fill its record box comes in without them. They are added where
++/// posts are all its saved mesh has comes in without them. They are added where
 +/// every one of its continuous rails is swept and the whole still lies in
-+/// its record box and reaches each side of it ([`railing_mesh_fills_box`]).
++/// its record box and reaches each side of it ([`railing_mesh_fills_box`]), or
++/// ends at the height its records give its highest rail
++/// ([`reaches_railing_top`]).
 +fn add_rails(
 +    index: usize,
 +    rails: &crate::research::native_rails::RailingRails,
@@ -1416,7 +1107,10 @@ index 97f25e4..73db083 100644
 +    };
 +    let (kept_vertices, kept_triangles) = (vertices.len(), triangles.len());
 +    append_rails(vertices, triangles, sweeps, *origin, *rotation_radians);
-+    if !railing_mesh_fills_box(vertices, extrusion.as_ref()) {
++    let top = rails.top.map(|z| z - origin[2]);
++    if !(railing_mesh_fills_box(vertices, extrusion.as_ref())
++        || reaches_railing_top(vertices, extrusion.as_ref(), top))
++    {
 +        vertices.truncate(kept_vertices);
 +        triangles.truncate(kept_triangles);
 +        return;
@@ -1716,78 +1410,44 @@ index 97f25e4..73db083 100644
 +/// their graphics on every railing measured on the sample projects.
 +const RAILING_BOX_TOLERANCE_FEET: f64 = 0.5;
 +
- /// How far, relative to the rectangle's, the section of a column's mesh may
- /// differ from its type's rectangle and the rectangle still be the column's
- /// section (#1710): the mesh's single-precision corners move a section's area
-diff --git a/src/reader.rs b/src/reader.rs
-index 7f365b7..bd2adf7 100644
---- a/src/reader.rs
-+++ b/src/reader.rs
-@@ -258,6 +258,10 @@ pub struct RevitFile {
-     /// The bytes `header_hits` holds, one `usize` a hit, kept under
-     /// [`HEADER_HITS_BUDGET_BYTES`].
-     header_hits_bytes: usize,
-+    /// Memoised run starts of `0xff` runs, by stream and run length
-+    /// ([`RevitFile::ff_run_starts`]): the Level scans of one open found
-+    /// each partition's runs once per scan, and there are several scans.
-+    ff_runs: std::collections::HashMap<(String, usize), Arc<Vec<usize>>>,
-     /// Memoised native extraction preamble: each native consumer read
-     /// the schema, the element index and the increments again.
-     // Tracker: B82.
-@@ -292,6 +296,8 @@ pub struct RevitFile {
-     /// read and parsed the schema again for a few class tags.
-     schema_classes_memo: Option<Arc<crate::formats::SchemaClasses>>,
-     layout_release_memo: Option<u32>,
-+    /// Rodeo: the ids the element records carry, for a table no record size fits (elem_table.rs).
-+    pub(crate) partition_ids_memo: Option<Arc<Vec<crate::elem_table::ElemRecord>>>,
-     /// Memoised display units of the project's `UnitsElem` (RE-445): the
-     /// export's model and its diagnostics both ask for them.
-     project_units_memo:
-@@ -572,6 +578,7 @@ impl RevitFile {
-             data_objects: std::collections::HashMap::new(),
-             header_hits: std::collections::HashMap::new(),
-             header_hits_bytes: 0,
-+            ff_runs: std::collections::HashMap::new(),
-             native_preamble: None,
-             native_preamble_deferred: 0,
-             native_definitions: None,
-@@ -580,6 +587,7 @@ impl RevitFile {
-             mullion_axes: None,
-             schema_classes_memo: None,
-             layout_release_memo: None,
-+            partition_ids_memo: None,
-             project_units_memo: None,
-             material_names: std::collections::HashMap::new(),
-             material_appearances: std::collections::HashMap::new(),
-@@ -1135,6 +1143,23 @@ impl RevitFile {
-         Ok(hits)
-     }
+ /// Leave out the openings written in those of `walls` whose body is their saved mesh,
+ /// which has them cut already, and count them (RE-554).
+ fn leave_openings_to_mesh(model: &mut IfcModel, walls: &BTreeSet<usize>) {
+@@ -2241,6 +2932,10 @@ fn beam_section_fill(entity: &IfcEntity, primitives: &[Primitive]) -> Option<f64
+ /// vertices than Revit 2024, up to 0.0032 ft from them, so their bodies would
+ /// differ by release. Flat faces cut at a slant give the same vertices in
+ /// every save.
++///
++/// Rodeo takes the sloped ones as well ([`SLOPED_BEAMS_TOO`]): where the type's
++/// section is not read (those 14 braces on Revit 2016), the mesh is the I and
++/// the rectangle a solid bar.
+ fn box_holds_hollow_mesh(entity: &IfcEntity, primitives: &[Primitive]) -> bool {
+     let level = matches!(
+         entity,
+@@ -2250,9 +2945,17 @@ fn box_holds_hollow_mesh(entity: &IfcEntity, primitives: &[Primitive]) -> bool {
+         }
+     );
+     beam_section_fill(entity, primitives).is_some_and(|fill| fill < BEAM_SECTION_FILL_MIN)
+-        && (level || all_faces_flat(primitives) || mesh_beam_ends::cut_square(entity, primitives))
++        && (SLOPED_BEAMS_TOO
++            || level
++            || all_faces_flat(primitives)
++            || mesh_beam_ends::cut_square(entity, primitives))
+ }
  
-+    /// The start of every run of `0xff` at least `run_len` long in partition
-+    /// `name`'s inflated bytes, memoised for the life of the handle (the
-+    /// streams are immutable, so the runs are too).
-+    pub(crate) fn ff_run_starts(&mut self, name: &str, run_len: usize) -> Result<Arc<Vec<usize>>> {
-+        let key = (name.to_string(), run_len);
-+        if let Some(cached) = self.ff_runs.get(&key) {
-+            return Ok(Arc::clone(cached));
-+        }
-+        let inflated = self.inflated_partition(name)?;
-+        let runs = Arc::new(crate::partition_level_records::ff_run_starts(
-+            inflated.bytes(),
-+            run_len,
-+        ));
-+        self.ff_runs.insert(key, Arc::clone(&runs));
-+        Ok(runs)
-+    }
++/// Whether a sloped beam cut across a curved face takes its mesh in place of
++/// a rectangle that mesh doesn't fill ([`box_holds_hollow_mesh`]). A drawing
++/// needs no body to be the same to the vertex from release to release.
++const SLOPED_BEAMS_TOO: bool = true;
 +
-     /// What every native extraction reads before the partitions
-     /// (`crate::native_document::Preamble`), memoised.
-     ///
+ /// How far a column's box volume may differ from the volume of the mesh Revit
+ /// saved for it, as a fraction of the mesh's, and still be its solid (RE-416):
+ /// the mesh of a cylinder drawn with chords is within 1% of it, and a round
 diff --git a/src/research.rs b/src/research.rs
-index f2ac638..61f9c77 100644
+index b74320ed..676b567f 100644
 --- a/src/research.rs
 +++ b/src/research.rs
-@@ -142,8 +142,10 @@ pub mod native_parameter_definitions;
+@@ -174,8 +174,10 @@ pub mod native_parameter_definitions;
  pub mod native_parameters;
  pub mod native_parametric_mesh;
  pub mod native_parametric_surface;
@@ -1795,14 +1455,14 @@ index f2ac638..61f9c77 100644
  pub mod native_phases;
  pub mod native_project_units;
 +pub mod native_rails;
+ pub mod native_railing_materials;
+ pub mod native_rebar;
  pub mod native_rendered_content;
- pub mod native_saved_mesh;
- pub mod native_saved_scene;
 diff --git a/src/research/native_document.rs b/src/research/native_document.rs
-index d9380e9..f988077 100644
+index bb472034..10389812 100644
 --- a/src/research/native_document.rs
 +++ b/src/research/native_document.rs
-@@ -82,6 +82,10 @@ pub struct Options {
+@@ -86,6 +86,10 @@ pub struct Options {
      /// passes (#1237). A caller that dumps records with their provenance, as
      /// `native_saved_scene` does, turns it on.
      pub record_extras: bool,
@@ -1813,7 +1473,7 @@ index d9380e9..f988077 100644
      /// Whether each [`Record`] carries its body bytes ([`Record::body`]). Off
      /// by default: a probe that decodes a body under another reading of the
      /// schema (RE-325) turns it on.
-@@ -218,6 +222,7 @@ impl Default for Options {
+@@ -240,6 +244,7 @@ impl Default for Options {
              definition_filter: None,
              filtered_parameters_only: false,
              record_extras: false,
@@ -1821,7 +1481,7 @@ index d9380e9..f988077 100644
              keep_body: false,
              value_source: None,
              deferred_history_episodes: false,
-@@ -698,6 +703,7 @@ fn definition_key(options: &Options) -> DefinitionKey {
+@@ -760,6 +765,7 @@ fn definition_key(options: &Options) -> DefinitionKey {
          definition_filter: _,
          filtered_parameters_only: _,
          record_extras: _,
@@ -1830,10 +1490,10 @@ index d9380e9..f988077 100644
          value_source: _,
          deferred_history_episodes,
 diff --git a/src/research/native_element_parameters.rs b/src/research/native_element_parameters.rs
-index bf46c15..174170e 100644
+index 34a185cf..80c5a0da 100644
 --- a/src/research/native_element_parameters.rs
 +++ b/src/research/native_element_parameters.rs
-@@ -202,6 +202,14 @@ pub fn read_own_defined(
+@@ -216,6 +216,14 @@ pub fn read_own_defined(
      read_selected(file, ids, filter, Types::None, false)
  }
  
@@ -1847,8 +1507,8 @@ index bf46c15..174170e 100644
 +
  /// Which records besides those of the selected ids a read selects by class.
  enum Types {
-     /// Types, for their values, and families and materials, which name
-@@ -211,6 +219,8 @@ enum Types {
+     /// Types, for their values, and families, materials, levels and phases,
+@@ -225,6 +233,8 @@ enum Types {
      Values,
      /// None.
      None,
@@ -1857,10 +1517,10 @@ index bf46c15..174170e 100644
  }
  
  fn read_selected(
-@@ -225,11 +235,12 @@ fn read_selected(
+@@ -239,11 +249,12 @@ fn read_selected(
      }
      let naming: &[&str] = match types {
-         Types::Named => &["Family", "MaterialElem"],
+         Types::Named => &["Family", "MaterialElem", "Level", "ProjectPhase"],
 -        Types::Values | Types::None => &[],
 +        Types::Values | Types::None | Types::Classes(_) => &[],
      };
@@ -1872,7 +1532,7 @@ index bf46c15..174170e 100644
          Types::Named => std::iter::once("FamilySymbol")
              .chain(naming.iter().copied())
              .chain(SYSTEM_TYPE_LINKS.iter().map(|link| link.2))
-@@ -237,7 +248,8 @@ fn read_selected(
+@@ -251,7 +262,8 @@ fn read_selected(
              .collect(),
      };
      let options = Options {
@@ -1880,14 +1540,14 @@ index bf46c15..174170e 100644
 +        // a class read selects its records by class alone: every record of ids in `ids` would be decoded otherwise
 +        selected_ids: if matches!(types, Types::Classes(_)) { BTreeSet::new() } else { ids.clone() },
          selected_classes,
-         releases: native_document::NATIVE_RELEASES,
+         releases: PARAMETER_RELEASES,
          definition_filter: filter,
 diff --git a/src/research/native_graphics_traversal.rs b/src/research/native_graphics_traversal.rs
-index f04c5d5..edbce83 100644
+index 03f449ad..7be77b0e 100644
 --- a/src/research/native_graphics_traversal.rs
 +++ b/src/research/native_graphics_traversal.rs
-@@ -44,6 +44,74 @@ pub struct GraphicsSelection {
-     pub excluded_visibility_branches: usize,
+@@ -69,10 +69,78 @@ pub struct GraphicsSelection {
+     pub excluded_rendered_assets: usize,
      /// Observed converter-profile behavior, not universal Revit semantics.
      pub profile_observations: Vec<String>,
 +    /// The box around the sampled lines and arcs of the curve-only branches
@@ -1896,7 +1556,10 @@ index f04c5d5..edbce83 100644
 +    /// Set where a branch is left out for its curves but its points are not
 +    /// sampled here, so `curve_extent` does not hold its full extent.
 +    pub curve_unknown: bool,
-+}
+     /// Site model lines sampled by [`site_markings`]; empty otherwise.
+     #[serde(skip)]
+     pub site_markings: Vec<SiteMarking>,
+ }
 +thread_local! {
 +    /// Set only while an element's curve-only branches are read again (see
 +    /// [`curve_reading_with_resolver_at_detail`]); the first decode never
@@ -1958,25 +1621,27 @@ index f04c5d5..edbce83 100644
 +        extent: selection.curve_extent,
 +        unknown: selection.curve_unknown,
 +    }
- }
- /// Select reachable Geometry/GPolyMesh carriers from object zero. Pointer edges
- /// are validated against their serialized source offset and token; token-only
-@@ -352,12 +420,14 @@ impl Walker<'_, '_> {
-                         })
++}
+ /// The most curves [`site_markings`] reads of one element.
+ const SITE_CURVES: usize = 4_096;
+ /// Re-walk a site element's admitted saved graphics counting the branches
+@@ -497,6 +565,7 @@ impl Walker<'_, '_> {
+                             self.result.excluded_non_surface_branches += 1;
+                             self.result.excluded_rendered_assets +=
+                                 usize::from(children.iter().any(|&i| self.is_rendered_asset(i)));
++                            self.record_curves(index, matrix);
+                             return Ok(());
+                         }
+                     }
+@@ -508,6 +577,7 @@ impl Walker<'_, '_> {
+                     if !self.site_lines && children.iter().all(|&i| self.only_curves(i, &mut walk))
                      {
                          self.result.excluded_non_surface_branches += 1;
 +                        self.record_curves(index, matrix);
                          return Ok(());
                      }
-                     // Curves are deliberately outside this surface-only selector.
-                     let mut walk = CurveWalk::default();
-                     if children.iter().all(|&i| self.only_curves(i, &mut walk)) {
-                         self.result.excluded_non_surface_branches += 1;
-+                        self.record_curves(index, matrix);
-                         return Ok(());
-                     }
                      if obj.fields["m_bIsNestedDetailFamily"].as_bool() == Some(true) {
-@@ -461,6 +531,11 @@ impl Walker<'_, '_> {
+@@ -607,6 +677,11 @@ impl Walker<'_, '_> {
                  self.graph = previous;
                  if curves_only {
                      self.result.excluded_non_surface_branches += 1;
@@ -1988,17 +1653,25 @@ index f04c5d5..edbce83 100644
                  } else {
                      return Err(VIEW_COMPONENT_DIAGNOSTIC.into());
                  }
-@@ -532,13 +607,97 @@ impl Walker<'_, '_> {
-             // A flip control is a grip drawn in a view: an origin, a base and a
-             // length, and no pointer, so no surface (RE-303, RE-397).
+@@ -695,20 +770,105 @@ impl Walker<'_, '_> {
+             // fields a file's schema gives it (2024 and 2025) are numbers,
+             // flags and vectors, and none is a pointer (#2373).
              "GLine" | "GArc" | "GEllipse" | "GCurve" | "GNurbSpline" | "GPolyLine"
--            | "GPolyline" | "GPoint" | "GBiFlipControl" => {
--                self.result.excluded_non_surface_branches += 1
+-            | "GPolyline" | "GPoint" | "GBiFlipControl" | "GFlipControl" => {
 +            | "GPolyline" | "GPoint" => {
+                 if matches!(
+                     self.graph.objects[index].class_name.as_str(),
+                     "GLine" | "GArc"
+                 ) {
+                     self.record_site_curve(index, matrix);
+                 }
 +                self.result.excluded_non_surface_branches += 1;
 +                self.record_curves(index, matrix);
++            }
++            "GText" | "GBiFlipControl" | "GFlipControl" => {
+                 self.result.excluded_non_surface_branches += 1
              }
-+            "GBiFlipControl" => self.result.excluded_non_surface_branches += 1,
+-            "GText" => self.result.excluded_non_surface_branches += 1,
              other => return Err(format!("unsupported reachable graphics class {other}")),
          }
          Ok(())
@@ -2085,10 +1758,10 @@ index f04c5d5..edbce83 100644
 +        seen.remove(&index);
 +        result
 +    }
-     /// Whether a `GInstance` whose `m_bHasScale` is set names an
-     /// `InstanceInfo` of the older schema (no `m_GRepId`, the three fields
-     /// `default_representation` accepts) whose 3x3 matrix is a rotation, the
-@@ -680,6 +839,30 @@ fn graphics_visibility(flags: u64) -> u8 {
+     /// Samples one `GLine` or `GArc` leaf when [`site_markings`] asked for
+     /// the curves and the leaf is a tagged visible model line (issue #2424
+     /// carries the admission fields). Nothing is recorded otherwise.
+@@ -1026,6 +1186,18 @@ fn graphics_visibility(flags: u64) -> u8 {
          2
      }
  }
@@ -2104,23 +1777,11 @@ index f04c5d5..edbce83 100644
 +        }
 +    }
 +}
-+/// Applies a row-major affine matrix to a point.
-+fn apply(m: GraphicsTransform, p: [f64; 3]) -> [f64; 3] {
-+    std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
-+}
-+fn json_triple(v: &Fv) -> Option<[f64; 3]> {
-+    let a = v.as_array().filter(|a| a.len() == 3)?;
-+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
-+}
-+fn json_pair(v: &Fv) -> Option<[f64; 2]> {
-+    let a = v.as_array().filter(|a| a.len() == 2)?;
-+    Some([a[0].as_f64()?, a[1].as_f64()?])
-+}
- fn read_transform(v: &Fv) -> Result<GraphicsTransform, String> {
-     let rows = v["m_3x3"]
-         .as_array()
+ /// Applies a row-major affine matrix to a point.
+ fn apply(m: GraphicsTransform, p: [f64; 3]) -> [f64; 3] {
+     std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
 diff --git a/src/research/native_index.rs b/src/research/native_index.rs
-index 6b500fb..06ad279 100644
+index a8709eb8..f0c5d580 100644
 --- a/src/research/native_index.rs
 +++ b/src/research/native_index.rs
 @@ -7,6 +7,7 @@ use anyhow::{Result, ensure};
@@ -2131,17 +1792,17 @@ index 6b500fb..06ad279 100644
  
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct Increment {
-@@ -490,7 +491,8 @@ fn leaf_value(
+@@ -550,7 +551,8 @@ fn leaf_value(
  }
  /// Decode the schema-defined ElemRec array from its true root cursor, followed
  /// by graveyard records, flags, deferred IdentifierSource and exact terminator.
 -/// Original suffixes may repeat; current ElementIds must be unique.
 +/// Original suffixes may repeat; of two rows with one current ElementId, the one
-+/// changed last is kept.
- pub fn parse(index: &[u8], registry: &Registry, episodes: &[String]) -> Result<ProjectIndex> {
-     ensure!(index.len() >= 6, "short project element index");
-     let tag = u16::from_le_bytes(index[..2].try_into()?);
-@@ -585,10 +587,18 @@ pub fn parse(index: &[u8], registry: &Registry, episodes: &[String]) -> Result<P
++/// changed last is kept (Rodeo).
+ pub fn parse(
+     index: &[u8],
+     registry: &Registry,
+@@ -650,10 +652,18 @@ pub fn parse(
              partition_id,
              unique_id,
          };
@@ -2164,59 +1825,8 @@ index 6b500fb..06ad279 100644
      }
      let mut pos = end;
      let read_u32 = |pos: &mut usize| -> Result<u32> {
-diff --git a/src/research/native_parameters.rs b/src/research/native_parameters.rs
-index 2cefddd..1b80403 100644
---- a/src/research/native_parameters.rs
-+++ b/src/research/native_parameters.rs
-@@ -574,6 +574,11 @@ struct Cursor<'a> {
-     limits: GraphLimits,
-     /// The fields a projected decode keeps ([`decode_graph_projected`]).
-     keep: Option<&'a [&'a str]>,
-+    /// The plans this decode has used, by class tag. A cursor's registry and
-+    /// keep never change, so a plan found here is the one the shared cache
-+    /// would return; this skips the cache's key hash and its keep comparison
-+    /// for every object (the memcmp that was most of `class_in`'s time).
-+    memo: Vec<(u16, Rc<ClassPlan>)>,
- }
- impl<'a> Cursor<'a> {
-     fn new(
-@@ -597,10 +602,12 @@ impl<'a> Cursor<'a> {
-             plans,
-             limits,
-             keep: None,
-+            memo: Vec::new(),
-         }
-     }
-     fn with_keep(mut self, keep: Option<&'a [&'a str]>) -> Self {
-         self.keep = keep;
-+        self.memo.clear();
-         self
-     }
-     fn take(&mut self, n: usize) -> Result<&[u8]> {
-@@ -927,6 +934,21 @@ impl<'a> Cursor<'a> {
-     /// The class `tag`'s [`ClassPlan`], made on first use by any decode that
-     /// shares this cursor's [`PlanCache`].
-     fn plan(&mut self, tag: u16, depth: usize) -> Result<Rc<ClassPlan>> {
-+        if let Some((_, plan)) = self.memo.iter().find(|(t, _)| *t == tag) {
-+            // The same check the shared cache's hit makes (the chain's own depth).
-+            ensure!(
-+                depth + plan.lineage.len() - 1 < self.limits.max_depth,
-+                "native class recursion budget exceeded"
-+            );
-+            return Ok(Rc::clone(plan));
-+        }
-+        let plan = self.plan_shared(tag, depth)?;
-+        if self.memo.len() < 256 {
-+            self.memo.push((tag, Rc::clone(&plan)));
-+        }
-+        Ok(plan)
-+    }
-+    fn plan_shared(&mut self, tag: u16, depth: usize) -> Result<Rc<ClassPlan>> {
-         let key = (
-             tag,
-             self.keep.map_or(0, |keep| keep.as_ptr() as usize),
 diff --git a/src/research/native_parametric_mesh.rs b/src/research/native_parametric_mesh.rs
-index 1fd006e..f16dcee 100644
+index fcc3da5d..8ef5cb86 100644
 --- a/src/research/native_parametric_mesh.rs
 +++ b/src/research/native_parametric_mesh.rs
 @@ -1,7 +1,7 @@
@@ -2527,7 +2137,7 @@ index 1fd006e..f16dcee 100644
      }
  }
  
-@@ -1104,12 +1389,7 @@ fn loop_polygon_within(
+@@ -1174,12 +1459,7 @@ fn loop_polygon_within(
  /// the parameters from `lo` to `hi`, never less: the farthest of 64 equal steps' ends,
  /// and half a step's length of the most the point can move (`speed`, the length of the
  /// profile's derivative at most) added, since the farthest point can lie between two.
@@ -2541,7 +2151,7 @@ index 1fd006e..f16dcee 100644
      const STEPS: usize = 64;
      let reach = (0..=STEPS)
          .map(|i| {
-@@ -1161,7 +1441,6 @@ fn trim_steps(rings: &[Vec<[f64; 2]>]) -> Vec<f64> {
+@@ -1231,7 +1511,6 @@ fn trim_steps(rings: &[Vec<[f64; 2]>]) -> Vec<f64> {
  /// cells: strips between the `u` knots (every trim point's `u` is one) cut across at
  /// the chord's `v` steps and at those of the trim's steps (`trim_steps`).
  pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
@@ -2549,7 +2159,7 @@ index 1fd006e..f16dcee 100644
      use crate::native_saved_mesh::pointer;
      let f = g.objects.get(fi).context("face index")?;
      ensure!(f.class_name == "Face", "not Face");
-@@ -1295,7 +1574,7 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
+@@ -1365,7 +1644,7 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
          }
      );
      ensure!(
@@ -2558,7 +2168,7 @@ index 1fd006e..f16dcee 100644
          "unqualified collapsed ruled trim"
      );
      let polygons = if rectangular {
-@@ -1360,6 +1639,9 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
+@@ -1430,6 +1709,9 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
          // One step across the face: its grid is the knots added below, every node
          // parameter in it and the cuts the curvature of its patches asks for (RE-460).
          ParametricSurface::HermiteSurf { .. } => (max[0] - min[0], max[1] - min[1]),
@@ -2568,7 +2178,7 @@ index 1fd006e..f16dcee 100644
          ParametricSurface::RuledSurf {
              profile1, profile2, ..
          } => {
-@@ -1427,7 +1709,14 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
+@@ -1499,7 +1781,14 @@ pub fn face_grid(g: &ObjectGraph, fi: usize) -> Result<FaceGrid> {
                      let mixed = length(std::array::from_fn(|k| da[k] - db[k]));
                      n = n.max((mixed / CHORD).sqrt().ceil()).max(na).max(nb);
                  }
@@ -2584,7 +2194,7 @@ index 1fd006e..f16dcee 100644
              } else {
                  // Each face takes the grid its own surface needs. Its generators are
                  // straight, so a neighbour's finer grid along a shared generator
-@@ -1596,12 +1885,60 @@ pub fn face(g: &ObjectGraph, fi: usize) -> Result<FaceMesh> {
+@@ -1670,12 +1959,60 @@ pub fn face(g: &ObjectGraph, fi: usize) -> Result<FaceMesh> {
  }
  
  pub(crate) fn face_with_perimeter_evidence(g: &ObjectGraph, fi: usize) -> Result<(FaceMesh, bool)> {
@@ -2652,10 +2262,10 @@ index 1fd006e..f16dcee 100644
  
  pub(crate) fn face_from_mesh(
 diff --git a/src/research/native_parametric_surface.rs b/src/research/native_parametric_surface.rs
-index e240868..16307ab 100644
+index 480e9d81..f95deaa2 100644
 --- a/src/research/native_parametric_surface.rs
 +++ b/src/research/native_parametric_surface.rs
-@@ -402,6 +402,21 @@ pub enum ParametricSurface {
+@@ -522,6 +522,21 @@ pub enum ParametricSurface {
          envelope: [[f64; 2]; 2],
          orient: bool,
      },
@@ -2677,7 +2287,7 @@ index e240868..16307ab 100644
      /// A bicubic Hermite spline surface (RE-460, `HermiteSurf`): `u` and `v` are
      /// the parameters of its grid and `nodes` holds one node at each crossing, the
      /// node of `(iu, iv)` at `iv * u.len() + iu`. Each cell is the bicubic Hermite
-@@ -466,12 +481,19 @@ impl ParametricSurface {
+@@ -586,12 +601,19 @@ impl ParametricSurface {
                  let profile1 = profile("m_pProfileCurve1", "m_Point1")?;
                  let profile2 = profile("m_pProfileCurve2", "m_Point2")?;
                  if matches!(profile1, Curve::Point(_)) || matches!(profile2, Curve::Point(_)) {
@@ -2702,7 +2312,7 @@ index e240868..16307ab 100644
                          "unqualified collapsed ruled profiles"
                      );
                  }
-@@ -575,12 +597,25 @@ impl ParametricSurface {
+@@ -695,12 +717,25 @@ impl ParametricSurface {
              name => bail!("unsupported parametric surface {name}"),
          }
      }
@@ -2729,7 +2339,7 @@ index e240868..16307ab 100644
          }
      }
      pub fn orientation(&self) -> bool {
-@@ -588,7 +623,8 @@ impl ParametricSurface {
+@@ -708,7 +743,8 @@ impl ParametricSurface {
              Self::SurfRev { orient, .. }
              | Self::RuledSurf { orient, .. }
              | Self::ConeSurf { orient, .. }
@@ -2739,7 +2349,7 @@ index e240868..16307ab 100644
          }
      }
      pub fn evaluate(&self, u: f64, v: f64) -> Result<Point> {
-@@ -651,6 +687,20 @@ impl ParametricSurface {
+@@ -771,6 +807,20 @@ impl ParametricSurface {
                  nodes,
                  ..
              } => hermite_eval(grid_u, grid_v, nodes, u, v).0,
@@ -2760,7 +2370,7 @@ index e240868..16307ab 100644
          })
      }
      /// Certify that the isoparametric trim between two parameters fits inside
-@@ -776,6 +826,19 @@ impl ParametricSurface {
+@@ -896,6 +946,19 @@ impl ParametricSurface {
              ensure!(l > 1e-12, "surface normal is singular");
              return Ok(mul(n, if *orient { 1. / l } else { -1. / l }));
          }
@@ -2780,7 +2390,7 @@ index e240868..16307ab 100644
          if let Self::HermiteSurf {
              u: grid_u,
              v: grid_v,
-@@ -921,6 +984,62 @@ fn c_range(c: &Curve) -> [f64; 2] {
+@@ -1041,6 +1104,62 @@ fn c_range(c: &Curve) -> [f64; 2] {
      c.range()
  }
  
@@ -2793,7 +2403,7 @@ index e240868..16307ab 100644
 +            Self::Point(_) | Self::Line { .. } => 0.,
 +            Self::Arc { radius, .. } => *radius,
 +            Self::Ellipse { x_len, y_len, .. } => x_len.max(*y_len),
-+            Self::Hermite { .. } => {
++            Self::Hermite { .. } | Self::Nurbs { .. } => {
 +                let range = self.range();
 +                let (a, b) = (range[0], range[1]);
 +                if !(b > a) {
@@ -2845,7 +2455,7 @@ index e240868..16307ab 100644
  
 diff --git a/src/research/native_parametric_trim.rs b/src/research/native_parametric_trim.rs
 new file mode 100644
-index 0000000..22ca847
+index 00000000..22ca8479
 --- /dev/null
 +++ b/src/research/native_parametric_trim.rs
 @@ -0,0 +1,1921 @@
@@ -4772,7 +4382,7 @@ index 0000000..22ca847
 +}
 diff --git a/src/research/native_rails.rs b/src/research/native_rails.rs
 new file mode 100644
-index 0000000..3a57f05
+index 00000000..3a57f050
 --- /dev/null
 +++ b/src/research/native_rails.rs
 @@ -0,0 +1,924 @@
@@ -5701,12 +5311,12 @@ index 0000000..3a57f05
 +    }
 +}
 diff --git a/src/research/native_saved_mesh.rs b/src/research/native_saved_mesh.rs
-index dce4449..471f6fe 100644
+index 0b4f3ec1..f650500b 100644
 --- a/src/research/native_saved_mesh.rs
 +++ b/src/research/native_saved_mesh.rs
-@@ -1,9 +1,11 @@
- //! Tessellation of bounded saved planar and cylindrical BRep faces. No application or vendor runtime.
+@@ -2,9 +2,11 @@
  use crate::graph_value::Fv;
+ use crate::native_graphics_traversal::Placed;
  use crate::native_parameters::ObjectGraph;
 +use crate::native_parametric_mesh::VISUAL;
 +use crate::vector_math::distance;
@@ -5716,8 +5326,8 @@ index dce4449..471f6fe 100644
 +use std::collections::{BTreeMap, BTreeSet, HashMap};
  use std::sync::OnceLock;
  
- pub(crate) mod recovery;
-@@ -850,7 +852,7 @@ fn single_saved_plane_endpoint(
+ pub(crate) mod level_faces;
+@@ -856,7 +858,7 @@ fn single_saved_plane_endpoint(
      }
      let mut chosen = None;
      for (i, (&a, &b)) in curved.iter().zip(planar).enumerate() {
@@ -5726,7 +5336,7 @@ index dce4449..471f6fe 100644
          if !d.is_finite() {
              return None;
          }
-@@ -1000,6 +1002,49 @@ fn refined_plane_edge(
+@@ -1006,6 +1008,49 @@ fn refined_plane_edge(
      plane_side: usize,
      original: Vec<[f64; 2]>,
      limit: usize,
@@ -5776,7 +5386,7 @@ index dce4449..471f6fe 100644
  ) -> Result<Vec<[f64; 2]>> {
      let edge = &g.objects[edge_index];
      let faces = edge.fields["m_pFace"]
-@@ -1064,7 +1109,15 @@ fn refined_plane_edge(
+@@ -1071,7 +1116,15 @@ fn refined_plane_edge(
          });
          (us, vs, eval)
      } else {
@@ -5793,7 +5403,7 @@ index dce4449..471f6fe 100644
          saved_chords = grid.chord_edges.contains(&edge_index);
          if let Some(&sample) = grid.anchored_edges.get(&edge_index) {
              ensure!(
-@@ -1127,10 +1180,16 @@ fn refined_plane_edge(
+@@ -1134,10 +1187,16 @@ fn refined_plane_edge(
              .sum::<f64>();
          (p, residual)
      };
@@ -5811,7 +5421,7 @@ index dce4449..471f6fe 100644
              "shared curved edge leaves adjacent plane"
          );
          Ok(p)
-@@ -1832,6 +1891,13 @@ fn joined_ring_keeping(
+@@ -1947,6 +2006,13 @@ fn joined_ring_keeping(
              }
          }
      }
@@ -5825,7 +5435,7 @@ index dce4449..471f6fe 100644
      let mut out = output.context("disconnected UV boundary")?;
      out.dedup_by(|a, b| close(*a, *b));
      ensure!(
-@@ -1841,6 +1907,36 @@ fn joined_ring_keeping(
+@@ -1956,6 +2022,36 @@ fn joined_ring_keeping(
      Ok(out)
  }
  
@@ -5862,7 +5472,7 @@ index dce4449..471f6fe 100644
  /// Two ends of a ring's edges this close along the surface, in feet, are one point (#2085):
  /// 0.003 mm, which takes in the gaps of the BIM4LCA office mullions (3e-6 ft) and walls
  /// (2e-7 ft) whose bodies and quantities then match Revit's export. Wider gaps stay
-@@ -2472,7 +2568,11 @@ fn face_indexed(
+@@ -2790,7 +2886,11 @@ fn face_indexed(
          *evidence = Some(evidence.unwrap_or(false) || repaired);
          return Ok(Some(mesh));
      }
@@ -5875,12 +5485,12 @@ index dce4449..471f6fe 100644
          return Ok(Some(crate::native_parametric_mesh::face(g, fi)?));
      }
      ensure!(
-@@ -2780,6 +2880,119 @@ pub fn cylinder_face(
-     g: &ObjectGraph,
+@@ -3536,6 +3636,120 @@ fn cylinder_face_with_shared_edges(
      fi: usize,
      profile: CylinderTessellationProfile,
+     plans: &mut SharedStripEdges,
 +) -> Result<FaceMesh> {
-+    match cylinder_face_upstream(g, fi, profile) {
++    match cylinder_face_upstream(g, fi, profile, plans) {
 +        Ok(mesh) => Ok(mesh),
 +        // Rodeo's retry: a cylinder face with holes the bands refuse is meshed
 +        // through the trimmed-face mesher, with its rings in UV.
@@ -5992,11 +5602,12 @@ index dce4449..471f6fe 100644
 +    g: &ObjectGraph,
 +    fi: usize,
 +    profile: CylinderTessellationProfile,
++    plans: &mut SharedStripEdges,
  ) -> Result<FaceMesh> {
      ensure!(
          profile.chord_error.is_finite() && profile.chord_error > 0.,
-@@ -3349,6 +3562,16 @@ pub struct GraphicsMeshes {
-     pub excluded_non_surface_branches: usize,
+@@ -4349,6 +4563,16 @@ pub struct GraphicsMeshes {
+     pub excluded_rendered_assets: usize,
      #[serde(default)]
      pub profile_observations: Vec<String>,
 +    /// Faces Rodeo's retry drew by its own fallbacks (the trimmed-face mesher,
@@ -6009,13 +5620,13 @@ index dce4449..471f6fe 100644
 +    /// refused it.
 +    #[serde(default)]
 +    pub seam_admitted_shell: bool,
- }
- /// Decode selected saved graphics. Positions and normals are in the owning
- /// document frame; length units remain Revit internal feet.
-@@ -3498,18 +3721,53 @@ fn graphics_impl<'a>(
-         let mut hermite_perimeter = None;
-         let result = (|| -> Result<()> {
-             if obj.class_name == "Geometry" {
+     /// What placed the primitives, in their order: the first instance on the way to a carrier,
+     /// and how many primitives there are up to that carrier's last (RE-642).
+     #[serde(skip)]
+@@ -4513,17 +4737,68 @@ pub(crate) fn graphics_impl<'a>(
+                 };
+                 let prior_unbounded = out.unbounded_faces;
+                 let prior_empty_trim = out.empty_trim_faces;
 +                // Rodeo's retry meshes the geometry's faces together, so that a
 +                // split one face plans on a shared edge goes into both.
 +                let mut retry_faces = if crate::research::native_parametric_surface::new_rules() {
@@ -6026,15 +5637,26 @@ index dce4449..471f6fe 100644
 +                    {
 +                        ids.push(index.resolve(oi, ptr)?.context("null geometry face")?);
 +                    }
-+                    Some(
-+                        geometry_face_meshes(
-+                            g,
-+                            index,
-+                            &ids,
-+                            recover_hermite.then_some(&mut hermite_perimeter),
-+                        )?
-+                        .into_iter(),
-+                    )
++                    let meshed = geometry_face_meshes(
++                        g,
++                        index,
++                        &ids,
++                        recover_hermite.then_some(&mut hermite_perimeter),
++                    );
++                    if recover_planar_corner
++                        && meshed
++                            .as_ref()
++                            .is_err_and(|error| error.to_string() == "disconnected UV boundary")
++                    {
++                        if let Ok(meshes) = planar_corner::repair(g, index, oi) {
++                            decoded = meshes.into_iter().map(primitive).collect();
++                            for p in &mut decoded {
++                                transform(p, selected.world_transform)?;
++                            }
++                            return Ok(());
++                        }
++                    }
++                    Some(meshed?.into_iter())
 +                } else {
 +                    None
 +                };
@@ -6043,26 +5665,43 @@ index dce4449..471f6fe 100644
                      .context("geometry faces")?
                  {
                      let fi = index.resolve(oi, ptr)?.context("null geometry face")?;
--                    match face_indexed(
+-                    let mesh = face_with_regions(
 -                        g,
 -                        index,
 -                        fi,
 -                        recover_hermite.then_some(&mut hermite_perimeter),
--                    )? {
-+                    let (face_mesh, fallback) = match retry_faces.as_mut() {
-+                        Some(it) => it.next().context("retry face")?.1,
+-                    );
++                    let (mesh, fallback) = match retry_faces.as_mut() {
++                        Some(it) => {
++                            let (mesh, fallback) = it.next().context("retry face")?.1;
++                            // The regions of a face the retry's own rules did not draw.
++                            let regions = if fallback {
++                                Vec::new()
++                            } else {
++                                face_region_meshes(g, index, fi)
++                                    .ok()
++                                    .flatten()
++                                    .map_or_else(Vec::new, |(_, regions)| regions)
++                            };
++                            (Ok(mesh.map(|whole| (whole, regions))), fallback)
++                        }
 +                        None => (
-+                            face_indexed(
++                            face_with_regions(
 +                                g,
 +                                index,
 +                                fi,
 +                                recover_hermite.then_some(&mut hermite_perimeter),
-+                            )?,
++                            ),
 +                            false,
 +                        ),
 +                    };
-+                    match face_mesh {
-                         Some(m) => {
+                     if recover_planar_corner
+                         && mesh
+                             .as_ref()
+@@ -4538,6 +4813,12 @@ pub(crate) fn graphics_impl<'a>(
+                     }
+                     match mesh? {
+                         Some((whole, regions)) => {
 +                            if fallback
 +                                || (crate::research::native_parametric_surface::new_rules()
 +                                    && crate::native_parametric_mesh::is_new_path_face(g, fi)?)
@@ -6072,7 +5711,7 @@ index dce4449..471f6fe 100644
                              let face = &g.objects[fi];
                              if let Some(si) = index.resolve(fi, &face.fields["m_pSurf"])? {
                                  let surface = &g.objects[si];
-@@ -3690,8 +3948,602 @@ fn graphics_impl<'a>(
+@@ -4723,8 +5004,602 @@ pub(crate) fn graphics_impl<'a>(
          out.diagnostics
              .push("Hermite surface outside the coordinated repair scope".into());
      }
@@ -6676,7 +6315,7 @@ index dce4449..471f6fe 100644
      let a = [m[0][0], m[1][0], m[2][0]];
      let b = [m[0][1], m[1][1], m[2][1]];
 diff --git a/src/research/native_saved_scene.rs b/src/research/native_saved_scene.rs
-index 87bc6bc..a2108fa 100644
+index 92c4974f..b2901a0c 100644
 --- a/src/research/native_saved_scene.rs
 +++ b/src/research/native_saved_scene.rs
 @@ -3,6 +3,7 @@ use crate::{
@@ -6687,16 +6326,16 @@ index 87bc6bc..a2108fa 100644
      native_parameters::ObjectGraph,
      native_saved_mesh::{self, GraphicsMeshes, recovery::SavedMeshRecovery},
  };
-@@ -189,6 +190,8 @@ struct MeshRun<'a> {
-     /// [`native_saved_mesh::graphics_pre2023`] (RE-342).
-     pre2023: bool,
+@@ -255,6 +256,8 @@ struct MeshRun<'a> {
+     /// model lines (#2424). None on every other read.
+     site_marking_ids: Option<&'a BTreeSet<u64>>,
      recovery: Option<SavedMeshRecovery>,
 +    /// Whether each element carries its `source` JSON and its graph sources' JSON.
 +    provenance: bool,
      control: &'a WalkerControl,
      /// Owners meshed so far, counted under a lock so the reports stay in
      /// order across workers.
-@@ -272,13 +275,22 @@ fn mesh_elements(
+@@ -340,13 +343,22 @@ fn mesh_elements(
                  let source = records
                      .get(id)
                      .ok_or_else(|| anyhow::anyhow!("graphics owner {id} was not decoded"))?;
@@ -6721,15 +6360,15 @@ index 87bc6bc..a2108fa 100644
              referenced_graph_sources,
              status: saved_element_status(&meshes).into(),
              meshes,
-@@ -430,6 +442,7 @@ fn extract_impl(
-         include_filtered,
+@@ -590,6 +602,7 @@ fn extract_impl(
          pre2023: file.layout_release()? < 2023,
+         site_marking_ids: None,
          recovery: None,
 +        provenance: true,
          control,
          done: &done,
          total,
-@@ -564,23 +577,36 @@ fn add_references(
+@@ -724,23 +737,36 @@ fn add_references(
  fn mesh_buffer(
      buffer: &mut BTreeMap<u64, Record>,
      run: &MeshRun<'_>,
@@ -6776,34 +6415,52 @@ index 87bc6bc..a2108fa 100644
      }
      buffer.clear();
      Ok(())
-@@ -624,7 +650,7 @@ pub fn extract_in_batches_with_control(
+@@ -784,7 +810,7 @@ pub fn extract_in_batches_with_control(
      options: &Options,
      detail_level: i64,
      control: &WalkerControl,
 -    visit: impl FnMut(SavedElement) -> Result<()>,
 +    visit: impl FnMut(SavedElement, &dyn Fn(f64) -> Option<CurveReading>) -> Result<()>,
  ) -> Result<()> {
-     extract_in_batches_with_recovery(file, options, detail_level, control, None, visit)
- }
-@@ -635,7 +661,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+     extract_in_batches_with_recovery(
+         file,
+@@ -805,7 +831,7 @@ pub fn extract_rendered_assets_with_control(
+     options: &Options,
      detail_level: i64,
      control: &WalkerControl,
+-    visit: impl FnMut(SavedElement) -> Result<()>,
++    mut visit: impl FnMut(SavedElement) -> Result<()>,
+ ) -> Result<()> {
+     extract_in_batches_with_recovery(
+         file,
+@@ -817,7 +843,7 @@ pub fn extract_rendered_assets_with_control(
+             rendered_assets: true,
+             ..BatchPass::default()
+         },
+-        visit,
++        |element, _| visit(element),
+     )
+ }
+ 
+@@ -831,7 +857,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+     control: &WalkerControl,
      recovery: Option<SavedMeshRecovery>,
+     pass: BatchPass<'_>,
 -    mut visit: impl FnMut(SavedElement) -> Result<()>,
 +    mut visit: impl FnMut(SavedElement, &dyn Fn(f64) -> Option<CurveReading>) -> Result<()>,
  ) -> Result<()> {
      ensure!(
          (1..=3).contains(&detail_level),
-@@ -645,7 +671,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -841,7 +867,7 @@ pub(crate) fn extract_in_batches_with_recovery(
      control.report(Stage::SavedGraphics, 0, None);
      let mut opts = options.clone();
      opts.channels = BTreeSet::from([103]);
 -    opts.record_extras = true;
 +    opts.record_extras = options.saved_element_provenance;
-     opts.graph_fields = Some(saved_graphics_fields);
+     let site_lines = pass.site_marking_ids.is_some_and(|ids| !ids.is_empty());
+     opts.graph_fields = Some(graphics_fields(pass.rendered_assets, site_lines));
      // The pass walks the partitions once for each batch it reads. It inflates
-     // them as it walks and the handle keeps no copy of them, which at this
-@@ -665,6 +691,10 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -862,6 +888,10 @@ pub(crate) fn extract_in_batches_with_recovery(
          index_only.selected_classes = BTreeSet::from([String::new()]);
          index_only.graph_classes = Some(BTreeSet::new());
          let indexed = native_document::extract_graphs(file, &index_only, |_| Ok(()));
@@ -6814,15 +6471,15 @@ index 87bc6bc..a2108fa 100644
          opts.uncached_partitions = true;
          file.release_inflated_partitions();
          // A file the read refuses is refused by the pass, with the copies let
-@@ -739,6 +769,7 @@ pub(crate) fn extract_in_batches_with_recovery(
-         include_filtered: false,
+@@ -938,6 +968,7 @@ pub(crate) fn extract_in_batches_with_recovery(
          pre2023: file.layout_release()? < 2023,
+         site_marking_ids: pass.site_marking_ids,
          recovery,
 +        provenance: options.saved_element_provenance,
          control,
          done: &done,
          total,
-@@ -851,16 +882,29 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -1050,16 +1081,29 @@ pub(crate) fn extract_in_batches_with_recovery(
                  &mut wanted,
              );
          }
@@ -6861,169 +6518,8 @@ index 87bc6bc..a2108fa 100644
          }
          // The batch's owners are meshed: their graphs go with its symbols,
          // those another owner names excepted.
-diff --git a/src/research/partition_level_records.rs b/src/research/partition_level_records.rs
-index 38512e8..aee2d9c 100644
---- a/src/research/partition_level_records.rs
-+++ b/src/research/partition_level_records.rs
-@@ -670,30 +670,76 @@ fn find_name_blocks_sized(
-     id_len: usize,
-     run_len: usize,
- ) -> Vec<NameElevationBlock> {
--    // Each run of `0xff` at least `run_len` long, decoded at the run's
--    // first byte. The search jumps to the next such run rather than
--    // stepping every byte; walking back from the hit finds where the run
--    // starts, never before the previous run's end.
--    let mut out = Vec::new();
--    let run = vec![0xffu8; run_len];
--    let finder = memchr::memmem::Finder::new(&run);
-+    let runs = ff_run_starts(buf, run_len);
-+    name_blocks_in_runs(buf, &runs, declared_ids, marker, id_len, run_len)
-+}
-+
-+/// Start of every maximal run of `0xff` at least `run_len` bytes long in
-+/// `buf`, in order. The run list depends only on the bytes and `run_len`,
-+/// so a caller that scans one partition more than once keeps it
-+/// ([`RevitFile::ff_run_starts`]).
-+///
-+/// A window of `run_len` bytes can hold a qualifying run only if its last
-+/// byte is `0xff`, so a window whose last byte is not is skipped whole.
-+/// The run found at a window is extended both ways over its maximal
-+/// extent; the scan resumes past that extent, as no run starts inside it.
-+pub(crate) fn ff_run_starts(buf: &[u8], run_len: usize) -> Vec<usize> {
-+    let mut starts = Vec::new();
-+    let n = buf.len();
-+    if run_len == 0 || run_len > n {
-+        return starts;
-+    }
-     let mut index = 0usize;
--    while let Some(found) = finder.find(&buf[index..]) {
--        let mut run_start = index + found;
-+    while index + run_len <= n {
-+        let last = index + run_len - 1;
-+        if buf[last] != 0xff {
-+            index = last + 1;
-+            continue;
-+        }
-+        let mut run_start = last;
-         while run_start > index && buf[run_start - 1] == 0xff {
-             run_start -= 1;
-         }
--        index = run_start;
--        while index < buf.len() && buf[index] == 0xff {
--            index += 1;
-+        let run_end = ff_run_end(buf, last + 1);
-+        if run_end - run_start >= run_len {
-+            starts.push(run_start);
-         }
--        if let Some(block) =
--            decode_name_block(buf, run_start, declared_ids, marker, id_len, run_len)
--        {
--            out.push(block);
-+        index = run_end;
-+    }
-+    starts
-+}
-+
-+/// The first index at or after `from` whose byte is not `0xff` (or the
-+/// length of `buf`), taking eight bytes at a time through full runs.
-+fn ff_run_end(buf: &[u8], mut from: usize) -> usize {
-+    while from + 8 <= buf.len() {
-+        let word = u64::from_le_bytes(buf[from..from + 8].try_into().unwrap_or([0; 8]));
-+        if word != u64::MAX {
-+            break;
-         }
-+        from += 8;
-     }
--    out
-+    while from < buf.len() && buf[from] == 0xff {
-+        from += 1;
-+    }
-+    from
-+}
-+
-+/// [`find_name_blocks_sized`] over the runs `runs` of `buf` from
-+/// [`ff_run_starts`] at the same `run_len`, each decoded at its start.
-+pub(crate) fn name_blocks_in_runs(
-+    buf: &[u8],
-+    runs: &[usize],
-+    declared_ids: &BTreeSet<u32>,
-+    marker: &[u8],
-+    id_len: usize,
-+    run_len: usize,
-+) -> Vec<NameElevationBlock> {
-+    runs.iter()
-+        .filter_map(|&run_start| {
-+            decode_name_block(buf, run_start, declared_ids, marker, id_len, run_len)
-+        })
-+        .collect()
- }
- 
- /// The Levels of `level_ids` whose name block names an owner: the
-@@ -902,6 +948,8 @@ pub fn find_level_records_2023(
-         marker,
-         0,
-         EnclosedLevels::default(),
-+        // No enclosed frame is looked for, so no name block is read.
-+        &[],
-     )
- }
- 
-@@ -925,6 +973,7 @@ fn find_level_records_32(
-     marker: &[u8; 6],
-     shortfall: usize,
-     enclosed: EnclosedLevels,
-+    name_runs: &[usize],
- ) -> Vec<PartitionLevelRecord> {
-     use crate::partition_element_records::PLACEMENT_KIND_INSTANCE;
-     let needle = (OST_LEVELS as u64).to_le_bytes();
-@@ -983,8 +1032,9 @@ fn find_level_records_32(
-                 enclosed
-                     .name_marker
-                     .map(|name_marker| {
--                        find_name_blocks_sized(
-+                        name_blocks_in_runs(
-                             buf,
-+                            name_runs,
-                             declared_ids,
-                             &name_marker,
-                             4,
-@@ -1067,6 +1117,14 @@ fn level_records(
-             let Ok(inflated) = rf.inflated_partition(&stream) else {
-                 continue;
-             };
-+            // The enclosed-frame join reads the partition's name blocks, which
-+            // start at its 0xff runs: only where such a frame can be taken.
-+            let name_runs = if enclosed.level_tag.is_some() && enclosed.name_marker.is_some() {
-+                rf.ff_run_starts(&stream, OWNER_SENTINEL_RUN_LEN_2023)
-+                    .unwrap_or_default()
-+            } else {
-+                Default::default()
-+            };
-             records.extend(find_level_records_32(
-                 &stream,
-                 inflated.bytes(),
-@@ -1075,6 +1133,7 @@ fn level_records(
-                 &marker,
-                 crate::partition_element_records_2023::envelope_shortfall(revit_version),
-                 enclosed,
-+                &name_runs,
-             ));
-         }
-         if revit_version < 2019 {
-@@ -1153,8 +1212,10 @@ pub fn scan_partition_levels(
-         let buf = inflated.bytes();
-         if crate::partition_element_records_2023::is_32bit_release(revit_version) {
-             // No Level inside another element is measured on 2015 to 2023.
--            blocks.extend(find_name_blocks_sized(
-+            let runs = rf.ff_run_starts(&stream, OWNER_SENTINEL_RUN_LEN_2023)?;
-+            blocks.extend(name_blocks_in_runs(
-                 buf,
-+                &runs,
-                 declared_ids,
-                 &marker,
-                 4,
 diff --git a/src/research/partition_room_parameters.rs b/src/research/partition_room_parameters.rs
-index 788ce33..e886630 100644
+index c4f13da4..6786d990 100644
 --- a/src/research/partition_room_parameters.rs
 +++ b/src/research/partition_room_parameters.rs
 @@ -180,7 +180,13 @@ pub fn find_room_parameters(
@@ -7041,7 +6537,7 @@ index 788ce33..e886630 100644
          let Some(raw) = le_bytes::u64_at(buf, owner_at) else {
              continue;
          };
-@@ -372,6 +378,13 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
+@@ -347,6 +353,13 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
      let mut out = Vec::new();
      let mut p = 0;
      while p + DATA_OBJECT_HEADER <= buf.len() {
@@ -7055,7 +6551,7 @@ index 788ce33..e886630 100644
          let size = u32_at(p + 12) as usize;
          // On a 32-bit target a size read from arbitrary bytes can carry the
          // end past `usize::MAX` (#836); such an object cannot be in `buf`.
-@@ -401,6 +414,103 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
+@@ -376,6 +389,103 @@ pub fn data_objects(buf: &[u8]) -> Vec<(usize, DataObject)> {
      out
  }
  

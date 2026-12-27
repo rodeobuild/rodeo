@@ -1,6 +1,6 @@
 // A Revit model as rvt-rs reads it (rvt-rs, Apache-2.0, a Rust reader compiled to WebAssembly): its levels, elements with
 // their geometry, materials and parameters, and a glTF of every element's body as rvt-rs draws it. The program loads the
-// WebAssembly (12.4 MB) and passes the loaded module in, as a big model takes many seconds in the browser, so it runs in
+// WebAssembly (16.8 MB) and passes the loaded module in, as a big model takes many seconds in the browser, so it runs in
 // a worker. Lengths are feet, z up, as rvt-rs keeps them; rvtBuilding.ts turns the model into Rodeo's.
 
 /** A parameter value as rvt-rs gives it. */
@@ -47,6 +47,9 @@ export interface RvtEntity {
   /** an ElementPropertySet's element and set */
   element?: number;
   set?: RvtPropertySet;
+  /** an Aggregate's: the element that is a whole of others (a stair, a beam system), and those */
+  whole?: number;
+  parts?: number[];
   /** a VoidOpening's, HostedCutOpening's or WallProfileOpening's host, and its host's ElementId */
   host?: number;
   tag?: string;
@@ -100,24 +103,23 @@ type Rvt = RvtModule;
 /** Reads a Revit model with an initialised rvt-rs. */
 export function readWith(rvt: Rvt, bytes: Uint8Array, progress?: (step: string) => void): RvtRead {
   progress?.("Reading the Revit model");
-  // every element rvt-rs knows only by its box drawn from the mesh Revit saved for display (Revit 2023
+  // every element rvt-rs knows only by its box drawn from the mesh Revit saved for display (Revit 2015
   // to 2027: roofs, stair flights, furniture, mullions and the rest), else that box
   return open(rvt, bytes, "all", progress);
 }
 
 /**
- * readWith with only the doors and windows drawn from the meshes Revit saved (rvt-rs's own choice),
- * every other element it knows only by its box left as that box: the read that is left when
- * readWith traps. A Revit 2026 model under 200 MB filled the WebAssembly's whole 4 GB drawing
- * its boxed elements from their saved meshes and stopped after two minutes; read this way it took
- * 25 seconds. `rvt` must not be the instance that trapped: a trapped one is spent.
+ * readWith with only the doors and windows drawn from the meshes Revit saved, every other element
+ * it knows only by its box left as that box: the read that is left when readWith traps. A Revit
+ * 2026 model under 200 MB filled the WebAssembly's whole 4 GB drawing its boxed elements from
+ * their saved meshes and stopped after two minutes; read this way it took 25 seconds. `rvt` must not be the instance that trapped: a trapped one is spent.
  */
 export function readPlainWith(rvt: Rvt, bytes: Uint8Array, progress?: (step: string) => void): RvtRead {
   progress?.("Reading the Revit model again, with fewer of its meshes");
-  return { ...open(rvt, bytes, true, progress), plain: true };
+  return { ...open(rvt, bytes, "doors", progress), plain: true };
 }
 
-function open(rvt: Rvt, bytes: Uint8Array, savedMeshes: "all" | true, progress?: (step: string) => void): RvtRead {
+function open(rvt: Rvt, bytes: Uint8Array, savedMeshes: "all" | "doors", progress?: (step: string) => void): RvtRead {
   // savedProvenance: false, the editor reads nothing an element's source JSON or record digest carries
   const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes, largeModel: bytes.length > 256 * 1024 * 1024, savedProvenance: false }) as {
     model: RvtModel;
@@ -139,12 +141,30 @@ export function readerTrapped(err: unknown): boolean {
 }
 
 /**
+ * The elements (their places in the list) drawn as no more than the box of their record: not a floor or roof whose
+ * sketch is in that box, a room, or a stair or roof its parts draw. rvtBuilding.ts draws these see-through and says how
+ * many there are; only their second read (readDetailWith) could draw them.
+ */
+export function leftAsBoxes(model: RvtModel): Set<number> {
+  const wholes = new Set(model.entities.map((e) => (e.kind === "Aggregate" ? e.whole : undefined)));
+  const boxes = new Set<number>();
+  model.entities.forEach((e, i) => {
+    const props = e.property_set?.properties ?? [];
+    if (!/box/.test(String(props.find((p) => p.name === "BodySource")?.value.value ?? ""))) return;
+    if (e.ifc_type === "IFCSPACE" || !e.extrusion || wholes.has(i) || props.some((p) => p.name === "ProfileResolved" && p.value.value === true)) return;
+    boxes.add(i);
+  });
+  return boxes;
+}
+
+/**
  * `read` with the elements rvt-rs could draw in full only by its slow last pass (a spiral railing,
  * an appliance, a door) in place of the boxes it gave them, or null when there are none. `rvt` is
  * the build with that pass (vendor/rvt-rs-detail), which reads the file `bytes` again, so it runs
- * after the drawing is open; a model too large to read twice isn't. `glbWith` is the build that read
- * `read` and draws the model again: the detail build is an older rvt-rs, whose glTF writer draws
- * some of the newer one's bodies differently.
+ * after the drawing is open; a model too large to read twice isn't, nor one with no box left in it
+ * (leftAsBoxes: the second read of a 17 MB file takes 40 seconds, and most have none). `glbWith` is
+ * the build that read `read` and draws the model again: the detail build is an older rvt-rs, whose
+ * glTF writer draws some of the newer one's bodies differently.
  */
 export function readDetailWith(
   rvt: Pick<Rvt, "openRvtBytesWithDiagnosticsModeAndOpenLimits" | "modelToGlb">,
@@ -152,16 +172,16 @@ export function readDetailWith(
   read: RvtRead,
   glbWith: Pick<Rvt, "modelToGlb"> = rvt,
 ): { read: RvtRead; count: number } | null {
-  if (bytes.length > 256 * 1024 * 1024) return null;
+  const boxes = leftAsBoxes(read.model);
+  if (!boxes.size || bytes.length > 256 * 1024 * 1024) return null;
   const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes: "all", thirdPass: "only" }) as {
     replaced: { element_id: string; entity: RvtEntity }[];
   };
   const better = new Map(result.replaced.map((r) => [r.element_id, r.entity]));
   let count = 0;
-  const entities = read.model.entities.map((e) => {
+  const entities = read.model.entities.map((e, i) => {
     // only in place of a box: an element the opening build already drew in full keeps its body
-    const boxed = /box/.test(String(e.property_set?.properties.find((p) => p.name === "BodySource")?.value.value ?? ""));
-    const b = e.type_guid && boxed ? better.get(e.type_guid) : undefined;
+    const b = e.type_guid && boxes.has(i) ? better.get(e.type_guid) : undefined;
     if (b) count++;
     return b ?? e;
   });

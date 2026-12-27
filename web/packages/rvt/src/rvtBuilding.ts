@@ -15,6 +15,7 @@
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import { type Body, type BuildingModel, type BuildingObject, type Category, type Component, type Material, type Opening, type Property, type PropertySets, type Rgb, type Room, type Slab, type Wall } from "@rodeo.build/vwx/building";
+import { fullerGrids } from "./rvtModelGrids.ts";
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
@@ -22,6 +23,7 @@ import { facesOf, flatFaces, NO_WASM, faceCount } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import { wasm } from "./wasm.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
+import { wallBox, withPlainWalls } from "./rvtWalls.ts";
 import earcut from "earcut";
 import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulateBody, wallFrameOf } from "./rvtOpenings.ts";
 
@@ -34,12 +36,15 @@ const CATEGORIES: Readonly<Record<string, string>> = {
   IFCSLAB: "Floors",
   "IFCSLAB.ROOF": "Roofs",
   "IFCSLAB.LANDING": "Stairs",
+  "IFCSLAB.BASESLAB": "Structural Foundations",
   IFCROOF: "Roofs",
   IFCDOOR: "Doors",
   IFCWINDOW: "Windows",
   IFCCOLUMN: "Columns",
   IFCBEAM: "Structural Framing",
-  IFCMEMBER: "Curtain Wall Mullions",
+  IFCMEMBER: "Structural Framing",
+  "IFCMEMBER.MULLION": "Curtain Wall Mullions",
+  "IFCMEMBER.STRINGER": "Stairs",
   IFCPLATE: "Curtain Panels",
   IFCFOOTING: "Structural Foundations",
   IFCSTAIR: "Stairs",
@@ -47,7 +52,10 @@ const CATEGORIES: Readonly<Record<string, string>> = {
   IFCRAMP: "Ramps",
   IFCRAILING: "Railings",
   IFCCOVERING: "Ceilings",
+  "IFCCOVERING.INSULATION": "Insulation",
   IFCFURNITURE: "Furniture",
+  IFCSYSTEMFURNITUREELEMENT: "Furniture Systems",
+  IFCFLOWTERMINAL: "Plumbing Fixtures",
   IFCSANITARYTERMINAL: "Plumbing Fixtures",
   IFCWASTETERMINAL: "Plumbing Fixtures",
   IFCLIGHTFIXTURE: "Lighting Fixtures",
@@ -62,7 +70,14 @@ const CATEGORIES: Readonly<Record<string, string>> = {
   IFCTRANSPORTELEMENT: "Elevators",
   IFCSHADINGDEVICE: "Shading Devices",
   IFCREINFORCINGBAR: "Structural Rebar",
+  IFCELEMENTASSEMBLY: "Assemblies",
+  "IFCELEMENTASSEMBLY.BEAM_GRID": "Structural Beam Systems",
+  "IFCELEMENTASSEMBLY.TRUSS": "Structural Trusses",
+  "IFCCABLECARRIERSEGMENT.CONDUITSEGMENT": "Conduits",
+  "IFCCABLECARRIERSEGMENT.CABLETRAYSEGMENT": "Cable Trays",
+  IFCGEOGRAPHICELEMENT: "Site",
   IFCSPACE: "Rooms",
+  "IFCSPACE.NOTDEFINED": "Spaces",
   IFCBUILDINGELEMENTPROXY: "Generic Models",
 };
 
@@ -76,9 +91,6 @@ export function readingNote(name: string): boolean {
 
 /** rvt-rs's own notes on how it read an element, which aren't the element's parameters. */
 const READING_NOTE = /(Source|Resolved|Stream)$|^Join|ElementId$|^BoundingBox|^RevitClass$/;
-
-/** How far a wall's box may be thicker than its own thickness before it is taken to run on a slant inside it, ft. */
-const SLANT_SLACK = 0.1;
 
 /**
  * The grids of a file as the drawing shows them (rvtRecordGrids.ts): a "Grids" class with one line per
@@ -132,7 +144,8 @@ export function levelsClash(levels: readonly { elevation_feet: number }[]): bool
 }
 
 /**
- * The building model of a Revit read. `ifc` gives the IFC STEP text of the model (rvt-rs's modelToIfcStep),
+ * The building model of a Revit read, with the walls rvt-rs gives as bodies read back as plain walls where they are (rvtWalls.ts)
+ * and a half-read set of grids filled from the model's own (rvtModelGrids.ts): both TypeScript only, before the module's step. `ifc` gives the IFC STEP text of the model (rvt-rs's modelToIfcStep),
  * read only when a wall drawn as a body needs an opening's outline to cut its hole; without it such a hole
  * is cut to the door's or window's own box. rvt.wasm's op 70 (revitBuildingWasm) gives the same model to the bit: it is routed
  * here (the module first, revitBuildingTs where no module is in use or the module hands the call over).
@@ -142,8 +155,10 @@ export function levelsClash(levels: readonly { elevation_feet: number }[]): bool
  * 341 ms, so the 4% is noise). See RUST-COVERAGE.md, the revitBuilding rows.
  */
 export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
-  const built = revitBuildingWasm(read, fileName, grids, levels, ifc);
-  return built === NO_WASM ? revitBuildingTs(read, fileName, grids, levels, ifc) : built;
+  const drawn = withPlainWalls(read);
+  const all = fullerGrids(read.model, grids);
+  const built = revitBuildingWasm(drawn, fileName, all, levels, ifc);
+  return built === NO_WASM ? revitBuildingTs(drawn, fileName, all, levels, ifc) : built;
 }
 
 /**
@@ -180,7 +195,7 @@ export function revitBuildingTs(read: RvtRead, fileName: string, grids?: GridFil
 
 /** revitBuildingVoids, and with it what became of each VoidOpening (cutVoids). rvt.wasm's op 71 is probe-only. */
 export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): { model: BuildingModel; voids: VoidRecord[] } {
-  return revitBuildingVoidsTs(read, fileName, grids, levels, ifc);
+  return revitBuildingVoidsTs(withPlainWalls(read), fileName, fullerGrids(read.model, grids), levels, ifc);
 }
 
 /** revitBuildingVoids in TypeScript (what the module's op 71 is checked against). */
@@ -292,6 +307,9 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
   let boxes = 0;
   const standIns = { tree: 0, person: 0, vehicle: 0, panel: 0 };
   const flights = ents.some((e) => e.ifc_type === "IFCSTAIRFLIGHT");
+  // a sloped glazing's panels, a beam system's beams: the elements that are drawn by their parts
+  const wholes = new Set<number>();
+  for (const e of ents) if (e.kind === "Aggregate" && e.whole !== undefined && e.parts?.some((p) => bodies.has(p))) wholes.add(e.whole);
 
   // the doors and windows hosted by a wall (rvt-rs's host), and the holes they make in a wall drawn as a
   // body (not a Rodeo wall): the wall's body is cut by each where it has no hole already (rvtOpenings.ts)
@@ -374,30 +392,25 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
       y: ((loc?.[1] ?? 0) + x * Math.sin(turn) + y * Math.cos(turn)) * FT,
     });
 
-    if (e.ifc_type === "IFCWALL" && ex && loc && !e.solid_shape && !/arc|tapered/.test(String(source))) {
-      // along the profile's longer side, through the middle; a box much thicker than the wall holds a slanted one
-      const alongX = ex.width_feet >= ex.depth_feet;
-      const length = Math.max(ex.width_feet, ex.depth_feet);
-      const across = Math.min(ex.width_feet, ex.depth_feet);
-      const own = e.property_set?.properties.find((p) => p.name === "Thickness")?.value.value;
-      const thickness = typeof own === "number" && own > 0 ? own : across;
-      if (across <= thickness + SLANT_SLACK && length > 0 && thickness > 0) {
-        const half = length / 2;
-        wallOf.set(i, walls.length);
-        walls.push({
-          ...base,
-          start: alongX ? placed(-half, 0) : placed(0, -half),
-          end: alongX ? placed(half, 0) : placed(0, half),
-          thickness: thickness * FT,
-          bottom: z,
-          height: ex.height_feet * FT,
-          ...componentsOf(e, model.material_layer_sets, thickness),
-        });
-        return;
-      }
+    const straight = e.solid_shape ? null : wallBox(e);
+    if (straight) {
+      const { alongX, length, thickness, height } = straight;
+      const half = length / 2;
+      wallOf.set(i, walls.length);
+      walls.push({
+        ...base,
+        start: alongX ? placed(-half, 0) : placed(0, -half),
+        end: alongX ? placed(half, 0) : placed(0, half),
+        thickness: thickness * FT,
+        bottom: z,
+        height: height * FT,
+        ...componentsOf(e, model.material_layer_sets, thickness),
+      });
+      return;
     }
 
-    if (e.ifc_type === "IFCSLAB" && ex && loc && !e.solid_shape && e.predefined_type !== "ROOF") {
+    // a pile cap known only by its box is no slab: it is drawn as that box
+    if (e.ifc_type === "IFCSLAB" && ex && loc && !e.solid_shape && e.predefined_type !== "ROOF" && !(boxed && e.predefined_type === "BASESLAB")) {
       const outline = profileOutline(ex.profile_override, ex.width_feet, ex.depth_feet);
       if (outline) {
         slabOf.set(i, slabs.length);
@@ -453,8 +466,8 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
     if (!own?.length) {
       // nothing is drawn for it, so no box either
       if (boxed) boxes--;
-      // curtain walls are drawn by their panels and mullions, and a stair by its flights and landings
-      if (e.ifc_type !== "IFCCURTAINWALL" && !(e.ifc_type === "IFCSTAIR" && flights)) skip(`${categories[base.category].name.toLowerCase()} without a body`);
+      // curtain walls are drawn by their panels and mullions, a stair by its flights and landings, and any other whole by its parts
+      if (e.ifc_type !== "IFCCURTAINWALL" && !(e.ifc_type === "IFCSTAIR" && flights) && !wholes.has(i)) skip(`${categories[base.category].name.toLowerCase()} without a body`);
       return;
     }
 
@@ -771,6 +784,8 @@ export function roomNames(e: RvtEntity, sets: RvtPropertySet[] | undefined): { n
 /** RPC entourage: Revit's photo trees, people and cars, which carry no geometry ("M_RPC" in metric
  * libraries; rvt-rs names one it has no type for "Entourage-<id>"). */
 const RPC = /(^|[^a-z])RPC\b|^Entourage\b/i;
+/** The trees of Revit's older library, drawn with model lines alone, which rvt-rs gives as a box. */
+const LINE_TREE = /^(M_)?(Tree|Shrub)\b/i;
 const RPC_TREE = /\b(tree|plant|shrub|bush|palm|conifer|deciduous|evergreen)/i;
 const RPC_PERSON = /\b(male|female|man|woman|people|person|child|kid|boy|girl)\b/i;
 const RPC_VEHICLE = /\b(beetle|car|truck|van|bus|suv|sedan|vehicle|jeep|taxi|lorry|pickup)\b/i;
@@ -778,6 +793,7 @@ const RPC_VEHICLE = /\b(beetle|car|truck|van|bus|suv|sedan|vehicle|jeep|taxi|lor
 /** What an RPC element stands for, from its name, else its box's shape (feet): a person stands
  * taller than wide, a vehicle is long and low. */
 export function entourage(name: string, ex: { width_feet: number; depth_feet: number; height_feet: number } | null | undefined): "tree" | "person" | "vehicle" | null {
+  if (LINE_TREE.test(name)) return "tree";
   if (!RPC.test(name)) return null;
   if (RPC_TREE.test(name)) return "tree";
   if (!ex) return null;
@@ -886,8 +902,10 @@ export function cutVoids(
     const obj = objects[o];
     if (obj.bodies.some((b) => b.box)) return rec("box");
     const plan = planBox(obj.bodies);
-    if (!plan || !ring.every((p) => p.x >= plan.x0 - 1 && p.x <= plan.x1 + 1 && p.y >= plan.y0 - 1 && p.y <= plan.y1 + 1)) return rec("outside");
+    if (!plan) return rec("outside");
     const { rays, hits } = voidRays(obj.bodies, ring);
+    // the reader cuts the openings out of the bodies it draws, one hanging off the body's edge too
+    if (hits > 0 && !ring.every((p) => p.x >= plan.x0 - 1 && p.x <= plan.x1 + 1 && p.y >= plan.y0 - 1 && p.y <= plan.y1 + 1)) return rec("outside");
     // a body already open under the outline (Revit's saved mesh has the hole) or open in part is not cut at all
     if (hits === 0) return rec("already open", { rays, hits });
     if (hits < rays * VOID_SOLID) return rec("part open", { rays, hits });

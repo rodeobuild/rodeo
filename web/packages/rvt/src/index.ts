@@ -16,7 +16,7 @@ import { levelsOfFile } from "./rvtRecordLevels.ts";
 export { rvtSpec, isRevitBytes } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { readRevit, isRevitName, isRevitModelName, type RevitFile, type RevitKind, type RevitParam, type RevitType, type RevitLink } from "./rvt.ts";
-export { readWith, readPlainWith, readDetailWith, readerTrapped, type RvtModule, type RvtRead, type RvtModel, type RvtEntity } from "./rvtModel.ts";
+export { readWith, readPlainWith, readDetailWith, leftAsBoxes, readerTrapped, type RvtModule, type RvtRead, type RvtModel, type RvtEntity } from "./rvtModel.ts";
 export { revitBuilding } from "./rvtBuilding.ts";
 
 /** What the Revit reader takes: the loaded rvt-rs (its WebAssembly is the program's to load), and the file's name. */

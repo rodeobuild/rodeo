@@ -23,6 +23,7 @@ import { levelsOfFile, type LevelFile } from "./rvtRecordLevels.ts";
 import { readWith, type RvtEntity, type RvtExtrusion, type RvtModule, type RvtPropertySet, type RvtRead } from "./rvtModel.ts";
 import * as B from "./rvtBuilding.ts";
 import { triangulate } from "./rvtOpenings.ts";
+import { withPlainWalls } from "./rvtWalls.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -248,7 +249,8 @@ for (const path of chosen) {
   let grids: GridFile | undefined;
   let levels: LevelFile | undefined;
   try {
-    read = readWith(rvtRs, new Uint8Array(bytes));
+    // as revitBuilding hands a read over: its layered walls given back as plain ones
+    read = withPlainWalls(readWith(rvtRs, new Uint8Array(bytes)));
   } catch (e) {
     console.log(`skip ${path}: rvt-rs gives no model (${(e as Error).message.slice(0, 80)})`);
     continue;
@@ -378,8 +380,8 @@ void firstDiff;
 // ---- a run that waits for its IFC text is kept across the glue's idle renewal -------------------------------------------------
 // Started afresh first: past 1 GB of memory (HOLD_CAP_BYTES in format's wasm.ts) a module is started again even while it holds
 // a run, by design, and the sample reads above take it past that on a full-stride run; the run is kept by a module under the cap.
-// Op 70 answers needIfc and keeps its run in the module (WAITING, counted by rodeo_held). The public fixture is the 2025
-// dosymep sample, the one public .rvt whose op 70 asks for the text. The glue starts a module that holds nothing afresh once
+// Op 70 answers needIfc and keeps its run in the module (WAITING, counted by rodeo_held). The fixture is the public 2025
+// dosymep sample, its walls' bodies as rvt-rs gives a wall it left whole. The glue starts a module that holds nothing afresh once
 // it has been idle for IDLE_RENEW_MS, so over the wait the module must still hold the run (rodeo_held > 0), no renewal may
 // happen, and op 65 must finish the run in the module (not handed to TypeScript), giving revitBuilding's answer.
 {
@@ -406,6 +408,10 @@ void firstDiff;
         return undefined;
       }
     })();
+    // rvt-rs cuts a door's hole out of its wall's body itself, but for a body past its work limit: a glTF made with the doors
+    // and windows bound to no wall stands for one it left whole
+    const loose = { ...read.model, entities: read.model.entities.map((e) => (e.ifc_type === "IFCDOOR" || e.ifc_type === "IFCWINDOW" ? { ...e, host_element_index: null } : e)) };
+    read.glb = rvtRs.modelToGlb(loose);
     const text = rvtRs.modelToIfcStep(read.model);
     const asked = wasm.strict(70, [B.revitBuildingInput(read), name, grids ?? null, levels ?? null, null, csgLimit()]) as { needIfc?: boolean };
     check(asked?.needIfc === true, `op 70 on ${name} answers needIfc: its run waits for the IFC text`);
@@ -448,7 +454,7 @@ if (largestPath) {
   const path = largestPath;
   const bytes = readFileSync(path);
   const name = path.split("/").pop() ?? "";
-  const read = readWith(rvtRs, new Uint8Array(bytes));
+  const read = withPlainWalls(readWith(rvtRs, new Uint8Array(bytes)));
   const grids = (() => {
     try {
       return gridsOfFile(rvtRs, new Uint8Array(bytes), readCompoundFile);

@@ -24,6 +24,7 @@ import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standIn
 import { signedVolume, triangulateBody } from "@rodeo.build/rvt/rvtOpenings";
 import { readCompoundFile } from "@rodeo.build/codecs";
 import { gridsOfFile, type GridFile, type GridLine } from "@rodeo.build/rvt/rvtRecordGrids";
+import { fullerGrids } from "@rodeo.build/rvt/rvtModelGrids";
 import { readWith, type RvtEntity, type RvtModel } from "@rodeo.build/rvt/rvtModel";
 import { type LevelFile, levelsOfFile } from "@rodeo.build/rvt/rvtRecordLevels";
 
@@ -510,6 +511,22 @@ for (const [what, bodies, [w, d, h]] of [
   const none: GridFile = { ids: [], lines: [], complete: false, failed: 0 };
   const bare2 = revitBuilding({ model, diagnostics: {}, glb }, "Test House.rvt", none);
   check(bare2.drawing.length === 0 && !bare2.notes.some((n) => n.includes("grids read")), "a file with no grid records draws nothing and says nothing of grids");
+
+  // rvt-rs's own Grid entities, one for each storey with the lines that cross it, fill a set the records gave in part
+  type Axis = { name: string; start_feet: [number, number]; end_feet: [number, number]; through_feet?: [number, number]; same_sense: boolean };
+  const axis = (name: string, x: number, through_feet?: [number, number]): Axis => ({ name, start_feet: [x, 0], end_feet: [x, 30], ...(through_feet ? { through_feet } : {}), same_sense: true });
+  const withModel = (axes: Axis[][], read?: GridFile) =>
+    revitBuilding({ model: { ...model, entities: [...model.entities, ...[0, 1].map((storey) => ({ kind: "Grid", storey, name: "Default Grid", axes }) as RvtEntity)] }, diagnostics: {}, glb }, "Test House.rvt", read);
+  const names = (b: BuildingModel) => b.drawing.flatMap((d) => (d.shape.kind === "text" ? [d.shape.text] : [])).sort().join(" ");
+  const filled = withModel([[axis("2", 5), axis("3", 15)], [axis("A", 25)]], part);
+  check(names(filled) === "2 3 A" && filled.drawing.length === 6 && !filled.notes.some((n) => n.includes("grids read")), `the model's own lines fill a half-read set, each once however many storeys it crosses (${names(filled)})`);
+  const second = filled.drawing.find((d) => d.shape.kind === "line")?.shape;
+  check(second?.kind === "line" && near(second.a.x, -4938.1, 0.1), "a line the records gave too is drawn as they gave it");
+  check(names(withModel([[axis("2", 5), axis("3", 15)]])) === "2 3", "with no grids read from the records at all, the model's are drawn");
+  const short = withModel([[axis("2", 5)], [axis("A", 25)]], part);
+  check(short.drawing.length === 0 && short.notes.includes("2 of the file's 3 grids read, so none are drawn: a set with some missing would mislead"), "a set still short of the file's Grid records stays undrawn");
+  const curved = withModel([[axis("2", 5), axis("3", 15, [18, 15])]]);
+  check(curved.drawing.length === 0 && curved.notes.some((n) => n.startsWith("1 of the file's 2 grids read")), "and so does one with a line that is an arc");
 }
 
 // ---- openings cut in walls ----------------------------------------------------------------------------
@@ -585,7 +602,10 @@ const voidEnts = [
   voidOf(2, square(-11, 0, 2), "6004"), // off the roof's left edge
 ];
 const voidRead = cutModel(voidEnts as unknown as RvtEntity[]);
-const voidB = revitBuilding({ model: voidRead, diagnostics: {}, glb: rvt.modelToGlb(voidRead) }, "Voids.rvt");
+// rvt-rs cuts the openings out of the bodies it draws, but for a body past its work limit: a glTF made without the
+// openings (they are last, so the others keep their places) stands for one it left whole, which Rodeo cuts itself
+const voidWhole = rvt.modelToGlb(cutModel(voidEnts.filter((e) => e.kind !== "VoidOpening") as unknown as RvtEntity[]));
+const voidB = revitBuilding({ model: voidRead, diagnostics: {}, glb: voidWhole }, "Voids.rvt");
 const [slab0, slab1] = voidB.slabs;
 const polyArea = (ring: { x: number; y: number }[]): number => Math.abs(ring.reduce((s, p, i) => s + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;
 const slabArea = (s: { outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][] }) => polyArea(s.outline) - (s.holes ?? []).reduce((n, h) => n + polyArea(h), 0);
@@ -603,15 +623,26 @@ if (roof && roofBefore) {
   check(near(drop / (FT * FT * FT), 4, 0.05), `the roof's volume is less by the square's prism: ${(drop / (FT * FT * FT)).toFixed(3)} ft³ of 4 ft³ (the square through its 1 ft depth)`);
 }
 check(voidB.notes.includes("2 openings in floors, roofs or other objects are not cut: 2 lie partly outside their host or outside its body"), "the two voids hanging off a slab's or roof's edge are left whole and counted");
+const voidCut = revitBuilding({ model: voidRead, diagnostics: {}, glb: rvt.modelToGlb(voidRead) }, "Voids.rvt");
+const roofCut = voidCut.objects.find((o) => voidCut.categories[o.category]?.name === "Roofs");
+if (roofCut && roofBefore) {
+  const drop = roofVol(roofBefore.bodies) - roofVol(roofCut.bodies);
+  check(near(drop / (FT * FT * FT), 6, 0.05), `with the reader's own cuts the roof is less by both squares, the one off its edge by the half that is in it: ${(drop / (FT * FT * FT)).toFixed(3)} ft³ of 6 ft³`);
+}
+check(voidCut.notes.includes("1 opening in floors, roofs or other objects is cut out of its host: 1 in slabs and 0 through bodies") && voidCut.notes.includes("1 opening in floors, roofs or other objects is not cut: 1 lie partly outside their host or outside its body"), `and only the slabs' voids are counted then (${voidCut.notes.filter((n) => /openings? in floors/.test(n)).join(" | ")})`);
 
 // a wall drawn as a body is not a Rodeo wall, so a door in it is not a Rodeo wall's hole: its hole is cut in the body, and the notes say so
 // a curved wall (its body source says so) is drawn as a body, not as a Rodeo wall
 const bodyWall = { ...cutWall(), property_set: { name: "Revit", properties: [{ name: "BodySource", value: { kind: "Text", value: "arc_wall_centreline" } }] } };
 const bodyDoor = { kind: "BuildingElement", ifc_type: "IFCDOOR", name: "Single-Flush:800 x 2100:4001", storey_index: 0, location_feet: [5, 0, 0], rotation_radians: 0, extrusion: { width_feet: 3, depth_feet: 0.5, height_feet: 7 }, host_element_index: 0 };
 const bodyRead = cutModel([bodyWall, bodyDoor] as unknown as RvtEntity[]);
-const bodyB = revitBuilding({ model: bodyRead, diagnostics: {}, glb: rvt.modelToGlb(bodyRead) }, "Body.rvt");
+// the wall's body left whole by rvt-rs (its glTF made with the door bound to no wall), and cut by it
+const bodyWhole = rvt.modelToGlb(cutModel([bodyWall, { ...bodyDoor, host_element_index: null }] as unknown as RvtEntity[]));
+const bodyB = revitBuilding({ model: bodyRead, diagnostics: {}, glb: bodyWhole }, "Body.rvt");
 check(bodyB.walls.length === 0 && bodyB.openings.length === 1 && bodyB.openings[0].wall === undefined, "a door in a wall drawn as a solid shape is set with no wall to cut");
 check(bodyB.notes.includes("1 hole cut in walls drawn as bodies, 0 from the opening's outline in IFC and 1 from the door's or window's own box"), `and the notes count the hole cut in it, from the door's own box (${bodyB.notes.join(" | ")})`);
+const bodyCut = revitBuilding({ model: bodyRead, diagnostics: {}, glb: rvt.modelToGlb(bodyRead) }, "Body.rvt");
+check(bodyCut.notes.includes("1 door or window stands in a wall drawn as a body whose body already has its hole"), `and a wall the reader cut itself is left as it is (${bodyCut.notes.join(" | ")})`);
 
 // a body host (a floor, roof or shading device drawn as a body) is cut only where its body is solid under the void: a
 // solid plate is cut, a body already open under the void (Revit's saved mesh has the hole) is left as it is, and a body
@@ -660,10 +691,10 @@ const RST_LEVELS: Record<string, number> = {
 
 /** The public projects with doors and windows in their walls (2026-12-07): walls, doors and windows read, holes they and the wall cuts make. */
 const OPENING_HOLES: Record<string, { walls: number; openings: number; doorHoles: number; cutHoles: number; inBody: number }> = {
-  "2018-dosymep_rac_basic_sample_project.rvt": { walls: 47, openings: 33, doorHoles: 26, cutHoles: 2, inBody: 0 },
-  "2020-dosymep_rac_advanced_sample_project.rvt": { walls: 144, openings: 124, doorHoles: 101, cutHoles: 1, inBody: 6 },
-  "2023-dosymep_rac_basic_sample_project.rvt": { walls: 47, openings: 33, doorHoles: 26, cutHoles: 2, inBody: 0 },
-  "2025-dosymep_rac_basic_sample_project.rvt": { walls: 34, openings: 33, doorHoles: 18, cutHoles: 1, inBody: 8 },
+  "2018-dosymep_rac_basic_sample_project.rvt": { walls: 46, openings: 33, doorHoles: 22, cutHoles: 44, inBody: 4 },
+  "2020-dosymep_rac_advanced_sample_project.rvt": { walls: 143, openings: 124, doorHoles: 107, cutHoles: 34, inBody: 0 },
+  "2023-dosymep_rac_basic_sample_project.rvt": { walls: 46, openings: 33, doorHoles: 22, cutHoles: 44, inBody: 4 },
+  "2025-dosymep_rac_basic_sample_project.rvt": { walls: 46, openings: 33, doorHoles: 22, cutHoles: 41, inBody: 4 },
   "magnetar_2024_Core_Interior.rvt": { walls: 360, openings: 138, doorHoles: 138, cutHoles: 1, inBody: 0 },
 };
 
@@ -683,7 +714,8 @@ if (samples) {
       const recordIds = new Set(read.model.entities.filter((e) => e.kind === "BuildingElement" && e.type_guid).map((e) => String(e.type_guid)));
       const built = revitBuilding(read, name);
       // the grids: all of them drawn as the read lines when the read has every one, none (and a note) when it has some
-      const grids = gridsOfFile(rvt, bytes, readCompoundFile);
+      // as the building step takes them: the records' grids, filled from the model's own where they are not all read
+      const grids = fullerGrids(read.model, gridsOfFile(rvt, bytes, readCompoundFile))!;
       const withGrids = revitBuilding(read, name, grids);
       // the levels read from the records (rvt-rs gives no storeys on the 2016 to 2027 samples): each becomes a storey
       const tl0 = performance.now();
@@ -719,7 +751,8 @@ if (samples) {
         });
         check(lines.length === grids.lines.length && tags.length === grids.lines.length && right, `${name}: its ${grids.lines.length} grids drawn as the read lines, each with its name`);
         // written into a drawing, the grids add two 2D objects each (line and name) and nothing else changes
-        const plainWritten = writeBuilding(openVwx(blankDrawing(built.units)), built);
+        // (the model's own grids are left off to compare: the building step draws them unasked)
+        const plainWritten = writeBuilding(openVwx(blankDrawing(built.units)), { ...built, drawing: built.drawing.filter((d) => built.categories[d.category]?.name !== "Grids") });
         const gridWritten = writeBuilding(openVwx(blankDrawing(withGrids.units)), withGrids);
         check(gridWritten.drawing - plainWritten.drawing === 2 * grids.lines.length && gridWritten.walls === plainWritten.walls && gridWritten.layers.length === plainWritten.layers.length, `${name}: written, the grids add ${2 * grids.lines.length} 2D objects and nothing else changes`);
       } else {
