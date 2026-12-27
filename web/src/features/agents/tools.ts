@@ -512,7 +512,8 @@ async function writeFront(app: AppContext, format: "eps" | "emf", name: string):
 }
 
 async function exportFile(d: DrawingRef, format: Format, layerIds: string[], name: string, widthPx: number, app: AppContext): Promise<OutFile> {
-  const doc = d.session.doc;
+  // hidden objects are left out of an export, as File > Export leaves them out; a native save keeps them
+  const doc = format === "vwx" ? d.session.doc : withoutHiddenIn(d.session, d.session.doc);
   const file = `${name}.${format}`;
   switch (format) {
     case "eps":
@@ -556,8 +557,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     }
     case "glb": {
       const { exportGlb } = await import("@rodeo.build/gltf");
-      // hidden objects are not exported (as File > Export), in the drawing they are hidden in
-      return { name: file, blob: new Blob([exportGlb(withoutHiddenIn(d.session, doc), new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
+      return { name: file, blob: new Blob([exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
     }
     case "3ds": {
       const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
