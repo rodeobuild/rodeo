@@ -43,9 +43,8 @@ function walk(dir: string): string[] {
   }
 }
 
-/** The first difference between two files' parts, as its line, or "" when they are the same. */
+/** The first difference between two files' text, as its line, or "" when they are the same. Each writer cuts its text into parts of its own. */
 function diffParts(a: string[], b: string[]): string {
-  if (a.length !== b.length) return `${a.length} parts against ${b.length}`;
   const ta = a.join("");
   const tb = b.join("");
   if (ta === tb) return "";

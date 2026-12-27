@@ -127,16 +127,10 @@ function same(what: string, doc: Model, opts: DxfOptions): void {
   }
   compared++;
   if (siteNow) siteCompared++;
-  // part by part (joined, a file cut into parts another way would read the same), then the module's report pairs as
-  // they come, in order: the editor adds them into its report one by one, so a key met first in another place differs
-  if (want.parts.length !== got.parts.length) fail(`${what}: ${got.parts.length} parts against ${want.parts.length}`);
-  else
-    for (let i = 0; i < want.parts.length; i++) {
-      if (want.parts[i] !== got.parts[i]) {
-        fail(`${what}: part ${i} differs ${firstDiff(got.parts[i]!, want.parts[i]!)}`);
-        break;
-      }
-    }
+  // the file's text (each writer cuts it into parts of its own), then the module's report pairs as they come, in order: the
+  // editor adds them into its report one by one, so a key met first in another place differs
+  const [wantText, gotText] = [want.parts.join(""), got.parts.join("")];
+  if (wantText !== gotText) fail(`${what}: the text differs ${firstDiff(gotText, wantText)}`);
   const reportTs = Object.entries(want.report);
   if (got.notes.length !== reportTs.length) fail(`${what}: the report has ${got.notes.length} entries against ${reportTs.length}`);
   else
