@@ -9,6 +9,7 @@
 
 import type { BBox, NewShape, Pt, Shape } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
+import { polylineArcs, polylineOutline, type CircleArc, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, clamp, degToRad, dist, ellipsePoints } from "./geom.ts";
 import { wasm } from "./wasm.ts";
 
@@ -22,6 +23,29 @@ export interface ChainPath {
   readonly source: "line" | "polyline" | "polygon";
   readonly pts: readonly Pt[];
   readonly closed: boolean;
+  /**
+   * A polyline's arc segments: for each segment, the circle its points are samples of (null for a straight segment).
+   * Present only when some segment is an arc; such paths run in TypeScript.
+   */
+  readonly arcs?: readonly (ChainArc | null)[];
+}
+
+/** An arc segment of a chain: its circle, and the angles (degrees, counter-clockwise) its start and sweep take. */
+export interface ChainArc {
+  readonly centre: Pt;
+  readonly radius: number;
+  readonly start: number;
+  readonly sweep: number;
+}
+
+/** The arc of a chain segment, read as an arc path (its angles fraction 0 to 1 along the segment). */
+function arcPathOf(a: ChainArc): ArcPath {
+  return { kind: "arc", centre: a.centre, radius: a.radius, start: a.start, sweep: a.sweep, closed: false };
+}
+
+/** Whether a path must run in TypeScript: an elliptical arc, or a chain with arc segments. */
+function needsTs(path: CutPath): boolean {
+  return isEllipse(path) || (path.kind === "chain" && path.arcs !== undefined);
 }
 
 /**
@@ -101,7 +125,8 @@ function readPath(shape: Shape): CutPath | null {
       if (pts.length < 2) return null;
       const closed = wraps && pts.length >= 3;
       const source = shape.kind === "line" ? "line" : shape.kind === "polyline" ? "polyline" : "polygon";
-      return { kind: "chain", source, pts, closed };
+      const arcs = source === "polyline" ? arcsOfChain(pts, closed, shape) : undefined;
+      return { kind: "chain", source, pts, closed, ...(arcs ? { arcs } : {}) };
     }
     case "arc": {
       const rx = shape.rx;
@@ -127,6 +152,47 @@ function readPath(shape: Shape): CutPath | null {
 }
 
 /** Drops repeated neighbours (and, when `closed`, a last point equal to the first). */
+/**
+ * The arc of each segment of a polyline whose vertices include arcs: a segment is an arc when both its points lie on
+ * one of the polyline's circles, within that circle's sweep. Undefined when no segment is an arc.
+ */
+function arcsOfChain(pts: readonly Pt[], closed: boolean, shape: Shape): (ChainArc | null)[] | undefined {
+  if (!shape.vertices?.some((v) => v.kind === "arc" || v.kind === "through")) return undefined;
+  const circles = polylineArcs(shape.vertices, closed);
+  if (circles.length === 0) return undefined;
+  const span = closed ? pts.length : pts.length - 1;
+  const out: (ChainArc | null)[] = [];
+  for (let j = 0; j < span; j++) {
+    const a = pts[j]!;
+    const b = pts[(j + 1) % pts.length]!;
+    let found: ChainArc | null = null;
+    for (const c of circles) {
+      found = chordArc(a, b, c);
+      if (found) break;
+    }
+    out.push(found);
+  }
+  return out.some((x) => x !== null) ? out : undefined;
+}
+
+/** The arc through a and b on circle c (both on its sweep), or null when the chord is not a piece of it. */
+function chordArc(a: Pt, b: Pt, c: CircleArc): ChainArc | null {
+  const tol = 1e-7 * Math.max(1, c.r);
+  if (Math.abs(dist(a, c.centre) - c.r) > tol || Math.abs(dist(b, c.centre) - c.r) > tol) return null;
+  const turn = 2 * Math.PI;
+  const onSweep = (t: number): boolean => {
+    if (Math.abs(c.sweep) >= turn - 1e-9) return true;
+    const rel = c.sweep >= 0 ? mod(t - c.a0, turn) : mod(c.a0 - t, turn);
+    return rel <= Math.abs(c.sweep) + 1e-9;
+  };
+  const ta = Math.atan2(a.y - c.centre.y, a.x - c.centre.x);
+  const tb = Math.atan2(b.y - c.centre.y, b.x - c.centre.x);
+  if (!onSweep(ta) || !onSweep(tb)) return null;
+  const d = c.sweep >= 0 ? mod(tb - ta, turn) : -mod(ta - tb, turn);
+  if (!(Math.abs(d) > 1e-12)) return null;
+  return { centre: c.centre, radius: c.r, start: (ta * 180) / Math.PI, sweep: (d * 180) / Math.PI };
+}
+
 function distinctPoints(pts: readonly Pt[], closed: boolean): Pt[] {
   const out: Pt[] = [];
   for (const p of pts) {
@@ -154,6 +220,8 @@ export function pointAtTs(path: CutPath, t: number): Pt {
   const n = path.pts.length;
   const u = path.closed ? mod(t, n) : clamp(t, 0, n - 1);
   const seg = Math.min(Math.floor(u), path.closed ? n - 1 : n - 2);
+  const arc = path.arcs?.[seg];
+  if (arc) return arcPointAt(arcPathOf(arc), arc.start + (u - seg) * arc.sweep);
   return segPoint(path.pts[seg], path.pts[(seg + 1) % n], u - seg);
 }
 
@@ -173,8 +241,17 @@ export function nearestParamTs(path: CutPath, p: Pt): number {
   for (let i = 0; i < span; i++) {
     const a = path.pts[i];
     const b = path.pts[(i + 1) % n];
-    const t = clamp(projection(p, a, b), 0, 1);
-    const d = dist(p, segPoint(a, b, t));
+    const arc = path.arcs?.[i];
+    let t: number;
+    let d: number;
+    if (arc) {
+      const ap = arcPathOf(arc);
+      t = nearestArcFraction(ap, p);
+      d = dist(p, arcPointAt(ap, arc.start + t * arc.sweep));
+    } else {
+      t = clamp(projection(p, a, b), 0, 1);
+      d = dist(p, segPoint(a, b, t));
+    }
     if (d < bestDist) {
       bestDist = d;
       best = i + t;
@@ -239,16 +316,42 @@ export function cutPiecesTs(path: CutPath, t0: number, t1: number): NewShape[] {
     return [{ kind: "arc", center: path.centre, radius: path.radius, ...radiusYOf(path), startAngle, sweepAngle: (t1 - t0) * path.sweep }];
   }
   const n = path.pts.length;
-  const pts: Pt[] = [pointAtTs(path, t0)];
-  for (let k = Math.floor(t0); k <= Math.ceil(t1); k++) {
-    if (k > t0 + TOL && k < t1 - TOL) pts.push(path.pts[path.closed ? mod(k, n) : k]);
+  if (!path.arcs) {
+    // a chain of straight segments: its vertices between the ends, as they always were
+    const pts: Pt[] = [pointAtTs(path, t0)];
+    for (let k = Math.floor(t0); k <= Math.ceil(t1); k++) {
+      if (k > t0 + TOL && k < t1 - TOL) pts.push(path.pts[path.closed ? mod(k, n) : k]);
+    }
+    pts.push(pointAtTs(path, t1));
+    const kept = distinctPoints(pts, false);
+    if (kept.length < 2) return [];
+    if (path.source === "line") return [{ kind: "line", a: kept[0], b: kept[1] }];
+    if (path.source === "polyline") return [{ kind: "polyline", points: kept, closed: false }];
+    return [{ kind: "polygon", points: kept, closed: false }];
   }
-  pts.push(pointAtTs(path, t1));
-  const kept = distinctPoints(pts, false);
+  // the cut's vertices; an arc segment's stretch gets a through vertex at its middle, so it stays an arc
+  const items: { p: Pt; through: boolean }[] = [{ p: pointAtTs(path, t0), through: false }];
+  for (let j = Math.floor(t0); j < Math.ceil(t1); j++) {
+    const lo = Math.max(t0, j);
+    const hi = Math.min(t1, j + 1);
+    if (!(hi - lo > TOL)) continue;
+    if (path.arcs[mod(j, spanOf(path))]) items.push({ p: pointAtTs(path, (lo + hi) / 2), through: true });
+    items.push({ p: hi >= j + 1 ? path.pts[(j + 1) % n] : pointAtTs(path, hi), through: false });
+  }
+  const kept: { p: Pt; through: boolean }[] = [];
+  for (const it of items) {
+    const last = kept[kept.length - 1];
+    if (!last || dist(last.p, it.p) > LEN_TOL) kept.push(it);
+  }
   if (kept.length < 2) return [];
-  if (path.source === "line") return [{ kind: "line", a: kept[0], b: kept[1] }];
-  if (path.source === "polyline") return [{ kind: "polyline", points: kept, closed: false }];
-  return [{ kind: "polygon", points: kept, closed: false }];
+  if (path.source === "line") return [{ kind: "line", a: kept[0]!.p, b: kept[1]!.p }];
+  const points = kept.map((k) => k.p);
+  if (path.source === "polyline") {
+    if (!kept.some((k) => k.through)) return [{ kind: "polyline", points, closed: false }];
+    const vertices: VertexKind[] = kept.map((k) => (k.through ? "through" : "corner"));
+    return [{ kind: "polyline", points, closed: false, vertices, radii: kept.map(() => 0) }];
+  }
+  return [{ kind: "polygon", points, closed: false }];
 }
 
 /**
@@ -359,7 +462,7 @@ export function distanceToPathTs(path: CutPath, p: Pt): number {
 
 /** The outline of a path to draw; arcs are sampled. */
 export function pathOutline(path: CutPath): Outline {
-  if (path.kind === "chain") return { pts: path.pts, closed: path.closed };
+  if (path.kind === "chain") return { pts: chainSamples(path), closed: path.closed };
   return {
     pts: ellipsePoints(path.centre, path.radius, ryOf(path), path.start, path.sweep, arcSteps(path.sweep)),
     closed: false,
@@ -372,8 +475,10 @@ export function shapeOutline(shape: NewShape): Outline | null {
     case "line":
       return { pts: [shape.a, shape.b], closed: false };
     case "polygon":
-    case "polyline":
       return { pts: shape.points, closed: shape.closed };
+    case "polyline":
+      // a polyline with arc vertices is drawn as its arcs
+      return { pts: shape.vertices ? polylineOutline(shape.points, shape.vertices, shape.closed) : shape.points, closed: shape.closed };
     case "arc":
       return {
         pts: ellipsePoints(
@@ -491,7 +596,9 @@ function piecesOf(path: CutPath): Piece[] {
   const n = path.pts.length;
   const out: Piece[] = [];
   for (let i = 0; i < spanOf(path); i++) {
-    out.push({ kind: "seg", a: path.pts[i], b: path.pts[(i + 1) % n], base: i, whole: false });
+    const arc = path.arcs?.[i];
+    if (arc) out.push({ kind: "arc", arc: arcPathOf(arc), base: i, whole: false });
+    else out.push({ kind: "seg", a: path.pts[i], b: path.pts[(i + 1) % n], base: i, whole: false });
   }
   return out;
 }
@@ -689,8 +796,25 @@ function boxOf(path: CutPath): BBox {
     const { x, y } = path.centre;
     return { x0: x - path.radius, y0: y - ryOf(path), x1: x + path.radius, y1: y + ryOf(path) };
   }
-  return bboxOfPoints(path.pts) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
+  return bboxOfPoints(chainSamples(path)) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
 }
+
+/** A chain's points with the arc segments sampled in between, so its box and outline take in the arcs. */
+function chainSamples(path: ChainPath): Pt[] {
+  if (!path.arcs) return [...path.pts];
+  const out: Pt[] = [];
+  const span = spanOf(path);
+  for (let j = 0; j < span; j++) {
+    out.push(path.pts[j]!);
+    if (!path.arcs[j]) continue;
+    for (let k = 1; k < ARC_SAMPLES; k++) out.push(pointAtTs(path, j + k / ARC_SAMPLES));
+  }
+  if (!path.closed) out.push(path.pts[path.pts.length - 1]!);
+  return out;
+}
+
+/** Samples per arc segment in the outline and box. */
+const ARC_SAMPLES = 16;
 
 function overlaps(a: BBox, b: BBox): boolean {
   return a.x0 <= b.x1 + BOX_TOL && b.x0 <= a.x1 + BOX_TOL && a.y0 <= b.y1 + BOX_TOL && b.y0 <= a.y1 + BOX_TOL;
@@ -747,28 +871,28 @@ function ptOf(f: number[]): Pt {
 
 /** The point at parameter t (pointAtTs, in geom.wasm when in use). */
 export function pointAt(path: CutPath, t: number): Pt {
-  if (isEllipse(path)) return pointAtTs(path, t);
+  if (needsTs(path)) return pointAtTs(path, t);
   const out = wasm.call(210, [pathArg(path), t]);
   return out !== NO_WASM ? ptOf(out as number[]) : pointAtTs(path, t);
 }
 
 /** Parameter of the point of `path` nearest to `p` (nearestParamTs, in geom.wasm when in use). */
 export function nearestParam(path: CutPath, p: Pt): number {
-  if (isEllipse(path)) return nearestParamTs(path, p);
+  if (needsTs(path)) return nearestParamTs(path, p);
   const out = wasm.call(209, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as number) : nearestParamTs(path, p);
 }
 
 /** Which end of a line or arc lies nearer `p` (nearerEndTs, in geom.wasm when in use). */
 export function nearerEnd(path: CutPath, p: Pt): 0 | 1 {
-  if (isEllipse(path)) return nearerEndTs(path, p);
+  if (needsTs(path)) return nearerEndTs(path, p);
   const out = wasm.call(211, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as 0 | 1) : nearerEndTs(path, p);
 }
 
 /** Distance from `p` to the nearest point of `path` (distanceToPathTs, in geom.wasm when in use). */
 export function distanceToPath(path: CutPath, p: Pt): number {
-  if (isEllipse(path)) return distanceToPathTs(path, p);
+  if (needsTs(path)) return distanceToPathTs(path, p);
   const out = wasm.call(208, [pathArg(path), [p.x, p.y]]);
   return out !== NO_WASM ? (out as number) : distanceToPathTs(path, p);
 }
@@ -779,7 +903,7 @@ export function trimRange(
   t: number,
   hits: readonly number[],
 ): { readonly t0: number; readonly t1: number } | null {
-  if (isEllipse(path)) return trimRangeTs(path, t, hits);
+  if (needsTs(path)) return trimRangeTs(path, t, hits);
   const out = wasm.call(201, [pathArg(path), t, Float64Array.from(hits)]);
   if (out === NO_WASM) return trimRangeTs(path, t, hits);
   if (out === null) return null;
@@ -789,21 +913,21 @@ export function trimRange(
 
 /** Parameters on `path` where it meets any of `others`, sorted (intersectionsTs, in geom.wasm when in use). */
 export function intersections(path: CutPath, others: readonly CutPath[]): number[] {
-  if (isEllipse(path) || others.some(isEllipse)) return intersectionsTs(path, others);
+  if (needsTs(path) || others.some(needsTs)) return intersectionsTs(path, others);
   const out = wasm.call(202, [pathArg(path), others.map((o) => pathArg(o))]);
   return out !== NO_WASM ? (out as number[]) : intersectionsTs(path, others);
 }
 
 /** The part of `path` from t0 to t1 as new shapes (cutPiecesTs, in geom.wasm when in use). */
 export function cutPieces(path: CutPath, t0: number, t1: number): NewShape[] {
-  if (isEllipse(path)) return cutPiecesTs(path, t0, t1);
+  if (needsTs(path)) return cutPiecesTs(path, t0, t1);
   const out = wasm.call(203, [pathArg(path), t0, t1]);
   return out !== NO_WASM ? shapesOfCut(path, out) : cutPiecesTs(path, t0, t1);
 }
 
 /** `path` cut at each of the sorted parameters `hits` (splitAtAllTs, in geom.wasm when in use). */
 export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
-  if (isEllipse(path)) return splitAtAllTs(path, hits);
+  if (needsTs(path)) return splitAtAllTs(path, hits);
   const out = wasm.call(204, [pathArg(path), Float64Array.from(hits)]);
   if (out === NO_WASM) return splitAtAllTs(path, hits);
   const pieces = (out as unknown[]).flatMap((cut) => shapesOfCut(path, cut));
@@ -813,7 +937,7 @@ export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
 
 /** Where `first` (a line, or an arc's circle) meets `second`, nearest `near` (meetPointTs, in geom.wasm when in use). */
 export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null {
-  if (isEllipse(first) || isEllipse(second)) return meetPointTs(first, second, near);
+  if (needsTs(first) || needsTs(second)) return meetPointTs(first, second, near);
   const out = wasm.call(205, [pathArg(first), pathArg(second), [near.x, near.y]]);
   if (out === NO_WASM) return meetPointTs(first, second, near);
   return out === null ? null : ptOf(out as number[]);
@@ -821,7 +945,7 @@ export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null 
 
 /** Where two lines or arcs would meet if both ran on, nearest `near` (meetExtendedTs, in geom.wasm when in use). */
 export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | null {
-  if (isEllipse(first) || isEllipse(second)) return meetExtendedTs(first, second, near);
+  if (needsTs(first) || needsTs(second)) return meetExtendedTs(first, second, near);
   const out = wasm.call(206, [pathArg(first), pathArg(second), [near.x, near.y]]);
   if (out === NO_WASM) return meetExtendedTs(first, second, near);
   return out === null ? null : ptOf(out as number[]);
@@ -829,7 +953,7 @@ export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | nu
 
 /** `path` with one end moved to `to` (moveEndTs, in geom.wasm when in use). */
 export function moveEnd(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
-  if (isEllipse(path)) return moveEndTs(path, end, to);
+  if (needsTs(path)) return moveEndTs(path, end, to);
   const out = wasm.call(207, [pathArg(path), end, [to.x, to.y]]);
   if (out === NO_WASM) return moveEndTs(path, end, to);
   if (out === null) return null;
