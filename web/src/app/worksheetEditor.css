@@ -98,7 +98,13 @@
   cursor: cell;
 }
 
+/* a number's cell is a cell: the panels' .num field (styles.css) draws none of its box here */
 .ws-grid td.num {
+  border-top-width: 0;
+  border-left-width: 0;
+  border-radius: 0;
+  background-color: transparent;
+  font-size: inherit;
   text-align: right;
 }
 

@@ -190,8 +190,23 @@
   background: var(--fill-hover);
 }
 
-.th-table .num {
+/* a number's cell is a cell: the panels' .num field (styles.css) draws none of its box here */
+.th-table th.num,
+.th-table td.num {
+  height: auto;
   text-align: right;
+  background-color: transparent;
+  border-width: 0;
+  border-radius: 0;
+}
+
+.th-table td.num {
+  border-top: 1px solid var(--divider);
+}
+
+.th-table th.num {
+  background-color: var(--surface-2);
+  border-bottom: 1px solid var(--divider);
 }
 
 .th-table td:has(> .th-cell) {
