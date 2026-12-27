@@ -1538,6 +1538,8 @@ export interface DialogSpec<T> {
   readonly sense?: string;
   /** the label of the button that cancels; "Cancel" when not given */
   readonly cancelLabel?: string;
+  /** a button between Cancel and OK that closes the box with its value, e.g. "Save a Copy" */
+  readonly second?: { readonly label: string; readonly value: T };
 }
 
 /** Focuses a control, and selects its text when it is a text field. */
@@ -1592,6 +1594,8 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
 
     const cancel = h("button", { cls: "btn", text: spec.cancelLabel ?? "Cancel", attrs: { type: "button" } });
     cancel.addEventListener("click", () => finish(null));
+    const second = spec.second ? h("button", { cls: "btn", text: spec.second.label, attrs: { type: "button" } }) : null;
+    second?.addEventListener("click", () => finish(spec.second?.value ?? null));
     const form = h(
       "form",
       {
@@ -1606,6 +1610,7 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
         { cls: "menu-dialog-actions" },
         // a box that only tells or works something out has nothing to cancel: one button closes it
         spec.okLabel === "Close" && !spec.cancelLabel && ownLayout() ? null : cancel,
+        second,
         h("button", { cls: "btn primary", text: spec.okLabel, attrs: { type: "submit" } }),
       ),
     );

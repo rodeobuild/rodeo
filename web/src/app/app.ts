@@ -27,7 +27,7 @@ import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { write3dmFile } from "./rhinoWrite.ts";
 import { writeModelFile } from "./modelWrite.ts";
 import { Palettes } from "./dock.ts";
-import { byId, nextPaint, nextTask } from "./dom.ts";
+import { byId, h, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, type HandedFile, type HandedHow, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
 import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater, restInflaters } from "./inflate.ts";
@@ -109,7 +109,8 @@ import { exportUsdDialog } from "./usdExport.ts";
 import { importPdf, importPdfFile } from "./pdfImport.ts";
 import { importMetafile, importMetafileFile, isMetafile } from "./emfImport.ts";
 import { openContextMenu, type Row } from "./menu.ts";
-import { confirmDialog, mountMenuBar } from "./menubar.ts";
+import { confirmDialog, mountMenuBar, showDialog } from "./menubar.ts";
+import { changedSince, type FileStamp, stampOf } from "./fileStamp.ts";
 import { drawingRows, mountDocTabs, type DocTab, type DocTabActions } from "./docTabs.ts";
 import { mountMenuStrip } from "./menuStrip.ts";
 import { installLooks, onLookChange } from "./looks/looks.ts";
@@ -569,6 +570,8 @@ interface OpenDrawing {
   /** where it came from and Save writes back to, besides a file handle (a drive or the cloud) */
   source: DocumentSource | null;
   fileSize: number;
+  /** the file's size and time when it was opened or last written here: Save asks before writing over a change */
+  seen: FileStamp | null;
   untitled: boolean;
   overwriteConfirmed: boolean;
   layerId: string | null;
@@ -2820,6 +2823,8 @@ export class App {
       const year = savedYear(session.doc.info.savedWith);
       const named = year !== null && year < 2018;
       this.attach(session, file.name, converted || mcd ? null : file.handle, size, source, replacing);
+      const opened = this.drawingOf(session);
+      if (opened && file.handle && !converted && !mcd && file.data instanceof File) opened.seen = stampOf(file.data);
       // a .rodeo file's kept files come back with it, and the drawing's first edit marks them edited
       if (file.sources) {
         restoreSources(session, file.sources);
@@ -3962,6 +3967,7 @@ export class App {
    */
   private newTab(of: Pick<OpenDrawing, "session" | "name" | "handle" | "source" | "fileSize"> & Partial<OpenDrawing>): OpenDrawing {
     const d: OpenDrawing = {
+      seen: null,
       untitled: false,
       overwriteConfirmed: false,
       layerId: null,
@@ -4477,6 +4483,24 @@ export class App {
       await this.saveAs();
       return;
     }
+    // another program changed the file since it was opened or last written here: say so before writing over it
+    const d = this.drawingOf(session);
+    const now = await handle.getFile().catch(() => null);
+    if (d && changedSince(d.seen, now)) {
+      const choice = await showDialog<"copy" | "overwrite">({
+        title: "Save",
+        body: [h("p", { cls: "menu-dialog-text", text: `${baseName(handle.name)} changed since you opened it.` })],
+        okLabel: "Overwrite",
+        check: () => ({ value: "overwrite" }),
+        second: { label: "Save a Copy", value: "copy" },
+      });
+      if (choice === null) return;
+      if (choice === "copy") {
+        await this.saveAs();
+        return;
+      }
+      store.overwriteConfirmed = true;
+    }
     if (!store.overwriteConfirmed) {
       if (!(await confirmDialog("Save", "Overwrite the original file?", "Overwrite"))) return;
       store.overwriteConfirmed = true;
@@ -4521,6 +4545,7 @@ export class App {
       // a .rodeo file is written as one (writeRodeoToFile), any other as a .vwx
       const write = isRodeoName(handle.name) ? writeRodeoToFile : writeToFile;
       await write(session, handle, { follow, onProgress: (f) => overlay.progress(f), signal: stop.signal });
+      await this.noteWritten(session, handle);
       if (!edited) saved();
       return true;
     } catch (err) {
@@ -4531,6 +4556,17 @@ export class App {
       overlay.done();
       off();
     }
+  }
+
+  /** The drawing's file as it is now, once Rodeo has written it: the next Save compares with this. */
+  private async noteWritten(session: EditSession, handle: FileSystemFileHandle): Promise<void> {
+    const d = this.drawingOf(session);
+    const now = await handle.getFile().catch(() => null);
+    if (d && now) d.seen = stampOf(now);
+  }
+
+  private drawingOf(session: EditSession): OpenDrawing | undefined {
+    return this.drawings.find((d) => d.session === session);
   }
 
   /**
@@ -4551,6 +4587,7 @@ export class App {
           if (written) saved();
         },
       );
+      if (written) await this.noteWritten(session, handle);
       return written;
     } catch (err) {
       if (saveCancelled(err)) return false;
