@@ -4,15 +4,16 @@
 // as far from them as before, its value measured again unless it says something of its own. The
 // top-most object with a vertex there is the one taken (Vectorworks' Auto associate). Moving or
 // reshaping the dimension by itself, or deleting a vertex's object, breaks the link, as Vectorworks
-// does for an angular one; Disassociate on the dimension's right-click menu breaks it too.
+// does for an angular one; Disassociate on the dimension's right-click menu breaks it too. A copy of
+// a dimension takes the vertices it lies on itself, its copied object's when they were copied together.
 // Vectorworks ties them with coincident constraints, both ways (moving the dimension moves the
 // object); Rodeo keeps the link in a record of its own and follows one way. Dimension objects and
 // dimensions drawn as plain pieces both follow, the pieces drawn again; chains and baselines don't.
 
-import type { BBox, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
+import type { Affine, BBox, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { dimensionValue, frameLayout, linearDrawing, normalOf, type DimensionAxis, type DimensionDrawing, type DimensionFrame } from "./dimension.ts";
-import { followEdits } from "./ext.ts";
+import { followEdits, type FollowedEdit } from "./ext.ts";
 import { store } from "./state.ts";
 import { addDimensionDrawings } from "./tools/dimension.ts";
 import { toast } from "./toast.ts";
@@ -187,7 +188,92 @@ export function disassociate(id: string): void {
 /** What follows makes of one dimension: nothing, a note of where it is now, a new drawing, or its link broken. */
 type Step = { kind: "note"; link: Link } | { kind: "follow"; a: Pt; b: Pt } | { kind: "break" } | null;
 
-function stepFor(s: EditSession, id: string, layerId: string, link: Link): Step {
+/** What `id` or something it's in was mirrored through, or null. */
+function mirrorOf(doc: VwxDocument, id: string, mirrored: FollowedEdit["mirrored"]): Affine | null {
+  for (let at: string | null | undefined = id; at; at = doc.object(at)?.parentId) {
+    const m = mirrored.get(at);
+    if (m) return m;
+  }
+  return null;
+}
+
+/** An offset or direction through m, without its shift. */
+const turned = (m: Affine, p: Pt): Pt => ({ x: m.a * p.x + m.c * p.y, y: m.b * p.x + m.d * p.y });
+
+/** The turn that takes the way from `a0` to `b0` to that from `a` to `b`, or null when they differ in length. */
+function turnBetween([a0, b0]: readonly [Pt, Pt], a: Pt, b: Pt): Affine | null {
+  const v = { x: b0.x - a0.x, y: b0.y - a0.y };
+  const w = { x: b.x - a.x, y: b.y - a.y };
+  const len = v.x * v.x + v.y * v.y;
+  if (!(len > 0) || Math.abs(Math.hypot(w.x, w.y) - Math.sqrt(len)) > NEAR) return null;
+  const c = (v.x * w.x + v.y * w.y) / len;
+  const n = (v.x * w.y - v.y * w.x) / len;
+  return { a: c, b: n, c: -n, d: c, e: 0, f: 0 };
+}
+
+/**
+ * The axis and offset of a link whose dimension is carried through m: a level one turned a quarter is upright, one
+ * turned with its edge aligned, and its line stays on the side m puts it. Null when none of the three runs that way.
+ */
+function carried(link: Link, m: Affine): Pick<Link, "axis" | "offset"> | null {
+  const unit = (p: Pt): Pt => ({ x: p.x / Math.hypot(p.x, p.y), y: p.y / Math.hypot(p.x, p.y) });
+  const v = unit({ x: link.measured[1].x - link.measured[0].x, y: link.measured[1].y - link.measured[0].y });
+  const u0 = link.axis === "horizontal" ? { x: 1, y: 0 } : link.axis === "vertical" ? { x: 0, y: 1 } : v;
+  const u = unit(turned(m, u0));
+  const level = Math.abs(u.y) < 1e-6;
+  const upright = Math.abs(u.x) < 1e-6;
+  const axis = link.axis === "aligned" ? "aligned" : level ? "horizontal" : upright ? "vertical" : Math.abs(v.x * u0.y - v.y * u0.x) < 1e-6 ? "aligned" : null;
+  if (!axis) return null;
+  const n = turned(m, normalOf({ axis: link.axis, u: u0 }));
+  const to = normalOf({ axis, u: axis === "horizontal" ? { x: 1, y: 0 } : axis === "vertical" ? { x: 0, y: 1 } : unit(turned(m, v)) });
+  return { axis, offset: n.x * to.x + n.y * to.y < 0 ? -link.offset : link.offset };
+}
+
+/** The link after its objects were mirrored: a rectangle's corners then run the other way round, and the dimension goes the way the mirror puts it. */
+function mirroredLink(doc: VwxDocument, link: Link, mirrored: FollowedEdit["mirrored"]): { link: Link; through: Affine | null } {
+  const m = mirrorOf(doc, link.from.id, mirrored);
+  const other = link.to.id === link.from.id ? m : mirrorOf(doc, link.to.id, mirrored);
+  const corner = (v: Vertex, through: Affine | null): Vertex => (through && v.index < 4 && doc.object(v.id)?.kind === "rect" ? { id: v.id, index: 3 - v.index } : v);
+  const both = m && other ? m : null;
+  return { link: { ...link, from: corner(link.from, m), to: corner(link.to, other), ...(both && carried(link, both)) }, through: both };
+}
+
+/**
+ * The link of a dimension `id` that lies elsewhere than the vertices it was tied to: the vertices at
+ * its own points (a copy's are its copied object's), or null when there are none there.
+ */
+function relink(s: EditSession, id: string, layerId: string, link: Link): Link | null {
+  const dim = s.linearDimension(id);
+  const box = dim ? null : piecesBox(s.doc, layerId, id);
+  let measured = link.measured;
+  let axis: DimensionAxis | null = link.axis;
+  if (dim) {
+    measured = [dim.a, dim.b];
+    axis = axisOf(link.axis, dim.u, dim.a, dim.b);
+  } else {
+    if (!box || !link.box) return null;
+    // pieces say only that they moved: turned or stretched, where their points went isn't known
+    const d = { x: box.x0 - link.box.x0, y: box.y0 - link.box.y0 };
+    if (!sameBox(box, { x0: link.box.x0 + d.x, y0: link.box.y0 + d.y, x1: link.box.x1 + d.x, y1: link.box.y1 + d.y })) return null;
+    measured = [
+      { x: link.measured[0].x + d.x, y: link.measured[0].y + d.y },
+      { x: link.measured[1].x + d.x, y: link.measured[1].y + d.y },
+    ];
+  }
+  const from = vertexNear(s.doc, layerId, measured[0], id);
+  const to = from && vertexNear(s.doc, layerId, measured[1], id);
+  return from && to && axis ? { ...link, from, to, axis, measured, box } : null;
+}
+
+/** The axis of a dimension object that now runs along `u` from `a` to `b`, or null when it's none of the three: a level one turned with something it measures aslant. */
+function axisOf(axis: DimensionAxis, u: Pt, a: Pt, b: Pt): DimensionAxis | null {
+  if (axis !== "aligned" && Math.abs(u.y) < 1e-6) return "horizontal";
+  if (axis !== "aligned" && Math.abs(u.x) < 1e-6) return "vertical";
+  return Math.abs((b.x - a.x) * u.y - (b.y - a.y) * u.x) <= NEAR ? "aligned" : null;
+}
+
+/** What to do with the dimension `id`; `turnedToo`, when the edit moved it as well as what it measures. */
+function stepFor(s: EditSession, id: string, layerId: string, link: Link, turnedToo: boolean): Step {
   const a = vertexAt(s.doc, link.from);
   const b = vertexAt(s.doc, link.to);
   if (!a || !b) return { kind: "break" };
@@ -201,10 +287,19 @@ function stepFor(s: EditSession, id: string, layerId: string, link: Link): Step 
   if (!objectMoved) return dimMoved ? { kind: "break" } : null;
   if (!dimMoved) return { kind: "follow", a, b };
   // both moved: together (selected and moved as one), or the object reshaped as well
-  if (dim) return same(dim.a, a) && same(dim.b, b) ? { kind: "note", link: { ...link, measured: [a, b] } } : { kind: "follow", a, b };
+  if (dim) {
+    if (!same(dim.a, a) || !same(dim.b, b)) return { kind: "follow", a, b };
+    const axis = axisOf(link.axis, dim.u, a, b);
+    return axis ? { kind: "note", link: { ...link, axis, measured: [a, b] } } : { kind: "break" };
+  }
   const d = { x: a.x - link.measured[0].x, y: a.y - link.measured[0].y };
   const together = same({ x: b.x - link.measured[1].x, y: b.y - link.measured[1].y }, d) && box && link.box && same({ x: box.x0 - link.box.x0, y: box.y0 - link.box.y0 }, d);
-  return together ? { kind: "note", link: { ...link, measured: [a, b], box } } : { kind: "follow", a, b };
+  if (together) return { kind: "note", link: { ...link, measured: [a, b], box } };
+  // pieces turned with what they measure are as they should be
+  const turn = turnedToo && box ? turnBetween(link.measured, a, b) : null;
+  if (!turn) return { kind: "follow", a, b };
+  const next = carried(link, turn);
+  return next ? { kind: "note", link: { ...link, ...next, measured: [a, b], box } } : { kind: "break" };
 }
 
 /** The way a dimension object of `axis` runs from `a` to `b` (one level or upright turned about when b lies behind a, as the object needs b further along); null when they don't span it. */
@@ -212,8 +307,8 @@ function frameFor(axis: DimensionAxis, a: Pt, b: Pt, u0: Pt): DimensionFrame | n
   return associatedFrame(axis, a, b, u0, NEAR);
 }
 
-/** Moves the dimension `id` onto its vertices now at `a` and `b`; the id it has after (pieces are drawn anew). */
-function follow(s: EditSession, id: string, layerId: string, link: Link, a: Pt, b: Pt): string {
+/** Moves the dimension `id` onto its vertices now at `a` and `b`, which `through` mirrored (null when they weren't); the id it has after (pieces are drawn anew). */
+function follow(s: EditSession, id: string, layerId: string, link: Link, a: Pt, b: Pt, through: Affine | null): string {
   const units = s.doc.info.units;
   const dim = s.linearDimension(id);
   if (dim) {
@@ -223,8 +318,11 @@ function follow(s: EditSession, id: string, layerId: string, link: Link, a: Pt, 
     const measured = shown !== null && Math.abs(shown - dim.length) < MEASURED_MM;
     const length = Math.abs((b.x - a.x) * f.u.x + (b.y - a.y) * f.u.y);
     // the object's offset is to the left of its direction: a level or upright one turned about keeps its line on the same side
-    const turned = link.axis !== "aligned" && dim.u.x * f.u.x + dim.u.y * f.u.y < 0;
-    s.setLinearDimension(id, { a, b, u: f.u, offset: turned ? -dim.offset : dim.offset, value: measured ? dimensionValue(length, units) : undefined });
+    const about = link.axis !== "aligned" && dim.u.x * f.u.x + dim.u.y * f.u.y < 0;
+    // mirrored, its line goes on the side the mirror puts it
+    const side = through && turned(through, { x: -dim.u.y, y: dim.u.x });
+    const over = side ? side.x * -f.u.y + side.y * f.u.x < 0 : about;
+    s.setLinearDimension(id, { a, b, u: f.u, offset: over ? -dim.offset : dim.offset, value: measured ? dimensionValue(length, units) : undefined });
     writeLink(s, id, { ...link, measured: [a, b] });
     return id;
   }
@@ -244,26 +342,36 @@ function follow(s: EditSession, id: string, layerId: string, link: Link, a: Pt, 
 }
 
 /** After each edit: dimensions whose vertices moved follow them; those moved by themselves, or whose objects went, let go. */
-function keepFollowing(s: EditSession): void {
+function keepFollowing(s: EditSession, edit: FollowedEdit): void {
   const format = formatOf(s.doc);
   if (format === null) return;
+  // the edit may have made copies of some: those the drawing's dimensions didn't have, or any it names when they weren't known yet
+  const known = linked.get(s);
   const ids = linkedIn(s);
-  const steps: { id: string; layerId: string; link: Link; step: NonNullable<Step> }[] = [];
+  const copies = new Set([...edit.ids].filter((id) => !known?.has(id) && s.doc.object(id) && readLink(s.doc, id)));
+  for (const id of copies) ids.add(id);
+  const steps: { id: string; layerId: string; link: Link; step: NonNullable<Step>; through: Affine | null }[] = [];
   for (const id of ids) {
     const o = s.doc.object(id);
-    const link = o && readLink(s.doc, id);
-    if (!o || !link) continue;
-    const step = stepFor(s, id, o.layerId, link);
-    if (step) steps.push({ id, layerId: o.layerId, link, step });
+    const was = o && readLink(s.doc, id);
+    if (!o || !was) continue;
+    const { link, through } = edit.mirrored.size ? mirroredLink(s.doc, was, edit.mirrored) : { link: was, through: null };
+    let step = stepFor(s, id, o.layerId, link, !through && edit.ids.has(id));
+    if (step ? step.kind === "break" && edit.ids.has(id) : copies.has(id)) {
+      const there = relink(s, id, o.layerId, link);
+      if (there && (step || there.from.id !== link.from.id || there.to.id !== link.to.id)) step = { kind: "note", link: there };
+    }
+    if (!step && link.from.index !== was.from.index) step = { kind: "note", link };
+    if (step) steps.push({ id, layerId: o.layerId, link, step, through });
   }
   if (!steps.length) return;
   const renamed = new Map<string, string>();
   s.followOn(() => {
-    for (const { id, layerId, link, step } of steps) {
+    for (const { id, layerId, link, step, through } of steps) {
       if (step.kind === "break") s.detachRecord([id], format);
       else if (step.kind === "note") writeLink(s, id, step.link);
       else {
-        const next = follow(s, id, layerId, link, step.a, step.b);
+        const next = follow(s, id, layerId, link, step.a, step.b, through);
         if (next !== id) renamed.set(id, next);
       }
     }

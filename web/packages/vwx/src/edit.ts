@@ -600,10 +600,10 @@ export function withFaces(r: Rec): Rec[] {
 const CARRIED: ReadonlySet<number> = new Set([...MOVABLE, GENERIC_SOLID, MESH_FACE]);
 /**
  * What Duplicate copies, and the clipboard within one drawing: shapes, and walls, slabs, plug-in
- * objects, lights and viewports. Another drawing takes MOVABLE objects and viewports with CARRIED
+ * objects, lights, viewports and dimensions. Another drawing takes MOVABLE objects and viewports with CARRIED
  * ones in their frames only.
  */
-const COPIED: ReadonlySet<number> = new Set([...MOVABLE, ...TURNABLE, LIGHT, VIEWPORT]);
+const COPIED: ReadonlySet<number> = new Set([...MOVABLE, ...TURNABLE, LIGHT, VIEWPORT, 63 /* dimensions */]);
 /** What the clipboard takes into another drawing as an object outside any 3D object's frame. */
 const TRANSFERRED: ReadonlySet<number> = new Set([...MOVABLE, VIEWPORT]);
 /** the record format a sheet viewport keeps its class overrides in (Rodeo's own; its name is in src/app/viewportOverrides.ts) */
@@ -914,12 +914,13 @@ export function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number,
  * `r` read as a plain linear dimension a new one can copy, else null: a dimension record holding
  * only its own data, five lines (only the dimension line marked) and a group of one text, its
  * drawing where its fields put it (dimensionLines): none with extension lines dragged off their
- * points, chains' shared lines or record data attached.
+ * points, chains' shared lines or record data attached. `dataToo` lets record data be: it changes
+ * nothing of how the dimension is drawn, only what a copy of it would bring along.
  */
-export function linearDimension(r: Rec): LinearDimension | null {
+export function linearDimension(r: Rec, dataToo = false): LinearDimension | null {
   if (r.type !== DIMENSION || r.data.length !== DIM_LENGTH) return null;
   const ownData = (o: Rec): boolean => o.children.slice(0, auxCount(o)).every((c) => c.type === AUX_RECORD);
-  if (!ownData(r)) return null;
+  if (!dataToo && !ownData(r)) return null;
   const kids = objectChildren(r);
   if (kids.length !== 6 || kids.slice(0, 5).some((k) => k.type !== 2 || auxCount(k) !== (k === kids[4] ? 1 : 0))) return null;
   const group = kids[5];
@@ -1009,6 +1010,8 @@ export class Session implements EditSession {
   /** true while the drawing as it stands has never been saved (a recovered copy): it counts as changed whatever its steps */
   private neverSaved = false;
   private listeners = new Set<(e: ChangeEvent) => void>();
+  /** what the edit under way has mirrored, for its ChangeEvent */
+  private mirrored = new Map<string, Affine>();
   /** the templates by type; read through `templates`, which settles them first */
   private templateSet = new Map<number, Template>();
   /** an aux record's header per type, as the file has one (null: it has none) */
@@ -1338,7 +1341,8 @@ export class Session implements EditSession {
   }
 
   private emit(kind: ChangeKind, ids: string[], origin?: ChangeEvent["origin"]): void {
-    const e: ChangeEvent = origin ? { kind, ids, origin } : { kind, ids };
+    const e: ChangeEvent = origin ? { kind, ids, origin } : this.mirrored.size ? { kind, ids, mirrored: this.mirrored } : { kind, ids };
+    if (this.mirrored.size) this.mirrored = new Map();
     for (const l of [...this.listeners]) l(e);
   }
 
@@ -1423,6 +1427,7 @@ export class Session implements EditSession {
       out = fn();
     } catch (err) {
       this.batching = null;
+      this.mirrored.clear();
       if (this.doc.dataList !== before) {
         this.doc.dataList = before;
         this.doc.rebuild();
@@ -3170,7 +3175,7 @@ export class Session implements EditSession {
 
   linearDimension(id: string): LinearDimensionInfo | null {
     const r = this.doc.rec(id);
-    const dim = r ? linearDimension(r) : null;
+    const dim = r ? linearDimension(r, true) : null;
     if (!dim) return null;
     const length = (dim.b.x - dim.a.x) * dim.u.x + (dim.b.y - dim.a.y) * dim.u.y;
     return { a: dim.a, b: dim.b, u: dim.u, offset: dim.offset, length, value: readText(dim.text.data) };
@@ -3178,7 +3183,7 @@ export class Session implements EditSession {
 
   setLinearDimension(id: string, change: Partial<Pick<LinearDimensionInfo, "a" | "b" | "u" | "offset" | "value">>): void {
     const r = this.object(id);
-    const dim = linearDimension(r);
+    const dim = linearDimension(r, true);
     if (!dim) throw new Error("only a linear dimension drawn with its lines and value can be changed");
     let a = change.a ?? dim.a;
     let b = change.b ?? dim.b;
@@ -3260,6 +3265,15 @@ export class Session implements EditSession {
     for (const k of kids) box = unionBox(box, readBBox(q.cur(k.index)));
     if (box) writeBBox(d, box);
     q.set(r.index, d);
+  }
+
+  /** Puts linear dimension `r` through m, which turns or mirrors it: its points and direction go with m, its line on the side m puts it, and its value still reads left to right. */
+  private turnDimension(p: Plan, r: Rec, m: Affine, dim: LinearDimension): void {
+    const at = (q: Pt): Pt => ({ x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f });
+    const u = { x: m.a * dim.u.x + m.c * dim.u.y, y: m.b * dim.u.x + m.d * dim.u.y };
+    const len = Math.hypot(u.x, u.y);
+    const mirrored = m.a * m.d - m.b * m.c < 0;
+    this.layDimension(p, r, { a: at(dim.a), b: at(dim.b), u: { x: u.x / len, y: u.y / len }, offset: mirrored ? -dim.offset : dim.offset }, readText(dim.text.data), dim);
   }
 
   wallJoinAt(layerId: string, at: Pt, reach: number): WallJoin | null {
@@ -7333,8 +7347,13 @@ export class Session implements EditSession {
     const recs = this.topmost(ids);
     const mirrored = m.a * m.d - m.b * m.c < 0;
     for (const r of recs) {
+      let past = -1; // the end of a dimension, whose lines and text are drawn anew
       for (const o of movedWalk(r)) {
-        if (TURNABLE.has(o.type)) {
+        if (o.index <= past) continue;
+        if (o.type === DIMENSION && linearDimension(o, true)) {
+          if (!keepsFrame(m)) throw new Error("scaling dimension objects isn't supported yet");
+          past = subtreeEnd(o);
+        } else if (TURNABLE.has(o.type)) {
           if (!keepsFrame(m)) throw new Error(`scaling ${typeLabel(o.type)} objects isn't supported yet`);
           // a camera looks one way and a Heliodon's sun shines one way: mirrored, their frames would turn inside out
           const plugin = mirrored && o.type === PLUGIN ? this.doc.pluginName(o) : null;
@@ -7347,6 +7366,14 @@ export class Session implements EditSession {
     const follow = this.wallFollowers(p, recs.filter((r) => r.type === WALL), mirrored);
     this.transformTrees(p, recs, m);
     const followed = follow().filter((w) => !recs.includes(w));
+    if (mirrored) {
+      for (const id of ids) {
+        const was = this.mirrored.get(id);
+        // mirrored twice is turned
+        if (was) this.mirrored.delete(id);
+        else this.mirrored.set(id, m);
+      }
+    }
     this.commit(p, "objects", [...ids, ...followed.map(guidOf)]);
   }
 
@@ -7359,7 +7386,16 @@ export class Session implements EditSession {
     const leaves: Rec[] = [];
     const added = new Map<Rec, Uint8Array[]>();
     for (const r of recs) {
+      let past = -1;
       for (const o of movedWalk(r)) {
+        if (o.index <= past) continue;
+        const dim = o.type === DIMENSION ? linearDimension(o, true) : null;
+        if (dim) {
+          past = subtreeEnd(o);
+          leaves.push(o);
+          this.turnDimension(p, o, m, dim);
+          continue;
+        }
         if ((o.type === EXTRUDE || o.type === MULTI_EXTRUDE || o.type === SWEEP) && !keepsFrame(m)) {
           this.scaleExtrude(p, o, m);
           leaves.push(o);

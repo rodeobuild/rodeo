@@ -38,7 +38,7 @@ A change redraws its lines and value in its own standard, in one undo step. Movi
 
 ### Associative dimensions
 
-A linear dimension drawn from a corner of one object to a corner of the same or another object follows them. Move or reshape the objects and the dimension moves with them, stays as far from them, and measures again. If the value says something of its own, that stays. When objects overlap, the top one is used.
+A linear dimension drawn from a corner of one object to a corner of the same or another object follows them. Move or reshape the objects and the dimension moves with them, stays as far from them, and measures again. If the value says something of its own, that stays. When objects overlap, the top one is used. A copy of an object and its dimension follow each other, not the first ones, and flipping or turning the object keeps the dimension on the side of it that it measures.
 
 The link breaks when you move the dimension by itself, or delete an object it measures. Right-click the dimension and choose **Disassociate** to break it yourself.
 

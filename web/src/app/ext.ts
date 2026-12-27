@@ -4,7 +4,7 @@
 // (features/index.ts imports them all before the app starts); the editor calls
 // these hooks at fixed points, so a feature never edits the editor's files.
 
-import type { BBox, ChangeEvent, EditSession, FieldKind, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
+import type { Affine, BBox, ChangeEvent, EditSession, FieldKind, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import type { Palettes, PaletteSpec } from "./dock.ts";
 import type { Row } from "./menu.ts";
 import type { Scene } from "./scene.ts";
@@ -690,7 +690,9 @@ export function pluginDriver(name: string): PluginDriver | undefined {
   return pluginDrivers().find((d) => d.name === name);
 }
 
-const editFollowers: ((session: EditSession) => void)[] = [];
+const editFollowers: ((session: EditSession, edit: FollowedEdit) => void)[] = [];
+/** what the edits made since the followers last ran touched */
+let made: { ids: Set<string>; mirrored: Map<string, Affine> } = { ids: new Set(), mirrored: new Map() };
 let followQueued = false;
 let following = false;
 
@@ -699,8 +701,14 @@ let following = false;
  * edit has finished, to keep what's drawn from other objects up with them; it edits in session.followOn so
  * that undo turns both back together.
  */
-export function followEdits(follow: (session: EditSession) => void): void {
+export function followEdits(follow: (session: EditSession, edit: FollowedEdit) => void): void {
   editFollowers.push(follow);
+}
+
+/** What the edits just finished touched: the ids they named, and those they mirrored (ChangeEvent.mirrored). */
+export interface FollowedEdit {
+  readonly ids: ReadonlySet<string>;
+  readonly mirrored: ReadonlyMap<string, Affine>;
 }
 
 type ModifierSource = (doc: VwxDocument, modelLayer: string, scope: string) => SiteModifier[];
@@ -746,15 +754,21 @@ export const siteModelsUpdated = (s: EditSession): void => {
 
 /** Tells the followers of an edit to the open drawing, if it's still the open one by the time the edit has finished. */
 export function editMade(session: EditSession, e: ChangeEvent, stillOpen: () => boolean): void {
-  if (e.origin || following || followQueued || !editFollowers.length) return;
+  if (e.origin || following || !editFollowers.length) return;
+  for (const id of e.ids) made.ids.add(id);
+  // mirrored by two edits in a row is turned
+  for (const [id, m] of e.mirrored ?? []) if (!made.mirrored.delete(id)) made.mirrored.set(id, m);
+  if (followQueued) return;
   followQueued = true;
   queueMicrotask(() => {
     followQueued = false;
+    const edit = made;
+    made = { ids: new Set(), mirrored: new Map() };
     if (!stillOpen()) return;
     following = true;
     for (const follow of editFollowers) {
       try {
-        follow(session);
+        follow(session, edit);
       } catch (err) {
         // what can't keep up stays as it was drawn: a layer checked out to someone else, say
         console.warn(err);

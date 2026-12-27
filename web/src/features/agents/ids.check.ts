@@ -1,6 +1,6 @@
 // Checks the agents' tools that take lists of ids (copy_objects, the editor's select and zoom_to) and numbers: a missing or
 // wrongly typed id, or a text that is no number, is refused by name, never dropped or read as a default. Run from web/: npx tsx src/features/agents/ids.check.ts
-// The harness is the one drawings.check.ts uses.
+// The harness is the one drawings.check.ts uses: the tools reach style sheets,
 // which only Vite loads, so they are loaded through Vite's SSR loader after the browser globals
 // below are stubbed. Nothing is drawn: fake drawing handles wrap real sessions.
 

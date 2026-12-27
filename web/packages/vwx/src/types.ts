@@ -729,6 +729,8 @@ export interface ChangeEvent {
   ids: string[];
   /** set when the change isn't a new edit of this session's */
   origin?: "undo" | "redo" | "remote";
+  /** the objects the edit mirrored, by id, each with what it went through: a mirrored rectangle's corners run the other way round, its first where its last would be */
+  mirrored?: ReadonlyMap<string, Affine>;
 }
 
 /** Read-only view of an open document. */

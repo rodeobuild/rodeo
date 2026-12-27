@@ -47,6 +47,7 @@ export const READS: ReadonlySet<string> = new Set([
   "slabTemplates",
   "pluginKinds",
   "pluginAngle",
+  "pluginMatrix",
   "dimensionTemplate",
   "heliodonTemplate",
   "templateAttributes",

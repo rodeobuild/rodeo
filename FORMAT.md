@@ -1167,7 +1167,10 @@ again, its value sized and set as it was beside the middle of its line, and
 its box and its group's fitted. A value that stays the same keeps its own
 characters' widths and is moved and turned with the line; a new one is laid
 out with widths Rodeo estimates. Redrawn unchanged (43 of the 2023 demo's
-470 plain ones), the lines stay within 0.0001 mm and the value where it was.
+470 plain ones), the lines stay within 0.0001 mm and the value where it was. A
+turned or mirrored one is laid again the same way with its points and
+direction through the map and its offset's side kept (the value still reads
+left to right); scaling one is refused, as its spacing is its standard's.
 
 **Drop shadows** (type 101, confirmed). An object whose type-101 child has
 its flag set casts a blurred copy of itself, offset by the distance along
