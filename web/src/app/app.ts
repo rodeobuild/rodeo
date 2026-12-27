@@ -111,6 +111,7 @@ import { importMetafile, importMetafileFile, isMetafile } from "./emfImport.ts";
 import { openContextMenu, type Row } from "./menu.ts";
 import { confirmDialog, mountMenuBar, showDialog } from "./menubar.ts";
 import { changedSince, type FileStamp, stampOf } from "./fileStamp.ts";
+import { graphicsLost } from "./graphicsLoss.ts";
 import { drawingRows, mountDocTabs, type DocTab, type DocTabActions } from "./docTabs.ts";
 import { mountMenuStrip } from "./menuStrip.ts";
 import { installLooks, onLookChange } from "./looks/looks.ts";
@@ -1507,6 +1508,8 @@ export class App {
       { openDocument: async (data, name) => (await this.openDocument(data, name, null)) === "open" ? store.session : null },
       this.carriedBack,
     );
+    // a lost graphics card: copy the drawings at once and say so (graphicsLoss.ts). Capturing, as three.js's own listener is on the canvas.
+    document.addEventListener("webglcontextlost", () => graphicsLost(this.autosave, (message) => toast(message, "info")), true);
     // the desktop window's title and unsaved mark, and its close (a no-op in a browser)
     installShellWindow({
       title: () => (store.session ? store.fileName : null),
