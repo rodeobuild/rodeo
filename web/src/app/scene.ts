@@ -36,6 +36,7 @@ import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
 import { planCloudOf, type PlanCloud } from "./planClouds.ts";
 import { PagePictures } from "./placedPages.ts";
+import { FARTHEST } from "./view.ts";
 
 /** Vectorworks' object types: a wall, and the plug-in objects and symbols set in one */
 const WALL_TYPE = 68;
@@ -736,11 +737,12 @@ export class Scene {
     return this.planClouds.by.get(obj.id);
   }
 
-  /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows. */
+  /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows, or it reaches further than the view goes (a damaged number in a file, which would leave the rest of the drawing a dot). */
   private shownBox(obj: ObjectInfo): BBox | null {
     const b = this.rawBox(obj);
+    if (!b || !(b.x0 >= -FARTHEST && b.y0 >= -FARTHEST && b.x1 <= FARTHEST && b.y1 <= FARTHEST)) return null;
     const c = obj.clip;
-    if (!b || !c) return b;
+    if (!c) return b;
     const x0 = Math.max(b.x0, c.x0);
     const y0 = Math.max(b.y0, c.y0);
     const x1 = Math.min(b.x1, c.x1);

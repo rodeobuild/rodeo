@@ -56,6 +56,25 @@ function boundsOf(near: number, far: number, farAt = -1_000_000) {
   check(!!main && main.left === 0, "a drawing of four objects leaves none out (too few to tell strays)");
 }
 {
+  // a damaged number in a file: the drawing shows without that object, and a view sent there still has a grid to draw
+  const s = openVwx(blankDrawing("mm"), "damaged.vwx");
+  const design = s.doc.layers().find((l) => l.kind === "design")!;
+  s.addObject(design.id, { kind: "rect", x0: 0, y0: 0, x1: 1_000, y1: 1_000 });
+  s.addObject(design.id, { kind: "line", a: { x: 0, y: 0 }, b: { x: 1e300, y: 5 } });
+  const scene = new Scene();
+  scene.setDocument(s.doc);
+  const all = scene.drawnBounds(design.id);
+  check(all?.x1 === 1_000 && all.y1 === 1_000, `a line to 1e300 is left out of what Fit shows (${JSON.stringify(all)})`);
+  const { View } = await import("./view.ts");
+  const v = new View();
+  v.setSize(1400, 800);
+  v.fit({ x0: 0, y0: 0, x1: 1e300, y1: 5 });
+  const r = v.visibleRect();
+  check(r.x0 + 1 > r.x0 && Math.abs(v.cx) <= 1e12, `the view stays where a millimetre is still a step (centre ${v.cx})`);
+  v.fit({ x0: -4e9, y0: 0, x1: 4e9, y1: 1e9 });
+  check(v.cx === 0 && v.cy === 5e8, "a drawing the size of a country is fitted as before");
+}
+{
   const s = openVwx(blankDrawing("mm"), "empty.vwx");
   const scene = new Scene();
   scene.setDocument(s.doc);

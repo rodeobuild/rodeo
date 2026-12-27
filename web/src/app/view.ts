@@ -8,6 +8,8 @@ import { clamp } from "@rodeo.build/geom/geom";
 
 const MIN_SCALE = 1e-6;
 const MAX_SCALE = 1e6;
+/** How far from the origin the view's centre goes, in document units: a damaged file's object at 1e300 would take it where neighbouring grid lines are the same number. */
+export const FARTHEST = 1e12;
 
 export class View {
   /** world point shown at the centre of the canvas */
@@ -122,21 +124,23 @@ export class View {
   /** Moves the view so the world point `p` shows at (sx, sy). */
   keepAt(p: Pt, sx: number, sy: number): void {
     const d = this.unturn((sx - this.width / 2) / this.scale, (this.height / 2 - sy) / this.scale);
-    this.cx = p.x - d.x;
-    this.cy = p.y - d.y;
+    this.centreOn(p.x - d.x, p.y - d.y);
+  }
+
+  private centreOn(x: number, y: number): void {
+    this.cx = clamp(x, -FARTHEST, FARTHEST);
+    this.cy = clamp(y, -FARTHEST, FARTHEST);
   }
 
   /** Pans by a screen-space delta in CSS pixels (content follows the pointer). */
   pan(dxPx: number, dyPx: number): void {
     const d = this.unturn(dxPx / this.scale, -dyPx / this.scale);
-    this.cx -= d.x;
-    this.cy -= d.y;
+    this.centreOn(this.cx - d.x, this.cy - d.y);
   }
 
   /** Puts a world point at the centre of the canvas at the given scale (saved views use this). */
   setCenterAndScale(cx: number, cy: number, scale: number): void {
-    this.cx = cx;
-    this.cy = cy;
+    this.centreOn(cx, cy);
     this.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
   }
 
@@ -155,8 +159,7 @@ export class View {
     this.scale = clamp(Math.min(usableW / bw, usableH / bh), MIN_SCALE, MAX_SCALE);
     // the middle of the clear part of the canvas, not of the whole canvas
     const shift = this.unturn(-(left - right) / (2 * this.scale), 0);
-    this.cx = (b.x0 + b.x1) / 2 + shift.x;
-    this.cy = (b.y0 + b.y1) / 2 + shift.y;
+    this.centreOn((b.x0 + b.x1) / 2 + shift.x, (b.y0 + b.y1) / 2 + shift.y);
   }
 
   /** The world-space rectangle currently visible on the canvas (in a rotated plan, the box round what shows). */
