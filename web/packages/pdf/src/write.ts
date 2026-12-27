@@ -49,7 +49,7 @@ import { deflate } from "@rodeo.build/codecs";
 import { wasm } from "./wasm.ts";
 import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
-import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+import { arcPoint, findLayer, shapeBounds, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { glyphWidth, infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
@@ -808,10 +808,10 @@ function collect(
         }
         const shape = mapShape(obj.shape, m);
         const geom = geometryOf(shape);
-        const box = geom ? shownBounds(shape, crop) : null;
+        const style = vp.styles?.get(obj.id);
+        const box = geom ? reachedBounds(shape, crop ? penReach(drawnAttrs(obj, style)) : 0, crop) : null;
         if (!geom || !box || !isFiniteBox(box)) continue;
         const grayed = visibility === "grayed" || shown.visibility === "grayed" || hostVisibility === "grayed";
-        const style = vp.styles?.get(obj.id);
         items.push({
           geom,
           attrs: drawnAttrs(obj, style),
@@ -1278,6 +1278,27 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     : null;
   const marks = pen && item.markers ? markerOps(item.markers, item.clip, f, ctx, penColour, width, penAlpha) : [];
   return [...under, ops.join("\n"), ...over, ...(stroke ? [stroke] : []), ...marks].join("\n");
+}
+
+/**
+ * How far a shape's pen reaches past its outline, on the paper (mm): half the width it is drawn at. An object whose outline
+ * lies just outside a viewport still shows when its pen reaches in, so the viewport keeps it (reachedBounds).
+ */
+function penReach(a: Attributes | null): number {
+  return a && drawsPenTs(a) ? Math.max(MIN_LINE_PT, a.lineWeight * PT_PER_MIL) / 2 / PT_PER_MM : 0;
+}
+
+/** shownBounds with a pen's reach: the shape's bounds grown by `reach` on every side, cropped to the clip (null when nothing shows). */
+function reachedBounds(s: Shape, reach: number, clip: BBox | undefined): BBox | null {
+  const b = shapeBounds(s);
+  if (!b) return null;
+  const grown = { x0: b.x0 - reach, y0: b.y0 - reach, x1: b.x1 + reach, y1: b.y1 + reach };
+  if (!clip) return grown;
+  const x0 = Math.max(grown.x0, clip.x0);
+  const y0 = Math.max(grown.y0, clip.y0);
+  const x1 = Math.min(grown.x1, clip.x1);
+  const y1 = Math.min(grown.y1, clip.y1);
+  return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
 }
 
 /** A text matrix for a line at (x, y) in points, running along (cos, sin). */

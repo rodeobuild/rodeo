@@ -31,7 +31,7 @@ use super::pdf_index::{PdfIndex, PdfObj, Strings};
 use super::write::{self, write_parts};
 use super::write_draw::{self, blank_page, bbox, pts, Attrs, Clip, Data, DropShadowRef, Geom, Group, Input, Item, Marker, Page, PageSpec, Stop, Style};
 use crate::affine::{apply_affine, compose_affine};
-use crate::bounds::{shown_bounds, union_bounds};
+use crate::bounds::{reached_bounds, union_bounds};
 use crate::dview;
 use crate::markers::{marker_paths, MarkerPath};
 use crate::held_doc::with_room_doc;
@@ -697,11 +697,13 @@ fn item_of(
     };
     // write.ts skips an object with no geometry or no bounds: the bounds first, while the shape is whole
     let clip_box = crop.as_ref().map(|c| c.b);
-    let Some(bx) = shown_bounds(&shape, clip_box) else { return Ok(None) };
+    let attrs = drawn_attrs(obj.p.attrs.clone(), obj.p.wireframe, style);
+    // a pen reaches past the outline, so an object just outside the box shows when its pen is inside (write.ts's reachedBounds)
+    let reach = if crop.is_some() { write_draw::pen_reach(attrs) } else { 0.0 };
+    let Some(bx) = reached_bounds(&shape, reach, clip_box) else { return Ok(None) };
     if !is_finite_box(&bx) {
         return Ok(None);
     }
-    let attrs = drawn_attrs(obj.p.attrs.clone(), obj.p.wireframe, style);
     let markers = markers_of(obj.p.markers.as_deref(), &shape, per_inch);
     let text_fill = text_fill_of(obj, &shape, attrs.as_ref());
     let Some(mut geom) = geometry_of(&mut shape)? else { return Ok(None) };

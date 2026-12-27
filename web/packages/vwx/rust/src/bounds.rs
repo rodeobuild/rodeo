@@ -83,7 +83,17 @@ pub fn shape_bounds(s: &Shape) -> Option<BBox> {
 
 /// shownBounds: a shape's bounds cropped to the viewport box it sits in, or None when nothing shows.
 pub fn shown_bounds(s: &Shape, clip: Option<BBox>) -> Option<BBox> {
-    let b = shape_bounds(s);
+    cropped_bounds(shape_bounds(s), clip)
+}
+
+/// reachedBounds (write.ts): shownBounds with a pen's reach, the shape's bounds grown by `reach` on every side before the crop.
+pub fn reached_bounds(s: &Shape, reach: f64, clip: Option<BBox>) -> Option<BBox> {
+    let grown = shape_bounds(s).map(|b| BBox { x0: b.x0 - reach, y0: b.y0 - reach, x1: b.x1 + reach, y1: b.y1 + reach });
+    cropped_bounds(grown, clip)
+}
+
+/// The bounds cropped to the clip box, or None when they lie outside it (both as shownBounds takes them).
+fn cropped_bounds(b: Option<BBox>, clip: Option<BBox>) -> Option<BBox> {
     let (b, clip) = match (b, clip) {
         (Some(b), Some(c)) => (b, c),
         (b, _) => return b,

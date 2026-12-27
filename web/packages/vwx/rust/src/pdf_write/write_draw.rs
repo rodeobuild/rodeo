@@ -45,6 +45,14 @@ const BLACK: &str = "0 0 0";
 const SHADOW_LAYERS: f64 = 6.0;
 const PT_PER_MM: f64 = 72.0 / MM_PER_INCH;
 
+/// How far an object's pen reaches past its outline on the paper, in mm: half the width it is drawn at (penReach in write.ts).
+pub fn pen_reach(a: Option<Attrs>) -> f64 {
+    match a {
+        Some(a) if draws_pen(Some(&attributes_of(&a))) => js::max(MIN_LINE_PT, a.line_weight * PT_PER_MIL) / 2.0 / PT_PER_MM,
+        _ => 0.0,
+    }
+}
+
 /// Math.PI as write.ts writes it.
 const PI: f64 = std::f64::consts::PI;
 
