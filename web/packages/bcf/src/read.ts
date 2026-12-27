@@ -17,6 +17,7 @@
 
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
+import { decodeLatin1, decodeText } from "@rodeo.build/format";
 
 export type Vec3 = [number, number, number];
 
@@ -289,7 +290,19 @@ function readText(ctx: Context, path: string): string {
   const get = ctx.files.get(path);
   if (!get) throw new Error(`the zip has no ${path}`);
   ctx.used.add(path);
-  return new TextDecoder("utf-8").decode(get());
+  return decodeMarkup(get());
+}
+
+/**
+ * The text of a markup or version file: UTF-16 when a byte order mark says so, ISO-8859-1 or windows-1252 when the
+ * XML declaration does (some exporters write these), else UTF-8.
+ */
+function decodeMarkup(bytes: Uint8Array): string {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) return decodeText(bytes);
+  const head = String.fromCharCode(...bytes.subarray(0, 200));
+  const declared = /^<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(head)?.[1];
+  if (declared && /^(iso-8859-1|latin1|windows-1252|cp1252|us-ascii)$/i.test(declared)) return decodeLatin1(bytes);
+  return new TextDecoder("utf-8").decode(bytes);
 }
 
 /** The comments of one topic, from the root's Comment elements (2.0 and 2.1) and the topic's Comments (3.0). */

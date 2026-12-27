@@ -34,6 +34,8 @@ Every part of the file, from the outside in. One line per part:
 
 Code: `web/packages/bcf/src/read.ts`, zip through `web/packages/codecs/src/unzip.ts`
 
+- [x] ✅ **Markup and version text encodings** — 2.0 to 3.0 — a markup or version file in UTF-16 (a byte order mark) or ISO-8859-1 / windows-1252 (its XML declaration) was decoded as UTF-8, so titles and comments lost their accents or the topic was dropped. Both readers now decode by the mark or the declaration (2026-12-27, `bcf.check.ts` and `bcfWasm.check.ts`, the two spellings in each)
+
 - [x] ✅ **Zip container with a folder per topic, each holding `markup.bcf`** — all — Rodeo: reads — `unzip` reads stored and deflated entries. `markup.bcf` is found in any folder, at any case, and at the root. Files are inflated only when read, so the 796 KB IFC bundled in a 2.0 file is never inflated. A zip with no `markup.bcf` is refused with "isn't a BCF file"; bytes that are not a zip are refused the same way
 - [x] ✅ **`bcf.version`, `Version VersionId`** — all — Rodeo: reads — `VersionId` is the version (`DetailedVersion` is the fallback). A missing or unreadable file gives version "unknown" with a warning. The layout is read from the markup and viewpoints themselves, not from this number
 - [ ] 🟡 **`project.bcfp`: `ProjectExtension` (2.x) or `ProjectInfo` (3.0) with `Project ProjectId` and `Name`** — all — Rodeo: reads `ProjectId` and `Name`. 2.x's `ExtensionSchema` (a file name, `extensions.xsd`) is neither read nor counted

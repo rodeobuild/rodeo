@@ -110,12 +110,23 @@ const V30_VIEW = V21_VIEW.replace("<OrthogonalCamera>", "<PerspectiveCamera>").r
 const DOCS = `<?xml version="1.0"?><Documents><Document Guid="docA.pdf"><Filename>a.pdf</Filename><Description>A doc</Description></Document></Documents>`;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
+/** Text as UTF-16 with a little-endian byte order mark, and as Latin-1 bytes. */
+const utf16Bytes = (t: string): Uint8Array => {
+  const out = new Uint8Array(2 + t.length * 2);
+  out.set([0xff, 0xfe]);
+  for (let i = 0; i < t.length; i++) out.set([t.charCodeAt(i) & 0xff, t.charCodeAt(i) >> 8], 2 + i * 2);
+  return out;
+};
+const latin1Bytes = (t: string): Uint8Array => Uint8Array.from(t, (c) => c.charCodeAt(0) & 0xff);
 const handmade: [Uint8Array, string][] = [
   [zip({ "bcf.version": `<Version VersionId="2.0"/>`, "t20/markup.bcf": V20, "t20/Viewpoint_v1.bcfv": V20_VIEW, "t20/s1.png": PNG, "t20/x.bcfv": V20_VIEW, "project.bcfp": `<ProjectExtension><Project ProjectId="pp"><Name>Hall</Name></Project></ProjectExtension>` }), "v20.bcfzip"],
   [zip({ "bcf.version": `<Version><DetailedVersion>2.1</DetailedVersion></Version>`, "t21/markup.bcf": V21, "t21/v3.bcfv": V21_VIEW, "m.ifc": "ISO-10303-21;", "x/m.ifc": "" }, true), "v21.bcf"],
   [zip({ "bcf.version": `<Version VersionId="3.0"/>`, "documents.xml": DOCS, "docA.pdf": "pdf", "documents/docA.pdf": "PDFDATA", "T30/markup.bcf": V30, "T30/v30.bcfv": V30_VIEW, "T30/s30.png": PNG, "t-21/markup.bcf": V21 }), "v30.bcfzip"],
   [zip({ "bcf.version": `<Version VersionId="4.0"/>`, "a/markup.bcf": V30, "b/markup.bcf": "<Nope/>", "c/markup.bcf": "<Markup><Other/></Markup>", "d/markup.bcf": "<Markup/>", "e/markup.bcf": "<Markup><Topic/></Markup>", "f/markup.bcf": "<<" }), "mixed.bcf"],
   [zip({ "a/markup.bcf": V20, "a/v1.bcfv": "<NotView/>", "a/ALL.BCFV": "not xml <<", "bcf.version": "<<bad" }), "badviews.bcf"],
+  // markup in UTF-16 (a byte order mark) and in ISO-8859-1 (declared so): both read the same to the bit
+  [zip({ "bcf.version": `<Version VersionId="2.1"/>`, "t/markup.bcf": utf16Bytes(V21.replace("<Title>", "<Title>Caf\u00e9 ")) }), "utf16.bcf"],
+  [zip({ "bcf.version": `<Version VersionId="2.1"/>`, "t/markup.bcf": latin1Bytes(V21.replace('<?xml version="1.0"?>', '<?xml version="1.0" encoding="ISO-8859-1"?>').replace("<Title>", "<Title>Caf\u00e9 ")) }), "latin1.bcf"],
   [zip({ "a/markup.bcf": V21, "a/v3.bcfv": V21_VIEW.replace("<CameraUpVector><X>0</X><Y>1</Y><Z>0</Z></CameraUpVector>", "") }), "nocamera.bcf"],
   [zip({ "project.bcfp": "<x/>", "readme.txt": "hi", "lonely.bcfv": "<VisualizationInfo/>", "Thing": "x", ".hidden": "h", "markup.BCF": V20 }), "extras.bcfzip"],
   [enc("<xml/>"), "plain.bcf"],

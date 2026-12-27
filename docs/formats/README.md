@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4716 parts: 716 ✅, 2902 🟡, 429 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4717 parts: 717 ✅, 2902 🟡, 429 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -91,7 +91,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (packages/vwx/src/scene3d.ts) holds only triangles per pie… |
 | [ACIS (.sat, .sab)](sat.md) | 58 | 0 | 39 | 5 | 14 | 0% | 67% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
-| [BCF (BIM Collaboration Format, .bcf, .bcfzip)](bcf.md) | 53 | 31 | 15 | 5 | 2 | 58% | 87% | 2026-12-07 | Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalI… |
+| [BCF (BIM Collaboration Format, .bcf, .bcfzip)](bcf.md) | 54 | 32 | 15 | 5 | 2 | 59% | 87% | 2026-12-07 | Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalI… |
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |

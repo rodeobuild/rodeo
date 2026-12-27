@@ -496,6 +496,40 @@ function summary(r: BcfFile): string {
   check(JSON.stringify(extraRows.slice(2, 6)) === JSON.stringify(["Models: A.ifc", "Document: Spec — https://example.com/d", "Document: N.txt", "Related: Other, gone"]), `placing: a topic's models, documents and related topics (by title when in the file) (${JSON.stringify(extraRows)})`);
 }
 
+// ---- text encodings: UTF-16 by its byte order mark, ISO-8859-1 by its declaration ----------------
+// Some exporters write their markup as UTF-16 (with a byte order mark) or as Latin-1 (declared so); each must read the
+// same as its UTF-8 twin.
+const utf16le = (s: string): Uint8Array => {
+  const out = new Uint8Array(2 + s.length * 2);
+  out.set([0xff, 0xfe]);
+  for (let i = 0; i < s.length; i++) {
+    out[2 + i * 2] = s.charCodeAt(i) & 0xff;
+    out[3 + i * 2] = s.charCodeAt(i) >> 8;
+  }
+  return out;
+};
+const latin1 = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
+const encMarkup = (title: string, comment: string, decl: string): string => `<?xml version="1.0" encoding="${decl}"?>
+<Markup><Topic Guid="9f2d0000-0000-4000-8000-00000000000a" TopicType="Issue" TopicStatus="Open"><Title>${title}</Title><CreationDate>2020-01-01T00:00:00Z</CreationDate><CreationAuthor>a@example.com</CreationAuthor></Topic><Comment Guid="9f2d0000-0000-4000-8000-00000000000b"><Date>2020-01-01T00:00:00Z</Date><Author>a@example.com</Author><Comment>${comment}</Comment></Comment></Markup>`;
+const encVersion = `<?xml version="1.0" encoding="utf-8"?>
+<Version VersionId="2.1"><DetailedVersion>2.1</DetailedVersion></Version>`;
+const enc16 = readBcf(
+  bcfZip({
+    "bcf.version": encVersion,
+    "9f2d0000-0000-4000-8000-00000000000a/markup.bcf": utf16le(encMarkup("Caf\u00e9 wall \u2014 north", "Th\u00e9 line", "UTF-16")),
+  }),
+  "utf16.bcfzip",
+);
+check(enc16.topics[0]?.title === "Caf\u00e9 wall \u2014 north" && enc16.topics[0]?.comments[0]?.text === "Th\u00e9 line", `a UTF-16 markup with a byte order mark reads as its text (${enc16.topics[0]?.title})`);
+const enc1 = readBcf(
+  bcfZip({
+    "bcf.version": encVersion,
+    "9f2d0000-0000-4000-8000-00000000000a/markup.bcf": latin1(encMarkup("Caf\u00e9 wall", "Th\u00e9 line", "ISO-8859-1")),
+  }),
+  "latin1.bcfzip",
+);
+check(enc1.topics[0]?.title === "Caf\u00e9 wall" && enc1.topics[0]?.comments[0]?.text === "Th\u00e9 line", `an ISO-8859-1 markup, declared so, reads its accents (${enc1.topics[0]?.title})`);
+
 const samples = process.env.BCF_SAMPLES;
 if (samples) {
   for (const file of walk(samples)) {

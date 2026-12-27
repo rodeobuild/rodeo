@@ -5,7 +5,7 @@
 
 use rodeo_codecs::unzip::{unzip, Zip};
 use rodeo_codecs::xml::{parse_xml, XmlNode};
-use rodeo_format::{js, Obj, Value};
+use rodeo_format::{js, text, Obj, Value};
 use std::collections::{HashMap, HashSet};
 
 type Vec3 = [f64; 3];
@@ -241,11 +241,42 @@ fn is_document_path(p: &str) -> bool {
     n >= 2 && segs[n - 2].eq_ignore_ascii_case("documents") && !segs[n - 1].is_empty()
 }
 
-/// The text of a file in the zip (marked used first, as the TypeScript does, and decoded as UTF-8 without its byte order mark).
+/// The text of a file in the zip (marked used first, as the TypeScript does), decoded as `decode_markup` says.
 fn read_text(ctx: &mut Ctx, path: &str) -> Result<String, String> {
     ctx.used.insert(path.to_string());
     let bytes = ctx.zip.read(path)?;
-    Ok(js::decode_utf8(&bytes))
+    Ok(decode_markup(&bytes))
+}
+
+/// The text of a markup or version file, as the TypeScript reads it: UTF-16 by its byte order mark, ISO-8859-1 or
+/// windows-1252 when its XML declaration says so (some exporters write these), else UTF-8.
+fn decode_markup(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        return text::decode_text(bytes);
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).into_owned();
+    match declared_encoding(&head).as_deref() {
+        Some("iso-8859-1" | "latin1" | "windows-1252" | "cp1252" | "us-ascii") => text::decode_latin1(bytes),
+        _ => js::decode_utf8(bytes),
+    }
+}
+
+/// The encoding an XML declaration at the start of `head` names, lower case, or None.
+fn declared_encoding(head: &str) -> Option<String> {
+    let lower = head.to_ascii_lowercase();
+    if !lower.starts_with("<?xml") {
+        return None;
+    }
+    let decl = &lower[..lower.find('>')?];
+    let rest = &decl[decl.find("encoding")? + "encoding".len()..];
+    let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let body = &rest[1..];
+    let name = &body[..body.find(quote)?];
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// The comments of one topic, from the root's Comment elements (2.0 and 2.1) and the topic's Comments (3.0).
