@@ -1487,12 +1487,38 @@ pub fn drawing_flat(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>) ->
     drawing_in(s, sources, images, true)
 }
 
+/// The paper-space entities of a run (flagged 67 and not VIEWPORTs), each with the VERTEX, ATTRIB and SEQEND after it, in
+/// file order: what a paper space read as the drawing takes (read.ts paperEntitiesOf).
+fn paper_entities_of(list: &[Entry]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    let mut keep = false;
+    for e in list {
+        if e.kind == "VERTEX" || e.kind == "ATTRIB" || e.kind == "SEQEND" {
+            if keep {
+                out.push(e.clone());
+            }
+            continue;
+        }
+        keep = num_of(e, 67.0, 0.0) == 1.0 && e.kind != "VIEWPORT";
+        if keep {
+            out.push(e.clone());
+        }
+    }
+    out
+}
+
 fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
+    // read.ts drawingOf: a TILEMODE 0 file whose paper entities match no layout's paper block is drawn from them when the
+    // model space is empty and no sheet holds anything (only then is the list made)
+    let paper_list: Vec<Entry> = if s.paper.sheets.iter().all(|ls| ls.entries.is_empty() && ls.viewports.is_empty()) { paper_entities_of(&s.entities) } else { Vec::new() };
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
     // each top-level entity makes at least one entity, unless it is skipped: presize the list for them
     w.entities.reserve(s.entities.len());
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;
+    if w.entities.is_empty() && !paper_list.is_empty() {
+        read_entries(&paper_list, &mut w, &Place { paper: true, ..place.clone() })?;
+    }
     let mm_per_unit = unit_mm(s.insunits);
     let paper = &s.paper;
     if paper.empty != 0 {

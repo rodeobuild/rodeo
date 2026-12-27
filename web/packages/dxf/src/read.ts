@@ -823,8 +823,13 @@ export function drawingOf(
 ): DxfDrawing {
   const w = walkOf(blocks, tables, insunits, xrefs, sources, images, objects.materials);
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
-  const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   const paper = objects.paper;
+  // a TILEMODE 0 file whose paper entities match no LAYOUT block (their owner is no layout's paper) draws nothing in
+  // model space; as the DWG reader does, its paper space is drawn when the model space is empty and no sheet holds any
+  if (w.entities.length === 0 && paper && paper.sheets.every((ls) => ls.entries.length === 0 && ls.viewports.length === 0)) {
+    readEntries(paperEntitiesOf(entities), w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN, paper: true });
+  }
+  const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   if (paper) {
     if (paper.empty) w.skipped["LAYOUT (empty)"] = paper.empty;
     if (paper.orphans) w.skipped["PAPER SPACE"] = paper.orphans;
@@ -833,6 +838,24 @@ export function drawingOf(
   if (!paper || paper.sheets.length === 0) return drawing;
   const layouts = paper.sheets.map((ls) => sheetOf(ls, blocks, tables, insunits, sources, images, mmPerUnit));
   return { ...drawing, layouts };
+}
+
+/**
+ * The paper-space entities of a run (flagged 67 and not VIEWPORTs), each with the VERTEX, ATTRIB and SEQEND that follow it,
+ * in file order: what a paper space read as the drawing takes.
+ */
+function paperEntitiesOf(list: readonly Entry[]): Entry[] {
+  const out: Entry[] = [];
+  let keep = false;
+  for (const e of list) {
+    if (e.type === "VERTEX" || e.type === "ATTRIB" || e.type === "SEQEND") {
+      if (keep) out.push(e);
+      continue;
+    }
+    keep = numOf(e, 67) === 1 && e.type !== "VIEWPORT";
+    if (keep) out.push(e);
+  }
+  return out;
 }
 
 /** A walk of entities read by the given blocks, tables and xrefs, with nothing read yet. */
