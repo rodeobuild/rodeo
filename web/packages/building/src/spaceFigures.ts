@@ -102,6 +102,34 @@ export function openSpotTs(ring: readonly Pt[], fallback: Pt): Pt {
   return best;
 }
 
+/**
+ * Where a new Space's label goes: its boundary's centroid, or the most open spot when a piece standing in the room
+ * (`islands`) covers that. The grid is openSpotTs's; this one is only looked for in a room with islands.
+ */
+export function labelSpot(ring: readonly Pt[], islands: readonly (readonly Pt[])[]): Pt {
+  const c = centroidOfTs(ring);
+  if (!islands.some((r) => insideRingTs(c, r))) return c;
+  const xs = ring.map((p) => p.x);
+  const ys = ring.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const step = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) / OPEN_STEPS;
+  let best = c;
+  let bestD = -1;
+  for (let i = 0; i < OPEN_STEPS; i++) {
+    for (let j = 0; j < OPEN_STEPS; j++) {
+      const p = { x: x0 + (i + 0.5) * step, y: y0 + (j + 0.5) * step };
+      if (!insideRingTs(p, ring) || islands.some((r) => insideRingTs(p, r))) continue;
+      const d = islands.reduce((least, r) => Math.min(least, clearanceTs(p, r)), clearanceTs(p, ring));
+      if (d > bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+  }
+  return best;
+}
+
 /** The distance from `p` to the nearest edge of `ring`: each edge's nearest point, by the same arithmetic as the Rust. */
 export function clearanceTs(p: Pt, ring: readonly Pt[]): number {
   let best = Infinity;

@@ -8,7 +8,8 @@
 import type { Attributes, EditSession, Pt, RecordValue } from "@rodeo.build/vwx";
 import { drawSpace } from "@rodeo.build/building/spaceDraw";
 import { spaceFields } from "./fieldTable.ts";
-import { centroidOf, cleanRing, F, savedYear, setSpaceValues, signedArea, SPACE, spaceOf } from "@rodeo.build/vwx/space";
+import { labelSpot } from "@rodeo.build/building/spaceFigures";
+import { cleanRing, F, savedYear, setSpaceValues, signedArea, SPACE, spaceOf } from "@rodeo.build/vwx/space";
 
 export interface NewSpace {
   /** its net boundary on the drawing */
@@ -30,7 +31,7 @@ const uniqueId = (): string => crypto.randomUUID();
 
 /**
  * Adds a Space object for `space`, in the session's open batch: its id. Its insertion point is its
- * boundary's first corner and its label's handle the boundary's centroid. Throws for a boundary
+ * boundary's first corner and its label's handle the boundary's centroid (or beside a piece standing there). Throws for a boundary
  * with fewer than three corners or no area.
  */
 export function addSpace(s: EditSession, space: NewSpace): string {
@@ -39,7 +40,7 @@ export function addSpace(s: EditSession, space: NewSpace): string {
   const outline = signedArea(ring) > 0 ? ring : [...ring].reverse();
   const at = outline[0];
   const local = outline.map((p) => ({ x: p.x - at.x, y: p.y - at.y }));
-  const handle = centroidOf(local);
+  const handle = labelSpot(local, (space.islands ?? []).map((r) => r.map((p) => ({ x: p.x - at.x, y: p.y - at.y }))));
   const fields = spaceFields(savedYear(s.doc));
   const id = s.addPluginObject(space.layerId, SPACE, fields, {}, at, 0, space.classIndex);
   // its path: kept, not shown (its drawing has the boundary)

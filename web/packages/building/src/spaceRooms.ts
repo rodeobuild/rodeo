@@ -86,6 +86,24 @@ function withIslands(rooms: readonly { net: Pt[]; gross: Pt[] | null }[], footpr
   });
 }
 
+/** The room `at` lies in: the innermost one, as the inside of a wall run standing in a room is a room of its own. */
+export function roomHolding(rooms: readonly WallRoom[], at: Pt): WallRoom | null {
+  return leastOf(rooms.filter((r) => insideRingTs(at, r.net)), (r) => ringArea(r.net));
+}
+
+/**
+ * The room a Space with a label at `at` and a boundary of `area` mm² is: of the rooms round that point, the one nearest its
+ * size. A point on a piece standing in a room (a shaft that has moved off its own Space's label) is that room's only for a
+ * Space nearer the room's size than the piece's.
+ */
+export function roomOfSpace(rooms: readonly WallRoom[], at: Pt, area: number): WallRoom | null {
+  const off = (ring: readonly Pt[]): number => Math.abs(ringArea(ring) - area);
+  const its = rooms.filter((r) => insideRingTs(at, r.net) && !r.islands.some((o) => insideRingTs(at, o) && off(o) < off(r.net)));
+  return leastOf(its, (r) => off(r.net));
+}
+
+const leastOf = (rooms: readonly WallRoom[], by: (room: WallRoom) => number): WallRoom | null => rooms.reduce<WallRoom | null>((a, b) => (a && by(a) <= by(b) ? a : b), null);
+
 /** roomsOf's TypeScript body (the one that runs without building.wasm). */
 export function roomsOfTs(footprints: readonly Pt[][]): WallRoom[] {
   return roomsFromNetsTs(footprints, wallPolys(footprints, true));

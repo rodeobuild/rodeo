@@ -7,7 +7,6 @@
 
 import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
-import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "@rodeo.build/site/planShapes";
 import { nextNumber } from "./numbering.ts";
 import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "@rodeo.build/building/spaceWalls";
@@ -24,7 +23,7 @@ import { drawSpace, labelPointWorld, reshapeSpace } from "@rodeo.build/building/
 import { roomFigures, type RoomFigures } from "@rodeo.build/building/spaceFigures";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
-import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
+import { roomOfSpace, wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
 
 /** Vectorworks' wall object type */
 export const WALL = 68;
@@ -408,16 +407,9 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
     return;
   }
   const have = spacesOn(dest);
-  const reshaped = new Set<SpaceGroup>();
-  const pairs = found.map((room) => {
-    const sp = have.find((h) => {
-      if (reshaped.has(h)) return false;
-      const at = labelAt(h);
-      return at ? pointInPolygon(at, room.net) : false;
-    });
-    if (sp) reshaped.add(sp);
-    return { room, sp };
-  });
+  const roomOf = new Map(have.map((h) => [h, ((at) => (at ? roomOfSpace(found, at, ringArea(h.ring)) : null))(labelAt(h))]));
+  const pairs = found.map((room) => ({ room, sp: have.find((h) => roomOf.get(h) === room) }));
+  const reshaped = pairs.filter((p) => p.sp).length;
   const r = attempt("Create Spaces from Walls", (s) =>
     s.batch(() => {
       for (const { room, sp } of pairs) {
@@ -435,7 +427,7 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
   if (!r) return;
   setSelection(r.value);
   const total = found.reduce((a, room) => a + ringArea(room.net), 0);
-  toast(`${r.value.length} new ${r.value.length === 1 ? "space" : "spaces"}${reshaped.size ? `, ${reshaped.size} reshaped` : ""}: ${formatArea(total, units())} in all.`, "info");
+  toast(`${r.value.length} new ${r.value.length === 1 ? "space" : "spaces"}${reshaped ? `, ${reshaped} reshaped` : ""}: ${formatArea(total, units())} in all.`, "info");
 }
 
 const selectedClosed = (): { id: string; ring: Pt[]; obj: ObjectInfo }[] => {

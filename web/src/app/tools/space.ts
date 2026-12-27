@@ -6,7 +6,6 @@
 
 import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { isDerivedId } from "../scene.ts";
 import { addSpaces, layerScaleOf, spacePreferences, WALL, type SpacePath } from "../spaces.ts";
@@ -14,7 +13,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";
 import { wallsAt } from "@rodeo.build/building/spaceRefit";
-import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
+import { roomHolding, wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
 import { ringArea } from "@rodeo.build/building/wallPolys";
 import { OutlineTool } from "./planning.ts";
 
@@ -120,7 +119,7 @@ export class SpaceTool extends OutlineTool {
       const obj = doc?.object(id);
       return obj && this.env.scene.isObjectVisible(obj);
     });
-    const room = this.rooms(visible).find((r) => pointInPolygon(at, r.net));
+    const room = roomHolding(this.rooms(visible), at);
     if (room) this.add(room.net, room);
     else toast("No walls close a room there. Make sure they're joined.", "info");
   }

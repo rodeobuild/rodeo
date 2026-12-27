@@ -13,8 +13,8 @@
 
 import type { Attributes, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { reshapeSpace } from "./spaceDraw.ts";
-import { allSpaces, centroidOf, cleanRing, F, frameOf, insideRing, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "@rodeo.build/vwx/space";
-import { roomsOf, type WallRoom } from "./spaceRooms.ts";
+import { allSpaces, centroidOf, cleanRing, F, frameOf, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "@rodeo.build/vwx/space";
+import { roomOfSpace, roomsOf, type WallRoom } from "./spaceRooms.ts";
 import { ringArea } from "./wallPolys.ts";
 
 /** Vectorworks' wall object type */
@@ -80,14 +80,17 @@ function anchorsOf(doc: VwxDocument, sp: Space, world: readonly Pt[]): Pt[] {
   return anchors;
 }
 
-/** The first of `rooms` that holds one of `anchors`, tried in their order. */
-function roomAt(rooms: readonly WallRoom[], anchors: readonly Pt[]): WallRoom | null {
+/** The room of a Space whose boundary has `area`: the one that holds the first of `anchors` any room holds (roomOfSpace). */
+function roomAt(rooms: readonly WallRoom[], anchors: readonly Pt[], area: number): WallRoom | null {
   for (const at of anchors) {
-    const room = rooms.find((r) => insideRing(at, r.net));
+    const room = roomOfSpace(rooms, at, area);
     if (room) return room;
   }
   return null;
 }
+
+/** The area the islands in a room take off its net area, mm². */
+const islandArea = (room: WallRoom): number => room.islands.reduce((a, ring) => a + ringArea(ring), 0);
 
 /**
  * The room Space `id` is to be put on: the one of `rooms` that holds its anchor, unless its
@@ -97,25 +100,29 @@ function roomAt(rooms: readonly WallRoom[], anchors: readonly Pt[]): WallRoom | 
  * from Rodeo's rooms where doors open into a room (FORMAT.md, "Space objects"), and aren't to be
  * redrawn because some other wall moved.
  */
-/** The area the islands in a room take off its net area, mm². */
-const islandArea = (room: WallRoom): number => room.islands.reduce((a, ring) => a + ringArea(ring), 0);
-
 function roomFor(doc: VwxDocument, id: string, rooms: readonly WallRoom[], units: string | undefined, before?: readonly WallRoom[]): WallRoom | null {
   const sp = spaceOf(doc, id);
   const world = netBoundaryOf(doc, id);
   if (!sp || !world) return null;
   const anchors = anchorsOf(doc, sp, world);
-  const room = roomAt(rooms, anchors);
+  const size = ringArea(world);
+  const room = roomAt(rooms, anchors, size);
   if (!room) return null;
+  let islandsChanged = false;
   if (before) {
-    const was = roomAt(before, anchors);
-    if (was && sameRing(was.net, room.net) && (!was.gross || !room.gross ? was.gross === room.gross : sameRing(was.gross, room.gross)) && islandArea(was) === islandArea(room)) return null;
+    const was = roomAt(before, anchors, size);
+    // it was left behind: its own room has moved off its label or gone (a shaft in a hall), and this one was there all along
+    if (was && before.some((r) => r !== was && sameRing(r.net, room.net))) return null;
+    // it was left behind earlier, and isn't this room's
+    if (was && (size < ringArea(was.net) / 2 || size > ringArea(was.net) * 2)) return null;
+    islandsChanged = !!was && islandArea(was) !== islandArea(room);
+    if (was && sameRing(was.net, room.net) && (!was.gross || !room.gross ? was.gross === room.gross : sameRing(was.gross, room.gross)) && !islandsChanged) return null;
   }
   const netSame = sameRing(room.net, world);
   // the gross area it keeps: from its figure, when the format has one (the figure is what Rodeo last set)
   const grossSame = !room.gross || !sp.has(F.grossArea) || Math.abs(measured(sp, F.grossArea, units) - ringArea(room.gross)) <= Math.max(1, ringArea(room.gross) * 1e-6);
   // its net area: less the islands in it, from its figure when the format has one
-  const areaSame = !room.islands.length || !sp.has(F.area) || Math.abs(measured(sp, F.area, units) - (ringArea(room.net) - islandArea(room))) <= Math.max(1, ringArea(room.net) * 1e-6);
+  const areaSame = (!room.islands.length && !islandsChanged) || !sp.has(F.area) || Math.abs(measured(sp, F.area, units) - (ringArea(room.net) - islandArea(room))) <= Math.max(1, ringArea(room.net) * 1e-6);
   return netSame && grossSame && areaSame ? null : room;
 }
 
