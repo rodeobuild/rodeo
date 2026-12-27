@@ -9,6 +9,7 @@
 import "./crit.css";
 import { on3d, onDocument, onReady, registerMenu, registerOverlay, registerPalette, registerTopBar } from "../../app/ext.ts";
 import { PALETTE_ICON } from "../../app/icons.ts";
+import { whyIn } from "../../app/menuReasons.ts";
 import { critPalette } from "./palette.ts";
 import { paintCrit, mountPaint } from "./paint.ts";
 import { mountCapture } from "./capture.ts";
@@ -19,6 +20,12 @@ import { attach3d } from "./view3d.ts";
 import { crit } from "./state.ts";
 
 registerMenu("View", () => [{ label: "Crit Mode", checked: () => crit.active, run: () => toggleCrit() }]);
+
+registerMenu(
+  "File › Export",
+  () => [{ label: "Export BCF…", enabled: () => crit.threads().length > 0, why: whyIn("Comments on a cloud drawing export as BCF issues"), run: () => void import("./bcfExport.ts").then((m) => m.exportBcf()) }],
+  { after: "Export IFC…" },
+);
 
 registerPalette({ id: CRIT_PALETTE_ID, title: "Crit", side: "right", icon: PALETTE_ICON.crit, fill: true, weight: 380, hidden: true, body: critPalette() });
 

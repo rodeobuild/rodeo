@@ -184,6 +184,7 @@ const ARRANGEMENT: readonly MenuSpec[] = [
           "Export Collada (SketchUp)…",
           heading("Buildings and Solids"),
           "Export IFC…",
+          "Export BCF…",
           "Export SketchUp…",
           "Export Rhino 3DM…",
           "Export STEP (3D only)…",

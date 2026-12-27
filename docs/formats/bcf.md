@@ -114,7 +114,8 @@ Code: `web/packages/bcf/src/write.ts` (`writeBcf`, and `bcf.write` in `index.ts`
 - [ ] 🟡 **Header > File and project.bcfp** — 2.1, 3.0 — Rodeo: writes the model file's name, date, reference, IfcProject and IfcSpatialStructureElement, and the project's id and name; the model's own bytes are not put in the zip, and the markup's reference is the only link.
 - [x] ✅ **extensions.xml** — 3.0 — Rodeo: writes — the types, statuses, priorities, labels, users and stages the topics use. No schema for it was at hand to check it with.
 - [ ] ⬜ **Documents, bitmaps and BIM snippets** — 2.1, 3.0 — Rodeo: — not written (the reader reads them; the writer has nothing to put in them yet).
-- Not opened in a BCF viewer yet, and the editor has no menu row for it: an Export BCF would take the saved 3D views, their notes and a snapshot of each.
+- [x] ✅ **From the drawing: its Crit comments (File › Export › Export BCF…)** — 2.1, 3.0 — Rodeo: writes — `web/src/features/crit/bcf.ts` (`critBcf`) makes a topic of each comment thread: its state (Open, Closed), author, dates, replies as comments, a Guid that is the comment's own id, and the IFC's name when the drawing was opened from one. A comment on a plan gets an orthogonal camera straight down from 2 m over its layer, 10 m high or 1.5 times its redline, a clipping plane there with its Direction up (the side taken away: buildingSMART's 2.0 "Clippingplane" case, whose snapshot shows it), the redline as Lines, and a snapshot of the plan with its pin and redline; a pin on the model gets a perspective camera from the 3D view's direction. Checked by `web/src/features/crit/bcf.check.ts` in both versions, and a file exported from the editor (2026-12-27, 2.1, three topics) is valid against the markup and visinfo schemas. Which components a comment is about isn't written: a comment has a place, not an object.
+- Not opened in a BCF viewer yet.
 
 ### Files not yet read (3.0 and later)
 
@@ -140,7 +141,7 @@ Things seen in files that nobody has explained yet, with where they were seen (a
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-0. Open a written .bcfzip in a BCF viewer (BIMcollab, Solibri, xBIM) for 2.1 and 3.0, then give the editor an Export BCF of its saved 3D views. Also write the header's model file bytes and documents if a viewer needs them.
+0. Open a written .bcfzip in a BCF viewer (BIMcollab, Solibri, xBIM) for 2.1 and 3.0. Give a comment the GlobalId of the object under its pin (Selection). Also write the header's model file bytes and documents if a viewer needs them.
 1. Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalId each imported IFC object keeps on its `IFC` record. Moves the selection, visibility and colouring placing line from ⬜, and needs the 2.0 visibility rule below
 2. Settle the 2.0 visibility rule for the files that mix colours or selection with `Visible="true"` (ComponentColoring, SelectedComponent, DecomposedObjects): the pure visibility cases agree with their 2.1 and 3.0 pairs by guid, but these have no pair, so they need a viewer (BIMcollab Zoom, Solibri, BlenderBIM) or a writer's own text. Moves the 2.0 Visible-flag line from 🟡 to ✅
 3. Import a bundled model with the topics: 8 public files carry the `.ifc` their GUIDs belong to (`Header > File > Reference`, now found in the zip). Importing it first would place the issues' views on their model in one step. Moves the `Header > File` line to ✅

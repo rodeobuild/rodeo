@@ -252,6 +252,8 @@ Each element is drawn from its body (its Body representation); the clearance box
 
 Models from other design and 3D apps come in the same way, each file saying its own units and up axis, so nothing is asked. Dropping the file works too, and a model dropped on the start screen comes into a new drawing.
 
+**File › Export › Export BCF…** writes the comments made on a cloud drawing in Crit mode as BCF issues, in 2.1 or 3.0, for BIM programs that read BCF. Send it with the drawing's IFC. Each comment is an issue, open or closed, with its author, its date and its replies. A comment on a plan opens as the plan, cut 2 m over its layer, with its redline as lines and a picture of the place; a pin on the model opens looking at the pin the way the 3D view does. An issue keeps its ID, so a later export updates it. A voice note is named, not included.
+
 ### Rhino 3DM
 
 **File › Import › Import Rhino 3DM…** reads Rhino files with McNeel's [rhino3dm](https://github.com/mcneel/rhino3dm) (openNURBS as WebAssembly, MIT, loaded only when a `.3dm` is first imported or exported).

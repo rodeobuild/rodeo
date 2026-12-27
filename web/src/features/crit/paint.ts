@@ -19,6 +19,9 @@ const HEAD_R = 10;
 /** the head of a pin sits this far above its point */
 const HEAD_LIFT = 16;
 const TAU = Math.PI * 2;
+
+/** What the marks need of the painter: where a world point is on the canvas. */
+type Place = Pick<Painter, "toScreen">;
 const FONT = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
 
 let layer: HTMLCanvasElement | null = null;
@@ -36,7 +39,7 @@ function onActiveLayer(a: Anchor | null): a is Extract<Anchor, { kind: "2d" }> {
 }
 
 /** The screen point of a pin's tip (where the tail ends) and of its head's centre. */
-function pinPoints(p: Painter, a: Extract<Anchor, { kind: "2d" }>): { tip: Pt; head: Pt } {
+function pinPoints(p: Place, a: Extract<Anchor, { kind: "2d" }>): { tip: Pt; head: Pt } {
   const tip = p.toScreen({ x: a.x, y: a.y });
   return { tip, head: { x: tip.x, y: tip.y - HEAD_LIFT } };
 }
@@ -60,7 +63,7 @@ export function threadAt(screen: Pt): Thread | null {
   return best;
 }
 
-function strokePath(c: CanvasRenderingContext2D, p: Painter, s: Stroke | { points: readonly (readonly [number, number])[] }): void {
+function strokePath(c: CanvasRenderingContext2D, p: Place, s: Stroke | { points: readonly (readonly [number, number])[] }): void {
   c.beginPath();
   s.points.forEach((pt, i) => {
     const q = p.toScreen({ x: pt[0], y: pt[1] });
@@ -75,7 +78,7 @@ function strokePath(c: CanvasRenderingContext2D, p: Painter, s: Stroke | { point
   c.stroke();
 }
 
-function drawRedline(c: CanvasRenderingContext2D, p: Painter, s: Stroke, alpha: number, selected: boolean): void {
+function drawRedline(c: CanvasRenderingContext2D, p: Place, s: Stroke, alpha: number, selected: boolean): void {
   c.lineJoin = "round";
   c.lineCap = "round";
   if (selected) {
@@ -92,7 +95,7 @@ function drawRedline(c: CanvasRenderingContext2D, p: Painter, s: Stroke, alpha: 
   c.globalAlpha = 1;
 }
 
-function drawPin(c: CanvasRenderingContext2D, p: Painter, a: Extract<Anchor, { kind: "2d" }>, label: string, opts: { colour: string; alpha: number; selected: boolean; dashed?: boolean }): void {
+function drawPin(c: CanvasRenderingContext2D, p: Place, a: Extract<Anchor, { kind: "2d" }>, label: string, opts: { colour: string; alpha: number; selected: boolean; dashed?: boolean }): void {
   const { tip, head } = pinPoints(p, a);
   c.globalAlpha = opts.alpha;
   // the tail from the head down to the point it marks
@@ -128,6 +131,12 @@ function drawPin(c: CanvasRenderingContext2D, p: Painter, a: Extract<Anchor, { k
   c.textBaseline = "middle";
   c.fillText(label, head.x, head.y + 0.5);
   c.globalAlpha = 1;
+}
+
+/** A thread's redlines and pin on a picture of its place (bcfExport.ts). */
+export function paintThread(c: CanvasRenderingContext2D, p: Place, t: Thread): void {
+  for (const s of t.root.strokes) drawRedline(c, p, s, 1, false);
+  if (t.root.anchor?.kind === "2d") drawPin(c, p, t.root.anchor, String(t.number), { colour: ACCENT, alpha: 1, selected: false });
 }
 
 function draw(c: CanvasRenderingContext2D, p: Painter): void {
