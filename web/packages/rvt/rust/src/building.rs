@@ -848,7 +848,15 @@ fn bodies_by_entity(parts: &[rodeo_gltf::read::Part]) -> Map<u64, Vec<Value>> {
         }
         let starts: Vec<u32> = (0..=tris).map(|i| (i * 9) as u32).collect();
         let color: Option<Value> = part.color.map(|c| Obj::new().set("r", c.r).set("g", c.g).set("b", c.b).into());
-        out.entry(js::map_key(*idx)).or_default().push(body_flat(xyz, starts, color, false));
+        let mut body = Obj::new().set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
+        if let Some(c) = color {
+            body.put("color", c);
+        }
+        // glass and the like: how see-through the file's material is (Body's opacity is out of 100)
+        if let Some(o) = part.opacity {
+            body.put("opacity", js::round(100.0 * o));
+        }
+        out.entry(js::map_key(*idx)).or_default().push(body.into());
     }
     out
 }

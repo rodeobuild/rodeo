@@ -20,11 +20,12 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { allSpaces, F } from "@rodeo.build/vwx/space";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Body, BuildingModel, BuildingObject } from "@rodeo.build/vwx/building";
-import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standInPerson } from "@rodeo.build/rvt/rvtBuilding";
+import { cutVoids, entourage, prismTriangles, revitBuilding, revitBuildingTs, standInCar, standInPerson } from "@rodeo.build/rvt/rvtBuilding";
 import { signedVolume, triangulateBody } from "@rodeo.build/rvt/rvtOpenings";
 import { readCompoundFile } from "@rodeo.build/codecs";
 import { gridsOfFile, type GridFile, type GridLine } from "@rodeo.build/rvt/rvtRecordGrids";
 import { fullerGrids } from "@rodeo.build/rvt/rvtModelGrids";
+import { withPlainWalls } from "@rodeo.build/rvt/rvtWalls";
 import { readWith, type RvtEntity, type RvtModel } from "@rodeo.build/rvt/rvtModel";
 import { type LevelFile, levelsOfFile } from "@rodeo.build/rvt/rvtRecordLevels";
 
@@ -472,6 +473,40 @@ for (const [what, bodies, [w, d, h]] of [
   );
   const panels = hostedM.notes.find((n) => n.includes("plain panel"));
   check(panels?.startsWith("4 doors and windows are drawn as a plain panel in their wall") === true, `four panels are counted in the notes (${panels})`);
+}
+
+// ---- see-through materials ---------------------------------------------------------------------------
+
+// Glass: a glTF material that blends gives its body how opaque it is, as Revit's material says; one that doesn't is solid.
+{
+  /** the glTF with every material blended at `alpha` */
+  const blended = (from: Uint8Array, alpha: number): Uint8Array => {
+    const dv = new DataView(from.buffer, from.byteOffset, from.byteLength);
+    const end = 20 + dv.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(from.subarray(20, end))) as { materials: { alphaMode?: string; pbrMetallicRoughness: { baseColorFactor: number[] } }[] };
+    for (const mat of json.materials) {
+      mat.alphaMode = "BLEND";
+      mat.pbrMetallicRoughness.baseColorFactor[3] = alpha;
+    }
+    const text = new TextEncoder().encode(JSON.stringify(json));
+    const padded = new Uint8Array(Math.ceil(text.length / 4) * 4).fill(0x20);
+    padded.set(text);
+    const out = new Uint8Array(20 + padded.length + from.length - end);
+    out.set(from.subarray(0, 20));
+    out.set(padded, 20);
+    out.set(from.subarray(end), 20 + padded.length);
+    const head = new DataView(out.buffer);
+    head.setUint32(8, out.length, true);
+    head.setUint32(12, padded.length, true);
+    return out;
+  };
+  const bodiesOf = (b: BuildingModel) => [...b.openings, ...b.objects].flatMap((o) => o.bodies).filter((b) => !b.box);
+  const glass = { model, diagnostics: {}, glb: blended(glb, 0.100000024) };
+  const clear = bodiesOf(revitBuilding(glass, "Test House.rvt"));
+  check(clear.length > 0 && clear.some((b) => b.opacity === 10), `a body in a material 0.9 see-through is 10% opaque (${clear.map((b) => b.opacity ?? "solid").join(", ")})`);
+  check(JSON.stringify(clear) === JSON.stringify(bodiesOf(revitBuildingTs(withPlainWalls(glass), "Test House.rvt"))), "the TypeScript gives the same");
+  const solidOnes = bodiesOf(revitBuilding({ model, diagnostics: {}, glb: blended(glb, 1) }, "Test House.rvt"));
+  check(solidOnes.length === clear.length && solidOnes.every((b) => b.opacity === undefined), "a body in a material with no transparency has no opacity of its own");
 }
 
 // ---- grids drawn -------------------------------------------------------------------------------------

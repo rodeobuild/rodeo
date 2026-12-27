@@ -289,7 +289,13 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
       flat[k + 1] = -xyz[k + 2] * 1000;
       flat[k + 2] = xyz[k + 1] * 1000;
     }
-    (bodies.get(index) ?? bodies.set(index, []).get(index)!).push({ xyz: flat, starts, ...(part.color ? { color: part.color } : {}) });
+    (bodies.get(index) ?? bodies.set(index, []).get(index)!).push({
+      xyz: flat,
+      starts,
+      ...(part.color ? { color: part.color } : {}),
+      // glass and the like: how see-through the file's material is (Body's opacity is out of 100)
+      ...(part.opacity !== undefined ? { opacity: Math.round(100 * part.opacity) } : {}),
+    });
   }
 
   const walls: Wall[] = [];

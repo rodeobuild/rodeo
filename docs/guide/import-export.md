@@ -613,7 +613,7 @@ A Revit project (`.rvt`, dropped, or chosen with **File › Open**) opens as a n
 - grids as their lines and names, in a Grids class on the lowest level
 - trees, people and vehicles as Revit saves them; one with no saved shape is a plain trunk and crown, figure or car body of its size
 - reinforcing bars along their own lines, from Revit 2023 on
-- doors, windows, curtain panels, furniture, fixtures, ducts and the rest as meshes in their materials' exact colours.
+- doors, windows, curtain panels, furniture, fixtures, ducts and the rest as meshes in their materials' exact colours, glass as see-through as its material.
 
 A family type placed more than once whose instances are alike (compared by their corners, whichever way each is turned or flipped) is a symbol, placed for each.
 
