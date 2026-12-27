@@ -988,26 +988,25 @@ export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: reado
   const byOwner = new Map<string, Entry[]>();
   let last: string | null = null;
   const paperOwned: Entry[] = [];
+  // the same, with each VERTEX and ATTRIB kept after its entity, in order (a file with no LAYOUT objects is read from these)
+  const paperAll: Entry[] = [];
   for (const e of entities) {
     if (e.type === "VERTEX" || e.type === "ATTRIB" || e.type === "SEQEND") {
-      if (last !== null) byOwner.get(last)?.push(e);
+      if (last !== null) {
+        byOwner.get(last)?.push(e);
+        paperAll.push(e);
+      }
       continue;
     }
     last = numOf(e, 67) === 1 ? (rawOf(e, 330) ?? "").trim().toUpperCase() : null;
     if (last !== null) {
       paperOwned.push(e);
+      paperAll.push(e);
       byOwner.set(last, [...(byOwner.get(last) ?? []), e]);
     }
   }
   const layouts = [...objects.values()].filter((o) => o.type === "LAYOUT");
-  if (layouts.length === 0) {
-    const entries = paperOwned.filter((e) => e.type !== "VIEWPORT");
-    const viewports = paperOwned.filter((e) => e.type === "VIEWPORT" && isShownViewport(e));
-    if (entries.length === 0 && viewports.length === 0) return { sheets: [], empty: 0, orphans: 0 };
-    const width = headerPlot(header, "$PLIMMAX", "$PLIMMIN", 297);
-    const sheet: LayoutSource = { name: "Paper space", tab: 1, paperMm: 1, width: width.x, height: width.y, entries, viewports, layerNames };
-    return { sheets: [sheet], empty: 0, orphans: 0 };
-  }
+  if (layouts.length === 0) return paperSheetOf(paperAll, layerNames, header);
   const owned = new Set<string>();
   let empty = 0;
   const sheets: LayoutSource[] = [];

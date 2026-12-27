@@ -293,18 +293,22 @@ pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[E
     let mut by_owner: Ordered<Vec<Entry>> = Ordered::default();
     let mut last: Option<String> = None;
     let mut paper_owned: Vec<Entry> = Vec::new();
+    // the same, with each VERTEX and ATTRIB kept after its entity, in order (a file with no LAYOUT objects is read from these)
+    let mut paper_all: Vec<Entry> = Vec::new();
     for e in entities {
         if e.kind == "VERTEX" || e.kind == "ATTRIB" || e.kind == "SEQEND" {
             if let Some(l) = &last {
                 if let Some(v) = by_owner.get_mut(l) {
                     v.push(e.clone());
                 }
+                paper_all.push(e.clone());
             }
             continue;
         }
         last = if num_of(e, 67.0, 0.0) == 1.0 { Some(upper_of(e, 330.0)) } else { None };
         if let Some(l) = &last {
             paper_owned.push(e.clone());
+            paper_all.push(e.clone());
             match by_owner.get_mut(l) {
                 Some(v) => v.push(e.clone()),
                 None => by_owner.set(l.clone(), vec![e.clone()]),
@@ -313,14 +317,7 @@ pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[E
     }
     let layouts: Vec<&Entry> = objects.iter().map(|(_, o)| o).filter(|o| o.kind == "LAYOUT").collect();
     if layouts.is_empty() {
-        let entries: Vec<Entry> = paper_owned.iter().filter(|e| e.kind != "VIEWPORT").cloned().collect();
-        let viewports: Vec<Entry> = paper_owned.iter().filter(|e| e.kind == "VIEWPORT" && is_shown_viewport(e)).cloned().collect();
-        if entries.is_empty() && viewports.is_empty() {
-            return PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 };
-        }
-        let width = header_plot(header, "$PLIMMAX", "$PLIMMIN", 297.0);
-        let sheet = LayoutSource { name: "Paper space".to_string(), tab: 1.0, paper_mm: 1.0, width: width.x, height: width.y, entries, viewports, layer_names, limits: None };
-        return PaperSource { sheets: vec![sheet], empty: 0, orphans: 0 };
+        return paper_sheet_of(&paper_all, &layer_names, header);
     }
     let mut owned: HashSet<String> = HashSet::new();
     let mut empty = 0;
