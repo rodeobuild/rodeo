@@ -8,7 +8,7 @@ import { pageEps } from "@rodeo.build/eps/write";
 import { layersPage } from "@rodeo.build/pdf/write";
 import { exportCollada, exportColladaParts } from "@rodeo.build/collada";
 import { exportIges } from "@rodeo.build/step/igesWrite";
-import { exportIfc, exportIfcParts } from "@rodeo.build/ifc/write";
+import { exportIfc, exportIfcParts, MODULE_2X3_TRIANGLES, moduleHasRoom, type IfcInput } from "@rodeo.build/ifc/write";
 import { exportObj, exportObjParts } from "@rodeo.build/obj";
 import { encodeParts, joinParts, partsBlob } from "@rodeo.build/codecs";
 import { exportStep } from "@rodeo.build/step/write";
@@ -141,6 +141,24 @@ check("IFC: the pieces join to the text exportIfc gives (the GUIDs are random pe
   const set = new Set(layerIds);
   const strip = (s: string): string => s.replace(/'[0-9A-Za-z_$]{22}'/g, "'GUID'");
   assert.equal(strip(exportIfcParts(doc, set, "fixture.vwx", when).join("")), strip(exportIfc(doc, set, "fixture.vwx", when)));
+});
+
+check("IFC: pieces handed to a sink as they fill are the same text, and none are kept", () => {
+  const strip = (s: string): string => s.replace(/'[0-9A-Za-z_$]{22}'/g, "'GUID'");
+  for (const version of ["2x3", "4", "4x3"] as const) {
+    const got: string[] = [];
+    assert.deepEqual(exportIfcParts(doc, new Set(layerIds), "fixture.vwx", when, version, (piece) => got.push(piece)), []);
+    assert.equal(strip(got.join("")), strip(exportIfcParts(doc, new Set(layerIds), "fixture.vwx", when, version).join("")));
+    assert.ok(got.join("").endsWith("ENDSEC;\nEND-ISO-10303-21;\n"));
+  }
+});
+
+check("IFC 2x3: a drawing past the module's room goes to the writer that gives its text away; the other versions stay", () => {
+  const triangles = new Float32Array((MODULE_2X3_TRIANGLES + 1) * 9);
+  const input = (version: string): IfcInput => ({ version, meshes: [{ triangles }] }) as unknown as IfcInput;
+  assert.equal(moduleHasRoom(input("2x3")), false);
+  assert.equal(moduleHasRoom(input("4")), true);
+  assert.equal(moduleHasRoom({ ...input("2x3"), meshes: [{ triangles: triangles.subarray(9) }] } as unknown as IfcInput), true);
 });
 
 // a file bigger than V8's string limit: 600 MB of text in 1000-character lines, which no one string can hold

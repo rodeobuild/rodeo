@@ -42,11 +42,12 @@ scope.onmessage = async ({ data }) => {
       await starting;
       if (!head) throw new Error("the IFC write has no drawing");
       const input: IfcInput = { ...head, entries };
-      const parts = writeGathered(input);
+      // each piece leaves memory as a Blob of its own, and they join into one here, so the page is handed the file itself
+      const pieces: Blob[] = [];
+      writeGathered(input, (piece) => pieces.push(new Blob([piece])));
       head = null;
       entries = [];
-      // the pieces join into a Blob here, so the page is handed the file itself
-      scope.postMessage({ type: "done", blob: new Blob(parts as BlobPart[], { type: fileType }) });
+      scope.postMessage({ type: "done", blob: new Blob(pieces, { type: fileType }) });
     }
   } catch (err) {
     head = null;

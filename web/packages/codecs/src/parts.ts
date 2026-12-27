@@ -24,12 +24,14 @@ export function joinParts(lines: readonly string[], sep = "\n"): string[] {
 
 /**
  * A file's lines gathered into pieces as they are written, each line ended by a newline, so a big file is never an
- * array of millions of line strings as well as its pieces: only the piece being filled is held as lines.
+ * array of millions of line strings as well as its pieces: only the piece being filled is held as lines. With a `sink`,
+ * each piece is handed to it as it fills and none are kept.
  */
 export class PartsWriter {
   private readonly out: string[] = [];
   private buf: string[] = [];
   private chars = 0;
+  constructor(private readonly sink?: (piece: string) => void) {}
   line(s: string): void {
     this.buf.push(s);
     this.chars += s.length + 1;
@@ -38,11 +40,13 @@ export class PartsWriter {
   private flush(): void {
     if (!this.buf.length) return;
     this.buf.push("");
-    this.out.push(this.buf.join("\n"));
+    const piece = this.buf.join("\n");
     this.buf = [];
     this.chars = 0;
+    if (this.sink) this.sink(piece);
+    else this.out.push(piece);
   }
-  /** The pieces, the last one ended too. */
+  /** The pieces, the last one ended too (none where a sink took them). */
   done(): string[] {
     this.flush();
     return this.out;

@@ -46,7 +46,7 @@ import type {
   VwxDocument,
   WallInfo,
 } from "@rodeo.build/vwx/types";
-import { joinParts } from "@rodeo.build/codecs";
+import { PartsWriter } from "@rodeo.build/codecs";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
@@ -321,15 +321,20 @@ export const MODULE_WARM_OBJECTS = 50;
  * (gatherIfcSlim). Below that the module's fixed costs (its first call's compile, unwarmed; the call itself) are more than
  * it gains. bedlam v2 (4,029,552 numbers): 344 ms against 1,158 on the first call (543 before the writer's input was moved
  * rather than copied, its maps hashed with Fx and its lines built without format!, 2026-12-14). The module hands back a
- * case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it.
+ * case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it. With a `sink`, each
+ * piece is handed to it in order and the answer is empty (writeIfc).
  */
-export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
+export function exportIfcParts(
+  doc: VwxDocument,
+  layerIds: ReadonlySet<string>,
+  fileName: string,
+  now = new Date(),
+  version: IfcVersion = IFC_DEFAULT,
+  sink?: (piece: string) => void,
+): string[] {
   const input = gatherIfcForModule(doc, layerIds, fileName, now, version);
-  if (input) {
-    const out = writeIfcModule(input);
-    if (out !== NO_WASM) return out;
-  }
-  return exportIfcPartsTs(doc, layerIds, fileName, now, version);
+  if (input) return writeGathered(input, sink);
+  return writeIfc(gatherIfc(doc, layerIds, fileName, now, version, null), sink);
 }
 
 /**
@@ -344,6 +349,22 @@ export function gatherIfcForModule(doc: VwxDocument, layerIds: ReadonlySet<strin
   return input;
 }
 
+/**
+ * The most triangles ifc.wasm writes as IFC2X3, whose faces are three lines a triangle: past about 2.5 million the lines and
+ * the file no longer fit the module's 4 GB, and it hands the drawing back after filling them (8.3 million triangles: 8 s and
+ * 4 GB for nothing). The TypeScript writer, which gives its text away in pieces, writes those. The other versions' face sets
+ * are a few lines a mesh, and 8.3 million triangles fit.
+ */
+export const MODULE_2X3_TRIANGLES = 2_000_000;
+
+/** Whether a gathered drawing is one ifc.wasm has the room to write (MODULE_2X3_TRIANGLES). */
+export function moduleHasRoom(input: IfcInput): boolean {
+  if (input.version !== "2x3") return true;
+  let floats = 0;
+  for (const m of input.meshes) floats += m.triangles.length;
+  return floats <= MODULE_2X3_TRIANGLES * 9;
+}
+
 /** The file in pieces, as ifc.wasm writes a gathered input (gatherIfcForModule); NO_WASM when the module hands the case back. */
 export function writeIfcModule(input: IfcInput): string[] | typeof NO_WASM {
   const out = wasm.call(100, input);
@@ -352,11 +373,15 @@ export function writeIfcModule(input: IfcInput): string[] | typeof NO_WASM {
 
 /**
  * The file in pieces from a gathered input, wherever it is written: ifc.wasm when it is in use there, else the TypeScript
- * writer, which gives the same text from the gathered input (gatherIfcSlim's note; ifcWriteWasm.check.ts).
+ * writer, which gives the same text from the gathered input (gatherIfcSlim's note; ifcWriteWasm.check.ts). With a `sink`,
+ * each piece is handed to it in order and the answer is empty (writeIfc).
  */
-export function writeGathered(input: IfcInput): string[] {
-  const out = writeIfcModule(input);
-  return out === NO_WASM ? writeIfc(input) : out;
+export function writeGathered(input: IfcInput, sink?: (piece: string) => void): string[] {
+  const out = moduleHasRoom(input) ? writeIfcModule(input) : NO_WASM;
+  if (out === NO_WASM) return writeIfc(input, sink);
+  if (!sink) return out;
+  for (const piece of out) sink(piece);
+  return [];
 }
 
 /** What the route's gate reads: the numbers in the meshes on the layers (nine a triangle). */
@@ -676,9 +701,12 @@ export function gatherIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
   };
 }
 
-/** The IFC file from its gathered data, as the lines it joins to. Reads nothing but `input`. */
-export function writeIfc(input: IfcInput): string[] {
-  return writeIfcInner(input, null).text as string[];
+/**
+ * The IFC file from its gathered data, in pieces that join to its text. Reads nothing but `input`. With a `sink`, each piece
+ * is handed to it as it fills and the answer is empty, so a file past a gigabyte is never whole in memory.
+ */
+export function writeIfc(input: IfcInput, sink?: (piece: string) => void): string[] {
+  return writeIfcInner(input, null, sink).text as string[];
 }
 
 /** The methods a probe may call at the frame's end: the same closures the writer runs, on the same lines and GUID pool. */
@@ -743,7 +771,7 @@ export function probeIfc(input: IfcInput, probe: (api: IfcProbeApi) => unknown):
   return { result: r.result, lines: r.lines };
 }
 
-function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) | null): { text: string[] | null; lines: string[]; result: unknown } {
+function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) | null, sink?: (piece: string) => void): { text: string[] | null; lines: string[]; result: unknown } {
   const version = input.version;
   const fileName = input.fileName;
   const now = new Date(input.nowMs);
@@ -795,11 +823,28 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   const rings = new Map<string, Pt[] | null>();
   const ringOf = (id: string): Pt[] | null => rings.get(id) ?? null;
   const is4x3 = version === "4x3";
+  // The text is joined into pieces as it is written: an IFC2X3 file of 8 million triangles has 25 million lines, more than
+  // a page can hold as strings of their own. A probe reads the lines themselves, so for it they are kept.
+  const text = new PartsWriter(sink);
   const lines: string[] = [];
+  const title = fileName.replace(/\.[^.]*$/, "") || "Project";
+  for (const line of [
+    "ISO-10303-21;",
+    "HEADER;",
+    // the model view the file follows: IFC 2x3 has the Coordination View; the Reference View came with IFC 4
+    `FILE_DESCRIPTION(('ViewDefinition [${version === "2x3" ? "CoordinationView_V2.0" : "ReferenceView_V1.2"}]'),'2;1');`,
+    `FILE_NAME(${stepString(`${title}.ifc`)},'${now.toISOString().slice(0, 19)}',(''),(''),'Rodeo','Rodeo','');`,
+    `FILE_SCHEMA(('${SCHEMA_NAME[version]}'));`,
+    "ENDSEC;",
+    "DATA;",
+  ]) {
+    text.line(line);
+  }
   let next = 1;
   const add = (entity: string): string => {
     const id = `#${next++}`;
-    lines.push(`${id}=${entity};`);
+    if (probe) lines.push(`${id}=${entity};`);
+    else text.line(`${id}=${entity};`);
     return id;
   };
   // IFC2X3 needs an owner history on every rooted entity, so Rodeo makes one; from IFC4 it is optional
@@ -827,7 +872,6 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
       add("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)"),
     ].join(",")}))`,
   );
-  const title = fileName.replace(/\.[^.]*$/, "") || "Project";
   const project = add(`IFCPROJECT(${root(guidFor())},${stepString(title)},$,$,$,$,(${context}),${units})`);
   const sitePlace = add(`IFCLOCALPLACEMENT($,${placement})`);
   const site = add(`IFCSITE(${root(guidFor())},'Site',$,$,${sitePlace},$,$,.ELEMENT.,$,$,$,$,$)`);
@@ -2089,20 +2133,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     if (t.set) add(`IFCRELASSOCIATESMATERIAL(${root(guidFor())},$,$,(${t.id}),${t.set})`);
   }
 
-  const stamp = now.toISOString().slice(0, 19);
-  const text = joinParts([
-    "ISO-10303-21;",
-    "HEADER;",
-    // the model view the file follows: IFC 2x3 has the Coordination View; the Reference View came with IFC 4
-    `FILE_DESCRIPTION(('ViewDefinition [${version === "2x3" ? "CoordinationView_V2.0" : "ReferenceView_V1.2"}]'),'2;1');`,
-    `FILE_NAME(${stepString(`${title}.ifc`)},'${stamp}',(''),(''),'Rodeo','Rodeo','');`,
-    `FILE_SCHEMA(('${SCHEMA_NAME[version]}'));`,
-    "ENDSEC;",
-    "DATA;",
-    ...lines,
-    "ENDSEC;",
-    "END-ISO-10303-21;",
-    "",
-  ], "\n");
-  return { text, lines, result: undefined };
+  text.line("ENDSEC;");
+  text.line("END-ISO-10303-21;");
+  return { text: text.done(), lines, result: undefined };
 }
