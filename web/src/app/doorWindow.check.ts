@@ -238,6 +238,12 @@ for (const kind of [DOOR, WINDOW] as const) {
   check(!typed(0).notes.some((n: string) => /jamb depth/.test(n)), `a ${kind.toLowerCase()} typed 0 jamb depth gives no note`);
   check((typed(60).params as { jambDepth: number }).jambDepth === 60, `a ${kind.toLowerCase()} jamb depth of 60 is drawn at 60`);
 }
+for (const kind of [DOOR, WINDOW] as const) {
+  const none = buildFrom(kind, getterOf(kind, { JambDepth: 0 }), 100).drawn;
+  const flat = (ring: readonly { y: number }[]): boolean => ring.every((q) => q.y === ring[0].y);
+  check(none.solids.length > 0 && !none.solids.some((s) => flat(s.outline)), `a ${kind.toLowerCase()} with no jamb has no solid without depth`);
+  check(!none.plan.some((s) => s.closed && flat(s.points)), `a ${kind.toLowerCase()} with no jamb has no flat outline in plan`);
+}
 check(freeWallThicknessOf({ JambDepth: 0 }) === 100 && freeWallThicknessOf({ JambDepth: 60 }) === 60, "a free door's stand-in wall is its jamb depth, or 100 when that is 0");
 check(jambDepthOf({ JambDepth: 0 }) === 0 && jambDepthOf({}) === 100 && jambDepthOf({ JambDepth: "0" }) === 0, "a typed 0 jamb depth reads as 0, a missing one as 100");
 

@@ -338,15 +338,20 @@ export function arcPointsTs(a: { centre: Pt; radius: number; start: number; swee
 
 export function drawDoor(p: DoorParams): Drawn {
   const out = wasm.call(1201, [p]);
-  if (out === NO_WASM) return drawDoorTs(p);
-  return drawnOf(out as FlatDrawn);
+  return withoutFlat(p, out === NO_WASM ? drawDoorTs(p) : drawnOf(out as FlatDrawn));
 }
 
 /** A window's plan shapes, 3D solids and opening: building.wasm's op 1202 when it runs, else drawWindowTs. */
 export function drawWindow(p: WindowParams): Drawn {
   const out = wasm.call(1202, [p]);
-  if (out === NO_WASM) return drawWindowTs(p);
-  return drawnOf(out as FlatDrawn);
+  return withoutFlat(p, out === NO_WASM ? drawWindowTs(p) : drawnOf(out as FlatDrawn));
+}
+
+/** A jamb 0 deep is no jamb: the frame's shapes and solids that would have no depth are left out. */
+function withoutFlat(p: { jambDepth: number }, drawn: Drawn): Drawn {
+  if (p.jambDepth !== 0) return drawn;
+  const deep = (ring: readonly Pt[]): boolean => ring.some((q) => q.y !== ring[0].y);
+  return { ...drawn, plan: drawn.plan.filter((s) => !s.closed || deep(s.points)), solids: drawn.solids.filter((s) => deep(s.outline)) };
 }
 
 /** a door: frame, leaves and what the configuration adds; the opening is the frame's outside (sidelights and transom included). The TypeScript body building.wasm's op 1201 ports. */

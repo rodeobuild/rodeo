@@ -54,7 +54,6 @@ export interface Built {
   drawn: Drawn;
 }
 
-/** the door or window drawn from the parameters read by `get`, in a wall of `wallThickness` (mm) */
 /**
  * A door's or window's Jamb Depth as typed: the number, 0 included, or NaN when there is none. (`|| 100` would turn a typed
  * 0 into the default.)
@@ -74,6 +73,7 @@ export function freeWallThicknessOf(values: Readonly<Record<string, unknown>>): 
   return jamb > 0 ? jamb : 100;
 }
 
+/** the door or window drawn from the parameters read by `get`, in a wall of `wallThickness` (mm) */
 export function buildFrom(kind: Kind, get: Get, wallThickness: number): Built {
   startBuildingWasm();
   if (kind === DOOR) {

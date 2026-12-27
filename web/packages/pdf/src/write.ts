@@ -1721,7 +1721,7 @@ export function writePdfTs(pages: Page[], images: readonly PdfImage[], title: st
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
         `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo}${sh}${props} >> /Contents ${5 + 2 * i} 0 R >>`,
     );
-    // the page's drawing is deflated: a plan of many lines is a tenth of its text size (the same as the Rust writer, write.rs)
+    // the page's drawing is deflated: a plan of many lines is about a third of its text size (the same as the Rust writer, write.rs)
     const content = unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content;
     objects.push({ dict: "/Filter /FlateDecode", bytes: deflate(enc.encode(content)) });
   });
