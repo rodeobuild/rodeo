@@ -11,6 +11,7 @@ import { layerPropsOf } from "../../app/raster/layerProps.ts";
 import { docCanvas, isImage, ppiOf, readRaster, type DocCanvas } from "../../app/raster/pixels.ts";
 import { store } from "../../app/state.ts";
 import type { BBox, ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import type { PsdDoc, PsdLayer } from "@rodeo.build/psd/types";
 
 /** Density of a flattened picture of a layer with no pictures, pixels per inch. */
@@ -111,7 +112,8 @@ function onlyIn(doc: VwxDocument, layerId: string, keep: ReadonlySet<string>): V
 
 /** Rasterises the objects `keep` (top-level ids of one level) over the canvas: a canvas-size picture. */
 async function rasterRun(doc: VwxDocument, layerId: string, keep: ReadonlySet<string>, canvas: DocCanvas): Promise<Uint8ClampedArray> {
-  const svg = exportSvg(onlyIn(doc, layerId, keep), [layerId]);
+  const only = onlyIn(doc, layerId, keep);
+  const svg = await withHeldImages(only, () => exportSvg(only, [layerId]));
   const view = svgViewing(svg, canvas.box);
   const c = await svgToCanvas(view, canvas.width, canvas.height, "");
   return pixelsOf(c);
@@ -212,7 +214,7 @@ export async function gatherPsd(): Promise<PsdDoc | null> {
   }
 
   // no picture to build the canvas from: one flattened picture of the layer at 150 ppi
-  const svg = exportSvg(doc, [layerId]);
+  const svg = await withHeldImages(doc, () => exportSvg(doc, [layerId]));
   const paper = svgPaperMm(svg, 1);
   const box: BBox = { x0: 0, y0: 0, x1: paper.width, y1: paper.height };
   const flat: DocCanvas = {

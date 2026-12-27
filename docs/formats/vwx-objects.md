@@ -177,6 +177,24 @@ Code: `web/packages/vwx/src/model.ts`, `web/packages/vwx/src/model3d.ts`, `web/s
 - [ ] 🟡 **Shown file copies (`NNA#n_` layers and classes)** — 2023 on — Rodeo: reads — another file's layers become top-level layers named `NNA#n_` and the layer's name, kind 3 and hidden, at the other file's coordinates; the prefix's n is the TVLD reference number
 - [ ] 🟡 **TDMD dictionaries under a design-layer viewport** — 2023 on — Rodeo: reads — `0SHC`, `ASOB`, `ldom`, `ccDT`, `SCDT`, `pvld`; `ttwr` texture on the viewport
 
+### Placed PDF pages (plug-in 86 `__PDF`)
+
+Code: `web/packages/vwx/src/placedPdf.ts`, `web/packages/vwx/src/model.ts`, `web/src/app/placedPages.ts`, `web/src/app/pdfPageDraw.ts`; checks `web/packages/vwx/src/placedPdf.check.ts`, `web/src/app/placedPages.check.ts`
+
+A page placed with File > Import PDF. Seen in 11 objects of 4 drawings (2026-12-27): 3 each in the public base-sheet-2017, base-sheet-2021 and 曲線折り紙1 (saved by 2022), and 2 in a private sample saved by 2022. Compared with 曲線折り紙1's own preview picture by eye; not opened in Vectorworks.
+
+- [ ] 🟡 **The object and its page** — 2017–2022 — Rodeo: reads — drawn on the canvas, in symbols, groups and viewports and in PDF, SVG, EPS, metafile and picture exports as a picture of the page (`<id>/pdf`, a read-only part of the plug-in), counted as left out of a DXF; the records are never changed. Not drawn in 3D, where no plan picture is. The Rust index hands such a drawing's lists to the TypeScript
+- [ ] 🟡 **TDMD `_fdp` block** — 2017–2022 — Rodeo: reads — keys 1 and 4; a TDMD dictionary (version 5) of 3 entries (keys 1, 4, 5; saved by 2022) or 5 (1, 3, 4, 5, 6; 2017 and 2021). FORMAT.md §7 has its layout
+- [ ] 🟡 **`_fdp` key 1, the PDF file (bytes)** — 2017–2022 — Rodeo: reads — a whole PDF that holds only the page placed (`/Count 1` in all 11), whatever page of the original it was
+- [ ] 🟡 **`_fdp` key 4 (i32)** — 2017–2022 — Rodeo: reads — 1 in all 11; taken as the page's number in the stored file, which no sample proves
+- [ ] 🟠 **`_fdp` key 5 (i32)** — 2017–2022 — Rodeo: keeps — 1 in all 11
+- [ ] 🟠 **`_fdp` keys 3 (i32) and 6 (f64)** — 2017, 2021 — Rodeo: keeps — 0 in all 6 that have them; 6 may be an angle
+- [ ] 🟡 **The page's frame** — 2017–2022 — Rodeo: reads — the last rectangle (3) child, x 0 to `LineLength` and y ±`BoxWidth`/2 in the plug-in's frame: the page's crop box stretched onto it, its two directions on their own (a 612 by 792 pt page is 38.9 by 49.2 mm in one). It is drawn with the plug-in's own attributes, not its stored ones; its fill shows behind the page, which is see-through where the PDF paints nothing
+- [ ] 🟡 **`rcll` crop group** — 2017–2022 — Rodeo: reads — its first object is the crop's shape in the plug-in's frame, absent when the whole page shows (3 of the 11). Only rectangles are in the samples; any closed outline is cut by
+- [ ] 🟡 **`__PDF` parameters** — 2017–2022 — Rodeo: reads (data) — `LineLength` and `BoxWidth` as above; `__OrigPageNum`, the page's number in the file it came from; `Source`, empty in the public samples. `Crop Visible` should draw the crop's outline, but the preview of 曲線折り紙1 has none round its two cropped pages, which have it on, so Rodeo draws none. `Show Annotations` is on in 1 of the 8 whose parameters read (the 2017 file's don't); Rodeo draws the annotations a PDF reader would show, on or off; `Snap to Geometry` is kept
+- [ ] 🟡 **TDMD `niap` (the crop's box)** — 2017–2022 — Rodeo: keeps — on the 8 cropped pages only: key 1 (type 6) is 4 f64, the left, top, width and height of the crop in the plug-in's frame, which agree with the `rcll` shape's box (compared on the 5 of the 2021 and 2022 files; the 2017 file's are the 2021 file's numbers). Rodeo reads the shape instead
+- [ ] 🟠 **TDMD `paws` on a group** — 2021–2022 — Rodeo: keeps — on a group of each placed PDF saved by 2022, and on many other groups; key 1 (type 20, one byte) is 0 and key 2 (type 2) mostly empty, 2048 bytes in one group; not known
+
 ### 3D bodies, extrudes, sweeps, solids (24, 34, 38, 84, 114)
 
 Code: `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/csg.ts`, `web/packages/vwx/src/faces3d.ts`, `web/packages/vwx/src/parasolid.ts`, `web/packages/vwx/src/encode.ts`
@@ -463,6 +481,7 @@ Things the code or the notes say are not explained yet. Each is also a line abov
 - Heliodon: `StdMeridian`'s time-zone list (not in Rodeo); the `__C4D` hours and minutes that differ between two demos.
 - Space: the 0.2 to 1.8 % area difference on one or two Spaces, and what the steps in a kept-to-walls boundary follow.
 - Marionette: what the `FNIP` record holds and what the typed-control codes mean.
+- Placed PDF: what `_fdp` keys 3, 5 and 6 hold, whether key 4 is the page number, when `Crop Visible` draws an outline (the preview of one drawing has none with it on), and what `Show Annotations` leaves out. A file with a page placed from a PDF opened at 90° (`/Rotate`), one with annotations shown and one cropped by a circle would settle them.
 - Dimension: which of the two dimension-style sizes at +0xe6 and +0x10e is which, and the 4 bytes after the dimension's own fields.
 
 ## Next

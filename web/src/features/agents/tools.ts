@@ -24,6 +24,7 @@ import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
 import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
 import { objectNote, type ObjectNote } from "./context.ts";
 import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { PRINT_OVERHANG, PRINT_WALL, printVerdict, type Up } from "@rodeo.build/agent/print3d";
 import { facesOf, printSolids, runPrintCheck } from "../printcheck/run.ts";
@@ -520,15 +521,15 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: await documentBlob(d.session) };
     case "pdf": {
       const { exportPdf } = await import("@rodeo.build/pdf/write");
-      const bytes = exportPdf(doc, { ...(layerIds.length ? { layerIds } : {}), title: baseOf(doc.info.fileName) });
+      const bytes = await withHeldImages(doc, () => exportPdf(doc, { ...(layerIds.length ? { layerIds } : {}), title: baseOf(doc.info.fileName) }));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }) };
     }
     case "svg":
     case "png": {
       const { exportSvg, exportSvgParts } = await import("@rodeo.build/svg/write");
       const { partsBlob } = await import("@rodeo.build/codecs");
-      if (format === "svg") return { name: file, blob: partsBlob(exportSvgParts(doc, exportLayers(d, layerIds, ["design", "sheet"])), "image/svg+xml") };
-      const svg = exportSvg(doc, exportLayers(d, layerIds, ["design", "sheet"]));
+      if (format === "svg") return { name: file, blob: partsBlob(await withHeldImages(doc, () => exportSvgParts(doc, exportLayers(d, layerIds, ["design", "sheet"]))), "image/svg+xml") };
+      const svg = await withHeldImages(doc, () => exportSvg(doc, exportLayers(d, layerIds, ["design", "sheet"])));
       const { svgToPng } = await import("../../export/png.ts");
       const m = /viewBox="[-\d.e]+ [-\d.e]+ ([\d.e]+) ([\d.e]+)"/.exec(svg);
       const aspect = m ? Number(m[2]) / Number(m[1]) : 0.7;

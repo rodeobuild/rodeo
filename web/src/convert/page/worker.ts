@@ -22,6 +22,8 @@ import type { PreviewMesh } from "./preview3d.ts";
 import { previewMesh } from "./previewMesh.ts";
 import { withWasm } from "../../app/formatWasm.ts";
 import { browserRevit, browserRevitAgain } from "../../app/rvtBrowser.ts";
+// PDF pages placed in a drawing are drawn for what is written (setPageDrawer)
+import "../../app/placedPages.ts";
 
 // The preview's clustering and placing run in geom.wasm (module 73): started here without waiting, so a small file's
 // preview is not held up by the download; until it is in use the TypeScript makes the preview.

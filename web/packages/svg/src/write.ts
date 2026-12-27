@@ -6,6 +6,7 @@
 // Rust module (rust/src/write.rs) does the second step too, so the module and this file give the same text.
 
 import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
+import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
@@ -355,6 +356,8 @@ export function svgHatched(g: SvgGather): number {
 
 /** The route's gate: whether svg.wasm writes this gathered drawing (see MODULE_SVG_MIN_ENTRIES). */
 export function moduleWritesSvg(g: SvgGather): boolean {
+  // a placed PDF's page may be turned in its box, which only the writer here draws
+  if (g.layers.some((l) => l.entries.some((e) => e.shape.page))) return false;
   return svgEntries(g) >= MODULE_SVG_MIN_ENTRIES;
 }
 
@@ -908,8 +911,10 @@ function renderLayer(
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     // per entity: the TypeScript body (dashPattern's module op 43 is kept for its check; a call crosses for ~3 µs)
     const dash = dashPatternTs(e.lineStyle, cx.dashes, e.scale);
-    const outline = shapeSvg(shape, look, dash, cx, paints);
-    if (outline === null) continue;
+    const drawn = shapeSvg(shape, look, dash, cx, paints);
+    if (drawn === null) continue;
+    // a placed PDF page shows its object's opacity
+    const outline = shape.page && e.attrs && e.attrs.fillOpacity < 100 ? `<g opacity="${num(Math.max(0, e.attrs.fillOpacity / 100))}">${drawn}</g>` : drawn;
     const frag = outline + (look.pen ? markersSvg(e.markers, shape, look.pen, e.scale) : "");
     let group = byClass.get(e.classIndex);
     if (!group) {
@@ -1577,6 +1582,8 @@ function imageSvg(s: Shape, paints: Paints | null): string | null {
   if (!b || !s.image || s.image.length === 0) return null;
   const mime = xmlEscape(s.imageMime ?? sniffMime(s.image));
   const data = `data:${mime};base64,${toBase64(s.image)}`;
+  const corners = turnedCorners(s);
+  if (corners) return turnedImage(corners, data, paints);
   const w = num(b.x1 - b.x0);
   const h = num(b.y1 - b.y0);
   if (!paints) {
@@ -1593,6 +1600,21 @@ function imageSvg(s: Shape, paints: Paints | null): string | null {
     paints.defs.push(`<image id="${id}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="${data}"/>`);
   }
   return `<use x="${num(b.x0)}" y="${num(-b.y1)}" href="#${id}" xlink:href="#${id}"/>`;
+}
+
+/** A picture turned or mirrored in its box (a placed PDF page): one image a unit square, stretched over its corners. */
+function turnedImage([bl, , tr, tl]: readonly Pt[], data: string, paints: Paints | null): string {
+  const at = `transform="matrix(${[tr.x - tl.x, tl.y - tr.y, bl.x - tl.x, tl.y - bl.y, tl.x, -tl.y].map(precise).join(" ")})"`;
+  const image = (id: string): string => `<image ${id}x="0" y="0" width="1" height="1" preserveAspectRatio="none" xlink:href="${data}"`;
+  if (!paints) return `${image("")} href="${data}" ${at}/>`;
+  const key = `picture|turned|${data}`;
+  let id = paints.ids.get(key);
+  if (id === undefined) {
+    id = uniqueId("picture", paints.used);
+    paints.ids.set(key, id);
+    paints.defs.push(`${image(`id="${id}" `)}/>`);
+  }
+  return `<use ${at} href="#${id}" xlink:href="#${id}"/>`;
 }
 
 function sniffMime(b: Uint8Array): string {

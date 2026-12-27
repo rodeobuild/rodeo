@@ -1981,12 +1981,33 @@ group, or a TDMD dictionary of a telling kind. Stored backwards:
 | TDMD `htap` (path) | a hardscape's or landscape area's boundary draped on the terrain, as a 3D polygon; 4 of a private sample's hardscapes have 4 or 5 corners left at 0 where draping failed. Every one of the 36 with such a group has other 3D | likely |
 | `gles` (selg) | selection group: a copy of what the plug-in shows, or a box round it (a plant's tree, a hardscape's whole thickness as one extrude, a Laubwerk plant's ring and box), which Vectorworks doesn't draw: the Dover Dam demo's published PDF shows its Laubwerk plants with no ring | likely |
 | `gchw` (whcg) | wall hole component group: the solids Vectorworks cuts a wall with where a door or window sits in it, and the same group in a symbol's definition. Its extrudes are deeper than the wall (a reported file's windows: 5.3 m deep for parts 0.3 m deep); Vectorworks doesn't draw them | likely (a reported file: every door and window in a wall has one) |
+| `rcll` (llcr) | crop of a placed PDF (`__PDF`, below): its first object is the outline the page is cut to | confirmed (8 objects) |
 | `ggcw` (wcgg) | wall hole box: a group holding one solid box the size of the frame's outer size (a door's frame extrudes have the same extent). Not drawn | likely (a reported file) |
 
 openvwx leaves profile groups and draped paths out of 3D, and selection groups
 out of plan and 3D where the plug-in shows something else there; wall hole groups
 (`gchw`, `ggcw`) are left out of 3D wherever they sit, and an object's 3D height
 and the model's bounding box don't include them. The rest it still builds.
+
+**A placed PDF page** (File > Import PDF) is a plug-in of the format `__PDF`
+with a TDMD record (76) of kind `_fdp` (pdf_) that holds the PDF file:
+
+| Offset | Field | |
+|---|---|---|
+| +0x50 | `TDMD`, u16 5, `_fdp` | confirmed |
+| +0x5a | u16 entry count n (3 saved by 2022, 5 in the 2017 and 2021 files) | confirmed |
+| +0x5c | u32 length of what follows, counted from +0x60 (the record ends 6 bytes later) | confirmed |
+| +0x60 | n × (u16 key, u32 offset from +0x60) | confirmed |
+| at an entry | u16 value type (1 bytes, 8 i32, 0x13 f64), u32 count, the values | confirmed |
+
+Key 1 is the PDF (one page, the one placed), key 4 an i32 that is 1 everywhere
+(likely the page's number in it), key 5 an i32 1 (unknown); keys 3 (i32 0) and
+6 (f64 0) are only in the five-entry blocks (unknown). The page's crop box is
+stretched onto the plug-in's last rectangle child, x 0 to `LineLength`, y
+±`BoxWidth`/2 in its own frame, and cut to the shape in its `rcll` group (whose
+left, top, width and height a TDMD `niap` record holds too, as 4 f64). It is
+drawn over the plug-in's own fill, and the plug-in's own line goes round it
+when there is no crop (likely: one file's preview).
 
 **Placing a slab** copies a slab plug-in (`Slab`, parameters `Style`,
 `Bounding`, `Texture Set`, `Height`: none holds the outline, which is its

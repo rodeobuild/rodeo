@@ -30,6 +30,9 @@ const RECORD: u32 = 48;
 const PROFILE_GROUP: &str = "gorp";
 const SELECTION_GROUP: &str = "gles";
 const PATH_GROUP: &str = "gtap";
+/// the tag of a placed PDF's crop group, and where a TDMD record's kind is (placedPdf.ts)
+const CROP_GROUP: &str = "rcll";
+const TDMD_KIND: usize = 0x56;
 /// LANDMARK_PLANT, SPACE_PLUGIN and SPACE_DATA (model.ts)
 const LANDMARK_PLANT: &str = "Plant";
 const SPACE_PLUGIN: &str = "Space";
@@ -48,6 +51,12 @@ fn has_aux_tag(t: &Tree, i: usize, tag: &str) -> bool {
 /// A group tagged `tag` (isProfileGroup, isSelectionGroup, isPathGroup).
 fn group_tagged(t: &Tree, i: usize, tag: &str) -> bool {
     t.ty(i) == GROUP && has_aux_tag(t, i, tag)
+}
+
+/// isPlacedPdf (placedPdf.ts): whether `i`, a plug-in, is a placed PDF page (it holds a TDMD record of kind "_fdp"). Its page
+/// is a picture the application draws, so the module hands its object, and a symbol that has one, to the TypeScript.
+pub fn is_placed_pdf(t: &Tree, i: usize) -> bool {
+    t.children(i).iter().any(|&k| t.ty(k) == AUX && aux_tag_is(t.data[k], b"TDMD") && t.data[k].get(TDMD_KIND..TDMD_KIND + 4) == Some(&b"_fdp"[..]))
 }
 
 /// `this.symbols.get(u16(inst.data, 0x8e))`: the definition a symbol instance places, if the drawing has it.
@@ -191,7 +200,7 @@ fn poly_display_hidden(doc: &Doc<'_, '_>, plugin: usize) -> R<bool> {
 }
 
 /// unlistedPath: whether `c`, a child of `parent`, is a plug-in's data indexed unlisted (a path group, a Space's kept
-/// boundaries and its ghps group). Outside a plug-in, never.
+/// boundaries and its ghps group, a placed PDF's crop). Outside a plug-in, never.
 pub fn unlisted_path(doc: &Doc<'_, '_>, parent: usize, c: usize) -> R<bool> {
     let t = &doc.tree;
     if t.ty(parent) != PLUGIN {
@@ -199,6 +208,9 @@ pub fn unlisted_path(doc: &Doc<'_, '_>, parent: usize, c: usize) -> R<bool> {
     }
     if group_tagged(t, c, PATH_GROUP) {
         return Ok(doc.plugin_name(parent)?.as_deref() != Some(LANDMARK_PLANT));
+    }
+    if group_tagged(t, c, CROP_GROUP) {
+        return Ok(is_placed_pdf(t, parent));
     }
     Ok(SPACE_DATA.iter().any(|tag| has_aux_tag(t, c, tag)) && doc.plugin_name(parent)?.as_deref() == Some(SPACE_PLUGIN))
 }

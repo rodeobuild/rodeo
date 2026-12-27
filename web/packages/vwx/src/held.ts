@@ -21,6 +21,7 @@
 
 import { crc32, setU32, setU64, u16, u32 } from "./bytes.ts";
 import type { ByteSource, Inflate } from "./container.ts";
+import type { PlacedPage } from "./placedPdf.ts";
 import type { VwxDocument } from "./types.ts";
 
 export const TOKEN = 32;
@@ -450,28 +451,67 @@ export class Holder {
 const loadedImages = new Map<HeldEntry, Uint8Array>();
 
 /**
- * Runs `fn` with the bytes of the held pictures `doc` shows in memory, readable at once as their
- * shapes' `image` (for code that can't wait for them, an export), then lets them go.
+ * Draws a placed PDF page (placedPdf.ts) as a PNG, given its size on paper where it is largest (mm); null when it can't
+ * be drawn. The application gives it (setPageDrawer): drawing one needs a canvas, and the PDF reader. Without one (the command line's
+ * exports) the page's shape has no picture, which the writers leave out as they do any other.
+ */
+export type PageDrawer = (page: PlacedPage, width: number, height: number) => Promise<Uint8Array | null>;
+let drawPage: PageDrawer | null = null;
+export function setPageDrawer(draw: PageDrawer | null): void {
+  drawPage = draw;
+}
+
+/** placed PDF pages' pictures, while withHeldImages has them drawn */
+const drawnPages = new Map<PlacedPage, Uint8Array>();
+
+/** The PNG of a placed PDF page while withHeldImages has it; undefined otherwise. */
+export function drawnPage(page: PlacedPage): Uint8Array | undefined {
+  return drawnPages.get(page);
+}
+
+/**
+ * Runs `fn` with the bytes of the held pictures `doc` shows in memory, and its placed PDF pages drawn, readable at once
+ * as their shapes' `image` (for code that can't wait for them, an export), then lets them go.
  */
 export async function withHeldImages<T>(doc: Pick<VwxDocument, "layers" | "objects">, fn: () => T | Promise<T>): Promise<T> {
   const wanted = new Set<HeldEntry>();
+  const pages = new Map<PlacedPage, [number, number]>();
   for (const layer of doc.layers()) {
     for (const o of doc.objects(layer.id)) {
       const ref = o.shape?.heldImage;
       const entry = ref && tables.get(ref.table)?.entries[ref.index];
       if (entry) wanted.add(entry);
+      const page = o.shape?.page;
+      const c = o.shape?.corners;
+      if (!page || !c) continue;
+      const scale = layer.kind === "design" && layer.scale > 0 ? layer.scale : 1;
+      const w = Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y) / scale;
+      const h = Math.hypot(c[3].x - c[0].x, c[3].y - c[0].y) / scale;
+      if (w * h > (pages.get(page)?.reduce((a, b) => a * b) ?? 0)) pages.set(page, [w, h]);
     }
   }
   const mine: HeldEntry[] = [];
+  const mineDrawn: PlacedPage[] = [];
   try {
     for (const entry of wanted) {
       if (loadedImages.has(entry)) continue;
       loadedImages.set(entry, await entry.read());
       mine.push(entry);
     }
+    if (drawPage) {
+      for (const [page, [w, h]] of pages) {
+        if (drawnPages.has(page)) continue;
+        // a page that can't be drawn keeps its frame, as its object has always shown
+        const png = await drawPage(page, w, h).catch(() => null);
+        if (!png || drawnPages.has(page)) continue;
+        drawnPages.set(page, png);
+        mineDrawn.push(page);
+      }
+    }
     return await fn();
   } finally {
     for (const entry of mine) loadedImages.delete(entry);
+    for (const page of mineDrawn) drawnPages.delete(page);
   }
 }
 

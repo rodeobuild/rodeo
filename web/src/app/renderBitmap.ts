@@ -6,6 +6,7 @@
 // is then shown; in Top/Plan the plan drawing is drawn as it shows, the render mode not applying.
 // A click without dragging takes the whole window.
 
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import { exportSvg as toSvg } from "@rodeo.build/svg/write";
 import { unmixedData } from "@rodeo.build/raster/unmixed";
 import { canvasBlob, svgToCanvas, svgViewing } from "../export/png.ts";
@@ -132,7 +133,7 @@ export async function renderPlanArea(area: Area): Promise<void> {
   try {
     const layerIds = ctx.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
     const px = bitmapPixels(area, layerScale(), settings.dpi);
-    const svg = svgViewing(toSvg(withoutHidden(session.doc), layerIds), {
+    const svg = svgViewing(await withHeldImages(session.doc, () => toSvg(withoutHidden(session.doc), layerIds)), {
       x0: Math.min(area.x0, area.x1),
       y0: Math.min(area.y0, area.y1),
       x1: Math.max(area.x0, area.x1),

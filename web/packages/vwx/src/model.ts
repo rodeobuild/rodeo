@@ -17,7 +17,7 @@ import { noteRuns } from "./recordRuns.ts";
 import { Chunked } from "./chunked.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { anyHeld } from "./held.ts";
+import { anyHeld, drawnPage } from "./held.ts";
 import {
   FILL_MAPPING,
   IDENTITY,
@@ -94,6 +94,7 @@ import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
 import { RESOURCE_TYPES, collationRanksOf, pictureColour, pictureImage, PREVIEW_TYPE, readResources, sortResources, withHeldPreviews, withTiles } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
+import { type PlacedPage, type PlacedPdf, isPdfCrop, isPlacedPdf, placedPdfOf } from "./placedPdf.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
 import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, filterRecsIf, filterRecsOfType, findRecOfType, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
@@ -546,6 +547,33 @@ export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
   return outlineThrough(s, m);
 }
 
+/** One of the things a symbol definition draws (Model.symbolDrawables); `pdf` for a placed PDF's outline and page. */
+interface SymbolDrawable {
+  rec: Rec;
+  shape: Shape;
+  m: Affine;
+  within: number[];
+  pdf?: { plugin: Rec; placed: PlacedPdf };
+}
+
+/** Where the corners of a placed PDF page's picture are under `m`: bottom left, bottom right, top right, top left. */
+function pageCorners(page: PlacedPage, frame: Rec, m: Affine): Pt[] {
+  const b = shapeOf(frame)!.bbox!;
+  const r = page.region;
+  const at = (x: number, y: number): Pt => applyAffine(m, { x: b.x0 + x * (b.x1 - b.x0), y: b.y0 + y * (b.y1 - b.y0) });
+  return [at(r.x0, r.y0), at(r.x1, r.y0), at(r.x1, r.y1), at(r.x0, r.y1)];
+}
+
+/** A placed PDF's page as an object of its own, from its outline's: a picture with no shadow or fill of its own. */
+function pagePart(outline: ObjectInfo, page: PlacedPage, frame: Rec, m: Affine): ObjectInfo {
+  const part: ObjectInfo = { ...outline, type: IMAGE, typeName: TYPE_NAMES[IMAGE], kind: "image", shape: pageShape(page, pageCorners(page, frame, m)) };
+  delete part.name;
+  delete part.shadow;
+  delete part.fillMap;
+  delete part.markers;
+  return part;
+}
+
 /** A shape's outline (an arc sampled) carried through m, as a polygon. */
 export function outlineThrough(s: Shape, m: Affine): Shape {
   let pts = s.points;
@@ -618,7 +646,31 @@ export function mapShape(s: Shape, m: Affine): Shape {
   const points = s.points.map((p) => applyAffine(m, p));
   const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
   const vertices = s.vertices?.map((v) => ({ ...v, p: applyAffine(m, v.p), radius: v.radius * k }));
+  if (s.page && s.corners) return pageShape(s.page, s.corners.map((p) => applyAffine(m, p)));
   return { ...s, points, ...(vertices ? { vertices } : {}), bbox: points.length ? bboxOfPoints(points) : mapBox(s.bbox) };
+}
+
+/** A placed PDF page as a picture with its corners at `corners`; its PNG is there to read while withHeldImages runs. */
+function pageShape(page: PlacedPage, corners: Pt[]): Shape {
+  return {
+    kind: "image",
+    points: [],
+    closed: false,
+    bbox: bboxOfPoints(corners),
+    imageMime: "image/png",
+    page,
+    corners,
+    get image(): Uint8Array | undefined {
+      return drawnPage(page);
+    },
+  };
+}
+
+/** A shape's outline and box, for placedPdf.ts: a circle's or an oval's outline sampled. */
+function outlineOf(r: Rec): { points: readonly Pt[]; bbox: BBox } | null {
+  const s = shapeOf(r);
+  if (!s?.bbox) return null;
+  return { points: s.kind === "arc" ? outlineThrough(s, IDENTITY).points : s.points, bbox: s.bbox };
 }
 
 /**
@@ -1076,6 +1128,7 @@ const MAX_DLVP_DEPTH = 4;
 const AUX = 76;
 const GROUP = 11;
 const LINE = 2;
+const IMAGE = 14;
 /** a roof object (its faces are slabs, 71, beneath it) */
 const ROOF = 83;
 const DIMENSION = 63;
@@ -2334,6 +2387,7 @@ export class Model implements VwxDocument {
         // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
         if (!only && (parent.children.length === 0 || (parent.type === MESH && meshKids(parent).onlyFaces))) return;
         const kids = only ? [only] : within?.through.has(parent) ? objectChildren(parent).filter((c) => within.through.has(c) || within.targets.has(c)) : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
+        const pdf = parent.type === PLUGIN ? placedPdfOf(parent, outlineOf) : null;
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
           if (c.type === DLVP_LAYER || c === notes) continue;
@@ -2350,8 +2404,11 @@ export class Model implements VwxDocument {
           const k = Math.hypot(m.a, m.b);
           const id = guidOf(c);
           // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
-          const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(c) : placedShape(c, m, upright);
+          const framed = pdf?.frame === c ? pdf : null;
+          const drawnAs = framed?.crop ?? c;
+          const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(drawnAs) : placedShape(drawnAs, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
+          if (framed) info.attrs = this.placedPdfAttrs(parent, framed, true);
           if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) planLinesWhenRead(info, c);
           if (clip) info.clip = clip;
           if (k !== 1) info.patternScale = k;
@@ -2379,6 +2436,8 @@ export class Model implements VwxDocument {
               add(part, null, undefined, hidden);
             });
           }
+          // a placed PDF's page is a picture over its frame, listed after it, read-only (placedPdf.ts)
+          if (framed?.page) add({ ...pagePart(info, framed.page, c, m), id: `${parentId}/pdf` }, null, undefined, hidden);
           if (c.type === 15 || c.type === WORKSHEET_IMAGE) {
             const parts = c.type === 15 ? this.expandSymbol(c, id, layerId, m) : this.expandWorksheet(c, id, layerId, m);
             for (const s of parts) {
@@ -2491,8 +2550,10 @@ export class Model implements VwxDocument {
   private expandSymbol(inst: Rec, instId: string, layerId: string, outer: Affine = IDENTITY): ObjectInfo[] {
     const sym = this.symbols.get(u16(inst.data, 0x8e));
     if (!sym) return [];
-    const out = this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m, within }, n) => {
-      const info = this.info_(rec, `${instId}/${n}`, layerId, instId, shape, m);
+    const out = this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m, within, pdf }, n) => {
+      let info = this.info_(rec, `${instId}/${n}`, layerId, instId, shape, m);
+      if (pdf) info.attrs = this.placedPdfAttrs(pdf.plugin, pdf.placed, false);
+      if (shape.page) info = pagePart(info, shape.page, rec, m);
       if (within.length) info.inClasses = within;
       return info;
     });
@@ -2581,10 +2642,11 @@ export class Model implements VwxDocument {
    * attributes, and `within`, the classes of the nested instances it is placed through (outermost first; one in
    * the None class follows its container, as on a layer).
    */
-  private symbolDrawables(sym: Rec, m: Affine, depth: number): Array<{ rec: Rec; shape: Shape; m: Affine; within: number[] }> {
-    const found: Array<{ rec: Rec; shape: Shape; m: Affine; within: number[] }> = [];
+  private symbolDrawables(sym: Rec, m: Affine, depth: number): SymbolDrawable[] {
+    const found: SymbolDrawable[] = [];
     if (depth > 8) return found;
     const collect = (parent: Rec, m: Affine, plan: boolean) => {
+      const pdf = parent.type === PLUGIN ? placedPdfOf(parent, outlineOf) : null;
       for (const c of objectChildren(parent)) {
         if (this.notInPlan(parent, c) || this.unlistedPath(parent, c)) continue;
         if (plan && !this.isPlanPart(c)) continue;
@@ -2595,9 +2657,16 @@ export class Model implements VwxDocument {
           if (inner) {
             const own = this.names.get(c.classIndex) === NONE_CLASS ? [] : [c.classIndex];
             for (const s of this.symbolDrawables(inner, composeAffine(m, readInstancePlacement(c.data)), depth + 1)) {
-              found.push({ rec: s.rec, shape: s.shape, m: s.m, within: [...own, ...s.within] });
+              found.push({ ...s, within: [...own, ...s.within] });
             }
           }
+          continue;
+        }
+        if (pdf?.frame === c) {
+          const of = { plugin: parent, placed: pdf };
+          const s = placedShape(pdf.crop ?? c, m);
+          if (s) found.push({ rec: c, shape: s, m, within: [], pdf: of });
+          if (pdf.page) found.push({ rec: c, shape: pageShape(pdf.page, pageCorners(pdf.page, c, m)), m, within: [], pdf: of });
           continue;
         }
         const s = placedShape(c, m);
@@ -2609,6 +2678,17 @@ export class Model implements VwxDocument {
     };
     collect(sym, m, this.hasPlanGeometry(sym));
     return found;
+  }
+
+  /**
+   * The attributes a placed PDF's outline is drawn with: the object's own (its frame's stored ones are other values, which
+   * Vectorworks doesn't draw with), with no line round a crop (Vectorworks's own previews have none, even where the record's
+   * Crop Visible is on). `held`: the object's opacity is given to its parts by the walk (Held), so it isn't in these.
+   */
+  private placedPdfAttrs(plugin: Rec, pdf: PlacedPdf, held: boolean): Attributes | null {
+    const own = this.attrsOf(plugin);
+    if (!own) return null;
+    return { ...own, ...(held ? { fillOpacity: 100, penOpacity: 100 } : {}), ...(pdf.crop ? { lineStyle: 0 } : {}) };
   }
 
   /**
@@ -2658,12 +2738,13 @@ export class Model implements VwxDocument {
    * Whether `c`, a child of `parent`, is a plug-in's data that is indexed unlisted: found by its id, so
    * the plug-in can be reshaped through it (pluginPath, pluginParts), and not drawn, picked or exported,
    * as Vectorworks doesn't draw it. A plug-in's path group (vwx-objects.md 86: Vectorworks' DWG export
-   * of a slab, a slab style and a site model leaves it out; a Landmark plant's path is notInPlan's), and a
-   * Space's kept boundaries and its ghps group (SPACE_DATA).
+   * of a slab, a slab style and a site model leaves it out; a Landmark plant's path is notInPlan's), a
+   * Space's kept boundaries and its ghps group (SPACE_DATA), and a placed PDF's crop (its frame is drawn as it).
    */
   private unlistedPath(parent: Rec, c: Rec): boolean {
     if (parent.type !== PLUGIN) return false;
     if (isPathGroup(c)) return this.pluginName(parent) !== LANDMARK_PLANT;
+    if (isPdfCrop(c)) return isPlacedPdf(parent);
     return SPACE_DATA.some((t) => hasAuxTag(c, t)) && this.pluginName(parent) === SPACE_PLUGIN;
   }
 

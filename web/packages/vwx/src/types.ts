@@ -233,6 +233,10 @@ export interface Shape {
   imageMime?: string;
   /** image: a picture left in its file as a big drawing opened (held.ts), and whether its white shows as clear */
   heldImage?: { readonly table: number; readonly index: number; readonly length: number; readonly mime: number; readonly clear: boolean };
+  /** image: a placed PDF page (placedPdf.ts), which the application draws; its `image` is a PNG of it while withHeldImages runs */
+  page?: PlacedPage;
+  /** image: where a placed PDF page's corners are (its picture's bottom left, bottom right, top right, top left), since one may be turned or mirrored in its box */
+  corners?: Pt[];
   /** light: its kind, whether it is on, and where it shines seen from above (shorter the steeper, 0 straight down) */
   light?: { kind: "point" | "directional" | "spot"; on: boolean; aim: Pt };
   /** rounded rectangle (drawn as its outline in `points`): its frame's corners counter-clockwise from its origin, and its corner radii as drawn (each at most half the side) */
@@ -294,6 +298,7 @@ export interface WorksheetContents {
 
 export type { DatabaseColumnSpec, DatabaseRowSpec, LiveColumn, LiveDatabaseRow, LiveFormula, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
 import type { DatabaseRowSpec, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
+import type { PlacedPage } from "./placedPdf.ts";
 import type { WorksheetGrid } from "./worksheet.ts";
 
 /** A cell of a worksheet made anew (createWorksheet): its value and how it shows. */

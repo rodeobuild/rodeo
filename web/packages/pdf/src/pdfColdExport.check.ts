@@ -21,6 +21,8 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
 import type { Model } from "@rodeo.build/vwx/model";
+import { isPlacedPdf } from "@rodeo.build/vwx/placedPdf";
+import type { Rec } from "@rodeo.build/vwx/records";
 import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { drawPdf, exportPdfHeld, layersPage, layersPageHeld, PDF_VERSIONS, writePdfTs, type DrawnPage, type PdfOptions, type PdfView } from "./write.ts";
 
@@ -118,7 +120,7 @@ function pageDiff(a: DrawnPage | null, b: DrawnPage | null): string | null {
 }
 
 /** One cold layersPage: the module's page against the TypeScript's, the module having answered (undefined is a hand-over). */
-function coldPage(what: string, make: () => VwxDocument, ids: string[], scale: number): void {
+function coldPage(what: string, make: () => VwxDocument, ids: string[], scale: number, expectAnswer = true): void {
   const want = layersPage(tsOnly(make()), ids, scale);
   const doc = make() as Model;
   const kept = wasm.held();
@@ -130,7 +132,7 @@ function coldPage(what: string, make: () => VwxDocument, ids: string[], scale: n
     return;
   }
   if (got === undefined) {
-    fail(`${what}: the module did not answer the cold page`);
+    if (expectAnswer) fail(`${what}: the module did not answer the cold page`);
     handed++;
     return;
   }
@@ -324,27 +326,29 @@ for (let i = 0; i < files.length; i += stride) {
     continue;
   }
   samples++;
-  coldExport(`${name} default`, () => load()!, {});
-  coldExport(`${name} 1.4`, () => load()!, { version: "1.4" });
-  coldPage(`${name} page`, () => load()!, probe.layers().filter((l) => l.visibility !== "hidden").map((l) => l.id), 1);
+  // a PDF page placed in it is drawn by the TypeScript, so the module hands over what it reaches one in
+  const answers = !(probe as unknown as { recs: Rec[] }).recs.some((r) => r.type === 86 && isPlacedPdf(r));
+  coldExport(`${name} default`, () => load()!, {}, answers);
+  coldExport(`${name} 1.4`, () => load()!, { version: "1.4" }, answers);
+  coldPage(`${name} page`, () => load()!, probe.layers().filter((l) => l.visibility !== "hidden").map((l) => l.id), 1, answers);
   // hidden layers and sheets: every layer drawn (nothing cut), one hidden layer alone, no layer, a view of a hidden layer; then each
   // sheet alone, which draws the design layers its viewports show (hidden or not) with it, so their objects must stay
   const info = probe.layers();
   const all = info.map((l) => l.id);
   const hidden = info.filter((l) => l.visibility === "hidden").map((l) => l.id);
   if (hidden.length > 0) {
-    coldExport(`${name} every layer`, () => load()!, { layerIds: all });
-    coldExport(`${name} hidden layer alone`, () => load()!, { layerIds: [hidden[0]!] });
-    coldExport(`${name} no layer`, () => load()!, { layerIds: [] });
-    coldPage(`${name} page every layer`, () => load()!, all, 1);
+    coldExport(`${name} every layer`, () => load()!, { layerIds: all }, answers);
+    coldExport(`${name} hidden layer alone`, () => load()!, { layerIds: [hidden[0]!] }, answers);
+    coldExport(`${name} no layer`, () => load()!, { layerIds: [] }, answers);
+    coldPage(`${name} page every layer`, () => load()!, all, 1, answers);
     // each layer alone: a design layer drawn with a design-layer viewport onto a hidden one draws that one too
-    for (const l of info) coldExport(`${name} layer ${l.name} alone`, () => load()!, { layerIds: [l.id] });
+    for (const l of info) coldExport(`${name} layer ${l.name} alone`, () => load()!, { layerIds: [l.id] }, answers);
     const box = { x0: -1e7, y0: -1e7, x1: 1e7, y1: 1e7 };
-    coldExport(`${name} a view of a hidden layer`, () => load()!, { views: [{ layers: [{ id: hidden[0]!, ghosted: false }], classes: new Map(), box, scale: 1 }] });
+    coldExport(`${name} a view of a hidden layer`, () => load()!, { views: [{ layers: [{ id: hidden[0]!, ghosted: false }], classes: new Map(), box, scale: 1 }] }, answers);
   }
   for (const sheet of info.filter((l) => l.kind === "sheet")) {
-    coldExport(`${name} sheet ${sheet.name}`, () => load()!, { layerIds: [sheet.id] });
-    coldPage(`${name} sheet ${sheet.name} page`, () => load()!, [sheet.id], 1);
+    coldExport(`${name} sheet ${sheet.name}`, () => load()!, { layerIds: [sheet.id] }, answers);
+    coldPage(`${name} sheet ${sheet.name} page`, () => load()!, [sheet.id], 1, answers);
   }
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples (${skipped} skipped: the TypeScript reader or writer refuses them)`);

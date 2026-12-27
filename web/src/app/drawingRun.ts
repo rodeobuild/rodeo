@@ -11,6 +11,8 @@ import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { seedRandom } from "./exportAside.ts";
 import { withHeldImages } from "@rodeo.build/vwx/held";
 import { withWasm } from "./formatWasm.ts";
+// placed PDF pages are drawn for the exports (setPageDrawer)
+import "./placedPages.ts";
 import { withoutHiddenIds } from "./withoutHiddenIds.ts";
 
 /** One export: the format and the arguments its writer takes that the page knows. */
@@ -66,7 +68,7 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
     }
     case "eps": {
       const { layersPage } = await import("@rodeo.build/pdf/write");
-      const page = layersPage(d, job.ids, job.scale);
+      const page = await withHeldImages(d, () => layersPage(d, job.ids, job.scale));
       if (!page) return { blob: new Blob([]), empty: true };
       await withWasm(import("@rodeo.build/eps"), "eps");
       const { pageEps } = await import("@rodeo.build/eps/write");
@@ -76,7 +78,7 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
     }
     case "emf": {
       const { layersPage } = await import("@rodeo.build/pdf/write");
-      const page = layersPage(d, job.ids, job.scale);
+      const page = await withHeldImages(d, () => layersPage(d, job.ids, job.scale));
       if (!page) return { blob: new Blob([]), empty: true };
       // written in emf.wasm (about 3 times faster), fetched the first time, or by the TypeScript if it doesn't start
       await withWasm(import("@rodeo.build/emf"), "emf");

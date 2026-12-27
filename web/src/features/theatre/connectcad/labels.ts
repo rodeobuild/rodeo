@@ -18,6 +18,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, firstStep, toast } from "../../../app/toast.ts";
 import { exportPdf } from "@rodeo.build/pdf/write";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import { baseOf } from "../../../app/saveFormats.ts";
 import { pageOutlines } from "@rodeo.build/stage/labelSheet";
 import "./connectcad.css";
@@ -360,7 +361,7 @@ export function columnNamesOf(doc: VwxDocument, id: string): string[] {
 // ---- Export to PDF
 
 /** Saves label format `id`'s pages as a PDF, a page each, without their outlines. */
-export function exportLabelsPdf(id: string): void {
+export async function exportLabelsPdf(id: string): Promise<void> {
   const s = store.session;
   const l = s ? labelsOf(s.doc, id) : null;
   const o = s?.doc.object(id);
@@ -373,7 +374,7 @@ export function exportLabelsPdf(id: string): void {
     const box: BBox = { x0: at.x + pg.x, y0: at.y + pg.y - l.sheet.pageHeight, x1: at.x + pg.x + l.sheet.pageWidth, y1: at.y + pg.y };
     return { layers: [{ id: o.layerId, ghosted: false }], classes: new Map(outline === undefined ? [] : [[outline, "hidden" as const]]), box, scale: 1 };
   });
-  const bytes = exportPdf(s.doc, { layerIds: [], views, title: baseOf(s.doc.info.fileName) });
+  const bytes = await withHeldImages(s.doc, () => exportPdf(s.doc, { layerIds: [], views, title: baseOf(s.doc.info.fileName) }));
   downloadBlob(`${(l.format || "Labels").replace(/[\\/:*?"<>|]+/g, "-")} labels.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
   toast(`Export to PDF: ${pages} page${pages > 1 ? "s" : ""} of labels saved.`, "info");
 }
@@ -509,7 +510,7 @@ export async function createLabels(): Promise<void> {
     return `${rows.length * l.sheet.copies} ${l.format} label${rows.length * l.sheet.copies === 1 ? "" : "s"} on ${pages} page${pages === 1 ? "" : "s"}`;
   });
   toast(`Create Labels: ${counts.join("; ")}, on ${s.doc.layers().find((l) => l.id === r.value.layerId)?.name ?? "the sheet layer"}.`, "info");
-  if (chosen.pdf) for (const id of r.value.ids) exportLabelsPdf(id);
+  if (chosen.pdf) for (const id of r.value.ids) void exportLabelsPdf(id);
 }
 
 // ---- Edit Label
@@ -694,7 +695,7 @@ const driver: PluginDriver = {
   },
   press(id, widget) {
     if (widget === UPDATE) update(id);
-    else if (widget === PDF) exportLabelsPdf(id);
+    else if (widget === PDF) void exportLabelsPdf(id);
     else if (widget === EDIT) void editLabel(id);
   },
   open: (id) => void editLabel(id),

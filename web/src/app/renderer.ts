@@ -77,6 +77,8 @@ import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
 import { layerPropsOf } from "./raster/layerProps.ts";
+import { onPage } from "./placedPages.ts";
+import type { PlacedPage } from "@rodeo.build/vwx/placedPdf";
 import { blendInfo } from "@rodeo.build/raster/blend";
 
 /**
@@ -1832,6 +1834,7 @@ export class Renderer {
    * in its blending mode where the canvas has one (raster/layerProps.ts).
    */
   private drawImage(obj: ObjectInfo, shape: Shape, geom: Geom): void {
+    if (shape.page && shape.corners) return this.drawPlacedPage(shape.page, shape.corners, obj.attrs?.fillOpacity ?? 100);
     const b = geom.bbox;
     if (!b) return;
     const bmp = this.scene.bitmap(obj, shape, () => this.requestDraw());
@@ -1848,6 +1851,37 @@ export class Renderer {
     ctx.translate(b.x0, b.y1);
     ctx.scale(1, -1);
     ctx.drawImage(src, 0, 0, b.x1 - b.x0, b.y1 - b.y0);
+    ctx.restore();
+  }
+
+  /** A placed PDF page's picture through its corners (bottom left, bottom right, top right, top left), at its object's opacity, as sharp as it shows. */
+  private drawPlacedPage(page: PlacedPage, corners: readonly Pt[], opacity: number): void {
+    const { ctx } = this;
+    const t = ctx.getTransform();
+    const px = corners.map((p) => ({ x: t.a * p.x + t.c * p.y + t.e, y: t.b * p.x + t.d * p.y + t.f }));
+    const from = onPage(page, px);
+    if (!from) return;
+    const { width: W, height: H } = ctx.canvas;
+    const seen = bboxOfPoints([from({ x: 0, y: 0 }), from({ x: W, y: 0 }), from({ x: W, y: H }), from({ x: 0, y: H })]);
+    const side = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
+    const pic = this.scene.pagePictures.get(page, side(px[0], px[1]), side(px[0], px[3]), seen, () => this.requestDraw());
+    if (!pic) return;
+    const [o, u, , v] = corners;
+    const r = page.region;
+    const at = (x: number, y: number): Pt => {
+      const a = (x - r.x0) / (r.x1 - r.x0);
+      const b = (y - r.y0) / (r.y1 - r.y0);
+      return { x: o.x + a * (u.x - o.x) + b * (v.x - o.x), y: o.y + a * (u.y - o.y) + b * (v.y - o.y) };
+    };
+    const bl = at(pic.region.x0, pic.region.y0);
+    const tl = at(pic.region.x0, pic.region.y1);
+    const tr = at(pic.region.x1, pic.region.y1);
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, opacity / 100);
+    ctx.imageSmoothingQuality = "high";
+    // the bitmap a unit square, down from its top left corner
+    ctx.transform(tr.x - tl.x, tr.y - tl.y, bl.x - tl.x, bl.y - tl.y, tl.x, tl.y);
+    ctx.drawImage(pic.bitmap, 0, 0, 1, 1);
     ctx.restore();
   }
 

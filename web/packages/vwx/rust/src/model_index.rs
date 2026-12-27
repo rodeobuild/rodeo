@@ -69,7 +69,7 @@ use crate::dview;
 use crate::encode::{is_identity, plan_frame, read_fill_mapping, read_instance_placement, read_plugin_matrix, IDENTITY};
 use crate::geometry::{cached_text_placement, on_viewport_sheet, viewport_draw_order, viewport_group_drawn, Rec as GRec};
 use crate::index_helpers::{by_class_groups, drop_shadow_from, markers_from, mirror_markers, plan_lines_box, worksheet_attributes, TYPE_NAMES};
-use crate::model_index_plan::{def_of, has_plan_geometry, in_none_class, is_plan_part, not_in_plan, unlisted_path};
+use crate::model_index_plan::{def_of, has_plan_geometry, in_none_class, is_placed_pdf, is_plan_part, not_in_plan, unlisted_path};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_plan as P;
 use crate::model_sheet as S;
@@ -374,6 +374,9 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
             found.push(Drawable { rec: c, shape: s, m, within: Vec::new() });
         }
         if ty == PLUGIN {
+            if is_placed_pdf(t, c) {
+                return Err(to_typescript("a placed PDF page"));
+            }
             let inner = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
             let plan_here = plan || has_plan_geometry(doc, c)?;
             collect_drawables(doc, c, inner, plan_here, depth, found)?;
@@ -634,6 +637,9 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
     let ty = t.ty(c);
+    if ty == PLUGIN && is_placed_pdf(t, c) {
+        return Err(to_typescript("a placed PDF page"));
+    }
     let id = t.guid(c);
     let on_sheet = match &f.sheet {
         Some(_) => on_viewport_sheet(&t.geo(c, 1, 0)),

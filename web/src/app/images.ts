@@ -148,7 +148,7 @@ export async function pasteAsBitmap(view: View): Promise<void> {
       place(await pictureOf(blob), view, "Paste as bitmap");
       return;
     }
-    const copied = copiedPicture();
+    const copied = await copiedPicture();
     if (copied === null) {
       toast("The clipboard holds no picture.", "info");
       return;

@@ -35,6 +35,7 @@ import { buildGeom, type Geom } from "./shapePaths.ts";
 import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
 import { planCloudOf, type PlanCloud } from "./planClouds.ts";
+import { PagePictures } from "./placedPages.ts";
 
 /** Vectorworks' object types: a wall, and the plug-in objects and symbols set in one */
 const WALL_TYPE = 68;
@@ -164,6 +165,8 @@ export class Scene {
   /** world-unit dash arrays keyed by "style@layerScale"; null = draw solid */
   private readonly dashes = new Map<string, readonly number[] | null>();
   private readonly images = new Map<string, ImageEntry>();
+  /** the pictures of the placed PDF pages it shows */
+  readonly pagePictures = new PagePictures(() => void this.rev++);
   /** picture fills' decoded images, by name index (picture), released with the images */
   private readonly pictures = new Map<number, { bitmap: ImageBitmap | null }>();
   /** a design layer's Colour Spaces styles, kept while the document and the colouring are the ones they were made from */
@@ -1010,6 +1013,7 @@ export class Scene {
   private releaseImages(): void {
     for (const e of this.images.values()) e.bitmap?.close();
     this.images.clear();
+    this.pagePictures.clear();
     for (const e of this.pictures.values()) e.bitmap?.close();
     this.pictures.clear();
   }

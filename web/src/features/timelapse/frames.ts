@@ -175,6 +175,10 @@ export class FrameRenderer {
     for (const layer of this.scene.drawnLayers(active)) {
       for (const obj of this.scene.index(layer.id).objects) {
         const shape = obj.shape;
+        if (shape?.page) {
+          if (!this.giveUp.has(obj.id) && !this.scene.pagePictures.settled(shape.page)) pending.push(obj.id);
+          continue;
+        }
         if (shape?.kind !== "image" || !shape.image || !shape.imageMime || this.giveUp.has(obj.id)) continue;
         if (!this.scene.bitmap(obj, shape, NOOP)) pending.push(obj.id);
       }

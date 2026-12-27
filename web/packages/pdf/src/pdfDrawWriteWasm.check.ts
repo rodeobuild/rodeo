@@ -350,6 +350,7 @@ function fileOfModule(d: { data: DrawData; specs: PageSpec[]; options: DrawOptio
 }
 
 let samples = 0;
+let placedPdfs = 0;
 let wholeFiles = 0;
 before = failures;
 for (let i = 0; i < files.length; i += stride) {
@@ -361,6 +362,11 @@ for (let i = 0; i < files.length; i += stride) {
     if (version === "1.7") variants.push({ version, layerIds: doc.layers().map((l) => l.id) });
     for (const opts of variants) {
       const d = gatherDrawing(doc, opts);
+      // a placed PDF page is only ever drawn by the TypeScript: the module hands such a drawing over before this step
+      if (d.specs.some((s) => s.items.some((it) => it.geom.kind === "image" && it.geom.page))) {
+        placedPdfs++;
+        continue;
+      }
       for (const han of ["JP", "CN"] as const) {
         const got = sameDrawing(`${path} ${version} ${han}`, { ...d, paper: opts?.pageSize, han });
         if (han === "JP" && got && (got as { wantsCn?: boolean }).wantsCn) sameDrawing(`${path} ${version} CN`, { ...d, paper: opts?.pageSize, han: "CN" });
@@ -383,7 +389,7 @@ for (let i = 0; i < files.length; i += stride) {
     }
   }
 }
-console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples (stride ${stride}), ${wholeFiles} files: the drawing and the file the same with the module`);
+console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples (stride ${stride}), ${wholeFiles} files: the drawing and the file the same with the module${placedPdfs ? ` (${placedPdfs} with a placed PDF left out)` : ""}`);
 
 // ---- timing: drawPdf and writePdf, warm, the gathering and the copies in and out included -----------------------
 

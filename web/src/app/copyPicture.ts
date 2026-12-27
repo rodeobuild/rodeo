@@ -5,6 +5,7 @@
 
 import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { exportSvg } from "@rodeo.build/svg/write";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import { withoutHidden } from "./hiddenObjects.ts";
 
 /** The copied objects drawn: an SVG in drawing units, and their layer's scale (1:n gives n). */
@@ -105,9 +106,10 @@ export function cutFrom(doc: VwxDocument, layerId: string, ids: readonly string[
 }
 
 /** The last copy drawn, null when nothing was copied here, or "changed" when the drawing changed since the Copy. */
-export function copiedPicture(): CopyPicture | null | "changed" {
-  if (!source) return null;
-  if ("picture" in source) return source.picture;
-  if (source.changed) return "changed";
-  return { svg: drawObjects(source.session.doc, source.layerId, source.ids), scale: source.scale };
+export async function copiedPicture(): Promise<CopyPicture | null | "changed"> {
+  const from = source;
+  if (!from) return null;
+  if ("picture" in from) return from.picture;
+  if (from.changed) return "changed";
+  return { svg: await withHeldImages(from.session.doc, () => drawObjects(from.session.doc, from.layerId, from.ids)), scale: from.scale };
 }

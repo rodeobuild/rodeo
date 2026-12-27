@@ -27,7 +27,7 @@ use crate::index_helpers::{drop_shadow_from, markers_from, mirror_markers, plan_
 use crate::model_doc::Doc;
 use crate::model_index::{class_index, crop_value, kids_of, last_of, marker, mesh_shows_in_plan, rec_in, symbol_drawables, symbol_meshes, walking, worksheet_of_name, Kept, LayerRuns, SYMBOL_DEF};
 use crate::worksheet::WORKSHEET;
-use crate::model_index_plan::{def_of, has_plan_geometry, is_plan_part, not_in_plan, unlisted_path};
+use crate::model_index_plan::{def_of, has_plan_geometry, is_placed_pdf, is_plan_part, not_in_plan, unlisted_path};
 use crate::model_plan as P;
 use crate::model_sheet as S;
 use crate::model_tree as T;
@@ -353,6 +353,9 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
     let ty = t.ty(c);
+    if ty == PLUGIN && is_placed_pdf(t, c) {
+        return Err(to_typescript("a placed PDF page"));
+    }
     let id_bytes = t.guid_bytes(c);
     let id: &str = std::str::from_utf8(&id_bytes).unwrap_or("");
     let on_sheet = match &f.sheet {

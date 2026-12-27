@@ -7,6 +7,7 @@
 
 import { baseOf } from "./saveFormats.ts";
 import { exportSvg as toSvg } from "@rodeo.build/svg/write";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import { recolor, type ImageColor } from "@rodeo.build/codecs";
 import { bandedBmp, bandedTiff, bandRows } from "../export/imageBands.ts";
 import { canvasBlob, canvasDrawable, CanvasTooLarge, MAX_PNG_SIDE, pngPixelSize, svgPaperMm, svgToCanvas, svgToPng, svgViewing, type PaperSize } from "../export/png.ts";
@@ -68,7 +69,7 @@ export async function exportImageFile(scene: Scene, view: View): Promise<void> {
       toast("There is no visible layer to export.", "info");
       return;
     }
-    const svg = toSvg(withoutHidden(session.doc), layerIds);
+    const svg = await withHeldImages(session.doc, () => toSvg(withoutHidden(session.doc), layerIds));
     // the SVG is at full size; on paper it is that over the active layer's scale, as Vectorworks
     // sizes image exports
     // world coordinates are millimetres whatever the document's units
@@ -145,7 +146,8 @@ async function encode(canvas: HTMLCanvasElement, s: Settings, alpha: boolean): P
 
 /**
  * The open drawing as a PNG fitted inside a width × height box (the cloud's thumbnail). The SVG is
- * built before the first wait, so the picture is of the drawing as it is when this is called.
+ * built before the first wait, so the picture is of the drawing as it is when this is called (one with
+ * pictures left in its file or PDF pages to draw waits for those first).
  * Resolves null when no layer is visible.
  */
 export async function thumbnailPng(scene: Scene, width: number, height: number): Promise<Blob | null> {
@@ -153,7 +155,7 @@ export async function thumbnailPng(scene: Scene, width: number, height: number):
   if (!session) return null;
   const layerIds = scene.drawnLayers(store.activeLayerId).map((l) => l.id);
   if (layerIds.length === 0) return null;
-  const svg = toSvg(session.doc, layerIds);
+  const svg = await withHeldImages(session.doc, () => toSvg(session.doc, layerIds));
   const paper = svgPaperMm(svg, 1);
   const fit = Math.min(width / paper.width, height / paper.height);
   return svgToPng(svg, paper.width * fit, paper.height * fit);

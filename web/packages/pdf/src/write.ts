@@ -46,6 +46,7 @@ import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
@@ -154,7 +155,11 @@ type Geom =
       italic?: boolean;
       underline?: boolean;
     }
-  | { kind: "image"; box: BBox; bytes: Uint8Array };
+  /** `page`: a placed PDF page's, which may be turned in its box (`corners`: bottom left, bottom right, top right, top left) */
+  | { kind: "image"; box: BBox; bytes: Uint8Array; page?: true; corners?: readonly Pt[] };
+
+/** what a placed PDF page left out of a file is called */
+const PDF_PAGE = "a PDF page";
 
 type ArcGeom = Extract<Geom, { kind: "arc" }>;
 /** geometry drawn as a path */
@@ -693,7 +698,8 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
     height: page.height,
     content: page.content,
     states: page.states,
-    images: page.images.size,
+    // a placed PDF page nothing has drawn counts too, so the writer that takes this says it left one out
+    images: page.images.size + [...ctx.picturesLeftOut.values()].filter((kind) => kind === PDF_PAGE).length,
     fonts: specsOf(ctx, page.fonts),
     unwritten: ctx.text.unwritten,
     pictures: picturesOf(ctx, page.images),
@@ -1124,8 +1130,13 @@ function geometryOf(s: Shape): Geom | null {
         closed: Math.abs(sweep) >= 360,
       };
     }
-    case "image":
-      return s.image && s.bbox && isFiniteBox(s.bbox) && s.bbox.x1 > s.bbox.x0 && s.bbox.y1 > s.bbox.y0 ? { kind: "image", box: s.bbox, bytes: s.image } : null;
+    case "image": {
+      // a placed PDF page nothing has drawn (withHeldImages, held.ts) goes on as the PDF it is, to be counted as left out
+      const bytes = s.image ?? s.page?.file;
+      if (!bytes || !s.bbox || !isFiniteBox(s.bbox) || !(s.bbox.x1 > s.bbox.x0) || !(s.bbox.y1 > s.bbox.y0)) return null;
+      const corners = turnedCorners(s);
+      return { kind: "image", box: s.bbox, bytes, ...(s.page ? { page: true } : {}), ...(corners ? { corners } : {}) };
+    }
     case "text": {
       const laid = textBaselines(s);
       if (laid) {
@@ -1164,14 +1175,19 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     // the image's unit square stretched over its box; grayed as everything else is
     const name = imageName(g.bytes, ctx);
     if (!name) {
-      ctx.picturesLeftOut.set(g.bytes, pictureKindOf(g.bytes));
+      ctx.picturesLeftOut.set(g.bytes, g.page ? PDF_PAGE : pictureKindOf(g.bytes));
       return "";
     }
     ctx.pageImages.add(name);
     const ops = ["q", ...clipOps(item.clip, f)];
-    if (shade < 1) ops.push(`/${stateName(ctx, shade, shade)} gs`);
+    // a placed PDF page shows its object's opacity
+    const alpha = g.page ? shade * opacity(a?.fillOpacity) : shade;
+    if (alpha < 1) ops.push(`/${stateName(ctx, alpha, alpha)} gs`);
     const b = g.box;
-    ops.push(`${num((b.x1 - b.x0) * f.k)} 0 0 ${num((b.y1 - b.y0) * f.k)} ${px(f, b.x0)} ${py(f, b.y0)} cm`, `/${name} Do`, "Q");
+    if (g.corners) {
+      const [o, u, , v] = g.corners;
+      ops.push(`${num((u.x - o.x) * f.k)} ${num((u.y - o.y) * f.k)} ${num((v.x - o.x) * f.k)} ${num((v.y - o.y) * f.k)} ${px(f, o.x)} ${py(f, o.y)} cm`, `/${name} Do`, "Q");
+    } else ops.push(`${num((b.x1 - b.x0) * f.k)} 0 0 ${num((b.y1 - b.y0) * f.k)} ${px(f, b.x0)} ${py(f, b.y0)} cm`, `/${name} Do`, "Q");
     return ops.join("\n");
   }
 

@@ -11,6 +11,7 @@ import { drawingModules } from "./modules.ts";
 import { encodeParts } from "@rodeo.build/codecs";
 import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
+import { withHeldImages } from "@rodeo.build/vwx/held";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { cancelXt, drainXt, waitingXt } from "@rodeo.build/vwx/parasolid";
 import { exportForAnyYear } from "@rodeo.build/vwx/oldYearExport";
@@ -102,10 +103,16 @@ async function writeBytes(
       return rodeoBytes(drawing);
     case "pdf":
       await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
-      return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) });
+      return withHeldImages(doc, () => exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) }));
     case "svg":
       await withWasm(import("@rodeo.build/svg"), "svg");
-      return encodeParts(exportSvgParts(doc, ids ?? designShown(doc)));
+      return withHeldImages(doc, () => {
+        const shown = ids ?? designShown(doc);
+        // a placed PDF page is a picture here once it has been drawn, which needs a page's or a worker's canvas
+        const undrawn = shown.reduce((n, layerId) => n + doc.objects(layerId).filter((o) => o.shape?.page && !o.shape.image).length, 0);
+        if (undrawn > 0) notes.push(`${counted(undrawn, "picture")} left out (a PDF page)`);
+        return encodeParts(exportSvgParts(doc, shown));
+      });
     case "dxf": {
       await withWasm(import("@rodeo.build/dxf/wasm"), "dxf");
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";
@@ -120,7 +127,7 @@ async function writeBytes(
       // a page at the scale of the first layer, as Export EPSF takes it
       const shown = ids ?? designShown(doc);
       const first = doc.layers().find((l) => l.id === shown[0]);
-      const page = layersPage(doc, shown, first ? paperScale(first) : 1);
+      const page = await withHeldImages(doc, () => layersPage(doc, shown, first ? paperScale(first) : 1));
       if (!page) throw new Error("nothing is drawn on the layers chosen");
       if (id === "eps") {
         await withWasm(import("@rodeo.build/eps"), "eps");
