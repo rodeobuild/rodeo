@@ -559,7 +559,7 @@ function groupName(layer: LayerInfo): string {
 function gatherPages(doc: VwxDocument, opts: PdfOptions, classes: Map<number, ClassInfo>, includeHidden: boolean, explicit: boolean): PageSpec[] {
   const specs: PageSpec[] = [];
   for (const layer of pickLayers(doc.layers(), opts.layerIds)) {
-    const { items, box } = collect(doc, layer, classes, includeHidden);
+    const { items, box } = collect(doc, layer, classes, includeHidden, !opts.pageSize);
     if (items.length === 0 && !explicit) continue;
     specs.push({ kind: "layer", layer, items, box });
   }
@@ -769,19 +769,22 @@ function pickLayers(layers: LayerInfo[], ids: string[] | undefined): LayerInfo[]
 /**
  * The layer's drawable objects and the union of their bounds (world mm), or null when none. On a
  * sheet, plan viewports' design layers come first, carried onto the sheet, so annotations draw over them.
+ * `ownPage`: the layer's page is drawn as it is set up, not fitted to other paper or shown in a view.
  */
 function collect(
   doc: VwxDocument,
   layer: LayerInfo,
   classes: Map<number, ClassInfo>,
   includeHidden: boolean,
+  ownPage = false,
 ): { items: Item[]; box: BBox | null } {
   const items: Item[] = [];
   const boxes: BBox[] = [];
   // markers are paper sized: world mm per paper inch on this page (plan viewports' drawings are carried onto the sheet first)
   const perInch = MM_PER_INCH * paperScale(layer);
-  // a sheet on its own page keeps only the objects that page shows: one far off the paper isn't written at all (sheetPage)
-  const pageBox: BBox | undefined = layer.kind === "sheet" && layer.page ? { x0: -layer.page.width / 2, y0: -layer.page.height / 2, x1: layer.page.width / 2, y1: layer.page.height / 2 } : undefined;
+  // a sheet drawn on its own page (sheetPage) leaves out what lies far off the paper: more than half a page past its edges, so
+  // that nothing drawn past its object's bounds (a marker, a shadow, a wide text) is lost
+  const pageBox: BBox | undefined = ownPage && layer.kind === "sheet" && layer.page ? { x0: -layer.page.width, y0: -layer.page.height, x1: layer.page.width, y1: layer.page.height } : undefined;
   // design-layer viewports draw the layers they show on their design layer the same way, uncropped
   for (const vp of doc.viewports(layer.id)) {
     // a class override sets the colours, weight and opacity the viewport draws its class with

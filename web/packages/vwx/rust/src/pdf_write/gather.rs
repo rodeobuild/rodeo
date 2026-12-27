@@ -731,15 +731,15 @@ fn item_of(
     Ok(Some((item, bx)))
 }
 
-/// collect(doc, layer, classes, includeHidden): a layer's items, design-layer viewports' drawings first, and the
+/// collect(doc, layer, classes, includeHidden, ownPage): a layer's items, design-layer viewports' drawings first, and the
 /// union of their bounds.
-fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
-    // a sheet on its own page keeps only the objects that page shows (collect in write.ts)
+fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, own_page: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
+    // a sheet drawn on its own page leaves out what lies more than half a page past the paper's edges (collect in write.ts)
     let page_box = match layer.get("page") {
-        Value::Undefined | Value::Null if str_of(layer.get("kind")) == Some("sheet") => None,
-        p if str_of(layer.get("kind")) == Some("sheet") => {
+        Value::Undefined | Value::Null => None,
+        p if own_page && str_of(layer.get("kind")) == Some("sheet") => {
             let (w, h) = (num(p.get("width")), num(p.get("height")));
-            Some(BBox { x0: -w / 2.0, y0: -h / 2.0, x1: w / 2.0, y1: h / 2.0 })
+            Some(BBox { x0: -w, y0: -h, x1: w, y1: h })
         }
         _ => None,
     };
@@ -971,7 +971,7 @@ fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value]
         let id = str_of(l.get("id")).unwrap_or("");
         let Some(layer) = layers.iter().find(|x| str_of(x.get("id")) == Some(id)) else { continue };
         let ghosted = truthy(l.get("ghosted"));
-        for mut item in collect(drawing, views, units, layer, &shown, include_hidden, numbers)?.0 {
+        for mut item in collect(drawing, views, units, layer, &shown, include_hidden, false, numbers)?.0 {
             if ghosted {
                 item.grayed = true;
             }
@@ -1210,7 +1210,7 @@ fn gather_with(doc: &Doc, drawing: Drawing<'_>, layers: &[Value], classes: &FxHa
     let explicit = opts.layer_ids.is_some();
     let mut specs: Vec<PageSpec> = Vec::new();
     for layer in picked {
-        let (items, box_) = collect(&drawing, &mut views, units, layer, classes, opts.include_hidden, &mut numbers)?;
+        let (items, box_) = collect(&drawing, &mut views, units, layer, classes, opts.include_hidden, opts.paper.is_none(), &mut numbers)?;
         if items.is_empty() && !explicit {
             continue;
         }
@@ -1306,7 +1306,7 @@ fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden:
     for id in layer_ids {
         // layers.find: the first layer under the id; one that isn't there is left out
         let Some(layer) = layers.iter().find(|l| str_of(l.get("id")) == Some(id.as_str())) else { continue };
-        let (mut own, box_) = collect(&drawing, &mut views, units, layer, &classes, false, &mut numbers)?;
+        let (mut own, box_) = collect(&drawing, &mut views, units, layer, &classes, false, false, &mut numbers)?;
         if let Some(b) = box_ {
             if !own.is_empty() {
                 boxes.push(b);

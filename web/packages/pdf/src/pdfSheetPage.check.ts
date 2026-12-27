@@ -23,11 +23,16 @@ s.addObject(sheet, { kind: "line", a: { x: 0, y: 0 }, b: { x: 100, y: 100 } } as
 for (let i = 0; i < 2000; i++) s.addObject(sheet, { kind: "line", a: { x: 90000 + i, y: 90000 }, b: { x: 90100 + i, y: 90100 } } as never);
 s.addObject(sheet, { kind: "text", at: { x: 80000, y: 0 }, text: "FARAWAY", height: 20 } as never);
 
+s.addObject(sheet, { kind: "text", at: { x: 215, y: 0 }, text: "EDGE", height: 20 } as never);
 const strokes = (c: string) => c.split("\n").filter((l) => l.endsWith(" m")).length;
 const [pages] = drawPdf(s.doc, { version: "1.7", title: "sheet" } as never);
 check(pages.length === 1, "the sheet makes one page");
 check(strokes(pages[0]!.content) === 1, `only the line on the paper is written (${strokes(pages[0]!.content)} of 2,001 lines)`);
 check(!pages[0]!.content.includes("(FARAWAY)"), "a word far off the paper is not written");
+check(pages[0]!.content.includes("(EDGE)"), "a word just past the paper's edge is still written");
+// fitted to other paper, the sheet's own page is not what is shown
+const [fitted] = drawPdf(s.doc, { version: "1.7", title: "sheet", pageSize: { width: 210, height: 297 } } as never);
+check(strokes(fitted[0]!.content) === 2001 && fitted[0]!.content.includes("(FARAWAY)"), `fitted to A4 every object is written (${strokes(fitted[0]!.content)} lines)`);
 
 const MODULE = await WebAssembly.compile(readFileSync(new URL("../pdf.wasm", import.meta.url)));
 await wasm.use(MODULE);
