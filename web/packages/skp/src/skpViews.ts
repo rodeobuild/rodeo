@@ -25,8 +25,22 @@ const unit = (a: V3): V3 | null => {
   return n > 1e-12 ? scale(a, 1 / n) : null;
 };
 
+/**
+ * The tags a scene shows and hides when it is opened, by name: the ones it hides, and every other tag of the model shown
+ * (a scene that saves its visible tags hides nothing else). Null when the scene doesn't save its tags, so opening it
+ * leaves them as they are.
+ */
+export function sceneClasses(page: Pick<Page, "useHiddenLayers" | "hiddenLayers">, tags: readonly string[]): Record<string, "visible" | "hidden"> | undefined {
+  if (page.useHiddenLayers === false) return undefined;
+  const hidden = new Set(page.hiddenLayers);
+  const out: Record<string, "visible" | "hidden"> = {};
+  for (const name of tags) out[name] = hidden.has(name) ? "hidden" : "visible";
+  for (const name of hidden) out[name] = "hidden";
+  return out;
+}
+
 /** A saved scene's view, or the model's camera (`name`), as a MeshView; null when the file gives it no eye or target. */
-export function skpView(name: string, cam: Pick<Page | ViewCamera, "eye" | "target" | "up" | "fov" | "parallel" | "orthoHeight">): MeshView | null {
+export function skpView(name: string, cam: Pick<Page | ViewCamera, "eye" | "target" | "up" | "fov" | "parallel" | "orthoHeight">, classes?: MeshView["classes"]): MeshView | null {
   const eye = cam.eye;
   const target = cam.target;
   if (!eye || !target) return null;
@@ -52,5 +66,5 @@ export function skpView(name: string, cam: Pick<Page | ViewCamera, "eye" | "targ
     frustum = { left: -half * ASPECT, right: half * ASPECT, bottom: -half, top: half, near: NEAR };
     projection = "perspective";
   }
-  return { name, projection, location: at, direction, up, right, frustum, target: look };
+  return { name, projection, location: at, direction, up, right, frustum, target: look, ...(classes ? { classes } : {}) };
 }

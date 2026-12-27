@@ -477,6 +477,29 @@ vff.addFace([
 vff.addScene("Front", [0, -1000, 50], [0, 0, 0], [0, 0, 1], { perspective: true, fov: 50 });
 const scened = parseSkp(vff.toBytes()).views?.named.find((v) => v.name === "Front");
 check(!!scened && scened.projection === "perspective" && near(scened.location[1], -1000 * 25.4) && near(scened.frustum.top / scened.frustum.right, 0.75) && near(scened.frustum.top / scened.frustum.near, Math.tan((25 * Math.PI) / 180)), `a scene comes in as a named view at its eye, 4 by 3, its 50 degrees up the window's height (${scened?.projection})`);
+// a scene that hides a tag opens with that tag hidden and the model's other tags shown (SketchUp keeps the tags a scene hides)
+const tagged = create();
+const tagWalls = tagged.addLayer("Walls");
+const tagNotes = tagged.addLayer("Notes");
+tagged.addFace(
+  [
+    [0, 0, 0],
+    [10, 0, 0],
+    [10, 10, 0],
+  ],
+  { layer: tagWalls },
+);
+tagged.addFace(
+  [
+    [0, 0, 0],
+    [0, 10, 0],
+    [0, 10, 10],
+  ],
+  { layer: tagNotes },
+);
+tagged.addScene("Hides notes", [0, -1000, 50], [0, 0, 0], [0, 0, 1], { hiddenLayers: [tagNotes] });
+const hiding = parseSkp(tagged.toBytes()).views?.named.find((v) => v.name === "Hides notes");
+check(hiding?.classes?.Notes === "hidden" && hiding.classes?.Walls === "visible", `a scene that hides a tag comes in with that tag hidden and the others shown (${JSON.stringify(hiding?.classes)})`);
 
 // into a blank drawing, as File > Import SketchUp puts it: symbols made, instances in their tags' classes
 {

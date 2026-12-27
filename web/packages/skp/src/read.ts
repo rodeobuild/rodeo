@@ -45,7 +45,7 @@ import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, snif
 import { type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { type MeshLine, type MeshPart, type MeshTexture, type MeshView, flatFaces, flatUvs } from "@rodeo.build/format";
 import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
-import { skpView } from "./skpViews.ts";
+import { sceneClasses, skpView } from "./skpViews.ts";
 
 /** SketchUp's own name for Untagged */
 const UNTAGGED = "Layer0";
@@ -695,8 +695,9 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
   if (model.unreadRootEntities > 0) count("root entity it couldn't read", model.unreadRootEntities);
   // each scene with a view, and the model's own camera, as a named view; a scene with none is left out
   const named: MeshView[] = [];
+  const tagNames = model.layers.map((l) => l.name);
   for (const page of model.pages) {
-    const view = skpView(page.name || "Scene", page);
+    const view = skpView(page.name || "Scene", page, sceneClasses(page, tagNames));
     if (view) named.push(view);
     else count("scene without a view");
   }
