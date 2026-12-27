@@ -1806,6 +1806,8 @@ export class View3D {
       true,
     );
     const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    // after three's own listener has set it up again: the canvas comes back empty, and nothing else asks for a picture
+    this.canvas.addEventListener("webglcontextrestored", () => this.requestRender());
     this.baseRatio = Math.min(window.devicePixelRatio, 2);
     renderer.setPixelRatio(this.baseRatio);
     renderer.setClearColor(BACKGROUND);
