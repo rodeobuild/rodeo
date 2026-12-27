@@ -1,7 +1,7 @@
 // Per-shape derived data that is plain maths: bounds, grip handles, snap points and vertex edits. No canvas here:
 // the Path2D outlines are in shapePaths.ts.
 
-import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
+import { arcBounds, textCorners, TEXT_LINE_HEIGHT, type BBox, type NewShape, type Pt, type Shape, type TextFrame, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { FAST_PTS, flatPts, keptFlat, ptsOfFlat, ptsOfKept } from "./flatPoints.ts";
@@ -38,7 +38,34 @@ export function shapeBBox(shape: Shape): BBox | null {
   if (shape.kind === "arc" && !isFullArc(shape)) return arcBounds(shape) ?? shape.bbox;
   if (shape.bbox) return shape.bbox;
   if (shape.kind === "arc") return arcBounds(shape);
+  if (shape.kind === "text") return textBoxOf(shape);
   return bboxOfPoints(shape.points);
+}
+
+/** Average width of a character, in text sizes (an estimate: a text with no stored box has no font to measure). */
+const TEXT_CHAR_WIDTH = 0.6;
+
+/**
+ * The box of a text with no stored box, estimated from its anchor, size, angle and justification: its lines are
+ * estimated at TEXT_CHAR_WIDTH a character, and set out as Vectorworks sets text. Null for text with no anchor or size.
+ */
+export function textBoxOf(shape: Shape): BBox | null {
+  const size = shape.textSize;
+  if (!shape.anchor || !shape.text || !(size !== undefined && size > 0)) return null;
+  const lines = shape.text.split(/\r\n|\r|\n/);
+  const longest = Math.max(...lines.map((l) => l.length));
+  const rad = ((shape.textAngle ?? 0) * Math.PI) / 180;
+  const frame: TextFrame = {
+    o: shape.anchor,
+    u: { x: Math.cos(rad), y: Math.sin(rad) },
+    hAlign: shape.hAlign ?? 1,
+    vAlign: shape.vAlign ?? 1,
+    size,
+    lines: lines.length,
+    w: longest * TEXT_CHAR_WIDTH * size,
+    h: lines.length * TEXT_LINE_HEIGHT * size,
+  };
+  return bboxOfPoints(textCorners(frame));
 }
 
 /**
