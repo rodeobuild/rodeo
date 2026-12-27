@@ -95,7 +95,7 @@ After the first click the data bar shows ΔX and ΔY, live as the pointer moves.
 
 ### Offset
 
-**Offset** (<kbd>E</kbd>) makes parallel copies of lines, polylines, polygons, rectangles, circles and arcs at a typed distance.
+**Offset** (<kbd>E</kbd>) makes parallel copies of lines, polylines, polygons, rectangles, circles, ellipses and arcs at a typed distance. An ellipse's copy is a curved polyline.
 
 ### Fillet and Chamfer
 

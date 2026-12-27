@@ -3,20 +3,21 @@
 // offset it towards; the copy is previewed under the cursor and a click places it.
 // Closed shapes offset inwards when the cursor is inside them and outwards
 // otherwise, open ones to the side of the nearest segment, and circles and arcs go
-// concentric. Tab opens the data bar for the distance in mm. Esc drops the picked
+// concentric; an ellipse's copy is a curved polyline, as its offset is no ellipse. Tab opens the data bar for the distance in mm. Esc drops the picked
 // object. The tool stays active, and each copy takes the source's class and
 // attributes. Its modes: Offset by Distance (1) or by Point (2), where the copy
 // passes through the click and the distance follows the cursor; Duplicate (3)
 // leaves the original where it is, Offset Original (4) moves it instead.
 
-import type { NewShape, ObjectInfo, Pt, Shape, ShapeKind } from "@rodeo.build/vwx";
+import { polylineOutline, type NewShape, type ObjectInfo, type Pt, type Shape, type ShapeKind } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { distToPolyline, ellipsePoints, offsetPolyline, offsetRadius, offsetSide, dist } from "@rodeo.build/geom/geom";
+import { distanceToEllipse, ellipseOffset, type EllipseArc } from "../ellipseOffset.ts";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { arcRadii, isClosedShape, isFullArc } from "@rodeo.build/geom/appShapes";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
@@ -28,9 +29,6 @@ const OFFSET_STAGE: BarStage = { key: "offset", caption: "Offset", fields: [FIEL
 const OFFSETTABLE: ReadonlySet<ShapeKind> = new Set<ShapeKind>(["line", "polyline", "polygon", "rect", "arc"]);
 const ARC_STEP_DEG = 2;
 const MIN_ARC_STEPS = 16;
-/** Largest gap allowed between an ellipse's sampled outline and the true curve, in mm. */
-const ELLIPSE_TOL_MM = 0.005;
-const MAX_ELLIPSE_STEPS = 20000;
 
 export class OffsetTool extends BaseTool {
   readonly id = "offset";
@@ -257,7 +255,10 @@ function offsetOf(shape: Shape, cursor: Pt, d: number): NewShape | null {
     const centre = shape.center;
     const r = arcRadii(shape);
     if (!centre || !r) return null;
-    if (r.rx !== r.ry) return ellipseOffset(shape, centre, r, cursor, d);
+    if (r.rx !== r.ry) {
+      const within = ((cursor.x - centre.x) / r.rx) ** 2 + ((cursor.y - centre.y) / r.ry) ** 2 < 1;
+      return ellipseOffset(ellipseOf(shape, centre, r), within ? -d : d);
+    }
     const inside = dist(cursor, centre) < r.rx;
     const radius = offsetRadius(r.rx, inside ? -d : d);
     if (radius === null) return null;
@@ -271,61 +272,17 @@ function offsetOf(shape: Shape, cursor: Pt, d: number): NewShape | null {
   return { kind: closed ? "polygon" : "polyline", points: pts, closed };
 }
 
-/**
- * The offset of an ellipse or elliptical arc (rx != ry), as a polyline sampled finely enough to stay within
- * ELLIPSE_TOL_MM of the true offset curve. Offsetting inwards folds the curve back on itself where the offset
- * distance reaches the radius of curvature, so that is refused ("No offset at that distance"), as is a
- * distance that folds nowhere but has no points left.
- */
-function ellipseOffset(shape: Shape, centre: Pt, r: { rx: number; ry: number }, cursor: Pt, d: number): NewShape | null {
-  const pts = ellipseSamples(shape, centre, r);
-  if (!pts) return null;
-  const inside = ((cursor.x - centre.x) / r.rx) ** 2 + ((cursor.y - centre.y) / r.ry) ** 2 < 1;
-  if (inside && d >= minCurvatureRadius(shape, r)) return null;
-  const closed = isFullArc(shape);
-  const off = offsetPolyline(pts, closed, offsetSide(cursor, pts, closed) * d);
-  if (!off) return null;
-  return closed ? { kind: "polygon", points: off, closed: true } : { kind: "polyline", points: off, closed: false };
+function ellipseOf(shape: Shape, center: Pt, r: { rx: number; ry: number }): EllipseArc {
+  return { center, rx: r.rx, ry: r.ry, startAngle: shape.startAngle ?? 0, sweepAngle: shape.sweepAngle ?? 360 };
 }
 
-/** The outline of an ellipse or elliptical arc sampled at a step that keeps the chord error within ELLIPSE_TOL_MM. */
-function ellipseSamples(shape: Shape, centre: Pt, r: { rx: number; ry: number }): Pt[] | null {
-  const sweep = Math.min(360, Math.abs(shape.sweepAngle ?? 360));
-  const rho = minRadius(r);
-  const step = Math.sqrt((8 * ELLIPSE_TOL_MM) / rho);
-  const steps = Math.min(MAX_ELLIPSE_STEPS, Math.max(MIN_ARC_STEPS, Math.ceil((sweep * Math.PI) / 180 / step)));
-  const pts = ellipsePoints(centre, r.rx, r.ry, shape.startAngle ?? 0, sweep, steps);
-  return pts.length >= 2 ? pts : null;
-}
-
-/** The smallest radius of curvature of the whole ellipse, at the ends of its longer axis. */
-function minRadius(r: { rx: number; ry: number }): number {
-  return Math.min(r.rx, r.ry) ** 2 / Math.max(r.rx, r.ry);
-}
-
-/** The smallest radius of curvature over the part of the ellipse the arc covers. */
-function minCurvatureRadius(shape: Shape, r: { rx: number; ry: number }): number {
-  if (isFullArc(shape)) return minRadius(r);
-  const a0 = ((shape.startAngle ?? 0) * Math.PI) / 180;
-  const sweep = (Math.abs(shape.sweepAngle ?? 360) * Math.PI) / 180;
-  let best = Infinity;
-  for (let i = 0; i <= 64; i++) {
-    const t = a0 + (sweep * i) / 64;
-    const s = Math.sin(t);
-    const c = Math.cos(t);
-    best = Math.min(best, (r.rx * r.rx * s * s + r.ry * r.ry * c * c) ** 1.5 / (r.rx * r.ry));
-  }
-  return best;
-}
-
-/** How far `p` is from the outline of `shape` (a circle's or arc's whole circle, or an ellipse's sampled outline). */
+/** How far `p` is from the outline of `shape` (a circle's or arc's whole circle). */
 function distanceTo(shape: Shape, p: Pt): number | null {
   if (shape.kind === "arc") {
     const r = arcRadii(shape);
     if (!shape.center || !r) return null;
     if (r.rx === r.ry) return Math.abs(dist(p, shape.center) - r.rx);
-    const pts = ellipseSamples(shape, shape.center, r);
-    return pts ? distToPolyline(p, pts, isFullArc(shape)) : null;
+    return distanceToEllipse(ellipseOf(shape, shape.center, r), p);
   }
   return shape.points.length ? distToPolyline(p, shape.points, isClosedShape(shape)) : null;
 }
@@ -364,8 +321,10 @@ function strokeNew(g: Painter, shape: NewShape): void {
       strokeScreen(g, [shape.a, shape.b], false);
       return;
     case "polygon":
-    case "polyline":
       strokeScreen(g, shape.points, shape.closed);
+      return;
+    case "polyline":
+      strokeScreen(g, polylineOutline(shape.points, shape.vertices, shape.closed), shape.closed);
       return;
     case "arc":
       strokeScreen(
