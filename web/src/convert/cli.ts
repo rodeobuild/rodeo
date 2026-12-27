@@ -6,9 +6,10 @@
 // stdout is not disturbed.
 
 import type { Stats } from "node:fs";
-import { glob, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { glob, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { writeOutput } from "./writeOutput.ts";
 import {
   defaultWrite,
   describe,
@@ -273,7 +274,7 @@ async function convertFile(input: string, output: string, format: string, s: Set
   try {
     // a single output may name a folder that isn't there yet, as --out does for many
     await mkdir(dirname(resolve(io.cwd, output)), { recursive: true });
-    await writeFile(resolve(io.cwd, output), written.bytes);
+    await writeOutput(resolve(io.cwd, output), written.bytes);
   } catch (err) {
     return { input, ok: false, error: `Could not write ${output}: ${reason(err)}` };
   }
