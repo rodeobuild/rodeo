@@ -55,6 +55,25 @@ export interface Built {
 }
 
 /** the door or window drawn from the parameters read by `get`, in a wall of `wallThickness` (mm) */
+/**
+ * A door's or window's Jamb Depth as typed: the number, 0 included, or NaN when there is none. (`|| 100` would turn a typed
+ * 0 into the default.)
+ */
+export function jambDepthOf(values: Readonly<Record<string, unknown>>): number {
+  const v = values.JambDepth;
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : 100;
+}
+
+/**
+ * The wall thickness a door or window standing in no wall is drawn with: its Jamb Depth when that is above 0, else 100
+ * (a wall cannot be 0 thick, so a typed 0 jamb draws no jamb, not a 0 wall).
+ */
+export function freeWallThicknessOf(values: Readonly<Record<string, unknown>>): number {
+  const jamb = jambDepthOf(values);
+  return jamb > 0 ? jamb : 100;
+}
+
 export function buildFrom(kind: Kind, get: Get, wallThickness: number): Built {
   startBuildingWasm();
   if (kind === DOOR) {

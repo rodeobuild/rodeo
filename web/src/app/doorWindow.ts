@@ -12,6 +12,7 @@ import {
   DOOR,
   defaultsOf,
   fieldsOf,
+  freeWallThicknessOf,
   getterOf,
   layoutRowsOf,
   LABELS,
@@ -63,7 +64,7 @@ function currentOf(s: EditSession, id: string): { kind: Kind; built: Built } {
   const rec = recordOf(s.doc, id);
   if (!rec) throw new Error("That isn't a door or window.");
   const values = Object.fromEntries(rec.fields.map((f) => [f.name, f.value]));
-  const wallThickness = s.wallInsertPlace(id)?.thickness ?? (Number(values.JambDepth) || 100);
+  const wallThickness = s.wallInsertPlace(id)?.thickness ?? freeWallThicknessOf(values);
   return { kind: rec.kind, built: buildFrom(rec.kind, getterOf(rec.kind, values), wallThickness) };
 }
 

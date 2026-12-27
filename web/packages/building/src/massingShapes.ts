@@ -10,6 +10,16 @@ import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { wasm } from "./wasm.ts";
 
 /** the most floors a massing is drawn with; more are refused, as too many to draw one solid each (the module refuses the same) */
+/**
+ * The roof pitch (degrees) a massing model is drawn with: the typed number, kept to the 1 to 80 the model can take (a
+ * typed 0 is 1, its minimum, not the default), and `missing` when there is no number at all.
+ */
+export function slopeOf(value: unknown, missing = 30): number {
+  if (value === undefined || value === null || value === "") return missing;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(1, Math.min(80, n)) : missing;
+}
+
 export const MOST_FLOORS = 1000;
 
 export interface MassingSpec {

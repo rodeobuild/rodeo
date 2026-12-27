@@ -571,7 +571,7 @@ export function checkedDoor(p: DoorParams): { params: DoorParams; notes: string[
   const width = num("width", p.width, 100, 10000, DOOR_DEFAULTS.width);
   const height = num("height", p.height, 100, 10000, DOOR_DEFAULTS.height);
   const jambWidth = num("jamb width", p.jambWidth, 10, width / 2 - 1, DOOR_DEFAULTS.jambWidth);
-  const jambDepth = num("jamb depth", p.jambDepth, 10, 1000, DOOR_DEFAULTS.jambDepth);
+  const jambDepth = num("jamb depth", p.jambDepth, 0, 1000, DOOR_DEFAULTS.jambDepth);
   const thickness = num("thickness", p.thickness, 5, 300, DOOR_DEFAULTS.thickness);
   const wallThickness = num("wall thickness", p.wallThickness, 10, 2000, DOOR_DEFAULTS.wallThickness);
   const openAngle = num("open angle", p.openAngle, 1, 180, DOOR_DEFAULTS.openAngle);
@@ -638,7 +638,7 @@ export function checkedWindow(p: WindowParams): { params: WindowParams; notes: s
     sill: num("sill", p.sill, 0, 10000, WINDOW_DEFAULTS.sill),
     config,
     jambWidth,
-    jambDepth: num("jamb depth", p.jambDepth, 10, 1000, WINDOW_DEFAULTS.jambDepth),
+    jambDepth: num("jamb depth", p.jambDepth, 0, 1000, WINDOW_DEFAULTS.jambDepth),
     sashWidth: num("sash width", p.sashWidth, 5, sashHi, WINDOW_DEFAULTS.sashWidth),
     sashDepth: num("sash depth", p.sashDepth, 5, 1000, WINDOW_DEFAULTS.sashDepth),
     wallThickness: num("wall thickness", p.wallThickness, 10, 2000, WINDOW_DEFAULTS.wallThickness),

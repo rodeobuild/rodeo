@@ -9,7 +9,9 @@ import {
   buildFrom,
   DOOR,
   DOOR_LAYOUT_FIELDS,
+  freeWallThicknessOf,
   getterOf,
+  jambDepthOf,
   LABELS,
   layoutRowsOf,
   nextMark,
@@ -227,6 +229,17 @@ const upright = (turned: number): boolean => {
 };
 check([0, 30, 90, 135, 180, 225, 270, 315, -45].every(upright), "a tag's text reads the right way up at every turn");
 check(textOf(tagShapesOf(DOOR, dd, doorTag, 1, 180))?.angle === tagAngleOf(180) && tagAngleOf(180) === -180, "a door turned 180 degrees gets its text turned back");
+
+// a door or window standing in no wall: its Jamb Depth is drawn as typed, a typed 0 included (no jamb), through the same
+// function the Object Info field and the tool's placing call
+for (const kind of [DOOR, WINDOW] as const) {
+  const typed = (JambDepth: unknown): ReturnType<typeof buildFrom> => buildFrom(kind, getterOf(kind, { JambDepth }), freeWallThicknessOf({ JambDepth }));
+  check((typed(0).params as { jambDepth: number }).jambDepth === 0, `a ${kind.toLowerCase()} typed 0 jamb depth is drawn with 0 jamb`);
+  check(!typed(0).notes.some((n: string) => /jamb depth/.test(n)), `a ${kind.toLowerCase()} typed 0 jamb depth gives no note`);
+  check((typed(60).params as { jambDepth: number }).jambDepth === 60, `a ${kind.toLowerCase()} jamb depth of 60 is drawn at 60`);
+}
+check(freeWallThicknessOf({ JambDepth: 0 }) === 100 && freeWallThicknessOf({ JambDepth: 60 }) === 60, "a free door's stand-in wall is its jamb depth, or 100 when that is 0");
+check(jambDepthOf({ JambDepth: 0 }) === 0 && jambDepthOf({}) === 100 && jambDepthOf({ JambDepth: "0" }) === 0, "a typed 0 jamb depth reads as 0, a missing one as 100");
 
 console.log(`\ndoors: ${DOOR_CONFIGS.length} configurations, ${doorTotals.plan} plan shapes and ${doorTotals.parts} closed parts at defaults`);
 console.log(`windows: ${WINDOW_CONFIGS.length} configurations, ${windowTotals.plan} plan shapes and ${windowTotals.parts} closed parts at defaults`);

@@ -6,7 +6,7 @@ import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValu
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, registerSurfaceSender, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { floorUsages, grossArea, limitsRing, massing, shadowRings } from "@rodeo.build/building/massingShapes";
+import { floorUsages, grossArea, limitsRing, massing, shadowRings, slopeOf } from "@rodeo.build/building/massingShapes";
 import { startBuildingWasm } from "./buildingWasm.ts";
 import { showDialog } from "./menubar.ts";
 import type { EaveProfile } from "@rodeo.build/building/roofShapes";
@@ -343,7 +343,7 @@ function write(s: EditSession, id: string, values: Readonly<Record<string, Recor
   for (const [field, value] of Object.entries(values)) {
     let kept = value;
     if (field === FIELD.floors) kept = Math.max(1, Math.round(Number(value) || 1));
-    if (field === FIELD.slope) kept = Math.max(1, Math.min(80, Number(value) || 1));
+    if (field === FIELD.slope) kept = slopeOf(value, 1);
     if (field === FIELD.height && !(Number(value) > 0)) throw new Error("A massing model needs a height.");
     s.setRecordField(id, b.format, field, kept);
   }

@@ -4,6 +4,7 @@
 
 import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { FIELD, redraw as drawShell, type Building } from "../../app/massingModel.ts";
+import { slopeOf } from "@rodeo.build/building/massingShapes";
 import { formatArea } from "@rodeo.build/vwx/units";
 import type { LandmarkKind } from "./kinds.ts";
 import { frameOf, MASSING, pathOf, type Params } from "@rodeo.build/site/landmarkRead";
@@ -39,7 +40,7 @@ function asBuilding(s: EditSession, p: Params): Building {
     [FIELD.thickness]: p.num("RoofThk"),
     [FIELD.pitched]: p.flag("DrawPitchedRoof"),
     [FIELD.eave]: p.text("EaveStyle") || "Square",
-    [FIELD.slope]: p.num("RoofPitch") || 30,
+    [FIELD.slope]: slopeOf(p.value("RoofPitch")),
     [FIELD.drawFloors]: p.flag("DrawFloorLevels"),
     [FIELD.slab]: p.num("FloorThk"),
     [FIELD.shadow]: p.flag("Use Shadow"),
