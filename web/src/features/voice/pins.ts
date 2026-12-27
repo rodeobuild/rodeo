@@ -19,6 +19,7 @@ const SNAP_LABEL: Record<SnapKind, string> = {
   end: "Endpoint",
   mid: "Midpoint",
   center: "Center",
+  quadrant: "Quadrant",
   intersection: "Intersection",
   tangent: "Tangent",
   perpendicular: "Perpendicular",

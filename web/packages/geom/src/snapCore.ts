@@ -9,7 +9,7 @@ import { clamp, distToSegment } from "./geom.ts";
 import { wasm } from "./wasm.ts";
 
 /** The object snaps, the kinds that come from drawn objects (not the grid, alignment, extension or datum). */
-export type SnapObjectKind = "end" | "mid" | "center" | "intersection" | "tangent" | "perpendicular" | "nearest";
+export type SnapObjectKind = "end" | "mid" | "center" | "quadrant" | "intersection" | "tangent" | "perpendicular" | "nearest";
 
 /** When several object snaps are within the snap radius the highest rank wins, then the nearest. */
 export const SNAP_RANK: Readonly<Record<SnapObjectKind, number>> = {
@@ -18,6 +18,7 @@ export const SNAP_RANK: Readonly<Record<SnapObjectKind, number>> = {
   center: 5,
   tangent: 5,
   perpendicular: 5,
+  quadrant: 4.5,
   mid: 4,
   nearest: 3,
 };

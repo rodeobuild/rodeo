@@ -32,15 +32,15 @@ await wasm.use(readFileSync(new URL("../geom.wasm", import.meta.url)));
 const fillet = poly([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], ["corner", "arc", "corner"], [0, 2, 0], false);
 const fp = snapsOfFlatTs([flatShape(fillet, "f")]).points;
 check(has(fp, "center", { x: 8, y: 2 }), "fillet arc offers its centre");
-check(has(fp, "center", { x: 10, y: 2 }), "fillet arc offers the quadrant at 0 degrees, on its sweep");
-check(has(fp, "center", { x: 8, y: 0 }), "fillet arc offers the quadrant at 270 degrees, its start");
+check(has(fp, "quadrant", { x: 10, y: 2 }), "fillet arc offers the quadrant at 0 degrees, on its sweep");
+check(has(fp, "quadrant", { x: 8, y: 0 }), "fillet arc offers the quadrant at 270 degrees, its start");
 
 // a through vertex at (5, 5) between (0, 0) and (10, 0): the circle of centre (5, 0) and radius 5, a semicircle
 const through = poly([{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 0 }], ["corner", "through", "corner"], [0, 0, 0], false);
 const tp = snapsOfFlatTs([flatShape(through, "t")]).points;
 check(has(tp, "center", { x: 5, y: 0 }), "through arc offers its centre");
-check(has(tp, "center", { x: 5, y: 5 }) && has(tp, "center", { x: 10, y: 0 }) && has(tp, "center", { x: 0, y: 0 }), "through arc offers quadrants 0, 90, 180 degrees");
-check(!has(tp, "center", { x: 5, y: -5 }), "no quadrant off the sweep (270 degrees)");
+check(has(tp, "quadrant", { x: 5, y: 5 }) && has(tp, "quadrant", { x: 10, y: 0 }) && has(tp, "quadrant", { x: 0, y: 0 }), "through arc offers quadrants 0, 90, 180 degrees");
+check(!has(tp, "quadrant", { x: 5, y: -5 }), "no quadrant off the sweep (270 degrees)");
 
 // a polyline with no arc vertex gets no extra points
 const plain = poly([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }], ["corner", "corner", "corner"], [0, 0, 0], false);

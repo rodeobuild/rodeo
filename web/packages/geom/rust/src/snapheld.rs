@@ -604,7 +604,8 @@ fn gesture_held(input: &Value) -> Result<Value, String> {
             }
             let base = stride * i;
             let kind = g.points.geo[base + 2] as usize;
-            if kind > 2 || !on[kind] {
+            // a quadrant (3) is on when the centres are (2)
+            if kind > 3 || !on[if kind == 3 { 2 } else { kind }] {
                 continue;
             }
             let (x, y) = (g.points.geo[base], g.points.geo[base + 1]);

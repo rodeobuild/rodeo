@@ -41,7 +41,7 @@ export class PointCand implements Box {
   constructor(
     readonly x: number,
     readonly y: number,
-    readonly kind: "end" | "mid" | "center",
+    readonly kind: "end" | "mid" | "center" | "quadrant",
     /** id of the drawable object, so a moving selection can exclude its own points */
     readonly owner: string,
   ) {}
@@ -147,7 +147,7 @@ export interface FlatShape {
   readonly startDeg: number;
   readonly sweepDeg: number;
   readonly full: boolean;
-  /** poly: the centre and quadrant points of its arc segments, as x, y pairs (they are snap points, not vertices) */
+  /** poly: the centre and quadrant points of its arc segments, as x, y, kind triples (kind 2 centre, 3 quadrant; they are snap points, not vertices) */
   readonly extra: readonly number[];
 }
 
@@ -157,24 +157,38 @@ function flatNone(owner: string): FlatShape {
   return { owner, kind: FLAT_NONE, xy: NO_XY, closed: false, rect: false, cx: 0, cy: 0, rx: 0, ry: 0, startDeg: 0, sweepDeg: 0, full: false, extra: NO_XY };
 }
 
+/** Kind codes of the snap points, as the module numbers them (KIND_NAMES). */
+const CENTRE_CODE = 2;
+const QUADRANT_CODE = 3;
+
 /**
  * The snap points of a polyline's arc segments: each arc's centre, and the quadrant points (0, 90, 180, 270 degrees)
- * that lie on its sweep, as x, y pairs.
+ * that lie on its sweep, as x, y, kind triples.
  */
 export function arcSnapXy(arcs: readonly CircleArc[]): number[] {
   const out: number[] = [];
-  const turn = 2 * Math.PI;
-  const mod = (v: number): number => ((v % turn) + turn) % turn;
   for (const a of arcs) {
     if (!(a.r > 0) || !Number.isFinite(a.r)) continue;
-    out.push(a.centre.x, a.centre.y);
-    const span = Math.abs(a.sweep);
-    for (let k = 0; k < 4; k++) {
-      const t = (k * Math.PI) / 2;
-      const rel = a.sweep >= 0 ? mod(t - a.a0) : mod(a.a0 - t);
-      if (span < turn - 1e-9 && rel > span + 1e-9) continue;
-      out.push(a.centre.x + a.r * Math.cos(t), a.centre.y + a.r * Math.sin(t));
-    }
+    out.push(a.centre.x, a.centre.y, CENTRE_CODE);
+    for (const q of quadrantsOf(a.centre.x, a.centre.y, a.r, a.r, a.a0, a.sweep)) out.push(q.x, q.y, QUADRANT_CODE);
+  }
+  return out;
+}
+
+/**
+ * The quadrant points (0, 90, 180, 270 degrees, parametric on an ellipse with radii rx, ry) of an arc that lie on its
+ * sweep: start in radians, sweep in radians (a sweep of a full turn takes all four).
+ */
+function quadrantsOf(cx: number, cy: number, rx: number, ry: number, start: number, sweep: number): Pt[] {
+  const turn = 2 * Math.PI;
+  const mod = (v: number): number => ((v % turn) + turn) % turn;
+  const span = Math.abs(sweep);
+  const out: Pt[] = [];
+  for (let k = 0; k < 4; k++) {
+    const t = (k * Math.PI) / 2;
+    const rel = sweep >= 0 ? mod(t - start) : mod(start - t);
+    if (span < turn - 1e-9 && rel > span + 1e-9) continue;
+    out.push({ x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) });
   }
   return out;
 }
@@ -251,7 +265,7 @@ export function snapsOfFlat(flats: readonly FlatShape[]): SnapsOf {
   return { points, edges, pointAt: Int32Array.from(pat), edgeAt: Int32Array.from(eat) };
 }
 
-const KIND_NAMES: readonly PointCand["kind"][] = ["end", "mid", "center"];
+const KIND_NAMES: readonly PointCand["kind"][] = ["end", "mid", "center", "quadrant"];
 
 /** The flat shapes as the module's inputs: kinds, point counts, flags, xy pairs and arc numbers, one entry per shape. */
 export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
@@ -274,7 +288,7 @@ export function packFlats(flats: readonly FlatShape[]): Float64Array[] {
   for (let i = 0; i < n; i++) {
     const f = flats[i];
     const v = f.xy;
-    extraCounts[i] = f.extra.length / 2;
+    extraCounts[i] = f.extra.length / 3;
     for (let j = 0; j < f.extra.length; j++) extraXy[extraAt++] = f.extra[j];
     kinds[i] = f.kind;
     counts[i] = v.length / 2;
@@ -327,7 +341,7 @@ function addFlat(f: FlatShape, points: PointCand[], edges: Edge[]): void {
     addPoint(points, (ax + bx) / 2, (ay + by) / 2, "mid", f.owner);
     addStraight(edges, ax, ay, bx, by, f.owner);
   }
-  for (let k = 0; k < f.extra.length; k += 2) addPoint(points, f.extra[k], f.extra[k + 1], "center", f.owner);
+  for (let k = 0; k < f.extra.length; k += 3) addPoint(points, f.extra[k], f.extra[k + 1], KIND_NAMES[f.extra[k + 2]!]!, f.owner);
 }
 
 function addArc(f: FlatShape, points: PointCand[], edges: Edge[]): void {
@@ -341,6 +355,7 @@ function addArc(f: FlatShape, points: PointCand[], edges: Edge[]): void {
     const a1 = a0 + sweep;
     addPoint(points, cx + rx * Math.cos(a1), cy + ry * Math.sin(a1), "end", owner);
   }
+  for (const q of quadrantsOf(cx, cy, rx, ry, a0, sweep)) addPoint(points, q.x, q.y, "quadrant", owner);
   const big = Math.max(rx, ry);
   if (!(big > 0) || !Number.isFinite(big)) return;
   edges.push(new ArcEdge(cx - big, cy - big, cx + big, cy + big, owner, { cx, cy, rx, ry, a0, sweep }));

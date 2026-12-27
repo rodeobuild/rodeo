@@ -120,7 +120,7 @@ function makeShape(r: () => number): Shape | undefined {
   return { kind, points, closed: kind === "polygon" || (kind === "polyline" && r() < 0.5), bbox: null } as Shape;
 }
 
-/** The snap grid's original addShape, addArc, addPoint and addStraight (snap.ts before the move), over Shape objects. */
+/** The snap grid's original addShape, addArc, addPoint and addStraight (snap.ts before the move; plain arcs take their quadrants since), over Shape objects. */
 interface RefPoint {
   x: number;
   y: number;
@@ -163,6 +163,15 @@ function refAdd(shape: Shape, owner: string, points: RefPoint[], edges: RefEdge[
       refPoint(points, { x: c.x + r.rx * Math.cos(a0), y: c.y + r.ry * Math.sin(a0) }, "end", owner);
       const a1 = a0 + sweep;
       refPoint(points, { x: c.x + r.rx * Math.cos(a1), y: c.y + r.ry * Math.sin(a1) }, "end", owner);
+    }
+    // the quadrant points on the sweep (0, 90, 180, 270 degrees), after the ends
+    const turn = 2 * Math.PI;
+    const mod = (v: number): number => ((v % turn) + turn) % turn;
+    for (let k = 0; k < 4; k++) {
+      const t = (k * Math.PI) / 2;
+      const rel = sweep >= 0 ? mod(t - a0) : mod(a0 - t);
+      if (Math.abs(sweep) < turn - 1e-9 && rel > Math.abs(sweep) + 1e-9) continue;
+      refPoint(points, { x: c.x + r.rx * Math.cos(t), y: c.y + r.ry * Math.sin(t) }, "quadrant", owner);
     }
     const big = Math.max(r.rx, r.ry);
     if (!(big > 0) || !Number.isFinite(big)) return;

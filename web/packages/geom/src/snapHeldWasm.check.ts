@@ -29,7 +29,7 @@ function check(ok: boolean, what: string): void {
   }
 }
 
-const KINDS = ["end", "mid", "center"];
+const KINDS = ["end", "mid", "center", "quadrant"];
 const OWNERS = 60;
 
 function rng(seed: number): () => number {
@@ -139,7 +139,8 @@ function sameGesture(h: HeldSnaps, refP: BoxGrid<PointCand>, refE: BoxGrid<Edge>
   for (const c of refP.query(win[0], win[1], win[2], win[3])) {
     if (skipSet.has(c.owner)) continue;
     const k = KINDS.indexOf(c.kind);
-    if (!kinds[k]) continue;
+    // a quadrant is on with the centres
+    if (!(k === 3 ? kinds[2] : kinds[k])) continue;
     wantPts.push(c.x, c.y, k);
     if (Math.hypot(c.x - p.x, c.y - p.y) <= r) noPoint = false;
   }

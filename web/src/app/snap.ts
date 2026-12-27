@@ -25,7 +25,7 @@
 import type { Affine, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { mapShape } from "@rodeo.build/vwx/model";
 import { prefs } from "./prefs.ts";
-import { store } from "./state.ts";
+import { store, type ObjectSnapKind } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
@@ -54,13 +54,14 @@ import {
 class ModuleLost extends Error {}
 
 /** The point kinds by their number in the module (0 end, 1 mid, 2 center). */
-const KIND_NAMES = ["end", "mid", "center"] as const;
+const KIND_NAMES = ["end", "mid", "center", "quadrant"] as const;
 
 /** What the cursor snapped to. "grid" is the fallback when no object snap is in range. */
 export type SnapKind =
   | "end"
   | "mid"
   | "center"
+  | "quadrant"
   | "intersection"
   | "tangent"
   | "perpendicular"
@@ -78,8 +79,13 @@ export interface SnapResult {
   readonly guides?: readonly Pt[];
 }
 
+/** Whether a point kind is on: quadrants come under the Centres switch, with the centres they belong to. */
+function pointKindOn(on: Record<ObjectSnapKind, boolean>, kind: "end" | "mid" | "center" | "quadrant"): boolean {
+  return kind === "quadrant" ? on.center : on[kind];
+}
+
 /** The snaps that can be acquired as smart points: those that stay put whatever the tool draws from. */
-const ACQUIRABLE: ReadonlySet<SnapKind> = new Set<SnapKind>(["end", "mid", "center", "intersection"]);
+const ACQUIRABLE: ReadonlySet<SnapKind> = new Set<SnapKind>(["end", "mid", "center", "quadrant", "intersection"]);
 /** Smart points kept; acquiring another drops the oldest. */
 const MAX_ACQUIRED = 4;
 
@@ -316,7 +322,7 @@ export class Snapper {
       if (got === null) throw new ModuleLost();
       for (let i = 0; i < got.points.length; i += 3) {
         const kind = KIND_NAMES[got.points[i + 2] as number];
-        if (!on[kind]) continue;
+        if (!pointKindOn(on, kind)) continue;
         best = prefer(best, hitAt(p, got.points[i] as number, got.points[i + 1] as number, kind, r));
       }
       if (!wantAnswer) return best;
@@ -326,7 +332,7 @@ export class Snapper {
       return best;
     }
     for (const c of this.points.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-      if (skipped(c.owner) || !on[c.kind]) continue;
+      if (skipped(c.owner) || !pointKindOn(on, c.kind)) continue;
       best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
     }
     if (!wantAnswer) return best;

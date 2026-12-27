@@ -282,6 +282,7 @@ const SNAP_LABEL: Record<SnapKind, string> = {
   end: "Endpoint",
   mid: "Midpoint",
   center: "Center",
+  quadrant: "Quadrant",
   intersection: "Intersection",
   tangent: "Tangent",
   perpendicular: "Perpendicular",
@@ -307,6 +308,13 @@ function strokeSnapGlyph(ctx: CanvasRenderingContext2D, s: Pt, kind: SnapKind): 
       break;
     case "center":
       ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+      break;
+    case "quadrant":
+      ctx.moveTo(s.x, s.y - 6);
+      ctx.lineTo(s.x + 6, s.y);
+      ctx.lineTo(s.x, s.y + 6);
+      ctx.lineTo(s.x - 6, s.y);
+      ctx.closePath();
       break;
     case "intersection":
       ctx.moveTo(s.x - 5, s.y - 5);

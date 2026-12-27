@@ -139,6 +139,9 @@ pub(crate) fn parts(
                 let a1 = a0 + sweep;
                 out.point(cx + rx * js::cos(a1), cy + ry * js::sin(a1), 0.0, owner);
             }
+            for (qx, qy) in quadrant_points(cx, cy, rx, ry, a0, sweep) {
+                out.point(qx, qy, 3.0, owner);
+            }
             let big = js::max(rx, ry);
             if !(big > 0.0) || !big.is_finite() {
                 // no edge for this arc; its points stay
@@ -167,9 +170,9 @@ pub(crate) fn parts(
                 out.point((ax + bx) / 2.0, (ay + by) / 2.0, 1.0, owner);
                 out.straight(ax, ay, bx, by, owner);
             }
-            // a polyline's arc centres and quadrants (after its own points, as snapsOfFlatTs adds them)
+            // a polyline's arc centres and quadrants, as x, y, kind triples (after its own points, as snapsOfFlatTs adds them)
             for _ in 0..(extra_counts[i] as usize) {
-                out.point(extra_xy[2 * extra_at], extra_xy[2 * extra_at + 1], 2.0, owner);
+                out.point(extra_xy[3 * extra_at], extra_xy[3 * extra_at + 1], extra_xy[3 * extra_at + 2], owner);
                 extra_at += 1;
             }
         }
@@ -178,6 +181,24 @@ pub(crate) fn parts(
         edge_at.push(out.eo.len() as f64);
     }
     Ok(Parts { out, point_at, edge_at })
+}
+
+/// The quadrant points (0, 90, 180, 270 degrees, parametric on radii rx, ry) of an arc on its sweep (start and sweep in
+/// radians), as snapgrid's quadrantsOf in TypeScript computes them.
+fn quadrant_points(cx: f64, cy: f64, rx: f64, ry: f64, start: f64, sweep: f64) -> Vec<(f64, f64)> {
+    let turn = 2.0 * std::f64::consts::PI;
+    let md = |v: f64| ((v % turn) + turn) % turn;
+    let span = sweep.abs();
+    let mut out = Vec::with_capacity(4);
+    for k in 0..4 {
+        let t = (k as f64 * std::f64::consts::PI) / 2.0;
+        let rel = if sweep >= 0.0 { md(t - start) } else { md(start - t) };
+        if span < turn - 1e-9 && rel > span + 1e-9 {
+            continue;
+        }
+        out.push((cx + rx * js::cos(t), cy + ry * js::sin(t)));
+    }
+    out
 }
 
 /// The key of a cell: (ix << 16) | (iy & 0xffff) on JavaScript's 32-bit ints.
