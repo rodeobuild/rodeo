@@ -92,8 +92,8 @@ fn child_types(v: &Value) -> R<Vec<f64>> {
 fn dimension_op(op: u32, input: &Value) -> R<Value> {
     let d = bytes(input.at(0))?;
     Ok(match op {
-        530 => linear_facts(d, &child_types(input.at(1))?).map_or(Value::Null, linear_value),
-        531 => match dimension_ticks(d, &child_types(input.at(1))?) {
+        530 => linear_facts(d, &dim_children(input.at(1))?).map_or(Value::Null, linear_value),
+        531 => match dimension_ticks(d, &dim_children(input.at(1))?) {
             Some(shapes) => Value::Arr(shapes),
             None => Value::Null,
         },

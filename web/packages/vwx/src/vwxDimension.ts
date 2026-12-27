@@ -22,6 +22,10 @@ const CHILD_ARC = 6;
 const LINEAR_LINE_CHILDREN = 3;
 /** The measured points must lie this far apart along the direction, in millimetres, to be a dimension. */
 const MIN_LENGTH = 1e-6;
+/** A line child's two ends, (y, x) each. */
+const LINE_ENDS = 0x68;
+/** How far a stored line may lie from where the record puts the dimension line and still be it, in millimetres. */
+const ON_LINE = 0.05;
 
 const f64 = (d: Uint8Array, at: number): number => new DataView(d.buffer, d.byteOffset + at, 8).getFloat64(0, true);
 
@@ -37,17 +41,44 @@ export interface DimensionFacts {
   offset: number;
 }
 
+/** A child record as the dimension's children are read: its type and its bytes. */
+export interface DimensionChild {
+  type: number;
+  data: Uint8Array;
+}
+
 /**
- * The facts of a linear dimension from its record's bytes and the record types of its children (2 line, 6 arc):
+ * Which normal of the direction `u` a dimension record measures its offset (+0xbe) along: 1 the left-hand one
+ * (-u.y, u.x), -1 the right-hand one. It is the one that points up, or to the right for a vertical dimension,
+ * whichever way the dimension runs (all 157 linear dimensions with an offset in the files measured, 2026-12-27).
+ */
+export function offsetSense(u: Pt): 1 | -1 {
+  return Math.abs(u.x) > 1e-9 ? (u.x > 0 ? 1 : -1) : u.y < 0 ? 1 : -1;
+}
+
+/**
+ * The offset of a linear dimension along the left-hand normal of `u`. Rodeo wrote it along that normal until
+ * 2026-12-27, so where the drawn dimension line lies on the other side from the one the record gives, the line is right.
+ */
+function leftOffset(raw: number, a: Pt, u: Pt, children: readonly DimensionChild[]): number {
+  const offset = raw * offsetSense(u);
+  const across = (d: Uint8Array, at: number): number => (f64(d, at + 8) - a.x) * -u.y + (f64(d, at) - a.y) * u.x;
+  const drawnAt = (off: number): boolean =>
+    children.some((c) => c.type === CHILD_LINE && c.data.length >= LINE_ENDS + 32 && Math.abs(across(c.data, LINE_ENDS) - off) <= ON_LINE && Math.abs(across(c.data, LINE_ENDS + 16) - off) <= ON_LINE);
+  return drawnAt(-offset) && !drawnAt(offset) ? -offset : offset;
+}
+
+/**
+ * The facts of a linear dimension from its record's bytes and its children (type 2 line, 6 arc):
  * the measured points at +0x9e and +0xae, the offset at +0xbe and the direction at +0xc6, each point stored (y, x).
  * Null for a record that is not a linear dimension's: not the 848-byte layout, an arc child (angular), fewer than
  * three line children (a radial's two leaders), a direction that is not unit length, or measured points that do
  * not run along it.
  */
-export function linearDimensionFacts(data: Uint8Array, childTypes: readonly number[]): DimensionFacts | null {
+export function linearDimensionFacts(data: Uint8Array, children: readonly DimensionChild[]): DimensionFacts | null {
   if (data.length !== DIMENSION_RECORD_SIZE) return null;
-  if (childTypes.includes(CHILD_ARC)) return null;
-  if (childTypes.filter((t) => t === CHILD_LINE).length < LINEAR_LINE_CHILDREN) return null;
+  if (children.some((c) => c.type === CHILD_ARC)) return null;
+  if (children.filter((c) => c.type === CHILD_LINE).length < LINEAR_LINE_CHILDREN) return null;
   const a = { x: f64(data, DIM_A + 8), y: f64(data, DIM_A) };
   const b = { x: f64(data, DIM_B + 8), y: f64(data, DIM_B) };
   const u = { x: f64(data, DIM_DIR + 8), y: f64(data, DIM_DIR) };
@@ -55,16 +86,15 @@ export function linearDimensionFacts(data: Uint8Array, childTypes: readonly numb
   if (![a.x, a.y, b.x, b.y, u.x, u.y, offset].every(Number.isFinite)) return null;
   if (Math.abs(Math.hypot(u.x, u.y) - 1) > 1e-9) return null;
   if (!((b.x - a.x) * u.x + (b.y - a.y) * u.y > MIN_LENGTH)) return null;
-  return { a, b, u, offset };
+  return { a, b, u, offset: leftOffset(offset, a, u, children) };
 }
 
 /**
- * The two ticks of a linear dimension, in millimetres, as two-point line shapes. `childTypes` are the
- * record types of its children (2 line, 6 arc). Null when the record is not a linear dimension's
+ * The two ticks of a linear dimension, in millimetres, as two-point line shapes. Null when the record is not a linear dimension's
  * (linearDimensionFacts) or its tick size (+0xe6) is not a length.
  */
-export function dimensionTicks(data: Uint8Array, childTypes: readonly number[]): Shape[] | null {
-  const f = linearDimensionFacts(data, childTypes);
+export function dimensionTicks(data: Uint8Array, children: readonly DimensionChild[]): Shape[] | null {
+  const f = linearDimensionFacts(data, children);
   if (!f) return null;
   const size = f64(data, DIM_SIZE);
   if (!(Number.isFinite(size) && size > 0)) return null;
@@ -109,12 +139,6 @@ const KIND_RADIUS = 3;
 const KIND_DIAMETER = 4;
 const KIND_ANGULAR = 5;
 const ARC_CENTRE = 0xb0;
-
-/** A child record as the dimension's children are read: its type and its bytes. */
-export interface DimensionChild {
-  type: number;
-  data: Uint8Array;
-}
 
 /**
  * The kind a dimension record stores as a u16 at +0x9c: 0 linear, 3 radius, 4 diameter, 5 three-point angular (other values
@@ -211,5 +235,5 @@ export function dimensionFactsOf(data: Uint8Array, children: readonly DimensionC
   const kind = dimensionKindOf(data);
   if (kind === KIND_ANGULAR) return angularDimensionFacts(data, children);
   if (kind === KIND_RADIUS || kind === KIND_DIAMETER) return radialDimensionFacts(data, children.map((c) => c.type));
-  return linearDimensionFacts(data, children.map((c) => c.type));
+  return linearDimensionFacts(data, children);
 }

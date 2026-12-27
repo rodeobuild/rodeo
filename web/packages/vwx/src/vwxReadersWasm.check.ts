@@ -420,8 +420,8 @@ for (const file of samples) {
     dimensionCount++;
     const kind = String(dimensionKindOf(r.data));
     dimensionKinds.set(kind, (dimensionKinds.get(kind) ?? 0) + 1);
-    same(530, [r.data, types], () => linearDimensionFacts(r.data, types), `sample dimension ${dimensionCount} linear`);
-    same(531, [r.data, types], () => dimensionTicks(r.data, types), `sample dimension ${dimensionCount} ticks`);
+    same(530, [r.data, children], () => linearDimensionFacts(r.data, children), `sample dimension ${dimensionCount} linear`);
+    same(531, [r.data, children], () => dimensionTicks(r.data, children), `sample dimension ${dimensionCount} ticks`);
     same(532, [r.data], () => dimensionKindOf(r.data), `sample dimension ${dimensionCount} kind`);
     same(533, [r.data, children], () => angularDimensionFacts(r.data, children), `sample dimension ${dimensionCount} angular`);
     same(534, [r.data, types], () => radialDimensionFacts(r.data, types), `sample dimension ${dimensionCount} radial`);
@@ -473,16 +473,16 @@ for (const file of samples) {
       }
       return { type: t, data };
     });
-    same(530, [d, types], () => linearDimensionFacts(d, types), `made-up dimension ${i} linear`);
-    same(531, [d, types], () => dimensionTicks(d, types), `made-up dimension ${i} ticks`);
+    same(530, [d, children], () => linearDimensionFacts(d, children), `made-up dimension ${i} linear`);
+    same(531, [d, children], () => dimensionTicks(d, children), `made-up dimension ${i} ticks`);
     same(532, [d], () => dimensionKindOf(d), `made-up dimension ${i} kind`);
     same(533, [d, children], () => angularDimensionFacts(d, children), `made-up dimension ${i} angular`);
     same(534, [d, types], () => radialDimensionFacts(d, types), `made-up dimension ${i} radial`);
     same(535, [d, children], () => dimensionFactsOf(d, children), `made-up dimension ${i} any`);
-    if (dimensionTicks(d, types)) madeTicks++;
+    if (dimensionTicks(d, children)) madeTicks++;
     if (angularDimensionFacts(d, children)) madeAngular++;
     if (radialDimensionFacts(d, types)) madeRadial++;
-    if (linearDimensionFacts(d, types)) madeLinear++;
+    if (linearDimensionFacts(d, children)) madeLinear++;
   }
   console.log(`made-up dimensions that read: ${madeLinear} linear, ${madeTicks} with ticks, ${madeAngular} angular, ${madeRadial} radial`);
 }

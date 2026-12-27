@@ -2370,7 +2370,7 @@ export class Model implements VwxDocument {
           // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
           // listed after it as lines of its own, read-only, in its pen
           if (c.type === DIMENSION) {
-            const ticks = dimensionTicks(c.data, objectChildren(c).map((x) => x.type)) ?? [];
+            const ticks = dimensionTicks(c.data, objectChildren(c)) ?? [];
             ticks.forEach((t, n) => {
               const points = t.points.map((p) => applyAffine(m, p));
               const tick = { ...t, points, bbox: bboxOfPoints(points) };

@@ -19,6 +19,8 @@ const CHILD_LINE: f64 = 2.0;
 const CHILD_ARC: f64 = 6.0;
 const LINEAR_LINE_CHILDREN: usize = 3;
 const MIN_LENGTH: f64 = 1e-6;
+const LINE_ENDS: usize = 0x68;
+const ON_LINE: f64 = 0.05;
 const KIND_RADIUS: u16 = 3;
 const KIND_DIAMETER: u16 = 4;
 const KIND_ANGULAR: u16 = 5;
@@ -53,15 +55,50 @@ pub struct LinearFacts {
     pub offset: f64,
 }
 
+/// offsetSense: 1 when a dimension record measures its offset along the left-hand normal of `u`, -1 along the right-hand
+/// one (the normal that points up, or to the right for a vertical dimension).
+pub fn offset_sense(u: Pt) -> f64 {
+    if u.x.abs() > 1e-9 {
+        if u.x > 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else if u.y < 0.0 {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+/// leftOffset: the offset along the left-hand normal of `u`; the drawn dimension line settles the side.
+fn left_offset(raw: f64, a: Pt, u: Pt, children: &[DimensionChild]) -> f64 {
+    let offset = raw * offset_sense(u);
+    let across = |d: &[u8], at: usize| -> f64 { (f64_at(d, at + 8) - a.x) * -u.y + (f64_at(d, at) - a.y) * u.x };
+    let drawn_at = |off: f64| -> bool {
+        children.iter().any(|c| {
+            c.kind == CHILD_LINE
+                && c.data.len() >= LINE_ENDS + 32
+                && (across(c.data, LINE_ENDS) - off).abs() <= ON_LINE
+                && (across(c.data, LINE_ENDS + 16) - off).abs() <= ON_LINE
+        })
+    };
+    if drawn_at(-offset) && !drawn_at(offset) {
+        -offset
+    } else {
+        offset
+    }
+}
+
 /// linearDimensionFacts.
-pub fn linear_facts(d: &[u8], child_types: &[f64]) -> Option<LinearFacts> {
+pub fn linear_facts(d: &[u8], children: &[DimensionChild]) -> Option<LinearFacts> {
     if d.len() != DIMENSION_RECORD_SIZE {
         return None;
     }
-    if child_types.contains(&CHILD_ARC) {
+    if children.iter().any(|c| c.kind == CHILD_ARC) {
         return None;
     }
-    if child_types.iter().filter(|&&t| t == CHILD_LINE).count() < LINEAR_LINE_CHILDREN {
+    if children.iter().filter(|c| c.kind == CHILD_LINE).count() < LINEAR_LINE_CHILDREN {
         return None;
     }
     let a = point_at(d, DIM_A);
@@ -77,13 +114,13 @@ pub fn linear_facts(d: &[u8], child_types: &[f64]) -> Option<LinearFacts> {
     if !((b.x - a.x) * u.x + (b.y - a.y) * u.y > MIN_LENGTH) {
         return None;
     }
-    Some(LinearFacts { a, b, u, offset })
+    Some(LinearFacts { a, b, u, offset: left_offset(offset, a, u, children) })
 }
 
 /// The two ticks of a linear dimension, as two-point line shapes (dimensionTicks). Each is an object of the Shape kind
 /// "line".
-pub fn dimension_ticks(d: &[u8], child_types: &[f64]) -> Option<Vec<Value>> {
-    let f = linear_facts(d, child_types)?;
+pub fn dimension_ticks(d: &[u8], children: &[DimensionChild]) -> Option<Vec<Value>> {
+    let f = linear_facts(d, children)?;
     let size = f64_at(d, DIM_SIZE);
     if !(size.is_finite() && size > 0.0) {
         return None;
@@ -212,10 +249,7 @@ pub fn dimension_facts_of(d: &[u8], children: &[DimensionChild]) -> Option<Value
             let types: Vec<f64> = children.iter().map(|c| c.kind).collect();
             radial_facts(d, &types).map(radial_value)
         }
-        _ => {
-            let types: Vec<f64> = children.iter().map(|c| c.kind).collect();
-            linear_facts(d, &types).map(linear_value)
-        }
+        _ => linear_facts(d, children).map(linear_value),
     }
 }
 

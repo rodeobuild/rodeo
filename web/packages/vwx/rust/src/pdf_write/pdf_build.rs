@@ -33,7 +33,7 @@ use crate::model_sheet as S;
 use crate::model_tree as T;
 use crate::model_tree::R;
 use crate::types::{field, items, num, truthy, Affine, BBox, DropShadow, FillMapping, LineMarkers, Pt, Shape};
-use crate::vwx_dimension::dimension_ticks;
+use crate::vwx_dimension::{dimension_ticks, DimensionChild};
 use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value};
 
 use super::gather::clip_of;
@@ -632,8 +632,8 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
 /// shape, listed after it (so they carry what the dimension carries at this point: its clip, classes and shadow).
 fn tick_parts_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, info: &Info, m: &Affine) -> R<Vec<PdfObj>> {
     let t = &doc.tree;
-    let child_types: Vec<f64> = T::object_children(t, c).iter().map(|&k| t.ty(k) as f64).collect();
-    let ticks = dimension_ticks(t.data[c], &child_types).unwrap_or_default();
+    let children: Vec<DimensionChild> = T::object_children(t, c).iter().map(|&k| DimensionChild { kind: t.ty(k) as f64, data: t.data[k] }).collect();
+    let ticks = dimension_ticks(t.data[c], &children).unwrap_or_default();
     let mut parts = Vec::new();
     for (n, tick) in ticks.into_iter().enumerate() {
         let Value::Obj(kv) = tick else {

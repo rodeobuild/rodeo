@@ -8,7 +8,7 @@
 // another size give no ticks.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { angularDimensionFacts, dimensionFactsOf, dimensionKindOf, dimensionTicks, linearDimensionFacts, radialDimensionFacts } from "@rodeo.build/vwx/vwxDimension";
+import { angularDimensionFacts, dimensionFactsOf, dimensionKindOf, dimensionTicks, linearDimensionFacts, radialDimensionFacts, type DimensionChild } from "@rodeo.build/vwx/vwxDimension";
 import { Model, objectChildren } from "@rodeo.build/vwx/model";
 import { parseDwg } from "@rodeo.build/dwg/read";
 import type { Pt, Shape } from "@rodeo.build/vwx/types";
@@ -36,7 +36,9 @@ function dimensionRecord(p1: Pt, p2: Pt, offset: number, dir: Pt, size: number):
   return d;
 }
 
-const LINEAR_CHILDREN = [2, 2, 2, 11, 0, 76];
+/** Children of these record types with nothing in them. */
+const childrenOf = (types: readonly number[]): { type: number; data: Uint8Array }[] => types.map((type) => ({ type, data: new Uint8Array(4) }));
+const LINEAR_CHILDREN = childrenOf([2, 2, 2, 11, 0, 76]);
 
 /** The ticks as the DWG has them: the first at the first measured point, the second at the second. */
 const DWG_TICKS: [Pt, Pt][] = [
@@ -72,15 +74,44 @@ function sameEnds(s: Shape, want: [Pt, Pt]): boolean {
 }
 
 {
+  // the side a dimension line lies on: up, or to the right of a vertical one, whichever way the dimension runs
+  const line = (x0: number, y0: number, x1: number, y1: number): { type: number; data: Uint8Array } => {
+    const data = new Uint8Array(140);
+    const dv = new DataView(data.buffer);
+    [y0, x0, y1, x1].forEach((v, i) => dv.setFloat64(0x68 + 8 * i, v, true));
+    return { type: 2, data };
+  };
+  const middle = (s: Shape): Pt => ({ x: (s.points[0].x + s.points[1].x) / 2, y: (s.points[0].y + s.points[1].y) / 2 });
+  const cases: [string, Pt, Pt, Pt][] = [
+    ["rightwards", { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 7 }],
+    ["leftwards", { x: 100, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 7 }],
+    ["upwards", { x: 0, y: 0 }, { x: 0, y: 100 }, { x: 7, y: 0 }],
+    ["downwards", { x: 0, y: 100 }, { x: 0, y: 0 }, { x: 7, y: 100 }],
+    ["up and to the left", { x: 0, y: 0 }, { x: -60, y: 80 }, { x: 5.6, y: 4.2 }],
+  ];
+  for (const [way, a, b, foot] of cases) {
+    const u = { x: (b.x - a.x) / 100, y: (b.y - a.y) / 100 };
+    const ticks = dimensionTicks(dimensionRecord(a, b, 7, u, 1), LINEAR_CHILDREN);
+    const m = ticks && middle(ticks[0]);
+    check(!!m && near(m.x, foot.x) && near(m.y, foot.y), `an offset of 7 on a dimension that runs ${way} puts its first tick at (${foot.x}, ${foot.y})`);
+  }
+  // a drawing Rodeo saved before: the offset along the left-hand normal, its line drawn on the left
+  const old = dimensionRecord({ x: 0, y: 0 }, { x: 0, y: 100 }, 7, { x: 0, y: 1 }, 1);
+  const kids = [line(0, 0, -9, 0), line(0, 100, -9, 100), line(-7, 0, -7, 100)];
+  const ticks = dimensionTicks(old, kids);
+  check(!!ticks && near(middle(ticks[0]).x, -7), "the ticks go where the drawn dimension line is when the record puts it on the other side");
+}
+
+{
   // a radial dimension: two leader lines and no ticks
   const rec = dimensionRecord({ x: 10, y: 10 }, { x: 20, y: 10 }, 5, { x: 1, y: 0 }, 79.375);
-  check(dimensionTicks(rec, [2, 2, 11, 0, 76]) === null, "a dimension with two line children (a radial's leaders) gets no ticks");
+  check(dimensionTicks(rec, childrenOf([2, 2, 11, 0, 76])) === null, "a dimension with two line children (a radial's leaders) gets no ticks");
 }
 
 {
   // an angular dimension: its arcs
   const rec = dimensionRecord({ x: 0, y: 40 }, { x: 40, y: 0 }, 25, { x: 0, y: 1 }, 79.375);
-  check(dimensionTicks(rec, [6, 6, 11, 0, 76]) === null, "a dimension with arc children (an angular one) gets no ticks");
+  check(dimensionTicks(rec, childrenOf([6, 6, 11, 0, 76])) === null, "a dimension with arc children (an angular one) gets no ticks");
 }
 
 {
@@ -106,8 +137,8 @@ const f64At = (d: Uint8Array, at: number): number => new DataView(d.buffer, d.by
  * Null when the record is not a linear dimension's (linearDimensionFacts), its size (+0xe6) is not a length,
  * or the text width is not a number.
  */
-function dimensionLines(data: Uint8Array, childTypes: readonly number[], textWidth: number): Shape[] | null {
-  const f = linearDimensionFacts(data, childTypes);
+function dimensionLines(data: Uint8Array, children: readonly DimensionChild[], textWidth: number): Shape[] | null {
+  const f = linearDimensionFacts(data, children);
   if (!f) return null;
   const size = f64At(data, DIM_SIZE);
   if (!(Number.isFinite(size) && size > 0) || !(textWidth >= 0)) return null;
@@ -152,7 +183,7 @@ function dimensionLines(data: Uint8Array, childTypes: readonly number[], textWid
 // The DWG's dimension-line LINEs of each case, typed as the DWG has them (mm, full precision), with the text
 // width Rodeo's text frame gives (mm). Each record below is the one the case stores.
 const SIZE = 79.375;
-const LINEAR_KIDS = [2, 2, 2, 11];
+const LINEAR_KIDS = childrenOf([2, 2, 2, 11]);
 const DWG_LINES: { name: string; p1: Pt; p2: Pt; offset: number; textWidth: number; pieces: [number, number][] }[] = [
   {
     name: "annotation.dimension.linear (text wider than the span: five pieces)",
@@ -189,7 +220,7 @@ for (const c of DWG_LINES) {
   const rec = dimensionRecord({ x: 0, y: 0 }, { x: 381, y: 0 }, -25.4, { x: 1, y: 0 }, SIZE);
   check(dimensionLines(rec, LINEAR_KIDS, 300)?.length === 3, "a text narrower than a 381 mm span gives three pieces");
   check(dimensionLines(rec, LINEAR_KIDS, 400)?.length === 5, "a text wider than a 381 mm span gives five pieces");
-  check(dimensionLines(rec, [2, 2, 11], 300) === null, "a dimension with fewer than three line children gets no dimension line");
+  check(dimensionLines(rec, childrenOf([2, 2, 11]), 300) === null, "a dimension with fewer than three line children gets no dimension line");
   check(dimensionLines(rec, LINEAR_KIDS, NaN) === null, "a text width that is not a number gets no dimension line");
 }
 
@@ -211,12 +242,12 @@ if (rosetta) {
       if (o.type !== 63) continue;
       const r = model.rec(o.id);
       if (!r) continue;
-      const f = linearDimensionFacts(r.data, objectChildren(r).map((x) => x.type));
+      const f = linearDimensionFacts(r.data, objectChildren(r));
       if (!f) continue;
       const under = new Set(model.objects(layer.id).filter((x) => x.parentId === o.id).map((x) => x.id));
       const texts = model.objects(layer.id).filter((x) => x.type === 10 && x.shape?.kind === "text" && x.parentId && (under.has(x.parentId) || x.parentId === o.id));
       const textWidth = texts.reduce((w, t) => Math.max(w, t.shape?.bbox ? t.shape.bbox.x1 - t.shape.bbox.x0 : 0), 0);
-      const pieces = dimensionLines(r.data, objectChildren(r).map((x) => x.type), textWidth) ?? [];
+      const pieces = dimensionLines(r.data, objectChildren(r), textWidth) ?? [];
       // the dimension line: the DWG's LINEs on the Dimension layer whose ends lie on the line through the measured points
       const n = { x: -f.u.y, y: f.u.x };
       const onLine = (p: Pt) => Math.abs((p.x - f.a.x) * n.x + (p.y - f.a.y) * n.y - f.offset) < 1e-6;
@@ -307,8 +338,7 @@ function kindRecord(kind: number, p1: Pt, p2: Pt, offset: number, dir: Pt): Uint
   const viaRadial = dimensionFactsOf(rad, [{ type: 2, data: new Uint8Array(140) }, { type: 2, data: new Uint8Array(140) }]);
   check(viaRadial !== null && "kind" in viaRadial && viaRadial.kind === "radial", "dimensionFactsOf gives the radial facts for kind 3");
   const lin = dimensionRecord({ x: 5.5, y: 3.25 }, { x: 47, y: 11.75 }, 6.5, { x: 1, y: 0 }, 79.375);
-  const linKids = LINEAR_CHILDREN.map((t) => ({ type: t, data: new Uint8Array(4) }));
-  const linFacts = dimensionFactsOf(lin, linKids);
+  const linFacts = dimensionFactsOf(lin, LINEAR_CHILDREN);
   check(linFacts !== null && !("kind" in linFacts) && JSON.stringify(linFacts) === JSON.stringify(linearDimensionFacts(lin, LINEAR_CHILDREN)), "a linear record (kind 0) still gives the linear facts");
   check(dimensionKindOf(new Uint8Array(847)) === null, "a record that is not 848 bytes has no kind");
 }

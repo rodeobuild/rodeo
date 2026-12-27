@@ -139,6 +139,7 @@ import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
 import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, newGuid } from "./records.ts";
+import { offsetSense } from "./vwxDimension.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, IMAGE_BOUNDS, IMAGE_FRAME, MM_PER_POINT, SHEET_COUNTS, SHEET_PLACED, SHEET_PLACED_BIT, WORKSHEET_IMAGE, newWorksheetRecord, readWorksheet, readWorksheetImage, writeWorksheetCell, writeWorksheetImage } from "./worksheet.ts";
@@ -865,7 +866,7 @@ const DIMENSION = 63;
 /** A dimension record keeps its measured points at these offsets, (y, x) each */
 const DIM_A = 0x9e;
 const DIM_B = 0xae;
-/** how far its dimension line lies from the first point, along the left-hand normal of its direction */
+/** how far its dimension line lies from the first point, along the normal of its direction that offsetSense gives */
 const DIM_OFFSET = 0xbe;
 /** the way its dimension line runs, a unit vector (y, x) */
 const DIM_DIR = 0xc6;
@@ -927,20 +928,24 @@ export function linearDimension(r: Rec): LinearDimension | null {
   const a = { x: f64(d, DIM_A + 8), y: f64(d, DIM_A) };
   const b = { x: f64(d, DIM_B + 8), y: f64(d, DIM_B) };
   const u = { x: f64(d, DIM_DIR + 8), y: f64(d, DIM_DIR) };
-  const offset = f64(d, DIM_OFFSET);
-  if (![a.x, a.y, b.x, b.y, u.x, u.y, offset].every(Number.isFinite) || Math.abs(Math.hypot(u.x, u.y) - 1) > 1e-9) return null;
+  const raw = f64(d, DIM_OFFSET);
+  if (![a.x, a.y, b.x, b.y, u.x, u.y, raw].every(Number.isFinite) || Math.abs(Math.hypot(u.x, u.y) - 1) > 1e-9) return null;
   if (!((b.x - a.x) * u.x + (b.y - a.y) * u.y > DIM_TOLERANCE)) return null;
   const drawn = kids.slice(0, 5).map((k) => shapeOf(k)?.points ?? []);
   if (drawn.some((q) => q.length !== 2)) return null;
   // the spacing, from the first extension line and the first run past it
   const n = { x: -u.y, y: u.x };
-  const side = offset > 0 ? 1 : -1;
-  const gap = side * ((drawn[0][0].x - a.x) * n.x + (drawn[0][0].y - a.y) * n.y);
-  const over = side * ((drawn[0][1].x - a.x) * n.x + (drawn[0][1].y - a.y) * n.y) - side * offset;
-  const ext = pointGap(drawn[2][0], drawn[2][1]);
-  const want = dimensionLines(a, b, u, offset, gap, over, ext);
-  if (want.some(([p, q], i) => pointGap(p, drawn[i][0]) > DIM_TOLERANCE || pointGap(q, drawn[i][1]) > DIM_TOLERANCE)) return null;
-  return { a, b, u, offset, gap, over, ext, text: inGroup[0] };
+  // the side Vectorworks keeps the offset on, then the other, which Rodeo wrote until 2026-12-27
+  for (const sense of [offsetSense(u), -offsetSense(u)]) {
+    const offset = sense * raw;
+    const side = offset > 0 ? 1 : -1;
+    const gap = side * ((drawn[0][0].x - a.x) * n.x + (drawn[0][0].y - a.y) * n.y);
+    const over = side * ((drawn[0][1].x - a.x) * n.x + (drawn[0][1].y - a.y) * n.y) - side * offset;
+    const ext = pointGap(drawn[2][0], drawn[2][1]);
+    const want = dimensionLines(a, b, u, offset, gap, over, ext);
+    if (want.every(([p, q], i) => pointGap(p, drawn[i][0]) <= DIM_TOLERANCE && pointGap(q, drawn[i][1]) <= DIM_TOLERANCE)) return { a, b, u, offset, gap, over, ext, text: inGroup[0] };
+  }
+  return null;
 }
 
 /** The angle text along direction `u` reads at, degrees in (-90, 90]: left to right, or upwards. */
@@ -3230,7 +3235,7 @@ export class Session implements EditSession {
     setF64(d, DIM_A + 8, a.x);
     setF64(d, DIM_B, b.y);
     setF64(d, DIM_B + 8, b.x);
-    setF64(d, DIM_OFFSET, offset);
+    setF64(d, DIM_OFFSET, offset * offsetSense(u));
     setF64(d, DIM_DIR, u.y);
     setF64(d, DIM_DIR + 8, u.x);
     // its box holds its drawing and the points it measures

@@ -79,7 +79,7 @@ use crate::types::{field, items, num, truthy, Affine, Pt};
 use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value, RecIn, WORKSHEET};
 use rodeo_format::wasm::{is_to_typescript, to_typescript};
 use std::rc::Rc;
-use crate::vwx_dimension::dimension_ticks;
+use crate::vwx_dimension::{dimension_ticks, DimensionChild};
 
 /// Record types (Rec.type).
 const LINE: u32 = 2;
@@ -294,8 +294,8 @@ pub(crate) fn kids_of(t: &Tree, parent: usize) -> Vec<usize> {
 /// listed after it, read-only (model.ts's indexSource, DIMENSION).
 fn tick_parts(doc: &Doc<'_, '_>, c: usize, id: &str, info: &Obj, m: &Affine) -> R<Vec<Value>> {
     let t = &doc.tree;
-    let child_types: Vec<f64> = T::object_children(t, c).iter().map(|&k| t.ty(k) as f64).collect();
-    let ticks = dimension_ticks(t.data[c], &child_types).unwrap_or_default();
+    let children: Vec<DimensionChild> = T::object_children(t, c).iter().map(|&k| DimensionChild { kind: t.ty(k) as f64, data: t.data[k] }).collect();
+    let ticks = dimension_ticks(t.data[c], &children).unwrap_or_default();
     let mut parts = Vec::new();
     for (n, tick) in ticks.into_iter().enumerate() {
         let Value::Obj(kv) = tick else {

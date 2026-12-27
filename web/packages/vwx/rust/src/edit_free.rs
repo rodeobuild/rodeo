@@ -14,6 +14,7 @@ use crate::edit_solids::camera_points_through;
 use crate::model_tree::{aux_count, object_children, Links, Tree};
 use crate::params::{read_values, write_value, FormatDef, RecVal};
 use crate::types::{field, number_list, Affine, Pt};
+use crate::vwx_dimension::offset_sense;
 use rodeo_format::js;
 use rodeo_format::{wasm, Obj, Value};
 use std::collections::HashMap;
@@ -324,8 +325,8 @@ pub fn linear_dimension(t: &Tree, i: usize) -> Result<Option<Value>, String> {
     let a = Pt { x: dview::f64(d, DIM_A + 8)?, y: dview::f64(d, DIM_A)? };
     let b = Pt { x: dview::f64(d, DIM_B + 8)?, y: dview::f64(d, DIM_B)? };
     let u = Pt { x: dview::f64(d, DIM_DIR + 8)?, y: dview::f64(d, DIM_DIR)? };
-    let offset = dview::f64(d, DIM_OFFSET)?;
-    if ![a.x, a.y, b.x, b.y, u.x, u.y, offset].iter().all(|v| v.is_finite()) || (js::hypot2(u.x, u.y) - 1.0).abs() > 1e-9 {
+    let raw = dview::f64(d, DIM_OFFSET)?;
+    if ![a.x, a.y, b.x, b.y, u.x, u.y, raw].iter().all(|v| v.is_finite()) || (js::hypot2(u.x, u.y) - 1.0).abs() > 1e-9 {
         return Ok(None);
     }
     if !((b.x - a.x) * u.x + (b.y - a.y) * u.y > DIM_TOLERANCE) {
@@ -340,29 +341,31 @@ pub fn linear_dimension(t: &Tree, i: usize) -> Result<Option<Value>, String> {
     }
     // the spacing, from the first extension line and the first run past it
     let n = Pt { x: -u.y, y: u.x };
-    let side = if offset > 0.0 { 1.0 } else { -1.0 };
-    let gap = side * ((drawn[0][0].x - a.x) * n.x + (drawn[0][0].y - a.y) * n.y);
-    let over = side * ((drawn[0][1].x - a.x) * n.x + (drawn[0][1].y - a.y) * n.y) - side * offset;
-    let ext = point_gap(drawn[2][0], drawn[2][1]);
-    let want = dimension_lines(a, b, u, offset, gap, over, ext);
-    for (k, [p, q]) in want.iter().enumerate() {
-        if point_gap(*p, drawn[k][0]) > DIM_TOLERANCE || point_gap(*q, drawn[k][1]) > DIM_TOLERANCE {
-            return Ok(None);
+    // the side Vectorworks keeps the offset on, then the other, which Rodeo wrote until 2026-12-27
+    for sense in [offset_sense(u), -offset_sense(u)] {
+        let offset = sense * raw;
+        let side = if offset > 0.0 { 1.0 } else { -1.0 };
+        let gap = side * ((drawn[0][0].x - a.x) * n.x + (drawn[0][0].y - a.y) * n.y);
+        let over = side * ((drawn[0][1].x - a.x) * n.x + (drawn[0][1].y - a.y) * n.y) - side * offset;
+        let ext = point_gap(drawn[2][0], drawn[2][1]);
+        let want = dimension_lines(a, b, u, offset, gap, over, ext);
+        let fits = want.iter().enumerate().all(|(k, [p, q])| point_gap(*p, drawn[k][0]) <= DIM_TOLERANCE && point_gap(*q, drawn[k][1]) <= DIM_TOLERANCE);
+        if fits {
+            return Ok(Some(
+                Obj::new()
+                    .set("a", a.to_value())
+                    .set("b", b.to_value())
+                    .set("u", u.to_value())
+                    .set("offset", offset)
+                    .set("gap", gap)
+                    .set("over", over)
+                    .set("ext", ext)
+                    .set("text", in_group[0] as f64)
+                    .into(),
+            ));
         }
     }
-    let text = in_group[0] as f64;
-    Ok(Some(
-        Obj::new()
-            .set("a", a.to_value())
-            .set("b", b.to_value())
-            .set("u", u.to_value())
-            .set("offset", offset)
-            .set("gap", gap)
-            .set("over", over)
-            .set("ext", ext)
-            .set("text", text)
-            .into(),
-    ))
+    Ok(None)
 }
 
 // ---- cameraRecordThrough ------------------------------------------------------------------------------------------------
