@@ -175,6 +175,15 @@ function arcsOfChain(pts: readonly Pt[], closed: boolean, shape: Shape): (ChainA
   return out.some((x) => x !== null) ? out : undefined;
 }
 
+/** The most of a circle one through vertex draws, in degrees: nearer a full turn its ends close up and it is no longer sure. */
+const MAX_THROUGH_SWEEP = 350;
+
+/** Whether two arc segments lie on one circle and turn the same way. */
+function sameCircle(a: ChainArc, b: ChainArc): boolean {
+  const tol = 1e-7 * Math.max(1, a.radius);
+  return dist(a.centre, b.centre) <= tol && Math.abs(a.radius - b.radius) <= tol && a.sweep > 0 === b.sweep > 0;
+}
+
 /** The arc through a and b on circle c (both on its sweep), or null when the chord is not a piece of it. */
 function chordArc(a: Pt, b: Pt, c: CircleArc): ChainArc | null {
   const tol = 1e-7 * Math.max(1, c.r);
@@ -329,15 +338,30 @@ export function cutPiecesTs(path: CutPath, t0: number, t1: number): NewShape[] {
     if (path.source === "polyline") return [{ kind: "polyline", points: kept, closed: false }];
     return [{ kind: "polygon", points: kept, closed: false }];
   }
-  // the cut's vertices; an arc segment's stretch gets a through vertex at its middle, so it stays an arc
+  // the cut's vertices; the stretch of segments on one circle gets one through vertex at its middle, so an arc stays one arc
   const items: { p: Pt; through: boolean }[] = [{ p: pointAtTs(path, t0), through: false }];
+  let run: { arc: ChainArc; from: number; sweep: number } | null = null;
+  const endRun = (): void => {
+    if (run) items.splice(items.length - 1, 0, { p: arcPointAt(arcPathOf(run.arc), run.from + run.sweep / 2), through: true });
+    run = null;
+  };
   for (let j = Math.floor(t0); j < Math.ceil(t1); j++) {
     const lo = Math.max(t0, j);
     const hi = Math.min(t1, j + 1);
     if (!(hi - lo > TOL)) continue;
-    if (path.arcs[mod(j, spanOf(path))]) items.push({ p: pointAtTs(path, (lo + hi) / 2), through: true });
-    items.push({ p: hi >= j + 1 ? path.pts[(j + 1) % n] : pointAtTs(path, hi), through: false });
+    const end = { p: hi >= j + 1 ? path.pts[(j + 1) % n] : pointAtTs(path, hi), through: false };
+    const arc = path.arcs[mod(j, spanOf(path))];
+    const sweep = arc ? (hi - lo) * arc.sweep : 0;
+    if (arc && run && sameCircle(run.arc, arc) && Math.abs(run.sweep + sweep) < MAX_THROUGH_SWEEP) {
+      run.sweep += sweep;
+      items[items.length - 1] = end;
+      continue;
+    }
+    endRun();
+    items.push(end);
+    if (arc) run = { arc, from: arc.start + (lo - j) * arc.sweep, sweep };
   }
+  endRun();
   const kept: { p: Pt; through: boolean }[] = [];
   for (const it of items) {
     const last = kept[kept.length - 1];

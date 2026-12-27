@@ -3,7 +3,8 @@
 // arc (a through vertex on the circle), while a straight polyline keeps its plain form. Run from web/:
 //   node_modules/.bin/tsx --expose-gc packages/geom/src/cuttingChainArcs.check.ts </dev/null
 
-import { polylineOutline, type Pt, type Shape } from "@rodeo.build/vwx";
+import { openVwx, polylineOutline, type Pt, type Shape } from "@rodeo.build/vwx";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { cutPieces, distanceToPath, intersections, nearestParam, pathOf, pointAt } from "./cutting.ts";
 
 let failures = 0;
@@ -39,13 +40,29 @@ if (hits.length === 2) {
   check(cut.length === 1 && cut[0]!.kind === "polyline", "the middle piece is one polyline");
   const piece = cut[0];
   if (piece && piece.kind === "polyline") {
-    check(piece.vertices !== undefined && piece.vertices.includes("through"), "the cut piece keeps its arc as a through vertex");
+    check(piece.vertices?.join() === "corner,through,corner", `the cut piece is one arc: a through vertex between its ends (${piece.vertices?.join()})`);
     const first = piece.points[0]!;
     const last = piece.points[piece.points.length - 1]!;
     check(d(first, { x: -30, y: 40 }) < 1e-6 && d(last, { x: 30, y: 40 }) < 1e-6, "the cut piece runs between the two contacts");
     piece.points.forEach((p, i) => {
       if (piece.vertices?.[i] === "through") check(Math.abs(Math.hypot(p.x, p.y) - 50) < 1e-6, "the through vertex lies on the circle");
     });
+  }
+}
+
+// a rounded corner between two straight sides: cut in the first side and past the corner, it is a side, one arc and a side
+{
+  const session = openVwx(blankDrawing("mm"), "corner.vwx");
+  const layer = session.doc.layers().find((l) => l.kind === "design")!.id;
+  session.addObject(layer, { kind: "polyline", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], closed: false, vertices: ["corner", "arc", "corner"], radii: [0, 20, 0] });
+  const path = pathOf(session.doc.objects(layer).find((o) => o.shape?.kind === "polyline")!.shape!)!;
+  const cut = cutPieces(path, nearestParam(path, { x: 40, y: 0 }), nearestParam(path, { x: 100, y: 60 }));
+  const piece = cut[0];
+  check(cut.length === 1 && piece?.kind === "polyline" && piece.vertices?.join() === "corner,corner,through,corner,corner", `a cut round a rounded corner is a side, one arc and a side (${piece?.kind === "polyline" ? piece.vertices?.join() : "none"})`);
+  if (piece?.kind === "polyline" && piece.points.length === 5) {
+    const mid = piece.points[2]!;
+    check(Math.abs(Math.hypot(mid.x - 80, mid.y - 20) - 20) < 1e-6, "its arc is the corner's own circle");
+    check(d(piece.points[1]!, { x: 80, y: 0 }) < 1e-6 && d(piece.points[3]!, { x: 100, y: 20 }) < 1e-6, "and starts and ends where the corner's arc does");
   }
 }
 

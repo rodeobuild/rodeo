@@ -623,7 +623,7 @@ export class CircleTool extends TwoPointTool {
       }
       return best ? { obj: { kind: "line", a: best.a, b: best.b }, at } : null;
     }
-    if (!silent) toast("Circles tangent to three objects take lines, arcs, circles and polygons.", "info");
+    if (!silent) toast("Pick a line, arc, circle or polygon.", "info");
     return null;
   }
 
