@@ -57,7 +57,7 @@ const SURFACE_CLASSES: [&str; 7] = ["SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE"
 
 /// Whether a proxy's own graphic is drawn for an object of this class name (read.ts's proxyClassDrawn).
 pub fn proxy_class_drawn(name: &str) -> bool {
-    !matches!(name, "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY" | "LIGHT" | "SECTIONOBJECT") && !name.starts_with("AEC_")
+    !matches!(name, "WIPEOUT" | "IMAGE" | "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY" | "LIGHT" | "SECTIONOBJECT")
 }
 
 /// A decoded entity: its DXF type and group codes, and the block it draws.

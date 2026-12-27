@@ -1894,12 +1894,13 @@ export function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, 
  */
 /**
  * Whether a proxy's own graphic is drawn for an object of this class name. Classes this reader draws by
- * their own decoding, or leaves out on purpose (WIPEOUT, IMAGE, the underlays, lights, AEC objects and
- * section objects), keep their skip: their graphic is a fill, a picture or a model, not an outline.
+ * their own decoding, or leaves out on purpose (WIPEOUT, IMAGE, the underlays, lights and section objects),
+ * keep their skip: their graphic is a fill, a picture or a model, not an outline. An AEC object's graphic
+ * is its outline (a wall's, a door's), so it is drawn.
  */
 const PROXY_NOT_DRAWN = new Set(["WIPEOUT", "IMAGE", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "LIGHT", "SECTIONOBJECT"]);
 function proxyClassDrawn(name: string): boolean {
-  return !PROXY_NOT_DRAWN.has(name) && !name.startsWith("AEC_");
+  return !PROXY_NOT_DRAWN.has(name);
 }
 
 /**
