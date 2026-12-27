@@ -9,6 +9,7 @@
 //! there). Its input: { read, files, parts }. `read` carries the fields host.ts reads (see `Library::new`), `files` the packed
 //! library files ({ fileName, guid, library, bytes }, gsm read from the bytes as readGsm does), `parts` the placed elements.
 
+use crate::building_geom::truthy;
 use crate::component_globals::{self, Placed as CPlaced, Read as CRead};
 use crate::libparts::{gsm_script, read_gsm, GsmFile};
 use crate::libparts_read::units_of;
@@ -262,13 +263,15 @@ pub struct PartIn {
     pub b: f64,
     /// PlacedObject.height ?? 0 (the Z size of an object's symbol)
     pub placed_height: f64,
-    /// a window or door: its wall GUID, width, height, along, anchor, sill, and its reveal and jambs
+    /// a window or door: its wall GUID, width, along (its middle), sill, its sides, its frame's thickness, and its reveal and jambs
     pub wall: Option<String>,
     pub width: f64,
     pub along: f64,
-    pub anchor: f64,
     pub sill: f64,
     pub other_side: bool,
+    pub ref_side: bool,
+    /// its part's own frame thickness (frame_setting)
+    pub frame: (f64, bool),
     pub reveal: bool,
     pub reveal_depth_from_side: f64,
     pub jamb_depth: f64,
@@ -593,6 +596,46 @@ impl<'a> HostFile<'a> {
 
 // ---- running a part -------------------------------------------------------------------------------------------------
 
+/// libparts.ts's openingStand: how a door's or window's scripts stand in its wall.
+pub struct Stand {
+    /// 1 where their plan y runs along the wall's left normal, -1 against it
+    pub y: f64,
+    /// 1 where the reveal is measured from the wall's left face, -1 from its right one
+    pub face: f64,
+    /// the reveal is behind the frame (WIDO_REVEAL_SIDE)
+    pub reveal_side: bool,
+    /// the frame's thickness (WIDO_FRAME_THICKNESS), metres
+    pub frame: f64,
+    /// how far inside that face their origin is, metres
+    pub depth: f64,
+}
+
+pub fn opening_stand(other_side: bool, ref_side: bool, reveal: f64, frame: (f64, bool), wall: f64) -> Stand {
+    let reveal_side = other_side != ref_side;
+    let frame = if frame.1 { wall } else { frame.0 };
+    Stand { y: if other_side { 1.0 } else { -1.0 }, face: if ref_side { 1.0 } else { -1.0 }, reveal_side, frame, depth: reveal + if reveal_side { frame } else { 0.0 } }
+}
+
+/// libparts.ts's frameSetting: a part's gs_frame_thk (0 when it has none or keeps it hidden), and whether its frame is as
+/// thick as the wall (gs_frame_wthk).
+pub fn frame_setting(params: &Tree) -> (f64, bool) {
+    let (thk, as_wall) = (ascii("gs_frame_thk"), ascii("gs_frame_wthk"));
+    let mut out = (0.0, false);
+    for p in params.as_arr().unwrap_or(&[]) {
+        let name = lower(&units_of(p.get("name")));
+        if name == thk {
+            let hidden = js::to_int32(p.get("flags").as_f64().unwrap_or(0.0)) & 0x80 != 0;
+            out.0 = match p.get("value") {
+                Tree::Num(x) if !hidden && *x > 0.0 => *x,
+                _ => 0.0,
+            };
+        } else if name == as_wall {
+            out.1 = truthy(p.get("value"));
+        }
+    }
+    out
+}
+
 /// The opening's frame in plan (host.ts's OpeningFrame).
 struct OpeningFrame {
     ux: f64,
@@ -603,7 +646,7 @@ struct OpeningFrame {
     oy: f64,
 }
 
-fn opening_frame(part: &PartIn, wall: Option<&WallIn>, width: f64) -> Option<OpeningFrame> {
+fn opening_frame(part: &PartIn, wall: Option<&WallIn>) -> Option<OpeningFrame> {
     let w = wall?;
     let dx = w.end.0 - w.begin.0;
     let dy = w.end.1 - w.begin.1;
@@ -613,21 +656,24 @@ fn opening_frame(part: &PartIn, wall: Option<&WallIn>, width: f64) -> Option<Ope
     }
     let ux = dx / len;
     let uy = dy / len;
-    let centre_along = part.along + if part.anchor == -1.0 { width / 2.0 } else if part.anchor == 1.0 { -width / 2.0 } else { 0.0 };
-    let side = if part.other_side { 1.0 } else { -1.0 };
-    let nx = -uy * side;
-    let ny = ux * side;
-    let half = w.thickness / 2.0;
-    let cx = w.begin.0 + ux * centre_along;
-    let cy = w.begin.1 + uy * centre_along;
-    Some(OpeningFrame { ux, uy, nx, ny, ox: cx - nx * half, oy: cy - ny * half })
+    let stand = stand_of(part, w.thickness);
+    let nx = uy * stand.y;
+    let ny = -ux * stand.y;
+    let cx = w.begin.0 + ux * part.along;
+    let cy = w.begin.1 + uy * part.along;
+    let off = stand.face * (w.thickness / 2.0 - stand.depth);
+    Some(OpeningFrame { ux: ux * stand.y, uy: uy * stand.y, nx, ny, ox: cx - uy * off, oy: cy + ux * off })
+}
+
+fn stand_of(part: &PartIn, wall: f64) -> Stand {
+    opening_stand(part.other_side, part.ref_side, part.reveal_depth_from_side, part.frame, wall)
 }
 
 /// host.ts's widoOrigDist: a curved wall's radius with the sign of its side (0 for a straight wall).
-fn wido_orig_dist(part: &PartIn, wall: Option<&WallIn>, width: f64) -> f64 {
+fn wido_orig_dist(part: &PartIn, wall: Option<&WallIn>) -> f64 {
     let Some(w) = wall else { return 0.0 };
     let Some(c) = w.centre else { return 0.0 };
-    let Some(f) = opening_frame(part, wall, width) else { return 0.0 };
+    let Some(f) = opening_frame(part, wall) else { return 0.0 };
     let dx = c.0 - f.ox;
     let dy = c.1 - f.oy;
     let r = js::hypot(&[dx, dy]);
@@ -639,8 +685,8 @@ fn wido_orig_dist(part: &PartIn, wall: Option<&WallIn>, width: f64) -> f64 {
 }
 
 /// host.ts's openingMat: where a door or window stands (the plan frame when `plan`).
-fn opening_mat(part: &PartIn, wall: Option<&WallIn>, width: f64, story: f64, plan: bool) -> Option<Mat> {
-    let f = opening_frame(part, wall, width)?;
+fn opening_mat(part: &PartIn, wall: Option<&WallIn>, story: f64, plan: bool) -> Option<Mat> {
+    let f = opening_frame(part, wall)?;
     let xs = if part.mirrored { -1.0 } else { 1.0 };
     let z = story + part.sill;
     if plan {
@@ -752,15 +798,16 @@ fn globals_for(lib: &Library<'_>, part: &PartIn, file: &HostFile<'_>, context: u
         set("WALL_SKINS_PARAMS", Value::Arr(Rc::new(RefCell::new(GdlArray { rows: 1.0, cols: 0.0, data: vec![n(thick)], dynamic: false }))));
         set("WIDO_SILL", n(part.reveal_depth_from_side));
         set("WIDO_SILL_HEIGHT", n(part.sill));
-        set("WIDO_REVEAL_SIDE", n(if part.other_side { 1.0 } else { 0.0 }));
+        let stand = stand_of(part, thick);
+        set("WIDO_REVEAL_SIDE", n(if stand.reveal_side { 1.0 } else { 0.0 }));
         set("WIDO_REVEAL_ON", n(if part.reveal { 1.0 } else { 0.0 }));
-        set("WIDO_ORIG_DIST", n(wido_orig_dist(part, wall, part.width)));
+        set("WIDO_ORIG_DIST", n(wido_orig_dist(part, wall)));
         set("WIDO_RIGHT_JAMB", n(part.jamb_depth));
         set("WIDO_LEFT_JAMB", n(part.jamb_depth2));
         set("WIDO_HEAD_DEPTH", n(part.jamb_depth_head));
         set("WIDO_THRES_DEPTH", n(part.jamb_depth_sill));
         set("WIDO_ORIENTATION", n(0.0));
-        set("WIDO_FRAME_THICKNESS", n(0.05));
+        set("WIDO_FRAME_THICKNESS", n(stand.frame));
         set("WIDO_SUBFL_THICKNESS", n(0.0));
     }
     for (k, v) in owned {
@@ -827,7 +874,6 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
     }
     let part_name = strip_gsm(&file.file_name);
     let wall = if part.opening { part.wall.as_deref().and_then(|w| lib.walls.iter().find(|x| x.guid == w)) } else { None };
-    let width = if part.opening { part.width } else { part.a };
     let story = lib.story_by_floor(part.floor.as_deref()).map_or(0.0, |s| s.level);
     let draws = random_draws();
     let three = drawing(lib, part, file, scripts, 3, &vars, &owned, angle, &mut warnings, &part_name, None)?;
@@ -843,8 +889,8 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
     };
     let two = drawing(lib, part, file, scripts, 2, &vars, &owned, angle, &mut warnings, &part_name, Some(&project_3d))?;
     let random = random_draws() > draws;
-    let place = if part.opening { opening_mat(part, wall, width, story, false).unwrap_or(IDENTITY) } else { object_mat(part, false, angle) };
-    let place_flat = if part.opening { opening_mat(part, wall, width, story, true).unwrap_or(IDENTITY) } else { object_mat(part, true, angle) };
+    let place = if part.opening { opening_mat(part, wall, story, false).unwrap_or(IDENTITY) } else { object_mat(part, false, angle) };
+    let place_flat = if part.opening { opening_mat(part, wall, story, true).unwrap_or(IDENTITY) } else { object_mat(part, true, angle) };
     if part.opening && wall.is_none() {
         bump(&mut warnings, ascii("opening without its wall"), 1.0);
     }
@@ -1080,9 +1126,10 @@ pub fn part_in(p: &Tree) -> PartIn {
         wall: text_of(p.get("wall")),
         width: num_of(p.get("width")),
         along: num_of(p.get("along")),
-        anchor: num_of(p.get("anchor")),
         sill: num_of(p.get("sill")),
         other_side: is_true(p.get("otherSide")),
+        ref_side: is_true(p.get("refSide")),
+        frame: (num_of(p.get("frame")), is_true(p.get("frameAsWall"))),
         reveal: is_true(p.get("reveal")),
         reveal_depth_from_side: num_of(p.get("revealDepthFromSide")),
         jamb_depth: num_of(p.get("jambDepth")),

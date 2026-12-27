@@ -29,8 +29,7 @@ import {
   readLibraryFolders,
   libraryOf,
   SUBTYPE,
-  type GdlParam,
-} from "./libparts.ts";
+  type GdlParam, openingStand } from "./libparts.ts";
 import { type ArchicadObject, f64, hex, i32, objectsInFile, u16, utf16At } from "./objects.ts";
 
 let failures = 0;
@@ -757,10 +756,24 @@ function ref21(guid: string, fileName: string): [string, Uint8Array] {
   check(!!c && c.owner === null && c.id === "", "a 21 Symb has no owner here and its ID is not in the bytes");
   check(lp.doors.length === 2, "both 21 doors read");
   const [a, b] = lp.doors;
-  check(!!a && near(a.width, 0.9) && near(a.height, 2.1) && near(a.along, 0.75) && a.anchor === -1, "a 21 door's width, height, distance along the wall and anchor (-1: the distance is its begin edge)");
+  check(!!a && near(a.width, 0.9) && near(a.height, 2.1) && near(a.along, 1.2) && a.anchor === -1, "a 21 door's width, height, middle along the wall and anchor (-1: the stored 0.75 is its begin edge)");
   check(!!a && a.wall === WALL21 && a.floor === FLOOR21 && a.sill === 0 && a.sillFrom === "story" && a.mirrored && a.otherSide && !a.refSide, "a 21 door's host wall, story, sill (its vertical flag 2) and side flags");
-  check(!!b && near(b.along, 1.7) && b.anchor === 1 && !b.mirrored, "a 21 door with anchor +1: its distance is its end edge");
+  check(!!b && near(b.along, 1.25) && b.anchor === 1 && !b.mirrored, "a 21 door with anchor +1: the stored 1.7 is its end edge");
   check(!!a && a.libPart?.fileName === "Made Up Door 21.gsm", "a 21 door's library part is found by its file name");
+}
+
+// how an opening's scripts stand in its wall: the four ways its two side flags can say, and its frame's thickness
+{
+  const param = (name: string, value: unknown, flags = 0): GdlParam => ({ name, type: "length", code: 2, value, dims: null, flags }) as unknown as GdlParam;
+  const thick = param("gs_frame_thk", 0.06);
+  const stand = (otherSide: boolean, refSide: boolean, params: GdlParam[] = [thick]): string => {
+    const s = openingStand({ otherSide, refSide, revealDepthFromSide: 0.1, params }, 0.3);
+    return [s.y, s.face, +s.revealSide, s.frame, s.depth.toFixed(3)].join(" ");
+  };
+  check(stand(false, false) === "-1 -1 0 0.06 0.100" && stand(true, true) === "1 1 0 0.06 0.100", "an opening whose reveal is on the side it faces starts its reveal's depth inside that face");
+  check(stand(false, true) === "-1 1 1 0.06 0.160" && stand(true, false) === "1 -1 1 0.06 0.160", "one whose reveal is on its other side starts its frame's thickness further in");
+  check(stand(false, true, [thick, param("GS_FRAME_WTHK", true)]) === "-1 1 1 0.3 0.400", "a frame as thick as the wall takes the wall's thickness");
+  check(stand(false, true, []) === "-1 1 1 0 0.100" && stand(false, true, [param("gs_frame_thk", 0.06, 0x90)]) === "-1 1 1 0 0.100", "a part with no frame thickness, or a hidden one, isn't moved by it");
 }
 
 const dir = process.env.PLN_SAMPLES;

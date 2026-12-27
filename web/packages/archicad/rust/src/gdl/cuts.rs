@@ -1137,13 +1137,12 @@ fn killgroup(rt: &mut dyn Rt, args: &[Expr]) {
     }
 }
 
-/// Every body of a group as one closed soup of triangles, or None when a body is open (cuts.ts soupOf).
-fn soup_of(bodies: &[Body]) -> Option<Vec<f64>> {
+/// The bodies of a group as closed soups of triangles, one each, or None when a body is open (cuts.ts soupsOf).
+fn soups_of(bodies: &[Body]) -> Option<Vec<Vec<f64>>> {
     if bodies.iter().any(|b| !b.closed) {
         return None;
     }
-    let faces: Vec<Face> = bodies.iter().flat_map(|b| b.faces.iter().cloned()).collect();
-    Some(tris_of(&faces))
+    Some(bodies.iter().map(|b| tris_of(&b.faces)).collect())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1191,17 +1190,27 @@ fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id
             Op::Isect => Vec::new(),
         }
     };
-    let (Some(s1), Some(s2)) = (soup_of(b1), soup_of(b2)) else { return fallback(rt) };
-    rt.spend(((s1.len() + s2.len()) / 9) as f64);
-    if over_limit(s1.len() + s2.len()) {
+    let (Some(s1), Some(s2)) = (soups_of(b1), soups_of(b2)) else { return fallback(rt) };
+    let total: usize = s1.iter().chain(&s2).map(Vec::len).sum();
+    rt.spend((total / 9) as f64);
+    if over_limit(total) {
         rt.hand("a group's boolean past 300,000 triangles is the TypeScript's");
         return Vec::new();
     }
     let cos = js::cos(CREASE);
-    let res = match op {
-        Op::Add => rodeo_csg::union(&[s1.as_slice(), s2.as_slice()], f64::INFINITY, cos),
-        Op::Sub => rodeo_csg::subtract(&s1, &[s2.as_slice()], f64::INFINITY, cos),
-        Op::Isect => rodeo_csg::intersect(&[s1.as_slice(), s2.as_slice()], f64::INFINITY, cos),
+    let tools: Vec<&[f64]> = s2.iter().map(Vec::as_slice).collect();
+    // a difference and an intersection are taken of each body of the first group by itself: its bodies may touch (a window
+    // frame's four members), and a soup with two faces back to back is no solid
+    let res: Option<Vec<Vec<f64>>> = match op {
+        Op::Add => {
+            let all: Vec<&[f64]> = s1.iter().map(Vec::as_slice).chain(tools.iter().copied()).collect();
+            rodeo_csg::union(&all, f64::INFINITY, cos).map(|r| vec![r.triangles])
+        }
+        Op::Sub => s1.iter().map(|s| rodeo_csg::subtract(s, &tools, f64::INFINITY, cos).map(|r| r.triangles)).collect(),
+        Op::Isect => {
+            let tool = if tools.len() > 1 { rodeo_csg::union(&tools, f64::INFINITY, cos).map(|r| r.triangles) } else { Some(s2[0].clone()) };
+            tool.and_then(|t| s1.iter().map(|s| rodeo_csg::intersect(&[s.as_slice(), t.as_slice()], f64::INFINITY, cos).map(|r| r.triangles)).collect())
+        }
     };
     let Some(res) = res else { return fallback(rt) };
     let fb = if material_id > 0.0 {
@@ -1211,12 +1220,10 @@ fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id
     };
     let set1: Vec<Face> = b1.iter().flat_map(|b| b.faces.iter().cloned()).collect();
     let set2: Vec<Face> = b2.iter().flat_map(|b| b.faces.iter().cloned()).collect();
-    let faces = mesh_faces(&res.triangles, &[set1.as_slice(), set2.as_slice()], fb);
-    if faces.is_empty() {
-        Vec::new()
-    } else {
-        vec![Body { faces, closed: true }]
-    }
+    res.iter()
+        .map(|t| Body { faces: mesh_faces(t, &[set1.as_slice(), set2.as_slice()], fb), closed: true })
+        .filter(|b| !b.faces.is_empty())
+        .collect()
 }
 
 /// SWEEPGROUP and ISECTLINES are not built yet: the group comes back as its first operand, or empty.

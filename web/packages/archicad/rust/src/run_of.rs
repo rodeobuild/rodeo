@@ -205,8 +205,8 @@ fn text_of_value(v: &Tree) -> Units {
 }
 
 /// The key of a door's or window's run (archicadDoorsWindows): its library part's file, its parameters as JSON, its
-/// thickness, width and height rounded to thousandths, and whether it is mirrored and on the other side. None when the
-/// opening has no library part.
+/// thickness, width and height rounded to thousandths, whether it is mirrored and on the other side, and its reveal's side
+/// and depth. None when the opening has no library part.
 pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64, table: &PartTable) -> Option<Units> {
     let lib = table.lib_part(o);
     if !truthy(lib) {
@@ -219,6 +219,9 @@ pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64, table: &PartTable)
     key.extend(text_of_value(o.get("mirrored")));
     key.extend(units("|"));
     key.extend(text_of_value(o.get("otherSide")));
+    key.extend(units("|"));
+    key.extend(text_of_value(o.get("refSide")));
+    key.extend(units(&format!("|{}", js::num_to_string(round3(o.get("revealDepthFromSide").as_f64().unwrap_or(f64::NAN))))));
     Some(key)
 }
 

@@ -6,7 +6,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { ArchicadRead } from "./read.ts";
-import type { LibraryFile, PlacedObject, WallOpening } from "./libparts.ts";
+import { frameSetting, type GdlParam, type LibraryFile, type PlacedObject, type WallOpening } from "./libparts.ts";
 import type { PartRun, Placeable } from "./gdl/host.ts";
 import { PartMaterials, type DefinedMaterial } from "./gdl/runtime.ts";
 import { wasm } from "./wasm.ts";
@@ -122,6 +122,8 @@ export function recordOf(o: Placeable): unknown {
       anchor: w.anchor,
       sill: w.sill,
       otherSide: w.otherSide,
+      refSide: w.refSide,
+      ...frameOfWire(params),
       reveal: w.reveal,
       revealDepthFromSide: w.revealDepthFromSide,
       jambDepth: w.jambDepth,
@@ -140,6 +142,12 @@ export function recordOf(o: Placeable): unknown {
     b: obj.b,
     height: obj.height,
   };
+}
+
+/** What an opening's part says of its frame's thickness, for the module. */
+function frameOfWire(params: readonly GdlParam[]): { frame: number; frameAsWall: boolean } {
+  const f = frameSetting(params);
+  return { frame: f.thickness, frameAsWall: f.asWall };
 }
 
 /** A run as the TypeScript makes it (its time is not kept: no part of the building model reads it). */

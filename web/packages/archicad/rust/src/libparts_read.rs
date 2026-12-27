@@ -537,7 +537,9 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         let width = read_f64(d, q + 0x1c)?;
         let height = read_f64(d, q + 0x24)?;
-        let along = read_f64(d, b + 0x0f)?;
+        // its middle's place; in 21 the edge's its anchor names
+        let edge = if fr.version == 21 { byte(d, b + 0x0c) as u8 as i8 } else { 0 };
+        let along = read_f64(d, b + 0x0f)? + if edge < 0 { width / 2.0 } else if edge > 0 { -width / 2.0 } else { 0.0 };
         let vertical = u16(d, b + 0x68);
         let stored = read_f64(d, b + 0x37)?;
         let sill = if vertical == 3 { stored - height } else { stored };

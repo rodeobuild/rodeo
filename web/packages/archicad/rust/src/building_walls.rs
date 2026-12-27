@@ -126,9 +126,7 @@ pub fn wall_outline(w: &Value) -> Result<Option<Vec<Vec<P>>>, String> {
 
 /// building.ts's openingCentre: where along its wall an opening's middle is, metres from the wall's begin.
 pub fn opening_centre(o: &Value) -> f64 {
-    let anchor = field(o, "anchor");
-    let width = field(o, "width");
-    field(o, "along") + if anchor < 0.0 { width / 2.0 } else if anchor > 0.0 { -width / 2.0 } else { 0.0 }
+    field(o, "along")
 }
 
 /// building.ts's lowestCorner: a flat roof's lowest-numbered outline corner (Archicad's vertex ids), mm; None when it

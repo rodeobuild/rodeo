@@ -19,7 +19,7 @@ use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
-use crate::gdl_host::{part_in, Library};
+use crate::gdl_host::{frame_setting, opening_stand, part_in, Library};
 use crate::geometry::FONT_SIZE;
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::{arch_read_of, files_of, host_read_of, host_read_without_objects, record_of};
@@ -279,8 +279,8 @@ pub fn doors_windows(
             let t = js::max(fnum(host.get("thickness")), 1.0);
             let corner: V3 = [at.x - (dir.x * width) / 2.0 - (n.x * t) / 2.0, at.y - (dir.y * width) / 2.0 - (n.y * t) / 2.0, sill];
             let category = if fnum(o.get("layer")) > 0.0 { setup.category_of(o.get("layer"))? } else { host.get("category").clone() };
-            // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up, the origin on
-            // that face at the middle of its foot
+            // its scripts' frame (opening_stand): x along the wall (reversed when mirrored), y across it, z up, the origin its
+            // reveal's depth inside the face that is measured from, at the middle of its foot
             // no library, no run (run_of gives None): the key and the part are built only where a library can run them
             let run = if runs.has_library() {
                 let key = opening_key(o, t, width, height, table);
@@ -289,9 +289,10 @@ pub fn doors_windows(
             } else {
                 None
             };
-            let out = if truthy(o.get("otherSide")) { P { x: -n.x, y: -n.y } } else { n };
-            let sign = if truthy(o.get("mirrored")) { -1.0 } else { 1.0 };
-            let frame = Frame { o: [at.x + (out.x * t) / 2.0, at.y + (out.y * t) / 2.0, sill], x: [dir.x * sign, dir.y * sign], y: [out.x, out.y] };
+            let way = opening_stand(truthy(o.get("otherSide")), truthy(o.get("refSide")), fnum(o.get("revealDepthFromSide")), frame_setting(&table.params(o)), t / MM);
+            let off = way.face * (t / 2.0 - way.depth * MM);
+            let across = way.y * if truthy(o.get("mirrored")) { -1.0 } else { 1.0 };
+            let frame = Frame { o: [at.x + n.x * off, at.y + n.y * off, sill], x: [dir.x * across, dir.y * across], y: [n.x * way.y, n.y * way.y] };
             // from here the setup is only read: its look, plan look and property rows
             let s: &Setup = setup;
             let look = |m: f64| look_of(s, m);
@@ -310,7 +311,8 @@ pub fn doors_windows(
                 let params = table.params(o);
                 let frame_paint = paint_of_param(s, &params, "gs_frame_mat", STAND_IN_FRAME_RGB)?;
                 let inside_paint = if kind == "door" { paint_of_param(s, &params, "gs_leaf_mat", STAND_IN_FRAME_RGB)? } else { paint_of_param(s, &params, "gs_glass_mat", STAND_IN_GLASS_RGB)? };
-                Some(stand_in_of(kind, &frame, width, height, t, &frame_paint, &inside_paint))
+                let face = Frame { o: [at.x + (n.x * way.y * t) / 2.0, at.y + (n.y * way.y * t) / 2.0, sill], x: frame.x, y: frame.y };
+                Some(stand_in_of(kind, &face, width, height, t, &frame_paint, &inside_paint))
             } else {
                 None
             };

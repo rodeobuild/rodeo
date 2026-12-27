@@ -52,7 +52,7 @@ import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { at3, partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
+import { openingStand, SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { AutotextSource } from "./pln.ts";
 import type { DrawnPictures, PicturePen } from "./drawingPictures.ts";
@@ -73,16 +73,16 @@ export function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<ty
   return partBodies(...a).filter((b) => b.xyz.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM));
 }
 
-/** The key a door's or window's run is shared by (archicadDoorsWindows): its library part's file and parameters, its thickness, width and height (mm), its sides; null with no library part. */
+/** The key a door's or window's run is shared by (archicadDoorsWindows): its library part's file and parameters, its thickness, width and height (mm), its sides, its reveal's depth (m); null with no library part. */
 export function openingRunKey(o: WallOpening, t: number, width: number, height: number): string | null {
   // the library part's parameters as JSON.stringify makes them (the module takes that text), then the key's parts in Rust
-  const key = wasm.call(500, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width, height, mirrored: o.mirrored, otherSide: o.otherSide });
+  const key = wasm.call(500, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width, height, mirrored: o.mirrored, otherSide: o.otherSide, refSide: o.refSide, reveal: o.revealDepthFromSide });
   return key === NO_WASM ? openingRunKeyTs(o, t, width, height) : (key as string | null);
 }
 
 /** openingRunKey in TypeScript (the module's op 500 gives the same key; it is the fallback). */
 export function openingRunKeyTs(o: WallOpening, t: number, width: number, height: number): string | null {
-  return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null;
+  return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}|${o.refSide}|${round(o.revealDepthFromSide)}` : null;
 }
 
 /** The key an object's or lamp's run is shared by: its library part's file and parameters; null with no library part. */
@@ -1441,11 +1441,13 @@ export function archicadDoorsWindows(
       const t = Math.max(host.thickness, 1);
       const corner: Vec = [at.x - (dir.x * width) / 2 - (n.x * t) / 2, at.y - (dir.y * width) / 2 - (n.y * t) / 2, sill];
       const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
-      // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up,
-      // the origin on that face at the middle of its foot
+      // its scripts' frame (openingStand): x along the wall (reversed when mirrored), y across it, z up, the origin its reveal's
+      // depth inside the face that is measured from, at the middle of its foot
       const run = runOf(o, openingRunKeyTs(o, t, width, height));
-      const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
-      const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
+      const way = openingStand(o, t / M);
+      const off = way.face * (t / 2 - way.depth * M);
+      const across = way.y * (o.mirrored ? -1 : 1);
+      const frame: PartFrame = { o: [at.x + n.x * off, at.y + n.y * off, sill], x: [dir.x * across, dir.y * across], y: [n.x * way.y, n.y * way.y] };
       const bodies = run ? partBodiesOf(run, frame, look) : [];
       // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
       const empty = !!run && !bodies.length && ranClean(run);
@@ -1454,7 +1456,7 @@ export function archicadDoorsWindows(
       // times its height or under 300 mm either way: then it stays a box of its size
       const stand =
         !bodies.length && !empty && width <= 3 * height && Math.min(width, height) >= 300
-          ? standInOf(kind, frame, width, height, t, {
+          ? standInOf(kind, { ...frame, o: [at.x + (n.x * way.y * t) / 2, at.y + (n.y * way.y * t) / 2, sill] }, width, height, t, {
               frame: paintOfParam(o.params, "gs_frame_mat", STAND_IN_FRAME_RGB),
               inside: paintOfParam(o.params, kind === "door" ? "gs_leaf_mat" : "gs_glass_mat", kind === "door" ? STAND_IN_FRAME_RGB : STAND_IN_GLASS_RGB),
             })
@@ -3688,9 +3690,9 @@ export function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt
   return [o, { x: o.x + dir.x * a, y: o.y + dir.y * a }, { x: o.x + dir.x * a + n.x * b, y: o.y + dir.y * a + n.y * b }, { x: o.x + n.x * b, y: o.y + n.y * b }];
 }
 
-/** Where along its wall an opening's middle is, metres from the wall's begin: `along` places its middle, or an edge when the anchor says so. */
+/** Where along its wall an opening's middle is, metres from the wall's begin. */
 export function openingCentre(o: WallOpening): number {
-  return o.along + (o.anchor < 0 ? o.width / 2 : o.anchor > 0 ? -o.width / 2 : 0);
+  return o.along;
 }
 
 /** A wall drawn as bodies, for the openings cut through it (see archicadBuilding's hosts). */

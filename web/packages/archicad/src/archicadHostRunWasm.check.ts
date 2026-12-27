@@ -16,10 +16,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ } from "@rodeo.build/format";
 import { readArchicad, type ArchicadRead } from "./read.ts";
-import { readGsm, type LibraryFile, type PlacedObject, type WallOpening } from "./libparts.ts";
+import { readGsm, type LibraryFile, type PlacedObject } from "./libparts.ts";
 import { makeLibrary, runPart, type Library, type Placeable, type PartRun } from "./gdl/host.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
 import { panelPartBodies } from "./building.ts";
+import { recordOf } from "./gdlRoute.ts";
 import { PartMaterials } from "./gdl/runtime.ts";
 import type { Railing, Stair } from "./structure.ts";
 import { wasm } from "./wasm.ts";
@@ -134,56 +135,6 @@ function readInput(arch: ArchicadRead): unknown {
     curtainWalls: (arch.structure.curtainWalls ?? []).map((w) => w.panels.map((p) => ({ guid: p.guid, polygon: p.polygon ? p.polygon.map((q) => [q.x, q.y, q.z]) : null }))),
     objects: arch.libparts.objects.map(objectPick),
     materials: (arch.attributes.buildingMaterials ?? []).map((b) => [b.index, b.surface ?? null]),
-  };
-}
-
-/** A placed part as the host's input: its own fields, its GDL parameters, and its numbers for the readers. */
-function recordOf(o: Placeable): unknown {
-  const opening = "wall" in o;
-  const params = o.params;
-  const base = {
-    opening,
-    guid: o.guid,
-    floor: o.floor,
-    libPart: o.libPart ? { fileName: o.libPart.fileName, mainGuid: o.libPart.mainGuid, revisionGuid: o.libPart.revisionGuid, subtype: o.libPart.subtype } : null,
-    lib: o.libPart ? { fileName: o.libPart.fileName, subtype: o.libPart.subtype } : null,
-    gdlParams: params.map((p) => ({ name: p.name, value: p.value, dims: p.dims })),
-    params: params.map((p) => [p.name, typeof p.value === "number" && Number.isFinite(p.value) ? p.value : null]),
-    mirrored: o.mirrored,
-  };
-  if (opening) {
-    const w = o as WallOpening;
-    return {
-      ...base,
-      owner: null,
-      pos: null,
-      angle: 0,
-      a: 0,
-      b: 0,
-      height: w.height,
-      wall: w.wall,
-      width: w.width,
-      along: w.along,
-      anchor: w.anchor,
-      sill: w.sill,
-      otherSide: w.otherSide,
-      reveal: w.reveal,
-      revealDepthFromSide: w.revealDepthFromSide,
-      jambDepth: w.jambDepth,
-      jambDepth2: w.jambDepth2,
-      jambDepthHead: w.jambDepthHead,
-      jambDepthSill: w.jambDepthSill,
-    };
-  }
-  const obj = o as PlacedObject;
-  return {
-    ...base,
-    owner: obj.owner ? [obj.owner.kind, obj.owner.guid] : null,
-    pos: [obj.position.x, obj.position.y, obj.position.z],
-    angle: obj.angle,
-    a: obj.a,
-    b: obj.b,
-    height: obj.height,
   };
 }
 

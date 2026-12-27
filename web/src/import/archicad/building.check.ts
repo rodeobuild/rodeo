@@ -1104,6 +1104,43 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   check(half?.length === 6 + 2, `a part-revolved shell is capped at both ends (${half?.length} faces)`);
 }
 
+// how doors and windows stand in their wall: a made-up part whose script draws its frame off its middle, 0.2 m along (0.3 where
+// its reveal is behind the frame), its frame's thickness into the wall, as high as its reveal is deep above 1 m
+{
+  const script = new TextEncoder().encode("LET w = 0.2\nIF WIDO_REVEAL_SIDE THEN w = 0.3\nBLOCK w, 1 + WIDO_SILL, WIDO_FRAME_THICKNESS\n");
+  const bytes = new Uint8Array(16 + script.length);
+  bytes.set(script, 16);
+  const file = { guid: "f", fileName: "Door.gsm", mime: "", bytes, gsm: { version: 43, signature: "GDLX", mainGuid: "", revisionGuid: "", ancestry: [], sections: [{ name: "3DSC", offset: 0, length: bytes.length }] } };
+  const params = [{ name: "gs_frame_thk", type: "length", code: 2, value: 0.06, dims: null, flags: 0 }];
+  const put = (guid: string, over: object): WallOpening => ({ ...libparts.doors[0], params, along: 2.5, revealDepthFromSide: 0.1, guid, id: guid, ...over }) as WallOpening;
+  const doors = [
+    put("right", {}),
+    put("left", { refSide: true }),
+    put("turned", { otherSide: true, refSide: true }),
+    put("turnedRight", { otherSide: true }),
+    put("mirrored", { mirrored: true }),
+    put("anchored", { anchor: -1 }),
+    put("deep", { revealDepthFromSide: 0.12 }),
+  ];
+  const m = archicadBuilding({ ...read, library: [file], libparts: { ...libparts, doors, windows: [] } } as unknown as ArchicadRead, "House.pla", palette, new Map());
+  /** a door's body: along the wall from its middle, across it (its faces at 0 and -300), and up from its sill */
+  const box = (k: number): string => {
+    const pts = facesOf(m.openings[k]!.bodies![0]!).flat();
+    const span = (a: number, off: number): string => {
+      const v = pts.filter((_, i) => i % 3 === a).map((x) => Math.round(x - off));
+      return `${Math.min(...v)}..${Math.max(...v)}`;
+    };
+    return `${span(0, 2500)} ${span(1, 0)} ${span(2, m.openings[k]!.sill)}`;
+  };
+  check(box(0) === "-200..0 -200..-140 0..1100", `a frame whose reveal is measured from the wall's right face, and that opens to it, starts its reveal's depth inside it (${box(0)})`);
+  check(box(1) === "-300..0 -160..-100 0..1100", `measured from the left face, it still faces right and starts as far inside the left one (${box(1)})`);
+  check(box(2) === "0..200 -160..-100 0..1100", `turned round, its start and its way along the wall turn with it (${box(2)})`);
+  check(box(3) === "0..300 -200..-140 0..1100", `turned round and measured from the right face (${box(3)})`);
+  check(box(4) === "0..200 -200..-140 0..1100", `mirrored, it is flipped along the wall only (${box(4)})`);
+  check(box(5) === box(0), `the anchor doesn't move it: its distance is its middle's (${box(5)})`);
+  check(box(6) === "-200..0 -180..-120 0..1120", `another reveal is another run of its scripts (${box(6)})`);
+}
+
 // where a beam's and a column's section stands on its line or point: by its anchor, either way round, and a profile by its
 // own origin (Archicad's own sections draw them so; the reader's cache has the height the wrong way round)
 {

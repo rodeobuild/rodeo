@@ -72,14 +72,14 @@ let handed = 0;
 let nonEmpty = 0;
 
 // openingRunKey and objectRunKey (the library part's parts as the routed functions build them)
-type Part = { libPart?: { fileName: string }; params: unknown; mirrored?: boolean; otherSide?: boolean };
+type Part = { libPart?: { fileName: string }; params: unknown; mirrored?: boolean; otherSide?: boolean; refSide?: boolean; revealDepthFromSide?: number };
 for (let i = 0; i < 4000; i++) {
-  const o: Part = { params: params(), mirrored: pick([true, false, undefined]), otherSide: pick([true, false, undefined]) };
+  const o: Part = { params: params(), mirrored: pick([true, false, undefined]), otherSide: pick([true, false, undefined]), refSide: pick([true, false, undefined]), revealDepthFromSide: pick([0, 0.1, 0.13, -0.01, 1 / 3, undefined]) };
   if (rand() < 0.8) o.libPart = { fileName: fileName() };
   const t = nums();
   const w = nums();
   const h = nums();
-  const open = { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width: w, height: h, mirrored: o.mirrored, otherSide: o.otherSide };
+  const open = { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width: w, height: h, mirrored: o.mirrored, otherSide: o.otherSide, refSide: o.refSide, reveal: o.revealDepthFromSide };
   const p = both(() => openingRunKeyTs(o as never, t, w, h), 500, open);
   const d = differ(p.rust, p.ts);
   check(d === "", `openingRunKey ${i}: ${d}`);
@@ -209,7 +209,7 @@ const time = (f: () => unknown, n: number): number => {
   return best;
 };
 const o = { libPart: { fileName: "door.gsm" }, params: { w: 900, h: 2100, type: "single" } } as never;
-const openIn = { libPart: true, fileName: "door.gsm", params: JSON.stringify({ w: 900, h: 2100, type: "single" }), t: 100, width: 900, height: 2100, mirrored: false, otherSide: true };
+const openIn = { libPart: true, fileName: "door.gsm", params: JSON.stringify({ w: 900, h: 2100, type: "single" }), t: 100, width: 900, height: 2100, mirrored: false, otherSide: true, refSide: false, reveal: 0.1 };
 const tsKey = time(() => openingRunKeyTs(o, 100, 900, 2100), 20000);
 const rsKey = time(() => wasm.call(500, openIn), 20000);
 const palette = Array.from({ length: 300 }, (_, k) => ({ index: k, css: `#${(k * 997 + 3).toString(16).padStart(6, "0").slice(-6)}` }));

@@ -8,7 +8,7 @@
 
 use crate::attributes::read_attributes;
 use crate::construction_openings::{construction_value, read_construction};
-use crate::gdl_host::{run_each, Library};
+use crate::gdl_host::{frame_setting, run_each, Library};
 use crate::libparts::{guid_hex, owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, PartTable};
 use crate::model_view_options::read_model_view_options_value;
@@ -425,6 +425,7 @@ pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
         .set("params", params_pairs(&table.params(o)))
         .set("mirrored", o.get("mirrored").clone());
     if opening {
+        let (frame, frame_as_wall) = frame_setting(&params_v);
         base = base
             .set("owner", Tree::Null)
             .set("pos", Tree::Null)
@@ -438,6 +439,9 @@ pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
             .set("anchor", o.get("anchor").clone())
             .set("sill", o.get("sill").clone())
             .set("otherSide", o.get("otherSide").clone())
+            .set("refSide", o.get("refSide").clone())
+            .set("frame", Tree::Num(frame))
+            .set("frameAsWall", Tree::Bool(frame_as_wall))
             .set("reveal", o.get("reveal").clone())
             .set("revealDepthFromSide", o.get("revealDepthFromSide").clone())
             .set("jambDepth", o.get("jambDepth").clone())

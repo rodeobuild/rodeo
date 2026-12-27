@@ -16,7 +16,7 @@ import type { Program } from "./ast.ts";
 // Every command module, so a part run sees all of them (commands.ts is the planner's list).
 import "./commands.ts";
 import type { ArchicadRead } from "../read.ts";
-import { gsmScript, type GdlParam, type GsmFile, type LibraryFile, type LibPartUse, type PlacedObject, type WallOpening } from "../libparts.ts";
+import { gsmScript, openingStand, type GdlParam, type GsmFile, type LibraryFile, type LibPartUse, type PlacedObject, type WallOpening } from "../libparts.ts";
 import { readPard, type PardParam } from "../pard.ts";
 import { componentAngle, componentGlobals } from "../componentGlobals.ts";
 import { wallTop } from "../construction.ts";
@@ -398,15 +398,16 @@ function globalsFor(part: Placeable, lib: Library, file: LibFile, context: 2 | 3
     // from the face it opens to (the reveal's depth), not its height: that is WIDO_SILL_HEIGHT.
     g.set("WIDO_SILL", w.revealDepthFromSide);
     g.set("WIDO_SILL_HEIGHT", w.sill);
-    g.set("WIDO_REVEAL_SIDE", w.otherSide ? 1 : 0);
+    const stand = openingStand(w, wall ? wall.thickness : 0.2);
+    g.set("WIDO_REVEAL_SIDE", stand.revealSide ? 1 : 0);
     g.set("WIDO_REVEAL_ON", w.reveal ? 1 : 0);
-    g.set("WIDO_ORIG_DIST", widoOrigDist(w, wall, w.width));
+    g.set("WIDO_ORIG_DIST", widoOrigDist(w, wall));
     g.set("WIDO_RIGHT_JAMB", w.jambDepth);
     g.set("WIDO_LEFT_JAMB", w.jambDepth2);
     g.set("WIDO_HEAD_DEPTH", w.jambDepthHead);
     g.set("WIDO_THRES_DEPTH", w.jambDepthSill);
     g.set("WIDO_ORIENTATION", 0);
-    g.set("WIDO_FRAME_THICKNESS", 0.05);
+    g.set("WIDO_FRAME_THICKNESS", stand.frame);
     g.set("WIDO_SUBFL_THICKNESS", 0);
   }
   if (extra?.globals) for (const [k, v] of extra.globals) g.set(k.toUpperCase(), v);
@@ -421,7 +422,7 @@ function variablesFor(file: LibFile, part: Placeable): Map<string, Value> {
   return vars;
 }
 
-/** The plan frame of an opening: its origin on the face it opens to, the wall's unit direction and the into-the-wall unit normal. */
+/** The plan frame of an opening (openingStand): its scripts' origin, their x along the wall (before any mirroring) and their z, into the wall. */
 interface OpeningFrame {
   readonly ux: number;
   readonly uy: number;
@@ -431,7 +432,7 @@ interface OpeningFrame {
   readonly oy: number;
 }
 
-function openingFrame(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number } | undefined, width: number): OpeningFrame | null {
+function openingFrame(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number } | undefined): OpeningFrame | null {
   if (!wall) return null;
   const dx = wall.end.x - wall.begin.x;
   const dy = wall.end.y - wall.begin.y;
@@ -439,17 +440,15 @@ function openingFrame(part: WallOpening, wall: { begin: { x: number; y: number }
   if (len === 0) return null;
   const ux = dx / len;
   const uy = dy / len;
-  // The opening's anchor: `along` is its begin edge (anchor -1), its end edge (1) or its middle (0).
-  const centreAlong = part.along + (part.anchor === -1 ? width / 2 : part.anchor === 1 ? -width / 2 : 0);
-  // Into the wall is the left normal, or the right one when the opening is cut to the wall's other side.
-  const side = part.otherSide ? 1 : -1;
-  const nx = (-uy * side);
-  const ny = (ux * side);
-  const half = wall.thickness / 2;
-  const cx = wall.begin.x + ux * centreAlong;
-  const cy = wall.begin.y + uy * centreAlong;
-  // The origin sits on the opening's face (z = 0), half a wall thickness out from the centreline.
-  return { ux, uy, nx, ny, ox: cx - nx * half, oy: cy - ny * half };
+  const stand = openingStand(part, wall.thickness);
+  // Into the wall is the way the scripts' z runs, against their plan y.
+  const nx = uy * stand.y;
+  const ny = -ux * stand.y;
+  const cx = wall.begin.x + ux * part.along;
+  const cy = wall.begin.y + uy * part.along;
+  // The origin is `depth` inside the face the reveal is measured from, half a wall thickness off the centreline.
+  const off = stand.face * (wall.thickness / 2 - stand.depth);
+  return { ux: ux * stand.y, uy: uy * stand.y, nx, ny, ox: cx - uy * off, oy: cy + ux * off };
 }
 
 /**
@@ -459,9 +458,9 @@ function openingFrame(part: WallOpening, wall: { begin: { x: number; y: number }
  * to the opening's origin, negative when the wall is convex from outside (its centre lies on the
  * into-the-wall side).
  */
-function widoOrigDist(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number; centre: { x: number; y: number } | null } | undefined, width: number): number {
+function widoOrigDist(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number; centre: { x: number; y: number } | null } | undefined): number {
   if (!wall?.centre) return 0;
-  const f = openingFrame(part, wall, width);
+  const f = openingFrame(part, wall);
   if (!f) return 0;
   const dx = wall.centre.x - f.ox;
   const dy = wall.centre.y - f.oy;
@@ -470,8 +469,8 @@ function widoOrigDist(part: WallOpening, wall: { begin: { x: number; y: number }
 }
 
 /** Where a door or a window stands: the centre of its opening on its wall's line, the wall's direction and into-the-wall normal. */
-function openingMat(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number } | undefined, width: number, story: number, plan: boolean): Mat | null {
-  const f = openingFrame(part, wall, width);
+function openingMat(part: WallOpening, wall: { begin: { x: number; y: number }; end: { x: number; y: number }; thickness: number } | undefined, story: number, plan: boolean): Mat | null {
+  const f = openingFrame(part, wall);
   if (!f) return null;
   const { ux, uy, nx, ny, ox, oy } = f;
   const xs = part.mirrored ? -1 : 1;
@@ -525,7 +524,6 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
   const vars = variablesFor(file, part);
   const partName = stripGsm(file.fileName);
   const wall = isOpening && (part as WallOpening).wall ? lib.read.construction.walls.find((x) => x.guid === (part as WallOpening).wall) : undefined;
-  const width = isOpening ? (part as WallOpening).width : (part as PlacedObject).a;
 
   // One drawing: the part's script for the drawing with its master in front (see scriptsOf), run as that
   // drawing, so the macros it calls run their script of the same kind.
@@ -578,10 +576,10 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
   const random = randomDraws() > draws;
 
   const place = isOpening
-    ? openingMat(part as WallOpening, wall, width, storyLevel(lib, part), false) ?? identity3()
+    ? openingMat(part as WallOpening, wall, storyLevel(lib, part), false) ?? identity3()
     : objectMat(part as PlacedObject, false, angle);
   const placeFlat = isOpening
-    ? openingMat(part as WallOpening, wall, width, storyLevel(lib, part), true) ?? identity3()
+    ? openingMat(part as WallOpening, wall, storyLevel(lib, part), true) ?? identity3()
     : objectMat(part as PlacedObject, true, angle);
   if (isOpening && !wall) warnings.set("opening without its wall", (warnings.get("opening without its wall") ?? 0) + 1);
 

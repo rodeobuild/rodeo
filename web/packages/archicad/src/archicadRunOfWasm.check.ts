@@ -232,6 +232,8 @@ const keyRecords = (() => {
       params,
       mirrored: pick([true, false, undefined]),
       otherSide: pick([true, false, undefined]),
+      refSide: pick([true, false, undefined]),
+      revealDepthFromSide: pick([0, 0.13, -0.01, 1 / 3, NaN, undefined]),
       width: pick([1.2, 0.9, 1e-9, 1234.5678, NaN, -0, 0]),
       height: pick([2.1, 1 / 3, NaN, 0]),
       position: { x: 1, y: 2, z: 3 },

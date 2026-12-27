@@ -21,15 +21,15 @@ fn has_lib_part(input: &Value) -> bool {
     matches!(input.get("libPart"), Value::Bool(true))
 }
 
-/// openingRunKey(o, t, width, height): `o.libPart ? `${fileName}|${params}|${round(t)}|${round(width)}|${round(height)}|${mirrored}|${otherSide}` : null`,
-/// with round as Math.round to thousandths. The input is {libPart, fileName, params, t, width, height, mirrored, otherSide}.
+/// openingRunKey(o, t, width, height): `o.libPart ? `${fileName}|${params}|${round(t)}|${round(width)}|${round(height)}|${mirrored}|${otherSide}|${refSide}|${round(reveal)}` : null`,
+/// with round as Math.round to thousandths. The input is {libPart, fileName, params, t, width, height, mirrored, otherSide, refSide, reveal}.
 pub fn open_run_key(input: &Value) -> Result<Value, String> {
     if !has_lib_part(input) {
         return Ok(Value::Null);
     }
     let round = |k: &str| js::round(input.get(k).as_f64().unwrap_or(f64::NAN) * 1000.0) / 1000.0;
     let key = format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
         template_text(input.get("fileName"))?,
         template_text(input.get("params"))?,
         js::num_to_string(round("t")),
@@ -37,6 +37,8 @@ pub fn open_run_key(input: &Value) -> Result<Value, String> {
         js::num_to_string(round("height")),
         template_text(input.get("mirrored"))?,
         template_text(input.get("otherSide"))?,
+        template_text(input.get("refSide"))?,
+        js::num_to_string(round("reveal")),
     );
     Ok(Value::Str(key))
 }

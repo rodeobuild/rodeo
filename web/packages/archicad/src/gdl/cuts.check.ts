@@ -132,6 +132,15 @@ const CUBE = "PRISM_ 5, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,-1";
   check(warnCount(warnings) === 0, `the boolean raises no warnings (got ${[...warnings.keys()].join(", ")})`);
 }
 {
+  // A window's frame: four members that touch at its corners, less the rebate a sash sits in (a 1 x 2 frame, 0.1 wide and
+  // 0.1 deep, the rebate 0.05 deep and 0.05 wide): 0.056 - (0.9 * 1.9 - 0.8 * 1.8) * 0.05 = 0.0425, and nothing across the light.
+  const bar = (x: number, y: number, w: number, h: number): string => `ADD ${x}, ${y}, 0\nBLOCK ${w}, ${h}, 0.1\nDEL 1\n`;
+  const frame = `GROUP "frame"\n${bar(0, 0.1, 0.1, 1.8)}${bar(0.9, 0.1, 0.1, 1.8)}${bar(0, 0, 1, 0.1)}${bar(0, 1.9, 1, 0.1)}ENDGROUP\n`;
+  const { model } = runGdl(`${frame}GROUP "rebate"\nADD 0.05, 0.05, 0.05\nBLOCK 0.9, 1.9, 0.1\nENDGROUP\nPLACEGROUP SUBGROUP("frame", "rebate")\n`);
+  const inLight = model.out.flatMap((b) => b.faces).some((f) => [0, 1].every((k) => f.pts.some((p) => p[k] < [0.5, 1][k]) && f.pts.some((p) => p[k] > [0.5, 1][k])) && f.pts.every((p) => near(p[2], 0.05, 1e-6)));
+  check(near(total(model.out), 0.0425, 1e-6) && !inLight, `SUBGROUP rebates a frame of four touching members, its light left open (got ${total(model.out).toFixed(6)}${inLight ? ", a sheet across it" : ""})`);
+}
+{
   // ADDGROUP of two 2-metre cubes shifted 1 along x: the union is 8 + 8 - 4 = 12.
   const big = "PRISM_ 5, 2, 0,0,15, 2,0,15, 2,2,15, 0,2,15, 0,0,-1";
   const { model } = runGdl(`GROUP "a"\n${big}\nENDGROUP\nGROUP "b"\nADDX 1\n${big}\nENDGROUP\nu = ADDGROUP("a","b")\nPLACEGROUP u\n`);

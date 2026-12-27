@@ -316,16 +316,18 @@ export interface WallOpening extends Placed {
   readonly wall: string | null;
   readonly width: number;
   readonly height: number;
+  /** its middle's place along the wall */
   readonly along: number;
   /** the sill height above `sillFrom`: its own story's level, or its wall's base (readArchicad makes them all its story's) */
   readonly sill: number;
   readonly head: number;
   readonly sillFrom: "story" | "wall";
   readonly mirrored: boolean;
-  /** opened to the wall's other side (AC_WIDO_REVEAL_SIDE) */
+  /** which way its scripts face: their y runs along the wall's left normal, or (false) against it */
   readonly otherSide: boolean;
+  /** which face its reveal is measured from: the wall's left one, or (false) its right one */
   readonly refSide: boolean;
-  /** -1, 0 or 1 as stored (which point of the opening `along` places) */
+  /** -1, 0 or 1 as stored: which of its points stays put when its width changes (`along` is its middle's place whatever it says) */
   readonly anchor: number;
   readonly reveal: boolean;
   readonly revealDepthFromSide: number;
@@ -336,6 +338,35 @@ export interface WallOpening extends Placed {
   readonly jambDepth2: number;
   /** the opening's marker (a Symb) */
   readonly marker: string | null;
+}
+
+/**
+ * How a door's or window's scripts stand in its wall. Their y runs along the wall's left normal (`y` 1) or against it (-1),
+ * and their x turns with it, so an unmirrored one is turned, never flipped over. Its reveal is measured from the wall's left
+ * face or its right one (`face` 1 or -1); when that face is on the scripts' -y side the reveal is behind the frame
+ * (`revealSide`, WIDO_REVEAL_SIDE), and Archicad moves the part by its frame's thickness as well. `depth` is how far inside
+ * that face their origin is, metres; `wall` is the wall's thickness, metres.
+ */
+export function openingStand(o: Pick<WallOpening, "otherSide" | "refSide" | "revealDepthFromSide" | "params">, wall: number): { y: 1 | -1; face: 1 | -1; revealSide: boolean; frame: number; depth: number } {
+  const revealSide = !!o.otherSide !== !!o.refSide;
+  const own = frameSetting(o.params);
+  const frame = own.asWall ? wall : own.thickness;
+  return { y: o.otherSide ? 1 : -1, face: o.refSide ? 1 : -1, revealSide, frame, depth: o.revealDepthFromSide + (revealSide ? frame : 0) };
+}
+
+/**
+ * What a part says of its frame's thickness (WIDO_FRAME_THICKNESS): as thick as the wall (gs_frame_wthk), or its gs_frame_thk in
+ * metres, 0 when it has none or keeps it hidden (the Japanese library's parts, which don't use it).
+ */
+export function frameSetting(params: readonly GdlParam[]): { thickness: number; asWall: boolean } {
+  let thickness = 0;
+  let asWall = false;
+  for (const p of params) {
+    const name = p.name.toLowerCase();
+    if (name === "gs_frame_thk") thickness = !(p.flags & 0x80) && typeof p.value === "number" && p.value > 0 ? p.value : 0;
+    else if (name === "gs_frame_wthk") asWall = !!p.value;
+  }
+  return { thickness, asWall };
 }
 
 export interface Skylight extends Placed {
@@ -1192,7 +1223,9 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
         if (B + 0x72 > fr.links.at) throw new Error("opening data runs short");
         const width = f64(d, q + 0x1c);
         const height = f64(d, q + 0x24);
-        const along = f64(d, B + 0x0f);
+        // its middle's place; in 21 the edge's its anchor names
+        const edge = fr.version === 21 ? (d[B + 0x0c] << 24) >> 24 : 0;
+        const along = f64(d, B + 0x0f) + (edge < 0 ? width / 2 : edge > 0 ? -width / 2 : 0);
         // the stored height is the sill's or (3) the head's, above the story (2) or the wall's base (0, 3)
         const vertical = u16(d, B + 0x68);
         const stored = f64(d, B + 0x37);

@@ -109,6 +109,11 @@ const cases: [string, (o: any, kind: "door" | "window") => any][] = [
   ["a door of no width", (o, k) => (k === "door" ? { ...o, width: 0 } : o)],
   ["a window of NaN height", (o, k) => (k === "window" ? { ...o, height: Number.NaN } : o)],
   ["a part with no library file", (o) => ({ ...o, libPart: undefined })],
+  ["a part turned to the wall's other side", (o) => ({ ...o, otherSide: !o.otherSide })],
+  ["a reveal measured from the wall's other face", (o) => ({ ...o, refSide: !o.refSide })],
+  ["a deep reveal, the part mirrored", (o) => ({ ...o, mirrored: !o.mirrored, revealDepthFromSide: 0.123 })],
+  ["a frame as thick as the wall", (o) => ({ ...o, refSide: !o.otherSide, params: [...o.params, { name: "GS_frame_wthk", type: "boolean", code: 5, value: true, dims: null, flags: 0 }] })],
+  ["a hidden frame thickness", (o) => ({ ...o, refSide: !o.otherSide, params: [...o.params, { name: "gs_frame_thk", type: "length", code: 2, value: 0.07, dims: null, flags: 0x90 }] })],
 ];
 
 for (const path of projects) {

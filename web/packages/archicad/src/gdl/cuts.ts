@@ -845,10 +845,10 @@ const KILLGROUP: Command = (rt, args) => {
   if (key !== null) rt.model.groups.set(key, []);
 };
 
-/** Every body of a group as one closed soup, or null when a body is open (a boolean needs closed operands). */
-function soupOf(bodies: readonly Body[]): Float64Array | null {
+/** The bodies of a group as closed soups, one each, or null when a body is open (a boolean needs closed operands). */
+function soupsOf(bodies: readonly Body[]): Float64Array[] | null {
   if (bodies.some((b) => !b.closed)) return null;
-  return trisOf(bodies.flatMap((b) => b.faces));
+  return bodies.map((b) => trisOf(b.faces));
 }
 
 type Op = "add" | "sub" | "isect";
@@ -870,6 +870,10 @@ function operate(rt: Runtime, args: readonly Expr[], op: Op): Value {
   return newGroup(rt, out);
 }
 
+/**
+ * The boolean of two groups' bodies. A difference and an intersection are taken of each body of the first group by itself:
+ * its bodies may touch (a window frame's four members, mitred or butted), and a soup with two faces back to back is no solid.
+ */
 function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: number): Body[] {
   const fallback = (): Body[] => {
     stats.fallbacks++;
@@ -878,21 +882,26 @@ function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: nu
     if (op === "sub") return b1.slice();
     return [];
   };
-  const s1 = soupOf(b1), s2 = soupOf(b2);
+  const s1 = soupsOf(b1), s2 = soupsOf(b2);
   if (!s1 || !s2) return fallback();
-  st.spend((s1.length + s2.length) / 9);
-  let res: { triangles: Float64Array } | null;
+  st.spend([...s1, ...s2].reduce((n, s) => n + s.length, 0) / 9);
+  const res: ({ triangles: Float64Array } | null)[] = [];
   try {
-    res = op === "add" ? unionMeshes([s1, s2]) : op === "sub" ? subtractMeshes(s1, [s2]) : intersectMeshes([s1, s2]);
+    if (op === "add") res.push(unionMeshes([...s1, ...s2]));
+    else if (op === "sub") for (const s of s1) res.push(subtractMeshes(s, s2));
+    else {
+      const tool = s2.length > 1 ? unionMeshes(s2) : { triangles: s2[0] };
+      for (const s of s1) res.push(tool && intersectMeshes([s, tool.triangles]));
+    }
   } catch (err) {
     st.warn(`group ${op}: ${(err as Error).message}`);
-    res = null;
+    return fallback();
   }
-  if (!res) return fallback();
+  if (res.some((x) => !x)) return fallback();
   stats.booleans++;
   const fb = materialId > 0 ? materialId : (b1[0]?.faces[0]?.material ?? 0);
-  const faces = meshFaces(res.triangles, [b1.flatMap((b) => b.faces), b2.flatMap((b) => b.faces)], fb);
-  return faces.length ? [{ faces, closed: true }] : [];
+  const sets = [b1.flatMap((b) => b.faces), b2.flatMap((b) => b.faces)];
+  return res.map((x) => ({ faces: meshFaces(x!.triangles, sets, fb), closed: true })).filter((b) => b.faces.length);
 }
 
 /** SWEEPGROUP and ISECTLINES are not built yet: the group comes back as its first operand, or empty. */
