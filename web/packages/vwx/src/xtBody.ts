@@ -8,7 +8,7 @@
 // a body, its regions, shells, faces, loops, fins, edges and vertices, with a plane under each face, a line
 // under each edge and a point under each vertex. Lengths are in units of 10 metres (1 mm is 1e-4).
 
-import { setF64, setU16, setU32, setU64, u16 } from "./bytes.ts";
+import { f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 
 /** A flat face: its outline, then its holes, each a ring of point indices, anticlockwise seen from the side it faces (holes clockwise). */
 export type FlatFace = readonly (readonly number[])[];
@@ -26,8 +26,11 @@ const HEAD = 0x50;
 const DIRECTORY = 0x5a;
 const SLOTS = 14;
 const FIRST_SECTION = 0xba;
+/** set at +0x51 of a closed body, not of a sheet */
+const SOLID_BIT = 0x08;
 const SEC_POINTS = 0;
 const SEC_EDGES = 13;
+const SEC_LINES = 14;
 const SEC_XT = 19;
 
 /** mm to the XT's lengths */
@@ -430,11 +433,125 @@ function edgesOf(body: FlatBody): [number, number][] {
   return out;
 }
 
+/** The bytes of a type-114 record's section `id`, or null without it. */
+function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
+  const slots = d.length > DIRECTORY + 6 ? u16(d, DIRECTORY) : 0;
+  const from = DIRECTORY + 6;
+  for (let i = 0; i < slots && from + 6 * i + 6 <= d.length; i++) {
+    if (u16(d, from + 6 * i) !== id) continue;
+    const at = from + u32(d, from + 6 * i + 2);
+    let end = from + u32(d, DIRECTORY + 2);
+    for (let k = 0; k < slots && from + 6 * k + 6 <= d.length; k++) {
+      const other = from + u32(d, from + 6 * k + 2);
+      if (other > at && other < end) end = other;
+    }
+    return end <= d.length && end > at ? d.subarray(at, end) : null;
+  }
+  return null;
+}
+
 /** Whether a type-114 record has a Parasolid part. */
 export function hasPart(d: Uint8Array): boolean {
   const slots = d.length > DIRECTORY + 6 ? u16(d, DIRECTORY) : 0;
   for (let i = 0; i < slots && DIRECTORY + 12 + 6 * i <= d.length; i++) if (u16(d, DIRECTORY + 6 + 6 * i) === SEC_XT) return true;
   return false;
+}
+
+/** The length in bytes of a type-114 record's Parasolid part, 0 without one. */
+export const partLength = (d: Uint8Array): number => sectionOf(d, SEC_XT)?.length ?? 0;
+
+/** Whether a type-114 record's edges are all straight, each with two points of its own, as flatBodyRecord writes them. */
+export function straightEdged(d: Uint8Array): boolean {
+  const runs = sectionOf(d, SEC_EDGES);
+  if (!runs || sectionOf(d, SEC_LINES)) return false;
+  for (let i = 0; 6 * i + 6 <= runs.length; i++) if (u16(runs, 6 * i) !== 2 || u32(runs, 6 * i + 2) !== 2 * i) return false;
+  return true;
+}
+
+/** The one flat face of a type-114 record that is a sheet, by its edges, or null when they don't make rings in a plane. */
+export function sheetOf(d: Uint8Array): FlatBody | null {
+  if (d.length <= DIRECTORY || (d[HEAD + 1] & SOLID_BIT) !== 0 || !straightEdged(d)) return null;
+  const ends = straightEdges(d);
+  const points: number[] = [];
+  const rings: number[][] = [];
+  const same = (i: number, j: number): boolean => Math.hypot(ends[i] - ends[j], ends[i + 1] - ends[j + 1], ends[i + 2] - ends[j + 2]) <= WELD;
+  // each ring's edges come one after another, each from where the last one ended
+  for (let i = 0; i < ends.length; ) {
+    const ring: number[] = [];
+    const first = i;
+    for (;;) {
+      ring.push(points.length / 3);
+      points.push(ends[i], ends[i + 1], ends[i + 2]);
+      const to = i + 3;
+      i += 6;
+      if (same(to, first)) break;
+      if (i >= ends.length || !same(to, i)) return null;
+    }
+    if (ring.length < 3) return null;
+    rings.push(ring);
+  }
+  const normal = rings.length ? unit(ringNormal(points, rings[0])) : null;
+  if (!normal) return null;
+  for (let i = 0; i < points.length; i += 3) {
+    if (Math.abs((points[i] - points[0]) * normal[0] + (points[i + 1] - points[1]) * normal[1] + (points[i + 2] - points[2]) * normal[2]) > FLAT_OFF) return null;
+  }
+  return { points, faces: [rings], solid: false };
+}
+
+/** The ends of a type-114 record's straight edges, two points each (x, y, z). */
+function straightEdges(d: Uint8Array): number[] {
+  const points = sectionOf(d, SEC_POINTS);
+  const out: number[] = [];
+  for (const id of [SEC_EDGES, SEC_LINES]) {
+    const runs = points && sectionOf(d, id);
+    if (!runs) continue;
+    for (let at = 0; at + 6 <= runs.length; at += 6) {
+      const first = 24 * u32(runs, at + 2);
+      if (u16(runs, at) !== 2 || first + 48 > points.length) continue;
+      for (let k = 0; k < 6; k++) out.push(f64(points, first + 8 * k));
+    }
+  }
+  return out;
+}
+
+/** how near a point of the XT is to an edge's end for the two to be one, in the XT's lengths: 0.01 mm */
+const SAME_POINT = 1e-6;
+
+/**
+ * Whether a type-114 record's Parasolid part is of the body its edges draw: each end of a straight edge is a point in it. An
+ * edit here moves a body's edges and leaves the part as it was, so a moved or stretched body's says where it used to be. A
+ * genuine body with round faces fails this too: the straight edges drawn on those are not edges of its part.
+ */
+export function partFits(d: Uint8Array): boolean {
+  const xt = sectionOf(d, SEC_XT);
+  const ends = xt ? straightEdges(d) : [];
+  if (!xt || !ends.length) return true;
+  const wanted = new Map<number, number[]>();
+  const cell = (x: number): number => Math.round(x / (2 * SAME_POINT));
+  for (let i = 0; i < ends.length; i += 3) {
+    const at = [ends[i] * XT_SCALE, ends[i + 1] * XT_SCALE, ends[i + 2] * XT_SCALE];
+    const list = wanted.get(cell(at[0]));
+    if (!list) wanted.set(cell(at[0]), at);
+    else if (!list.some((v, k) => k % 3 === 0 && v === at[0] && list[k + 1] === at[1] && list[k + 2] === at[2])) list.push(...at);
+  }
+  // the part's points are big-endian f64s at any place in it
+  const v = new DataView(xt.buffer, xt.byteOffset, xt.length);
+  for (let p = 0; p + 24 <= xt.length && wanted.size; p++) {
+    const x = v.getFloat64(p);
+    if (!(Math.abs(x) < 1e6)) continue;
+    const c = cell(x);
+    for (let k = c - 1; k <= c + 1; k++) {
+      const list = wanted.get(k);
+      if (!list) continue;
+      for (let i = 0; i < list.length; i += 3) {
+        if (Math.abs(list[i] - x) > SAME_POINT || Math.abs(list[i + 1] - v.getFloat64(p + 8)) > SAME_POINT || Math.abs(list[i + 2] - v.getFloat64(p + 16)) > SAME_POINT) continue;
+        list.splice(i, 3);
+        i -= 3;
+      }
+      if (!list.length) wanted.delete(k);
+    }
+  }
+  return wanted.size === 0;
 }
 
 /** The type-114 record of a flat-faced body, or null when its Parasolid part can't be written (xtOfBody). */
@@ -452,7 +569,7 @@ export function flatBodyRecord(body: FlatBody): Uint8Array | null {
   d[0x1f] = 0x40;
   d[0x38] = 1;
   d[HEAD] = 2;
-  d[HEAD + 1] = body.solid ? 0x0d : 0x05;
+  d[HEAD + 1] = body.solid ? 0x05 | SOLID_BIT : 0x05;
   const from = DIRECTORY + 6;
   setU16(d, DIRECTORY, SLOTS);
   setU32(d, DIRECTORY + 2, end - from);

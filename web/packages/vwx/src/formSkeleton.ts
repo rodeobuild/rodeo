@@ -28,11 +28,14 @@ const ALWAYS = ["33", "54", "55", "57", "65", "74", "79", "80", "88", "102", "10
 /** Those attached to every genuine class list, and its members. */
 const CLASS_LIST_AUX = ["76:OUER", "76:TMFH", "76:TSKS"];
 const CLASS_LIST_MEMBERS = ["78", "112", "76:VtlM", "76:LTLL", "76:LTLS", "76:LRTS"];
+/** and from 2026 on its phases */
+const PHASES = "76:LSHP";
 /** Those attached to every genuine layer. */
 const LAYER_AUX = ["76:mgpl", "76:ccDT", "76:ldom"];
 
 const NAME = 0x1a;
 const CLASS_LIST = 57;
+const VIEW = 43;
 const NAME_TABLE = 55;
 const LAYER = 31;
 const CLASS = 94;
@@ -68,6 +71,17 @@ function copyOf(node: FormNode, year: number): FormNode {
   const [data] = recordsForYear([node.data.slice()], 2026, year);
   if (data.subarray(0x38, 0x48).some((b) => b !== 0)) new Rec(data).guid = newGuid();
   return { data, aux: node.aux.map((n) => copyOf(n, year)), members: node.members.map((n) => copyOf(n, year)), end: node.end ? node.end.slice() : null };
+}
+
+/** The style of a type (102, 107, 127) a new 2026 drawing has. */
+export function blankStyle(type: number): FormNode {
+  return templates().nowForm.document.find((n) => typeOf(n.data) === type)!;
+}
+
+/** The view (43) of a new drawing, in the layout of `year`. */
+export function blankView(year: number): FormNode {
+  const list = templates().nowForm.document.find((n) => typeOf(n.data) === CLASS_LIST)!;
+  return copyOf(list.members.find((n) => kindOf(n.data) === "76:VtlM")!.aux.find((n) => typeOf(n.data) === VIEW)!, year);
 }
 
 const each = (nodes: readonly FormNode[], f: (n: FormNode) => void): void => {
@@ -131,6 +145,7 @@ function merged(ours: Uint8Array, base: Uint8Array, theirs: Uint8Array, from: nu
   return out;
 }
 
+const LAYER_SCALE = 0xf8;
 const PAGE_WIDTH = 0x190;
 const PAGE_HEIGHT = 0x198;
 /** a header as each blank has it in the drawing's own units */
@@ -176,7 +191,7 @@ function coloursOver(theirs: Uint8Array, ours: Uint8Array): Uint8Array {
 }
 
 /** The kinds of record every genuine drawing has that `form` hasn't, as sentences. */
-export function missingRecords(form: Form): string[] {
+export function missingRecords(form: Form, year: number): string[] {
   const out: string[] = [];
   const lacks = (nodes: readonly FormNode[], kinds: readonly string[], what: string): void => {
     const have = new Set(nodes.map((n) => kindOf(n.data)));
@@ -186,7 +201,7 @@ export function missingRecords(form: Form): string[] {
   const list = form.document.find((n) => typeOf(n.data) === CLASS_LIST);
   if (list) {
     lacks(list.aux, CLASS_LIST_AUX, "the class list has");
-    lacks(list.members, CLASS_LIST_MEMBERS, "the class list has among its members");
+    lacks(list.members, year >= 2026 ? [...CLASS_LIST_MEMBERS, PHASES] : CLASS_LIST_MEMBERS, "the class list has among its members");
   }
   for (const l of form.layers) if (typeOf(l.data) === LAYER) lacks(l.aux, LAYER_AUX, "a layer has");
   return out;
@@ -217,7 +232,7 @@ function filled(mine: readonly FormNode[], blank: readonly FormNode[], add: (n: 
 
 /** Puts in the records `form` lacks (above), and fills what the old blank left empty; returns the header it goes with. */
 export function completeSkeleton(header: Uint8Array, form: Form, names: Names, year: number): Uint8Array {
-  if (missingRecords(form).length === 0) return header;
+  if (missingRecords(form, year).length === 0) return header;
   const { now, old, nowForm, oldForm } = templates();
   const started = startedOld(form);
   // the blank's names under indices this drawing has free: None, the class every drawing has at 2, stays 2
@@ -256,6 +271,7 @@ export function completeSkeleton(header: Uint8Array, form: Form, names: Names, y
   const dimension = [...blankNames].find(([, v]) => v === "Dimension")?.[0];
   const hasDimension = list.members.some((n) => typeOf(n.data) === CLASS && names.names.get(u16(n.data, NAME)) === "Dimension");
   for (const b of blankList.members) {
+    if (kindOf(b.data) === PHASES && year < 2026) continue;
     const isDimension = typeOf(b.data) === CLASS && u16(b.data, NAME) === dimension;
     if (isDimension ? !hasDimension : !members.has(kindOf(b.data))) list.members.push(add(b));
   }
@@ -286,8 +302,13 @@ export function completeSkeleton(header: Uint8Array, form: Form, names: Names, y
   }
   const none = (of: Form): Uint8Array => of.document.find((n) => typeOf(n.data) === CLASS_LIST)!.members.find((n) => typeOf(n.data) === CLASS)!.data;
   for (const n of list.members) if (typeOf(n.data) === CLASS) n.data = merged(n.data, none(oldForm), none(nowForm), 0x50, n.data.length);
-  // the layer's name ends its record: past it the two needn't line up
-  for (const layer of form.layers) if (typeOf(layer.data) === LAYER) layer.data = merged(layer.data, oldForm.layers[0].data, blankLayer.data, 0x50, 0x2a2);
+  // the layer's name ends its record: past it the two needn't line up. Its scale is the drawing's, whatever either blank has.
+  for (const layer of form.layers) {
+    if (typeOf(layer.data) !== LAYER) continue;
+    const own = layer.data;
+    layer.data = merged(own, oldForm.layers[0].data, blankLayer.data, 0x50, 0x2a2);
+    if (layer.data !== own) layer.data.set(own.subarray(LAYER_SCALE, LAYER_SCALE + 8), LAYER_SCALE);
+  }
   const mm = findUnits(header) !== findUnits(inUnits(old.header, false));
   return merged(header, inUnits(old.header, mm), inUnits(now.header, mm), 0x2c, header.length);
 }

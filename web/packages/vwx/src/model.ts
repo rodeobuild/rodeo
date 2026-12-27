@@ -84,7 +84,7 @@ import { csgLimit } from "./csg.ts";
 import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { model3dByRuns, modelTreeByRuns } from "./model3dRuns.ts";
-import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
+import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, operandOf, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, classPairs, type Index, type IndexSource, type ModuleLayer, ObjectIndex, renamedBetween, type Within } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
@@ -2205,7 +2205,12 @@ export class Model implements VwxDocument {
   private vectorworksForm(activeLayer?: string | null): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
     const records = this.recs.map((r) => r.data);
     const active = activeLayer ? this.layerRecs.find((l) => guidOf(l) === activeLayer) : null;
-    const form = vectorworksForm(this.header, records, active?.data);
+    let byData: Map<Uint8Array, Rec> | undefined;
+    const form = vectorworksForm(this.header, records, active?.data, (d) => {
+      byData ??= new Map(this.recs.map((r) => [r.data, r]));
+      const r = byData.get(d);
+      return r ? operandOf(r, objectTriangles(this, r)) : null;
+    });
     return { ...form, same: form.records === records };
   }
 

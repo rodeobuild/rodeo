@@ -872,7 +872,9 @@ of drawn geometry in their aux part, so drawn types (2, 3, 5, 6, 10, 11, 14,
   attributes and material, an identity frame, and as its plan and 3D box
   the bounds of what the 3D view draws of its operands (of the first alone
   for a subtraction); the operands follow its TDMD records in stacking
-  order, the backmost first. Like a new extrude it has no body.
+  order, the backmost first. Like a new extrude it has no body until it is saved as
+  .vwx: every genuine solid (84) has one, so saving works out what the operands make and
+  writes it, where its triangles close (`completeSolid`, formObjects.ts).
 * A new point cloud (Rodeo's own, 2026-12-21) is a plug-in object (86) of
   the plug-in "Rodeo Point Cloud", made as any new plug-in object is (its
   matrix at +0xf0, its parameter record), holding one more aux record (76)
@@ -924,10 +926,11 @@ Vectorworks is known to need.
 * **A terminator** is 0x58 bytes.
 * **The document list** always has 33, 54, 55, 57, 65, 74, 79, 80, 88, 102, 107, 124,
   127 and the dictionaries NCLS, NCVS, NDCD, lgdr, lpVU, ocwr, olts, orwr, pOfW, shsm,
-  spVU, tsBD, vrpd and xsae; from 2021 NCSW and TCMB, from 2023 1CFI, oxdr and rOSC,
-  from 2026 LSHP.
+  spVU, tsBD, vrpd and xsae; from 2021 NCSW and TCMB, from 2023 1CFI, oxdr and rOSC.
 * **The class list (57)** always has aux OUER, TMFH and TSKS (TCMB from 2021) and
-  members 78, 94, 112, VtlM, LTLL, LTLS and LRTS. Record formats, textures, line
+  members 78, 94, 112, VtlM, LTLL, LTLS and LRTS, from 2026 LSHP too (the phases: its
+  aux records are tagged SAHP, each with a name index). None (2) is the first class.
+  Record formats, textures, line
   types, gradients and worksheets are its members, not its aux records; hatches (66)
   are members of the hatch list (65).
 * **A layer** always has aux mgpl, ccDT and ldom, and a name index of its own.
@@ -939,12 +942,13 @@ Vectorworks is known to need.
   372; 86 is 360, 458, 431, 433, 433.
 * **What an object has attached** (from 2022; "or" where a few have the other):
   5 ldom; 21 ldom or IhPO; 11 something, nearly always ccDT, ldom and SCDT; 16 lacs, a
-  group (11) tagged `paws`, ldom, ccDT and SCDT; 24 and 34 SCDT and ttwr; 25 ttwr; 38 a
+  group (11) tagged `paws`, ldom, ccDT and SCDT; 24 and 34 SCDT and ttwr; 38 a
   42, SCDT and ttwr; 40 ttwr, or ccDT and ldom; 68 a group, nbSO, ccDT, ldom and ttwr;
   81 svwr; 84 SCDT, a body (114) and ttwr; 86 a 48, ldom, ccDT and ttwr; 116 ldom;
   122 ndpv.
 * **A body (114)** has a Parasolid part (section 19), but for those of a dictionary
-  (76) and of a dimension style (111).
+  (76) and of a dimension style (111). Bit 0x08 at +0x51 says it is closed, not a sheet.
+  Its lengths are in units of 10 m (1 mm is 1e-4).
 
 **Tagged dictionaries (`TDMD`)**, all 33,253 of them read this way: +0x50 `TDMD`, u16 5,
 the tag, +0x5a u16 count, +0x5c u32 size, +0x60 count × (u16 key, u32 offset from
@@ -961,6 +965,59 @@ sometimes keeps the old numbers, as one moved in Rodeo does.
 **A multiple extrude's 42** (seen for two outlines of n corners each): the head
 `02000000 02000101 00010101 0001`, +0x1b 0x0c, u16 n, 2, 2n, then for each corner the
 second outline's (x, y, high z) and the first's (x, y, low z); its aux is `r33d`.
+
+#### What a drawing says of its layers and classes
+
+Three kinds of record name layers and classes by their name index (+0x1a), away from the
+layers and classes themselves. In all 365 files here that Vectorworks saved from 2020 to
+2027 they agree with them (measured 2026-12-27; `formViews.ts` makes a saved file's agree).
+
+* **The drawing's view (43)** is the first record attached to the class list's member
+  VtlM; a second 43 there, and those under 51s, are saved views. At +0x130 (+0x142
+  from 2025, after 18 zeros): **u32 the active layer, u32 the active class**, from
+  2026 **u32 the current phase** (an SAHP record), u16 flags (0x3c42, 0x0842, 0x1442,
+  0x3842 seen), then `u16 count` and (u32 index, u8 how it shows: 0, 2 or 255) for
+  each layer, the same for each class, and the record ends. The first view lists every
+  layer and every class of the drawing, once each and in the drawing's own order, and
+  the layer it names is the one flagged active (+0x1f). A saved view may have 0 for
+  the layer or class and may miss one made since; it never lists one there isn't.
+  In 2018 and 2019 the lists are laid out as u32 the count of classes, u32 where the
+  classes begin (in that format's own record, whose head is 8 bytes shorter), the
+  layers, the classes, each made even with a zero; a drawing saved for 2018 and for
+  2022 comes out the same byte for byte.
+* **OUER**, attached to the class list, holds what is picked in the palettes: at +0x68
+  and again after it, `u16 1, u32 size, u32 2, u16 type (31 layers, 94 classes), u32 4,
+  u32 count, (u32 4, u32 index) each, u32 0`; the u32s at +0x56 and +0x60 are the bytes
+  left after +0x54 and +0x5e. It names one layer and one class there is at the least,
+  mostly the active ones; one file names a deleted class besides.
+* **A viewport's** lists (§7) may miss layers and classes, but never have one there isn't.
+
+A drawing Rodeo began before 2026-12-05 had no view and no OUER at all, and until
+2026-12-27 a layer or class made or deleted in Rodeo didn't reach the view's lists.
+
+#### Records of an older layout
+
+A file of Vectorworks 2019 or before opens in Rodeo as a 2026 drawing whose records keep
+the layout they had about 2021 (`legacy.ts`), which Rodeo reads as well as today's.
+Vectorworks goes by the year in the header, so `formLayouts.ts` lays them out as that
+year has them when the drawing is saved (from 2023 on): the steps of §1.5 run the other
+way, for 16, 31, 43, 69, 71, 86, 102, 107, 122, 127 and the lists 54, 65 and 78. The
+2022 saves of the corpus's four cases come out as Vectorworks' 2026 saves of them.
+
+* **Styles (102 slab, 107 slab plug-in, 127 wall)** by year, the default's body in bytes:
+  72 to 2017, 74 from 2018 to 2021, 450 in 2022, 683 in 2023, 729 in 2024 and 2025,
+  749 in 2026, 754 in 2027; a wall style has a layer's worth more for each of its layers
+  (84 in 2022, 88 after): 837 for the default in 2026. The old bodies have the thickness (f64)
+  at +0x0c, and 127 a second f64 (1000) at +0x38; from 2022 the thickness is at +0x0b and
+  127's second f64 58 bytes from the end. Four lists of a wall style, `u16 count` and 22
+  bytes a layer with 2 between two lists, start at +0x27e in 2026. An old style is given
+  a new drawing's 2026 body with its own thickness and number of layers: the pens and fills in the
+  old bytes aren't worked out, so those come out as the default's.
+* **Lists (54, 57, 65, 78)** are 156 bytes: after the common fields 24 zeros, an empty box, 4 zeros, two
+  pointers. Read from an older file they lack the u32 at +0x88 (152), or are 136.
+* **A slab (71)** has 39 zeros more at its end from 2023 on (270 bytes before, 309
+  after); likely, as no slab is here saved both ways.
+* The texts of `frew`, `lsew` and `lwew` are UTF-16 from 2018, 8-bit before.
 
 Rodeo's own blank from before 2026-12-05 had 11 records: its class list and layer
 said they had aux records and had none, and most of the document list was missing.
@@ -1714,8 +1771,8 @@ are drawn face by face with each face's own colour and texture. A design
 layer's elevation is not added to what it holds: objects are saved at their
 heights in the model (§5).
 
-**A plain wall** (what Rodeo writes, unconfirmed in Vectorworks; a drawing with
-none to copy starts from it). A 256-byte wall record holding only the fields
+**A plain wall** (what Rodeo draws with; a drawing with none to copy starts from
+it. Saved as .vwx it becomes the wall below). A 256-byte wall record holding only the fields
 named in §4 under 68 (the demos' are over 2,000 bytes, most of it not understood), with a
 filled polygon for its plan drawing and a group holding one body: 12 straight
 edges, each with its own two points in section 0, entered in section 14, and no
@@ -1733,6 +1790,24 @@ style: what the layers are called and made of is kept in a "Rodeo Wall" data
 record attached to the wall (Type, Layers, Side). Joins, cut ends, splits and
 openings treat each polygon and each group's body as they treat a plain
 wall's one.
+
+**A plain wall as Vectorworks has it** (`formWalls.ts`, 2023 to 2027; built since
+2026-12-27 round every plain wall Rodeo saves, and equal byte for byte, from the line on,
+to the corpus's straight wall in 2027 and 2023; not opened in Vectorworks). Its record
+after the fields of §4 (to +0xf7): `u32 style, u8, u32`, in 2027 four zeros, two flags (1
+in 2026 and 2027, 0 before), in 2027 a zero, `f64 1000`, from 2024 `u16 1` and the
+closure's name (u32 length, UTF-16 "Wall Closure-1"), its settings (557 bytes, then four
+lists of `u16 count` and 22 bytes a layer, 2 between two), the name again, ten texts
+(u32 length each, of the style; empty here), `u16 count` and the breaks. That is 2,262
+bytes in 2027, 2,257 in 2026 and 2,183 in 2023 for one layer, and 88 for each more. Its aux
+records: a group of the plan's outline, its layers (69), `lwew` (785 bytes and 39 for each
+layer more), nbSO, ccDT, ldom, ttwr and a group of the layers' solids; its members the plan
+(a polygon a layer, without a pen, then a line a side) and a solid (84) a layer with its
+body. A layer (69) of 296 bytes has its two edges at +0xec and +0xf4 of the record for the
+first, measured from the line. A door or window's break holds the wall's settings again.
+Which walls join which (110, 116) isn't written, so Vectorworks may square a mitre
+when it next draws the wall. A 2022 file's walls (1,728 bytes) are not worked out; saved for
+2022 or before, a wall stays Rodeo's plain one.
 
 **Walls in 3D** (confirmed, 2023 and 2026). A wall (68) holds its 3D twice:
 a group child (11) of bodies, per component one solid plus zero-thickness
@@ -1870,8 +1945,9 @@ coordinates), so their 3D boxes take the stretch by their corners. A lift
 frames bare too and raises their 3D boxes, their bodies going up with the
 wall's: Vectorworks keeps them bare at any elevation (15 of the 2023 demo's
 19 wall kinds Rodeo can copy are on raised layers). The
-copy's name is cleared and its class set; its aux records and the bodies'
-Parasolid sections stay the template's. Untested in Vectorworks.
+copy's name is cleared and its class set; its aux records stay the template's, and a
+body's Parasolid part is written again on saving when it is one Rodeo wrote (flat faces,
+as long as the new edges make), else it stays the template's. Untested in Vectorworks.
 **Openings in walls** (the Dover Dam demos of 2023 to 2026 and a reported 2022
 house; likely, and nothing Rodeo writes of it has been opened in Vectorworks).
 A door, window or symbol set in a wall is a plug-in object (86) or symbol
@@ -1977,8 +2053,8 @@ it runs just outside on either side, carried straight across; a layer that
 differs on the two sides is left rather than guessed. The piece is built
 again from its outlines and joined to what was kept (points within 0.01 mm
 made one, sides split where another's corner lies on them). The result is
-written back as a body of straight edges with no Parasolid section, as a plain
-wall's is (§7), where those edges give the solid back when read: its faces
+written back as a body of straight edges (its Parasolid part is made from them on saving,
+`xtBody.ts`), as a plain wall's is (§7), where those edges give the solid back when read: its faces
 come from its edges, an edge wherever two faces meet at more than 0.1°. Where
 they don't (faces that never met edge to edge), Rodeo keeps the component as a
 mesh in its solid addition in the body's place, in the solid's own frame: a

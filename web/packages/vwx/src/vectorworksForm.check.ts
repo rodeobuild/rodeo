@@ -6,19 +6,25 @@
 // what its files hold.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { whitePng } from "./builtins.ts";
-import { u16, u32, u64 } from "./bytes.ts";
+import { f64, setF64, setU16, setU64, u16, u32, u64 } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
-import { formFaults, readForm, typeOf } from "./formTree.ts";
-import { kindOf } from "./formSkeleton.ts";
+import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
+import { toYear } from "./formLayouts.ts";
+import { blankStyle, kindOf } from "./formSkeleton.ts";
+import { completeWall } from "./formWalls.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
-import { joinRecordBytes, splitRecords } from "./records.ts";
-import type { EditSession, Pt } from "./types.ts";
+import { objectTriangles } from "./model3d.ts";
+import { joinRecordBytes, type Rec, splitRecords } from "./records.ts";
+import type { EditSession, NewViewport, Pt } from "./types.ts";
+import { plainWallTemplate } from "./wallLayers.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
-import { madeHeader } from "./yearExport.ts";
+import { partFits } from "./xtBody.ts";
+import { fileYear, madeHeader, recordsForYear } from "./yearExport.ts";
 import { exportForAnyYear } from "./oldYearExport.ts";
 import { VWX_EXPORT_YEARS } from "./info.ts";
 
@@ -33,9 +39,21 @@ const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length &&
 
 const previews = (): Map<number, Uint8Array> => new Map([[256, whitePng(256, 256)], [64, whitePng(64, 64)]]);
 const designLayer = (s: EditSession): string => s.doc.layers().find((l) => l.kind === "design")!.id;
+/** a viewport at 1:50 that shows `layers` */
+const viewOf = (...layers: string[]): NewViewport => ({ scale: 50, box: { x0: -50, y0: -50, x1: 50, y1: 50 }, at: P(500, 250), layers: layers.map((id) => ({ id, visibility: "visible" as const })), classes: [] });
 const newDrawing = (): EditSession => openVwx(blankDrawing("mm"), "check.vwx");
 
 // ---- a drawing of each kind of resource and object ------------------------------------------------------------
+
+/** walls 2.7 m high: of one 200 mm layer, and of three whose tops and bottoms differ */
+const PLAIN = "plain-wall:200:2700";
+const LAYERED = plainWallTemplate(2700, [
+  { color: "#b06040", thickness: 100 },
+  { color: "#e0d080", thickness: 50, topOffset: 40 },
+  { color: "#d0d0d0", thickness: 150, bottomOffset: -150 },
+]);
+/** An opening 900 wide and 2100 high in wall `w`, with a plug-in object of its own set in it. */
+const door = (s: EditSession, w: string, at: Pt): string => s.addWallInsert(w, "Check Door", [{ name: "Width", type: 7, value: 900 }], {}, at, { x0: -450, x1: 450, z0: 0, z1: 2100 });
 
 const rect = (s: EditSession, l: string): string => s.addObject(l, { kind: "rect", x0: 0, y0: 0, x1: 1000, y1: 500 });
 
@@ -93,6 +111,28 @@ const KINDS: readonly (readonly [string, (s: EditSession, layer: string) => void
     s.addObject(l, { kind: "light", at: P(1000, 0), z: 2500, light: "spot" });
   }],
   ["a plug-in object", (s, l) => void s.addCamera(l, [0, 0, 1600], [5000, 5000, 1600])],
+  ["solids added and subtracted", (s, l) => {
+    const box = (x0: number, y0: number, x1: number, y1: number, height: number): string => s.extrudeObjects([s.addObject(l, { kind: "rect", x0, y0, x1, y1 })], height)[0];
+    s.combineSolids([box(0, 0, 1000, 500, 300), box(500, 250, 1500, 900, 500)], false);
+    s.combineSolids([box(3000, 0, 4000, 500, 300), box(3500, 250, 4500, 900, 500)], true);
+  }],
+  ["a wall", (s, l) => void s.addWall(l, P(0, 0), P(4000, 0), PLAIN)],
+  ["a wall askew", (s, l) => void s.addWall(l, P(100, 200), P(-2900, 4200), PLAIN)],
+  ["walls that meet", (s, l) => {
+    const a = s.addWall(l, P(0, 0), P(4000, 0), PLAIN);
+    const b = s.addWall(l, P(4000, 0), P(4000, 3000), PLAIN, undefined, { before: a });
+    const c = s.addWall(l, P(4000, 3000), P(0, 3000), PLAIN, undefined, { before: b });
+    s.addWall(l, P(0, 3000), P(0, 0), PLAIN, undefined, { before: c, after: a });
+    const at = s.wallJoinAt(l, P(2000, 100), 200)!;
+    s.addWall(l, at.at, P(2000, 2900), PLAIN, undefined, { before: at.id });
+  }],
+  ["a wall of layers", (s, l) => void s.addWall(l, P(0, 0), P(4000, 0), LAYERED)],
+  ["a door in a wall", (s, l) => void door(s, s.addWall(l, P(0, 0), P(4000, 0), PLAIN), P(2000, 0))],
+  ["two doors in a wall of layers", (s, l) => {
+    const w = s.addWall(l, P(0, 0), P(6000, 0), LAYERED);
+    door(s, w, P(1500, 0));
+    door(s, w, P(4500, 0));
+  }],
 ];
 
 for (const [name, draw] of KINDS) {
@@ -106,6 +146,72 @@ for (const [name, draw] of KINDS) {
   if (kept.length !== recordsOf(out).length) check(before.length > 0, "  the rules find what Rodeo's own records lack");
   const again = openVwx(out, "check.vwx").doc;
   check(same(again.toVectorworksBytes(), out), `${name}: opened again and saved, the same file`);
+}
+
+// ---- walls and solids keep their shape, and what an edit does to a saved one ----------------------------------
+
+/** The volume of object `r`'s own triangles, mm³ × 10⁶, without the doors set in it, and the box round them. */
+function shapeOf(s: EditSession, r: Rec): string {
+  let six = 0;
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const { owner, triangles: t } of objectTriangles(s.doc as unknown as Parameters<typeof objectTriangles>[0], r)) {
+    if (owner.type === 86 || owner.type === 41) continue;
+    for (let i = 0; i < t.length; i += 9) {
+      const [a, b, c, d, e, f, g, h, k] = t.slice(i, i + 9);
+      six += a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+    }
+    for (let i = 0; i < t.length; i++) {
+      box[i % 3] = Math.min(box[i % 3], t[i]);
+      box[3 + (i % 3)] = Math.max(box[3 + (i % 3)], t[i]);
+    }
+  }
+  return `${Math.round(six / 6e6)} ${box.map(Math.round).join(",")}`;
+}
+const recsOf = (s: EditSession, type: number): Rec[] => (s.doc as unknown as { recs: Rec[] }).recs.filter((r) => r.type === type);
+const shapesOf = (s: EditSession): string => recsOf(s, 68).map((r) => shapeOf(s, r)).join(" | ");
+const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(bytes).header, recordsOf(bytes));
+
+{
+  const wall = (s: EditSession): string => recsOf(s, 68)[0].guid;
+  const doorOf = (s: EditSession): string => recsOf(s, 86)[0].guid;
+  const EDITS: readonly (readonly [string, readonly string[], (s: EditSession) => void])[] = [
+    ["left alone", ["a wall", "a wall askew", "walls that meet", "a wall of layers", "a door in a wall", "two doors in a wall of layers"], () => undefined],
+    ["stretched", ["a wall", "walls that meet", "a wall of layers", "a door in a wall"], (s) => s.setWallLine(wall(s), P(-1000, 0), P(4000, 0))],
+    ["made higher", ["a wall", "a wall of layers", "a door in a wall"], (s) => s.setWallHeights(wall(s), 0, 3000)],
+    ["moved", ["a wall", "a door in a wall"], (s) => s.moveObjects([wall(s)], 500, 500)],
+    ["split", ["a wall", "a wall of layers"], (s) => void s.splitWall(wall(s), P(1500, 0))],
+    ["its door moved", ["a door in a wall", "two doors in a wall of layers"], (s) => s.moveWallInsertTo(doorOf(s), wall(s), P(3000, 0))],
+    ["its door deleted", ["a door in a wall", "two doors in a wall of layers"], (s) => s.deleteObjects([doorOf(s)])],
+    ["another wall joined to it", ["a wall", "a wall of layers"], (s) => {
+      const at = s.wallJoinAt(designLayer(s), P(4000, 0), 200)!;
+      s.addWall(designLayer(s), at.at, P(4000, 3000), PLAIN, undefined, { before: at.id });
+    }],
+  ];
+  for (const [what, names, edit] of EDITS) {
+    for (const name of names) {
+      const draw = KINDS.find(([k]) => k === name)![1];
+      const kept = newDrawing();
+      draw(kept, designLayer(kept));
+      const saved = openVwx(kept.doc.toVectorworksBytes(), "check.vwx");
+      edit(kept);
+      edit(saved);
+      check(shapesOf(saved) === shapesOf(kept), `${name}, saved, opened and ${what}: the same shape as one never saved`);
+      const out = saved.doc.toVectorworksBytes();
+      const wrong = linted(out);
+      const stale = recordsOf(out).filter((d) => d[0x19] === 114 && !partFits(d)).length;
+      check(wrong.length === 0 && stale === 0, `  saved again, it keeps to the rules and its bodies are where they are drawn${wrong.length || stale ? ` (${stale} aren't; ${wrong.slice(0, 3).join("; ")})` : ""}`);
+      check(shapesOf(openVwx(out, "check.vwx")) === shapesOf(kept), "  and is still that shape");
+    }
+  }
+}
+
+{
+  // boxes 1000 × 500 × 300 and 1000 × 650 × 500 that share 500 × 250 × 300
+  const s = newDrawing();
+  KINDS.find(([k]) => k === "solids added and subtracted")![1](s, designLayer(s));
+  const saved = openVwx(s.doc.toVectorworksBytes(), "check.vwx");
+  const solids = recsOf(saved, 84).filter((r) => r.parent?.type === 31);
+  check(solids.map((r) => shapeOf(saved, r)).join(" | ") === "438 0,0,0,1500,900,500 | 113 3000,0,0,4000,500,300", "solids added and subtracted are saved with the body the two make");
 }
 
 // ---- a drawing started from Rodeo's old blank ------------------------------------------------------------------
@@ -126,6 +232,7 @@ for (const [name, draw] of KINDS) {
   const doc = openVwx(out, "old.vwx").doc;
   const l = doc.layers().find((x) => x.kind === "design")!;
   const drawn = doc.objects(l.id).find((o) => o.id === rect);
+  check(l.scale === s.doc.layers()[0].scale, "its layer is at the scale it was");
   check(doc.layers().length === 1 && l.name === s.doc.layers()[0].name && drawn !== undefined, "its layer and rectangle are still there");
   check(drawn?.attrs?.fillPattern === 1 && doc.color(drawn.attrs.fillBack).toLowerCase() === "#c86432", "the rectangle keeps the colour the person picked");
   check(doc.classes().some((c) => c.name === "Old Class"), "and the class they made");
@@ -177,6 +284,140 @@ for (const [name, draw] of KINDS) {
   }
 }
 
+// ---- what a drawing says of its layers and classes ---------------------------------------------------------------
+
+{
+  const LAYER_AT = 0x142;
+  const nameOf = (d: Uint8Array): number => u16(d, 0x1a);
+  const view = (bytes: Uint8Array): Uint8Array => recordsOf(bytes).find((d) => d[0x19] === 43)!;
+  /** the indices a view lists after its own fields: its layers, then its classes */
+  const listed = (d: Uint8Array): number[][] => {
+    const layers = u16(d, 0x150);
+    const at = 0x152 + 5 * layers;
+    return [Array.from({ length: layers }, (_, i) => u32(d, 0x152 + 5 * i)), Array.from({ length: u16(d, at) }, (_, i) => u32(d, at + 2 + 5 * i))];
+  };
+  const named = (bytes: Uint8Array, type: number): number[] => recordsOf(bytes).filter((d) => d[0x19] === type).map(nameOf);
+  const agrees = (bytes: Uint8Array): boolean => listed(view(bytes)).map(String).join("|") === [named(bytes, 31), named(bytes, 94)].map(String).join("|");
+
+  const s = newDrawing();
+  const first = designLayer(s);
+  const upper = s.createLayer("Upper", "design", 100);
+  s.createClass("Walls-Outside");
+  rect(s, first);
+  const sheet = s.createLayer("S-1", "sheet");
+  s.createViewport(sheet, viewOf(first, upper));
+  const kept = s.doc.toBytes();
+  check(!agrees(kept) && lintVectorworks(readContainer(kept).header, recordsOf(kept)).some((w) => w.includes("list its layers")), "as Rodeo keeps a drawing, its view lacks the layers and classes made here, and that is found");
+  const out = s.doc.toVectorworksBytes(upper);
+  check(agrees(out), "saved, its view lists every layer and class in their order");
+  check(u32(view(out), LAYER_AT) === named(out, 31)[recordsOf(out).filter((d) => d[0x19] === 31).findIndex((d) => (d[0x1f] & 1) !== 0)], "and names the layer that is active");
+  const saved = openVwx(out, "check.vwx");
+  saved.deleteClass(saved.doc.classes().find((c) => c.name === "Walls-Outside")!.index);
+  saved.deleteLayer(upper);
+  const less = saved.doc.toVectorworksBytes();
+  const wrong = linted(less);
+  check(agrees(less) && wrong.length === 0, `with a layer and a class deleted, neither it nor the viewport lists them${wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""}`);
+}
+
+// ---- records in an older year's layout ---------------------------------------------------------------------------
+
+{
+  // a drawing as one read from an old file is kept: stamped 2026, its records as an earlier year lays them out
+  const s = newDrawing();
+  const first = designLayer(s);
+  s.createLayer("Upper", "design", 100);
+  rect(s, first);
+  s.createViewport(s.createLayer("S-1", "sheet"), viewOf(first));
+  const now = s.doc.toVectorworksBytes();
+  const header = readContainer(now).header;
+  const OLDER = new Set([31, 43, 69, 122]);
+  const older = recordsOf(now).map((d) => (OLDER.has(d[0x19]) ? recordsForYear([d], 2026, 2022)[0] : d));
+  const file = (records: readonly Uint8Array[]): Uint8Array => writeContainer(header, joinRecordBytes(records as Uint8Array[]));
+  check(older.filter((d, i) => d.length !== recordsOf(now)[i].length).length === 8, "layers, views, components and viewports as 2022 lays them out");
+  const found = lintVectorworks(header, older).filter((w) => w.includes("isn't laid out as 2026"));
+  check([...OLDER].every((t) => found.some((w) => w.includes(`type ${t} `))), "  are found wrong in a 2026 drawing");
+  check(same(openVwx(file(older), "old.vwx").doc.toVectorworksBytes(), now), "  and are saved as the 2026 records they were");
+
+  // styles as 2017 and before (72 bytes) and 2018 to 2021 (74) have them, the thickness at +0x0c
+  const STYLES = [102, 107, 127];
+  const oldStyle = (d: Uint8Array, length: number, thickness: number): Uint8Array => {
+    const out = new Uint8Array(0x50 + length);
+    out.set(d.subarray(0, 0x50));
+    setU64(out, 0, BigInt(out.length));
+    setF64(out, 0x5c, thickness);
+    return out;
+  };
+  const components = (d: Uint8Array, count: number): Uint8Array => {
+    // `count` layers as 2021 has them
+    const one = recordsForYear([d], 2026, 2022)[0];
+    const out = new Uint8Array(0x52 + 284 * count);
+    out.set(one.subarray(0, 0x52));
+    setU64(out, 0, BigInt(out.length));
+    setU16(out, 0x50, count);
+    for (let i = 0; i < count; i++) out.set(one.subarray(0x52), 0x52 + 284 * i);
+    return out;
+  };
+  for (const length of [72, 74]) {
+    const form = readForm(older)!;
+    const list = form.document.find((n) => typeOf(n.data) === 57)!;
+    const styles = form.document.filter((n) => STYLES.includes(typeOf(n.data)));
+    const wall = styles.find((n) => typeOf(n.data) === 127)!;
+    // a named wall style of three layers beside the defaults, and slab styles with no layers and materials in the old bytes
+    const index = Math.max(...older.map((d) => u16(d, 0x1a))) + 1;
+    const three = oldStyle(wall.data, length, 300);
+    setU16(three, 0x1a, index);
+    list.members.push({ data: three, aux: wall.aux.map((a) => ({ ...a, data: typeOf(a.data) === 69 ? components(recordsOf(now).find((d) => d[0x19] === 69)!, 3) : a.data.slice() })), members: [], end: null });
+    for (const n of styles) {
+      n.data = oldStyle(n.data, length, 139.7);
+      if (n !== wall) n.aux = n.aux.filter((a) => typeOf(a.data) !== 69);
+    }
+    const was = writeForm(form, () => undefined);
+    check(lintVectorworks(header, was).some((w) => /type 127 \(\d+ bytes\) isn't laid out/.test(w)), `styles of ${length} bytes are found wrong in a 2026 drawing`);
+    const out = openVwx(file(was), "old.vwx").doc.toVectorworksBytes();
+    const wrong = linted(out);
+    const made = recordsOf(out).filter((d) => STYLES.includes(d[0x19]));
+    const bodies = made.map((d) => `${d[0x19]}:${d.length - 0x50}${u16(d, 0x1a) ? " named" : ""}`).sort().join(", ");
+    check(wrong.length === 0, `  saved, they keep to the rules${wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""}`);
+    check(bodies === "102:749, 107:749, 127:1013 named, 127:837", `  at 2026's length, the named one with its three layers (${bodies})`);
+    check(made.every((d) => f64(d, 0x5b) === (u16(d, 0x1a) ? 300 : 139.7)), "  and as thick as they were");
+    const layers = readForm(recordsOf(out))!.document.filter((n) => typeOf(n.data) === 102).map((n) => n.aux.find((a) => typeOf(a.data) === 69)!.data);
+    check(layers.length === 1 && f64(layers[0], 0xec) - f64(layers[0], 0xf4) === 139.7, "  the layer given to one that had none as thick as it is");
+  }
+}
+
+{
+  // old files themselves, where they are: one of 2018, one of 2017
+  const public_ = join(homedir(), "Desktop/openvwx-scratch");
+  // and a drawing Vectorworks saved for 2018 and for 2022: its view, the older laid out as the newer
+  const [early, late] = ["vw-2018/ladybug_install_mac_2018.vwx", "vw-2022/ladybug_install_mac_2022.vwx"].map((f) => join(public_, "version-samples/vwx", f));
+  if (!existsSync(early) || !existsSync(late)) console.log("skip the drawing saved for 2018 and 2022: it isn't here");
+  else {
+    const [a, b] = [early, late].map((at) => recordsOf(openVwx(new Uint8Array(readFileSync(at)), "x.vwx").doc.toBytes()).filter((d) => d[0x19] === 43));
+    const nodes = a.map((data): FormNode => ({ data, aux: [], members: [], end: null }));
+    toYear(nodes, 2023, blankStyle);
+    check(a.length > 0 && a.length === b.length && nodes.every((n, i) => same(n.data.subarray(0x130), b[i].subarray(0x130))), `${a.length} view of 2018 is laid out as Vectorworks has it in 2022`);
+  }
+  const OLD: readonly (readonly [string, string, readonly string[]])[] = [
+    ["a 2018 file", "version-samples/vwx/2018/Entertainment_Modeling.vwx", []],
+    ["another, with an odd number of classes", "version-samples/vwx/2018/Entertainment_BeamAngles.vwx", []],
+    // the values of its plug-ins' records aren't read from a file so old (legacyLate.ts)
+    ["a 2017 file", "public-vwx/old/scenedock-2017/base-sheet-2017.vwx", ["a record of type 86 has no 48 attached"]],
+  ];
+  for (const [what, path, left] of OLD) {
+    const at = join(public_, path);
+    if (!existsSync(at)) {
+      console.log(`skip ${what}: ${path} isn't here`);
+      continue;
+    }
+    const doc = openVwx(new Uint8Array(readFileSync(at)), "old.vwx").doc;
+    const out = doc.toVectorworksBytes();
+    const wrong = linted(out).filter((w) => !left.includes(w));
+    const styles = recordsOf(out).filter((d) => [102, 107, 127].includes(d[0x19])).map((d) => `${d[0x19]}:${d.length - 0x50}`).sort().join(", ");
+    check(linted(doc.toBytes()).length > 5 && wrong.length === 0, `${what}, opened and saved, keeps to the rules${wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""}`);
+    check(styles === "102:749, 107:749, 127:837", `  its styles at 2026's length (${styles})`);
+  }
+}
+
 // ---- the lists themselves --------------------------------------------------------------------------------------
 
 {
@@ -200,6 +441,26 @@ for (const [name, draw] of KINDS) {
 
 // ---- Vectorworks' own files ------------------------------------------------------------------------------------
 
+/** What Rodeo keeps of a wall: its line and heights, and each layer's plan and solid. */
+function asRodeoKeeps(wall: FormNode): FormNode {
+  const layerOf = (n: FormNode): number => {
+    const part = n.aux.find((a) => tagOf(a.data) === "dcep");
+    return part ? new DataView(part.data.buffer, part.data.byteOffset).getInt32(0x72, true) : -1;
+  };
+  const data = new Uint8Array(0x100);
+  data.set(wall.data.subarray(0, 0x68));
+  data.set(wall.data.subarray(0x9e, 0xf7), 0x9e);
+  const solids = wall.members.filter((m) => typeOf(m.data) === 84).sort((a, b) => layerOf(a) - layerOf(b));
+  const plans = wall.members.filter((m) => typeOf(m.data) === 5 && layerOf(m) >= 0).sort((a, b) => layerOf(a) - layerOf(b));
+  const groups = solids.map((n): FormNode => {
+    const group = new Uint8Array(204);
+    group.set(n.data.subarray(0, 0x68));
+    group[0x19] = 11;
+    return { data: group, aux: [], members: n.aux.filter((a) => typeOf(a.data) === 114), end: wall.end };
+  });
+  return { data, aux: wall.aux.filter((a) => typeOf(a.data) === 48), members: [...plans.map((n) => ({ ...n, data: n.data.slice(), aux: [] })), ...groups], end: wall.end };
+}
+
 const rosetta = process.env.ROSETTA_DIR;
 if (!rosetta || !existsSync(rosetta)) console.log("skip Rosetta's files: set ROSETTA_DIR to a checkout of github.com/lkraider/vwx-rosetta");
 else {
@@ -219,6 +480,59 @@ else {
   }
   check(files.length > 0 && clean === files.length, `the rules find nothing wrong in ${clean} of ${files.length} files Vectorworks saved ${said.join(" | ")}`);
   check(kept === files.length, `${kept} of ${files.length} are saved as they were`);
+
+  // the same drawing as Vectorworks saved it for 2022 and for 2026: the older records laid out as the newer
+  const ADDRESSES = [0x8c, 0x9c];
+  let pairs = 0;
+  const unlike: string[] = [];
+  for (const f of files.filter((n) => n.endsWith(".v2022.vwx"))) {
+    const later = join(rosetta, f.replace(".v2022.", ".v2026."));
+    if (!existsSync(later)) continue;
+    const [form, theirs] = [join(rosetta, f), later].map((at) => readForm(splitRecords(readContainer(new Uint8Array(readFileSync(at))).raw).map((r) => r.data))!);
+    for (const nodes of [form.document, form.layers]) toYear(nodes, 2026, blankStyle);
+    const records = (of: Form, type: number): Uint8Array[] => {
+      const out: Uint8Array[] = [];
+      const look = (nodes: readonly FormNode[]): void => {
+        for (const n of nodes) {
+          if (typeOf(n.data) === type) out.push(n.data);
+          look(n.aux);
+          look(n.members);
+        }
+      };
+      look(of.document);
+      look(of.layers);
+      return out;
+    };
+    for (const type of [43, 54, 65, 69, 78, 122]) {
+      records(form, type).forEach((d, i) => {
+        const t = records(theirs, type)[i];
+        pairs++;
+        const list = type === 54 || type === 65 || type === 78;
+        // a view's phase is put in later (settleViews), and the lists' records hold two addresses
+        const same = t.length === d.length && d.every((v, p) => p < 0x50 || v === t[p] || (list && p >= ADDRESSES[0] && p < ADDRESSES[1]) || (type === 43 && p >= 0x14a && p < 0x14e));
+        if (!same) unlike.push(`${f}: ${type}`);
+      });
+    }
+  }
+  check(pairs >= 25 && unlike.length === 0, `${pairs} records of 2022 are laid out as Vectorworks has them in 2026${unlike.length ? ` but ${unlike.slice(0, 4).join(", ")}` : ""}`);
+
+  // a wall Vectorworks saved, cut down to what Rodeo keeps of one, and made whole again
+  for (const f of ["sources/building.wall.straight.vwx", "files/building.wall.straight/building.wall.straight.v2023.vwx"]) {
+    const at = join(rosetta, f);
+    if (!existsSync(at)) {
+      console.log(`skip ${f}: not in this checkout`);
+      continue;
+    }
+    const c = readContainer(new Uint8Array(readFileSync(at)));
+    const theirs = readForm(splitRecords(c.raw).map((r) => r.data))!.layers.flatMap((l) => l.members).find((n) => typeOf(n.data) === 68)!;
+    const ours = asRodeoKeeps(theirs);
+    completeWall(ours, fileYear(c.header)!, () => 999);
+    const outline = (n: FormNode): string => `${kindOf(n.data)}(${n.aux.map(outline).join(" ")})[${n.members.map(outline).join(" ")}]`;
+    check(outline(ours) === outline(theirs), `${f}: the same records in the same places as Vectorworks'`);
+    check(ours.data.length === theirs.data.length, "  its wall's record as long");
+    const differ = [...theirs.data].flatMap((v, i) => (i >= 0x9e && v !== ours.data[i] ? [i] : []));
+    check(differ.length === 0, "  and the same from its line on");
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

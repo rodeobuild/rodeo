@@ -6,6 +6,8 @@
 //
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
+//   formLayouts.ts   records an older file had, laid out as the drawing's year lays them out
+//   formViews.ts     what the drawing says of its layers and classes: which is active, how each shows
 //   formDirectory.ts  the directory that leads from a name index to its record
 //   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts)
 //
@@ -16,14 +18,19 @@
 import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { nameOf, writeDirectory } from "./formDirectory.ts";
-import { completeObjects } from "./formObjects.ts";
-import { completeSkeleton, Names } from "./formSkeleton.ts";
+import { completeObjects, type SolidTriangles } from "./formObjects.ts";
+import { toYear } from "./formLayouts.ts";
+import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
+import { settleViews } from "./formViews.ts";
 import { LAYER_SCALE, layerKindAt } from "./model.ts";
 import { fileYear } from "./yearExport.ts";
 import { f64, u16 } from "./bytes.ts";
 
 const NAME = 0x1a;
 const CLASS_LIST = 57;
+const CLASS = 94;
+/** the class None's name index */
+const NONE = 2;
 const HATCHES = 65;
 const HATCH = 66;
 const LAYER = 31;
@@ -35,7 +42,7 @@ const CLASS_LIST_OWN: ReadonlySet<string> = new Set(["OUER", "TCMB", "TMFH", "TS
 const OLDEST = 2020;
 const NEWEST = 2027;
 
-/** Resources in the list Vectorworks keeps them in: record formats, textures and worksheets the class list's members, hatches the hatch list's. */
+/** Resources in the list Vectorworks keeps them in (record formats, textures and worksheets the class list's members, hatches the hatch list's), and None ahead of the other classes. */
 function placeResources(form: Form): void {
   const list = form.document.find((n) => typeOf(n.data) === CLASS_LIST);
   const hatches = form.document.find((n) => typeOf(n.data) === HATCHES);
@@ -45,6 +52,10 @@ function placeResources(form: Form): void {
     list.members = [...list.members, ...list.aux.filter((n) => !own(n))];
     list.aux = list.aux.filter(own);
   }
+  // None is the first of the classes
+  const none = list.members.findIndex((n) => typeOf(n.data) === CLASS && u16(n.data, NAME) === NONE);
+  const first = list.members.findIndex((n) => typeOf(n.data) === CLASS);
+  if (none > first) list.members = [...list.members.slice(0, first), list.members[none], ...list.members.slice(first, none), ...list.members.slice(none + 1)];
   if (hatches && list.members.some((n) => typeOf(n.data) === HATCH)) {
     hatches.members = [...hatches.members, ...list.members.filter((n) => typeOf(n.data) === HATCH)];
     list.members = list.members.filter((n) => typeOf(n.data) !== HATCH);
@@ -100,19 +111,25 @@ function markActiveLayer(form: Form, told?: Uint8Array | null): void {
   });
 }
 
-/** The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. `active` is the record of the layer to open on. */
-export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[], active?: Uint8Array | null): { header: Uint8Array; records: readonly Uint8Array[] } {
+/**
+ * The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. `active` is the record of the
+ * layer to open on; `solids` works out what a solid addition or subtraction makes of its operands.
+ */
+export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[], active?: Uint8Array | null, solids?: SolidTriangles): { header: Uint8Array; records: readonly Uint8Array[] } {
   const year = fileYear(header);
   if (year === null || year < OLDEST || year > NEWEST) return { header, records };
   const form = readForm(records);
   if (!form) return { header, records };
   markActiveLayer(form, active);
+  toYear(form.document, year, blankStyle);
+  toYear(form.layers, year, blankStyle);
   const names = new Names(form);
   const head = completeSkeleton(header, form, names, year);
   placeResources(form);
   placeAnnotationSettings(form.layers);
-  completeObjects(form, year, drawingScale(form));
+  completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
   nameLayers(form, names);
+  settleViews(form, year, () => blankView(year));
   names.finish();
   const named = new Map<number, { type: number; address: bigint }>();
   const written = writeForm(form, (d, address) => {

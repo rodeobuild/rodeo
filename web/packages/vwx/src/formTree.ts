@@ -133,6 +133,9 @@ export function readForm(records: readonly Uint8Array[]): Form | null {
       // the first layer starts the second list, whatever the record before it says
       if (root && nodes.length && typeOf(d) === LAYER) break;
       if (typeOf(d) !== UNMARKED && !sameOwner(d, (like ??= d))) {
+        // back in the list this one hangs on, though the record before says another follows it: Vectorworks 2017's own bodies
+        // end the record they carry ("CMMF") so
+        if (attached && nodes.length && open.some((o) => sameOwner(d, o))) break;
         // records of another owner, straight after one that says it has none: that record's aux list
         const last = nodes[nodes.length - 1];
         if (!last || last.aux.length || last.end || attached) even = false;
@@ -140,7 +143,7 @@ export function readForm(records: readonly Uint8Array[]): Form | null {
         continue;
       }
       i++;
-      if (typeOf(d) === TERMINATOR) return { nodes, end: d };
+      if (typeOf(d) === TERMINATOR) return { nodes, end: hasAux(d) ? bare(d) : d };
       nodes.push(node(d));
       if (lastOfList(d)) {
         // a list of members ends at a terminator alone: what follows an early end goes on with it
@@ -149,6 +152,16 @@ export function readForm(records: readonly Uint8Array[]): Form | null {
       }
     }
     return { nodes, end: null };
+  };
+  /** whether an aux list follows `d`: a pointer over the next record of its own list, or of one it is in, points at nothing */
+  const hasAux = (d: Uint8Array): boolean =>
+    pointsAtAux(d) && i < records.length && (typeOf(records[i]) === UNMARKED || !(sameOwner(records[i], d) || open.some((o) => sameOwner(records[i], o))));
+  /** a terminator without what one 2019 file has attached to one (how a text above it lies), which no later file has */
+  const bare = (d: Uint8Array): Uint8Array => {
+    list(true, false);
+    const end = d.slice();
+    end.fill(0, AUX, AUX + 8);
+    return end;
   };
   /** every record from here with one owner, whatever its next says */
   const run = (): FormNode[] => {
@@ -164,8 +177,7 @@ export function readForm(records: readonly Uint8Array[]): Form | null {
   const node = (d: Uint8Array): FormNode => {
     const type = typeOf(d);
     const n: FormNode = { data: d, aux: NO_NODES, members: NO_NODES, end: null };
-    // a pointer over the next record of its own list, or of one it is in, points at nothing
-    if (pointsAtAux(d) && i < records.length && (typeOf(records[i]) === UNMARKED || !(sameOwner(records[i], d) || open.some((o) => sameOwner(records[i], o))))) {
+    if (hasAux(d)) {
       open.push(d);
       const aux = list(true, false);
       open.pop();

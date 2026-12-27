@@ -46,15 +46,15 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4707 parts: 705 ✅, 2894 🟡, 431 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4711 parts: 705 ✅, 2897 🟡, 432 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 277 | 2 | 240 | 23 | 12 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 278 | 2 | 241 | 23 | 12 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 256 | 4 | 185 | 35 | 32 | 2% | 74% | 2026-12-16 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
-| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 245 | 39 | 141 | 43 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
+| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 248 | 39 | 143 | 44 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 202 | 11 | 154 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 107 | 0 | 91 | 8 | 8 | 0% | 85% | 2026-12-22 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |
 | [Rhino (.3dm)](3dm.md) | 105 | 13 | 75 | 8 | 9 | 12% | 84% | 2026-12-08 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
