@@ -65,6 +65,9 @@ function quickRhino(): { wasmBinary?: Uint8Array } {
   }
 }
 
+/** web-ifc's LogLevel.LOG_LEVEL_OFF */
+const LOG_OFF = 6;
+
 /** A loader that loads once and hands back the same thing after; a failed load is tried again next time. */
 let rhinoLoading: Promise<Rhino> | null = null;
 
@@ -85,6 +88,8 @@ useLibraries({
     const lib = (await import("web-ifc")) as unknown as IfcReader["lib"];
     const api = new lib.IfcAPI();
     await api.Init();
+    // web-ifc logs each line it can't read to stdout, where the command's --json and the MCP server's protocol go
+    (api as unknown as { SetLogLevel(level: number): void }).SetLogLevel(LOG_OFF);
     return { lib, api };
   }),
   rhino: () => {

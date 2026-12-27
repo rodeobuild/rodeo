@@ -29,6 +29,32 @@ writeFileSync(join(dir, "a.vwx"), fixtureVwx());
 writeFileSync(join(dir, "b.vwx"), fixtureVwx());
 const a = join(dir, "a.vwx");
 
+/** An IFC of one bar whose second shape is swept along a curve that isn't in the file. */
+const ODD_IFC = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('','2026-12-27T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCCARTESIANPOINT((0.,0.,0.));
+#2=IFCAXIS2PLACEMENT3D(#1,$,$);
+#3=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#2,$);
+#4=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#5=IFCUNITASSIGNMENT((#4));
+#6=IFCPROJECT('0000000000000000000001',$,'Bar',$,$,$,$,(#3),#5);
+#7=IFCCARTESIANPOINT((1000.,0.,0.));
+#8=IFCPOLYLINE((#1,#7));
+#9=IFCSWEPTDISKSOLID(#8,10.,$,0.,1.);
+#10=IFCSWEPTDISKSOLID(#99,10.,$,0.,1.);
+#11=IFCSHAPEREPRESENTATION(#3,'Body','AdvancedSweptSolid',(#9,#10));
+#12=IFCPRODUCTDEFINITIONSHAPE($,$,(#11));
+#13=IFCLOCALPLACEMENT($,#2);
+#14=IFCREINFORCINGBAR('0000000000000000000002',$,'Bar',$,$,#13,#12,$,$,$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;
+`;
+
 /** Runs the command line with a capturing io, in the temp folder. */
 async function run(argv: string[]): Promise<{ code: number; out: string; err: string }> {
   let out = "";
@@ -108,6 +134,14 @@ try {
   const infoJson = await run(["info", a, "--json"]);
   const info = JSON.parse(infoJson.out);
   check(infoJson.code === 0 && info.units === "Millimeters" && info.layers.length === 2, "info --json gives the units and two layers");
+  // web-ifc prints what it can't read to stdout, which would break the JSON for whoever parses it
+  const oddIfc = join(dir, "odd.ifc");
+  writeFileSync(oddIfc, ODD_IFC);
+  const printed: string[] = [];
+  const realLog = console.log;
+  console.log = (...parts: unknown[]) => void printed.push(parts.join(" "));
+  const oddInfo = await run(["info", oddIfc, "--json"]).finally(() => (console.log = realLog));
+  check(printed.length === 0 && JSON.parse(oddInfo.out).from === "ifc", `an IFC with a shape web-ifc can't read prints only the JSON (${printed.length} stray lines)`);
   const infoText = await run(["info", a]);
   check(infoText.code === 0 && infoText.out.includes("Units      Millimeters"), "info prints the units line");
 
