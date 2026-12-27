@@ -153,7 +153,7 @@ for (const version of DXF_VERSIONS) {
   check(accent !== undefined && accent.shape.kind === "text" && accent.shape.text === "Größe 5 m²",
     `${version}: the text with ö and ² reads back as "Größe 5 m²"`);
   // before 2007 a character past ASCII is \U+XXXX, which reads back as the character; 255 characters at most
-  const longShort = modern && (version === "2000" || version === "2004") ? "ö".repeat(36) : "ö".repeat(200) + "y".repeat(55);
+  const longShort = !modern || version === "2000" || version === "2004" ? "ö".repeat(36) : "ö".repeat(200) + "y".repeat(55);
   check(longText !== undefined && longText.shape.kind === "text" && longText.shape.text === longShort,
     `${version}: long text is cut at 255 characters (${longText?.shape.kind === "text" ? longText.shape.text.length : 0} read back)`);
 
@@ -184,8 +184,8 @@ for (const version of DXF_VERSIONS) {
     }
   } else {
     check(!text.includes("\n5\n") && !text.includes("LWPOLYLINE") && !text.includes("ELLIPSE"), "r12: no handles, LWPOLYLINE or ELLIPSE");
-    // R12 keeps today's text: characters are written as they are, as UTF-8
-    check(text.includes("Größe 5 m²"), "r12: text written as today, as UTF-8");
+    // R12 has no UTF-8: its characters past ASCII are escapes too
+    check(text.includes("Gr\\U+00F6\\U+00DFe 5 m\\U+00B2") && /^[\x00-\x7f]*$/.test(text), "r12: ASCII only, the accents are \\U+ escapes");
   }
 }
 
