@@ -610,7 +610,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Open…", keys: "⌘O", run: () => actions.open() },
         { label: "Open Recent", items: () => recentRows(actions.openRecent) },
         { label: "Recover Drawings…", run: () => actions.recoverDrawings() },
-        { label: "Close", enabled: hasDoc, run: () => actions.close() },
+        { label: "Close", keys: "⌘W", enabled: hasDoc, run: () => actions.close() },
         { label: "Close All", enabled: hasDoc, run: () => actions.closeAll() },
         "-",
         { label: "Save", keys: "⌘S", enabled: hasDoc, run: () => actions.save() },
@@ -1569,7 +1569,8 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
 
     /** A key pressed in the box (or with focus outside it): Escape cancels, Tab stays within the box. */
     const dialogKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
+      // ⌘W closes the box in front, as Escape does, and never the drawing behind it
+      if (e.key === "Escape" || (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w")) {
         e.preventDefault();
         finish(null);
         return;
