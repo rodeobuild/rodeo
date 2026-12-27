@@ -1011,7 +1011,7 @@ function ownerOf(e: Entry): string {
 }
 
 /**
- * A file with no LAYOUT objects (R12 and older) each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
+ * The paper spaces of a file: each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
  * VIEWPORTs its paper block owns. The layout's block is the 330 after its AcDbLayout marker, found among the block records
  * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
  * LAYOUT objects (R12 and older) has one paper space, if it holds anything, as a sheet "Paper space" sized by $PLIMMIN and $PLIMMAX.
