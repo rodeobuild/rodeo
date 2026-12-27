@@ -26,6 +26,8 @@ import "./paperwork/index.ts";
 import "./patch/index.ts";
 import "./docs/index.ts";
 import "./loads/index.ts";
+// the rigging objects: trusses, pipes, hoists, rigging points and loads, as plug-in objects with Object Info
+import "./rigging/driver.ts";
 
 const open = (): boolean => store.session !== null;
 

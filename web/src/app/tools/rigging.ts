@@ -56,11 +56,15 @@ import {
   type StraightTruss,
   type TickKind,
   type TickOrigin,
-  type TrussPlan,
   type TrussProfile,
   type TrussSection,
 } from "@rodeo.build/stage/rigShapes";
 import { store } from "../state.ts";
+import { attempt, setEditGroup } from "../commands.ts";
+import { arcPath, dashedStyle, placeRig, trussParts } from "../../features/theatre/rigging/draw.ts";
+import { rigging } from "../../features/theatre/rigging/rigging.ts";
+import { encodePath, F, parsePerLength, perLengthText, pipeKgPerM, weightText, type RigKind } from "../../features/theatre/rigging/fields.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -71,7 +75,7 @@ import { addHybrid } from "./solidTool.ts";
 import { addPieces, CLICK_PX, layerScale, PlaceTool, preview, TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
-import { curvedTrussSolid, pipeSolid, junctionSolid, plateSolid, straightTrussSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
+import { junctionSolid, plateSolid, towerSolid } from "@rodeo.build/stage/rigSolids";
 import { placedSolid } from "@rodeo.build/geom/solids3d";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
 import { startStageWasm } from "../stageWasm.ts";
@@ -123,20 +127,69 @@ const POSITIONS: Options<HoistPosition> = [
   { value: "none", label: "Not Shown" },
 ];
 
-/** The drawing's first dashed line type, for what's drawn dashed. */
-const dashedStyle = (): number | undefined => store.session?.doc.lineTypes().find((t) => t.dashes.length > 0)?.style;
-/** Highlight's red: the drawing's colour nearest pure red. */
-const redIndex = (): number => colorMatcher()({ r: 1, g: 0, b: 0 });
-
-/** A truss plan's parts placed at `at`, turned by `angle`: its short last section in red. */
-function trussParts(plan: TrussPlan, at: Pt, angle: number): Part[] {
-  const odd = placedDrawing({ ...plan.odd, circles: [], filled: [], texts: [] }, at, angle);
-  const red = odd.outlines.length || odd.lines.length ? redIndex() : 0;
-  return [
-    ...markerParts(placedDrawing(plan, at, angle)),
-    ...markerParts(odd).map((part): Part => ("shape" in part ? { ...part, attrs: { ...part.attrs, penFore: red } } : { shape: part, attrs: { penFore: red } })),
-  ];
+/** A rigging object is placed as one plug-in object, one undo step, and selected. */
+function placeRigging(label: string, kind: RigKind, at: Pt, turn: number, values: Record<string, RecordValue>): void {
+  const layer = store.activeLayerId;
+  if (!layer) return;
+  const made = attempt(label, (s) => s.batch(() => placeRig(s, layer, kind, at, turn, values)));
+  if (made) setEditGroup(null, [made.value]);
 }
+
+/** a truss section's record values */
+const sectionValues = (t: TrussSection): Record<string, RecordValue> => ({
+  [F.profile]: t.profile,
+  [F.width]: t.width,
+  [F.chord]: t.chord,
+  [F.ladderBar]: t.ladderBar,
+  [F.lacing]: t.lacing,
+  [F.folding]: t.folding,
+  [F.highlight]: t.highlight,
+});
+
+/** the drawing's units: lb when imperial */
+const imperialNow = (): boolean => imperialUnits(store.session?.doc.info.units);
+/** a weight typed in Preferences, kept with its unit; blank when it is blank or isn't one */
+const weightKept = (typed: string): string => {
+  const kg = parseWeight(typed, imperialNow());
+  return kg === null ? "" : weightText(kg, /lb|#/i.test(typed) || (imperialNow() && !/kg/i.test(typed)));
+};
+/** a weight per length typed in Preferences, kept the same way */
+const perLengthKept = (typed: string): string => {
+  const kg = parsePerLength(typed, imperialNow());
+  return kg === null ? "" : perLengthText(kg, /lb|#/i.test(typed) || (imperialNow() && !/kg/i.test(typed)));
+};
+
+/** a member's weight and maximum loads, as its Preferences give them */
+interface MemberLoads {
+  /** the weight per length, undefined until typed: the default */
+  weight?: string;
+  /** the maximum loads, blank for not given */
+  maxPoint: string;
+  maxSpread: string;
+}
+const PROFILE_KG_PER_M: Readonly<Record<TrussProfile, number>> = { box: 8, triangle: 6, ladder: 4 };
+/** a truss's starting weight per length */
+const profileWeight = (profile: TrussProfile): string => perLengthText(PROFILE_KG_PER_M[profile], imperialNow());
+/** a pipe's starting weight per length: 3 kg/m at 48 mm, in proportion to its diameter */
+const pipeWeight = (diameter: number): string => perLengthText(pipeKgPerM(diameter), imperialNow());
+const loadFields = (l: MemberLoads, dflt: string, height: number): Record<string, RecordValue> => ({
+  [F.height]: height,
+  [F.weightPerM]: l.weight ?? dflt,
+  [F.maxPoint]: l.maxPoint,
+  [F.maxSpread]: l.maxSpread,
+});
+const loadPrefs = (l: MemberLoads, dflt: string): PrefField[] => [
+  { kind: "text", key: "weight", label: "Weight per Length", value: l.weight ?? dflt },
+  { kind: "text", key: "maxPoint", label: "Max Point Load", value: l.maxPoint },
+  { kind: "text", key: "maxSpread", label: "Max Spread Load", value: l.maxSpread },
+];
+/** the loads typed; a weight left as `dflt` (or blank) stays the default, by profile or by diameter */
+const readLoads = (v: PrefValues, l: MemberLoads, dflt: string): void => {
+  const typed = perLengthKept(v.choice("weight"));
+  l.weight = typed && typed !== dflt ? typed : undefined;
+  l.maxPoint = weightKept(v.choice("maxPoint"));
+  l.maxSpread = perLengthKept(v.choice("maxSpread"));
+};
 
 /** Two drawings' pieces together, as one: a tower's plan on its plate's. */
 const joined = (a: MarkerDrawing, b: MarkerDrawing): MarkerDrawing => ({
@@ -179,6 +232,7 @@ export class StraightTrussTool extends TwoPointTool {
   private t: StraightTruss = { profile: "box", width: 290, chord: 51, ladderBar: 20, lacing: 16, folding: false, highlight: true, interval: 3000, ladderSpacing: 500, direction: false };
   private height = HANG_MM;
   private problem = "";
+  private l: MemberLoads = { maxPoint: "", maxSpread: "" };
 
   async preferences(): Promise<void> {
     const t = this.t;
@@ -190,12 +244,14 @@ export class StraightTrussTool extends TwoPointTool {
         { kind: "length", key: "spacing", label: "Ladder Bar Spacing", value: t.ladderSpacing },
         { kind: "check", key: "direction", label: "Show Direction", value: t.direction },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
+        ...loadPrefs(this.l, profileWeight(t.profile)),
       ],
       `It runs from the first point to the second. ${TRUSS_NOTE}`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), interval: v.num("interval"), ladderSpacing: v.num("spacing"), direction: v.flag("direction") };
     this.height = v.num("height");
+    readLoads(v, this.l, profileWeight(t.profile));
   }
 
   hint(): string {
@@ -217,15 +273,18 @@ export class StraightTrussTool extends TwoPointTool {
     return this.problem || (straightTrussProblem(this.t, 1) ?? "Drag a longer truss.");
   }
 
-  /** the plan with its 3D truss at the Height, grouped as a hybrid */
-  protected override add(pieces: readonly (readonly Part[])[], a: Pt, b: Pt): void {
-    const solid = straightTrussSolid(this.t, dist(a, b), this.height);
-    if (typeof solid === "string") {
-      toast(solid, "info");
-      return;
-    }
-    const plan = pieces[0] ?? [];
-    addHybrid(this.label, plan, placedSolid(solid, a, Math.atan2(b.y - a.y, b.x - a.x)));
+  /** a Rodeo Truss object: its plan and 3D drawn from its record, along the line from the first point to the second */
+  protected override add(_pieces: readonly (readonly Part[])[], a: Pt, b: Pt): void {
+    const length = dist(a, b);
+    placeRigging(this.label, "truss", a, (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI, {
+      ...sectionValues(this.t),
+      [F.name]: "",
+      [F.interval]: this.t.interval,
+      [F.ladderSpacing]: this.t.ladderSpacing,
+      [F.direction]: this.t.direction,
+      ...loadFields(this.l, profileWeight(this.t.profile), this.height),
+      [F.path]: encodePath([{ x: 0, y: 0 }, { x: length, y: 0 }]),
+    });
   }
 }
 
@@ -237,6 +296,7 @@ export class CurvedTrussTool extends PlaceTool {
   private t: CurvedTruss = { profile: "box", width: 290, chord: 51, ladderBar: 20, lacing: 16, folding: false, highlight: true, diameter: 6000, totalArc: 180, segmentArc: 45, ladderArc: 7.5 };
   private height = HANG_MM;
   private last: { at: Pt; angle: number } | null = null;
+  private l: MemberLoads = { maxPoint: "", maxSpread: "" };
 
   async preferences(): Promise<void> {
     const t = this.t;
@@ -249,12 +309,14 @@ export class CurvedTrussTool extends PlaceTool {
         { kind: "number", key: "segmentArc", label: "Segment Arc", value: t.segmentArc, min: 0, max: 360, unit: "°" },
         { kind: "number", key: "ladderArc", label: "Ladder Spacing Arc", value: t.ladderArc, min: 0, max: 360, unit: "°" },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
+        ...loadPrefs(this.l, profileWeight(t.profile)),
       ],
       `${TRUSS_NOTE} The Diameter must be more than twice the width.`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), diameter: v.num("diameter"), totalArc: v.num("totalArc"), segmentArc: v.num("segmentArc"), ladderArc: v.num("ladderArc") };
     this.height = v.num("height");
+    readLoads(v, this.l, profileWeight(t.profile));
   }
 
   hint(): string {
@@ -274,16 +336,20 @@ export class CurvedTrussTool extends PlaceTool {
     return typeof plan === "string" ? plan : "The curved truss can't be drawn.";
   }
 
-  /** the plan with its 3D truss at the Height, turned as the plan is */
-  protected override place(parts: readonly Part[]): void {
+  /** a Rodeo Curved Truss object, turned as its plan is; its path is the arc's middle line */
+  protected override place(_parts: readonly Part[]): void {
     const last = this.last;
     if (!last) return;
-    const solid = curvedTrussSolid(this.t, this.height);
-    if (typeof solid === "string") {
-      toast(solid, "info");
-      return;
-    }
-    addHybrid(this.label, parts, placedSolid(solid, last.at, last.angle - UP));
+    placeRigging(this.label, "curved", last.at, ((last.angle - UP) * 180) / Math.PI, {
+      ...sectionValues(this.t),
+      [F.name]: "",
+      [F.diameter]: this.t.diameter,
+      [F.totalArc]: this.t.totalArc,
+      [F.segmentArc]: this.t.segmentArc,
+      [F.ladderArc]: this.t.ladderArc,
+      ...loadFields(this.l, profileWeight(this.t.profile), this.height),
+      [F.path]: encodePath(arcPath(this.t)),
+    });
   }
 }
 
@@ -292,6 +358,7 @@ export class LightingPipeTool extends PathTool {
   protected readonly label = "Lighting Pipe";
   private p: Pipe = { double: true, diameter: 48, ends: "both", centreline: false, direction: false, ticks: "none", centers: 500, tickSize: 150, offset: 0, origin: "centre" };
   private height = HANG_MM;
+  private l: MemberLoads = { maxPoint: "", maxSpread: "" };
 
   async preferences(): Promise<void> {
     const p = this.p;
@@ -309,11 +376,14 @@ export class LightingPipeTool extends PathTool {
         { kind: "length", key: "tickSize", label: "Size", value: p.tickSize },
         { kind: "length", key: "offset", label: "Offset", value: p.offset, zero: true, signed: true },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
+        ...loadPrefs(this.l, pipeWeight(this.p.diameter)),
       ],
       "Click the pipe's path. A single line, or a double line the Diameter across (its centre line, with the guide shown, in the drawing's first dashed line type, left out in a drawing without one); an end marker is a bar across an open end four diameters long. Tick marks run every Centers from the middle of the whole pipe, or split either side of it, shifted by the Offset, as lines the Size long or dots the Size across. In 3D the pipe is a tube its Diameter across at the Height above the layer, grouped with its plan. Smooth corners, arc radii, gaps round the ticks, snap points, materials and weights aren't offered.",
     );
     if (!v) return;
     this.height = v.num("height");
+    // a weight still the default for the old diameter follows the new one
+    readLoads(v, this.l, pipeWeight(this.p.diameter));
     this.p = {
       double: v.choice("lineType") === "double",
       diameter: v.num("diameter"),
@@ -340,19 +410,27 @@ export class LightingPipeTool extends PathTool {
     return [...markerParts(plan), ...(dashed === undefined ? [] : plan.hidden.map((pts): Part => ({ shape: { kind: "polyline", points: pts, closed: false }, attrs: { lineStyle: dashed } })))];
   }
 
-  /** the plan with its pipe as a tube at the Height, grouped as a hybrid */
+  /** a Rodeo Pipe object: its plan and tube drawn from its record along the clicked path, its first point its insertion point */
   protected override finish(points: Pt[], closed: boolean): void {
-    const parts = this.parts(points, closed);
-    if (typeof parts === "string") {
-      toast(parts, "info");
-      return;
+    const origin = points[0];
+    if (origin) {
+      placeRigging(this.label, "pipe", origin, 0, {
+        [F.name]: "",
+        [F.lineType]: this.p.double ? "double" : "single",
+        [F.diameter]: this.p.diameter,
+        [F.ends]: this.p.ends,
+        [F.centreline]: this.p.centreline,
+        [F.direction]: this.p.direction,
+        [F.ticks]: this.p.ticks,
+        [F.centers]: this.p.centers,
+        [F.origin]: this.p.origin,
+        [F.tickSize]: this.p.tickSize,
+        [F.offset]: this.p.offset,
+        ...loadFields(this.l, pipeWeight(this.p.diameter), this.height),
+        [F.path]: encodePath(points.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))),
+        [F.closed]: closed,
+      });
     }
-    const solid = pipeSolid(points, closed, this.p.diameter, this.height);
-    if (typeof solid === "string") {
-      toast(solid, "info");
-      return;
-    }
-    addHybrid(this.label, parts, solid);
     this.added(points, closed);
   }
 }
@@ -437,6 +515,9 @@ export class RiggingPointTool extends PlaceTool {
   private name = "";
   private pointId = "";
   private showLabel = true;
+  private capacity = "";
+  private hoistWeight = "";
+  private last: { at: Pt; angle: number } | null = null;
 
   async preferences(): Promise<void> {
     const v = await toolPrefs(
@@ -446,6 +527,8 @@ export class RiggingPointTool extends PlaceTool {
         { kind: "text", key: "name", label: "Name", value: this.name },
         { kind: "text", key: "id", label: "ID", value: this.pointId },
         { kind: "check", key: "label", label: "Show label", value: this.showLabel },
+        { kind: "text", key: "capacity", label: "Capacity", value: this.capacity },
+        { kind: "text", key: "hoistWeight", label: "Hoist Weight", value: this.hoistWeight },
       ],
       "Drag to turn it.",
     );
@@ -454,6 +537,8 @@ export class RiggingPointTool extends PlaceTool {
     this.name = v.choice("name");
     this.pointId = v.choice("id");
     this.showLabel = v.flag("label");
+    this.capacity = weightKept(v.choice("capacity"));
+    this.hoistWeight = weightKept(v.choice("hoistWeight"));
   }
 
   hint(): string {
@@ -462,12 +547,27 @@ export class RiggingPointTool extends PlaceTool {
 
   protected shapes(at: Pt, angle: number): Part[] | null {
     startStageWasm();
+    this.last = { at, angle };
     const plan = riggingPoint(this.size, this.showLabel ? [this.name, this.pointId] : []);
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
   }
 
   protected refusal(): string {
     return "Set a Size over 0.";
+  }
+
+  /** a Rodeo Rigging Point object, turned as its plan is */
+  protected override place(_parts: readonly Part[]): void {
+    const last = this.last;
+    if (!last) return;
+    placeRigging(this.label, "point", last.at, (last.angle * 180) / Math.PI, {
+      [F.name]: this.name,
+      [F.hoistId]: this.pointId,
+      [F.size]: this.size,
+      [F.showLabel]: this.showLabel,
+      [F.capacity]: this.capacity,
+      [F.hoistWeight]: this.hoistWeight,
+    });
   }
 }
 
@@ -487,6 +587,11 @@ export class HoistTool extends PlaceTool {
   private origin = "";
   /** where that origin was found when last looked for */
   private originAt: Pt = { x: 0, y: 0 };
+  private capacity = "";
+  private hoistWeight = "";
+  private last: { at: Pt; angle: number; x: number; y: number } | null = null;
+  /** the ID the next hoist takes: its Hoist ID, or the next number free */
+  private nextId = "";
 
   async preferences(): Promise<void> {
     const v = await toolPrefs(
@@ -498,10 +603,14 @@ export class HoistTool extends PlaceTool {
         { kind: "check", key: "label", label: "Show label", value: this.showLabel },
         { kind: "check", key: "measure", label: "Show Measurement Label", value: this.measure },
         { kind: "text", key: "origin", label: "Origin", value: this.origin },
+        { kind: "text", key: "capacity", label: "Capacity", value: this.capacity },
+        { kind: "text", key: "hoistWeight", label: "Hoist Weight", value: this.hoistWeight },
       ],
       `Drag to turn it.`,
     );
     if (!v) return;
+    this.capacity = weightKept(v.choice("capacity"));
+    this.hoistWeight = weightKept(v.choice("hoistWeight"));
     this.hoistId = v.choice("id");
     this.position = pick(POSITIONS, v.choice("position"), "up");
     this.scaleFactor = v.num("scale");
@@ -533,12 +642,43 @@ export class HoistTool extends PlaceTool {
     const x = at.x - this.originAt.x;
     const y = at.y - this.originAt.y;
     const measure = this.measure ? [`X: ${formatLength(x, units)}`, `Y: ${formatLength(y, units)}`] : [];
-    const plan = hoist(HOIST_SIZE * this.scaleFactor, this.position, this.showLabel ? this.hoistId : "", measure);
+    this.last = { at, angle, x, y };
+    this.nextId = freeHoistId(this.hoistId);
+    const plan = hoist(HOIST_SIZE * this.scaleFactor, this.position, this.showLabel ? this.nextId : "", measure);
     return typeof plan === "string" ? null : markerParts(placedDrawing(plan, at, angle));
   }
 
   protected refusal(): string {
     return "Set a Hoist Symbol Scale over 0.";
+  }
+
+  /** a Rodeo Hoist object, turned as its plan is, its measurement from the origin kept with it */
+  protected override place(_parts: readonly Part[]): void {
+    const last = this.last;
+    if (!last) return;
+    placeRigging(this.label, "hoist", last.at, (last.angle * 180) / Math.PI, {
+      [F.name]: "",
+      [F.hoistId]: this.nextId,
+      [F.position]: this.position,
+      [F.scale]: this.scaleFactor,
+      [F.showLabel]: this.showLabel,
+      [F.measure]: this.measure,
+      [F.measureX]: last.x,
+      [F.measureY]: last.y,
+      [F.capacity]: this.capacity,
+      [F.hoistWeight]: this.hoistWeight,
+    });
+  }
+}
+
+/** `id`, or when a hoist in the drawing has it, the next number free after it: H1, then H2. */
+function freeHoistId(id: string): string {
+  const taken = new Set(rigging().hoists.map((x) => x.hoistId));
+  const m = /^(.*?)(\d+)$/.exec(id);
+  if (!m || !taken.has(id)) return id;
+  for (let n = Number(m[2]) + 1; ; n++) {
+    const next = `${m[1]}${String(n).padStart(m[2]!.length, "0")}`;
+    if (!taken.has(next)) return next;
   }
 }
 
@@ -973,9 +1113,37 @@ export class RiggingLoadTool extends PathTool {
     const press = this.press;
     this.press = null;
     if (this.kind !== "point" || !press) return;
-    const parts = this.pointParts(press.at, this.rigAngle(press, p));
+    const rig = this.rigAngle(press, p);
+    const parts = this.pointParts(press.at, rig);
     if (typeof parts === "string") toast(parts, "info");
-    else addPieces(this.label, [parts]);
+    else placeRigging(this.label, "load", press.at, (rig * 180) / Math.PI, this.loadValues("point", this.pointWeight, []));
+  }
+
+  /** a Rodeo Rigging Load object's record: its name, IDs, category, weight and how it is drawn */
+  private loadValues(kind: "point" | "distributed", weight: string, path: readonly Pt[], closed = false): Record<string, RecordValue> {
+    return {
+      [F.name]: this.loadName,
+      [F.loadId]: this.loadId,
+      [F.category]: this.category,
+      [F.loadKind]: kind,
+      [F.turn]: this.turn,
+      [F.weightMode]: this.spread === "total" ? "total" : "distributed",
+      [F.loadWeight]: kind === "point" ? weightKept(weight) : weight,
+      [F.legend]: this.legend,
+      [F.showName]: this.showName,
+      [F.showCategory]: this.showCategory,
+      [F.showLabel]: this.showLabel,
+      [F.textSize]: this.textSize,
+      [F.path]: encodePath(path),
+      [F.closed]: closed,
+    };
+  }
+
+  /** a distributed load: a Rodeo Rigging Load along the clicked path, its first point its insertion point */
+  protected override finish(points: Pt[], closed: boolean): void {
+    const origin = points[0];
+    if (origin) placeRigging(this.label, "load", origin, 0, this.loadValues("distributed", this.spreadWeight, points.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y })), closed));
+    this.added(points, closed);
   }
 
   cancel(): void {

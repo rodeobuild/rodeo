@@ -2923,6 +2923,13 @@ export class Session implements EditSession {
     return (Math.atan2(m.b, m.a) * 180) / Math.PI;
   }
 
+  pluginMatrix(id: string): number[] {
+    const r = this.object(id);
+    if (r.type !== PLUGIN) throw new Error(`${r.typeName} is not a plug-in object`);
+    if (r.data.length < PLUGIN_MATRIX + 96) return [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+    return Array.from({ length: 12 }, (_, i) => f64(r.data, PLUGIN_MATRIX + 8 * i));
+  }
+
   /** Puts `ids` in as the plug-in's drawing, keeping the first `keep` objects of the one it has. */
   setPluginDrawing(id: string, ids: readonly string[], keep = 0): void {
     const r = this.object(id);

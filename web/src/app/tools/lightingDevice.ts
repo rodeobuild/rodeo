@@ -4,7 +4,7 @@
 // checks read them. Its outline is generic for its type; Vectorworks inserts a library symbol here.
 // Automatic Numbering counts the unit number and channel on after each device. Esc cancels.
 
-import type { Pt } from "@rodeo.build/vwx";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { countOn, lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { store } from "../state.ts";
@@ -13,11 +13,24 @@ import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, FOCUS_PLANE_MM, fixtureType } from "@rodeo.build/stage/fixture";
 import { positionAt } from "../../features/theatre/hanging/positions.ts";
+import { memberAt } from "../../features/theatre/rigging/rigging.ts";
 import { placeInstrument } from "../../features/theatre/instrument.ts";
 import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { placedDrawing } from "./circulation.ts";
 import { layerScale, preview } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+
+/** What a light placed at `p` hangs on: a hanging position, else a drawn truss or pipe; its name, its trim and what it covers in plan. */
+function hangAt(p: Pt): { readonly name: string; readonly trim: number; readonly box: BBox } | null {
+  const position = positionAt(p);
+  if (position) return position;
+  const m = memberAt(p);
+  if (!m) return null;
+  const xs = m.path.map((q) => q.x);
+  const ys = m.path.map((q) => q.y);
+  const half = m.widthMm / 2;
+  return { name: m.name, trim: m.heightMm, box: { x0: Math.min(...xs) - half, y0: Math.min(...ys) - half, x1: Math.max(...xs) + half, y1: Math.max(...ys) + half } };
+}
 
 /** a press dragged at least this far is a drag to the focus, not a click */
 const CLICK_PX = 4;
@@ -128,7 +141,7 @@ export class LightingDeviceTool extends BaseTool {
     const b = this.cursorAt;
     const scale = layerScale(this.env) ?? 1;
     const under = a ?? b;
-    const on = !this.position && under ? positionAt(under) : null;
+    const on = !this.position && under ? hangAt(under) : null;
     if (on) {
       const { x0, y0, x1, y1 } = on.box;
       preview(g, [{ kind: "polyline", points: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], closed: true }, { kind: "text", at: { x: x0, y: y1 + 1.5 * scale }, text: on.name, height: 3 * scale }]);
@@ -150,8 +163,8 @@ export class LightingDeviceTool extends BaseTool {
     const layerId = store.activeLayerId;
     this.from = null;
     if (!at || !layerId) return;
-    // on a hanging position it takes the name, and hangs at its trim once it has one
-    const on = this.position ? null : positionAt(at);
+    // on a hanging position, a truss or a pipe it takes the name, and hangs at its trim once it has one
+    const on = this.position ? null : hangAt(at);
     const edit = {
       position: on?.name ?? this.position,
       unit: this.unit,

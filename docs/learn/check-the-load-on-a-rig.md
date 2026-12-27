@@ -28,6 +28,7 @@ related: set-up-a-hanging-position-for-lights, show-point-or-spread-load-on-trus
 
 - Change **Pipe weight** at the top of the window to the weight per metre of your pipe. The default is the weight of a schedule 40 pipe.
 - Click **Export CSV** to keep the table.
+- If you have drawn a truss or pipe, the window lists it first, with the lights that hang on it, its hoists and what each one carries. Click its row to see it drawn to scale. Steps 2 to 4 above are for positions with no truss drawn.
 
 ## Limits
 

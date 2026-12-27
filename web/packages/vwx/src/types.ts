@@ -2152,6 +2152,8 @@ export interface EditSession {
   growPluginFields(name: string, fields: readonly PluginFieldSpec[]): void;
   /** A plug-in object's turn, degrees counter-clockwise from x. */
   pluginAngle(id: string): number;
+  /** A plug-in object's placement, 12 numbers as a symbol instance's: the images of its x and y and z axes, then its origin (mm; z above the layer). A mirror shows as a negative determinant of the x and y images. */
+  pluginMatrix(id: string): readonly number[];
   /**
    * Replaces what plug-in object `id` draws with the objects `ids`: objects at the top level of a
    * layer, drawn in the plug-in's own frame (its insertion point at the origin, unturned), as a

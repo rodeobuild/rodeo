@@ -100,7 +100,7 @@ These tools are in the **Stage** group (Rigging).
 - **Lighting Pipe Ladder**: drag a ladder flat or standing.
 - **House Rigging Point** and **Hoist**: place a rigging point or a hoist with its ID and X/Y label.
 
-Plain objects in plan, grouped.
+A truss, pipe, rigging point or hoist is one object: Object Info edits its height, size and weight afterwards, and **Load Check** reads it. Junctions, plates, towers and pipe ladders are plain grouped objects.
 
 ### Hoist Origin
 
@@ -117,7 +117,23 @@ Plain objects in plan, grouped.
 
 With **Rigging Load**, click where a point load hangs, a drag along the rigging turning its label across or 45° to it, or click a distributed load's path.
 
-Weights are in lb or kg; a distributed load takes its weight per foot or metre (500/10 spreads 500 over 10 units) or its total. It's labelled with its weights and length. Plain objects in plan, grouped.
+Weights are in lb or kg; a distributed load takes its weight per foot or metre (500/10 spreads 500 over 10 units) or its total. It's labelled with its weights and length. Object Info edits it afterwards.
+
+### Load Check
+
+**Stage › Loads and Power › Load Check…** lists every truss and pipe you have drawn, with what hangs on it, its own weight, its hoists and a status. For a straight one it works out the load on each hoist, the biggest bending moment and the biggest shear. A curved truss or a bent pipe is only weighed. Straight lighting pipes in a Vectorworks file are read too, with the weight they hold.
+
+A light hangs on the truss or pipe its Position names. With no such name it takes the nearest one within reach, and where two cross, the one at its height. Rigging Loads and hoists go on the one they are drawn over.
+
+- **Click a row** to select the truss in the drawing and see it to scale, with its lights, loads and hoists, its shear and its bending.
+- **Hoist Loads** lists each hoist: where it is, what it holds, its own weight, the total on its point and its capacity. **Export CSV** saves the list, and **Add to Drawing** makes a worksheet of it.
+- The status says what is wrong, such as **H2 over by 40 kg**, **H2 lifts off**, **Over max point load**, **Over max spread load** or **Not balanced on one hoist**. It also says what it doesn't know, such as **2 things on it have no weight** or **No capacity set**.
+
+Set a truss's weight and limits, and a hoist's capacity, in the tool's Preferences or in Object Info. Weights are in the drawing's units unless you type kg or lb after them.
+
+Positions with no truss or pipe drawn are listed underneath, with the hoists and the **Pipe weight** you type.
+
+This is a planning check, not an engineer's calculation: it leaves out cable, shackles, bridles and moving loads. A qualified rigger must sign off the hang.
 
 ### Cable Path and Cable
 
@@ -144,7 +160,7 @@ The tools here are in the **Stage** group (Rigging), and the commands in **Stage
 
 With the **Lighting Device** tool, click where one of 22 generic instruments hangs, then where it focuses. Its channel, unit number, colour and purpose are labelled round it; Automatic Numbering counts unit numbers and channels on by their increments.
 
-It shows generic outlines in plan, and a generic body in 3D: a yoke and can, or a moving head on its yoke, hung by its yoke from its Height (a pipe's or position's height when you place it on one), turned as its beam is and tilted to its focus. Below 1 m it stands on its yoke instead, as on a floor stand. Either, or any symbol in the drawing (Symbol in Object Info), rather than library symbols. It's a plug-in object that Object Info edits and the Stage menu reads.
+It shows generic outlines in plan, and a generic body in 3D: a yoke and can, or a moving head on its yoke, hung by its yoke from its Height (when you place it on a truss, a pipe or a hanging position, that one's height, and its name as the light's Position), turned as its beam is and tilted to its focus. Below 1 m it stands on its yoke instead, as on a floor stand. Either, or any symbol in the drawing (Symbol in Object Info), rather than library symbols. It's a plug-in object that Object Info edits and the Stage menu reads.
 
 In Object Info, Color shows its gel's name and colour (type part of either to find one), and Universe and Address say **Not patched** until they are set.
 
