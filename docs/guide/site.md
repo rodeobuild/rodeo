@@ -25,6 +25,8 @@ Some changes draw the object again, Rodeo's way:
 
 Select 3D loci and 3D polygons and choose **Site › Terrain › Site Model from Source Data**, or select a closed shape for a flat one from **Site Model from Boundary**.
 
+A surveyor's DXF or DWG opens with its spot heights and contours at their heights, as 3D loci and 3D polygons, so it is ready for this as it is.
+
 Plan shows:
 
 - contours (smoothed, coloured by elevation or slope, or triangles)

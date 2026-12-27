@@ -63,7 +63,7 @@ The program works in the drawing's units, as it would in AutoCAD: inches in a fe
 - **Dialogs:** a program's own dialogs (DCL) are drawn as Rodeo dialogs: edit boxes, buttons, lists, pop-up lists, toggles, radio buttons, sliders, images and image buttons, in their rows, columns and boxes.
 - **ActiveX:** the `vla-` and `vlax-` functions over the drawing: model space's Add methods, an object's properties (layer, colour, points, radius, text), layers, blocks and selection sets, variants and safe arrays, and the `vlax-curve-` functions.
 - **Temporary graphics:** `grdraw`, `grvecs` and `grread`.
-- **Scripts:** a `.scr` file is listed as **Run** and its name: each line is what would be typed at AutoCAD's command line.
+- **Scripts:** a `.scr` file is listed as **Run** and its name: each line is what would be typed at AutoCAD's command line. A space or the end of a line is Enter, an empty line repeats the last command, and a name with spaces goes in double quotes.
 
 Each open drawing has its own LISP, as each AutoCAD drawing does: a variable a program sets in one drawing isn't set in another.
 
