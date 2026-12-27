@@ -6,7 +6,8 @@
 //
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
-//   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts, formWalls.ts)
+//   formDirectory.ts  the directory that leads from a name index to its record
+//   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts)
 //
 // Records Vectorworks wrote already keep to it, and come back as the same arrays: a genuine file saved again is byte for
 // byte what it was. A drawing Rodeo saved earlier is mended by opening it and saving it. The editor's own records are not
@@ -14,9 +15,12 @@
 
 import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
+import { nameOf, writeDirectory } from "./formDirectory.ts";
+import { completeObjects } from "./formObjects.ts";
 import { completeSkeleton, Names } from "./formSkeleton.ts";
+import { LAYER_SCALE, layerKindAt } from "./model.ts";
 import { fileYear } from "./yearExport.ts";
-import { u16 } from "./bytes.ts";
+import { f64, u16 } from "./bytes.ts";
 
 const NAME = 0x1a;
 const CLASS_LIST = 57;
@@ -78,6 +82,13 @@ function placeAnnotationSettings(nodes: readonly FormNode[]): void {
   }
 }
 
+/** The scale of the drawing's first design layer, 1 where none says. */
+function drawingScale(form: Form): number {
+  const layer = form.layers.find((n) => typeOf(n.data) === LAYER && n.data[layerKindAt(n.data)] === 1);
+  const scale = layer ? f64(layer.data, LAYER_SCALE) : 1;
+  return scale > 0 && scale < 1e9 ? scale : 1;
+}
+
 /** One layer is the active one: `told` (a layer's record) when given, else as settledLayer says. */
 function markActiveLayer(form: Form, told?: Uint8Array | null): void {
   const layers = form.layers.filter((n) => typeOf(n.data) === LAYER);
@@ -100,9 +111,15 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   const head = completeSkeleton(header, form, names, year);
   placeResources(form);
   placeAnnotationSettings(form.layers);
+  completeObjects(form, year, drawingScale(form));
   nameLayers(form, names);
   names.finish();
-  const out = writeForm(form);
+  const named = new Map<number, { type: number; address: bigint }>();
+  const written = writeForm(form, (d, address) => {
+    const k = nameOf(d);
+    if (k !== 0) named.set(k, { type: typeOf(d), address: BigInt(address) });
+  });
+  const out = writeDirectory(written, named);
   // nothing is written that doesn't read back by the grammar the form is for
   if (formFaults(out).length) return { header, records };
   const same = head === header && out.length === records.length && out.every((d, i) => d === records[i]);

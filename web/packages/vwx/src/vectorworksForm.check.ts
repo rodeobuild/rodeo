@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { whitePng } from "./builtins.ts";
-import { u16, u32 } from "./bytes.ts";
+import { u16, u32, u64 } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import { formFaults, readForm, typeOf } from "./formTree.ts";
 import { kindOf } from "./formSkeleton.ts";
@@ -37,6 +37,8 @@ const newDrawing = (): EditSession => openVwx(blankDrawing("mm"), "check.vwx");
 
 // ---- a drawing of each kind of resource and object ------------------------------------------------------------
 
+const rect = (s: EditSession, l: string): string => s.addObject(l, { kind: "rect", x0: 0, y0: 0, x1: 1000, y1: 500 });
+
 const KINDS: readonly (readonly [string, (s: EditSession, layer: string) => void])[] = [
   ["nothing", () => undefined],
   ["a line", (s, l) => void s.addObject(l, { kind: "line", a: P(0, 0), b: P(1000, 500) })],
@@ -63,6 +65,34 @@ const KINDS: readonly (readonly [string, (s: EditSession, layer: string) => void
     const f = s.createRecordFormat("Asset", [{ name: "Note", kind: "text", value: "a" }]);
     s.attachRecord([s.addObject(l, { kind: "rect", x0: 0, y0: 0, x1: 1000, y1: 500 })], f);
   }],
+  ["shapes", (s, l) => {
+    s.addObject(l, { kind: "polygon", points: [P(0, 0), P(1000, 0), P(500, 800)], closed: true });
+    s.addObject(l, { kind: "polyline", points: [P(0, 0), P(1000, 0), P(500, 800), P(0, 900)], closed: false, smooth: true });
+    s.addObject(l, { kind: "roundrect", x0: 0, y0: 0, x1: 1000, y1: 500, rx: 100, ry: 100 });
+    s.addObject(l, { kind: "arc", center: P(0, 0), radius: 500, startAngle: 30, sweepAngle: 120 });
+    s.addObject(l, { kind: "text", at: P(0, 0), text: "Two\nlines", height: 200 });
+    s.addObject(l, { kind: "locus", at: P(100, 100) });
+  }],
+  ["a group", (s, l) => void s.groupObjects([rect(s, l), s.addObject(l, { kind: "line", a: P(0, 0), b: P(1000, 500) })])],
+  ["a symbol", (s, l) => {
+    s.createSymbol([rect(s, l)], "Table");
+    s.insertSymbol(l, s.doc.resources().find((r) => r.kind === "symbol")!.index, P(3000, 0));
+  }],
+  ["extrudes and a sweep", (s, l) => {
+    s.extrudeObjects([rect(s, l)], 300);
+    s.multiExtrudeObjects([rect(s, l), s.addObject(l, { kind: "rect", x0: 200, y0: 100, x1: 800, y1: 400 })], 300);
+    s.sweepObjects([s.addObject(l, { kind: "rect", x0: 500, y0: 0, x1: 1000, y1: 500 })], 360, 10);
+  }],
+  ["a mesh and 3D polygons", (s, l) => {
+    s.addMeshes(l, [[[0, 0, 0, 1000, 0, 0, 0, 1000, 0], [0, 0, 0, 0, 1000, 0, 0, 0, 1000], [0, 0, 0, 0, 0, 1000, 1000, 0, 0], [1000, 0, 0, 0, 0, 1000, 0, 1000, 0]]]);
+    s.add3DPolygons(l, [{ points: [0, 0, 0, 1000, 0, 0, 1000, 500, 300], closed: true }]);
+    s.add3DLoci(l, [[0, 0, 0]]);
+  }],
+  ["lights", (s, l) => {
+    s.addObject(l, { kind: "light", at: P(0, 0), z: 2500, light: "point" });
+    s.addObject(l, { kind: "light", at: P(1000, 0), z: 2500, light: "spot" });
+  }],
+  ["a plug-in object", (s, l) => void s.addCamera(l, [0, 0, 1600], [5000, 5000, 1600])],
 ];
 
 for (const [name, draw] of KINDS) {
@@ -71,6 +101,9 @@ for (const [name, draw] of KINDS) {
   const out = s.doc.toVectorworksBytes();
   const wrong = lintVectorworks(readContainer(out).header, recordsOf(out));
   check(wrong.length === 0, `${name}: nothing no genuine file holds${wrong.length ? ` (${wrong.slice(0, 4).join("; ")})` : ""}`);
+  const kept = recordsOf(s.doc.toBytes());
+  const before = lintVectorworks(readContainer(out).header, kept);
+  if (kept.length !== recordsOf(out).length) check(before.length > 0, "  the rules find what Rodeo's own records lack");
   const again = openVwx(out, "check.vwx").doc;
   check(same(again.toVectorworksBytes(), out), `${name}: opened again and saved, the same file`);
 }
@@ -147,14 +180,22 @@ for (const [name, draw] of KINDS) {
 // ---- the lists themselves --------------------------------------------------------------------------------------
 
 {
+  // the directory of names (record 33): an address for each class, format and layer, wherever a class number leads
   const s = newDrawing();
   for (let i = 0; i < 12; i++) s.createClass(`Class ${i}`);
-  const form = readForm(recordsOf(s.doc.toVectorworksBytes()))!;
-  const document = form.document.find((n) => typeOf(n.data) === 33)!.data;
-  const list = form.document.find((n) => typeOf(n.data) === 57)!;
-  const highest = Math.max(...list.members.map((n) => u16(n.data, 0x1a)));
-  check(u32(document, 0x50) > highest, "the document's next free name index is past every name in use");
+  const directory = (bytes: Uint8Array): Uint8Array => recordsOf(bytes).find((d) => d[0x19] === 33)!;
+  const highest = (bytes: Uint8Array): number => Math.max(...recordsOf(bytes).map((d) => u16(d, 0x1a)));
+  const kept = s.doc.toBytes();
+  const out = s.doc.toVectorworksBytes();
+  check(u32(directory(kept), 0x50) <= highest(kept), "as Rodeo keeps a drawing, new classes are past the end of its directory of names");
+  const d = directory(out);
+  check(u32(d, 0x50) > highest(out) && d.length === 0x54 + 12 * u32(d, 0x50), "saved, the directory has an entry for every name");
+  check(recordsOf(out).every((r) => u16(r, 0x1a) === 0 || u64(d, 0x54 + 12 * u16(r, 0x1a)) !== 0n), "and an address in it for each in use");
+  const cut = recordsOf(out).map((r) => (r === undefined || r[0x19] !== 33 ? r : r.slice(0, 0x54 + 12 * 5)));
+  check(lintVectorworks(readContainer(out).header, cut).some((w) => w.includes("directory")), "one cut short is found");
+  const form = readForm(recordsOf(out))!;
   check(form.document.some((n) => kindOf(n.data) === "76:NDCD"), "the colour table is there");
+  check(form.layers.every((n) => typeOf(n.data) !== 31 || n.end?.length === 0x58), "each list ends in a terminator as long as Vectorworks'");
 }
 
 // ---- Vectorworks' own files ------------------------------------------------------------------------------------

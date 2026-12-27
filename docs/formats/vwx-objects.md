@@ -120,6 +120,12 @@ Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/model3d.ts`, `we
 - ⬜ **43 child of a script palette** — 2023 to 2025 — Rodeo: — — about 1.3 KB of binary under a type 49 record (FORMAT §7.7); not text
 - [ ] 🟠 **83 roof object** — 2023 on — Rodeo: reads its faces — listed with the 3D types (`model3d.ts` SHOWS_3D); no record layout in the notes. It holds an 82 (470 bytes, not read), loci (17: eleven in two_edges, eight in hip), its faces as roof slabs (71, each with its outline as a polyline and the same polyline again in a group tagged `GD2f`), and four lines (2) round its bearing outline, inside the faces' overhang. Vectorworks' DWG export of both public roofs (building.roof.two_edges, full and visible-only, and building.roof.hip, full) leaves the four lines out and draws each face's outline twice (both copies), so plan leaves the roof's own lines out (`notInPlan` in `model.ts`, 2026-12-07) and two_edges now agrees with its DWG. Not read: the 82, what the loci mark
 
+### What each object has attached (`formObjects.ts`)
+
+- [ ] 🟡 **Bounds (`ldom`, `ccDT`), `SCDT`, `lacs`, `svwr`, `ttwr`, `ndpv`** — 2021 on — Rodeo: writes on its own objects when a .vwx is saved, keeps — FORMAT §2, "What a genuine file always has". Known: ldom's and ccDT's numbers, `lacs` a symbol's layer scale. SCDT and svwr are the same bytes in every object; `ttwr`'s keys and `ndpv`'s are copied, not understood
+- [ ] 🟡 **Multiple extrude's kept outlines (42 with `r33d`)** — 2023, 2027 — Rodeo: writes for two rectangles or polygons of as many corners — unknown for outlines of different corners, curves, and more than two, which are written without
+- [ ] 🟠 **What a body has attached (`TDCT` twice and `CMMF`, `CMMF` alone, `qtsp`)** — 2021 on — keeps — 1,490, 296 and 14 of the bodies in the files here; many have none. Rodeo writes none
+
 ### Text record (type 10)
 
 Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/encode.ts`, `web/packages/vwx/src/legacyDoc.ts`

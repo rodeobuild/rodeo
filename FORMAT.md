@@ -906,8 +906,16 @@ Vectorworks is known to need.
 * **+0x2f**, low four bits: 1 for a member, 2 for an aux record. A record's aux
   list and its members share one owner (+0x26), which no other record's use. Type
   128 has neither: 0 and no owner.
-* **The next free name index**, u32 at +0x50 of record 33, is past every name index
-  in use, mostly by one. (It was taken for a count of the entries after it.)
+* **The directory of names (33)**: u32 count at +0x50, then an entry of 12 bytes for
+  every name index from 0 to count − 1: u64 the address its record is known by, the
+  owner (+0x26) its aux records and members carry, and a u32 (3, 1, 4 and 2 for
+  indices 2 to 5, else 0). The record is as long as its count says, the count is past
+  every index in use, each of the 19,555 indices in use has an address, and no two
+  records have one index. A class number (+0x20), a symbol, a format and a style are
+  all such indices, so this is where they lead. An index nothing has is 0. A few
+  lines, texts and symbols are entered under another address than their aux
+  records'. Rodeo kept its blank's directory whatever was added since.
+* **A terminator** is 0x58 bytes.
 * **The document list** always has 33, 54, 55, 57, 65, 74, 79, 80, 88, 102, 107, 124,
   127 and the dictionaries NCLS, NCVS, NDCD, lgdr, lpVU, ocwr, olts, orwr, pOfW, shsm,
   spVU, tsBD, vrpd and xsae; from 2021 NCSW and TCMB, from 2023 1CFI, oxdr and rOSC,
@@ -919,6 +927,34 @@ Vectorworks is known to need.
 * **A layer** always has aux mgpl, ccDT and ldom, and a name index of its own.
 * **A viewport's** annotation settings (`mnna`) are the first member of the group
   tagged `onna`.
+* **Lengths** that never vary from 2021 to 2027: 0 is 88, 2 140, 3 188, 6 210, 9 126,
+  11 and 13 204, 17 120, 24 324, 34 356, 38 324, 54, 57 and 65 156, 56 192, 80 1616,
+  81 396, 94 188. By year (2021, 2022, 2023, 2026, 2027): 16 is 346, 436, 370, 372,
+  372; 86 is 360, 458, 431, 433, 433.
+* **What an object has attached** (from 2022; "or" where a few have the other):
+  5 ldom; 21 ldom or IhPO; 11 something, nearly always ccDT, ldom and SCDT; 16 lacs, a
+  group (11) tagged `paws`, ldom, ccDT and SCDT; 24 and 34 SCDT and ttwr; 25 ttwr; 38 a
+  42, SCDT and ttwr; 40 ttwr, or ccDT and ldom; 68 a group, nbSO, ccDT, ldom and ttwr;
+  81 svwr; 84 SCDT, a body (114) and ttwr; 86 a 48, ldom, ccDT and ttwr; 116 ldom;
+  122 ndpv.
+* **A body (114)** has a Parasolid part (section 19), but for those of a dictionary
+  (76) and of a dimension style (111).
+
+**Tagged dictionaries (`TDMD`)**, all 33,253 of them read this way: +0x50 `TDMD`, u16 5,
+the tag, +0x5a u16 count, +0x5c u32 size, +0x60 count × (u16 key, u32 offset from
++0x60), 6 bytes, then for each key u16 kind (6 f64, 8 u32, 1 u8), u32 count and its
+values, and 6 bytes. The record is 0x66 + size bytes.
+
+**Kept bounds.** `ldom` holds rectangles (left, top, right, bottom), `ccDT` boxes (high
+and low y, then x, then z); none is (MAX, −MAX, −MAX, MAX) and (−MAX, MAX) × 3. Key 0 of
+a 5's or 21's ldom is its own box (+0x68), key 2 a group's, symbol's or mesh's; keys 3
+and 4 are mostly none. Key 2 of a ccDT is the record's 3D box (+0x9c). A plug-in's ldom
+key 2 is its members' box in its own coordinates. A moved object of Vectorworks' own
+sometimes keeps the old numbers, as one moved in Rodeo does.
+
+**A multiple extrude's 42** (seen for two outlines of n corners each): the head
+`02000000 02000101 00010101 0001`, +0x1b 0x0c, u16 n, 2, 2n, then for each corner the
+second outline's (x, y, high z) and the first's (x, y, low z); its aux is `r33d`.
 
 Rodeo's own blank from before 2026-12-05 had 11 records: its class list and layer
 said they had aux records and had none, and most of the document list was missing.

@@ -217,8 +217,9 @@ function highestOwner(form: Form): number {
 /**
  * The stream of `form`, each record's marks set for the list it is in. A record already right is the same array; one that
  * isn't is a copy. A record's two lists keep the owner their first record has, unless a record before it used that one.
+ * `hears` is told each record and that owner, the address the record is known by; 0 for one with neither list.
  */
-export function writeForm(form: Form): Uint8Array[] {
+export function writeForm(form: Form, hears?: (d: Uint8Array, address: number) => void): Uint8Array[] {
   const out: Uint8Array[] = [];
   let made = 0;
   const used = new Set<number>();
@@ -246,7 +247,7 @@ export function writeForm(form: Form): Uint8Array[] {
     if (d[PLACE] !== place && typeOf(d) !== UNMARKED) own()[PLACE] = place;
     out.push(r);
   };
-  const lists = (aux: readonly FormNode[], members: readonly FormNode[], end: Uint8Array | null, root: boolean): void => {
+  const lists = (aux: readonly FormNode[], members: readonly FormNode[], end: Uint8Array | null, root: boolean): number => {
     const marked = (n: FormNode): boolean => typeOf(n.data) !== UNMARKED;
     let like: Uint8Array | null = (aux.find(marked) ?? members.find(marked))?.data ?? end;
     let owner = like ? wide(like, OWNER) : 0;
@@ -262,21 +263,23 @@ export function writeForm(form: Form): Uint8Array[] {
         const n = nodes[i];
         const holds = CONTAINERS.has(typeOf(n.data));
         put(n.data, like, owner, attached && i === nodes.length - 1, n.aux.length > 0, attached);
-        if (n.aux.length || holds) lists(n.aux, n.members, holds ? (n.end ?? terminator()) : null, false);
+        const address = n.aux.length || holds ? lists(n.aux, n.members, holds ? (n.end ?? terminator()) : null, false) : 0;
+        hears?.(n.data, address);
       }
     };
     each(aux, true);
     each(members, false);
     if (end) put(end, like, owner, true, false, false);
+    return owner;
   };
   lists(form.document, form.layers, form.end, true);
   return out;
 }
 
-/** A terminator, as Vectorworks writes one: the header alone. */
+/** A terminator, as Vectorworks writes one: the header and 8 bytes. */
 export function terminator(): Uint8Array {
-  const d = new Uint8Array(0x50);
-  d[0] = 0x50;
+  const d = new Uint8Array(0x58);
+  d[0] = 0x58;
   d[0x1f] = 0x40;
   d[PLACE] = 0x10 | MEMBER;
   return d;

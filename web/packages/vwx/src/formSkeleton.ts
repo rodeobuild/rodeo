@@ -12,6 +12,7 @@
 import { BLANK_2026_BASE64 } from "./blankTemplate.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
 import { type Container, findUnits, readContainer } from "./container.ts";
+import { directoryNumbers, emptyDirectory } from "./formDirectory.ts";
 import { type Form, type FormNode, readForm, tagOf, terminator, typeOf } from "./formTree.ts";
 import { newGuid, Rec, splitRecords } from "./records.ts";
 import { recordsForYear } from "./yearExport.ts";
@@ -36,8 +37,11 @@ const NAME_TABLE = 55;
 const LAYER = 31;
 const CLASS = 94;
 const DOCUMENT = 33;
-/** the document record's next free name index */
-const NEXT_NAME = 0x50;
+/** a record's class, and the format a data record is of: name indices both */
+const CLASS_AT = 0x20;
+const DATA = 48;
+const FORMAT_AT = 0x50;
+const NONE = 2;
 const COLOURS = "76:NDCD";
 /** the colour table's columns, a value for each colour: C, M, Y, K, a flag, and its name's place and length */
 const COLOUR_COLUMNS = [2, 3, 4, 5, 6, 7, 8];
@@ -81,7 +85,7 @@ export class Names {
   readonly names: Map<number, string>;
   private added = false;
 
-  constructor(private readonly form: Form) {
+  constructor(form: Form) {
     this.table = form.document.find((n) => typeOf(n.data) === NAME_TABLE);
     this.names = this.table ? readNameTable(new Rec(this.table.data)) : new Map();
     for (const k of this.names.keys()) this.last = Math.max(this.last, k);
@@ -106,18 +110,12 @@ export class Names {
     return k;
   }
 
-  /** Writes the table, and the document record's next free index: past every index in use, as in every genuine file. */
+  /** Writes the table. (The directory of names, record 33, is written once the lists are: formDirectory.ts.) */
   finish(): void {
-    if (this.table && this.added) {
-      const rec = new Rec(this.table.data.slice());
-      writeNameTable(rec, this.names);
-      this.table.data = rec.data;
-    }
-    const doc = this.form.document.find((n) => typeOf(n.data) === DOCUMENT);
-    if (doc && u32(doc.data, NEXT_NAME) <= this.last) {
-      doc.data = doc.data.slice();
-      setU32(doc.data, NEXT_NAME, this.last + 1);
-    }
+    if (!this.table || !this.added) return;
+    const rec = new Rec(this.table.data.slice());
+    writeNameTable(rec, this.names);
+    this.table.data = rec.data;
   }
 }
 
@@ -225,21 +223,30 @@ export function completeSkeleton(header: Uint8Array, form: Form, names: Names, y
   // the blank's names under indices this drawing has free: None, the class every drawing has at 2, stays 2
   const blankNames = new Names(nowForm).names;
   const renamed = new Map<number, number>();
+  const indexOf = (k: number): number => {
+    let to = renamed.get(k);
+    if (to === undefined) {
+      const name = blankNames.get(k);
+      to = name ? names.of(name) : names.fresh();
+      renamed.set(k, to);
+    }
+    return to;
+  };
   const add = (n: FormNode): FormNode => {
     const node = copyOf(n, year);
     each([node], (m) => {
       const k = u16(m.data, NAME);
-      if (k === 0) return;
-      let to = renamed.get(k);
-      if (to === undefined) {
-        const name = blankNames.get(k);
-        to = name ? names.of(name) : names.fresh();
-        renamed.set(k, to);
+      if (k !== 0) setU16(m.data, NAME, indexOf(k));
+      const cls = u32(m.data, CLASS_AT);
+      if (cls > NONE && blankNames.has(cls)) setU32(m.data, CLASS_AT, indexOf(cls));
+      if (typeOf(m.data) === DATA) {
+        const format = u16(m.data, FORMAT_AT);
+        if (format !== 0) setU16(m.data, FORMAT_AT, indexOf(format));
       }
-      setU16(m.data, NAME, to);
     });
     return node;
   };
+  const hadDirectory = form.document.some((n) => typeOf(n.data) === DOCUMENT);
   form.document = filled(form.document, nowForm.document, add, "54");
   const list = form.document.find((n) => typeOf(n.data) === CLASS_LIST)!;
   const blankList = nowForm.document.find((n) => typeOf(n.data) === CLASS_LIST)!;
@@ -261,6 +268,12 @@ export function completeSkeleton(header: Uint8Array, form: Form, names: Names, y
       const has = layer.aux.map((n) => kindOf(n.data));
       for (const kind of LAYER_AUX) if (!has.includes(kind)) layer.aux.push(add(blankLayer.aux.find((n) => kindOf(n.data) === kind)!));
     }
+  }
+  if (!hadDirectory) {
+    // the blank's directory is of its own names: here they are elsewhere
+    const directory = form.document.find((n) => typeOf(n.data) === DOCUMENT)!;
+    const numbers = [...directoryNumbers(directory.data)].flatMap(([k, n]): [number, number][] => (renamed.has(k) ? [[renamed.get(k)!, n]] : k === NONE ? [[k, n]] : []));
+    directory.data = emptyDirectory(directory.data, new Map(numbers));
   }
   if (!started) return header;
   const oldOf = (d: Uint8Array): FormNode | undefined => oldForm.document.find((n) => kindOf(n.data) === kindOf(d));
