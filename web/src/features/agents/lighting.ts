@@ -73,8 +73,8 @@ function patchViz(raw: unknown): string {
     if (!SUNS.includes(p.sun as Viz3D["sun"])) throw new Error(`viz.sun is one of ${SUNS.join(", ")}`);
     patch.sun = p.sun as Viz3D["sun"];
   }
-  if (p.ambient !== undefined) patch.ambient = clamp(p.ambient, 0, 2, "viz.ambient");
-  if (p.haze !== undefined) patch.haze = clamp(p.haze, 0, 1, "viz.haze");
+  if (p.ambient !== undefined) patch.ambient = range(p.ambient, 0, 2, "viz.ambient");
+  if (p.haze !== undefined) patch.haze = range(p.haze, 0, 1, "viz.haze");
   if (p.lights !== undefined) {
     if (typeof p.lights !== "boolean") throw new Error("viz.lights is true or false");
     patch.lights = p.lights;
@@ -127,9 +127,9 @@ function changeLights(s: EditSession, raw: unknown): string {
     if (typeof p.color !== "string" || !/^#[0-9a-f]{6}$/i.test(p.color)) throw new Error("lights.color is #rrggbb");
     base.color = p.color;
   }
-  if (p.brightness !== undefined) base.brightness = clamp(p.brightness, 0, 10, "lights.brightness");
-  if (p.spread !== undefined) base.spread = clamp(p.spread, 0.5, 179, "lights.spread") * DEG;
-  if (p.beam !== undefined) base.beam = clamp(p.beam, 0.5, 179, "lights.beam") * DEG;
+  if (p.brightness !== undefined) base.brightness = range(p.brightness, 0, 10, "lights.brightness");
+  if (p.spread !== undefined) base.spread = range(p.spread, 0.5, 179, "lights.spread") * DEG;
+  if (p.beam !== undefined) base.beam = range(p.beam, 0.5, 179, "lights.beam") * DEG;
   const aimAt = p.aimAt === undefined ? undefined : point(p.aimAt);
   const aimed = (l: Light3D): Vec3 | undefined => {
     if (!aimAt || l.kind === "point") return undefined;
@@ -164,9 +164,10 @@ function changeLights(s: EditSession, raw: unknown): string {
   return `${lights.length - skipped.fixed} light object${lights.length - skipped.fixed === 1 ? "" : "s"} changed${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }
 
-function clamp(v: unknown, lo: number, hi: number, name: string): number {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${name} is a number, ${lo} to ${hi}`);
-  return Math.min(hi, Math.max(lo, v));
+/** A number the tool takes within a range. One outside it is refused with the range, not moved to its end. */
+function range(v: unknown, lo: number, hi: number, name: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`${name} is a number from ${lo} to ${hi}, got ${String(v)}`);
+  return v;
 }
 
 function point(v: unknown): Vec3 {
