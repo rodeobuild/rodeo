@@ -33,9 +33,7 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   const session = store.session;
   const ctx = appContext();
   if (!session || !ctx) return false;
-  let layers = ctx.scene.drawnLayers(store.activeLayerId).filter((l) => l.kind === "design");
-  if (!layers.length) layers = ctx.scene.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden");
-  const shown = new Set(layers.map((l) => l.id));
+  const shown = ctx.scene.modelLayers(store.activeLayerId);
   const doc = withoutHidden(session.doc);
   if (!doc.model3d().some((m) => shown.has(m.layerId) && m.triangles.length > 0)) {
     toast("No 3D objects on the visible design layers.", "info");

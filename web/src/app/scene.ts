@@ -28,6 +28,7 @@ import { composesByPage, pageFactor, scaledBox } from "./pageCompose.ts";
 import { dropHeldLayer, newHeldKey, packShownBoxes, watchHeldLayer, PICK_CLIP, PICK_GEOM, PICK_LIGHT, PICK_SHAPE, PICK_PLAN_LINES } from "@rodeo.build/geom/boundsIndex";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { viewedLayers } from "./viewportDesign.ts";
+import { modelLayersOnSheet } from "./openLayer.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
 import { buildGeom, type Geom } from "./shapePaths.ts";
@@ -413,6 +414,22 @@ export class Scene {
     if (active === store.symbolEdit?.layer || active.kind === "sheet" || store.layerMode === "active-only") return [active];
     return this.layers().filter(
       (l) => l.kind === "design" && (l.id === active.id || l.visibility !== "hidden"),
+    );
+  }
+
+  /**
+   * The design layers the 3D view shows and the 3D exports write: those the plan shows, or on a sheet every
+   * visible one, or, where the file keeps them all hidden (one saved on a sheet), those openLayer.ts picks.
+   */
+  modelLayers(activeId: string | null): Set<string> {
+    const drawn = this.drawnLayers(activeId).filter((l) => l.kind === "design");
+    if (drawn.length) return new Set(drawn.map((l) => l.id));
+    const doc = this.doc;
+    if (!doc || !activeId) return new Set();
+    return modelLayersOnSheet(
+      this.layers(),
+      () => doc.viewportIds(activeId).flatMap((id) => doc.viewport(id) ?? []),
+      () => new Set([...doc.model3d(), ...doc.pointClouds()].map((m) => m.layerId)),
     );
   }
 

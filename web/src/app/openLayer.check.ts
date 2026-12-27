@@ -8,7 +8,7 @@ import { openVwx } from "../../packages/vwx/src/index.ts";
 import { LAYER_ACTIVE, LAYER_FLAGS } from "../../packages/vwx/src/model.ts";
 import { readContainer, writeContainer } from "../../packages/vwx/src/container.ts";
 import { joinRecords, splitRecords, type Rec } from "../../packages/vwx/src/records.ts";
-import { defaultLayer } from "./openLayer.ts";
+import { defaultLayer, modelLayersOnSheet } from "./openLayer.ts";
 
 let failed = 0;
 function check(ok: boolean, what: string): void {
@@ -28,6 +28,17 @@ check(opens(layer("a", hidden), layer("b", { ...hidden, objectCount: 3 }), layer
 check(opens(layer("a", hidden), layer("b", { active: true }), layer("c", { active: true })) === "b", "several marked layers say nothing: the first shown one with objects");
 check(opens(layer("a"), layer("b", { visibility: "hidden", active: true })) === "b", "a hidden layer a file was saved on, which is drawn while active");
 check(opens(layer("a", hidden), layer("b")) === "b", "no marked layer: the first shown one with objects");
+
+// the model shown in 3D while a sheet is active
+const sheet = layer("1", { kind: "sheet" });
+const off = { visibility: "hidden" } as const;
+const views = (...ids: string[]) => [{ layers: ["a", "b", "c"].map((id) => ({ id, name: id, visibility: ids.includes(id) ? ("visible" as const) : ("hidden" as const) })) }];
+const model = (layers: LayerInfo[], solid: string[], ...ids: string[]): string => [...modelLayersOnSheet(layers, () => views(...ids), () => new Set(solid))].join(",");
+check(model([layer("a"), layer("b", off), sheet], ["b"], "b") === "a", "a sheet's model is the shown design layers");
+check(model([layer("a", off), layer("b", off), sheet], ["a", "b"], "b") === "b", "with every design layer hidden, those the sheet's viewports show");
+check(model([layer("a", off), layer("b", off), layer("c", { objectCount: 0 }), sheet], ["a", "b"], "a") === "a", "a shown layer that holds nothing does not count");
+check(model([layer("a", off), layer("b", off), layer("c", off), sheet], ["a", "b"], "c") === "a,b", "with only flat layers in the viewports, every layer that holds a model");
+check(model([layer("a", off), sheet], []) === "", "a drawing with no model shows none");
 
 // the flag on the record is what LayerInfo.active reads
 const s = openVwx(blankDrawing("mm"), "layers.vwx");

@@ -384,9 +384,7 @@ export async function exportSimpleScript(): Promise<void> {
   const s = store.session;
   const ctx = appContext();
   if (!s || !ctx) return;
-  let layers = ctx.scene.drawnLayers(store.activeLayerId).filter((l) => l.kind === "design");
-  if (!layers.length) layers = ctx.scene.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden");
-  const shown = new Set(layers.map((l) => l.id));
+  const shown = ctx.scene.modelLayers(store.activeLayerId);
   // each top-level object's triangles together, whatever parts and materials it shows them in
   const byObject = new Map<string, number[]>();
   for (const m of withoutHidden(s.doc).model3d()) {

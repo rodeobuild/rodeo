@@ -1,6 +1,6 @@
-// The layer a drawing opens on.
+// The layer a drawing opens on, and the design layers its model is shown from while that is a sheet.
 
-import type { LayerInfo } from "@rodeo.build/vwx/types";
+import type { LayerInfo, ViewportInfo } from "@rodeo.build/vwx/types";
 
 /**
  * The layer a drawing opens on: the layer or sheet a Vectorworks file was saved on, when it shows
@@ -25,4 +25,18 @@ export function defaultLayer(layers: readonly LayerInfo[]): LayerInfo | undefine
     design[0] ??
     layers[0]
   );
+}
+
+/**
+ * The design layers shown in 3D while a sheet is the active layer: every shown one, or, when none of those holds an
+ * object, the ones the sheet's viewports show. Where those hold no model (`models`: the layers that do), every layer
+ * that holds one is shown.
+ */
+export function modelLayersOnSheet(layers: readonly LayerInfo[], viewports: () => readonly Pick<ViewportInfo, "layers">[], models: () => ReadonlySet<string>): Set<string> {
+  const full = layers.filter((l) => l.kind === "design" && l.objectCount > 0);
+  const shown = full.filter((l) => l.visibility !== "hidden");
+  if (shown.length) return new Set(shown.map((l) => l.id));
+  const solid = models();
+  const seen = new Set(viewports().flatMap((v) => v.layers.filter((l) => l.visibility !== "hidden").map((l) => l.id)));
+  return [...seen].some((id) => solid.has(id)) ? seen : new Set(solid);
 }

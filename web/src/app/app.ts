@@ -3918,11 +3918,9 @@ export class App {
     return all.filter((c) => !hidden.has(c.objectId) && !hidden.has(c.cloudId) && !classHidden(c.classIndex) && (c.objectId === c.cloudId || !classHidden(topClass(c.objectId))));
   }
 
-  /** Design layers the 3D view shows: those the plan shows, or every visible one while a sheet layer is active. */
+  /** Design layers the 3D view shows. */
   private layers3d(): Set<string> {
-    let layers = this.scene.drawnLayers(store.activeLayerId).filter((l) => l.kind === "design");
-    if (!layers.length) layers = this.scene.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden");
-    return new Set(layers.map((l) => l.id));
+    return this.scene.modelLayers(store.activeLayerId);
   }
 
   /** A click in the 3D view selects the object, making its layer active. */
