@@ -1127,7 +1127,24 @@ pub fn mtext_paragraphs(raw: &str, base: MFormat) -> Result<(Vec<Vec<MRun>>, Vec
     let find_semi = |from: usize| c[from..].iter().position(|&x| x == ';').map(|p| p + from);
     let mut i = 0;
     while i < n {
-        let ch = c[i];
+        let mut ch = c[i];
+        // a control character is a caret and a letter: ^I a tab, ^J a new line as \P is, ^M nothing; "^ " is a caret itself
+        let caret = if ch == '^' { c.get(i + 1).copied() } else { None };
+        if caret == Some('J') || caret == Some('M') {
+            i += 2;
+            if caret == Some('J') {
+                flush_run(&mut lines, &mut text, &format);
+                close(&mut closed, &lines, &para);
+                lines.push(Vec::new());
+            }
+            continue;
+        }
+        if caret == Some('I') || caret == Some(' ') {
+            i += 1;
+            if caret == Some('I') {
+                ch = '\t';
+            }
+        }
         if ch == '{' {
             groups.push(format);
             i += 1;
@@ -1201,6 +1218,11 @@ pub fn mtext_paragraphs(raw: &str, base: MFormat) -> Result<(Vec<Vec<MRun>>, Vec
         } else if code == 'S' {
             let end = find_semi(i);
             let piece: String = c[i + 1..end.unwrap_or(n)].iter().collect();
+            // a caret divider is written with a space after it, which is not the lower text's
+            let piece = match piece.find(['^', '#']) {
+                Some(at) if piece[at..].starts_with("^ ") => format!("{}{}", &piece[..=at], &piece[at + 2..]),
+                _ => piece,
+            };
             text.push_str(&replace_first(&piece, &['^', '#'], '/'));
             i = end.unwrap_or(n);
         } else if code == 'H' || code == 'C' || code == 'c' {

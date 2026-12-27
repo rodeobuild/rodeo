@@ -70,6 +70,13 @@ check(/^A {5}B$/.test(line("\\pxt3,6;A\tB", 1)[0]), "\\pxt3,6; stop 3 is five sp
 check(line("\\pl2;\\pl*;a", 1)[0] === "a", "\\pl* resets the left indent to 0");
 check(/^A {8}B$/.test(line("\\pxt3;\\pxt*;A\tB", 1)[0]), "\\pxt*; empties the stops: the tab goes to the default grid of four");
 
+// control characters, as a DXF file writes them: a caret and a letter
+check(/^A {5}B$/.test(line("\\pxt3,6;A^IB", 1)[0]), "^I is a tab");
+check(JSON.stringify(line("one^Jtwo", 1)) === '["one","two"]', "^J starts a new line");
+check(JSON.stringify(line("one^M^Jtwo", 1)) === '["one","two"]', "^M is nothing");
+check(line("x^ 2", 1)[0] === "x^2" && line("x^2", 1)[0] === "x^2", "a caret and a space is a caret, and a caret before anything else stays");
+check(line("\\S+0.1^ -0.2;", 1)[0] === "+0.1/-0.2" && line("\\S1#4;", 1)[0] === "1/4" && line("\\S1/ 4;", 1)[0] === "1/ 4", "a caret divider's space is not the lower text's");
+
 // the format of each run is kept on the lines it lands on
 const runs = wrapMtextLines(mtextRuns("{\\C1;red words here} plain", base), 6, size);
 check(runs.length > 1 && runs[0][0].index === 1, "a line keeps the colour of its first run");

@@ -3549,7 +3549,22 @@ export function mtextParagraphs(raw: string, base: MFormat): { lines: MRun[][]; 
     text = "";
   };
   for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
+    let ch = raw[i];
+    // a control character is a caret and a letter: ^I a tab, ^J a new line as \P is, ^M nothing; "^ " is a caret itself
+    const caret = ch === "^" ? raw[i + 1] : undefined;
+    if (caret === "J" || caret === "M") {
+      i++;
+      if (caret === "J") {
+        flush();
+        close();
+        lines.push([]);
+      }
+      continue;
+    }
+    if (caret === "I" || caret === " ") {
+      i++;
+      if (caret === "I") ch = "\t";
+    }
     if (ch === "{") {
       groups.push(format);
       continue;
@@ -3595,7 +3610,7 @@ export function mtextParagraphs(raw: string, base: MFormat): { lines: MRun[][]; 
       text += code;
     } else if (code === "S") {
       const end = raw.indexOf(";", i);
-      text += raw.slice(i + 1, end < 0 ? undefined : end).replace(/[\^#]/, "/");
+      text += raw.slice(i + 1, end < 0 ? undefined : end).replace(/\^ ?|#/, "/");
       i = end < 0 ? raw.length : end;
     } else if (code === "H" || code === "C" || code === "c") {
       const end = raw.indexOf(";", i);
