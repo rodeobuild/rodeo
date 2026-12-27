@@ -12,7 +12,7 @@
 //! intersections over them in list order. Every boundary that overlaps the hovered box is among them, and the overlap
 //! test runs again on each, so the answer is the one the whole list gives, to the bit.
 
-use crate::cutting::{bbox_of, hand_off_nan, intersections, intersections_of, nearest_param, path_from_nums, trim_range, BBox, Path, BOX_TOL};
+use crate::cutting::{bbox_of, hand_off_nan, intersections, intersections_of, nearest_param, path_from_nums, self_crossings, trim_range, BBox, Path, BOX_TOL};
 use crate::geom::P;
 use rodeo_format::wasm::{hold, release, to_typescript};
 use rodeo_format::Value;
@@ -224,7 +224,7 @@ fn plan_held(input: &Value) -> Result<Value, String> {
         };
         let cands = held.candidates(&bbox_of(&path));
         let others = cands.iter().map(|&i| i as usize).filter(|&i| i as f64 != skip).map(|i| &held.paths[i]);
-        let hits = intersections_of(&path, others);
+        let hits = with_own(intersections_of(&path, others), &path);
         hand_off_nan(&hits)?;
         let t = nearest_param(&path, at);
         hand_off_nan(&[t])?;
@@ -233,6 +233,16 @@ fn plan_held(input: &Value) -> Result<Value, String> {
             None => Value::Null,
         })
     })
+}
+
+/// The hits a trim cuts at: where the path meets the boundaries, and where it crosses itself, sorted (trimPlanTs's list).
+fn with_own(mut hits: Vec<f64>, path: &Path) -> Vec<f64> {
+    let own = self_crossings(path);
+    if !own.is_empty() {
+        hits.extend(own);
+        hits.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    hits
 }
 
 /// The module's operations: op 9001 is trimPlan.
@@ -257,7 +267,7 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 let part = flat.get(lo..hi).ok_or("a boundary's range is in the list")?;
                 others.push(path_from_nums(part)?);
             }
-            let hits = intersections(&path, &others);
+            let hits = with_own(intersections(&path, &others), &path);
             hand_off_nan(&hits)?;
             let t = nearest_param(&path, at);
             hand_off_nan(&[t])?;

@@ -9,7 +9,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { NO_WASM } from "@rodeo.build/format";
-import { intersections, needsTs, nearestParam, pathArg, trimRange, type CutPath } from "./cutting.ts";
+import { intersections, needsTs, nearestParam, pathArg, selfCrossings, trimRange, type CutPath } from "./cutting.ts";
 import { wasm } from "./wasm.ts";
 
 /** The stretch a trim click at `at` removes from `path`, cut by `boundaries`; null when there is none (a closed path with fewer than two crossings). */
@@ -47,8 +47,9 @@ export function rangeOf(out: unknown): { readonly t0: number; readonly t1: numbe
 
 /** The TypeScript body of trimPlan (trimPlanTs, the module's fallback). */
 export function trimPlanTs(path: CutPath, at: Pt, boundaries: readonly CutPath[]): { readonly t0: number; readonly t1: number } | null {
+  const own = selfCrossings(path);
   const hits = intersections(path, boundaries);
-  return trimRange(path, nearestParam(path, at), hits);
+  return trimRange(path, nearestParam(path, at), own.length > 0 ? [...hits, ...own].sort((x, y) => x - y) : hits);
 }
 
 const HOLD_OP = 9002;

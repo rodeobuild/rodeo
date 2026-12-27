@@ -611,6 +611,43 @@ pub(crate) fn intersections_of<'a>(path: &Path, others: impl Iterator<Item = &'a
     normalise(&found, span_of(path), is_closed(path))
 }
 
+/// Parameters where a path crosses itself, sorted (selfCrossings in cutting.ts): both places of each crossing of two
+/// pieces that are not neighbours.
+pub(crate) fn self_crossings(path: &Path) -> Vec<f64> {
+    let pcs = pieces_of(path);
+    let closed = is_closed(path);
+    let n = pcs.len();
+    let mut found: Vec<f64> = Vec::new();
+    for i in 0..n {
+        for j in (i + 2)..n {
+            if closed && i == 0 && j == n - 1 {
+                continue;
+            }
+            let (a, b) = (&pcs[i], &pcs[j]);
+            if let (Some(ba), Some(bb)) = (piece_box(a), piece_box(b)) {
+                if !overlaps(ba, bb) {
+                    continue;
+                }
+            }
+            for h in piece_hits(a, b) {
+                if let Some(tb) = local_on(b, h.p) {
+                    found.push(base_of(a) + h.ta);
+                    found.push(base_of(b) + tb);
+                }
+            }
+        }
+    }
+    normalise(&found, span_of(path), closed)
+}
+
+/// The box of a straight piece; None for an arc, which is not boxed.
+fn piece_box(pc: &Piece) -> Option<BBox> {
+    match pc {
+        Piece::Seg { a, b, .. } => Some(BBox { x0: a.x.min(b.x), y0: a.y.min(b.y), x1: a.x.max(b.x), y1: a.y.max(b.y) }),
+        Piece::Arc { .. } => None,
+    }
+}
+
 fn path_arg(v: &Value) -> Result<Path, String> {
     read_path(v)
 }

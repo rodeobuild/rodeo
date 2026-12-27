@@ -289,6 +289,39 @@ export function intersectionsTs(path: CutPath, others: readonly CutPath[]): numb
   return normalise(found, spanOf(path), path.closed);
 }
 
+const selfCrossingsCache = new WeakMap<CutPath, number[]>();
+
+/**
+ * Parameters where a path crosses itself, sorted: both places of each crossing of two pieces that are not neighbours (a
+ * neighbour pair meets at their shared vertex, which is not a crossing). Trim cuts at these too. Kept per path object.
+ */
+export function selfCrossings(path: CutPath): number[] {
+  const known = selfCrossingsCache.get(path);
+  if (known) return known;
+  const pcs = piecesOf(path);
+  const found: number[] = [];
+  for (let i = 0; i < pcs.length; i++) {
+    for (let j = i + 2; j < pcs.length; j++) {
+      if (path.closed && i === 0 && j === pcs.length - 1) continue;
+      const a = pcs[i]!;
+      const b = pcs[j]!;
+      const ba = pieceBox(a);
+      const bb = pieceBox(b);
+      if (ba && bb && !overlaps(ba, bb)) continue;
+      for (const h of pieceHits(a, b)) found.push(a.base + h.ta, b.base + h.tb);
+    }
+  }
+  const out = normalise(found, spanOf(path), path.closed);
+  selfCrossingsCache.set(path, out);
+  return out;
+}
+
+/** The box of a straight piece; null for an arc, which is not boxed. */
+function pieceBox(pc: Piece): BBox | null {
+  if (pc.kind !== "seg") return null;
+  return { x0: Math.min(pc.a.x, pc.b.x), y0: Math.min(pc.a.y, pc.b.y), x1: Math.max(pc.a.x, pc.b.x), y1: Math.max(pc.a.y, pc.b.y) };
+}
+
 /**
  * The stretch a trim click at parameter t removes: from the nearest crossing on
  * each side of t to the next one (on a closed path the ring wraps). Null when a
