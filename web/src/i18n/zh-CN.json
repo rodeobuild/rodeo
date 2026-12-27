@@ -25697,5 +25697,6 @@
   "Rhino files over 400 MB open.": "可以打开超过 400 MB 的 Rhino 文件。",
   "Very big drawings export to DXF and IFC.": "超大图形可以导出为 DXF 和 IFC。",
   "Path tracing works in older versions of Edge and Chrome.": "路径追踪可在较旧版本的 Edge 和 Chrome 中使用。",
-  "Beams and columns sit where Archicad draws them.": "梁和柱位于 Archicad 绘制的位置。"
+  "Beams, columns, doors and windows sit where Archicad draws them.": "梁、柱、门和窗位于 Archicad 绘制的位置。",
+  "Skylights cut their roofs.": "天窗会在屋顶上开洞。"
 }

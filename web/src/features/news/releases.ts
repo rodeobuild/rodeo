@@ -50,7 +50,8 @@ export const RELEASES: readonly Release[] = [
     "archicad-roofs-and-surfaces",
     "Archicad walls stop at the roof",
     `Walls no longer stick up through the roofs they are trimmed to, and roof edges no longer flicker.
-- Beams and columns sit where Archicad draws them.
+- Beams, columns, doors and windows sit where Archicad draws them.
+- Skylights cut their roofs.
 - Surfaces and curtain walls look as they do in Archicad.
 - Archicad 21 projects open with their lines, texts and dimensions.
 - Layers of helper objects start hidden.

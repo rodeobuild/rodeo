@@ -25781,5 +25781,6 @@
   "Rhino files over 400 MB open.": "Файли Rhino понад 400 МБ відкриваються.",
   "Very big drawings export to DXF and IFC.": "Дуже великі креслення експортуються в DXF та IFC.",
   "Path tracing works in older versions of Edge and Chrome.": "Трасування шляхів працює в старіших версіях Edge і Chrome.",
-  "Beams and columns sit where Archicad draws them.": "Балки й колони стоять там, де їх креслить Archicad."
+  "Beams, columns, doors and windows sit where Archicad draws them.": "Балки, колони, двері й вікна стоять там, де їх креслить Archicad.",
+  "Skylights cut their roofs.": "Мансардні вікна вирізають отвори в дахах."
 }

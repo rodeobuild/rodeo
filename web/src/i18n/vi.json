@@ -25923,5 +25923,6 @@
   "Rhino files over 400 MB open.": "Tệp Rhino trên 400 MB mở được.",
   "Very big drawings export to DXF and IFC.": "Bản vẽ rất lớn xuất được sang DXF và IFC.",
   "Path tracing works in older versions of Edge and Chrome.": "Path tracing hoạt động trên các phiên bản Edge và Chrome cũ hơn.",
-  "Beams and columns sit where Archicad draws them.": "Dầm và cột nằm đúng chỗ Archicad vẽ."
+  "Beams, columns, doors and windows sit where Archicad draws them.": "Dầm, cột, cửa đi và cửa sổ nằm đúng chỗ Archicad vẽ.",
+  "Skylights cut their roofs.": "Cửa sổ trời cắt lỗ trên mái."
 }

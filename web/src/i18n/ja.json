@@ -25761,5 +25761,6 @@
   "Rhino files over 400 MB open.": "400 MBを超えるRhinoファイルを開けます。",
   "Very big drawings export to DXF and IFC.": "とても大きな図面をDXFとIFCに書き出せます。",
   "Path tracing works in older versions of Edge and Chrome.": "古いバージョンのEdgeとChromeでもパストレースが動きます。",
-  "Beams and columns sit where Archicad draws them.": "梁と柱が、Archicadが描くとおりの位置に入ります。"
+  "Beams, columns, doors and windows sit where Archicad draws them.": "梁、柱、ドア、窓が、Archicadが描くとおりの位置に入ります。",
+  "Skylights cut their roofs.": "天窓が屋根を切り抜きます。"
 }

@@ -25760,5 +25760,6 @@
   "Rhino files over 400 MB open.": "Les fichiers Rhino de plus de 400 Mo s'ouvrent.",
   "Very big drawings export to DXF and IFC.": "Les très grands dessins s'exportent en DXF et en IFC.",
   "Path tracing works in older versions of Edge and Chrome.": "Le path tracing fonctionne dans les versions plus anciennes d'Edge et de Chrome.",
-  "Beams and columns sit where Archicad draws them.": "Les poutres et les poteaux sont là où Archicad les dessine."
+  "Beams, columns, doors and windows sit where Archicad draws them.": "Les poutres, les poteaux, les portes et les fenêtres sont là où Archicad les dessine.",
+  "Skylights cut their roofs.": "Les fenêtres de toit percent leurs toitures."
 }
