@@ -59,6 +59,9 @@ export interface MvrFixtureData {
   readonly address: number;
   /** the Addresses of breaks 1 and up */
   readonly breaks: readonly MvrAddress[];
+  /** the FixtureTypeId and CustomId the file gives (0 when it gives none) */
+  readonly fixtureTypeId: number;
+  readonly customId: number;
   /** the Color element's text as written, "x,y,Y" in CIE xyY, "" when none */
   readonly colour: string;
   /** the GDTF the spec names, when the archive holds one that reads */
@@ -406,7 +409,7 @@ function objectsIn(r: Reader, list: XmlElement, placement: Placement, groups: re
       const { address, breaks } = addressesOf(el, r.warnings, what);
       const g = gdtfNamed(spec, r.gdtfs);
       if (spec !== "" && !g) r.warnings.push(`${what}: its GDTF ${spec} is not in the archive (or does not read), so its mesh is left out`);
-      fixture = { spec, mode: text(el, "GDTFMode"), unit: unitOf(el), address, breaks, colour: text(el, "Color"), gdtf: g };
+      fixture = { spec, mode: text(el, "GDTFMode"), unit: unitOf(el), address, breaks, fixtureTypeId: numberOf(text(el, "FixtureTypeId")), customId: numberOf(text(el, "CustomId")), colour: text(el, "Color"), gdtf: g };
       if (g) {
         // the GDTF's 3D look is in metres, z up (its frame says 1000 millimetres a unit)
         const mm = g.mesh.frame?.mm ?? 1000;

@@ -54,7 +54,16 @@ export const FIELD = {
   symbol: "Symbol Name",
   legend: "Use Legend",
   gdtfMode: "GDTF Mode",
+  fixtureTypeId: "MVR Fixture Type",
+  customId: "MVR Custom Id",
+  breaks: "DMX Breaks",
 } as const;
+
+/** The Address of a DMX break (1 and up; break 0 is the instrument's own address). Absolute, as an MVR file gives it. */
+export interface DmxBreak {
+  readonly break: number;
+  readonly address: number;
+}
 
 /** A kind of instrument: typical figures to start from, which each instrument's own fields can change. */
 export interface FixtureType {
@@ -170,6 +179,11 @@ export interface Fixture {
   readonly symbol?: string;
   /** the GDTF mode the instrument came in with (an MVR's GDTFMode), "" or none when the drawing doesn't know one */
   readonly mode?: string;
+  /** the MVR FixtureTypeId and CustomId it came in with, kept for an export; 0 when none */
+  readonly fixtureTypeId?: number;
+  readonly customId?: number;
+  /** the Addresses of DMX breaks 1 and up it came in with, kept for an export */
+  readonly breaks?: readonly DmxBreak[];
 }
 
 /** What can be set on an instrument: the fields of Fixture that hold data. */
@@ -192,6 +206,9 @@ export type FixtureEdit = Partial<
     | "notes"
     | "symbol"
     | "mode"
+    | "fixtureTypeId"
+    | "customId"
+    | "breaks"
     | "watts"
     | "weightKg"
     | "beamDeg"
@@ -241,6 +258,9 @@ export function instrumentFields(): PluginFieldSpec[] {
     { name: FIELD.symbol, type: POPUP, value: "" },
     { name: FIELD.legend, type: POPUP, value: "" },
     { name: FIELD.gdtfMode, type: TEXT, value: "" },
+    { name: FIELD.fixtureTypeId, type: NUMBER, value: 0 },
+    { name: FIELD.customId, type: NUMBER, value: 0 },
+    { name: FIELD.breaks, type: TEXT, value: "" },
   ];
 }
 
@@ -335,7 +355,20 @@ function fixtureOf(id: string, layerId: string, classIndex: number, at: Pt, name
     aimDeg: focus ? aimTo(at, focus) : numberOf(f, FIELD.aim.toLowerCase()),
     symbol: textOf(f, FIELD.symbol.toLowerCase()),
     mode: textOf(f, FIELD.gdtfMode.toLowerCase()),
+    fixtureTypeId: numberOf(f, FIELD.fixtureTypeId.toLowerCase()),
+    customId: numberOf(f, FIELD.customId.toLowerCase()),
+    breaks: breaksOf(textOf(f, FIELD.breaks.toLowerCase())),
   };
+}
+
+/** The breaks as the field holds them: "1:513 2:17" (break:address), break 0 left out. */
+function breaksOf(text: string): DmxBreak[] {
+  return [...text.matchAll(/(\d+):(\d+)/g)].map((m) => ({ break: Number(m[1]), address: Number(m[2]) })).filter((b) => b.break > 0);
+}
+
+/** The field text of a list of breaks: the inverse of breaksOf. */
+export function breaksText(breaks: readonly DmxBreak[]): string {
+  return breaks.map((b) => `${b.break}:${b.address}`).join(" ");
 }
 
 /** The plan direction from a hanging point to its focus, degrees anticlockwise from +x (straight down the page when they meet). */
@@ -382,6 +415,9 @@ export function editValues(edit: FixtureEdit): Record<string, RecordValue> {
   put(FIELD.notes, edit.notes);
   put(FIELD.symbol, edit.symbol);
   put(FIELD.gdtfMode, edit.mode);
+  put(FIELD.fixtureTypeId, edit.fixtureTypeId);
+  put(FIELD.customId, edit.customId);
+  if (edit.breaks !== undefined) out[FIELD.breaks] = breaksText(edit.breaks);
   put(FIELD.watts, edit.watts);
   put(FIELD.weight, edit.weightKg);
   put(FIELD.beam, edit.beamDeg);

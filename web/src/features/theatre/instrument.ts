@@ -145,7 +145,7 @@ export function placeInstrument(s: EditSession, layerId: string, at: Pt, typeKey
   // it takes the active label legend
   const active = readLegends().active;
   // a drawing whose instruments came before a field was added takes it
-  if (edit.symbol || edit.mode || active) s.growPluginFields(INSTRUMENT, instrumentFields());
+  if (edit.symbol || edit.mode || active || edit.fixtureTypeId || edit.customId || edit.breaks?.length) s.growPluginFields(INSTRUMENT, instrumentFields());
   const id = s.addPluginObject(layerId, INSTRUMENT, instrumentFields(), { ...initialValues(typeKey, edit), ...(active ? { [FIELD.legend]: active } : {}) }, at, 0, classIndex ?? store.activeClassIndex);
   drawInto(s, id);
   return id;

@@ -167,6 +167,10 @@ function editOf(o: MvrObject, f: MvrFixture, g: GdtfFixture | undefined): Fixtur
     universe: f.address > 0 ? universeOf(f.address) : 0,
     address: f.address > 0 ? addressOf(f.address) : 0,
     heightMm: f.z,
+    // the ids and the breaks past break 0 are kept as the file gives them, so an export writes them again
+    fixtureTypeId: f.fixtureTypeId,
+    customId: f.customId,
+    breaks: f.breaks,
     ...(aim.aimDeg !== undefined ? { aimDeg: aim.aimDeg } : {}),
     ...(aim.focus ? { focus: aim.focus } : {}),
   };

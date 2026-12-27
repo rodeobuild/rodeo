@@ -96,9 +96,9 @@ const back = parseMvr(xml);
 assert.equal(back.length, 3);
 const byName = new Map(back.map((f) => [f.name, f]));
 const IDENTITY_ROTATION = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-assert.deepEqual(byName.get("Fresnel & Co"), { name: "Fresnel & Co", x: 1200.5, y: -300, z: 2500, unit: "3", spec: "Rodeo@Fresnel Co.gdtf", address: 522, layer: "Box & Boom", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
-assert.deepEqual(byName.get("Profile 26°"), { name: "Profile 26°", x: -2000, y: 8000, z: 6000, unit: "", spec: "Rodeo@Profile 26deg.gdtf", address: 0, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
-assert.deepEqual(byName.get("PAR 64 NSP"), { name: "PAR 64 NSP", x: 3000.25, y: 1000, z: 4000.5, unit: "12", spec: "Rodeo@PAR 64 NSP.gdtf", address: 1, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
+assert.deepEqual(byName.get("Fresnel & Co"), { name: "Fresnel & Co", x: 1200.5, y: -300, z: 2500, unit: "3", spec: "Rodeo@Fresnel Co.gdtf", address: 522, layer: "Box & Boom", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [], fixtureTypeId: 0, customId: 0 });
+assert.deepEqual(byName.get("Profile 26°"), { name: "Profile 26°", x: -2000, y: 8000, z: 6000, unit: "", spec: "Rodeo@Profile 26deg.gdtf", address: 0, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [], fixtureTypeId: 0, customId: 0 });
+assert.deepEqual(byName.get("PAR 64 NSP"), { name: "PAR 64 NSP", x: 3000.25, y: 1000, z: 4000.5, unit: "12", spec: "Rodeo@PAR 64 NSP.gdtf", address: 1, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [], fixtureTypeId: 0, customId: 0 });
 
 // the GDTF files an export holds: one per type; the same name with other figures gets a file (and a name) of its own
 const B2 = fx("B2", { label: "Profile 26°", position: "1st Electric", watts: 575 });
@@ -152,6 +152,14 @@ assert.equal(namedBack.mode, "Standard [Lamp Dmx]", "the GDTFMode is the mode th
 assert.deepEqual(mvrWarnings(namedBack, gdtfOf(namedBack.spec, gdtfsOf(namedArchive).gdtfs)!), [], "and the GDTF it names has that mode");
 assert.equal(namedScene.find((f) => f.name === "Profile 26°")!.mode, "Default", "an instrument whose mode the drawing doesn't know writes Default");
 
+// the MVR fields an instrument keeps: its FixtureTypeId, its CustomId and the Addresses of breaks 1 and up, as they came in
+const kept = fx("K", { label: "Kept IDs", universe: 2, address: 1, fixtureTypeId: 7, customId: 42, breaks: [{ break: 1, address: 530 }] });
+const keptBack = parseMvr(mvrXml([kept], frame, "Keep")).find((f) => f.name === "Kept IDs")!;
+assert.equal(keptBack.fixtureTypeId, 7, "FixtureTypeId is written and read back");
+assert.equal(keptBack.customId, 42, "CustomId is written and read back");
+assert.deepEqual(keptBack.breaks, [{ break: 1, address: 530 }], "break 1 comes back with its address");
+assert.equal(keptBack.address, 513, "break 0 is still the instrument's own address");
+
 // the Vectorworks class an instrument is on is its Classing: a Class in the scene's AUXData, named as the class, with the uuid
 // the fixture refers to; the None class is not written
 const classed = mvrXml([fx("K", { classIndex: 7 })], frame, "Show", new Map([[7, "Front Light"]]));
@@ -191,8 +199,8 @@ const other = [
   "</Layers></Scene></GeneralSceneDescription>",
 ].join("\n");
 assert.deepEqual(parseMvr(other), [
-  { name: "Robe Spot 250", x: 10, y: 20, z: 30, unit: "7", spec: "Robe Spot 250.gdtf", address: 513, layer: "Truss 1", rotation: IDENTITY_ROTATION, mode: "", breaks: [] },
-  { name: "Clamp", x: -5, y: -6, z: -7, unit: "", spec: "Par.gdtf", address: 0, layer: "Truss 1", rotation: IDENTITY_ROTATION, mode: "", breaks: [] },
+  { name: "Robe Spot 250", x: 10, y: 20, z: 30, unit: "7", spec: "Robe Spot 250.gdtf", address: 513, layer: "Truss 1", rotation: IDENTITY_ROTATION, mode: "", breaks: [], fixtureTypeId: 0, customId: 0 },
+  { name: "Clamp", x: -5, y: -6, z: -7, unit: "", spec: "Par.gdtf", address: 0, layer: "Truss 1", rotation: IDENTITY_ROTATION, mode: "", breaks: [], fixtureTypeId: 0, customId: 0 },
 ]);
 assert.deepEqual(parseMvr("<GeneralSceneDescription/>"), []);
 
@@ -311,7 +319,7 @@ if (samples) {
     groups: [] as string[],
     placement: { origin: [1500, -2000, 4200] as const, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const },
     parts: [],
-    fixture: { spec: "Par.gdtf", mode: "Default", unit: "7", address: 513, breaks: [{ address: 0, break: 1 }], colour: "", gdtf: undefined },
+    fixture: { spec: "Par.gdtf", mode: "Default", unit: "7", address: 513, breaks: [{ address: 0, break: 1 }], fixtureTypeId: 0, customId: 0, colour: "", gdtf: undefined },
   };
   const f = mvrFixtureOf(obj, "Front Truss");
   assert.equal(f.x, 1500);

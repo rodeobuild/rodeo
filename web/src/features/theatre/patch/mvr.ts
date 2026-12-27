@@ -35,6 +35,9 @@ export interface MvrFixture {
   readonly mode: string;
   /** the Addresses of breaks 1 and up as the file gives them, absolute, with the break number */
   readonly breaks: readonly { readonly break: number; readonly address: number }[];
+  /** the FixtureTypeId and CustomId the file gives (0 when none) */
+  readonly fixtureTypeId: number;
+  readonly customId: number;
 }
 
 /** The catalogue type a GDTF name points at, by the first keyword it holds (else the default profile). */
@@ -148,7 +151,9 @@ export function colourOf(field: string): string {
 function fixtureXml(f: Fixture, spec: string, classing: string | undefined): string {
   const unit = f.unit.trim();
   const unitNumber = /^\d+$/.test(unit) ? Number(unit) : 0;
-  const addresses = isPatched(f) ? `<Addresses><Address break="0">${absoluteOf(f.universe, f.address)}</Address></Addresses>` : "";
+  // break 0 is the instrument's address; the breaks 1 and up it came in with are written again as they were
+  const later = (f.breaks ?? []).map((b) => `<Address break="${b.break}">${b.address}</Address>`).join("");
+  const addresses = isPatched(f) ? `<Addresses><Address break="0">${absoluteOf(f.universe, f.address)}</Address>${later}</Addresses>` : "";
   const matrix = `{1,0,0}{0,1,0}{0,0,1}{${num(f.at.x)},${num(f.at.y)},${num(f.heightMm)}}`;
   return [
     `<Fixture name="${esc(f.label || "Instrument")}" uuid="${uuidOf(f.id)}">`,
@@ -158,8 +163,8 @@ function fixtureXml(f: Fixture, spec: string, classing: string | undefined): str
     ...(classing ? [`<Classing>${classing}</Classing>`] : []),
     `<FixtureID>${esc(unit)}</FixtureID>`,
     `<UnitNumber>${unitNumber}</UnitNumber>`,
-    "<FixtureTypeId>0</FixtureTypeId>",
-    "<CustomId>0</CustomId>",
+    `<FixtureTypeId>${f.fixtureTypeId ?? 0}</FixtureTypeId>`,
+    `<CustomId>${f.customId ?? 0}</CustomId>`,
     `<Color>${colourOf(f.color)}</Color>`,
     `${addresses}</Fixture>`,
   ].join("");
@@ -240,6 +245,8 @@ function fixtureOf(el: XmlElement, layer: string): MvrFixture {
     layer,
     rotation,
     mode: text("GDTFMode"),
+    fixtureTypeId: Number(text("FixtureTypeId")) || 0,
+    customId: Number(text("CustomId")) || 0,
     breaks: addresses
       .filter((c) => Number(c.attrs.break ?? "0") > 0)
       .map((c) => ({ break: Number(c.attrs.break), address: Number(c.text.trim()) || 0 })),
@@ -354,5 +361,7 @@ export function mvrFixtureOf(o: MvrObject, layer: string): MvrFixture {
     rotation: o.placement.axes.flat(),
     mode: f?.mode ?? "",
     breaks: f?.breaks ?? [],
+    fixtureTypeId: f?.fixtureTypeId ?? 0,
+    customId: f?.customId ?? 0,
   };
 }
