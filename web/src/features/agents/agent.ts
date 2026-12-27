@@ -295,8 +295,8 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
   let out: ToolOutput;
   if (!tool) out = { text: `There is no tool called ${call.function.name}.`, error: true };
   else if (bad) out = { text: `Error: ${bad}.`, error: true };
-  // an argument the tool doesn't take (a misspelt filter, say) is named, not ignored
-  else if (undeclaredArg(tool, args)) out = { text: `Error: ${undeclaredArg(tool, args)}.`, error: true };
+  // an argument the tool doesn't take (a misspelt filter, say) is named, not ignored; naming the run's own drawing does no harm
+  else if (undeclaredArg(tool, other ? args : { ...args, drawing: null })) out = { text: `Error: ${undeclaredArg(tool, other ? args : { ...args, drawing: null })}.`, error: true };
   else {
     const ctx: ToolContext = {
       app: opts.app,

@@ -1,5 +1,5 @@
 // Checks the agents' tools that take lists of ids (copy_objects, the editor's select and zoom_to) and numbers: a missing or
-// wrongly typed id, or a number sent as text, is refused by name, never dropped or read as a default. Run from web/: npx tsx src/features/agents/ids.check.ts
+// wrongly typed id, or a text that is no number, is refused by name, never dropped or read as a default. Run from web/: npx tsx src/features/agents/ids.check.ts
 // The harness is the one drawings.check.ts uses.
 // which only Vite loads, so they are loaded through Vite's SSR loader after the browser globals
 // below are stubbed. Nothing is drawn: fake drawing handles wrap real sessions.
@@ -110,12 +110,14 @@ check(badNum !== null && /42|2/.test(badNum), `copy_objects: a number id is refu
 const badStr = await rejectionOf(copyTool.run({ from: "A.vwx", ids: "rect" }, ctxInto(refB)));
 check(badStr !== null, `copy_objects: ids given as one string is refused (${badStr})`);
 check(sessB.doc.objects(layerB).length === bBefore && sessB.undoDepth === bUndo, "copy_objects: the refused calls copied nothing");
-// numbers sent as text are refused, not read as the default
+// a number sent as text is that number, and any other text is refused, not read as the default
 const docTool = tools.toolsFor(false).find((t) => t.spec.function.name === "doc") as any;
-const limitMsg = await rejectionOf(docTool.run({ method: "objects", args: [layerA], limit: "1" }, ctxInto(refA)));
-check(limitMsg !== null && /number/.test(limitMsg), `doc: a limit sent as text is refused, not read as 200 (${limitMsg})`);
-const offsetMsg = await rejectionOf(copyTool.run({ from: "A.vwx", ids: [rectA], offset: ["5", 0] }, ctxInto(refB)));
-check(offsetMsg !== null && /number/.test(offsetMsg), `copy_objects: an offset sent as text is refused, not read as 0 (${offsetMsg})`);
+const [one, asText] = [await docTool.run({ method: "objects", args: [layerA], limit: 1 }, ctxInto(refA)), await docTool.run({ method: "objects", args: [layerA], limit: "1" }, ctxInto(refA))];
+check(!asText.error && asText.text === one.text && asText.text.length > 0, "doc: a limit of \"1\" is a limit of 1");
+const limitMsg = await rejectionOf(docTool.run({ method: "objects", args: [layerA], limit: "all" }, ctxInto(refA)));
+check(limitMsg !== null && /number/.test(limitMsg), `doc: a limit that is no number is refused, not read as 200 (${limitMsg})`);
+const offsetMsg = await rejectionOf(copyTool.run({ from: "A.vwx", ids: [rectA], offset: [true, 0] }, ctxInto(refB)));
+check(offsetMsg !== null && /number/.test(offsetMsg), `copy_objects: an offset that is no number is refused, not read as 0 (${offsetMsg})`);
 const outOk = await copyTool.run({ from: "A.vwx", ids: [rectA], offset: [500, 0] }, ctxInto(refB));
 check(!outOk.error, "copy_objects: a numeric offset still copies");
 // an export's layer list with a number in it is refused, not read as "all the layers"

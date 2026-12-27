@@ -219,10 +219,11 @@ function str(v: unknown, name: string): string {
   return v;
 }
 
-/** A number argument: the fallback when it is left out, refused by value when it is not a number (a "4000" would be the default). */
+/** A number argument: the fallback when it is left out, the number a text such as "4000" spells, and refused by value when it is neither. */
 function num(v: unknown, fallback: number): number {
   if (v === undefined || v === null) return fallback;
-  if (typeof v === "number" && Number.isFinite(v)) return v;
+  const n = typeof v === "string" && v.trim() ? Number(v) : v;
+  if (typeof n === "number" && Number.isFinite(n)) return n;
   throw new Error(`a number is needed, not ${JSON.stringify(v)}`);
 }
 
@@ -255,7 +256,7 @@ export function undeclaredArg(t: Pick<Tool, "spec">, a: Record<string, unknown>)
 
 /** The ids a tool acts on, refused by name when one isn't an id: a null or a number is not dropped from the list. */
 function idList(v: unknown): string[] {
-  if (v === undefined || v === null) return [];
+  if (v === undefined || v === null || v === "") return [];
   if (!Array.isArray(v)) throw new Error("ids is a list of object ids");
   const bad = v.findIndex((x) => typeof x !== "string");
   if (bad >= 0) throw new Error(`ids must be text: item ${bad + 1} is ${JSON.stringify(v[bad]) ?? String(v[bad])}`);
