@@ -73,32 +73,28 @@ fn inner_point(ring: &[P]) -> P {
     }
 }
 
-/// islandRings (fillRings.ts): which loops a HATCH keeps for its island detection style (group 75). A loop's
-/// depth is how many larger loops hold its inner point; style 1 (Outer) keeps depth 0 and 1, style 2 (Ignore)
-/// depth 0, and any other style keeps every loop. An empty loop is kept.
-pub fn island_keep(rings: &[Vec<P>], style: f64) -> Vec<bool> {
-    if style != 1.0 && style != 2.0 {
+/// A HATCH loop's marks (group 92): the outer edge of an area that was picked, and the first loops inside one.
+const EXTERNAL: i32 = 1;
+const OUTERMOST: i32 = 16;
+
+/// islandRings (fillRings.ts): which loops a HATCH keeps for its island detection style (group 75), from each loop's marks
+/// (group 92). Style 1 (Outer) leaves out the unmarked loops inside its first islands, style 2 (Ignore) every loop inside
+/// another that is not an area's outer edge; any other style keeps them all.
+pub fn island_keep(rings: &[Vec<P>], style: f64, marks: &[f64]) -> Vec<bool> {
+    if (style != 1.0 && style != 2.0) || rings.len() < 2 || rings.len() > MAX_NESTED_SUBPATHS {
         return vec![true; rings.len()];
     }
     let areas: Vec<f64> = rings.iter().map(|r| area2(r).abs()).collect();
+    let kept = if style == 1.0 { EXTERNAL | OUTERMOST } else { EXTERNAL };
     (0..rings.len())
         .map(|i| {
             let r = &rings[i];
-            if r.is_empty() {
+            if r.is_empty() || (js::to_int32(marks[i]) & kept) != 0 {
                 return true;
             }
             let at = inner_point(r);
-            let mut depth = 0;
-            for (j, o) in rings.iter().enumerate() {
-                if j != i && areas[j] > areas[i] && inside(at, o) {
-                    depth += 1;
-                }
-            }
-            if style == 1.0 {
-                depth <= 1
-            } else {
-                depth == 0
-            }
+            let depth = (0..rings.len()).filter(|&j| j != i && areas[j] > areas[i] && inside(at, &rings[j])).count();
+            depth < if style == 1.0 { 2 } else { 1 }
         })
         .collect()
 }

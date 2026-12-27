@@ -48,6 +48,27 @@ const aligned = dimension("70\n1\n10\n50\n20\n20\n11\n50\n21\n22\n13\n0\n23\n0\n
   check(!!t && t.kind === "text" && t.text === "TWO 5 CM", "a set group 1 is the text");
 }
 
+// "<>" inside a longer text is the measured length, and a blank text draws none
+const at100 = "70\n1\n10\n50\n20\n20\n11\n50\n21\n22\n13\n0\n23\n0\n14\n100\n24\n0\n";
+{
+  const textOf = (given: string) => parseDxf(dxf(dimension(`1\n${given}\n${at100}`))).entities.find((e) => e.type === "TEXT")?.shape;
+  const t = textOf("<> TYP.");
+  check(!!t && t.kind === "text" && t.text === "100 TYP.", '"<> TYP." gives 100 TYP.');
+  check(textOf(" ") === undefined, "a blank text is left out");
+}
+
+// the text is as tall as its dimension style says (DIMTXT 140 times DIMSCALE 40), else 2.5
+const styled = (style: string): string =>
+  `0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nDIMSTYLE\n0\nDIMSTYLE\n2\nMETRES\n140\n0.18\n40\n50\n0\nENDTAB\n0\nENDSEC\n${dxf(dimension(`3\n${style}\n${at100}`))}`;
+{
+  const heightOf = (style: string): number => {
+    const t = parseDxf(styled(style)).entities.find((e) => e.type === "TEXT")?.shape;
+    return t?.kind === "text" ? t.height : 0;
+  };
+  check(heightOf("Metres") === 9, `a style of 0.18 at a scale of 50 gives text 9 tall (${heightOf("Metres")})`);
+  check(heightOf("Other") === 2.5, "a style that is not in the file gives 2.5");
+}
+
 // a rotated dimension (type 0) runs at its angle (50): 90 degrees, so its line is vertical through 10
 {
   const d = parseDxf(dxf(dimension("70\n0\n50\n90\n10\n20\n20\n50\n11\n22\n21\n50\n13\n0\n23\n0\n14\n0\n24\n100\n")));
@@ -71,7 +92,7 @@ const aligned = dimension("70\n1\n10\n50\n20\n20\n11\n50\n21\n22\n13\n0\n23\n0\n
 await wasm.use(readFileSync(new URL("../dxf.wasm", import.meta.url)));
 
 // the module draws the same pieces (it is what a larger or warmed file reads with)
-for (const [name, text] of [["aligned", dxf(aligned)], ["rotated", dxf(dimension("70\n0\n50\n90\n10\n20\n20\n50\n11\n22\n21\n50\n13\n0\n23\n0\n14\n0\n24\n100\n"))]] as const) {
+for (const [name, text] of [["aligned", dxf(aligned)], ["styled", styled("Metres")], ["unstyled", styled("Other")], ["typ", dxf(dimension(`1\n<> TYP.\n${at100}`))], ["blank", dxf(dimension(`1\n \n${at100}`))], ["rotated", dxf(dimension("70\n0\n50\n90\n10\n20\n20\n50\n11\n22\n21\n50\n13\n0\n23\n0\n14\n0\n24\n100\n"))]] as const) {
   const ts = parseDxf(text);
   const mod = parseDxfWasm(text);
   check(mod !== NO_WASM, `${name}: the module loads`);

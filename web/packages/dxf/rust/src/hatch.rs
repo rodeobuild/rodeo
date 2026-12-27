@@ -103,10 +103,12 @@ pub fn hatch_of(e: &Entry) -> Result<HatchLoops, String> {
     };
     let mut c = Cursor { ps, i: start };
     let mut rings: Vec<Vec<Pt>> = Vec::new();
+    let mut marks: Vec<f64> = Vec::new();
     let loops = c.num(91.0)?;
     let mut k = 0.0;
     while k < loops {
         let flags = c.num(92.0)?;
+        marks.push(flags);
         if (js::to_int32(flags) & 2) != 0 {
             let bulged = c.num(72.0)? != 0.0;
             c.opt(73.0, 1.0)?;
@@ -239,10 +241,12 @@ pub fn hatch_of(e: &Entry) -> Result<HatchLoops, String> {
             k += 1.0;
         }
     }
-    // islandRings: the loops the island style keeps (Outer and Ignore drop the ones inside a filled area)
-    let tuples: Vec<Vec<(f64, f64)>> = rings.iter().map(|r| r.iter().map(|p| (p.x, p.y)).collect()).collect();
-    let keep = island_keep(&tuples, island);
-    let rings: Vec<Vec<Pt>> = rings.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect();
+    // islandRings: the loops the island style (1 Outer, 2 Ignore) keeps
+    if island == 1.0 || island == 2.0 {
+        let tuples: Vec<Vec<(f64, f64)>> = rings.iter().map(|r| r.iter().map(|p| (p.x, p.y)).collect()).collect();
+        let keep = island_keep(&tuples, island, &marks);
+        rings = rings.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect();
+    }
     Ok(HatchLoops { rings, lines })
 }
 
@@ -266,91 +270,79 @@ pub fn edge_arc(c: Pt, u: Pt, v: Pt, from: f64, to: f64, ccw: bool) -> Vec<Pt> {
     out
 }
 
-/// read.ts's chain: a loop's edges joined end to end, each turned round when its far end is the one that meets the last.
-/// A piece with no points is handed to the TypeScript (whose own error for it is caught the same way).
+/// read.ts's MAX_LOOSE_EDGES: the most edges of a loop that is looked through for a better order than the file's.
+const MAX_LOOSE_EDGES: usize = 2000;
+
+/// read.ts's chain: a loop's edges joined end to end, in the file's order when they meet in it, else each time the nearest one
+/// left, unless that leaves wider gaps. A piece with no points is handed to the TypeScript (whose own error for it is caught
+/// the same way).
 pub fn chain(pieces: &[Vec<Pt>]) -> Result<Vec<Pt>, String> {
     if pieces.iter().any(|p| p.is_empty()) {
         return Err(to_typescript("an edge with no points"));
     }
-    if pieces.is_empty() {
-        return Ok(Vec::new());
+    let (points, gap, length) = joined(pieces, false);
+    if pieces.len() < 3 || pieces.len() > MAX_LOOSE_EDGES || gap <= 1e-6 * length {
+        return Ok(points);
     }
+    let nearest = joined(pieces, true);
+    Ok(if nearest.1 < gap { nearest.0 } else { points })
+}
+
+/// read.ts's joined: the points of the edges joined in the file's order (or each time the `nearest` one left), the gaps between
+/// them added up, and their lengths from end to end.
+fn joined(pieces: &[Vec<Pt>], nearest: bool) -> (Vec<Pt>, f64, f64) {
     let d2 = |a: Pt, b: Pt| js::pow(a.x - b.x, 2.0) + js::pow(a.y - b.y, 2.0);
-    let mut used = vec![false; pieces.len()];
-    // the first edge runs towards whichever end of the second it is nearer
-    let mut first: Vec<Pt> = pieces[0].clone();
-    if pieces.len() > 1 {
-        let next = &pieces[1];
-        let end = pieces[0][pieces[0].len() - 1];
-        let start = pieces[0][0];
-        let near = |p: Pt| js::min(d2(p, next[0]), d2(p, next[next.len() - 1]));
-        if near(start) < near(end) {
-            first.reverse();
-        }
-    }
+    let mut left: Vec<&Vec<Pt>> = if nearest { pieces.iter().collect() } else { Vec::new() };
     let mut out: Vec<Pt> = Vec::new();
-    for p in first {
-        if out.last().map_or(true, |l| !same(*l, p)) {
-            out.push(p);
-        }
-    }
-    used[0] = true;
-    // the next edge is the unused one whose end is nearest either end of the chain (read.ts chain)
-    for _ in 1..pieces.len() {
-        let head = out[0];
-        let tail = out[out.len() - 1];
-        let mut best: Option<usize> = None;
-        let mut best_side = 0usize;
-        let mut best_d = f64::INFINITY;
-        for (k, piece) in pieces.iter().enumerate() {
-            if used[k] {
-                continue;
-            }
-            let ends = [piece[0], piece[piece.len() - 1]];
-            for side in 0..4usize {
-                let c = if side < 2 { tail } else { head };
-                let d = d2(c, ends[side % 2]);
-                if d < best_d {
-                    best_d = d;
-                    best = Some(k);
-                    best_side = side;
+    let mut gap = 0.0;
+    let mut length = 0.0;
+    for k in 0..pieces.len() {
+        let last = out.last().copied();
+        let mut piece = &pieces[k];
+        if nearest {
+            let mut best = 0;
+            if let Some(last) = last {
+                let mut best_d = f64::INFINITY;
+                for (i, p) in left.iter().enumerate() {
+                    let d = js::min(d2(last, p[0]), d2(last, p[p.len() - 1]));
+                    if d < best_d {
+                        best_d = d;
+                        best = i;
+                    }
                 }
             }
+            piece = left.remove(best);
         }
-        let Some(k) = best else { break };
-        used[k] = true;
-        let piece = &pieces[k];
-        let at_tail = best_side < 2;
-        let reversed = if best_side % 2 == 0 { !at_tail } else { at_tail };
         let mut run: Vec<Pt> = piece.clone();
-        if reversed {
-            run.reverse();
+        match last {
+            None if pieces.len() > 1 => {
+                // the first edge runs towards whichever end of the second it is nearer
+                let next = &pieces[1];
+                let near = |p: Pt| js::min(d2(p, next[0]), d2(p, next[next.len() - 1]));
+                if near(piece[0]) < near(piece[piece.len() - 1]) {
+                    run.reverse();
+                }
+            }
+            Some(last) if d2(last, piece[piece.len() - 1]) < d2(last, piece[0]) => run.reverse(),
+            _ => {}
         }
-        if at_tail {
-            for p in run {
-                if out.last().map_or(true, |l| !same(*l, p)) {
-                    out.push(p);
-                }
+        if let Some(last) = last {
+            gap += d2(last, run[0]).sqrt();
+        }
+        length += d2(run[0], run[run.len() - 1]).sqrt();
+        for p in run {
+            if out.last().map_or(true, |l| !same(*l, p)) {
+                out.push(p);
             }
-        } else {
-            let mut merged: Vec<Pt> = Vec::new();
-            for p in run {
-                if merged.last().map_or(true, |l| !same(*l, p)) {
-                    merged.push(p);
-                }
-            }
-            for p in out.iter().copied() {
-                if merged.last().map_or(true, |l| !same(*l, p)) {
-                    merged.push(p);
-                }
-            }
-            out = merged;
         }
     }
-    if out.len() > 1 && same(out[0], out[out.len() - 1]) {
-        out.pop();
+    if out.len() > 1 {
+        gap += d2(out[0], out[out.len() - 1]).sqrt();
+        if same(out[0], out[out.len() - 1]) {
+            out.pop();
+        }
     }
-    Ok(out)
+    (out, gap, length)
 }
 
 /// read.ts's tinted: a colour (0xRRGGBB) moved toward white by `tint` (0 to 1): 0 is the colour, 1 is white.

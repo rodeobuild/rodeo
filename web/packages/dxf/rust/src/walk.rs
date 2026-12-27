@@ -1277,12 +1277,9 @@ fn dimension<'a>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &Entry, layer: 
     read_entries(&block.entries, w, &inner)
 }
 
-/// read.ts's DIM_TEXT_HEIGHT: AutoCAD's default text height for a millimetre drawing.
-const DIM_TEXT_HEIGHT: f64 = 2.5;
-
 /// read.ts's dimensionFromPoints: a linear DIMENSION (type 0 or 1) whose block is missing, drawn from its own points: the
-/// extension lines from 13 and 14 to the dimension line through 10, the dimension line, and the text at 11 (group 1 when it
-/// is set, other than "<>", else the measured length). False for another kind, which is left out.
+/// extension lines from 13 and 14 to the dimension line through 10, the dimension line, and the text at 11 (group 1 with the
+/// measured length for its "<>", or that length when there is none). False for another kind, which is left out.
 fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value) -> Result<bool, String> {
     let kind = js::to_int32(num_of(e, 70.0, 0.0)) & 7;
     let (Some(a), Some(b), Some(d)) = (pt_of(e, 13.0), pt_of(e, 14.0), pt_of(e, 10.0)) else {
@@ -1309,8 +1306,12 @@ fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, s
         }
     }
     let len = ((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y)).sqrt();
-    let given = text_at(e, 1.0).trim().to_string();
-    let text = if !given.is_empty() && given != "<>" { given } else { js::num_to_string(js::round(len * 1e4) / 1e4) };
+    let given = text_at(e, 1.0);
+    let measured = js::num_to_string(js::round(len * 1e4) / 1e4);
+    let text = if given.is_empty() { measured } else { given.replacen("<>", &measured, 1) };
+    if js::trim(&text).is_empty() {
+        return Ok(true);
+    }
     let at = pt_of(e, 11.0).unwrap_or(Pt { x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0 });
     let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
     let label = Entry {
@@ -1318,7 +1319,7 @@ fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, s
         pairs: vec![
             pair(10.0, js::num_to_string(at.x)),
             pair(20.0, js::num_to_string(at.y)),
-            pair(40.0, js::num_to_string(DIM_TEXT_HEIGHT)),
+            pair(40.0, js::num_to_string(num_of(e, crate::leader::DIM_TEXT, crate::leader::DIM_TEXT_HEIGHT))),
             pair(1.0, text),
             pair(72.0, "1".to_string()),
             pair(11.0, js::num_to_string(at.x)),

@@ -2725,15 +2725,15 @@ function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, st
   readEntries(block.entries, w, { m: compose(m, local), m3: compose3(outer3, local3), layer, prefix: place.prefix, depth: place.depth + 1, byBlock: style });
 }
 
-/** AutoCAD's default text height for a millimetre drawing: DIMTXT is not read, so a drawn dimension's text uses it. */
+/** AutoCAD's default text height for a millimetre drawing (DIMTXT), for a dimension whose style is not in the file. */
 const DIM_TEXT_HEIGHT = 2.5;
 
 /**
  * A linear DIMENSION (type 0 or 1) whose block is missing, drawn from its own points as AutoCAD lays it out: two extension
  * lines from the measured points (13 and 14) to the dimension line through point 10, the dimension line between them, and
  * the text at 11. A rotated one runs at its angle (50), an aligned one along its two points. Its arrowheads are not drawn,
- * and its text is group 1 when that is set (other than "<>"), else the measured length. False for any other kind, which
- * stays left out.
+ * and its text is group 1 with the measured length for its "<>", or that length when there is none (none is drawn for a
+ * blank one). False for any other kind, which stays left out.
  */
 function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): boolean {
   const kind = numOf(e, 70) & 7;
@@ -2755,16 +2755,16 @@ function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style:
     const shape = lineShape(m, from, to);
     if (shape) push(w, e.type, layer, shape, style);
   }
-  const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-  const given = (rawOf(e, 1) ?? "").trim();
-  const text = given && given !== "<>" ? given : String(Math.round(len * 1e4) / 1e4);
+  const len = Math.sqrt((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
+  const text = (rawOf(e, 1) || "<>").replace("<>", String(Math.round(len * 1e4) / 1e4));
+  if (text.trim() === "") return true;
   const at = pointOf(e, 11) ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
   const label: Entry = {
     type: "TEXT",
     pairs: [
       { code: 10, value: String(at.x) },
       { code: 20, value: String(at.y) },
-      { code: 40, value: String(DIM_TEXT_HEIGHT) },
+      { code: 40, value: String(numOf(e, DIM_TEXT, DIM_TEXT_HEIGHT)) },
       { code: 1, value: text },
       { code: 72, value: "1" },
       { code: 11, value: String(at.x) },
@@ -2942,9 +2942,11 @@ export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
   const opt = (code: number, fallback: number): number => (ps[i]?.code === code ? num(code) : fallback);
   const pt = (x: number, y: number): Pt => ({ x: num(x), y: num(y) });
   const rings: Pt[][] = [];
+  const marks: number[] = [];
   const loops = num(91);
   for (let k = 0; k < loops; k++) {
     const flags = num(92);
+    marks.push(flags);
     if ((flags & 2) !== 0) {
       const bulged = num(72) !== 0;
       opt(73, 1);
@@ -3030,7 +3032,7 @@ export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
       lines.push({ angle, base, offset, dashes });
     }
   }
-  return { rings: islandRings(rings, island), lines };
+  return { rings: islandRings(rings, island, marks), lines };
 }
 
 /** An arc edge's points: c + u cos t + v sin t from `from` to `to` (degrees), counter-clockwise, or clockwise when `ccw` is false. */
@@ -3047,65 +3049,62 @@ export function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: bool
   return out;
 }
 
+/** The most edges of a loop that is looked through for a better order than the file's: each step looks at every edge left. */
+const MAX_LOOSE_EDGES = 2000;
+
 /**
- * A loop's edges joined end to end. An associative HATCH lists its edges in the order of their source objects, not
- * walked round the loop, so the next edge is the unused one whose end is nearest either end of the chain, turned
- * round as it needs (SketchCraft-style reassembly, OpenCADStudio 2f96f7bfc). In a walked loop that is the next edge
- * in the file, at distance zero, so the joined loop is the same as before.
+ * A loop's edges joined end to end, in the file's order when they meet in it. An associative HATCH can list them in the order
+ * of the objects they came from instead: then each next edge is the one with an end nearest to where the last one stopped,
+ * unless that leaves wider gaps than the file's order does.
  */
 export function chain(pieces: readonly Pt[][]): Pt[] {
+  const listed = joined(pieces, false);
+  if (pieces.length < 3 || pieces.length > MAX_LOOSE_EDGES || listed.gap <= 1e-6 * listed.length) return listed.points;
+  const nearest = joined(pieces, true);
+  return nearest.gap < listed.gap ? nearest.points : listed.points;
+}
+
+/** The edges joined in the file's order, or each time the `nearest` one left, turned round when its far end is the one that meets the last; with the gaps between them added up, and their lengths from end to end. */
+function joined(pieces: readonly Pt[][], nearest: boolean): { points: Pt[]; gap: number; length: number } {
   const d2 = (a: Pt, b: Pt): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-  if (pieces.length === 0) return [];
-  const used = pieces.map(() => false);
-  let first = pieces[0];
-  if (pieces.length > 1) {
-    // the first edge runs towards whichever end of the second it is nearer
-    const next = pieces[1];
-    const end = first[first.length - 1];
-    const start = first[0];
-    const near = (p: Pt): number => Math.min(d2(p, next[0]), d2(p, next[next.length - 1]));
-    if (near(start) < near(end)) first = [...first].reverse();
-  }
-  let out: Pt[] = [];
-  for (const p of first) if (out.length === 0 || !same(out[out.length - 1], p)) out.push(p);
-  used[0] = true;
-  for (let step = 1; step < pieces.length; step++) {
-    const head = out[0];
-    const tail = out[out.length - 1];
-    // the nearest unused edge end: 0 tail to start, 1 tail to end, 2 head to start, 3 head to end
-    let best = -1;
-    let bestSide = 0;
-    let bestD = Infinity;
-    pieces.forEach((piece, k) => {
-      if (used[k] || piece.length === 0) return;
-      const ends = [piece[0], piece[piece.length - 1]];
-      [tail, tail, head, head].forEach((c, side) => {
-        const d = d2(c, ends[side % 2]);
+  const left = pieces.slice();
+  const out: Pt[] = [];
+  let gap = 0;
+  let length = 0;
+  for (let k = 0; k < pieces.length; k++) {
+    const last = out[out.length - 1];
+    let piece = pieces[k];
+    if (nearest && last) {
+      let best = 0;
+      let bestD = Infinity;
+      left.forEach((p, i) => {
+        const d = Math.min(d2(last, p[0]), d2(last, p[p.length - 1]));
         if (d < bestD) {
           bestD = d;
-          best = k;
-          bestSide = side;
+          best = i;
         }
       });
-    });
-    if (best < 0) break;
-    used[best] = true;
-    const piece = pieces[best];
-    const atTail = bestSide < 2;
-    // a tail join runs the edge from its start, a head join from its end
-    const reversed = bestSide % 2 === 0 ? !atTail : atTail;
-    const run = reversed ? [...piece].reverse() : piece;
-    if (atTail) {
-      for (const p of run) if (!same(out[out.length - 1], p)) out.push(p);
-    } else {
-      const merged: Pt[] = [];
-      for (const p of run) if (merged.length === 0 || !same(merged[merged.length - 1], p)) merged.push(p);
-      for (const p of out) if (!same(merged[merged.length - 1], p)) merged.push(p);
-      out = merged;
+      piece = left[best];
+      left.splice(best, 1);
+    } else if (nearest) left.shift();
+    let run = piece;
+    if (!last && pieces.length > 1) {
+      // the first edge runs towards whichever end of the second it is nearer
+      const next = pieces[1];
+      const near = (p: Pt): number => Math.min(d2(p, next[0]), d2(p, next[next.length - 1]));
+      if (near(piece[0]) < near(piece[piece.length - 1])) run = [...piece].reverse();
+    } else if (last && d2(last, piece[piece.length - 1]) < d2(last, piece[0])) {
+      run = [...piece].reverse();
     }
+    if (last) gap += Math.sqrt(d2(last, run[0]));
+    length += Math.sqrt(d2(run[0], run[run.length - 1]));
+    for (const p of run) if (out.length === 0 || !same(out[out.length - 1], p)) out.push(p);
   }
-  if (out.length > 1 && same(out[0], out[out.length - 1])) out.pop();
-  return out;
+  if (out.length > 1) {
+    gap += Math.sqrt(d2(out[0], out[out.length - 1]));
+    if (same(out[0], out[out.length - 1])) out.pop();
+  }
+  return { points: out, gap, length };
 }
 
 /**
@@ -5379,11 +5378,17 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
   const names = new Map<string, string>();
   // each dimension style's arrowhead size: DIMASZ (41) times DIMSCALE (40), the size a LEADER's arrowhead is drawn at
   const arrows = new Map<string, number>();
+  // and its text height, DIMTXT (140) times DIMSCALE, for a DIMENSION that has no block to be drawn from
+  const texts = new Map<string, number>();
   for (const r of tables) {
     const handle = (rawOf(r, 5) ?? "").trim().toUpperCase();
     const name = (rawOf(r, 2) ?? "").trim();
     if (r.type === "BLOCK_RECORD" && handle && name) names.set(handle, name);
-    if (r.type === "DIMSTYLE" && name) arrows.set(name.toUpperCase(), numOf(r, 41, DEFAULT_ARROW) * (numOf(r, 40, 1) > 0 ? numOf(r, 40, 1) : 1));
+    if (r.type === "DIMSTYLE" && name) {
+      const scale = numOf(r, 40, 1) > 0 ? numOf(r, 40, 1) : 1;
+      arrows.set(name.toUpperCase(), numOf(r, 41, DEFAULT_ARROW) * scale);
+      texts.set(name.toUpperCase(), numOf(r, 140, DIM_TEXT_HEIGHT) * scale);
+    }
   }
   const nameOf = (handle: string): string => names.get(handle.trim().toUpperCase()) ?? "";
   return entities.map((e): Entry => {
@@ -5391,6 +5396,10 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
       // the LEADER's dimension style (group 3, else Standard) gives the size of its arrowhead
       const style = (rawOf(e, 3) ?? "").trim().toUpperCase() || "STANDARD";
       return { ...e, pairs: [...e.pairs, { code: LEADER_ARROW, value: String(arrows.get(style) ?? DEFAULT_ARROW) }] };
+    }
+    if (e.type === "DIMENSION") {
+      const text = texts.get((rawOf(e, 3) ?? "").trim().toUpperCase() || "STANDARD");
+      return text === undefined ? e : { ...e, pairs: [...e.pairs, { code: DIM_TEXT, value: String(text) }] };
     }
     if (e.type !== "MULTILEADER") return e;
     const { context } = leaderGroups(e);
@@ -5406,6 +5415,8 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
  * that is not in the file.
  */
 export const LEADER_ARROW = 9001;
+/** The text height leadersNamed adds to a DIMENSION the same way, from its dimension style. */
+const DIM_TEXT = 9002;
 const DEFAULT_ARROW = 2.5;
 
 /** The section markers of a MULTILEADER's groups, by code: what opens one at each depth, and its close is the next code up. */

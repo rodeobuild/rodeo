@@ -90,11 +90,17 @@ pub const LEADER_ARROW: f64 = 9001.0;
 /// The ISO default arrowhead size for a dimension style the file does not hold (read.ts's DEFAULT_ARROW).
 const DEFAULT_ARROW: f64 = 2.5;
 
+/// The group leadersNamed adds to a DIMENSION: its text height (read.ts's DIM_TEXT), for one with no block to be drawn from.
+pub const DIM_TEXT: f64 = 9002.0;
+/// read.ts's DIM_TEXT_HEIGHT: AutoCAD's default DIMTXT for a millimetre drawing, for a style that is not in the file.
+pub const DIM_TEXT_HEIGHT: f64 = 2.5;
+
 /// read.ts's leadersNamed: the MULTILEADERs with their blocks named the way a DWG reader names them (see read.ts), and each
 /// LEADER given its arrowhead size: DIMASZ times DIMSCALE of its dimension style (group 3, else Standard).
 pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
     let mut names: HashMap<String, String> = HashMap::new();
     let mut arrows: HashMap<String, f64> = HashMap::new();
+    let mut texts: HashMap<String, f64> = HashMap::new();
     for r in tables {
         let handle = js::trim(&text_at(r, 5.0)).to_uppercase();
         let name = js::trim(&text_at(r, 2.0)).to_string();
@@ -103,7 +109,9 @@ pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
         }
         if r.kind == "DIMSTYLE" && !name.is_empty() {
             let scale = num_of(r, 40.0, 1.0);
-            arrows.insert(name.to_uppercase(), num_of(r, 41.0, DEFAULT_ARROW) * if scale > 0.0 { scale } else { 1.0 });
+            let scale = if scale > 0.0 { scale } else { 1.0 };
+            arrows.insert(name.to_uppercase(), num_of(r, 41.0, DEFAULT_ARROW) * scale);
+            texts.insert(name.to_uppercase(), num_of(r, 140.0, DIM_TEXT_HEIGHT) * scale);
         }
     }
     let name_of = |handle: &str| -> String { names.get(&js::trim(handle).to_uppercase()).cloned().unwrap_or_default() };
@@ -117,6 +125,13 @@ pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
                 let size = arrows.get(&style).copied().unwrap_or(DEFAULT_ARROW);
                 let mut pairs = e.pairs.clone();
                 pairs.push(Pair { code: LEADER_ARROW, value: PairValue::Text(js::num_to_string(size).into()) });
+                return Entry { kind: e.kind, pairs, extra: e.extra };
+            }
+            if e.kind == "DIMENSION" {
+                let style = js::trim(&text_at(&e, 3.0)).to_uppercase();
+                let Some(text) = texts.get(if style.is_empty() { "STANDARD" } else { style.as_str() }) else { return e };
+                let mut pairs = e.pairs.clone();
+                pairs.push(Pair { code: DIM_TEXT, value: PairValue::Text(js::num_to_string(*text).into()) });
                 return Entry { kind: e.kind, pairs, extra: e.extra };
             }
             if e.kind != "MULTILEADER" {

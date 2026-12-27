@@ -6,7 +6,7 @@
 //   node_modules/.bin/tsx packages/dxf/src/dxfHatchIsland.check.ts </dev/null
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { hatchOf, type Entry, type Pair } from "./read.ts";
+import { chain, hatchOf, type Entry, type Pair } from "./read.ts";
 import { fillShapesTs, islandRings } from "./fillRings.ts";
 
 let failures = 0;
@@ -79,9 +79,17 @@ check(hatchOf(hatch(1, two)).rings.length === 3, "Outer keeps both separate oute
 check(hatchOf(hatch(2, two)).rings.length === 2, "Ignore keeps both separate outermost loops and drops the island");
 
 // the rule for styles 0 and other values: every loop is kept
-check(islandRings([[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]], 0).length === 1, "islandRings keeps the only loop at style 0");
-check(islandRings(normal, 9).length === 4, "islandRings keeps every loop for an unknown style");
-check(islandRings([], 1).length === 0, "islandRings of no loops is empty");
+check(islandRings([[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]], 0, [0]).length === 1, "islandRings keeps the only loop at style 0");
+check(islandRings(normal, 9, [0, 0, 0, 0]).length === 4, "islandRings keeps every loop for an unknown style");
+check(islandRings([], 1, []).length === 0, "islandRings of no loops is empty");
+
+// a loop marked as an area's outer edge (92: 1) or as a first island (16) was picked too, however deep it is
+check(islandRings(normal, 1, [1, 16, 1, 16]).length === 4, "Outer keeps a marked area inside another's island, with its island");
+check(islandRings(normal, 1, [7, 22, 6, 6]).length === 2, "Outer leaves out the loops marked neither");
+check(islandRings(normal, 2, [1, 16, 1, 16]).length === 2, "Ignore keeps the two marked areas and drops both islands");
+// more loops than are nested stay as they are
+const many = Array.from({ length: 201 }, (_, i): Pt[] => [{ x: 0, y: 0 }, { x: 1000 - i, y: 0 }, { x: 0, y: 1000 - i }]);
+check(islandRings(many, 2, many.map(() => 0)).length === 201, "more than 200 loops are all kept");
 
 // an edge loop (flags 0) whose line edges are listed out of order, each the wrong way round: joined end to end it is
 // the square again, not a bow tie (an associative hatch lists its edges in their source objects' order)
@@ -109,6 +117,10 @@ const w = hatchOf(edgeLoop(walked)).rings;
 check(w.length === 1 && w[0].length === 4 && area(w[0]) === 100, "a walked edge loop is the 10 by 10 square");
 const s = hatchOf(edgeLoop(shuffled)).rings;
 check(s.length === 1 && s[0].length === 4 && area(s[0]) === 100, "edges listed out of order and turned round join to the same square");
+
+// edges that meet in the file's order stay in it, though another edge starts nearer: a figure that touches itself at (5,5)
+const eight = chain([[{ x: 0, y: 0 }, { x: 5, y: 5 }], [{ x: 5, y: 5 }, { x: 10, y: 0 }], [{ x: 10, y: 0 }, { x: 10, y: 10 }], [{ x: 10, y: 10 }, { x: 5, y: 5 }], [{ x: 5, y: 5 }, { x: 0, y: 10 }], [{ x: 0, y: 10 }, { x: 0, y: 0 }]]);
+check(eight.map((p) => `${p.x},${p.y}`).join(" ") === "0,0 5,5 10,0 10,10 5,5 0,10", "edges that meet keep the file's order");
 
 console.log(failures === 0 ? "all pass" : `${failures} failed`);
 if (failures) process.exit(1);
