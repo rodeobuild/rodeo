@@ -10,6 +10,7 @@
 import { h } from "../../app/dom.ts";
 import { countPrompt } from "../../app/visits.ts";
 import type { Sponsor } from "../../platform/protocol.ts";
+import { logoOnLight } from "../../sponsors/logo.ts";
 import { config, onConfig } from "./config.ts";
 import { openEnquiry } from "./enquire.ts";
 import { enquiryWay, isWebUrl } from "./format.ts";
@@ -50,12 +51,12 @@ bar.append(signIn, end);
 
 /** The sponsor an admin set, as a link: its name and line, and the link's word. */
 function sponsorLink(s: Sponsor): HTMLElement {
-  const picture = s.image && isWebUrl(s.image) ? h("img", { cls: "gb-sponsor-img", attrs: { src: s.image, alt: "", referrerpolicy: "no-referrer" } }) : null;
   const link = h(
     "a",
     { cls: "gb-sponsor", attrs: { href: s.url, target: "_blank", rel: "noopener sponsored", translate: "no" } },
     h("span", { cls: "gb-sponsor-tag", text: "Sponsored" }),
-    picture,
+    // the bar is orange in every theme, with dark text on it
+    ...logoOnLight(s, "gb-sponsor-img"),
     h("strong", { cls: "gb-sponsor-name", text: s.name }),
     s.text ? h("span", { cls: "gb-sponsor-text", text: s.text }) : null,
     h("span", { cls: "gb-sponsor-cta", text: s.cta || "Visit" }),

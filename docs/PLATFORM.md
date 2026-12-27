@@ -111,8 +111,18 @@ Funding (the donation links and their currency) and the sponsor (the start hub's
 page's sponsors row and, with `strip`, a line under the drawing that anyone can close) are set by an admin
 (`PUT /api/admin/funding`, `PUT /api/admin/sponsor`, `PUT /api/admin/sponsor-contact` for where
 enquiries go, or Help > Funding and Sponsor Settings in the editor) and kept in the database. Rodeo shows no goal or total and keeps no count of
-donations: Stripe has them. The webhook only logs paid checkouts with the metadata
-`kind=donation` (a donation Payment Link), so a monthly gift never grants Rodeo Plus.
+donations: Stripe has them. The webhook logs paid checkouts with the metadata
+`kind=donation` (a donation Payment Link), so a monthly gift never grants Rodeo Plus, and keeps the
+name typed for the sponsor wall.
+
+The sponsor wall is `/sponsors` (web/sponsors.html, web/src/sponsors, server/src/sponsorWall.ts): the
+sponsor, the website sponsors' logos (`PUT /api/admin/sponsor-logos`, also a row on the landing page),
+and the names of people who gave, every month or once. A name comes from the donation links' optional
+text field with the key `wallname` (docs/SETUP.md, step 5), waits in `sponsor_names` (schema V21), is
+emailed to `ADMIN_EMAILS`, and is on the wall once an admin says yes on the Funding and sponsor tab.
+A monthly gift that stops moves its name to the one-off ones. No amount is kept or shown.
+A sponsor and each logo can have a second picture, `imageLight`, for light backgrounds.
+
 Admins also post, edit and delete the start hub's
 announcements on the admin page's Announcements tab (`PUT /api/admin/announcements`); one can
 also show once as a bar across the top of the editor until a date (`bannerUntil`).
@@ -297,6 +307,12 @@ and its day, when one is due.
 | `PUT /admin/funding` `Funding` | admins |
 | `PUT /admin/sponsor` `Sponsor \| null` | admins |
 | `PUT /admin/sponsor-contact` `{ contact }` | admins; an email or web address for sponsor enquiries, `""` for none; answers `{ sponsorContact }` |
+| `PUT /admin/sponsor-logos` `SponsorLogo[]` | admins; the whole list (at most 40) in the order shown; answers `{ logos }` |
+| `GET /sponsors` | anyone; the sponsor wall (`SponsorWall`): the sponsor, the logos, the names shown, and where to enquire |
+| `GET /admin/wall` | admins; every name given for the wall, newest first: `{ names: AdminWallName[] }` |
+| `POST /admin/wall` `{ name, kind }` | admins; adds a name by hand (`kind` is `"month"` or `"once"`), shown at once |
+| `PATCH /admin/wall/:id` `{ name?, kind?, status? }` | admins; rewords or moves a name, or shows or hides it (`"shown"`, `"hidden"`) |
+| `DELETE /admin/wall/:id` | admins; deletes a name for good |
 | `PUT /admin/announcements` `Announcement[]` | admins; the whole list (at most 20), newest first; answers `{ announcements }` |
 
 ### Cloud renders

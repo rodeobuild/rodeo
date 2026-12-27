@@ -53,10 +53,47 @@ export interface Sponsor {
   readonly url: string;
   /** a logo or picture (absolute URL), optional */
   readonly image: string | null;
+  /** the logo for a light background, where `image` would not show (null or missing: `image` on both) */
+  readonly imageLight?: string | null;
   /** the button's text, e.g. "Visit" */
   readonly cta: string;
   /** shown in the editor too, as one line under the drawing that can be closed (missing: no) */
   readonly strip?: boolean;
+}
+
+/** A website sponsor: a logo on the landing page's sponsors row and on the wall (/sponsors), without the main sponsor's other places. */
+export interface SponsorLogo {
+  readonly name: string;
+  readonly url: string;
+  readonly image: string;
+  /** the logo for a light background (null: `image` on both) */
+  readonly imageLight: string | null;
+}
+
+/** Whether a name on the sponsor wall gives every month or gave once. */
+export type WallKind = "month" | "once";
+
+/** What the sponsor wall shows (GET /api/sponsors): the names people asked to have there, oldest first, and no amounts. */
+export interface SponsorWall {
+  readonly sponsor: Sponsor | null;
+  readonly logos: readonly SponsorLogo[];
+  readonly monthly: readonly string[];
+  readonly once: readonly string[];
+  /** where to ask about sponsoring, as ServerConfig.sponsorContact */
+  readonly contact: string | null;
+  /** whether there is a way to give here (donation links are set): the wall then asks for names */
+  readonly donate: boolean;
+}
+
+/** A name for the sponsor wall as the admin page has it. It is on the wall only while `status` is "shown". */
+export interface AdminWallName {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: WallKind;
+  readonly status: "waiting" | "shown" | "hidden";
+  readonly at: string;
+  /** when a monthly gift stopped, which made it a one-off (null: it has not) */
+  readonly ended: string | null;
 }
 
 /** A Carbon Ads placement for the start hub's ad (carbonads.net): the codes Carbon gives a site. */
@@ -240,6 +277,8 @@ export interface ServerConfig {
    * the start hub and the landing page show an open slot that leads here (null or missing: no slot)
    */
   readonly sponsorContact?: string | null;
+  /** the website sponsors' logos, in the order shown (missing: none) */
+  readonly sponsorLogos?: readonly SponsorLogo[];
   /** the start hub's ad from Carbon, when there is no sponsor (null or missing: none) */
   readonly carbon?: CarbonAd | null;
   /** the start screen's news, newest first (empty: none) */
@@ -793,8 +832,8 @@ export interface AdminOverview {
     /** layouts chosen from the start screen's picker or the Work Like offer, by look */
     readonly looks: readonly Tally[];
   };
-  /** what waits on the admin page's Feedback and Errors tabs */
-  readonly inbox: { readonly feedback: number; readonly errors: number };
+  /** what waits on the admin page's Feedback, Errors and Funding tabs */
+  readonly inbox: { readonly feedback: number; readonly errors: number; /** names waiting for the sponsor wall */ readonly names: number };
   /** the converter page (rodeo.build/convert) over the period */
   readonly converter: AdminConverter;
   /** files that didn't open over the period, by kind and reason */

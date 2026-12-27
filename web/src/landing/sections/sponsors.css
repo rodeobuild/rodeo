@@ -1,6 +1,7 @@
-/* The sponsors row (sponsors.ts): one line, and the sponsor's logo or an open slot beside it. */
+/* The sponsors row (sponsors.ts): one line, and the main sponsor's logo or an open slot beside it;
+   under them, when there are any, the website sponsors' logos in a row of cells. */
 
-.spn-card {
+.spn-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -22,6 +23,28 @@
   line-height: 1.45;
   color: var(--text-2);
   text-wrap: pretty;
+}
+
+/* the way to the wall with everyone on it; over the card's light, as the slot is */
+.spn-wall {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.spn-wall:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.spn-wall svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* the sponsor, or the place for one: over the card's light so it takes the pointer */
@@ -99,7 +122,55 @@ img.spn-logo {
   text-underline-offset: 3px;
 }
 
+/* the website sponsors: cells with a hairline between them, however many rows they take */
+.spn-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  border-top: 1px solid var(--lp-line);
+  background: var(--lp-line);
+}
+
+.spn-row a {
+  display: grid;
+  flex: 1 1 180px;
+  place-items: center;
+  min-width: 0;
+  height: 104px;
+  padding: 0 24px;
+  background: var(--lp-card);
+  transition: background var(--dur-2) ease;
+}
+
+.spn-row a:hover {
+  background: var(--lp-card-2);
+}
+
+.spn-row-logo {
+  max-width: min(100%, 160px);
+  height: 44px;
+  object-fit: contain;
+}
+
+.spn-row .spn-row-open {
+  font: 500 12px/1 var(--lp-mono);
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.spn-row .spn-row-open:hover {
+  color: var(--text);
+}
+
 @media (max-width: 640px) {
+  .spn-row a {
+    flex-basis: 40%;
+    height: 84px;
+    padding: 0 16px;
+  }
+
   .spn-logo {
     width: 120px;
     height: 56px;

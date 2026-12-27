@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>The sponsor wall | Rodeo</title>
+    <meta name="description" content="The people and companies who keep Rodeo free. Give monthly or once, and add your name to the wall." />
+    <meta property="og:title" content="The sponsor wall | Rodeo" />
+    <meta property="og:description" content="The people and companies who keep Rodeo free. Give monthly or once, and add your name to the wall." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rodeo.build/sponsors" />
+    <meta property="og:image" content="https://rodeo.build/og/rodeo.png" />
+    <meta name="theme-color" content="#0b0c0e" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- site:theme -->
+    <link rel="stylesheet" href="./src/sponsors/wall.css" />
+  </head>
+  <body>
+    <!-- the site's header (src/site/chrome.ts) -->
+    <!-- site:nav none --><!-- /site:nav -->
+    <main class="w-page" id="main">
+      <div class="w-head">
+        <div>
+          <h1>The wall.</h1>
+          <p>The people and companies who keep Rodeo free.</p>
+        </div>
+        <a class="w-btn" id="add" href="/#support">Add your name</a>
+      </div>
+      <!-- the sponsors and the names (src/sponsors/wall.ts, GET /api/sponsors) -->
+      <div class="w-wall" id="wall"></div>
+    </main>
+    <footer class="site-foot">
+      <!-- site:foot -->
+    </footer>
+    <script type="module" src="./src/site/site.ts"></script>
+    <script type="module" src="./src/sponsors/wall.ts"></script>
+  </body>
+</html>

@@ -10,6 +10,7 @@ import { addCredit, MICRO } from "./credit.ts";
 import { get, run } from "./db.ts";
 import { readJson } from "./http.ts";
 import { grantDuePlusCredit } from "./plusCredit.ts";
+import { wallGiftChanged, wallNameFromGift } from "./sponsorWall.ts";
 import { fail, nowIso } from "./util.ts";
 
 const STRIPE_API = "https://api.stripe.com/v1";
@@ -135,13 +136,15 @@ function creditTopUp(session: Record<string, unknown>): void {
 
 /**
  * A paid donation through a donation link (a Payment Link with metadata kind "donation"), one-off or
- * the first payment of a monthly gift. Only logged: Stripe is where donations are counted. Handled
- * before the Plus branch so a monthly gift's subscription can never grant Plus.
+ * the first payment of a monthly gift. Logged, and a name typed for the sponsor wall is kept
+ * (sponsorWall.ts): Stripe is where donations are counted. Handled before the Plus branch so a
+ * monthly gift's subscription can never grant Plus.
  */
 function donation(session: Record<string, unknown>): void {
   if (session.payment_status !== "paid") return;
   const amount = typeof session.amount_total === "number" ? session.amount_total : 0;
   console.log(`[billing] donation ${String(session.id)}: ${amount / 100} ${String(session.currency)}`);
+  wallNameFromGift(session);
 }
 
 /** Stripe's signature: HMAC-SHA256 of "t.body", 5 minutes of tolerance. */
@@ -272,7 +275,10 @@ export function registerBilling(app: Hono): void {
       if (typeof sub.id === "string") {
         const customer = typeof sub.customer === "string" ? sub.customer : null;
         const user = get<UserRow>("SELECT * FROM users WHERE stripe_subscription_id = ?", sub.id) ?? findByCustomer(customer);
-        if (user) storeSubscription(user, sub, event.type === "customer.subscription.deleted", customer);
+        const ended = event.type === "customer.subscription.deleted";
+        if (user) storeSubscription(user, sub, ended, customer);
+        // a monthly gift with a name on the sponsor wall: it has stopped, or is running again
+        wallGiftChanged(sub.id, !ended && ACTIVE.has(sub.status));
       }
     }
     return c.json({ received: true });

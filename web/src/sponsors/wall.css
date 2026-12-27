@@ -1,0 +1,366 @@
+/* The sponsor wall (/sponsors, web/sponsors.html, wall.ts): a heading, then one wall of bricks. The
+   header, the footer and the faces come from the shared stylesheet, imported first. Colours are tokens
+   (docs/DESIGN.md); the brand colour is only on what adds a name. */
+
+@import "../site/site.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--lp-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--site-text);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.w-page {
+  width: 100%;
+  max-width: var(--site-wide);
+  margin: 0 auto;
+  padding: clamp(40px, 6vw, 72px) var(--site-gutter) 72px;
+  min-width: 0;
+}
+
+.w-page :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------- heading ---- */
+
+.w-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px 32px;
+  margin-bottom: 40px;
+}
+
+.w-head h1 {
+  margin: 0;
+  font-family: var(--lp-display);
+  font-size: clamp(40px, 5vw, 64px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  font-weight: 640;
+  color: var(--lp-ink);
+}
+
+.w-head p {
+  margin: 12px 0 0;
+  font-size: 18px;
+  color: var(--text-2);
+  text-wrap: balance;
+}
+
+.w-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--brand);
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: var(--brand-text);
+  font: var(--fw-medium) 15px/1 var(--font);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--dur-1) ease;
+}
+
+.w-btn:hover {
+  background: var(--brand-hover);
+}
+
+.w-btn:active {
+  background: var(--brand-press);
+}
+
+.w-btn.quiet {
+  border-color: var(--border);
+  background: var(--fill);
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------- the wall ---- */
+
+.w-wall {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  /* room for a bare wall, so the footer does not jump as it comes in */
+  min-height: 640px;
+  align-content: start;
+}
+
+.w-tag {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 6px;
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+}
+
+.w-tag:first-child {
+  margin-top: 0;
+}
+
+.w-tag::after {
+  content: "";
+  width: 40px;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+/* a brick; the sizes and faces of each kind follow */
+.w-b {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 18px;
+  border: 1px solid var(--lp-line);
+  border-radius: 5px;
+  background: var(--lp-card);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.w-b {
+  transition:
+    border-color var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+a.w-b:hover {
+  border-color: var(--border-strong);
+}
+
+/* a sponsor's place nobody has taken */
+.w-open {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+}
+
+a.w-open:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.w-main {
+  justify-content: space-between;
+  gap: 24px 40px;
+  min-height: 176px;
+  padding: 28px 44px;
+}
+
+.w-main.w-open {
+  font: 620 22px/1.2 var(--lp-display);
+  letter-spacing: -0.01em;
+}
+
+.w-main-logo {
+  width: auto;
+  max-width: 45%;
+  height: 92px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.w-who {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  white-space: normal;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.w-who:only-child {
+  margin-left: 0;
+  text-align: left;
+}
+
+.w-who strong {
+  font: 620 22px/1.2 var(--lp-display);
+  color: var(--text);
+}
+
+.w-logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.w-logo {
+  flex: 1 1 220px;
+  height: 104px;
+  padding: 0 28px;
+}
+
+.w-logo-img {
+  max-width: min(100%, 180px);
+  height: 46px;
+  object-fit: contain;
+}
+
+/* ------------------------------------------------------------- names ---- */
+
+.w-courses {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.w-c {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+}
+
+/* where the names are measured: one line, out of the page's flow */
+.w-measure {
+  position: absolute;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.w-measure .w-b,
+.w-measure .w-you-item {
+  flex: none;
+}
+
+.w-month {
+  height: 58px;
+  background: var(--lp-card-2);
+  font: 560 16px/1.3 var(--font);
+}
+
+.w-once {
+  height: 44px;
+  font: 450 14px/1.3 var(--font);
+  color: var(--text-2);
+}
+
+.w-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* a blank brick and "You?" beside it share a course's width evenly (2px: the borders) */
+.w-b.w-blank {
+  flex-basis: 2px;
+  padding: 0;
+}
+
+.w-half {
+  flex: none;
+  width: var(--w-half, 46px);
+  padding: 0;
+}
+
+.w-you-item {
+  display: flex;
+  flex: 1 1 2px;
+}
+
+.w-you,
+a.w-you:hover {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-weight: 620;
+}
+
+a.w-you:hover {
+  background: var(--brand-hover);
+}
+
+/* the ground the wall stands on */
+.w-ground {
+  height: 1px;
+  margin: 10px calc(var(--site-gutter) * -0.75) 0;
+  background: var(--text-3);
+  opacity: 0.6;
+}
+
+.w-note {
+  margin: 0;
+  color: var(--text-2);
+}
+
+@media (max-width: 640px) {
+  .w-main {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 148px;
+    padding: 24px;
+  }
+
+  .w-main-logo {
+    max-width: 100%;
+    height: 64px;
+  }
+
+  .w-who {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .w-logo {
+    flex-basis: 40%;
+    height: 84px;
+    padding: 0 18px;
+  }
+
+  .w-logo-img {
+    height: 38px;
+  }
+
+  .w-b.w-month,
+  .w-b.w-once {
+    padding: 0 12px;
+  }
+
+  .w-b.w-half {
+    padding: 0;
+  }
+
+  .w-month {
+    height: 50px;
+    font-size: 15px;
+  }
+
+  .w-once {
+    height: 42px;
+  }
+}

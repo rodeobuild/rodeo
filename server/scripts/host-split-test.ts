@@ -173,6 +173,7 @@ try {
     assert.deepEqual(site("/guide/files"), next);
     assert.deepEqual(site("/gallery/abc"), next);
     assert.deepEqual(site("/privacy"), next);
+    assert.deepEqual(site("/sponsors"), next);
     assert.deepEqual(site("/sitemap.xml"), next);
     assert.deepEqual(site("/sitemap-convert.xml"), next);
     assert.deepEqual(site("/llms.txt"), next);
@@ -200,6 +201,7 @@ try {
     assert.deepEqual(app("/gallery/abc"), to(301, `http://${SITE}/gallery/abc`));
     // the privacy page is the site's: the editor's links to it, and the app stores', land on one address
     assert.deepEqual(app("/privacy"), to(301, `http://${SITE}/privacy`));
+    assert.deepEqual(app("/sponsors"), to(301, `http://${SITE}/sponsors`));
     assert.deepEqual(app("/guide", "", "HEAD"), to(301, `http://${SITE}/guide`));
     assert.deepEqual(app("/sitemap.xml"), to(301, `http://${SITE}/sitemap.xml`));
     assert.deepEqual(app("/sitemap-guide.xml"), to(301, `http://${SITE}/sitemap-guide.xml`));

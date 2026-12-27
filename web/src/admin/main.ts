@@ -210,6 +210,7 @@ function start(user: User, cfg: ServerConfig, currency: string | null): void {
       .then((o) => {
         badge("feedback", o.inbox.feedback);
         badge("errors", o.inbox.errors);
+        badge("funding", o.inbox.names);
       })
       .catch(() => {
         // the counts wait for the next turn

@@ -119,9 +119,10 @@ try {
     const xml = seo.pagesSitemapXml(BASE);
     assert.ok(xml.includes(`<loc>${BASE}/</loc>`));
     assert.ok(xml.includes(`<loc>${BASE}/gallery</loc>`));
-    // the root, the gallery, the forum's front page (added with the forum), the send page (added with send a file), the privacy page and the stage page
-    assert.equal((xml.match(/<url>/g) ?? []).length, 6);
+    // the root, the gallery, the forum's front page (added with the forum), the send page (added with send a file), the sponsor wall, the privacy page and the stage page
+    assert.equal((xml.match(/<url>/g) ?? []).length, 7);
     assert.ok(xml.includes(`<loc>${BASE}/stage</loc>`));
+    assert.ok(xml.includes(`<loc>${BASE}/sponsors</loc>`));
   });
 
   await check("the sitemap index names the forum's sitemap", () => {

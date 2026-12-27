@@ -1,9 +1,9 @@
-// What this server offers (GET /api/config), and the admin-set funding, sponsor and
+// What this server offers (GET /api/config), and the admin-set funding, sponsor, sponsors' logos and
 // announcements (kept in the settings table; funding falls back to the FUNDING_* environment
 // variables, the address for sponsor enquiries to SPONSOR_CONTACT).
 
 import type { Hono } from "hono";
-import type { Announcement, Funding, FundingLink, ServerConfig, Sponsor } from "../../web/src/platform/protocol.ts";
+import type { Announcement, Funding, FundingLink, ServerConfig, Sponsor, SponsorLogo } from "../../web/src/platform/protocol.ts";
 import { logAdmin } from "./adminLog.ts";
 import { isAdmin, requireUser, type UserRow } from "./auth.ts";
 import { config, isContact, type Provider } from "./config.ts";
@@ -41,6 +41,11 @@ export function sponsorContactNow(): string | null {
   return (setting<string>("sponsorContact") ?? config.sponsorContact) || null;
 }
 
+/** The website sponsors' logos, in the order the admin put them. */
+export function sponsorLogosNow(): SponsorLogo[] {
+  return setting<SponsorLogo[]>("sponsorLogos") ?? [];
+}
+
 const newestFirst = (a: Announcement, b: Announcement): number => Date.parse(b.date) - Date.parse(a.date);
 
 /** The start screen's announcements, newest first. */
@@ -66,16 +71,31 @@ function parseFunding(v: Record<string, unknown>): Funding {
   return { currency, links };
 }
 
+/** An optional picture's address: null when left empty. */
+function pictureUrl(v: unknown, what: string): string | null {
+  return v === undefined || v === null || v === "" ? null : httpUrl(v, what);
+}
+
+function parseSponsorLogo(v: unknown): SponsorLogo {
+  const l = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+  const name = cleanLine(l.name, 80);
+  if (!name) fail(400, "Every logo needs a name");
+  return { name, url: httpUrl(l.url, `${name}'s link`), image: httpUrl(l.image, `${name}'s logo`), imageLight: pictureUrl(l.imageLight, `${name}'s logo for light pages`) };
+}
+
 function parseSponsor(v: Record<string, unknown>): Sponsor {
   const name = cleanLine(v.name, 80);
   if (!name) fail(400, "The sponsor needs a name");
-  const image = v.image === undefined || v.image === null || v.image === "" ? null : httpUrl(v.image, "The sponsor's picture");
+  const image = pictureUrl(v.image, "The sponsor's picture");
+  const imageLight = pictureUrl(v.imageLight, "The sponsor's picture for light pages");
   return {
     id: cleanLine(v.id, 64) || newId(),
     name,
     text: cleanLine(v.text, 300),
     url: httpUrl(v.url, "The sponsor's link"),
-    image,
+    // one picture alone is used on both
+    image: image ?? imageLight,
+    imageLight: image ? imageLight : null,
     cta: cleanLine(v.cta, 24) || "Visit",
     strip: v.strip === true,
   };
@@ -148,6 +168,7 @@ export function registerSettings(app: Hono): void {
       funding: fundingNow(),
       sponsor: sponsorNow(),
       sponsorContact: sponsorContactNow(),
+      sponsorLogos: sponsorLogosNow(),
       carbon: config.carbon,
       announcements: announcementsNow(),
       plans: {
@@ -191,6 +212,21 @@ export function registerSettings(app: Hono): void {
     saveSetting("sponsor", sponsor);
     logAdmin(user, "sponsor.save", sponsor.name);
     return c.json({ sponsor });
+  });
+
+  // The website sponsors' logos, the whole list in the order shown.
+  app.put("/api/admin/sponsor-logos", async (c) => {
+    const user = requireUser(c);
+    if (!isAdmin(user)) fail(403, "Only admins can change the sponsor", "forbidden");
+    const value = await readJsonAny(c);
+    if (!Array.isArray(value)) fail(400, "The logos must be a list");
+    if (value.length > 40) fail(400, "There can be at most 40 logos");
+    const before = sponsorLogosNow();
+    const logos = value.map(parseSponsorLogo);
+    saveSetting("sponsorLogos", logos);
+    // the admin page's one Save sends the list each time: only a change is worth a line in the log
+    if (JSON.stringify(before) !== JSON.stringify(logos)) logAdmin(user, "sponsor.logos", null, logos.map((l) => l.name).join(", ") || "none");
+    return c.json({ logos });
   });
 
   // Where sponsor enquiries go: { contact } an email or web address, or "" for none (no open slot is shown).

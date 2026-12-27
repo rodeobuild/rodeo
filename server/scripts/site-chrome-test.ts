@@ -52,7 +52,7 @@ function count(text: string, pattern: RegExp): number {
   return (text.match(pattern) ?? []).length;
 }
 
-const EXPECTED_FOOTER = ["/", "/guide", "/learn", "/gallery", "/convert", "/forum", "/send", "/blog", GITHUB];
+const EXPECTED_FOOTER = ["/", "/guide", "/learn", "/gallery", "/convert", "/forum", "/send", "/blog", "/sponsors", GITHUB];
 
 // ---- unit -----------------------------------------------------------------------
 

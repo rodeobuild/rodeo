@@ -77,7 +77,7 @@ export function siteHeaderHtml(current: SiteSection | null, slot = ""): string {
 
 /** The footer's row of links: the front page, the sections and the source. A page puts its own lines under it. */
 export function siteFooterLinksHtml(): string {
-  return `<nav class="site-foot-links" aria-label="Rodeo"><a href="/">Rodeo</a>${links(null)}<a href="/blog">Blog</a><a href="${GITHUB}">GitHub</a></nav>`;
+  return `<nav class="site-foot-links" aria-label="Rodeo"><a href="/">Rodeo</a>${links(null)}<a href="/blog">Blog</a><a href="/sponsors">Sponsors</a><a href="${GITHUB}">GitHub</a></nav>`;
 }
 
 /** A page's HTML with the site's markers filled in. Text with no markers comes back as it is. */
