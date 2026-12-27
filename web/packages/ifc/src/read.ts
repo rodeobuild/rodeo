@@ -274,12 +274,18 @@ function baseUnit(api: IfcAPI, model: number, id: number, power: number, depth: 
  * The file's unit of one kind from its unit assignment, as its scale into Rodeo's units (see IfcUnit).
  * Null when the assignment has no unit of that kind.
  */
-export function ifcUnit(reader: IfcReader, model: number, kind: IfcUnitKind): IfcUnit | null {
+export function ifcUnit(reader: IfcReader, model: number, kind: IfcUnitKind, assignment?: number): IfcUnit | null {
   const { lib, api } = reader;
-  const assignments = api.GetLineIDsWithType(model, lib.IFCUNITASSIGNMENT);
+  // one unit assignment (a project's UnitsInContext), else every one in the file, in file order
+  const assignments: number[] = [];
+  if (assignment !== undefined) assignments.push(assignment);
+  else {
+    const all = api.GetLineIDsWithType(model, lib.IFCUNITASSIGNMENT);
+    for (let i = 0; i < all.size(); i++) assignments.push(all.get(i));
+  }
   const power = kind === "AREAUNIT" ? 2 : kind === "VOLUMEUNIT" ? 3 : 1;
-  for (let i = 0; i < assignments.size(); i++) {
-    const units = ((api.GetLine(model, assignments.get(i)) as Line).Units ?? []) as unknown[];
+  for (const a of assignments) {
+    const units = ((api.GetLine(model, a) as Line).Units ?? []) as unknown[];
     for (const u of units) {
       const id = ref(u);
       if (id === null) continue;
@@ -1176,8 +1182,34 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // else the colour web-ifc gives the piece), one part a colour
     // the products that got a part of their own (their triangles), so the rest can be counted as having no body
     const produced = new Set<number>();
+    // web-ifc scales a file's geometry by the unit of its one IfcProject; with several projects it gives the raw
+    // coordinates, so each element is scaled here from its own project's length unit, in metres per unit (ifc-lite 14566)
+    const projectIds = ids(lib.IFCPROJECT);
+    const projects = new Set(projectIds);
+    const metresPerUnit = new Map<number, number>();
+    const unitOfProject = (project: number): number => {
+      let f = metresPerUnit.get(project);
+      if (f === undefined) {
+        const assignment = ref(line(project).UnitsInContext);
+        f = (assignment === null ? null : ifcUnit(reader, model, "LENGTHUNIT", assignment))?.scale ?? scales.length;
+        f /= 1000;
+        metresPerUnit.set(project, f);
+      }
+      return f;
+    };
+    /** the scale an element's geometry needs from web-ifc's: its project's length unit, 1 for a file with one project */
+    const geometryScale = (id: number): number => {
+      if (projectIds.length < 2) return 1;
+      let at: number | undefined = container.get(id) ?? whole.get(id);
+      for (let hops = 0; at !== undefined && hops < 32; hops++) {
+        if (projects.has(at)) return unitOfProject(at);
+        at = whole.get(at) ?? container.get(at);
+      }
+      return unitOfProject(projectIds[0]);
+    };
     const addParts = (id: number, type: string, placed: Vector<PlacedGeometry>, element: Line): number => {
       const name = text(element.Name) || type;
+      const unit = geometryScale(id);
       const group = groupOf(id);
       const psets = setsOf.get(id) ?? {};
       const groups = groupsOf.get(id);
@@ -1204,7 +1236,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
           const picture = tmapFits ? textureOf(tmap.picture) : null;
           const c = pg.color;
           // column-major 4×4, vertices x, y, z then the normal
-          const m = pg.flatTransformation;
+          // the placement's rotation and translation, scaled to the element's unit (the last row is 0 0 0 1 and stays)
+          const m = unit === 1 ? pg.flatTransformation : pg.flatTransformation.map((x, i) => (i % 4 === 3 ? x : x * unit));
           const at = (k: number, out: number[]): void => {
             const x = v[6 * k];
             const y = v[6 * k + 1];

@@ -126,6 +126,60 @@ END-ISO-10303-21;
 `;
 }
 
+/**
+ * Two IfcProjects in one file, each with its own unit assignment: project one in metres, project two in millimetres.
+ * Each holds one wall of the same size (3 m × 2 m × 0.3 m), the second one 10 m along x from the first. A file merged
+ * from two models this way must draw each wall in its own project's units (ifc-lite 14566).
+ */
+function twoProjectsFile(): string {
+  const project = (base: number, name: string, prefix: string | null, scale: number, offsetX: number): string => {
+    const n = (k: number): string => `#${base + k}`;
+    const length = prefix ? `IFCSIUNIT(*,.LENGTHUNIT.,.${prefix}.,.METRE.)` : `IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)`;
+    return [
+      `${n(1)}=IFCPROJECT('P${base}',$,'${name}',$,$,$,$,(${n(7)}),${n(8)});`,
+      `${n(2)}=${length};`,
+      `${n(3)}=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);`,
+      `${n(4)}=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);`,
+      `${n(8)}=IFCUNITASSIGNMENT((${n(2)},${n(3)},${n(4)}));`,
+      `${n(5)}=IFCCARTESIANPOINT((0.,0.,0.));`,
+      `${n(6)}=IFCAXIS2PLACEMENT3D(${n(5)},$,$);`,
+      `${n(7)}=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,${n(6)},$);`,
+      `${n(9)}=IFCLOCALPLACEMENT($,${n(6)});`,
+      `${n(10)}=IFCSITE('S${base}',$,'Site',$,$,${n(9)},$,$,.ELEMENT.,$,$,$,$,$);`,
+      `${n(11)}=IFCBUILDING('B${base}',$,'Building',$,$,${n(9)},$,$,.ELEMENT.,$,$,$);`,
+      `${n(12)}=IFCBUILDINGSTOREY('T${base}',$,'Ground',$,$,${n(9)},$,$,.ELEMENT.,0.);`,
+      `${n(13)}=IFCRELAGGREGATES('R${base}a',$,$,$,${n(1)},(${n(10)}));`,
+      `${n(14)}=IFCRELAGGREGATES('R${base}b',$,$,$,${n(10)},(${n(11)}));`,
+      `${n(15)}=IFCRELAGGREGATES('R${base}c',$,$,$,${n(11)},(${n(12)}));`,
+      `${n(16)}=IFCDIRECTION((0.,0.,1.));`,
+      `${n(17)}=IFCAXIS2PLACEMENT3D(${n(5)},$,$);`,
+      `${n(50)}=IFCCARTESIANPOINT((0.,0.));`,
+      `${n(51)}=IFCAXIS2PLACEMENT2D(${n(50)},$);`,
+      `${n(18)}=IFCRECTANGLEPROFILEDEF(.AREA.,$,${n(51)},${3 * scale},${0.3 * scale});`,
+      `${n(19)}=IFCEXTRUDEDAREASOLID(${n(18)},${n(17)},${n(16)},${2 * scale});`,
+      `${n(31)}=IFCSHAPEREPRESENTATION(${n(7)},'Body','SweptSolid',(${n(19)}));`,
+      `${n(32)}=IFCPRODUCTDEFINITIONSHAPE($,$,(${n(31)}));`,
+      `${n(52)}=IFCCARTESIANPOINT((${offsetX},0.,0.));`,
+      `${n(53)}=IFCAXIS2PLACEMENT3D(${n(52)},$,$);`,
+      `${n(33)}=IFCLOCALPLACEMENT(${n(9)},${n(53)});`,
+      `${n(34)}=IFCWALL('W${base}',$,'${name} wall',$,$,${n(33)},${n(32)},$,$);`,
+      `${n(35)}=IFCRELCONTAINEDINSPATIALSTRUCTURE('C${base}',$,$,$,(${n(34)}),${n(12)});`,
+    ].join("\n");
+  };
+  return `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('two.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+${project(100, "Metre model", null, 1, 0)}
+${project(300, "Milli model", "MILLI", 1000, 10000)}
+ENDSEC;
+END-ISO-10303-21;
+`;
+}
+
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 /** The pixels of a PNG written with no filters (as encodePng writes them), per row from the top: [r, g, b, a] per pixel. */
@@ -369,6 +423,25 @@ END-ISO-10303-21;
   const inchOff = enc(wallFile({ units: "inchOffset", box: [120, 8, 96], thickness: 2, length: 120, area: 6 }));
   const luOff = ifcUnit(reader, api.OpenModel(inchOff, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT");
   check(luOff?.name === "inch" && near(luOff.scale, 25.4, 1e-9), `an inch unit written WithOffset is still 25.4 mm (${luOff?.name}, ${luOff?.scale})`);
+  // ---- two projects in two units: each wall in its own project's unit (ifc-lite 14566) -----------
+  // web-ifc scales a file by one project's unit only; with two it gives the raw coordinates, so each element is scaled here
+  const two = parseIfc(enc(twoProjectsFile()), reader);
+  const wallOf = (name: string): MeshPart | undefined => two.parts.find((p) => p.name === name);
+  const metreWall = wallOf("Metre model wall");
+  const milliWall = wallOf("Milli model wall");
+  const bounds = (p: MeshPart | undefined): number[] => {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const f of p ? facesOf(p) : []) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], f[i + k]);
+      hi[k] = Math.max(hi[k], f[i + k]);
+    }
+    return [...lo, ...hi];
+  };
+  const mb = bounds(metreWall);
+  const sb = bounds(milliWall);
+  check(near(mb[3] - mb[0], 3, 1e-6) && near(sb[3] - sb[0], 3, 1e-6), `a metre project and a millimetre project each draw a 3 m wall (${(mb[3] - mb[0]).toFixed(4)} m, ${(sb[3] - sb[0]).toFixed(4)} m)`);
+  check(near(sb[0], 8.5, 1e-6) && near(sb[3], 11.5, 1e-6) && near(sb[4] - sb[1], 2, 1e-6) && near(sb[5] - sb[2], 0.3, 1e-6), `the millimetre wall sits 10 m along, its 2 m × 0.3 m section kept (x ${sb[0].toFixed(4)} to ${sb[3].toFixed(4)})`);
 
   // ---- containers ----------------------------------------------------------
   const zipped = parseIfc(zipFiles([["wall.ifc", milli]]), reader);
