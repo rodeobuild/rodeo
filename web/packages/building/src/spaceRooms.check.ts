@@ -6,6 +6,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { roomsOf, type WallRoom } from "./spaceRooms.ts";
+import { roomFigures } from "./spaceFigures.ts";
+import { figuresOfTs, lessArea } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -106,6 +108,42 @@ const box = (right = 200): Pt[][] => [
   check(rooms.length === 1, `a closed curved wall gives one room (${rooms.length})`);
   const r = rooms[0];
   check(!!r && (r.gross === null || area(r.gross) >= area(r.net) - 1), "a curved room's gross is null or no smaller than its net");
+}
+
+// a free wall ring and a column standing in a room: the room keeps its outline and gross, and its islands come off its net area
+{
+  const t = 200;
+  const ring = (x0: number, y0: number, x1: number, y1: number): Pt[][] => [
+    rect(x0 - t / 2, y0 - t / 2, x1 + t / 2, y0 + t / 2),
+    rect(x0 - t / 2, y1 - t / 2, x1 + t / 2, y1 + t / 2),
+    rect(x0 - t / 2, y0 + t / 2, x0 + t / 2, y1 - t / 2),
+    rect(x1 - t / 2, y0 + t / 2, x1 + t / 2, y1 - t / 2),
+  ];
+  // a 10 x 10 m room, walls 200 thick
+  const room10: Pt[][] = [rect(-100, -200, 10100, 0), rect(-100, 10000, 10100, 10200), rect(-200, -100, 0, 10100), rect(10000, -100, 10200, 10100)];
+  const islandArea = (r: WallRoom): number => r.islands.reduce((a, ring2) => a + area(ring2), 0);
+  const withRing = roomsOf([...room10, ...ring(4000, 4000, 6000, 6000)]);
+  const outer = withRing.find((r) => near(area(r.net), 100e6, 1));
+  check(!!outer && near(islandArea(outer), 4.84e6, 1), `a free 2 x 2 m ring is an island of the room: 4.84 m² of outer outline (${outer && islandArea(outer)})`);
+  check(!!outer && !!outer.gross && near(area(outer.gross), 104.04e6, 1), `the gross area is still to the outer centre lines (${outer?.gross && area(outer.gross)})`);
+  check(withRing.some((r) => near(area(r.net), 3.24e6, 1)), "the ring's inside is a room of its own, 3.24 m²");
+  const withCol = roomsOf([...room10, rect(7000, 7000, 7500, 7500)]);
+  check(withCol.length === 1 && near(islandArea(withCol[0]), 0.25e6, 1), `a 500 mm column standing in the room is an island of 0.25 m² (${withCol.map((r) => islandArea(r))})`);
+  // a column (200 mm, 0.04 m²) inside the free ring: the ring's own room loses the column, and the outer room loses the ring only
+  const nested = roomsOf([...room10, ...ring(4000, 4000, 6000, 6000), rect(4900, 4900, 5100, 5100)]);
+  const outerN = nested.find((r) => near(area(r.net), 100e6, 1));
+  const innerN = nested.find((r) => near(area(r.net), 3.24e6, 1));
+  check(!!outerN && outerN.islands.length === 1 && near(islandArea(outerN), 4.84e6, 1), `the outer room loses the ring only, not the column inside it (${outerN && islandArea(outerN)})`);
+  check(!!innerN && near(islandArea(innerN), 0.04e6, 1), `the ring's room loses the column inside it: 0.04 m² (${innerN && islandArea(innerN)})`);
+  const both = roomsOf([...room10, ...ring(4000, 4000, 6000, 6000), rect(8000, 8000, 8500, 8500)]);
+  const o2 = both.find((r) => near(area(r.net), 100e6, 1));
+  check(!!o2 && o2.islands.length === 2 && near(islandArea(o2), 5.09e6, 1), `the ring and the column both come off: 5.09 m² (${o2 && islandArea(o2)})`);
+  // the figures: the room's net area less its islands; the room's gross (to the outer centre lines) is not changed
+  const f = figuresOfTs(o2!.net, o2!.gross, 2700, 3000);
+  check(near(lessArea(f, islandArea(o2!), 2700).area, 94.91e6, 1), `the room's net figure is 94.91 m² (${lessArea(f, islandArea(o2!), 2700).area})`);
+  check(near(lessArea(f, islandArea(o2!), 2700).grossArea, 104.04e6, 1), "its gross figure stays 104.04 m²");
+  check(near(roomFigures(o2!.net, o2!.islands).area, 94.91e6, 1), `roomFigures takes the islands off too (${roomFigures(o2!.net, o2!.islands).area})`);
+  check(near(roomFigures(o2!.net).area, 100e6, 1), "roomFigures without islands is the outline (100 m²)");
 }
 
 console.log(failures ? `${failures} failed` : "all ok");

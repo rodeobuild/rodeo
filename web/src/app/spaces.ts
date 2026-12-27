@@ -198,6 +198,8 @@ export interface SpacePath {
   readonly gross?: readonly Pt[] | null;
   /** found from walls and kept to them (its net and gross boundaries follow the walls) */
   readonly auto?: boolean;
+  /** the free-standing pieces in it (a closed wall run, a column), which come off its net area */
+  readonly islands?: readonly Pt[][];
 }
 
 /** The space number a new space takes now. */
@@ -239,7 +241,7 @@ export function addSpaces(s: EditSession, paths: readonly SpacePath[]): string[]
       [F.ceilingFinish]: p.ceiling,
     };
     if (proposed && Number.isFinite(Number(proposed))) values[F.proposedArea] = Number(proposed);
-    ids.push(addSpace(s, { ring, layerId: path.layerId, classIndex: path.classIndex, values, gross: path.gross, attrs: store.drawAttrs }));
+    ids.push(addSpace(s, { ring, layerId: path.layerId, classIndex: path.classIndex, values, gross: path.gross, islands: path.islands, attrs: store.drawAttrs }));
     if (p.numberType === "increment") p.next = nextNumber(p.next, p.increment);
   }
   return ids;
@@ -306,11 +308,12 @@ function labelAt(sp: SpaceGroup): Pt | null {
 }
 
 /** Re-measures a grouped space's label and record from its boundary. */
-function remeasure(s: EditSession, space: SpaceGroup, ring: readonly Pt[]): void {
-  const area = formatArea(ringArea(ring), units());
+function remeasure(s: EditSession, space: SpaceGroup, ring: readonly Pt[], islands: readonly Pt[][] = []): void {
+  const cut = islands.reduce((a, r) => a + ringArea(r), 0);
+  const area = formatArea(ringArea(ring) - cut, units());
   for (const t of space.texts) if (AREA_TEXT.test(t.shape?.text ?? "")) s.setText(t.id, area);
   const format = s.doc.recordFormats().find((f) => f.name === SPACE_FORMAT);
-  if (format && s.doc.records(space.obj.id).some((r) => r.format === format.format)) s.setRecordFields(format.format, [{ id: space.obj.id, fields: figureFields(roomFigures(ring)) }]);
+  if (format && s.doc.records(space.obj.id).some((r) => r.format === format.format)) s.setRecordFields(format.format, [{ id: space.obj.id, fields: figureFields(roomFigures(ring, islands)) }]);
 }
 
 /** AEC > Space Planning > Update Spaces…: spaces' areas re-measured, once their boundaries have been edited. */
@@ -359,7 +362,7 @@ export function areaUnit(): { readonly mm2: number; readonly name: string } {
  */
 function reshapeObject(s: EditSession, sp: SpaceGroup, room: WallRoom, fromWalls: boolean): void {
   setSpaceValues(s, sp.obj.id, { [F.autoBoundary]: fromWalls });
-  reshapeSpace(s, sp.obj.id, room.net, { gross: room.gross, attrs: store.drawAttrs });
+  reshapeSpace(s, sp.obj.id, room.net, { gross: room.gross, islands: room.islands, attrs: store.drawAttrs });
 }
 
 /** AEC > Space Planning > Create Spaces from Walls…: room or gross spaces; run again, spaces there are reshaped to the walls. */
@@ -394,7 +397,7 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
   startBuildingWasm();
   let found: WallRoom[];
   try {
-    found = rooms ? wallRooms(session, walls) : wallPolys(session.wallFootprints(walls), false).map((net) => ({ net, gross: null }));
+    found = rooms ? wallRooms(session, walls) : wallPolys(session.wallFootprints(walls), false).map((net) => ({ net, gross: null, islands: [] }));
   } catch (e) {
     toast(`Create Spaces from Walls: ${(e as Error).message}`, "error");
     return;
@@ -422,10 +425,10 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
         if (sp.kind === "object") reshapeObject(s, sp, room, rooms);
         else {
           s.replaceObjects([sp.boundary.id], [{ kind: "polygon", points: room.net, closed: true }]);
-          remeasure(s, sp, room.net);
+          remeasure(s, sp, room.net, room.islands);
         }
       }
-      const fresh = pairs.filter((p) => !p.sp).map((p): SpacePath => ({ ring: p.room.net, layerId: dest, classIndex: store.activeClassIndex, scale: layerScaleOf(dest), gross: p.room.gross, auto: rooms }));
+      const fresh = pairs.filter((p) => !p.sp).map((p): SpacePath => ({ ring: p.room.net, layerId: dest, classIndex: store.activeClassIndex, scale: layerScaleOf(dest), gross: p.room.gross, islands: p.room.islands, auto: rooms }));
       return addSpaces(s, fresh);
     }),
   );

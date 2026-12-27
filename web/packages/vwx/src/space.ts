@@ -409,6 +409,15 @@ export function figuresOf(net: readonly Pt[], gross: readonly Pt[] | null, heigh
   return out === NO_WASM ? figuresOfTs(net, gross, height, floorToFloor) : (out as SpaceFigures);
 }
 
+/**
+ * `figures` with `cut` mm² taken off its net area and volume: the area of the islands in its room
+ * (a closed wall run or a column standing free in it). Its gross figures stay.
+ */
+export function lessArea(figures: SpaceFigures, cut: number, height: number): SpaceFigures {
+  if (!cut) return figures;
+  return { ...figures, area: figures.area - cut, volume: figures.volume - cut * Math.max(0, height) };
+}
+
 export function figuresOfTs(net: readonly Pt[], gross: readonly Pt[] | null, height: number, floorToFloor: number): SpaceFigures {
   const area = Math.abs(signedArea(net));
   const g = gross && gross.length >= 3 ? gross : net;

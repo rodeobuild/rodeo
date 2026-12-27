@@ -97,6 +97,9 @@ function roomAt(rooms: readonly WallRoom[], anchors: readonly Pt[]): WallRoom | 
  * from Rodeo's rooms where doors open into a room (FORMAT.md, "Space objects"), and aren't to be
  * redrawn because some other wall moved.
  */
+/** The area the islands in a room take off its net area, mm². */
+const islandArea = (room: WallRoom): number => room.islands.reduce((a, ring) => a + ringArea(ring), 0);
+
 function roomFor(doc: VwxDocument, id: string, rooms: readonly WallRoom[], units: string | undefined, before?: readonly WallRoom[]): WallRoom | null {
   const sp = spaceOf(doc, id);
   const world = netBoundaryOf(doc, id);
@@ -106,17 +109,19 @@ function roomFor(doc: VwxDocument, id: string, rooms: readonly WallRoom[], units
   if (!room) return null;
   if (before) {
     const was = roomAt(before, anchors);
-    if (was && sameRing(was.net, room.net) && (!was.gross || !room.gross ? was.gross === room.gross : sameRing(was.gross, room.gross))) return null;
+    if (was && sameRing(was.net, room.net) && (!was.gross || !room.gross ? was.gross === room.gross : sameRing(was.gross, room.gross)) && islandArea(was) === islandArea(room)) return null;
   }
   const netSame = sameRing(room.net, world);
   // the gross area it keeps: from its figure, when the format has one (the figure is what Rodeo last set)
   const grossSame = !room.gross || !sp.has(F.grossArea) || Math.abs(measured(sp, F.grossArea, units) - ringArea(room.gross)) <= Math.max(1, ringArea(room.gross) * 1e-6);
-  return netSame && grossSame ? null : room;
+  // its net area: less the islands in it, from its figure when the format has one
+  const areaSame = !room.islands.length || !sp.has(F.area) || Math.abs(measured(sp, F.area, units) - (ringArea(room.net) - islandArea(room))) <= Math.max(1, ringArea(room.net) * 1e-6);
+  return netSame && grossSame && areaSame ? null : room;
 }
 
 /** Puts Space `id`'s path on the room's net ring and draws it again with the room's gross ring. In the open batch. */
 function reshape(s: EditSession, id: string, room: WallRoom, attrs?: Partial<Attributes>): void {
-  reshapeSpace(s, id, room.net, { gross: room.gross, attrs });
+  reshapeSpace(s, id, room.net, { gross: room.gross, islands: room.islands, attrs });
 }
 
 /**

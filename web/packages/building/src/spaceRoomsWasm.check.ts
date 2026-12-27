@@ -11,7 +11,7 @@ import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import { wasm } from "./wasm.ts";
 import { flatRings } from "./spaceWalls.ts";
-import { roomsOfTs, type WallRoom } from "./spaceRooms.ts";
+import { roomsOf, roomsOfTs, type WallRoom } from "./spaceRooms.ts";
 import { wallPolysTs } from "./wallPolys.ts";
 
 let failures = 0;
@@ -166,7 +166,9 @@ function checkPlan(footprints: Pt[][], label: string): void {
     handed++;
     return;
   }
-  check(same(got, want), `roomsOf ${label}`);
+  // the module gives each room's net and gross; the islands are worked out the same way on both paths, so compare them through roomsOf
+  check(same(got, want.map(({ net, gross }) => ({ net, gross }))), `roomsOf ${label}`);
+  check(same(roomsOf(footprints), want), `roomsOf islands ${label}`);
 }
 
 for (let seed = 1; seed <= 600; seed++) {

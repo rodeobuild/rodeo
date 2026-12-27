@@ -7,12 +7,18 @@ import { NO_WASM } from "@rodeo.build/format";
 import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { ringArea, wallPolys } from "./wallPolys.ts";
 import { flatRings } from "./spaceWalls.ts";
+import { insideRingTs } from "@rodeo.build/vwx/space";
 import { wasm } from "./wasm.ts";
 
-/** A room walls close: its net boundary on the drawing, and its gross one when it can be found. */
+/**
+ * A room walls close: its net boundary on the drawing, and its gross one when it can be found. Its
+ * islands are the free-standing pieces inside it (a closed wall run, a column): their outer outlines,
+ * which come off its net area and not off its gross.
+ */
 export interface WallRoom {
   readonly net: Pt[];
   readonly gross: Pt[] | null;
+  readonly islands: Pt[][];
 }
 
 /** A net edge lies on a wall's face when its direction is within this angle of the centre line (sine). 0.01 degrees. */
@@ -62,7 +68,22 @@ export function roomsOf(footprints: readonly Pt[][]): WallRoom[] {
   const nets = wallPolys(footprints, true);
   if (!nets.length) return [];
   const out = wasm.call(501, [flatRings(footprints), footprints.map((f) => f.length), flatRings(nets), nets.map((n) => n.length)]);
-  return out !== NO_WASM ? (out as WallRoom[]) : roomsFromNetsTs(footprints, nets);
+  return out !== NO_WASM ? withIslands(out as WallRoom[], footprints) : roomsFromNetsTs(footprints, nets);
+}
+
+/**
+ * The islands of each room: the outer outlines of the joined areas that lie inside its net (a
+ * free-standing wall run or a column; a wall joined to the room's walls is part of them, not an island).
+ */
+function withIslands(rooms: readonly { net: Pt[]; gross: Pt[] | null }[], footprints: readonly Pt[][]): WallRoom[] {
+  if (!rooms.length) return [];
+  const outlines = wallPolys(footprints, false);
+  return rooms.map((room) => {
+    const inside = outlines.filter((o) => o.length >= 3 && insideRingTs(o[0], room.net));
+    // only the outermost: a piece inside another island is in that island's area already (its room's own island)
+    const islands = inside.filter((o) => !inside.some((other) => other !== o && insideRingTs(o[0], other)));
+    return { net: room.net, gross: room.gross, islands };
+  });
 }
 
 /** roomsOf's TypeScript body (the one that runs without building.wasm). */
@@ -74,7 +95,10 @@ export function roomsOfTs(footprints: readonly Pt[][]): WallRoom[] {
 function roomsFromNetsTs(footprints: readonly Pt[][], nets: Pt[][]): WallRoom[] {
   if (!nets.length) return [];
   const walls = footprints.map(lineOf).filter((w): w is WallLine => w !== null);
-  return nets.map((net) => ({ net, gross: grossOf(net, walls) }));
+  return withIslands(
+    nets.map((net) => ({ net, gross: grossOf(net, walls) })),
+    footprints,
+  );
 }
 
 /**

@@ -10,7 +10,7 @@
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { labelParts } from "./spaceLabel.ts";
 import { labelPointOf, labelPointOnDrawing } from "./spaceFigures.ts";
-import { boundaryOf, F, figureValues, figuresOf, frameOf, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
+import { boundaryOf, F, figureValues, figuresOf, frameOf, keptBoundaries, lessArea, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 
 export interface DrawOptions {
@@ -20,6 +20,11 @@ export interface DrawOptions {
    * room that isn't kept to walls.
    */
   readonly gross?: readonly Pt[] | null;
+  /**
+   * the free-standing pieces inside the room (a closed wall run, a column): their areas come off its net area. Left out, a
+   * Space found from walls keeps the area its figure has (a redraw from its parameters must not undo it).
+   */
+  readonly islands?: readonly Pt[][];
   /** the look its plan boundary and label take where their class doesn't say (the attributes new objects draw with) */
   readonly attrs?: Partial<Attributes>;
   /** its boundary has just been moved (reshapeSpace): a Space Vectorworks made is measured again from it */
@@ -85,7 +90,12 @@ export function drawSpace(s: EditSession, id: string, options: DrawOptions = {})
       setSpaceValues(s, id, Object.fromEntries(Object.entries(all).filter(([field]) => /volume/i.test(field))));
     }
   } else {
-    figures = figuresOf(world, gross ?? null, height, sp.num(F.floorToFloor));
+    const islandCut = options.islands
+      ? options.islands.reduce((a, ring) => a + Math.abs(signedArea(ring)), 0)
+      : auto && !options.reshaped && measured(sp, F.area, units) > 0
+        ? Math.max(0, Math.abs(signedArea(world)) - measured(sp, F.area, units))
+        : 0;
+    figures = lessArea(figuresOf(world, gross ?? null, height, sp.num(F.floorToFloor)), islandCut, height);
     const values = figureValues(sp, figures, units);
     if (gross === undefined) for (const stays of [F.grossArea, F.grossPerimeter, F.grossVolume, "11_Gross Area", "11_Gross Perim", "11_Gross Volume"]) delete values[stays];
     setSpaceValues(s, id, values);

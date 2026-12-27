@@ -88,7 +88,7 @@ export class SpaceTool extends OutlineTool {
   private add(ring: readonly Pt[], room?: WallRoom): void {
     const layerId = store.activeLayerId;
     if (!layerId) return;
-    const path: SpacePath = { ring, layerId, classIndex: store.activeClassIndex, scale: layerScaleOf(layerId), gross: room ? room.gross : null, auto: !!room };
+    const path: SpacePath = { ring, layerId, classIndex: store.activeClassIndex, scale: layerScaleOf(layerId), gross: room ? room.gross : null, islands: room?.islands, auto: !!room };
     const r = attempt("Space", (s) => s.batch(() => addSpaces(s, [path])));
     if (r && r.value.length) setSelection(r.value);
     else if (r) toast("Draw a space with some area.", "info");

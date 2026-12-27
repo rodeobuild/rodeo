@@ -46,8 +46,17 @@ function ringIn(ring: readonly Pt[], lead: 0 | 2, hx = 0, hy = 0): Float64Array 
 const FIGURES_OUT = new Float64Array(4);
 const LABEL_OUT = new Float64Array(2);
 
-/** A room's figures from its ring (spaces.ts's figuresOf): building.wasm's fast lane (op 4101), else its general call (op 4101), else roomFiguresTs. */
-export function roomFigures(ring: readonly Pt[]): RoomFigures {
+/**
+ * A room's figures from its ring (spaces.ts's figuresOf): building.wasm's fast lane (op 4101), else its general call (op 4101), else roomFiguresTs.
+ * `islands` (free-standing wall runs and columns in the room) come off its area; its perimeter and sides stay the outline's.
+ */
+export function roomFigures(ring: readonly Pt[], islands: readonly (readonly Pt[])[] = []): RoomFigures {
+  const f = roomFiguresOutline(ring);
+  if (!islands.length) return f;
+  return { ...f, area: f.area - islands.reduce((a, r) => a + ringAreaTs(r), 0) };
+}
+
+function roomFiguresOutline(ring: readonly Pt[]): RoomFigures {
   if (wasm.fastInto(4101, ringIn(ring, 0), FIGURES_OUT) === 4) return { area: FIGURES_OUT[0]!, perimeter: FIGURES_OUT[1]!, length: FIGURES_OUT[2]!, width: FIGURES_OUT[3]! };
   const out = wasm.call(4101, [flatRing(ring)]);
   return out === NO_WASM ? roomFiguresTs(ring) : (out as RoomFigures);

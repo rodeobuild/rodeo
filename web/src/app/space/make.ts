@@ -19,6 +19,8 @@ export interface NewSpace {
   readonly values?: Readonly<Record<string, RecordValue>>;
   /** its gross boundary on the drawing, when walls give one */
   readonly gross?: readonly Pt[] | null;
+  /** the free-standing pieces in it (a closed wall run, a column), which come off its net area */
+  readonly islands?: readonly Pt[][];
   /** the look its boundary and label take where no class says */
   readonly attrs?: Partial<Attributes>;
 }
@@ -46,6 +48,6 @@ export function addSpace(s: EditSession, space: NewSpace): string {
   const sp = spaceOf(s.doc, id);
   if (!sp) throw new Error("The space couldn't be made.");
   setSpaceValues(s, id, { [F.labelX]: handle.x, [F.labelY]: handle.y, [F.uniqueId]: uniqueId(), __NEW: false, ...space.values });
-  drawSpace(s, id, { gross: space.gross, attrs: space.attrs });
+  drawSpace(s, id, { gross: space.gross, islands: space.islands, attrs: space.attrs });
   return id;
 }
