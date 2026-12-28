@@ -41,7 +41,7 @@ Each elevation runs from the wall behind the look to the wall in front, across f
 - **Third angle** puts Top above Front and Right to its right. It's the default for drawings in inches or feet.
 - **First angle** puts Top below Front and Left to its right. It's the default for metric drawings.
 
-The views line up with Front and are centred on the active sheet layer, or on a new sheet layer when a design layer is active. The isometric is Right Isometric in third angle and Left Isometric in first.
+The views line up with Front and are centred on the active sheet layer, or on a new sheet layer when a design layer is active. The scale is the largest usual one (1:1 up to 1:5000, and the architectural scales in feet and inches) at which the whole set fits the sheet's page; type a scale to set it yourself. The isometric is Right Isometric in third angle and Left Isometric in first.
 
 **Limits:** the views are drawn hidden-line, as the model is then, till updated. There are no viewport styles.
 
