@@ -680,16 +680,37 @@ pub fn text_shape(m: &Affine, at: Pt, text: &str, height: f64, rotation: f64, h_
     if !(height > 0.0) || js::trim(text) == "" {
         return None;
     }
-    let dir = apply_vec(m, Pt { x: js::cos(rotation * DEG), y: js::sin(rotation * DEG) });
+    let mut dir = apply_vec(m, Pt { x: js::cos(rotation * DEG), y: js::sin(rotation * DEG) });
+    let (mut h, mut v) = (h_align, v_align);
+    let mut anchor = apply_pt(m, at);
+    let size = height * (m.a * m.d - m.b * m.c).abs().sqrt();
+    // a mirrored insert: the text is drawn readable in the box the mirror gives it, up kept up, the justification swapped across
+    // the mirror (see read.ts textShape, which this follows)
+    if m.a * m.d - m.b * m.c < 0.0 {
+        let up = apply_vec(m, Pt { x: -js::sin(rotation * DEG), y: js::cos(rotation * DEG) });
+        let ur = if up.y > 0.0 || (up.y == 0.0 && up.x >= 0.0) { up } else { Pt { x: -up.x, y: -up.y } };
+        let readable = Pt { x: ur.y, y: -ur.x };
+        if readable.x * dir.x + readable.y * dir.y < 0.0 {
+            h = if h == 1.0 { 3.0 } else if h == 3.0 { 1.0 } else { h };
+        }
+        if ur.x * up.x + ur.y * up.y < 0.0 {
+            v = if v == 1.0 { 5.0 } else if v == 5.0 { 1.0 } else { v };
+            // a text on its baseline is above it; turned down it would sit below, so its anchor moves up its height
+            if v == 2.0 {
+                anchor = Pt { x: anchor.x - size * ur.x, y: anchor.y - size * ur.y };
+            }
+        }
+        dir = readable;
+    }
     let turn = js::atan2(dir.y, dir.x) / DEG;
     let font = face.map(|f| f.font.as_str()).filter(|f| !f.is_empty()).map(String::from);
     Some(DxfShape::Text {
-        at: apply_pt(m, at),
+        at: anchor,
         text: text.to_string(),
-        height: height * (m.a * m.d - m.b * m.c).abs().sqrt(),
+        height: size,
         rotation: js::rem(js::rem(turn, 360.0) + 360.0, 360.0),
-        h_align,
-        v_align,
+        h_align: h,
+        v_align: v,
         font,
         width_factor: Some(face.map(|f| f.width_factor).unwrap_or(1.0)),
         oblique: Some(face.map(|f| f.oblique).unwrap_or(0.0)),

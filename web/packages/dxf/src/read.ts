@@ -5489,16 +5489,35 @@ export function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
 
 export function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
   if (!(height > 0) || text.trim() === "") return null;
-  const dir = applyVec(m, { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) });
+  let dir = applyVec(m, { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) });
+  let h = hAlign;
+  let v = vAlign;
+  let anchor = applyPt(m, at);
+  const size = height * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  // a mirrored insert (a negative X or Y scale, or both with a mirror) turns its text's glyphs the other way: Rodeo's text cannot
+  // be mirrored, so it is drawn readable in the same box, up kept up, the justification swapped across the mirror (a left
+  // justified text reads from its right end, a right justified one from its left; a top one sits at the bottom, and back)
+  if (m.a * m.d - m.b * m.c < 0) {
+    const up = applyVec(m, { x: -Math.sin(rotation * DEG), y: Math.cos(rotation * DEG) });
+    const ur = up.y > 0 || (up.y === 0 && up.x >= 0) ? up : { x: -up.x, y: -up.y };
+    const readable = { x: ur.y, y: -ur.x };
+    if (readable.x * dir.x + readable.y * dir.y < 0) h = h === 1 ? 3 : h === 3 ? 1 : h;
+    if (ur.x * up.x + ur.y * up.y < 0) {
+      v = v === 1 ? 5 : v === 5 ? 1 : v;
+      // a text sitting on its baseline is above it; turned down, it would sit below, so its anchor moves up its height
+      if (v === 2) anchor = { x: anchor.x - size * ur.x, y: anchor.y - size * ur.y };
+    }
+    dir = readable;
+  }
   const turn = Math.atan2(dir.y, dir.x) / DEG;
   return {
     kind: "text",
-    at: applyPt(m, at),
+    at: anchor,
     text,
-    height: height * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)),
+    height: size,
     rotation: ((turn % 360) + 360) % 360,
-    hAlign,
-    vAlign,
+    hAlign: h,
+    vAlign: v,
     ...(face?.font ? { font: face.font } : {}),
     widthFactor: face?.widthFactor ?? 1,
     oblique: face?.oblique ?? 0,
