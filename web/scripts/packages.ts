@@ -11,6 +11,7 @@
 //                                              npm doesn't have yet, dependencies first; --dry-run packs without sending.
 //                                              Run by .github/workflows/publish-packages.yml (trusted publishing, no
 //                                              token) on a packages-v* tag
+//   npx tsx scripts/packages.ts trusted        in that workflow: asks npm whether it takes its sign-in for each one
 //   npx tsx scripts/packages.ts trust          prints the npm trust commands that let that workflow publish each one
 //   npx tsx scripts/packages.ts move <name> <file|folder>[=<as>]…
 //                                              git mv's editor files (paths from web/) into packages/<name>/src (a
@@ -513,6 +514,33 @@ function publish(args: string[]): void {
   }
 }
 
+/**
+ * In the workflow: asks npm, for each package, to take GitHub's sign-in as a publish does, and names the ones it turns
+ * down. Nothing is published, and the short-lived tokens npm gives back are dropped. Run before `publish`, so a package
+ * npm doesn't trust stops a release before it starts and not part-way, with some packages naming versions npm lacks.
+ */
+async function trusted(): Promise<void> {
+  const { ACTIONS_ID_TOKEN_REQUEST_URL: url, ACTIONS_ID_TOKEN_REQUEST_TOKEN: token } = process.env;
+  if (!url || !token) throw new Error("only the publishing workflow can ask this: GitHub gives it the sign-in (id-token: write)");
+  const refused: string[] = [];
+  let needed = 0;
+  for (const pkg of dependencyOrder(packages())) {
+    const { name, version } = pkg.manifest;
+    const signIn = await fetch(`${url}&audience=npm:registry.npmjs.org`, { headers: { authorization: `Bearer ${token}` } });
+    if (!signIn.ok) throw new Error(`GitHub gave no sign-in: ${signIn.status}`);
+    const { value } = (await signIn.json()) as { value: string };
+    const answer = await fetch(`https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${name.replace("/", "%2f")}`, { method: "POST", headers: { authorization: `Bearer ${value}` } });
+    if (answer.ok) continue;
+    const { message = "" } = (await answer.json().catch(() => ({}))) as { message?: string };
+    const there = onNpm(name, version);
+    if (!there) needed++;
+    refused.push(`${name}: ${answer.status} ${message}${there ? " (npm has this version, so nothing to send)" : ""}`);
+  }
+  for (const line of refused) console.error(line);
+  console.log(`npm takes GitHub's sign-in for ${packages().length - refused.length} of ${packages().length} packages`);
+  if (needed) process.exitCode = 1;
+}
+
 /** The commands that make npm trust the publishing workflow for each package (each needs the owner's npm sign-in). */
 function trust(): void {
   for (const pkg of packages()) console.log(`npx -y npm@11 trust github ${pkg.manifest.name} --repository rodeobuild/rodeo --file publish-packages.yml --allow-publish --yes`);
@@ -937,11 +965,13 @@ if (command === "check" || command === "write") {
   tryThem();
 } else if (command === "publish") {
   publish(rest);
+} else if (command === "trusted") {
+  await trusted();
 } else if (command === "trust") {
   trust();
 } else if (command === "move" && rest.length >= 2) {
   move(rest[0]!, rest.slice(1));
 } else {
-  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try|publish [--dry-run] [name…]|trust|move <name> <file|folder>[=<as>]…");
+  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try|publish [--dry-run] [name…]|trust|trusted|move <name> <file|folder>[=<as>]…");
   process.exitCode = 1;
 }
