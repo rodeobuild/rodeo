@@ -6,6 +6,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { moveBy, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
+import { georefMoved, onDrawingMoved } from "./drawingMoved.ts";
 import { destination, drawingToGeo, formatDegrees, geoToDrawing, parseDegrees, georefThrough, systemName, systemOfEpsg, unprojected, type GeoSystem, type Georef, type LatLon } from "@rodeo.build/site/geoShapes";
 import { showDialog } from "./menubar.ts";
 import { dialogGroup } from "./toolPrefs.ts";
@@ -86,6 +87,11 @@ export function setDocumentGeoref(g: Georef | null): void {
   persist();
   for (const fn of listeners) fn();
 }
+
+onDrawingMoved((dx, dy) => {
+  const g = documentGeoref();
+  if (g) setDocumentGeoref(georefMoved(g, dx, dy));
+});
 
 /** Calls `fn` when the drawing's georeferencing changes; returns a function that stops it. */
 export function onGeoref(fn: () => void): () => void {

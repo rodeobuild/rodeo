@@ -14,6 +14,7 @@
 import type { Vec3 } from "@rodeo.build/vwx";
 import "./workingPlanes.css";
 import { editInline, h } from "./dom.ts";
+import { onDrawingMoved } from "./drawingMoved.ts";
 import { appContext, on3d } from "./ext.ts";
 import type { Row } from "./menu.ts";
 import { whyIn } from "./menuReasons.ts";
@@ -341,6 +342,23 @@ function sync(): void {
 }
 
 store.on(["session", "file"], sync);
+
+// a plane stays on what it was set on
+onDrawingMoved((dx, dy) => {
+  const planes = new Map<WorkingPlane, WorkingPlane>();
+  const go = (p: WorkingPlane | null): WorkingPlane | null => {
+    if (!p) return p;
+    const to = planes.get(p) ?? { ...p, origin: [p.origin[0] + dx, p.origin[1] + dy, p.origin[2]] };
+    planes.set(p, to);
+    return to;
+  };
+  saved = saved.map((p) => go(p)!);
+  active = go(active);
+  back = back.map(go);
+  ahead = ahead.map(go);
+  persist();
+  changed();
+});
 
 function persist(): void {
   if (!loadedName) return;

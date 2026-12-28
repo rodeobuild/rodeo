@@ -9,6 +9,7 @@ import type { DxfView } from "@rodeo.build/dxf/read";
 import { paperScale, type PdfView } from "@rodeo.build/pdf/write";
 import { attempt, setActiveClass, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
+import { onDrawingMoved } from "../drawingMoved.ts";
 import { appContext } from "../ext.ts";
 import { glide } from "../glide.ts";
 import { graysOthers, setViz, store, type DisplayMode } from "../state.ts";
@@ -241,6 +242,18 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
     if (loaded) storeViews(loaded, views);
     changed();
   };
+
+  // each view goes on showing what it showed; one of a sheet layer, whose objects stayed, still does
+  onDrawingMoved((dx, dy) => {
+    const sheets = new Set(store.session?.doc.layers().flatMap((l) => (l.kind === "sheet" ? [l.id] : [])));
+    const at = ([x, y, z]: Vec3): Vec3 => [x + dx, y + dy, z];
+    views = views.map((v) => ({
+      ...v,
+      ...(v.activeLayerId && sheets.has(v.activeLayerId) ? {} : { cx: v.cx + dx, cy: v.cy + dy }),
+      ...(v.camera ? { camera: { ...v.camera, position: at(v.camera.position), target: at(v.camera.target) } } : {}),
+    }));
+    persist();
+  });
 
   /** "View 1", "View 2", ...: the first number not already in use. */
   const defaultName = (): string => {

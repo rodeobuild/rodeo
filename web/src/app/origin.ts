@@ -3,10 +3,12 @@
 // from it (a user origin isn't read). Locate brings the window to it, in Top/Plan, zoomed out as far
 // as the drawing needs to stay in sight, and marks it for a few seconds. Center moves the whole
 // drawing (every design layer, hidden ones too) so its middle is on the origin, after saying how far
-// its farthest object is and will be; the sheets' plan viewports follow it.
+// its farthest object is and will be; the sheets' plan viewports follow it, and what the drawing keeps by position
+// (drawingMoved.ts).
 
 import type { BBox } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
+import { drawingMoved } from "./drawingMoved.ts";
 import { confirmDialog } from "./menubar.ts";
 import { appContext } from "./ext.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
@@ -145,6 +147,7 @@ export async function centerDrawingOnOrigin(scene: Scene, view: View): Promise<v
   );
   if (!ok || store.session !== s) return;
   if (!attempt("Center Drawing on Internal Origin", (t) => t.moveDrawing(dx, dy))) return;
+  drawingMoved(s, dx, dy, () => store.session === s);
   view.setCenterAndScale(view.cx + dx, view.cy + dy, view.scale);
   store.emit("view");
   toast(`Drawing moved ${formatLength(Math.hypot(dx, dy), units)}, its middle now on the internal origin.`, "info");

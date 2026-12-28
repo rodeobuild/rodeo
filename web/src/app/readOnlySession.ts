@@ -12,6 +12,7 @@ export const READS: ReadonlySet<string> = new Set([
   "dirty",
   "undoDepth",
   "recordedSteps",
+  "isUndone",
   "canUndo",
   "canRedo",
   "redoSteps",

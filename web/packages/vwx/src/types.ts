@@ -1765,6 +1765,8 @@ export interface EditSession {
   revertTo(depth: number, redo: readonly unknown[]): void;
   /** How many steps have been recorded so far: a mark for nameSteps. */
   readonly recordedSteps: number;
+  /** Whether the step recorded as number `step` (recordedSteps just after it) is undone and can be redone. */
+  isUndone(step: number): boolean;
   /** Names the steps recorded since `since` (recordedSteps then) after the command that made them, where they have no name yet. */
   nameSteps(since: number, name: string): void;
   /** The names of the steps undo turns back (oldest first) and of those redo makes again (next first); null for a step no command named. */

@@ -897,7 +897,7 @@ In a colour picker, choose an active palette above the swatches. A colour taken 
 
 ### Center Drawing on Internal Origin
 
-**Tools › Origin › Center Drawing on Internal Origin…** says how far the farthest object is from it and will be. It then moves every object on the design layers, hidden ones too, so the drawing's middle is on it, in one undo step. The sheets' plan viewports go on showing the same parts, and the window moves with it.
+**Tools › Origin › Center Drawing on Internal Origin…** says how far the farthest object is from it and will be. It then moves every object on the design layers, hidden ones too, so the drawing's middle is on it, in one undo step. The sheets' plan viewports go on showing the same parts, and the window moves with it. The drawing's georeferencing, its place on the map, saved views and working planes go with it, and come back when you undo.
 
 It refuses, saying why, while the drawing has elevation, section or 3D viewports or design-layer viewports (how their views would follow isn't known) or objects that can't be moved yet.
 

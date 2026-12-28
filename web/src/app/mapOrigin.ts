@@ -3,6 +3,7 @@
 // a scan, or a site and its building, stand as they do on the ground. Kept as the drawing's georeferencing is: per file
 // name in this browser, and in its .rodeo file (fileSettings.ts).
 
+import { onDrawingMoved } from "./drawingMoved.ts";
 import { mapOriginOf, type MapOrigin } from "./mapOriginOf.ts";
 import { store } from "./state.ts";
 
@@ -54,6 +55,12 @@ export function setMapOrigin(at: MapOrigin | null): void {
   current = at;
   persist();
 }
+
+// the objects keep their place on the map, so the origin's goes the other way
+onDrawingMoved((dx, dy) => {
+  const map = mapOrigin();
+  if (map) setMapOrigin({ ...map, at: [map.at[0] - dx / 1000, map.at[1] - dy / 1000] });
+});
 
 type Place = readonly [number, number];
 

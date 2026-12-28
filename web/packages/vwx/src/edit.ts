@@ -1494,6 +1494,11 @@ export class Session implements EditSession {
     return this.recorded;
   }
 
+  /** Whether the step recorded as number `step` (recordedSteps just after it) is undone and can be redone. */
+  isUndone(step: number): boolean {
+    return this.redoStack.some((s) => s.serial === step);
+  }
+
   nameSteps(since: number, name: string): void {
     for (let i = this.undoStack.length - 1; i >= 0; i--) {
       const s = this.undoStack[i];
