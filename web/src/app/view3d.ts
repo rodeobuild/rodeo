@@ -554,6 +554,8 @@ const BUTTON = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, zoom: THREE.MO
 export class View3D {
   /** Called on a click: the object under the pointer (null for empty space) and whether Shift was held. */
   onPick: ((objectId: string | null, additive: boolean) => void) | null = null;
+  /** the door or window whose opening a point of `owner`'s face is in, or null (openingIn3d.ts); set by the app */
+  openingOf: ((owner: string, point: { readonly x: number; readonly y: number; readonly z: number }) => string | null) | null = null;
   /** While set, a click on the model calls this with the face under it (null over empty space) instead of picking; the cursor is a crosshair. */
   get onFacePick(): FacePick | null {
     return this.facePick;
@@ -2455,7 +2457,11 @@ export class View3D {
     if (!hit.face || !group) return null;
     // the face's first vertex is 3 x its triangle number (see build)
     const run = findRun(group.runs, Math.floor(hit.face.a / 3));
-    return run ? (this.objectIds[run.obj] ?? null) : null;
+    const owner = run ? (this.objectIds[run.obj] ?? null) : null;
+    // a door or window drawn in its wall: the one whose opening the point is in (openingIn3d.ts)
+    if (!owner || !this.openingOf) return owner;
+    const p = hit.point;
+    return this.openingOf(owner, { x: p.x, y: p.y, z: p.z }) ?? owner;
   }
 
   /**
