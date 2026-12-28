@@ -16,7 +16,8 @@ import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } 
 import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { attempt, setSelection } from "./commands.ts";
 import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "@rodeo.build/geom/geom";
-import { chainRuns } from "@rodeo.build/geom/outlinePoints";
+import { chainNewShape, chainNodes, decomposeArcLines, isCircularArc, nodeChainTolerance, openNodes } from "./composeArcs.ts";
+import type { Node, NodeChain, NodeRun } from "./composeArcs.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { isDerivedId } from "./scene.ts";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
@@ -37,28 +38,8 @@ export interface Run<K> {
   readonly closed: boolean;
 }
 
-/** A chain of runs: their keys in chain order, the joined points, and whether the ends meet. */
-export interface Chain<K> {
-  readonly keys: K[];
-  /** the points; a closed chain does not repeat its first point at the end */
-  readonly pts: Pt[];
-  readonly closed: boolean;
-}
-
 function near(a: Pt, b: Pt, tol: number): boolean {
   return dist(a, b) <= tol;
-}
-
-/**
- * Joins open runs whose ends meet within `tol` into chains. Runs may be
- * reversed to join. A chain starts at the first unused run and grows at either
- * end with the first unused run that meets it, until nothing meets either end
- * or its ends meet, which closes it. Closed runs are never chained, and a run
- * that meets no other is left out.
- */
-export function chainSegments<K>(runs: readonly Run<K>[], tol: number): Chain<K>[] {
-  // the joins run in the geom package (chainRuns, module 67 op 6703); the keys come back with the runs' order
-  return chainRuns(runs, tol).map((c) => ({ keys: c.order.map((i) => runs[i]!.key), pts: c.pts as Pt[], closed: c.closed }));
 }
 
 /** Chaining tolerance for a set of runs: a fixed fraction of the diagonal of their bounds. */
@@ -217,20 +198,21 @@ export function selectConnectedObjects(): void {
 // ---- Compose --------------------------------------------------------------
 
 /** The chains the selection makes; none when fewer than two pieces meet. */
-function composeChains(): Chain<string>[] {
-  const runs: Run<string>[] = [];
+function composeChains(): NodeChain<string>[] {
+  const runs: NodeRun<string>[] = [];
   for (const o of selectedObjects()) {
-    const run = openRun(o);
-    if (run) runs.push(run);
+    const shape = o.shape;
+    if (!shape) continue;
+    // elliptical arcs are sampled into corners; lines, circular arcs and polylines keep their arcs
+    const nodes = shape.kind === "arc" && !isCircularArc(shape) ? sampledNodes(shape) : openNodes(shape);
+    if (nodes) runs.push({ key: o.id, nodes });
   }
-  return runs.length < 2 ? [] : chainSegments(runs, chainTolerance(runs));
+  return runs.length < 2 ? [] : chainNodes(runs, nodeChainTolerance(runs));
 }
 
-/** The polyline or polygon a chain becomes. */
-function chainShape(c: Chain<string>): NewShape {
-  return c.closed
-    ? { kind: "polygon", points: c.pts, closed: true }
-    : { kind: "polyline", points: c.pts, closed: false };
+function sampledNodes(shape: Shape): Node[] | null {
+  const pts = sampleArc(shape);
+  return pts && !isFullArc(shape) ? pts.map((p) => ({ p, kind: "corner" as const, radius: 0 })) : null;
 }
 
 export function canCompose(): boolean {
@@ -245,7 +227,7 @@ export function composeSelection(): void {
     return;
   }
   const r = attempt("Compose", (s) =>
-    s.batch(() => chains.flatMap((c) => s.replaceObjects(c.keys, [chainShape(c)]))),
+    s.batch(() => chains.flatMap((c) => s.replaceObjects(c.keys, [chainNewShape(c)]))),
   );
   if (r) setSelection(r.value);
 }
@@ -261,7 +243,7 @@ interface Job<T> {
 function decomposeJobs(): Job<NewShape[]>[] {
   const jobs: Job<NewShape[]>[] = [];
   for (const o of selectedObjects()) {
-    const lines = o.shape ? edgeLines(o.shape) : null;
+    const lines = o.shape ? decomposeArcLines(o.shape) ?? edgeLines(o.shape) : null;
     if (lines && lines.length > 0) jobs.push({ id: o.id, result: lines });
   }
   return jobs;
