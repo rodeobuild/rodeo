@@ -1900,6 +1900,18 @@ export class Session implements EditSession {
     }
   }
 
+  /**
+   * A name given to a symbol here isn't another's in other letters: with a "Chair", "chair" is taken, as AutoCAD has it for
+   * blocks, so a DXF or DWG need not rename one. A drawing that holds both, and a symbol copied in from one, keep theirs.
+   */
+  private checkSymbolName(name: string, ignoreIndex?: number): void {
+    this.checkName(name, undefined, ignoreIndex);
+    const lower = name.toLowerCase();
+    for (const i of this.doc.symbols.keys()) {
+      if (i !== ignoreIndex && this.doc.names.get(i)?.toLowerCase() === lower) throw new Error(`"${name}" is already a symbol name`);
+    }
+  }
+
   private noneClass(): number {
     const i = this.noneClassOrNull();
     if (i === null) throw new Error('document has no "None" class');
@@ -4824,7 +4836,7 @@ export class Session implements EditSession {
         return this.createSymbol(ids, name, insertion);
       });
     }
-    this.checkName(name);
+    this.checkSymbolName(name);
     const recs = this.topmost(ids).sort((a, b) => a.index - b.index);
     if (!recs.length) throw new Error("select the objects to make a symbol from");
     const first = recs[0];
@@ -5288,7 +5300,8 @@ export class Session implements EditSession {
     if (res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
       throw new Error(`"${old}" holds a plug-in's parameters and is named after the plug-in, so it can't be renamed`);
     }
-    this.checkName(name, undefined, index);
+    if (this.doc.symbols.has(index)) this.checkSymbolName(name, index);
+    else this.checkName(name, undefined, index);
     this.refuseNamed(old, "renaming");
     const names = new Map(this.doc.names);
     names.set(index, name);
@@ -5353,7 +5366,7 @@ export class Session implements EditSession {
   duplicateSymbol(index: number, name: string): number {
     const def = this.doc.symbols.get(index);
     if (!def) throw new Error(`no symbol definition #${index}`);
-    this.checkName(name);
+    this.checkSymbolName(name);
     const copies = this.instantiate(templateOf(def), def.owner);
     // object names are unique: the objects inside the copy are unnamed
     const objects = new Set(objectWalk(def));
