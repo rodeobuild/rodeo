@@ -681,6 +681,52 @@ impl<'a> Ctx<'a, '_> {
 
 /// readDirectX(bytes, name, files): the file's parts, a MeshModel as read.ts gives it, or the message read.ts throws.
 /// `files` are the picked files' names and bytes, in the order the program gave them (a Map's order).
+/// The window a block of a compressed .x file inflates after (directx/src/read.ts's MSZIP_WINDOW).
+const MSZIP_WINDOW: usize = 32768;
+
+/// A compressed .x file (form "tzip" or "bzip") as its plain file: the header's form made "txt " or "bin ", and the body
+/// inflated block by block (see read.ts's unMszip: a 32-bit size of the plain file, then blocks of a 16-bit inflated size,
+/// a 16-bit size taken counting its "CK", the "CK", and raw deflate after the 32 KB before). None when the blocks do not
+/// hold the size the header gives.
+fn un_mszip(bytes: &[u8], form: &str) -> Option<Vec<u8>> {
+    if bytes.len() < 20 {
+        return None;
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]) as usize;
+    let total = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) as usize;
+    if total < 16 {
+        return None;
+    }
+    let mut body: Vec<u8> = Vec::new();
+    let mut pos = 20usize;
+    while body.len() < total - 16 {
+        if pos + 6 > bytes.len() {
+            return None;
+        }
+        let inflated = u16_at(pos);
+        let takes = u16_at(pos + 2);
+        if bytes[pos + 4] != 0x43 || bytes[pos + 5] != 0x4b || takes < 2 || pos + 4 + takes > bytes.len() {
+            return None;
+        }
+        let window = body.len().min(MSZIP_WINDOW);
+        let dictionary = body[body.len() - window..].to_vec();
+        let block = rodeo_codecs::flate::inflate_raw(&bytes[pos + 6..pos + 4 + takes], &dictionary).ok()?;
+        if block.len() != inflated {
+            return None;
+        }
+        body.extend_from_slice(&block);
+        pos += 4 + takes;
+    }
+    if body.len() != total - 16 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(16 + body.len());
+    out.extend_from_slice(&bytes[..16]);
+    out[8..12].copy_from_slice(if form == "tzip" { b"txt " } else { b"bin " });
+    out.extend_from_slice(&body);
+    Some(out)
+}
+
 pub fn read_directx(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Value, String> {
     if bytes.len() < 16 {
         return Err("the .x file is too short for its header".into());
@@ -690,12 +736,13 @@ pub fn read_directx(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result
         return Err(format!("not a DirectX .x file: it starts \"{}\"", slice_str(&head, 0.0, 4.0)));
     }
     let form = slice_str(&head, 8.0, 12.0);
-    let float_size = if slice_str(&head, 12.0, 16.0) == "0064" { 8 } else { 4 };
     if form == "tzip" || form == "bzip" {
-        return Err(format!(
-            "this .x file is compressed ({form}), which is not read: export it uncompressed (text or bin) from the modeller"
-        ));
+        let plain = un_mszip(bytes, &form).ok_or_else(|| {
+            format!("this compressed .x file ({form}) does not inflate: its blocks are damaged or not MSZIP")
+        })?;
+        return read_directx(&plain, name, files);
     }
+    let float_size = if slice_str(&head, 12.0, 16.0) == "0064" { 8 } else { 4 };
     if form != "txt " && form != "bin " {
         return Err(format!("the .x format \"{form}\" is not read"));
     }

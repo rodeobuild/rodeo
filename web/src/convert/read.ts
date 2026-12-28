@@ -382,7 +382,7 @@ async function fromPage(page: PdfPage, name: string, from: string, scale: number
 async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   const base = name.replace(/\.[^.]+$/, "") || (formatById(id)?.name ?? id);
   progress("Reading the model");
-  const read = await readModel(id, name, base, bytes, await filesNamed(id, bytes, options.sibling), progress);
+  const read = await readModel(id, name, base, bytes, await filesNamed(id, bytes, options.sibling), progress, options);
   const settings = settingsOf(id, read, options);
   // one in a map's coordinates comes to the origin, as the editor brings it (meshImport.ts); a Rhino file goes back over itself
   const model = id === "3dm" ? read : toMap(read, read.tree ? { mm: read.frame?.mm ?? 1, yUp: false } : settings);
@@ -400,7 +400,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */
-async function readModel(id: string, name: string, base: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, progress: Progress): Promise<MeshFile> {
+async function readModel(id: string, name: string, base: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, progress: Progress, options: ReadOptions): Promise<MeshFile> {
   switch (id) {
     case "obj":
       return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes), files, base);
@@ -416,7 +416,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
       return parseAnyIfc(bytes, await libraries().ifc());
     case "usdz":
-      return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
+      return usdWithFiles(bytes, options);
     case "3dm": {
       progress("Loading the Rhino reader");
       const [{ read3dmAll }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), libraries().rhino(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
@@ -610,6 +610,31 @@ async function withPictures<D extends { readonly missingImages?: readonly string
     if (bytes) images.set(key, bytes);
   }
   return images.size > 0 ? read(images) : first;
+}
+
+/**
+ * A USD file read with the other files it names that lie beside it, its pictures and the layers it references. A binary
+ * layer's names are packed, so the reader says which it missed; a layer found may name more, so it is asked again.
+ */
+async function usdWithFiles(bytes: Uint8Array, options: ReadOptions): Promise<MeshFile> {
+  const usd = await withWasm(import("@rodeo.build/usd"), "usd");
+  let read = usd.parseUsd(bytes);
+  if (!options.sibling) return read;
+  const files = new Map<string, Uint8Array>();
+  const asked = new Set<string>();
+  for (let more = true; more; ) {
+    more = false;
+    for (const name of read.missingFiles ?? []) {
+      if (asked.has(name)) continue;
+      asked.add(name);
+      const found = await options.sibling(baseName(name));
+      if (!found) continue;
+      files.set(name, found);
+      more = true;
+    }
+    if (more) read = usd.parseUsd(bytes, files);
+  }
+  return read;
 }
 
 /** A path's last part, by either kind of slash. */

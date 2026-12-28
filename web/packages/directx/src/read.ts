@@ -26,7 +26,7 @@
 // Texture coordinates are DirectX's (v down from the top); each is written as 1 - v, up from the lower left.
 
 import { baseKey, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt, type MeshPartDraft, flatPart } from "@rodeo.build/format";
-import { pictureOf } from "@rodeo.build/codecs";
+import { inflateRaw, pictureOf } from "@rodeo.build/codecs";
 
 type Tok = { k: "name" | "str" | "num" | "sym"; v: string | number };
 
@@ -217,15 +217,78 @@ function transform(m: readonly number[], x: number, y: number, z: number): Pt {
 
 const SKIPPED_TYPES = new Set(["AnimationSet", "Animation", "SkinWeights"]);
 
+/** The file's 16-byte header, the same with its form (`txt ` or `bin `) read from the compressed "tzip" or "bzip" the file holds. */
+const MSZIP_WINDOW = 32768;
+
+/**
+ * A compressed .x file (form "tzip" for text, "bzip" for binary) as its plain file: the header with its form made "txt " or
+ * "bin ", and the body inflated. The body is MSZIP: after the header a 32-bit size of the whole plain file, then blocks, each
+ * a 16-bit size it inflates to, a 16-bit size it takes (counting its "CK" signature), the "CK", and raw deflate data. Each
+ * block inflates after the 32 KB before it. Null when the blocks do not hold the size the header gives.
+ */
+function unMszip(bytes: Uint8Array, form: string): Uint8Array | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < 20) return null;
+  const total = view.getUint32(16, true);
+  if (total < 16) return null;
+  const body: Uint8Array[] = [];
+  let have = 0;
+  let pos = 20;
+  while (have < total - 16) {
+    if (pos + 6 > bytes.byteLength) return null;
+    const inflatedSize = view.getUint16(pos, true);
+    const takes = view.getUint16(pos + 2, true);
+    if (bytes[pos + 4] !== 0x43 || bytes[pos + 5] !== 0x4b || takes < 2 || pos + 4 + takes > bytes.byteLength) return null;
+    const window = Math.min(MSZIP_WINDOW, have);
+    let block: Uint8Array;
+    try {
+      block = inflateRaw(bytes.subarray(pos + 6, pos + 4 + takes), window ? concatTail(body, window) : new Uint8Array(0));
+    } catch {
+      return null;
+    }
+    if (block.byteLength !== inflatedSize) return null;
+    body.push(block);
+    have += block.byteLength;
+    pos += 4 + takes;
+  }
+  if (have !== total - 16) return null;
+  const head = new Uint8Array(16);
+  head.set(bytes.subarray(0, 16));
+  head.set(new TextEncoder().encode(form === "tzip" ? "txt " : "bin "), 8);
+  const out = new Uint8Array(16 + have);
+  out.set(head, 0);
+  let at = 16;
+  for (const b of body) {
+    out.set(b, at);
+    at += b.byteLength;
+  }
+  return out;
+}
+
+/** The last `n` bytes of the blocks so far, in order (the dictionary a block inflates after). */
+function concatTail(blocks: readonly Uint8Array[], n: number): Uint8Array {
+  const out = new Uint8Array(n);
+  let end = n;
+  for (let i = blocks.length - 1; i >= 0 && end > 0; i--) {
+    const b = blocks[i]!;
+    const take = Math.min(b.byteLength, end);
+    out.set(b.subarray(b.byteLength - take), end - take);
+    end -= take;
+  }
+  return out;
+}
+
 export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap<string, Uint8Array>): MeshModel {
   if (bytes.byteLength < 16) throw new Error("the .x file is too short for its header");
   const head = new TextDecoder().decode(bytes.subarray(0, 16));
   if (!head.startsWith("xof ")) throw new Error(`not a DirectX .x file: it starts "${head.slice(0, 4)}"`);
   const form = head.slice(8, 12);
-  const floatSize = head.slice(12, 16) === "0064" ? 8 : 4;
-  if (form === "tzip" || form === "bzip" || head.slice(8, 12) === "tzip" || head.slice(8, 12) === "bzip") {
-    throw new Error(`this .x file is compressed (${head.slice(8, 12)}), which is not read: export it uncompressed (text or bin) from the modeller`);
+  if (form === "tzip" || form === "bzip") {
+    const plain = unMszip(bytes, form);
+    if (!plain) throw new Error(`this compressed .x file (${form}) does not inflate: its blocks are damaged or not MSZIP`);
+    return readDirectX(plain, name, files);
   }
+  const floatSize = head.slice(12, 16) === "0064" ? 8 : 4;
   if (form !== "txt " && form !== "bin ") throw new Error(`the .x format "${head.slice(8, 12)}" is not read`);
   if (!/^xof 030[23]/.test(head)) throw new Error(`the .x template version "${head.slice(4, 8)}" is not read: 0302 and 0303`);
 

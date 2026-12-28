@@ -15,6 +15,8 @@ pub type Mat = [f64; 16];
 const RAD: f64 = std::f64::consts::PI / 180.0;
 const SEGMENTS: usize = 24;
 const MAX_LINE_TAGS: usize = 64;
+/// A chain of references longer than this ends there.
+const MAX_REFERENCES: usize = 64;
 const PREVIEW_INPUTS: [&str; 12] = [
     "roughness", "metallic", "emissiveColor", "specularColor", "useSpecularWorkflow", "ior", "clearcoat", "clearcoatRoughness", "opacityThreshold", "normal", "displacement", "occlusion",
 ];
@@ -357,7 +359,8 @@ struct Layer {
 /// The scene under construction: the arena of prims, the index of the prims by path, and what the walk has found.
 pub struct Scene<'a> {
     pub arena: Arena,
-    by_path: Rc<HashMap<String, usize>>,
+    /// where a path is looked up: the prims of the file a reference went to, then those of the files it was reached from
+    by_path: Scope,
     layers: HashMap<String, Option<Rc<Layer>>>,
     asset: Option<AssetFn<'a>>,
     stack: Vec<Bucket>,
@@ -370,6 +373,8 @@ pub struct Scene<'a> {
     skipped: OMap<f64>,
     counted: HashSet<String>,
     meters_per_unit: f64,
+    /// the pictures and layers it names that it was not given (read.ts's missingFiles)
+    missing: Vec<String>,
 }
 
 /// The properties of a layer value (read.ts's `propOf`): a number, a boolean, text, or a list or asset as text.
@@ -671,6 +676,20 @@ fn light_of(ty: &str, name: &str, attrs: &OMap<LVal>, m: &Mat) -> Result<(Value,
     Ok((Value::Obj(o), temp))
 }
 
+/// Where a path is looked up: the prims of the file a reference went to, then those of the files it was reached from.
+type Scope = Rc<Vec<Rc<HashMap<String, usize>>>>;
+
+fn in_scope(scope: &Scope, key: &str) -> Option<usize> {
+    scope.iter().find_map(|m| m.get(key).copied())
+}
+
+/// `first`, then the scope it was reached from (read.ts's `scopeOf`).
+fn scope_of(first: &Rc<HashMap<String, usize>>, outer: &Scope) -> Scope {
+    let mut maps = vec![first.clone()];
+    maps.extend(outer.iter().filter(|m| !Rc::ptr_eq(m, first)).cloned());
+    Rc::new(maps)
+}
+
 /// The index of a layer's prims by path, a variant's contents under its `{set=variant}` path.
 fn index_prims(arena: &Arena, prims: &[usize]) -> R<HashMap<String, usize>> {
     fn index(arena: &Arena, p: usize, path: &str, out: &mut HashMap<String, usize>, depth: u32) {
@@ -728,7 +747,7 @@ impl<'a> Scene<'a> {
     pub fn new(arena: Arena, asset: Option<AssetFn<'a>>, meters_per_unit: f64) -> Self {
         Scene {
             arena,
-            by_path: Rc::new(HashMap::new()),
+            by_path: Rc::new(Vec::new()),
             layers: HashMap::new(),
             asset,
             stack: vec![Bucket::default()],
@@ -741,6 +760,7 @@ impl<'a> Scene<'a> {
             skipped: OMap::new(),
             counted: HashSet::new(),
             meters_per_unit,
+            missing: Vec::new(),
         }
     }
 
@@ -750,7 +770,7 @@ impl<'a> Scene<'a> {
     }
 
     fn by(&self, key: &str) -> Option<usize> {
-        self.by_path.get(key).copied()
+        in_scope(&self.by_path, key)
     }
 
     fn attrs(&self, p: usize) -> &OMap<LVal> {
@@ -861,6 +881,9 @@ impl<'a> Scene<'a> {
             Some(bytes) => Ok(Some(Rc::new(Image { name, bytes, mime }))),
             None => {
                 self.skip("texture outside the file");
+                if !self.missing.contains(&name) {
+                    self.missing.push(name);
+                }
                 Ok(None)
             }
         }
@@ -1272,31 +1295,28 @@ impl<'a> Scene<'a> {
         Ok(())
     }
 
-    /// The meshes under `p`, through `parent`'s transform, bound to `binding` unless they bind their own.
-    #[allow(clippy::too_many_arguments)]
-    fn walk(&mut self, p0: usize, path: &str, parent: &Mat, binding: Option<&str>, group: &str, depth: u32, seen: &[usize]) -> R<()> {
-        if depth > MAX_DEPTH {
-            panic!("the prims nest too deep");
-        }
-        if self.arena.prims[p0].spec != "def" || matches!(self.arena.prims[p0].meta.get("active"), Some(LVal::Bool(false))) || seen.contains(&p0) {
-            return Ok(());
-        }
-        let outer = self.by_path.clone();
+    /// A prim with what it references (read.ts's `composed`): the variant each set selects comes in first; then each prim of
+    /// this file, or of another file, that it names, itself with what it references (`inside` holds the ones being read,
+    /// so a loop ends), with the prim's own attributes over it; and where the paths in it are looked up.
+    fn composed(&mut self, p0: usize, scope: &Scope, inside: &[usize]) -> R<(usize, Scope)> {
         let p = self.with_variants(p0);
         let mut body = p;
-        let mut index: Rc<HashMap<String, usize>> = self.by_path.clone();
+        let mut at = scope.clone();
         let mut refs: Vec<(Option<String>, Option<String>)> = Vec::new();
         for v in [self.arena.prims[p].meta.get("references").cloned(), self.arena.prims[p].meta.get("payload").cloned()].iter().flatten() {
             refs_of(v, &mut refs);
         }
         for (asset, rpath) in refs {
             let mut target: Option<usize> = None;
-            let mut target_index = index.clone();
+            let mut from = at.clone();
             if let Some(asset) = asset {
                 let layer = match self.layer_named(&asset)? {
                     Some(l) => l,
                     None => {
                         self.skip("reference to another file");
+                        if !self.missing.contains(&asset) {
+                            self.missing.push(asset.clone());
+                        }
                         continue;
                     }
                 };
@@ -1308,15 +1328,17 @@ impl<'a> Scene<'a> {
                     Some(w) if !w.is_empty() => layer.index.get(&key_of(&w)).copied(),
                     _ => None,
                 };
-                target_index = layer.index.clone();
+                from = scope_of(&layer.index, &at);
             } else if let Some(r) = rpath.filter(|r| !r.is_empty()) {
-                target = index.get(&key_of(&r)).copied();
+                target = in_scope(scope, &key_of(&r));
             }
             let t = match target {
-                Some(t) => t,
-                None => continue,
+                Some(t) if !inside.contains(&t) && inside.len() < MAX_REFERENCES => t,
+                _ => continue,
             };
-            let tv = self.with_variants(t);
+            let mut within = inside.to_vec();
+            within.push(t);
+            let (tv, reached) = self.composed(t, &from, &within)?;
             let (tp, bp) = (self.arena.prims[tv].clone(), self.arena.prims[body].clone());
             let mut attrs = OMap::new();
             for (k, v) in tp.attrs.items.iter().chain(bp.attrs.items.iter()) {
@@ -1334,9 +1356,23 @@ impl<'a> Scene<'a> {
                 variants: tp.variants.clone(),
                 order: tp.order.clone(),
             });
-            index = target_index;
+            at = reached;
         }
-        self.by_path = index;
+        Ok((body, at))
+    }
+
+    /// The meshes under `p`, through `parent`'s transform, bound to `binding` unless they bind their own.
+    #[allow(clippy::too_many_arguments)]
+    fn walk(&mut self, p0: usize, path: &str, parent: &Mat, binding: Option<&str>, group: &str, depth: u32, seen: &[usize]) -> R<()> {
+        if depth > MAX_DEPTH {
+            panic!("the prims nest too deep");
+        }
+        if self.arena.prims[p0].spec != "def" || matches!(self.arena.prims[p0].meta.get("active"), Some(LVal::Bool(false))) || seen.contains(&p0) {
+            return Ok(());
+        }
+        let outer = self.by_path.clone();
+        let (body, scope) = self.composed(p0, &outer, &[p0])?;
+        self.by_path = scope;
         let res = self.walk_body(body, p0, path, parent, binding, group, depth, seen);
         self.by_path = outer;
         res
@@ -1595,7 +1631,7 @@ pub fn scene_of(arena: Arena, meta: &OMap<LVal>, prims: &[usize], asset: Option<
     };
     let mut scene = Scene::new(arena, asset, mpu);
     let index = index_prims(&scene.arena, prims)?;
-    scene.by_path = Rc::new(index);
+    scene.by_path = Rc::new(vec![Rc::new(index)]);
     let default_prim = match meta.get("defaultPrim") {
         Some(LVal::Str(s)) => Some(format!("/{}", s)),
         _ => None,
@@ -1661,6 +1697,9 @@ pub fn scene_of(arena: Arena, meta: &OMap<LVal>, prims: &[usize], asset: Option<
     }
     if !layer_props.is_empty() {
         out.push(("layerSets".into(), Value::Obj(vec![("USD layer".into(), Value::Arr(layer_props))])));
+    }
+    if !scene.missing.is_empty() {
+        out.push(("missingFiles".into(), Value::Arr(scene.missing.iter().map(|m| Value::Str(m.clone())).collect())));
     }
     Ok(Value::Obj(out))
 }

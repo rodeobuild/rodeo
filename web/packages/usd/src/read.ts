@@ -36,6 +36,8 @@ export interface UsdFile extends MeshFile {
    * "USD layer": the model group has no place for a set in MeshFile, so the importer does not show it yet
    */
   readonly layerSets?: PropertySets;
+  /** the pictures and layers it names that it was not given (parseUsd's `files`), by the names it gives them */
+  readonly missingFiles?: readonly string[];
 }
 
 // ---- tokens -----------------------------------------------------------------------------------
@@ -763,6 +765,25 @@ function keyOf(path: string): string {
   return path.replace(/\/?(\{[^=}]+=[^}]+\})\/?/g, "$1");
 }
 
+/** Where a path is looked up: the prims of the file a reference went to, then those of the files it was reached from. */
+interface Scope {
+  readonly maps: readonly ReadonlyMap<string, Prim>[];
+  get(key: string): Prim | undefined;
+}
+function scopeOf(first: ReadonlyMap<string, Prim>, outer?: Scope): Scope {
+  const maps = outer ? [first, ...outer.maps.filter((m) => m !== first)] : [first];
+  return {
+    maps,
+    get(key) {
+      for (const m of maps) {
+        const p = m.get(key);
+        if (p) return p;
+      }
+      return undefined;
+    },
+  };
+}
+
 /** Every prim under `prims`, by its key; a variant's contents are indexed under its own `{set=variant}` path. */
 function indexPrims(prims: readonly Prim[]): Map<string, Prim> {
   const out = new Map<string, Prim>();
@@ -882,6 +903,8 @@ function dictProps(v: Value | undefined, name: string, out: Property[]): void {
 /** A colour's hex (#rrggbb) for a class name that tells one colour's curves or points from another's. */
 /** the most classes a file's curves and points make from their prims' names and colours */
 const MAX_LINE_TAGS = 64;
+/** A chain of references longer than this ends there. */
+const MAX_REFERENCES = 64;
 
 function hexOf(c: { r: number; g: number; b: number }): string {
   return `#${[c.r, c.g, c.b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
@@ -907,7 +930,7 @@ function targetsOf(v: Value | undefined): string[] {
  */
 export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[], asset?: (name: string) => Uint8Array | undefined): UsdFile {
   // the prims by key of the file the walk is in: this layer's, or a package file a reference brought in
-  let byPath = indexPrims(prims);
+  let byPath: Scope = scopeOf(indexPrims(prims));
   interface Layer {
     readonly index: Map<string, Prim>;
     readonly defaultPrim: string | null;
@@ -962,6 +985,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
+  const missing: string[] = [];
   const counted = new Set<string>();
   const defaultPrim = typeof meta.get("defaultPrim") === "string" ? `/${meta.get("defaultPrim")}` : null;
   const mpu = meta.get("metersPerUnit");
@@ -979,6 +1003,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     const bytes = asset?.(name);
     if (!bytes) {
       skip("texture outside the file");
+      if (!missing.includes(name)) missing.push(name);
       return undefined;
     }
     return { name, bytes, mime };
@@ -1230,35 +1255,44 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     });
   };
 
+  /**
+   * A prim with what it references: the variant each set selects comes in first; then each prim of this file, or of
+   * another file, that it names, itself with what it references (`inside` holds the ones being read, so a loop ends),
+   * with the prim's own attributes over it; and where the paths in it are looked up.
+   */
+  const composed = (p0: Prim, scope: Scope, inside: ReadonlySet<Prim>): { body: Prim; scope: Scope } => {
+    const p = withVariants(p0);
+    let body = p;
+    let where = scope;
+    for (const r of [...refsOf(p.meta.get("references")), ...refsOf(p.meta.get("payload"))]) {
+      let target: Prim | undefined;
+      let from = where;
+      if (r.asset) {
+        const layer = layerNamed(r.asset);
+        if (!layer) {
+          skip("reference to another file");
+          if (!missing.includes(r.asset)) missing.push(r.asset);
+          continue;
+        }
+        const want = r.path ?? layer.defaultPrim;
+        target = want ? layer.index.get(keyOf(want)) : undefined;
+        from = scopeOf(layer.index, where);
+      } else if (r.path) target = scope.get(keyOf(r.path));
+      if (!target || inside.has(target) || inside.size >= MAX_REFERENCES) continue;
+      const t = composed(target, from, new Set(inside).add(target));
+      body = { ...t.body, name: p.name, meta: body.meta, attrs: new Map([...t.body.attrs, ...body.attrs]), children: [...t.body.children, ...body.children] };
+      where = t.scope;
+    }
+    return { body, scope: where };
+  };
+
   /** The meshes under `p` (at `path`), through `parent`'s transform, bound to `binding` unless they bind their own. */
   let walk: (p0: Prim, path: string, parent: Mat, binding: string | null, group: string, depth: number, seen: ReadonlySet<Prim>) => void = () => undefined;
   walk = (p0, path, parent, binding, group, depth, seen) => {
     if (p0.spec !== "def" || p0.meta.get("active") === false || seen.has(p0)) return;
     const outer = byPath;
-    // the variant each set selects comes in first; then what it references: a prim of this file, or
-    // of another file of the package, whose prims are read from that file
-    const p = withVariants(p0);
-    let body = p;
-    let index = byPath;
-    for (const r of [...refsOf(p.meta.get("references")), ...refsOf(p.meta.get("payload"))]) {
-      let target: Prim | undefined;
-      let targetIndex = index;
-      if (r.asset) {
-        const layer = layerNamed(r.asset);
-        if (!layer) {
-          skip("reference to another file");
-          continue;
-        }
-        const want = r.path ?? layer.defaultPrim;
-        target = want ? layer.index.get(keyOf(want)) : undefined;
-        targetIndex = layer.index;
-      } else if (r.path) target = index.get(keyOf(r.path));
-      if (!target) continue;
-      const t = withVariants(target);
-      body = { ...t, name: p.name, meta: body.meta, attrs: new Map([...t.attrs, ...body.attrs]), children: [...t.children, ...body.children] };
-      index = targetIndex;
-    }
-    byPath = index;
+    const { body, scope } = composed(p0, byPath, new Set([p0]));
+    byPath = scope;
     try {
       const visible = body.attrs.get("visibility") !== "invisible" && body.attrs.get("purpose") !== "guide" && body.attrs.get("purpose") !== "proxy";
       if (!visible) return;
@@ -1324,7 +1358,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       byPath = outer;
     }
   };
-  const roots = defaultPrim && byPath.has(defaultPrim) ? [byPath.get(defaultPrim)!] : prims;
+  const roots = defaultPrim && byPath.get(defaultPrim) ? [byPath.get(defaultPrim)!] : prims;
   for (const p of roots) walk(p, `/${p.name}`, identity(), null, "", 0, new Set());
 
   // the layer's own values, as one set; its sublayers are not composed, so each is counted
@@ -1343,6 +1377,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     ...(lights.length > 0 ? { lights } : {}),
     ...(tagList.length > 0 ? { tags: tagList } : {}),
     ...(layerProperties.length > 0 ? { layerSets: { "USD layer": layerProperties } } : {}),
+    ...(missing.length > 0 ? { missingFiles: missing } : {}),
   };
   if (!hasTree) return { parts: top.parts, ...common };
   // curves, points and instances make a tree: the parts and instances at its top, its prototypes as symbols
@@ -1352,7 +1387,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
 }
 
 /** A .usd, .usda, .usdc or .usdz file's bytes as parts. */
-export function parseUsd(bytes: Uint8Array): UsdFile {
+export function parseUsd(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): UsdFile {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     // a .usdz: its first USD file is the root layer, and the other files are the images it names
     const files = unzip(bytes);
@@ -1360,7 +1395,18 @@ export function parseUsd(bytes: Uint8Array): UsdFile {
     if (!root) throw new Error("the package holds no USD layer");
     return layerOf(files.get(root)!(), (name) => files.get(name)?.());
   }
-  return layerOf(bytes, undefined);
+  // the other files the picks gave: a reference names one by its file name (or its path beside this file), found by name
+  return layerOf(bytes, files ? (name) => fileNamed(files, name) : undefined);
+}
+
+/** The picked file a layer names: by its name as given (a leading "./" dropped), else by its base name without case. */
+function fileNamed(files: ReadonlyMap<string, Uint8Array>, name: string): Uint8Array | undefined {
+  const key = name.replace(/^\.\//, "");
+  const exact = files.get(key);
+  if (exact) return exact;
+  const base = (key.split(/[\\/]/).pop() ?? "").toLowerCase();
+  for (const [k, v] of files) if ((k.split(/[\\/]/).pop() ?? "").toLowerCase() === base) return v;
+  return undefined;
 }
 
 /** One layer's bytes, binary or text, as parts; `asset` gives the bytes of the files it names. */

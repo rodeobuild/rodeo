@@ -345,6 +345,10 @@ struct Walk<'a> {
     parts: Vec<Value>,
     skipped: Obj,
     textures: Textures,
+    /// the line surfaces (closed or open) as tree lines, and, for a file of vertices alone, every vertex in the world
+    lines: Vec<Value>,
+    points: Vec<f64>,
+    any_surface: bool,
 }
 
 impl Walk<'_> {
@@ -364,9 +368,36 @@ impl Walk<'_> {
         if o.ty == "poly" {
             let mut buckets: Vec<Bucket> = Vec::new();
             let mut by_key: HashMap<(u64, Option<usize>), usize> = HashMap::new();
+            if o.surfs.is_empty() {
+                for v in &o.verts {
+                    self.points.extend_from_slice(&apply(&xf, v));
+                }
+            }
             for s in &o.surfs {
+                self.any_surface = true;
                 if is_line(s.flags) {
-                    self.skip("line");
+                    if s.refs.len() < 2 {
+                        self.skip("line");
+                        continue;
+                    }
+                    let mut flat_pts: Vec<f64> = Vec::with_capacity(3 * s.refs.len());
+                    for r in &s.refs {
+                        let v = match index_of(r.v, o.verts.len()) {
+                            Some(i) => o.verts[i],
+                            None => {
+                                return Err(format!(
+                                    "object \"{}\" refers to vertex {}, but has {}",
+                                    o.name,
+                                    num_to_string(r.v),
+                                    o.verts.len()
+                                ))
+                            }
+                        };
+                        flat_pts.extend_from_slice(&apply(&xf, &v));
+                    }
+                    // flags & 3: 1 a closed line, 2 an open one
+                    let closed = js::to_int32(s.flags) & 0x3 == 1;
+                    self.lines.push(Value::Obj(Obj::new().set("points", Value::Nums(flat_pts)).set("closed", closed).0));
                     continue;
                 }
                 if s.refs.len() < 3 {
@@ -514,17 +545,67 @@ pub fn read_ac3d(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Va
         parts: Vec::new(),
         skipped: Obj::new(),
         textures: Textures::default(),
+        lines: Vec::new(),
+        points: Vec::new(),
+        any_surface: false,
     };
     let identity = Xf { m: IDENT, t: [0.0; 3] };
     for r in &roots {
         w.visit(r, &identity)?;
     }
 
-    if w.parts.is_empty() {
+    // a file of vertices alone (no surfaces at all): a point cloud, as read.ts makes it
+    let mut clouds: Vec<Value> = Vec::new();
+    let mut stride_warning: Option<String> = None;
+    if !w.any_surface && !w.points.is_empty() {
+        let nv = (w.points.len() / 3) as f64;
+        let stride = js::max(1.0, (nv / 40_000_000.0).ceil());
+        if stride > 1.0 {
+            let digits = num_to_string(nv);
+            let mut grouped = String::new();
+            for (i, c) in digits.chars().enumerate() {
+                if i > 0 && (digits.len() - i) % 3 == 0 {
+                    grouped.push(',');
+                }
+                grouped.push(c);
+            }
+            stride_warning = Some(format!("kept 1 in {} of the {} points", num_to_string(stride), grouped));
+        }
+        let kept = (nv / stride).ceil() as usize;
+        let mut xyz: Vec<f64> = Vec::with_capacity(kept * 3);
+        for k in 0..kept {
+            let i = k * (stride as usize) * 3;
+            xyz.extend_from_slice(&w.points[i..i + 3]);
+        }
+        clouds.push(Value::Obj(Obj::new().set("tag", "Points").set("xyz", Value::F64s(xyz)).0));
+    }
+
+    if w.parts.is_empty() && w.lines.is_empty() && clouds.is_empty() {
         return Err("the AC3D file has no polygon faces to draw".into());
     }
-    let warnings = std::mem::take(&mut w.textures.warnings);
+    let mut warnings = std::mem::take(&mut w.textures.warnings);
+    if let Some(sw) = stride_warning {
+        warnings.push(sw);
+    }
     let texture_list = std::mem::take(&mut w.textures.list);
+    if !w.lines.is_empty() || !clouds.is_empty() {
+        // lines and clouds have no place in the flat parts: the file's model is a tree, its faces on its top
+        let mut top = Obj::new().set("parts", Value::Arr(w.parts)).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(Vec::new()));
+        if !w.lines.is_empty() {
+            top = top.set("lines", Value::Arr(w.lines));
+        }
+        if !clouds.is_empty() {
+            top = top.set("clouds", Value::Arr(clouds));
+        }
+        let tree = Obj::new().set("symbols", Value::Arr(Vec::new())).set("top", top);
+        return Ok(Obj::new()
+            .set("parts", Value::Arr(Vec::new()))
+            .set("skipped", w.skipped)
+            .set("tree", tree)
+            .set_opt("textures", (!texture_list.is_empty()).then(|| Value::Arr(texture_list)))
+            .set_opt("warnings", (!warnings.is_empty()).then(|| Value::from(warnings)))
+            .into());
+    }
     Ok(Obj::new()
         .set("parts", Value::Arr(w.parts))
         .set("skipped", w.skipped)

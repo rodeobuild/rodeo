@@ -3,7 +3,7 @@
 // text or from a zip of the .obj, its .mtl and pictures. OBJ keeps no units; its points come in as the file gives them.
 
 import { pictureOf, unzip } from "@rodeo.build/codecs";
-import { baseKey, decodeText as objText, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode, flatPart } from "@rodeo.build/format";
+import { baseKey, cloudStride, decodeText as objText, type MeshCloud, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode, flatPart } from "@rodeo.build/format";
 import { evalObjCurve, type ObjCurve } from "./curves.ts";
 import { evalObjSurface, evalObjSurfaceCut, surfaceTriangles, type ObjSurface, type ObjTrimCurve, type ObjTrimGroup, type ObjTrimPiece } from "./surfaces.ts";
 
@@ -494,9 +494,30 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
 
   const warningsOut = warnings.length ? { warnings } : {};
   const texturesOut = textures.length ? { textures } : {};
-  if (lines.length || points.length) {
+  // vertices and nothing else: a point cloud (a scan or a MeshLab export), its points with their colours when every vertex has one
+  const clouds: MeshCloud[] = [];
+  if (!parts.length && !lines.length && !points.length && !curves.length && !surfaces.length && !Object.keys(skipped).length && verts.length >= 3) {
+    const nv = verts.length / 3;
+    const stride = cloudStride(nv);
+    if (stride > 1) warnings.push(`kept 1 in ${stride} of the ${nv.toLocaleString("en")} points`);
+    const kept = Math.ceil(nv / stride);
+    const xyz = new Float64Array(kept * 3);
+    const allColoured = rawColors.every((c) => c !== undefined);
+    const rgb = allColoured ? new Uint8Array(kept * 3) : undefined;
+    for (let k = 0, i = 0; k < kept; k++, i += stride) {
+      for (let a = 0; a < 3; a++) xyz[3 * k + a] = verts[3 * i + a];
+      const c = rawColors[i];
+      if (rgb && c) {
+        rgb[3 * k] = Math.round(clamp01(c.r / scale) * 255);
+        rgb[3 * k + 1] = Math.round(clamp01(c.g / scale) * 255);
+        rgb[3 * k + 2] = Math.round(clamp01(c.b / scale) * 255);
+      }
+    }
+    clouds.push({ tag: "Points", xyz, ...(rgb ? { rgb } : {}) });
+  }
+  if (lines.length || points.length || clouds.length) {
     // lines and points have no place in the flat parts: the file's model is a tree, its faces on its top
-    const top: MeshTreeNode = { parts, groups: [], instances: [], ...(lines.length ? { lines } : {}), ...(points.length ? { points } : {}) };
+    const top: MeshTreeNode = { parts, groups: [], instances: [], ...(lines.length ? { lines } : {}), ...(points.length ? { points } : {}), ...(clouds.length ? { clouds } : {}) };
     return { file: { parts: [], skipped, tree: { symbols: [], top }, ...texturesOut, ...warningsOut }, materials: materials.size };
   }
   return { file: { parts, skipped, ...texturesOut, ...warningsOut }, materials: materials.size };

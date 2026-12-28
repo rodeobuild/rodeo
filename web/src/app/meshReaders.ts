@@ -85,7 +85,7 @@ export const MESH_READERS = {
     },
   },
   stl: { module: "stl", read: async (bytes, name) => (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, name.replace(/\.[^.]+$/, "")) },
-  usd: { module: "usd", read: async (bytes) => (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes) },
+  usd: { module: "usd", read: async (bytes, _name, files) => (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes, files) },
   fbx: { module: "fbx", read: async (bytes) => (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes) },
   // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept; a plain .dae
   // has its pictures beside it, found by their file's base name in any case

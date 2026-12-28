@@ -22,7 +22,7 @@ The DirectX .x file is Microsoft's Direct3D mesh and scene format. A file starts
 | 0302 binary | `xof 0302bin 0032` | the same objects, in binary tokens | ✅ read. Sample: `fromtruespace_bin32.x` |
 | 0303 text | `xof 0303txt 0032` | the newer template version | ✅ read. Samples: most of the assimp files |
 | 0303 binary | `xof 0303bin 0032` | the same objects, in binary tokens | ✅ read. Samples: `test_cube_binary.x` |
-| tzip, bzip | `xof 0303tzip`, `xof 0303bzip` | compressed MSZIP and bzip2 bodies | ⬜ refused with the reason (`test_cube_compressed.x` is bzip) |
+| tzip, bzip | `xof 0303tzip`, `xof 0303bzip` | a compressed body: MSZIP blocks (a 32-bit size of the plain file, then per block a 16-bit inflated size, a 16-bit size taken counting its `CK`, the `CK`, and raw deflate after the 32 KB before). Plain `txt ` for tzip, `bin ` for bzip | 🟡 inflated and read as the plain form (2026-12-28; `directxZip.check.ts`, TypeScript and directx.wasm); `test_cube_compressed.x` (bzip, 12 triangles) reads as the uncompressed cube. Not checked: a bzip body from another writer, and blocks past the 32 KB window in a real file (the check uses two) |
 | 0064 (64-bit floats) | the last four header bytes | doubles instead of floats | 🟡 read by the header rule; no sample |
 
 ## Ledger
@@ -72,7 +72,7 @@ Code: `web/packages/directx/src/read.ts` (`emitMesh`)
 
 - [x] ✅ **AnimationSet, Animation, SkinWeights** — 0302, 0303 — Rodeo: skips — counted in `skipped` by type (`animation set`, `animation`, `skin weights`); not drawn
 - [ ] 🟠 **XSkinMeshHeader, VertexDuplicationIndices, AnimTicksPerSecond** — 0302, 0303 — Rodeo: — — found in the samples, not used
-- [ ] ⬜ **Compressed body (tzip, bzip)** — 0303 — Rodeo: refuses — with the reason and what to do
+- [ ] 🟡 **Compressed body (tzip, bzip)** — 0303 — Rodeo: reads — inflates the MSZIP blocks (`unMszip` in directx/src/read.ts, `un_mszip` in the Rust) and reads the plain form; a block that does not inflate to its size is refused with that reason
 
 ## Handedness
 

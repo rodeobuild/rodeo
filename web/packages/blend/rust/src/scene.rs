@@ -361,7 +361,8 @@ impl Reader<'_> {
     /// A material's surface: the Principled BSDF's Base Color, Alpha, Roughness and Metallic (read.ts's surface).
     pub fn surface(&self, mat: Ref) -> R<Surface> {
         let mode = self.mode_of(mat)?;
-        if let Some(tree) = self.ref_of(self.ptr(mat, &["nodetree"])?, "bNodeTree")? {
+        // a file before the node editor (2.41, say) has no node tree: its material is its viewport colour
+        if let Some(tree) = self.ref_of(self.opt_ptr(mat, &["nodetree"])?, "bNodeTree")? {
             let links = self.list(tree, &["links"], "bNodeLink")?;
             for node in self.list(tree, &["nodes"], "bNode")? {
                 if self.str_field(node, &["idname"])? != PRINCIPLED {

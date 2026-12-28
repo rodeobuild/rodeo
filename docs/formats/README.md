@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4797 parts: 750 ✅, 2931 🟡, 433 🟠, 683 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4798 parts: 750 ✅, 2933 🟡, 433 🟠, 682 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -115,14 +115,14 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Houdini geometry (.geo, .bgeo)](houdini.md) | 60 | 44 | 8 | 7 | 1 | 73% | 87% | 2026-12-07 | Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples),… |
 | [Collada (.dae)](dae.md) | 58 | 1 | 46 | 2 | 9 | 2% | 81% | 2026-12-08 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [LightWave 3D object (.lwo)](lwo.md) | 54 | 12 | 15 | 10 | 17 | 22% | 50% | 2026-12-07 | **Planar, cylindrical and spherical projections (BLOK `TMAP`, `PROJ` 0 to 4).** Read `CNTR`, `SIZE`, `ROTA` a… |
-| [Wavefront OBJ (.obj, .mtl)](obj.md) | 47 | 14 | 27 | 0 | 6 | 30% | 87% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the first decision was to divide by `w`, but Blender 4.4 ignores `w`, and… |
+| [Wavefront OBJ (.obj, .mtl)](obj.md) | 48 | 14 | 28 | 0 | 6 | 29% | 88% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the first decision was to divide by `w`, but Blender 4.4 ignores `w`, and… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 44 | 2 | 28 | 11 | 3 | 5% | 68% | 2026-12-07 | Read a conforming X3D 4.0 file with geometry, not a lower-case one (the coxeter solids need their tags capita… |
 | [3D Studio (.3ds)](3ds.md) | 42 | 2 | 24 | 2 | 14 | 5% | 62% | 2026-12-08 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
 | [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 18 | 10 | 4 | 9 | 44% | 68% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
 | [AVEVA RVM plant model (.rvm, with its .att)](rvm.md) | 35 | 19 | 12 | 3 | 1 | 54% | 89% | 2026-12-07 | Find a licensed public RVM with a version 3 group, an OBST or INSU, a snout, a sphere or an elliptical dish,… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
 | [PLY (.ply)](ply.md) | 33 | 7 | 19 | 4 | 3 | 21% | 79% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
-| [DirectX mesh (.x)](x.md) | 27 | 16 | 6 | 4 | 1 | 59% | 81% | 2026-12-07 | Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known l… |
+| [DirectX mesh (.x)](x.md) | 27 | 16 | 7 | 4 | 0 | 59% | 85% | 2026-12-07 | Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known l… |
 | [MagicaVoxel (.vox)](vox.md) | 26 | 18 | 4 | 3 | 1 | 69% | 85% | 2026-12-07 | Find a `.vox` with a rotated frame and check the centre rule and the rotation bytes against MagicaVoxel's own… |
 | [AC3D (.ac, .acc)](ac.md) | 25 | 14 | 5 | 6 | 0 | 56% | 76% | 2026-12-07 | Find an AC3D file with a rotated child object and check the rot row order against its picture. |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
