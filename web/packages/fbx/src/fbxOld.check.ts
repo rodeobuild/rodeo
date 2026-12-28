@@ -74,4 +74,50 @@ const faces = (m: ReturnType<typeof parseFbxTs> | undefined): number => m?.parts
   check(faces(nan6) === 1, "the mesh's other face is read");
 }
 
+// ---- binary, either byte order ----
+
+/** A 7400 binary file of one mesh, its triangle's corners an array of doubles, written in the byte order given. */
+function binary(big: boolean): Uint8Array {
+  const out: number[] = [];
+  const num = (size: number, write: (dv: DataView, little: boolean) => void): number[] => {
+    const dv = new DataView(new ArrayBuffer(size));
+    write(dv, !big);
+    return [...new Uint8Array(dv.buffer)];
+  };
+  const u32 = (v: number): number[] => num(4, (dv, le) => dv.setUint32(0, v, le));
+  const text = (s: string): number[] => [...enc(s)];
+  const S = (s: string): number[] => [83, ...u32(s.length), ...text(s)];
+  const L = (v: number): number[] => [76, ...num(8, (dv, le) => dv.setBigInt64(0, BigInt(v), le))];
+  const array = (code: "d" | "i", values: number[]): number[] => {
+    const size = code === "d" ? 8 : 4;
+    const data = values.flatMap((v) => num(size, (dv, le) => (code === "d" ? dv.setFloat64(0, v, le) : dv.setInt32(0, v, le))));
+    return [code.charCodeAt(0), ...u32(values.length), ...u32(0), ...u32(data.length), ...data];
+  };
+  type Rec = [string, number[][], Rec[]?];
+  const record = ([name, props, kids]: Rec): void => {
+    const start = out.length;
+    const data = props.flat();
+    out.push(...u32(0), ...u32(props.length), ...u32(data.length), name.length, ...text(name), ...data);
+    if (kids) {
+      for (const k of kids) record(k);
+      out.push(...new Array<number>(13).fill(0));
+    }
+    out.splice(start, 4, ...u32(out.length));
+  };
+  out.push(...text("Kaydara FBX Binary  "), 0, 0x1a, big ? 1 : 0, ...u32(7400));
+  record(["Objects", [], [
+    ["Geometry", [L(1), S("T"), S("Mesh")], [["Vertices", [array("d", [0, 0, 0, 2, 0, 0, 0, 3, 0])]], ["PolygonVertexIndex", [array("i", [0, 1, -3])]]]],
+    ["Model", [L(2), S("T"), S("Mesh")]],
+  ]]);
+  record(["Connections", [], [["C", [S("OO"), L(1), L(2)]]]]);
+  out.push(...new Array<number>(13).fill(0));
+  return Uint8Array.from(out);
+}
+
+{
+  const little = read(binary(false), "a little-endian binary file");
+  const big = read(binary(true), "the same file big-endian");
+  check(!!little && !!big && faces(big) === 1 && !differ(big, little), "they read the same");
+}
+
 process.exitCode = failures ? 1 : 0;

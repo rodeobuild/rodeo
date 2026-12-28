@@ -658,6 +658,9 @@ fn read_binary<'b>(b: &'b [u8], out: &mut Flat<'b>) -> Result<(), String> {
 /// answer is the bytes `answer` makes, which the module hands out as they are (wasm.rs's `encoded`).
 pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() >= BINARY_START.len() && &bytes[..BINARY_START.len()] == BINARY_START {
+        if bytes.get(22) == Some(&1) {
+            return Err("a big-endian file's records are read in TypeScript".into());
+        }
         let mut out = Flat::new(bytes.len());
         read_binary(bytes, &mut out)?;
         return Ok(encoded(out.answer()));

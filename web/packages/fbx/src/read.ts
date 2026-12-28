@@ -90,12 +90,14 @@ function readBinary(b: Uint8Array): Node[] {
   };
   need(0, HEADER);
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const wide = dv.getUint32(23, true) >= 7500;
+  // byte 22 says the byte order: 1 is big-endian, every number of the file the other way round
+  const little = b[22] !== 1;
+  const wide = dv.getUint32(23, little) >= 7500;
   // a record's end offset, property count and property list length, each a word (4 or 8 bytes), then its name's length (a byte) and name
   const word = wide ? 8 : 4;
   const meta = 3 * word;
   /** the i-th word of a record's header: its end offset (0), property count (1) or property list length (2) */
-  const field = (at: number, i: number): number => (wide ? Number(dv.getBigUint64(at + i * word, true)) : dv.getUint32(at + i * word, true));
+  const field = (at: number, i: number): number => (wide ? Number(dv.getBigUint64(at + i * word, little)) : dv.getUint32(at + i * word, little));
 
   /** One property at `at`: its value and where the next one starts. */
   const prop = (at: number): [Value, number] => {
@@ -108,27 +110,27 @@ function readBinary(b: Uint8Array): Node[] {
         return [dv.getInt8(p), p + 1];
       case "Y":
         need(p, 2);
-        return [dv.getInt16(p, true), p + 2];
+        return [dv.getInt16(p, little), p + 2];
       case "C":
       case "B":
         need(p, 1);
         return [b[p] ? 1 : 0, p + 1];
       case "I":
         need(p, 4);
-        return [dv.getInt32(p, true), p + 4];
+        return [dv.getInt32(p, little), p + 4];
       case "F":
         need(p, 4);
-        return [dv.getFloat32(p, true), p + 4];
+        return [dv.getFloat32(p, little), p + 4];
       case "D":
         need(p, 8);
-        return [dv.getFloat64(p, true), p + 8];
+        return [dv.getFloat64(p, little), p + 8];
       case "L":
         need(p, 8);
-        return [dv.getBigInt64(p, true), p + 8];
+        return [dv.getBigInt64(p, little), p + 8];
       case "S":
       case "R": {
         need(p, 4);
-        const n = dv.getUint32(p, true);
+        const n = dv.getUint32(p, little);
         need(p + 4, n);
         const bytes = b.subarray(p + 4, p + 4 + n);
         return [code === "S" ? UTF8.decode(bytes) : bytes.slice(), p + 4 + n];
@@ -140,15 +142,15 @@ function readBinary(b: Uint8Array): Node[] {
       case "b":
       case "c": {
         need(p, 12);
-        const count = dv.getUint32(p, true);
-        const encoding = dv.getUint32(p + 4, true);
-        const len = dv.getUint32(p + 8, true);
+        const count = dv.getUint32(p, little);
+        const encoding = dv.getUint32(p + 4, little);
+        const len = dv.getUint32(p + 8, little);
         need(p + 12, len);
         let raw = b.subarray(p + 12, p + 12 + len);
         if (encoding === 1) raw = inflate(raw);
         else if (encoding !== 0) throw new Error("an array is in an unknown encoding");
         if (raw.length < count * ELEMENT_BYTES[code]) throw new Error("an array is cut short");
-        return [arrayOf(raw, code, count), p + 12 + len];
+        return [arrayOf(raw, code, count, little), p + 12 + len];
       }
       default:
         throw new Error(`it has a property of an unknown type ("${code}")`);
@@ -201,17 +203,17 @@ function readBinary(b: Uint8Array): Node[] {
 }
 
 /** The values of a binary array: numbers for f, d and i, longs for l, bytes for b and c. */
-function arrayOf(raw: Uint8Array, code: string, count: number): Value {
+function arrayOf(raw: Uint8Array, code: string, count: number, little: boolean): Value {
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   if (code === "b" || code === "c") return raw.slice(0, count);
   if (code === "l") {
     const out = new BigInt64Array(count);
-    for (let k = 0; k < count; k++) out[k] = dv.getBigInt64(8 * k, true);
+    for (let k = 0; k < count; k++) out[k] = dv.getBigInt64(8 * k, little);
     return out;
   }
   const out = new Float64Array(count);
   for (let k = 0; k < count; k++) {
-    out[k] = code === "f" ? dv.getFloat32(4 * k, true) : code === "d" ? dv.getFloat64(8 * k, true) : dv.getInt32(4 * k, true);
+    out[k] = code === "f" ? dv.getFloat32(4 * k, little) : code === "d" ? dv.getFloat64(8 * k, little) : dv.getInt32(4 * k, little);
   }
   return out;
 }

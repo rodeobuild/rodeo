@@ -199,6 +199,8 @@ fn element_bytes(code: u8) -> usize {
 
 struct Bin<'b> {
     b: &'b [u8],
+    /// big-endian, as byte 22 of the header says
+    big: bool,
     wide: bool,
     word: usize,
     meta: usize,
@@ -212,14 +214,22 @@ impl Bin<'_> {
         Ok(())
     }
 
+    /// N bytes at `at`, little-endian whichever way the file has them.
+    fn bytes<const N: usize>(&self, at: usize) -> [u8; N] {
+        let mut a = [0u8; N];
+        a.copy_from_slice(&self.b[at..at + N]);
+        if self.big {
+            a.reverse();
+        }
+        a
+    }
+
     fn u32_at(&self, at: usize) -> u32 {
-        u32::from_le_bytes([self.b[at], self.b[at + 1], self.b[at + 2], self.b[at + 3]])
+        u32::from_le_bytes(self.bytes(at))
     }
 
     fn u64_at(&self, at: usize) -> u64 {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(&self.b[at..at + 8]);
-        u64::from_le_bytes(a)
+        u64::from_le_bytes(self.bytes(at))
     }
 
     /// The i-th word of a record's header as a number: its end offset (0), property count (1) or list length (2).
@@ -245,7 +255,7 @@ impl Bin<'_> {
             }
             b'Y' => {
                 self.need(p, 2)?;
-                Ok((Prop::Num(i16::from_le_bytes([b[p], b[p + 1]]) as f64), p + 2))
+                Ok((Prop::Num(i16::from_le_bytes(self.bytes(p)) as f64), p + 2))
             }
             b'C' | b'B' => {
                 self.need(p, 1)?;
@@ -253,19 +263,19 @@ impl Bin<'_> {
             }
             b'I' => {
                 self.need(p, 4)?;
-                Ok((Prop::Num(i32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as f64), p + 4))
+                Ok((Prop::Num(i32::from_le_bytes(self.bytes(p)) as f64), p + 4))
             }
             b'F' => {
                 self.need(p, 4)?;
-                Ok((Prop::Num(f32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as f64), p + 4))
+                Ok((Prop::Num(f32::from_le_bytes(self.bytes(p)) as f64), p + 4))
             }
             b'D' => {
                 self.need(p, 8)?;
-                Ok((Prop::Num(f64::from_le_bytes(self.arr8(p))), p + 8))
+                Ok((Prop::Num(f64::from_le_bytes(self.bytes(p))), p + 8))
             }
             b'L' => {
                 self.need(p, 8)?;
-                Ok((Prop::Long(i64::from_le_bytes(self.arr8(p))), p + 8))
+                Ok((Prop::Long(i64::from_le_bytes(self.bytes(p))), p + 8))
             }
             b'S' | b'R' => {
                 self.need(p, 4)?;
@@ -290,16 +300,15 @@ impl Bin<'_> {
                 if (raw.len() as f64) < count as f64 * element_bytes(code) as f64 {
                     return Err("an array is cut short".into());
                 }
+                if self.big {
+                    for element in raw.chunks_exact_mut(element_bytes(code)) {
+                        element.reverse();
+                    }
+                }
                 Ok((array_of(&raw, code, count), p + 12 + len))
             }
             _ => Err(format!("it has a property of an unknown type (\"{}\")", code as char)),
         }
-    }
-
-    fn arr8(&self, p: usize) -> [u8; 8] {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(&self.b[p..p + 8]);
-        a
     }
 
     /// The record at `at` and where it ends; a null record (no end offset) gives no node.
@@ -385,12 +394,13 @@ fn array_of(raw: &[u8], code: u8, count: usize) -> Prop {
 /// The top-level records of a binary file: 32-bit offsets before version 7500, 64-bit from it.
 fn read_binary(b: &[u8]) -> Result<Vec<Node>, String> {
     let wide = {
-        let r = Bin { b, wide: false, word: 4, meta: 12 };
+        let mut r = Bin { b, big: false, wide: false, word: 4, meta: 12 };
         r.need(0, HEADER)?;
+        r.big = b[22] == 1;
         r.u32_at(23) >= 7500
     };
     let word = if wide { 8 } else { 4 };
-    let r = Bin { b, wide, word, meta: 3 * word };
+    let r = Bin { b, big: b[22] == 1, wide, word, meta: 3 * word };
     let mut top = Vec::new();
     let mut at = HEADER;
     loop {

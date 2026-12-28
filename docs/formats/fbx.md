@@ -38,6 +38,7 @@ Every part of the file, from the outside in. Record names are the FBX names as t
 Code: `web/packages/fbx/src/read.ts` (`fbxRecords`, `parseFbx`, `readBinary`, `record`, `prop`, `arrayOf`), `web/packages/fbx/src/write.ts` (`writeRec`, `writeProp`, `layout`, `exportFbx`)
 
 - [x] ✅ **Magic** — binary, all — Rodeo: reads, writes — `Kaydara FBX Binary  ` (20 bytes), NUL, 0x1A, NUL: bytes 0 to 22
+- [x] ✅ **Byte order** — binary — Rodeo: reads — byte 22: 0 little-endian, 1 big-endian, every number after it the other way round (version, record headers, values, array headers and elements). Checked: `fbxOld.check.ts` and ufbx's `maya_cube_big_endian_*` (6100 to 7500), which come in as their little-endian twins (2026-12-28). `fbxRecords` reads such a file in TypeScript
 - [x] ✅ **Header version** — binary, 6100 to 7700 — Rodeo: reads, writes — u32 at byte 23; sets 32-bit (below 7500) or 64-bit (7500 and on) record words
 - [x] ✅ **Top-level records** — binary — Rodeo: reads, writes — from byte 27 to the top-level null record; a file that ends first is refused ("it ends early")
 - [x] ✅ **Node header, 32-bit (7.2 to 7.4)** — 7200 to 7400 — Rodeo: reads, writes — end offset, property count and property list length (u32 each), then the name length (u8) and the name; the null record is 13 zero bytes. The reader's null test is end offset 0
@@ -207,7 +208,7 @@ Things the code, checks or commits say are unexplained or unproven.
 - **Texture scale and turn: ufbx against Blender.** Rodeo takes ufbx's rule. Blender's importer (`import_fbx.py`, `texture_mapping_set`, read in Blender 4.4) writes the mapping's Scale as 1/S and its Rotation as the negated angle, and its Mapping node samples at the inverse of the placement. A bake of a hand-built Mapping node (a Blender script, a gradient picture, REPEAT) with Location (0.25, 0.1) and Scale 2 samples uv (0.5, 0.5) at (0.122, 0.4), which is ufbx's (0.125, 0.4) for the same placement: the sampling rule agrees. So the difference is in what the importer writes (1/S where ufbx's rule takes S), and in the turn, which the importer stores in degrees in a radian socket. Blender 4.4 cannot import the ASCII fixture at all (`blender_map_nodes.py`: "ASCII FBX files are not supported"), so its output for a placed ASCII file was not seen. Which reading a Max or Maya file means is not settled here: ufbx is the reader Rodeo follows; whether to follow Blender is not decided.
 - **ModelUV and Cropping.** ufbx and Blender ignore ModelUVTranslation, ModelUVScaling and Cropping; assimp applies the first two (see the 🟠 line). Not baked.
 - **pCube2 of `maya_instanced_skin_7700_binary`.** Its model has the Skin's geometry but no PoseNode in the BindPose, so Rodeo draws it at its Lcl transform. Not explained; pCube1 of the same file is drawn at its bind pose. Not compared with the FBX SDK.
-- **`transparentTest.fbx` (assimp, 389 KB) is refused: "it ends early".** Its first bytes are the binary magic, but the four bytes at 23 read as 538975364, not a version, and the file does not parse. Not kept in `version-samples/`; the cause is not found.
+- **`transparentTest.fbx` (assimp, 389 KB) is refused: "it ends early".** It is damaged: its zero bytes have become spaces (the version reads 538975364), as a text-mode copy does. Refused, rightly.
 
 ## Next
 
