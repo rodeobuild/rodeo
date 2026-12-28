@@ -309,6 +309,17 @@ fn transparency_pair(w: &mut Writer, opacity: f64) {
     }
 }
 
+/// layerTransparency (write.ts): a see-through layer's AcCmTransparency extended data from 2004 on, 1071 with the alpha the
+/// way an object's 440 has it. A missing opacity (NaN) is opaque, as is one of 100 or more, and gets none.
+pub fn layer_transparency(w: &mut Writer, ink: Option<Ink>) {
+    let modern = w.ctx.as_ref().is_some_and(|c| js::to_number(&c.version) >= 2004.0);
+    let Some(opacity) = ink.map(|i| i.opacity) else { return };
+    if opacity < 100.0 && modern {
+        w.pair("1001", "AcCmTransparency");
+        w.pair_ns("1071", 33554432.0 + f64::max(LEAST_ALPHA, (255.0 * opacity / 100.0).floor()));
+    }
+}
+
 /// layerInk: an entity's ink when it has one, else the layer's colour 7.
 pub fn layer_ink(w: &mut Writer, ink: Option<Ink>) {
     match ink {

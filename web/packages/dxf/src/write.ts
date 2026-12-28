@@ -1088,6 +1088,7 @@ function modernFile(
     const entry = tableEntry(tables, "LAYER", layerHandle(layer.name), layerTable, "AcDbLayerTableRecord", layer.name)
       .pair(70, layer.hidden ? "1" : "0"); // frozen
     layerInk(entry, layer.ink).pair(6, "CONTINUOUS");
+    layerTransparency(entry, layer.ink?.opacity);
   }
   endTable(tables);
 
@@ -1105,9 +1106,11 @@ function modernFile(
   openTable(tables, "UCS", ucsTable, 0);
   endTable(tables);
 
+  // the applications the file names: ACAD, and AcCmTransparency when a layer is see-through (from 2004 on)
+  const appNames = ["ACAD", ...(Number(ctx.version) >= 2004 && tableLayers.some((l) => seeThrough(l.ink?.opacity)) ? ["AcCmTransparency"] : [])];
   const appTable = handles.next();
-  openTable(tables, "APPID", appTable, 1);
-  tableEntry(tables, "APPID", handles.next(), appTable, "AcDbRegAppTableRecord", "ACAD").pair(70, "0");
+  openTable(tables, "APPID", appTable, appNames.length);
+  for (const app of appNames) tableEntry(tables, "APPID", handles.next(), appTable, "AcDbRegAppTableRecord", app).pair(70, "0");
   endTable(tables);
 
   const dimTable = handles.next();
@@ -1221,6 +1224,20 @@ const LEAST_ALPHA = 25;
 function transparencyPair(w: Writer, opacity: number | undefined): void {
   if (opacity === undefined || !(opacity < 100) || !w.ctx || Number(w.ctx.version) < 2004) return;
   w.pair(440, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * opacity) / 100))));
+}
+
+/** Whether a layer is see-through: its opacity under 100 (none is opaque). */
+function seeThrough(opacity: number | undefined): boolean {
+  return opacity !== undefined && opacity < 100;
+}
+
+/**
+ * A layer's transparency from 2004 on, as AutoCAD writes it: the layer's AcCmTransparency extended data, 1071 with the
+ * alpha the way an object's 440 has it. The application is named in the APPID table (see modernFile). Opaque layers get none.
+ */
+function layerTransparency(w: Writer, opacity: number | undefined): void {
+  if (!seeThrough(opacity) || !w.ctx || Number(w.ctx.version) < 2004) return;
+  w.pair(1001, "AcCmTransparency").pair(1071, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * (opacity ?? 100)) / 100))));
 }
 
 /** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */
