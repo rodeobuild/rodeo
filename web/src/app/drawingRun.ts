@@ -11,6 +11,7 @@ import type { FlatObject } from "@rodeo.build/vwx/scene3d";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { seedRandom } from "./exportAside.ts";
 import { withHeldImages } from "@rodeo.build/vwx/held";
+import { loadPdfFonts } from "./pdfFonts.ts";
 import { withWasm } from "./formatWasm.ts";
 // placed PDF pages are drawn for the exports (setPageDrawer)
 import "./placedPages.ts";
@@ -94,10 +95,10 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
       return { blob: new Blob([export3ds(d, new Set(job.layers)) as BlobPart], { type: "application/x-3ds" }) };
     }
     case "pdf": {
-      const { exportPdf } = await import("@rodeo.build/pdf/write");
+      const { exportPdfAllScripts } = await import("@rodeo.build/pdf/write");
       if (seed !== null) seedRandom(seed);
       const notes: string[] = [];
-      const bytes = await withHeldImages(d, () => exportPdf(d, { ...job.options, notes }));
+      const bytes = await withHeldImages(d, () => exportPdfAllScripts(d, { ...job.options, notes }, loadPdfFonts));
       return { blob: new Blob([bytes as BlobPart], { type: "application/pdf" }), notes };
     }
     case "obj": {

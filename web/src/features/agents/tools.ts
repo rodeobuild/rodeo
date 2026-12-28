@@ -547,8 +547,9 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     case "vwx":
       return { name: file, blob: await documentBlob(d.session) };
     case "pdf": {
-      const { exportPdf } = await import("@rodeo.build/pdf/write");
-      const bytes = await withHeldImages(doc, () => exportPdf(doc, { ...(layerIds.length ? { layerIds } : {}), title: baseOf(doc.info.fileName) }));
+      const { exportPdfAllScripts } = await import("@rodeo.build/pdf/write");
+      const { loadPdfFonts } = await import("../../app/pdfFonts.ts");
+      const bytes = await withHeldImages(doc, () => exportPdfAllScripts(doc, { ...(layerIds.length ? { layerIds } : {}), title: baseOf(doc.info.fileName) }, loadPdfFonts));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }) };
     }
     case "svg":

@@ -52,7 +52,9 @@ import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
-import { glyphWidth, infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
+import type { ScriptKey } from "./pdfScriptOf.ts";
+import type { ScriptFonts } from "./pdfScripts.ts";
+import { glyphWidth, infoString, PdfText, utf16, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
 const MM_PER_INCH = 25.4;
 const PT_PER_MM = 72 / MM_PER_INCH;
@@ -127,6 +129,8 @@ export interface PdfOptions {
    * extension, or nothing. Left out, the file has no title.
    */
   title?: string;
+  /** fonts for the scripts the writer's own don't have (pdfScripts.ts): without them those are written as "?" */
+  scripts?: ScriptFonts;
 }
 
 /** A saved view as a page: the layers it draws, how its classes draw, and the area it shows. */
@@ -332,6 +336,26 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   return writePdfTs(pages, images, title, version, textFonts, groups);
 }
 
+/**
+ * exportPdf with the fonts the drawing's scripts need. It is exported as ever first; only when characters went
+ * unwritten is the drawing read for which scripts they are, `load` asked for their fonts, and the file made again.
+ * Where `load` gives none (offline), that first file and its note stand.
+ */
+export async function exportPdfAllScripts(doc: VwxDocument, opts: PdfOptions, load: (keys: ScriptKey[]) => Promise<ScriptFonts | undefined>): Promise<Uint8Array> {
+  const notes: string[] = [];
+  const first = exportPdf(doc, { ...opts, notes });
+  let fonts: ScriptFonts | undefined;
+  // exportPdf's note on unwritten characters is the one that names them
+  if (notes.some((n) => n.includes(UNWRITTEN))) {
+    const needs = new Set<ScriptKey>();
+    drawPdf(doc, { ...opts, notes: undefined }, needs);
+    if (needs.size > 0) fonts = await load([...needs]);
+  }
+  if (fonts) return exportPdf(doc, { ...opts, scripts: fonts });
+  opts.notes?.push(...notes);
+  return first;
+}
+
 /** What vwx.wasm gives back for exportPdf made from its copy of the drawing (Model.exportPdfHeld). */
 interface HeldPdf {
   bytes: Uint8Array;
@@ -414,6 +438,8 @@ export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false
   if (typeof holds.exportPdfHeld !== "function") return null;
   // the module doesn't read class overrides: a drawing with some is written by the TypeScript
   if (hasViewportGraphics(doc)) return null;
+  // nor does it embed fonts
+  if (opts.scripts) return null;
   if (always || bigEnoughToHold(doc)) {
     // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
     // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
@@ -496,6 +522,8 @@ function exportPdfOnce(doc: VwxDocument, opts: PdfOptions, version: PdfVersion):
   return out === NO_WASM ? null : (out as HeldPdf);
 }
 
+const UNWRITTEN = "in no font Rodeo writes";
+
 /** drawPdf's notes: pages scaled to fit, characters written as ?, and the pictures left out (the kind of each). */
 function pushNotes(opts: PdfOptions, version: PdfVersion, scaled: number, unwritten: number, leftOut: readonly string[]): void {
   if (scaled > 0) {
@@ -506,7 +534,7 @@ function pushNotes(opts: PdfOptions, version: PdfVersion, scaled: number, unwrit
   if (unwritten > 0) {
     const n = unwritten;
     opts.notes?.push(
-      `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
+      `${n === 1 ? "1 character is" : `${n} characters are`} ${UNWRITTEN}, so ${n === 1 ? "it is" : "they are"} written as ?`,
     );
   }
   if (leftOut.length > 0) {
@@ -523,7 +551,7 @@ export type PdfParts = [Page[], PdfImage[], string, PdfVersion, TextFonts, OcGro
  * The gathering step of exportPdf: the document drawn into pages, images and fonts (the drawing's part, in TypeScript),
  * as writePdfTs (or pdf.wasm's writePdf, operation 202, from writePdfData) writes them.
  */
-export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}): PdfParts {
+export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}, needs?: Set<ScriptKey>): PdfParts {
   const version = opts.version ?? PDF_DEFAULT;
   if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
@@ -531,8 +559,9 @@ export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}): PdfParts {
   const data = gatherDrawData(doc, specs);
   const options: DrawOptions = { shadows: true, shadingsOk: true, optionalContent: hasOptionalContent(version) };
   // a drawing whose text reads as Chinese is drawn again with its Han lines all in CN (PdfText.wantsCn)
-  let { ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "JP");
-  if (ctx.text.wantsCn) ({ ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "CN"));
+  let { ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "JP", opts.scripts);
+  if (ctx.text.wantsCn) ({ ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "CN", opts.scripts));
+  for (const key of ctx.text.needs) needs?.add(key);
   if (pages.length === 0) pages.push(blankPage(opts.pageSize));
   const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
   pushNotes(opts, version, scaled, ctx.text.unwritten, [...ctx.picturesLeftOut.values()]);
@@ -620,13 +649,13 @@ function colorOf(ctx: Ctx, index: number): string {
  * The pure step: the pages of the gathered specs drawn in one Ctx (with the Han choice `han`), in the order given.
  * It reads the document through nothing but `data`.
  */
-function drawPagesTs(data: DrawData, specs: readonly PageSpec[], paper: PaperMm | undefined, options: DrawOptions, han: "JP" | "CN"): { ctx: Ctx; pages: Page[] } {
-  const ctx = newCtx(data, options.shadows, options.shadingsOk, options.optionalContent, han);
+function drawPagesTs(data: DrawData, specs: readonly PageSpec[], paper: PaperMm | undefined, options: DrawOptions, han: "JP" | "CN", scripts?: ScriptFonts): { ctx: Ctx; pages: Page[] } {
+  const ctx = newCtx(data, options.shadows, options.shadingsOk, options.optionalContent, han, scripts);
   const pages = specs.map((spec): Page => (spec.kind === "layer" ? layerPage(spec.layer, spec.items, spec.box, ctx, paper) : viewPage(spec, ctx, paper)));
   return { ctx, pages };
 }
 
-function newCtx(data: DrawData, shadows: boolean, shadingsOk: boolean, optionalContent: boolean, han: "JP" | "CN" = "JP"): Ctx {
+function newCtx(data: DrawData, shadows: boolean, shadingsOk: boolean, optionalContent: boolean, han: "JP" | "CN" = "JP", scripts?: ScriptFonts): Ctx {
   return {
     colors: data.colors,
     pictures: new Map(data.pictures ?? []),
@@ -646,7 +675,7 @@ function newCtx(data: DrawData, shadows: boolean, shadingsOk: boolean, optionalC
     pageImages: new Set(),
     picturesLeftOut: new Map(),
     shadows,
-    text: new PdfText(han),
+    text: new PdfText(han, scripts),
     groups: new Map(data.groups.map((g): [string, OcGroup] => [g.id, g])),
     optionalContent,
     pageGroups: new Set(),
@@ -1392,6 +1421,43 @@ function visibleRuns(text: string, x: number, y: number, cos: number, sin: numbe
 }
 
 /**
+ * A run of an embedded font (Piece.glyphs): the glyphs as TJ, moved where HarfBuzz puts them (across by TJ's own
+ * numbers, up by the text rise), inside a span that says the run's text, for copying and searching.
+ */
+function glyphOps(p: Piece, fontPt: number): string[] {
+  const ops = p.says === undefined ? [] : [`/Span << /ActualText <FEFF${utf16(p.says)}> >> BDC`];
+  let tj: string[] = [];
+  // the thousandths of an em the pen has still to move before the next glyph
+  let move = 0;
+  let rise = 0;
+  const flush = (): void => {
+    if (tj.length > 0) ops.push(`[${tj.join("")}] TJ`);
+    tj = [];
+  };
+  const shift = (): void => {
+    if (Math.abs(move) >= 0.001) tj.push(` ${num(-move)} `);
+    move = 0;
+  };
+  for (const g of p.glyphs!) {
+    if (g.dy !== rise) {
+      flush();
+      rise = g.dy;
+      ops.push(`${num(rise * fontPt)} Ts`);
+    }
+    move += g.dx * 1000;
+    shift();
+    tj.push(`<${g.gid.toString(16).padStart(4, "0")}>`);
+    // the viewer has moved on by the glyph's own width: make up what HarfBuzz's advance and offset differ by
+    move = (g.adv - g.dx) * 1000 - g.width * 1000;
+  }
+  shift();
+  flush();
+  if (rise !== 0) ops.push("0 Ts");
+  if (p.says !== undefined) ops.push("EMC");
+  return ops;
+}
+
+/**
  * A text object for a text geometry, in the current colour and rendering mode: in Helvetica, bold
  * or oblique as the text is, a narrow font (isNarrowFont) set NARROW_SCALE % as wide, and each
  * line underlined (a filled bar, as Helvetica places one) when the text is.
@@ -1417,13 +1483,15 @@ function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted
     const x = line.x * f.k + f.ox - back * cos;
     const y = line.y * f.k + f.oy - back * sin;
     const at = textMatrix(cos, sin, x, y);
-    const runs = clip ? visibleRuns(line.text, x, y, cos, sin, fontPt, wide, face === "F2" || face === "F4", clip, f) : null;
+    // a shaped line can't be cut into characters: the crop's clip path alone trims it
+    const runs = clip && !pieces.some((p) => p.glyphs) ? visibleRuns(line.text, x, y, cos, sin, fontPt, wide, face === "F2" || face === "F4", clip, f) : null;
     if (!runs) {
       ops.push(`${at} Tm`);
       for (const p of pieces) {
         if (p.font !== current) ops.push(`/${p.font} ${num(fontPt)} Tf`);
         current = p.font;
-        ops.push(`${p.bytes} Tj`);
+        if (p.glyphs) ops.push(...glyphOps(p, fontPt));
+        else ops.push(`${p.bytes} Tj`);
       }
     } else {
       // a character the clip leaves out of the picture is left out of the text too (a word cut by a viewport's edge)

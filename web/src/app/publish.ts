@@ -6,10 +6,11 @@
 // Publishing sets keep a choice of layers and options under a name, per drawing, in this browser.
 
 import { withHeldImages } from "@rodeo.build/vwx";
+import { loadPdfFonts } from "./pdfFonts.ts";
 import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportDxfParts } from "@rodeo.build/dxf/write";
 import { partsBlob } from "@rodeo.build/codecs";
-import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "@rodeo.build/pdf/write";
+import { exportPdfAllScripts, PAPER_SIZES, type PdfOptions, type PdfView } from "@rodeo.build/pdf/write";
 import { baseOf } from "./saveFormats.ts";
 import { exportSvgParts } from "@rodeo.build/svg/write";
 import { h } from "./dom.ts";
@@ -62,13 +63,13 @@ export interface PublishView {
 }
 
 /** The files a publish makes, in layer order, then the views' (`views`: the drawing's saved views, of which `o` names some). */
-export function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, views: readonly PublishView[] = []): PublishedFile[] {
+export async function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, views: readonly PublishView[] = []): Promise<PublishedFile[]> {
   const layers = doc.layers();
   const picked = o.layerIds.map((id) => layers.find((l) => l.id === id)).filter((l): l is LayerInfo => l !== undefined);
   const pdfFormat = o.format === "pdf" || o.format === "pdf-each";
   const pickedViews = pdfFormat ? o.views.map((n) => views.find((v) => v.name === n)).filter((v): v is PublishView => v !== undefined) : [];
   const size = PAPER_SIZES.find((p) => p.name === o.paper);
-  const pdf = (layerIds: string[], shown: readonly PublishView[]): Blob => {
+  const pdf = async (layerIds: string[], shown: readonly PublishView[]): Promise<Blob> => {
     const opts: PdfOptions = {
       layerIds,
       includeHiddenClasses: o.hiddenClasses,
@@ -76,9 +77,9 @@ export function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, 
       views: shown.map((v) => v.view),
       title: baseOf(doc.info.fileName),
     };
-    return new Blob([new Uint8Array(exportPdf(doc, opts))], { type: "application/pdf" });
+    return new Blob([new Uint8Array(await exportPdfAllScripts(doc, opts, loadPdfFonts))], { type: "application/pdf" });
   };
-  if (o.format === "pdf") return picked.length || pickedViews.length ? [{ name: `${safe(base)}.pdf`, blob: pdf(picked.map((l) => l.id), pickedViews) }] : [];
+  if (o.format === "pdf") return picked.length || pickedViews.length ? [{ name: `${safe(base)}.pdf`, blob: await pdf(picked.map((l) => l.id), pickedViews) }] : [];
   const taken = new Set<string>();
   const stemOf = (name: string): string => {
     let stem = safe(`${base} ${name}`);
@@ -86,20 +87,20 @@ export function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, 
     taken.add(stem.toLowerCase());
     return stem;
   };
-  return [
-    ...picked.map((layer) => {
-      const ext = o.format === "pdf-each" ? "pdf" : o.format === "svg-each" ? "svg" : "dxf";
-      const stem = stemOf(layer.title ? `${layer.name} ${layer.title}` : layer.name);
-      const blob =
-        o.format === "pdf-each"
-          ? pdf([layer.id], [])
-          : o.format === "svg-each"
-            ? partsBlob(exportSvgParts(doc, [layer.id]), "image/svg+xml")
-            : partsBlob(exportDxfParts(doc, { layerIds: [layer.id] }), "application/dxf");
-      return { name: `${stem}.${ext}`, blob };
-    }),
-    ...pickedViews.map((v) => ({ name: `${stemOf(v.name)}.pdf`, blob: pdf([], [v]) })),
-  ];
+  const files: PublishedFile[] = [];
+  for (const layer of picked) {
+    const ext = o.format === "pdf-each" ? "pdf" : o.format === "svg-each" ? "svg" : "dxf";
+    const stem = stemOf(layer.title ? `${layer.name} ${layer.title}` : layer.name);
+    const blob =
+      o.format === "pdf-each"
+        ? await pdf([layer.id], [])
+        : o.format === "svg-each"
+          ? partsBlob(exportSvgParts(doc, [layer.id]), "image/svg+xml")
+          : partsBlob(exportDxfParts(doc, { layerIds: [layer.id] }), "application/dxf");
+    files.push({ name: `${stem}.${ext}`, blob });
+  }
+  for (const v of pickedViews) files.push({ name: `${stemOf(v.name)}.pdf`, blob: await pdf([], [v]) });
+  return files;
 }
 
 // ---- publishing sets ----------------------------------------------------------

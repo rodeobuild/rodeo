@@ -9,7 +9,8 @@ import { pageEps } from "@rodeo.build/eps/write";
 import { withWasm } from "../app/formatWasm.ts";
 import { drawingModules } from "./modules.ts";
 import { encodeParts } from "@rodeo.build/codecs";
-import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
+import { layersPage, exportPdfAllScripts, paperScale } from "@rodeo.build/pdf/write";
+import { loadPdfFonts } from "../app/pdfFonts.ts";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
 import { withHeldImages } from "@rodeo.build/vwx/held";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
@@ -106,7 +107,7 @@ async function writeBytes(
       return rodeoBytes(drawing);
     case "pdf":
       await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
-      return withHeldImages(doc, () => exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) }));
+      return withHeldImages(doc, () => exportPdfAllScripts(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) }, loadPdfFonts));
     case "svg":
       await withWasm(import("@rodeo.build/svg"), "svg");
       return withHeldImages(doc, () => {

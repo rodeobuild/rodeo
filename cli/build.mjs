@@ -63,6 +63,12 @@ const wasm = [
   // is read only where its WebAssembly is beside the bundle in cadmpeg/, as in vendor/cadmpeg, else the command says the
   // file needs the full Rodeo build.
   [join(web, "vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm"), "cadmpeg_xt_bg.wasm"],
+  // PDF export's shaper and fonts for the scripts its own fonts don't have (web/src/app/pdfFonts.ts)
+  [join(web, "node_modules/harfbuzzjs/dist/harfbuzz.wasm"), "harfbuzz.wasm"],
+  ...["sans-thai/files/noto-sans-thai-thai", "sans-hebrew/files/noto-sans-hebrew-hebrew", "sans-arabic/files/noto-sans-arabic-arabic", "sans-devanagari/files/noto-sans-devanagari-devanagari", "sans-georgian/files/noto-sans-georgian-georgian", "sans-armenian/files/noto-sans-armenian-armenian", "emoji/files/noto-emoji-emoji"].map((f) => {
+    const file = `${f.split("/")[2]}-400-normal.woff`;
+    return [join(web, `node_modules/@fontsource/noto-${f.split("/")[0]}/files`, file), file];
+  }),
 ];
 // the format packages' modules (their Rust), for the packages the bundle took: without one beside it, a package runs its
 // slower TypeScript. csg.wasm cuts the solids.
@@ -114,6 +120,7 @@ for (const [dir, name] of [...packages].sort((a, b) => a[1].localeCompare(b[1]))
   const meta = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   sections.push(`== ${name} ${meta.version} (${licenceName(meta)}) ==\n${licenceText(dir, meta)}`);
 }
+sections.push(`== Noto fonts (OFL-1.1) ==\n${readFileSync(join(web, "public/licences/noto-fonts.txt"), "utf8").trimEnd()}`);
 sections.push(`== rvt-rs (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/rvt-rs.txt"), "utf8").trimEnd()}`);
 sections.push(`== cadmpeg (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/cadmpeg.txt"), "utf8").trimEnd()}`);
 sections.push(`== Open BIM Suite's Allplan reader (LGPL-3.0-or-later) ==\n${readFileSync(join(web, "public/licences/open-bim-suite.txt"), "utf8").trimEnd()}`);
