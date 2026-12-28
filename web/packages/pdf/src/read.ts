@@ -1266,6 +1266,34 @@ export function glyphChar(name: string): string | null {
 }
 
 /** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
+/** The text of a PDF string that is an /ActualText: UTF-16BE behind its byte order mark, else one byte a character. */
+export function actualTextOf(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  let out = "";
+  for (const b of bytes) out += String.fromCharCode(b);
+  return out;
+}
+
+/** A Hebrew or Arabic letter (their presentation forms too), which is read right to left. */
+const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const LATIN_LETTER_OR_DIGIT = /[A-Za-z0-9\u00C0-\u024F]/;
+
+/** Text of right-to-left letters only (a word, or a line of them, with its spaces and marks). */
+function rtlWord(text: string): boolean {
+  return RTL_LETTER.test(text) && !LATIN_LETTER_OR_DIGIT.test(text);
+}
+
+/**
+ * True when a text body is right-to-left and was drawn left to right: its letters are Hebrew or Arabic (no Latin letter or digit
+ * among them, so a mixed line stays as it is), and its characters run in the direction they were drawn, so the stream is in
+ * visual order. Such a body is reversed to reading order.
+ */
+export function rtlBody(shown: readonly { ch: string; along: number }[]): boolean {
+  const text = shown.map((s) => s.ch).join("");
+  if (!rtlWord(text) || shown.length < 2) return false;
+  return shown[shown.length - 1].along > shown[0].along;
+}
+
 export function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
   const th = (angle * Math.PI) / 180;
   const up = { x: -Math.sin(th) * size, y: Math.cos(th) * size };
@@ -2939,7 +2967,7 @@ export class Painter {
   private readonly fonts = new Map<Dict, Promise<Font>>();
   private run: Run | null = null;
   /** the marked-content entries open now (BMC, BDC, and XObjects with /OC); a hidden one hides what is inside */
-  private readonly marks: { hidden: boolean; name?: string }[] = [];
+  private readonly marks: { hidden: boolean; name?: string; actual?: string; said?: boolean }[] = [];
   /** set when a painted thing was under a clip that is not a rectangle, which is not applied */
   shapedClip = false;
   /** how many gradients were painted as their middle colour */
@@ -4105,6 +4133,10 @@ export class Painter {
     let pendingClip = false;
     /** the Type 3 characters shown since the text operator began, painted when it has been read */
     let pendingGlyphs: Type3Glyph[] = [];
+    /** each character shown since the text operator began, with its place along the baseline (for the reading order) */
+    let shownAt: { ch: string; along: number }[] = [];
+    /** an ActualText said its text in the operator's body */
+    let actualUsed = false;
     const at = (i: number): number => num(ops[i]);
     const begin = (x: number, y: number): void => {
       cur = [apply(st.ctm, x, y)];
@@ -4193,10 +4225,18 @@ export class Painter {
       if (!f) return;
       // a predefined CMap's codes are read by its code space; otherwise one byte, or two, a code
       const codes = f.codes ? f.codes(s) : byteCodes(s, f.twoByte);
+      const span = this.marks.findLast((m) => m.actual !== undefined);
       for (const code of codes) {
         // a noncharacter (U+FFFE, U+FFFF, U+FDD0 to U+FDEF) is no character: a ToUnicode entry naming one is a placeholder, so the glyph has no text
         const ch = f.text(code).replace(NONCHARACTERS, "");
-        out.push(ch);
+        if (span) {
+          if (!span.said) {
+            span.said = true;
+            out.push(span.actual!);
+            actualUsed = true;
+          } else out.push("");
+        } else out.push(ch);
+        shownAt.push({ ch, along: tm[4] * tm[0] + tm[5] * tm[1] });
         // a Type 3 character's glyph is painted under the text matrix as it is for this character, before the advance moves it
         if (f.type3) pendingGlyphs.push({ font: f, code, ctm: mul(mul(mul(f.type3.matrix, [st.size * (st.hScale / 100), 0, 0, st.size, 0, st.rise]), tm), st.ctm) });
         const w0 = f.width(code) / 1000;
@@ -4211,7 +4251,11 @@ export class Painter {
       const m0 = trm();
       const out: string[] = [];
       pendingGlyphs = [];
+      shownAt = [];
+      actualUsed = false;
       body(out);
+      // a body that shows only right-to-left letters, drawn left to right, is in visual order: its glyphs are turned into reading order
+      if (!actualUsed && rtlBody(shownAt)) out.reverse();
       const m1 = trm();
       const glyphs = pendingGlyphs;
       pendingGlyphs = [];
@@ -4253,7 +4297,9 @@ export class Painter {
         const across = -dx * u.y + dy * u.x;
         if (Math.abs(across) < size * 0.2 && along > -size * 0.3 && along < size * 1.5) {
           const gap = (last.spaced || along > size * 0.2) && !last.text.text.endsWith(" ") && !str.startsWith(" ");
-          last.text.text += (gap ? " " : "") + str;
+          // right-to-left text drawn from left to right puts each later word on the right, and the reading begins there
+          if (rtlWord(str) && rtlWord(last.text.text)) last.text.text = str + (gap ? " " : "") + last.text.text;
+          else last.text.text += (gap ? " " : "") + str;
           last.end = end;
           last.spaced = false;
           last.text.width = Math.hypot(end.x - last.text.at.x, end.y - last.text.at.y);
@@ -4354,10 +4400,12 @@ export class Painter {
               const pd = res ? r.get(res.get("Properties")) : null;
               target = isDict(pd) ? pd.get(props.v) : undefined;
             } else if (tag === "OC" && props !== undefined) target = props;
+            // /ActualText is the text the marked content's glyphs say, in reading order (a writer's note for copying)
+            const actual = props instanceof Map && props.get("ActualText") instanceof Uint8Array ? actualTextOf(props.get("ActualText") as Uint8Array) : undefined;
             if (target !== undefined && target !== null) {
               const s = this.ocState(target);
-              this.marks.push({ hidden: !s.on, name: s.name });
-            } else this.marks.push({ hidden: false });
+              this.marks.push({ hidden: !s.on, name: s.name, actual });
+            } else this.marks.push({ hidden: false, actual });
             break;
           }
           case "EMC":
