@@ -1008,9 +1008,13 @@ pub fn mesh_volume(flat: &[f64]) -> f64 {
     v.abs()
 }
 
-/// isClosedMesh(flat triangles): whether every side of the welded mesh is shared by exactly two triangles
+/// the cosine past which two triangles on one side lie the same way from it: under a hundredth of a degree apart
+const ONE_WAY: f64 = 1.0 - 1e-8;
+
+/// isClosedMesh(flat triangles): whether every side of the welded mesh is shared by two triangles, or by four or more that
+/// each lie their own way from it (a solid touching itself along a line, not a sheet drawn on both faces)
 pub fn is_closed_mesh(flat: &[f64]) -> Result<bool, String> {
-    let (_, _, tris) = stitched(flat)?;
+    let (_, points, tris) = stitched(flat)?;
     let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
     for t in &tris {
         for k in 0..3 {
@@ -1019,7 +1023,29 @@ pub fn is_closed_mesh(flat: &[f64]) -> Result<bool, String> {
             *sides.entry(key).or_insert(0) += 1;
         }
     }
-    Ok(sides.values().all(|&n| n == 2))
+    if sides.values().any(|&n| n % 2 != 0) {
+        return Ok(false);
+    }
+    // the way each triangle lies from a side more than two share
+    let mut shared: HashMap<(usize, usize), Vec<V3>> = sides.iter().filter(|(_, &n)| n > 2).map(|(&key, _)| (key, Vec::new())).collect();
+    if shared.is_empty() {
+        return Ok(true);
+    }
+    for t in &tris {
+        for k in 0..3 {
+            let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+            let Some(ways) = shared.get_mut(&(a, b)) else { continue };
+            let from = points[a];
+            let along = unit(sub(points[b], from));
+            let c = sub(points[t[(k + 2) % 3]], from);
+            let way = unit(sub(c, scale(along, dot(c, along))));
+            if ways.iter().any(|w| dot(*w, way) > ONE_WAY) {
+                return Ok(false);
+            }
+            ways.push(way);
+        }
+    }
+    Ok(true)
 }
 
 /// healed(flat triangles): the welded solid less its spare corners, as flat triangles (indexed)

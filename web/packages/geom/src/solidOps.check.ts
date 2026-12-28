@@ -408,4 +408,19 @@ assert.equal(typeof shellCopies(cube, 100, true, [{ point: [0, 0, 0], normal: [0
   console.log(`a ${(wall.length / 9).toLocaleString("en")}-triangle wall reads as closed in ${ms.toFixed(0)} ms`);
 }
 
+// a solid that touches itself along a line is still closed; a sheet drawn on both its faces is not a solid
+{
+  const block = box(0, 0, 0, 100, 100, 100);
+  const hole = (x: number, r: number): number[] =>
+    ringSlab(Array.from({ length: 48 }, (_, k): Vec3 => [x + r * Math.cos((k * Math.PI) / 24), 50 + r * Math.sin((k * Math.PI) / 24), 50]), [0, 0, 1], 60) as number[];
+  const cut = subtractMeshes(block, [hole(20, 20)])!.triangles;
+  assert.ok(isClosedMesh(cut), "a block with a round hole that just reaches its side is closed");
+  assert.ok(!isClosedMesh(cut.slice(9)), "and open with a triangle gone");
+  near(meshVolume(healed(cut)), meshVolume(healed(subtractMeshes(block, [hole(50, 20)])!.triangles)), 1e-3);
+  assert.ok(isClosedMesh([...box(0, 0, 0, 10, 10, 10), ...box(10, 10, 0, 10, 10, 10)]), "two boxes that meet along an edge are closed");
+  const sheet = [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 0, 0, 10, 10, 0, 0, 10, 0];
+  const back = [10, 10, 0, 10, 0, 0, 0, 0, 0, 0, 10, 0, 10, 10, 0, 0, 0, 0];
+  assert.ok(!isClosedMesh([...sheet, ...back]), "a sheet with a front and a back isn't closed");
+}
+
 console.log("all checks passed");

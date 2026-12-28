@@ -27,6 +27,8 @@ const unit = (a: Vec3): Vec3 => {
 /** two faces meet at a crease past this angle, and a chain of edges turns by no more than this to stay tangent */
 const CREASE = (20 * Math.PI) / 180;
 const TANGENT = (35 * Math.PI) / 180;
+/** the cosine past which two triangles on one side lie the same way from it: under a hundredth of a degree apart */
+const ONE_WAY = 1 - 1e-8;
 /** points along a quarter circle of a fillet */
 const FILLET_STEPS = 12;
 
@@ -240,7 +242,11 @@ function withoutSpareCorners(points: readonly Vec3[], triangles: readonly (reado
   return list;
 }
 
-/** Whether every side of the mesh is shared by two triangles. */
+/**
+ * Whether the mesh is a closed solid: every side is shared by two triangles, or by four or more where the solid touches
+ * itself along a line (a round hole that just reaches a face's edge). A sheet drawn on both faces isn't one: its
+ * triangles lie on each other.
+ */
 export function isClosedMesh(triangles: ArrayLike<number>): boolean {
   const out = wasm.call(514, [Float64Array.from(triangles)]);
   if (out === NO_WASM) return isClosedMeshTs(triangles);
@@ -258,7 +264,26 @@ export function isClosedMeshTs(triangles: ArrayLike<number>): boolean {
       sides.set(key, (sides.get(key) ?? 0) + 1);
     }
   }
-  for (const n of sides.values()) if (n !== 2) return false;
+  // the way each triangle lies from a side more than two share
+  const shared = new Map<number, Vec3[]>();
+  for (const [key, n] of sides) {
+    if (n % 2 !== 0) return false;
+    if (n > 2) shared.set(key, []);
+  }
+  if (!shared.size) return true;
+  for (const t of list) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [t[k], t[(k + 1) % 3]];
+      const ways = shared.get(a < b ? a * points.length + b : b * points.length + a);
+      if (!ways) continue;
+      const from = points[Math.min(a, b)];
+      const along = unit(sub(points[Math.max(a, b)], from));
+      const c = sub(points[t[(k + 2) % 3]], from);
+      const way = unit(sub(c, scale(along, dot(c, along))));
+      if (ways.some((w) => dot(w, way) > ONE_WAY)) return false;
+      ways.push(way);
+    }
+  }
   return true;
 }
 

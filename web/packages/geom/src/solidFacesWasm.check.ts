@@ -151,6 +151,14 @@ for (let seed = 1; seed <= 10; seed++) {
   meshes.push({ name: `soup ${seed}`, tris });
 }
 meshes.push({ name: "empty", tris: [] });
+// two cubes that meet along an edge, and a cube and a sheet each drawn on both faces
+meshes.push({ name: "touching", tris: [...cube([0, 0, 0], 1), ...cube([1, 1, 0], 1)] });
+const turned = (tris: V3[][]): V3[][] => tris.map(([a, b, c]) => [c!, b!, a!]);
+meshes.push({ name: "doubled", tris: [...cube([0, 0, 0], 1), ...turned(cube([0, 0, 0], 1))] });
+{
+  const flat = sheet(3, prng(41));
+  meshes.push({ name: "two-sided", tris: [...flat, ...turned(flat)] });
+}
 
 // tangentFaces: every pick, routed and module (raw, flat picks of 6 numbers)
 for (const m of meshes) {
