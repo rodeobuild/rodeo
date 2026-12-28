@@ -201,11 +201,28 @@ function clipShape(s: DxfShape, clip: Boundary): DxfShape[] {
     }
     case "fill":
       return clipFill(s, clip);
-    case "picture":
-      // a picture is kept whole when any corner is inside the boundary; its own clip boundary is kept with it
-      // for the import to cut (a picture that only partly meets the boundary is not cut here)
-      return s.corners.some((p) => clip.inside(p)) ? [s] : [];
+    case "picture": {
+      // a picture inside the boundary is kept whole; one that meets it is cut to the part inside, as its own clip (the
+      // import cuts a picture to its clip). An inverted picture, or one cut into several pieces, is kept whole as before.
+      if (s.corners.every((p) => clip.inside(p))) return [s];
+      const kept = s.corners.some((p) => clip.inside(p)) ? [s] : [];
+      if (s.inverted) return kept;
+      const cut = pictureCut(s.clip ?? s.corners, clip.pts);
+      if (cut === undefined) return kept;
+      return cut === null ? [] : [{ ...s, clip: cut }];
+    }
   }
+}
+
+/**
+ * The part of a picture's outline inside the boundary, as one outline: null when none of it is inside, undefined when it
+ * comes in several pieces or with holes (polygon-clipping's intersection).
+ */
+function pictureCut(outline: readonly Pt[], boundary: readonly Pt[]): Pt[] | null | undefined {
+  const out = polygonClipping.intersection([outline.map((p): PcPair => [p.x, p.y])], [boundary.map((p): PcPair => [p.x, p.y])]);
+  if (out.length === 0) return null;
+  if (out.length !== 1 || out[0]!.length !== 1) return undefined;
+  return out[0]![0]!.slice(0, -1).map(([x, y]): Pt => ({ x, y }));
 }
 
 /** Marks a path left whole, for an arc that is then kept as an arc. */

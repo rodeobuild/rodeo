@@ -5,6 +5,7 @@
 //   node --import tsx packages/dxf/src/xclipArray.check.ts </dev/null
 
 import { parseDxf, type DxfEntity } from "./read.ts";
+import { clipEntities } from "./xclip.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -107,6 +108,21 @@ const nestedSpan = (e: DxfEntity): [number, number] => {
 check(nested.length === 2, `nested: the inner line and the outer line (${nested.length} lines)`);
 check(nested.some((e) => nestedSpan(e)[0] >= -1e-6 && nestedSpan(e)[1] <= 100 + 1e-6), "nested: the inner insert's line is cut to its square 0..100");
 check(nested.some((e) => nestedSpan(e)[1] - nestedSpan(e)[0] > 700), "nested: the outer insert's own line is not cut");
+
+// a picture that meets the boundary is cut to the part inside (its clip), one wholly outside is dropped, one inside kept
+const picture = (corners: [number, number][]): DxfEntity => ({ layer: "P", shape: { kind: "picture", corners: corners.map(([x, y]) => ({ x, y })), clip: null, file: "p.png", bytes: new Uint8Array(0) } } as unknown as DxfEntity);
+const boundary = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+const partial = [picture([[50, 50], [150, 50], [150, 150], [50, 150]])];
+clipEntities(partial, 0, boundary);
+const cutShape = partial[0]?.shape as { kind: string; clip: { x: number; y: number }[] | null };
+check(partial.length === 1 && cutShape.kind === "picture" && cutShape.clip !== null, "picture: one that meets the boundary is kept with a clip");
+check(!!cutShape.clip && cutShape.clip.every((p) => p.x >= 50 - 1e-6 && p.x <= 100 + 1e-6 && p.y >= 50 - 1e-6 && p.y <= 100 + 1e-6), "picture: the clip is the part inside, the square 50..100");
+const outside = [picture([[200, 200], [300, 200], [300, 300], [200, 300]])];
+clipEntities(outside, 0, boundary);
+check(outside.length === 0, "picture: one wholly outside the boundary is dropped");
+const inside = [picture([[10, 10], [20, 10], [20, 20], [10, 20]])];
+clipEntities(inside, 0, boundary);
+check(inside.length === 1 && (inside[0]?.shape as { clip: unknown }).clip === null, "picture: one wholly inside is kept whole, no clip");
 
 console.log(failures === 0 ? "all checks pass" : `${failures} failed`);
 process.exitCode = failures === 0 ? 0 : 1;
