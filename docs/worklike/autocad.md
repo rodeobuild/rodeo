@@ -139,7 +139,7 @@ Typed in the command line, with Enter or Space. The guide's HOT KEYS A–Z list 
 - [x] ✅ **CHAMFER** — CHA — Rodeo: Chamfer tool
 - [ ] 🟡 **BREAK** — BR — Rodeo: Split tool
 - [x] ✅ **EXPLODE** — X — Rodeo: Modify › Decompose
-- [x] ✅ **JOIN** — J — Rodeo: Modify › Join › Join
+- [ ] 🟡 **JOIN** — J — Rodeo: JOIN joins lines on one line and arcs on one circle across gaps (the first picked takes the rest); polylines and other pieces go to Modify › Join › Join
 - [ ] 🟡 **STRETCH** — S — Rodeo: Reshape tool — not AutoCAD's crossing-window stretch
 - [x] ✅ **ERASE** — E — Rodeo: Edit › Delete
 - [ ] 🟡 **ARRAY** — AR — Rodeo: Edit › Duplicate Array… — a dialog, not the typed prompts

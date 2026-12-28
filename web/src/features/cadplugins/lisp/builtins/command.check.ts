@@ -423,6 +423,24 @@ const blockedByTables = (got: unknown, want: unknown, what: string): void => {
   same(joined.length, 1, "JOIN: two touching lines make one polyline");
   same(joined[0]?.points?.length, 3, "JOIN: three points");
 
+  // JOIN across a gap (AutoCAD): collinear lines make one line from the outer ends; arcs on one circle one arc
+  k = kit();
+  await k.run('(command "line" "0,0" "10,0" "")');
+  await k.run('(command "line" "15,0" "30,0" "")');
+  await k.run('(command "join" "ALL" "")');
+  const gapLines = kinds(k.doc.all(), "line");
+  same(gapLines.length, 1, "JOIN across a gap: collinear lines make one line");
+  const gl = gapLines[0];
+  same([gl?.a?.[0], gl?.b?.[0]].sort((x, y) => (x ?? 0) - (y ?? 0)).join(), "0,30", "JOIN across a gap: the line runs from 0 to 30");
+
+  k = kit();
+  await k.run('(command "arc" "c" "0,0" "5,0" "0,5")');
+  await k.run('(command "arc" "c" "0,0" "-5,0" "0,-5")');
+  await k.run('(command "join" "ALL" "")');
+  const gapArcs = kinds(k.doc.all(), "arc");
+  same(gapArcs.length, 1, "JOIN across a gap: arcs on one circle make one arc");
+  same(Math.round(gapArcs[0]?.sweep ?? 0), 270, "JOIN across a gap: the arc covers the gap's far side (270 degrees)");
+
   k = kit();
   await k.run('(command "line" "0,0" "10,0" "")');
   await k.run('(command "line" "10,0" "10,10" "")');

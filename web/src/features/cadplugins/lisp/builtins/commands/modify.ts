@@ -6,6 +6,7 @@ import { sysvar, type V3 } from "../../host.ts";
 import { turnAbout, type Ent, type GuestDoc, type NewEnt } from "../../../guestDoc.ts";
 import { LispError } from "../../types.ts";
 import { corner, joinChains, offsetShape as offsetGeo, trimLine as trimLineOf, type Shape2 } from "@rodeo.build/geom/lispCommands";
+import { joinGaps, type JoinPiece } from "@rodeo.build/geom/joinGaps";
 import {
   Cx,
   angleRad,
@@ -456,10 +457,39 @@ defCommand("PEDIT", [], async function* (cx) {
   }
 });
 
+/** A line or circular arc of the drawing as a piece for joinGaps; null for anything else. */
+function gapPieceOf(e: Ent | null): JoinPiece | null {
+  if (!e) return null;
+  if (e.kind === "line" && e.a && e.b) return { kind: "line", a: e.a, b: e.b };
+  if (e.kind === "arc" && e.center && e.radius !== undefined && e.sweep !== undefined && Math.abs(e.sweep) < 360) {
+    return { kind: "arc", center: e.center, radius: e.radius, start: e.start ?? 0, sweep: e.sweep };
+  }
+  return null;
+}
+
+/** JOIN across gaps: lines on one line, or arcs on one circle, become one line or arc (AutoCAD's JOIN). False when none of them joins. */
+function joinGapsIn(cx: Cx, target: string, others: readonly string[]): boolean {
+  const first = gapPieceOf(cx.doc.get(target));
+  if (!first) return false;
+  const pool = others.map((id) => ({ id, piece: gapPieceOf(cx.doc.get(id)) })).filter((p): p is { id: string; piece: JoinPiece } => p.piece !== null && p.id !== target);
+  const joined = joinGaps(first, pool.map((p) => p.piece));
+  if (!joined) return false;
+  const { piece } = joined;
+  cx.doc.reshape(
+    target,
+    piece.kind === "line"
+      ? { kind: "line", a: piece.a, b: piece.b }
+      : { kind: "arc", center: piece.center, radius: piece.radius, start: piece.start, sweep: piece.sweep },
+  );
+  cx.doc.erase(joined.used.map((k) => (pool[k] as { id: string }).id));
+  return true;
+}
+
 defCommand("JOIN", [], async function* (cx) {
   const ids = yield* selectLoop(cx, "Select objects:");
   const target = ids[0];
   if (target === undefined) return;
+  if (joinGapsIn(cx, target, ids.slice(1))) return;
   joinPieces(cx, target, ids.slice(1));
 });
 
