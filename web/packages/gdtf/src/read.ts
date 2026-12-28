@@ -337,12 +337,26 @@ function empty(faces: FlatFaces): boolean {
 }
 
 /**
+ * The one scale of a model whose Width and Height are both its diagonal, or null for any other: its Length already is the
+ * mesh's (in metres, or in millimetres where the mesh is 1000 times the size), and its Width and Height are the same number,
+ * neither less than the mesh's, one of them more.
+ */
+function diagonalScale(declared: readonly number[], ratio: readonly number[]): number | null {
+  const [length, width, height] = ratio;
+  if (!(Math.abs(length - 1) < 1e-3 || Math.abs(length - 1e-3) < 1e-6)) return null;
+  if (Math.abs(declared[1] / declared[2] - 1) > 1e-3) return null;
+  const [w, h] = [width / length, height / length];
+  return w > 1 - 1e-3 && h > 1 - 1e-3 && Math.max(w, h) > 1 + 1e-3 ? length : null;
+}
+
+/**
  * A file's model scaled to the size its description gives it: "the dimension XML attributes of model are always used,
  * no matter the scaling and ratio of the mesh file. The mesh is explicitly scaled to this dimension" (the spec, under
  * Model), its Length along x, Width along y and Height along z. Each axis is scaled about the model's own origin, which
  * is where its geometry turns. An axis the description gives no size (0) takes the mean scale of the others; a model
- * with none given, or a file with no extent, keeps the file's size. The parts are scaled together, their faces read and
- * scaled in the order they stand; the faces are scaled in place (each number by its place in its own face).
+ * with none given, or a file with no extent, keeps the file's size. Vectorworks' own Custom GDTFs give Width and Height the
+ * model's diagonal, both, with only Length right: such a model takes its Length's scale on every axis (diagonalScale). The
+ * parts are scaled together, their faces read and scaled in the order they stand; the faces are scaled in place (each number by its place in its own face).
  */
 function fitSize(model: GdtfModel, parts: readonly FlatFaces[]): void {
   const lo = [Infinity, Infinity, Infinity];
@@ -358,7 +372,16 @@ function fitSize(model: GdtfModel, parts: readonly FlatFaces[]): void {
   const declared = [model.length, model.width, model.height];
   const given = [0, 1, 2].filter((k) => declared[k] > 0 && extent[k] > 1e-12);
   if (!given.length) return;
-  const mean = given.reduce((n, k) => n + declared[k] / extent[k], 0) / given.length;
+  const ratio = given.map((k) => declared[k] / extent[k]);
+  const matched = given.length === 3 ? diagonalScale(declared, ratio) : null;
+  if (matched !== null) {
+    for (const p of parts) for (let w = 0; w < faceCount(p); w++) {
+      const face = faceAt(p, w);
+      for (let i = 0; i < face.length; i++) face[i] = face[i] * matched;
+    }
+    return;
+  }
+  const mean = ratio.reduce((n, r) => n + r, 0) / ratio.length;
   const scale = [0, 1, 2].map((k) => (given.includes(k) ? declared[k] / extent[k] : mean));
   for (const p of parts) for (let w = 0; w < faceCount(p); w++) {
     const face = faceAt(p, w);

@@ -826,8 +826,22 @@ fn empty(faces: &Faces) -> bool {
     faces.xyz.is_empty()
 }
 
+/// The one scale of a model whose Width and Height are both its diagonal, or None for any other (diagonalScale).
+fn diagonal_scale(declared: &[f64; 3], ratio: &[f64]) -> Option<f64> {
+    let (length, width, height) = (ratio[0], ratio[1], ratio[2]);
+    if !((length - 1.0).abs() < 1e-3 || (length - 1e-3).abs() < 1e-6) {
+        return None;
+    }
+    if (declared[1] / declared[2] - 1.0).abs() > 1e-3 {
+        return None;
+    }
+    let (w, h) = (width / length, height / length);
+    (w > 1.0 - 1e-3 && h > 1.0 - 1e-3 && w.max(h) > 1.0 + 1e-3).then_some(length)
+}
+
 /// A file's model scaled to the size its description gives it (fitSize): each declared axis is scaled about the model's
 /// origin; an axis the description gives no size takes the mean scale of the others; with none given, the file's size.
+/// A model whose Width and Height are both its diagonal takes its Length's scale on every axis (diagonal_scale).
 /// The parts are scaled together: their faces are read in the order they stand, as one list.
 fn fit_size(model: &Model, parts: &mut [PartF]) {
     let mut lo = [f64::INFINITY; 3];
@@ -851,9 +865,21 @@ fn fit_size(model: &Model, parts: &mut [PartF]) {
     if given.is_empty() {
         return;
     }
+    let ratio: Vec<f64> = given.iter().map(|&k| declared[k] / extent[k]).collect();
+    if let Some(m) = if given.len() == 3 { diagonal_scale(&declared, &ratio) } else { None } {
+        for p in parts.iter_mut() {
+            for w in 0..p.faces.count() {
+                let (s, e) = face_range(&p.faces.starts, w);
+                for k in s..e {
+                    p.faces.xyz[k] = p.faces.xyz[k] * m;
+                }
+            }
+        }
+        return;
+    }
     let mut total = 0.0f64;
-    for &k in &given {
-        total += declared[k] / extent[k];
+    for r in &ratio {
+        total += r;
     }
     let mean = total / given.len() as f64;
     let scale: Vec<f64> = (0..3).map(|k| if given.contains(&k) { declared[k] / extent[k] } else { mean }).collect();

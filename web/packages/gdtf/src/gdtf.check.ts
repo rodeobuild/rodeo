@@ -273,6 +273,26 @@ check(damaged.name === "Cut" && damaged.models.length === 1, "a description cut 
 const noVersion = parseGdtf(zipFiles([["description.xml", enc.encode('<GDTF><FixtureType Name="NoVersion"/></GDTF>')]]));
 check(noVersion.dataVersion === "" && noVersion.warnings.some((w) => w.includes("DataVersion")), "a file with no DataVersion reads, with a warning");
 
+// ---- a model whose Width and Height are its diagonal (Vectorworks Custom GDTFs): kept in proportion ----------
+// The mesh is 0.2 x 0.4 x 0.3 m (x, y, z after the turn to z up), and only Length (0.2) is right; Width and Height both say the
+// diagonal, 0.5. Scaling each axis to its own number would stretch the mesh; it keeps its shape, with its Length matching.
+const diagDescription = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<GDTF DataVersion="1.2"><FixtureType Name="Diag" ShortName="D" LongName="Diag" Manufacturer="Rodeo Check" Description="" FixtureTypeID="DDDD-1" RefFT="" Thumbnail="thumbnail"><Models><Model Name="Diag" File="diag" PrimitiveType="Undefined" Length="0.2" Width="0.5" Height="0.5"/></Models><Geometries><Geometry Name="Diag" Model="Diag" Position="{1.000000,0.000000,0.000000,0.000000}{0.000000,1.000000,0.000000,0.000000}{0.000000,0.000000,1.000000,0.000000}{0,0,0,1}"/></Geometries></FixtureType></GDTF>`;
+const diagPoints = [[0, 0, 0], [0.2, 0, 0], [0, 0.3, 0.4], [0.2, 0.3, 0.4], [0, 0.3, 0.4], [0.2, 0, 0]];
+const diagSizeOf = (description: string): number[] => {
+  const b = bounds(parseGdtf(zipFiles([["description.xml", enc.encode(description)], ["models/glb/diag.glb", glb(diagPoints)]])).mesh.parts);
+  return [0, 1, 2].map((k) => b.max[k] - b.min[k]);
+};
+const diagSize = diagSizeOf(diagDescription);
+check(near(diagSize[0], 0.2, 1e-6) && near(diagSize[1], 0.4, 1e-6) && near(diagSize[2], 0.3, 1e-6),
+  `a model declaring Length 0.2 (right) and Width = Height 0.5 (the diagonal) keeps its 0.2 x 0.4 x 0.3 m shape (${diagSize.map((v) => v.toFixed(4)).join(" x ")})`);
+
+// any other sizes are what the file asks for, though its Length is the mesh's: each axis is scaled to its own (the spec)
+for (const [w, h] of [[0.5, 0.6], [0.25, 0.25], [0.4, 0.6]]) {
+  const size = diagSizeOf(diagDescription.replace('Width="0.5" Height="0.5"', `Width="${w}" Height="${h}"`));
+  check(near(size[0], 0.2, 1e-6) && near(size[1], w, 1e-6) && near(size[2], h, 1e-6), `Width ${w} and Height ${h} are kept as declared (${size.map((v) => v.toFixed(4)).join(" x ")})`);
+}
+
 // ---- public files ---------------------------------------------------------------------------
 
 const samples = process.env.GDTF_SAMPLES;
