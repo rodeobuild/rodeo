@@ -4,6 +4,7 @@
 //! are text.rs's Placed with xclip.rs's DxfShape. An insert of an external reference whose file is given is left to the
 //! TypeScript (index.ts reads such a drawing there).
 
+use rodeo_subdiv::SMOOTH_MAX_FACES;
 use crate::entry::text_or;
 use crate::read::PairValue;
 use crate::entry::text_at;
@@ -12,7 +13,7 @@ use crate::curves::{helix_spline, nurbs_points, spline_shape, through_points, z_
 use crate::entry::{has_code, num_of, point_of, XData, XPair};
 use crate::geom::{
     self, arc_samples, compose, compose3, finite3, lw_vertices, material_style, ocs3_of, ocs_elevation, ocs_of, ocs_pt3, place_flat, point3_of, polygon_faces, polyface_faces, same, same3,
-    subd_faces, translate3, Affine, Affine3, MeshWalk, Pt, Pt3, Vertex, DEG, TWO_PI,
+    smoothed_faces, translate3, Affine, Affine3, MeshWalk, Pt, Pt3, Vertex, DEG, TWO_PI,
 };
 use crate::hatch::{hatch_out, HatchOut};
 use crate::mline::{mline_part_style, mline_shapes, text_affine, tolerance_shapes, Drawing, EntityStyle};
@@ -178,6 +179,8 @@ pub struct Walk<'a> {
     rays: Vec<RayEntry>,
     current: Option<&'a Entry>,
     lights: Vec<Value>,
+    /// the faces the drawing's smoothed meshes may still have
+    room: f64,
     /// the picture and solid bytes given back so far (see MAX_SHARED_BYTES)
     shared: usize,
     /// the entity type and layer names the walk has made, each once (see intern)
@@ -284,6 +287,7 @@ impl<'a> Walk<'a> {
             current_layer: String::new(),
             names: HashMap::default(),
             lights: Vec::new(),
+            room: SMOOTH_MAX_FACES,
             shared: 0,
         }
     }
@@ -854,7 +858,13 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             let face: Vec<f64> = corners.iter().flat_map(|p| [p.x, p.y, p.z]).collect();
             push_mesh(w, place, kind, &layer, &[face], &style)
         }
-        "MESH" => push_mesh(w, place, kind, &layer, &subd_faces(e), &style),
+        "MESH" => {
+            let (faces, full) = smoothed_faces(e, &mut w.room);
+            if full {
+                w.skip("smooth mesh kept as its cage");
+            }
+            push_mesh(w, place, kind, &layer, &faces, &style)
+        }
         "3DSOLID" | "REGION" | "BODY" | "SURFACE" | "PLANESURFACE" | "EXTRUDEDSURFACE" | "LOFTEDSURFACE" | "REVOLVEDSURFACE" | "SWEPTSURFACE" | "NURBSURFACE" => {
             match &e.extra.data {
                 Some(data) => {

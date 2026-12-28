@@ -80,7 +80,7 @@ pub fn mesh_entity(c: &mut Ctx) -> R<Body> {
     let m = &mut c.m;
     m.bs(); // version
     m.bit(); // blend crease
-    m.bl(); // subdivision level
+    let level = m.bl();
     let count = m.bl();
     m.room(count * 6.0)?;
     let mut verts = Vec::new();
@@ -113,6 +113,28 @@ pub fn mesh_entity(c: &mut Ctx) -> R<Body> {
     pairs.push(num(93.0, size));
     for v in items {
         pairs.push(num(90.0, v));
+    }
+    if level > 0.0 {
+        pairs.push(num(91.0, level));
+        // the edges and their creases; none of them when they run past the data (read.ts's meshCreases)
+        let edges = m.bl();
+        if m.room(edges * 4.0).is_ok() {
+            let mut ends = Vec::new();
+            let mut k = 0.0;
+            while k < 2.0 * edges {
+                ends.push(m.bl());
+                k += 1.0;
+            }
+            let creases = m.bl();
+            if m.room(creases * 2.0).is_ok() {
+                pairs.push(num(94.0, edges));
+                pairs.extend(ends.into_iter().map(|v| num(90.0, v)));
+                pairs.push(num(95.0, creases));
+                for _ in 0..creases as usize {
+                    pairs.push(num(140.0, m.bd()));
+                }
+            }
+        }
     }
     Ok(body("MESH", pairs))
 }
