@@ -3,9 +3,10 @@
 // corners), and such a polyline comes apart again into lines and the same arcs. No editor state
 // is touched here, so compose.check.ts runs it under Node.
 
-import { polylineArcs } from "@rodeo.build/vwx";
 import type { BBox, CircleArc, NewShape, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
-import { dist, bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
+import { outlineCurves } from "@rodeo.build/vwx/geometry";
+import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
+import { chainRuns } from "@rodeo.build/geom/outlinePoints";
 import { arcRadii, isFullArc } from "@rodeo.build/geom/appShapes";
 
 /** Two points closer than this are the same point. */
@@ -86,65 +87,29 @@ export function nodeChainTolerance<K>(runs: readonly NodeRun<K>[]): number {
   return Math.max(diag * CHAIN_TOL, SAME_POINT);
 }
 
-function meets(nodes: readonly Node[], tol: number): boolean {
-  return nodes.length >= 4 && dist(nodes[0]!.p, nodes[nodes.length - 1]!.p) <= tol;
-}
-
-interface Join {
-  readonly index: number;
-  readonly nodes: Node[];
-  readonly atEnd: boolean;
-}
-
-/** The run joined on at one end of the chain (reversed where they meet), or null. Ends are corners, so the joint keeps the chain's own node. */
-function joinNodes(nodes: readonly Node[], run: readonly Node[], tol: number): { nodes: Node[]; atEnd: boolean } | null {
-  const head = nodes[0]!.p;
-  const tail = nodes[nodes.length - 1]!.p;
-  const first = run[0]!.p;
-  const last = run[run.length - 1]!.p;
-  if (dist(tail, first) <= tol) return { nodes: [...nodes, ...run.slice(1)], atEnd: true };
-  if (dist(tail, last) <= tol) return { nodes: [...nodes, ...run.slice(0, -1).reverse()], atEnd: true };
-  if (dist(head, last) <= tol) return { nodes: [...run.slice(0, -1), ...nodes], atEnd: false };
-  if (dist(head, first) <= tol) return { nodes: [...run.slice(1).reverse(), ...nodes], atEnd: false };
-  return null;
-}
-
-function findJoin<K>(runs: readonly NodeRun<K>[], used: readonly boolean[], nodes: readonly Node[], tol: number): Join | null {
-  for (let j = 0; j < runs.length; j++) {
-    if (used[j] || runs[j]!.nodes.length < 2) continue;
-    const joined = joinNodes(nodes, runs[j]!.nodes, tol);
-    if (joined) return { index: j, ...joined };
-  }
-  return null;
-}
-
 /**
- * Joins open runs whose ends meet within `tol` into chains, as the Compose join always has: a
- * chain starts at the first unused run and grows at either end with the first unused run that
- * meets it. A chain whose ends meet closes; a run that meets no other is left out.
+ * Joins open runs whose ends meet within `tol` into chains (the geom package's chainRuns, which joins points): a chain starts at
+ * the first unused run and grows at either end with the first unused run that meets it. A chain whose ends meet closes; a run
+ * that meets no other is left out. Where two runs join, the vertex is a corner.
  */
 export function chainNodes<K>(runs: readonly NodeRun<K>[], tol: number): NodeChain<K>[] {
-  const used: boolean[] = runs.map(() => false);
-  const chains: NodeChain<K>[] = [];
-  for (let i = 0; i < runs.length; i++) {
-    if (used[i] || runs[i]!.nodes.length < 2) continue;
-    used[i] = true;
-    const keys: K[] = [runs[i]!.key];
-    let nodes: Node[] = runs[i]!.nodes.slice();
-    while (!meets(nodes, tol)) {
-      const join = findJoin(runs, used, nodes, tol);
-      if (!join) break;
-      used[join.index] = true;
-      nodes = join.nodes;
-      if (join.atEnd) keys.push(runs[join.index]!.key);
-      else keys.unshift(runs[join.index]!.key);
+  return chainRuns(runs.map((r) => ({ pts: r.nodes.map((n) => n.p), closed: false })), tol).map(({ order, closed, pts }) => {
+    const nodes = pts.map(corner);
+    // each run's points are in the chain as they were, one way round or the other, but for a joint's, which is the chain's own
+    let at = 0;
+    for (const i of order) {
+      const own = runs[i]!.nodes;
+      const last = own.length - 1;
+      const next = pts[at + 1];
+      const ahead = last < 2 || (next !== undefined && own[1]!.p.x === next.x && own[1]!.p.y === next.y);
+      for (let k = 1; k < last; k++) {
+        const { kind, radius } = own[ahead ? k : last - k]!;
+        nodes[at + k] = { p: nodes[at + k]!.p, kind, radius };
+      }
+      at += last;
     }
-    if (keys.length < 2) continue;
-    const closed = meets(nodes, tol);
-    if (closed) nodes.pop();
-    chains.push({ keys, nodes, closed });
-  }
-  return chains;
+    return { keys: order.map((i) => runs[i]!.key), nodes, closed };
+  });
 }
 
 /**
@@ -173,45 +138,31 @@ function arcShape(a: CircleArc): NewShape {
 }
 
 /**
- * A polyline with through vertices as lines and arcs: each through vertex is an arc from the vertex
- * before it to the one after. Null when the polyline has none, or holds shapes this does not take
- * apart (fillets, curves, two through vertices in a row, one at an open end); the caller then
- * takes the lines of its sampled outline as before.
+ * A polyline that holds arcs as lines and arcs, its smooth bends as the lines they are drawn with. Null when it has no arc: the
+ * caller then takes the lines of its outline.
  */
 export function decomposeArcLines(shape: Shape): NewShape[] | null {
-  if (shape.kind !== "polyline" || !shape.vertices) return null;
-  const vs0 = shape.vertices;
-  if (vs0.length < 3 || !vs0.some((v) => v.kind === "through")) return null;
-  if (vs0.some((v) => v.kind === "arc" || v.kind === "bezier" || v.kind === "cubic")) return null;
-  const n = vs0.length;
-  const closed = shape.closed;
-  const isThrough = (vs: readonly { kind: VertexKind }[], i: number) => vs[i]!.kind === "through";
-  for (let i = 0; i < n; i++) {
-    if (!isThrough(vs0, i)) continue;
-    if (!closed && (i === 0 || i === n - 1)) return null;
-    if (isThrough(vs0, (i - 1 + n) % n) || isThrough(vs0, (i + 1) % n)) return null;
-  }
-  // a closed outline starts at a corner, so no arc wraps the start
-  const r = closed ? vs0.findIndex((v) => v.kind !== "through") : 0;
-  const vs = closed ? [...vs0.slice(r), ...vs0.slice(0, r)] : vs0;
-  const arcs = polylineArcs(vs.map((v) => ({ p: v.p, kind: v.kind, radius: v.radius })), closed);
-  const throughs = vs.filter((_, i) => isThrough(vs, i)).length;
-  if (arcs.length !== throughs) return null;
+  const curves = outlineCurves(shape);
+  if (!curves?.pieces.some((p) => p.arc)) return null;
   const out: NewShape[] = [];
-  let k = 0;
-  const segments = closed ? n : n - 1;
-  let s = 0;
-  while (s < segments) {
-    const b = (s + 1) % n;
-    if (isThrough(vs, b)) {
-      out.push(arcShape(arcs[k++]!));
-      s += 2;
-    } else {
-      const a = vs[s]!.p;
-      const c = vs[b]!.p;
-      if (dist(a, c) > SAME_POINT) out.push({ kind: "line", a, b: c });
-      s += 1;
-    }
+  let at = curves.from;
+  const line = (b: Pt): void => {
+    if (at.x !== b.x || at.y !== b.y) out.push({ kind: "line", a: at, b });
+    at = b;
+  };
+  for (const { to, quad, arc } of curves.pieces) {
+    if (arc) out.push(arcShape(arc));
+    else if (quad) {
+      const a = at;
+      for (let i = 1; i < 8; i++) {
+        const t = i / 8;
+        const u = 1 - t;
+        line({ x: u * u * a.x + 2 * t * u * quad.x + t * t * to.x, y: u * u * a.y + 2 * t * u * quad.y + t * t * to.y });
+      }
+      line(to);
+    } else line(to);
+    at = to;
   }
+  if (shape.closed) line(curves.from);
   return out;
 }

@@ -214,7 +214,7 @@ Nineteen materials have a photo (the bricks, stone, render, plaster, concrete, o
 
 The **Slab** tool draws a floor, deck or flat roof over any outline: drag a rectangle (mode **Rectangle**, key <kbd>1</kbd>), or click each corner (mode **Polygon**, key <kbd>2</kbd>), ending with a double-click, <kbd>Enter</kbd> or a click back on the first corner. It needs nothing in the drawing to copy.
 
-A slab is made of layers that stack down from its top. Object Info sets its **Build-Up** (Concrete Ground Floor, Timber Upper Floor, Concrete Upper Floor, Flat Roof Deck, Terrace, Plain Concrete), its own **Layers** with **Edit Layers…**, its **Top Height** above the layer, an **Edge Offset** that moves its edge out or in from the outline, and a Mark; it shows the thickness, area, perimeter and volume. The **Reshape** tool and the 3D handles move its corners, and **Modify › Clip Surface** cuts a hole in it (a stair opening) or takes a piece off its edge.
+A slab is made of layers that stack down from its top. Object Info sets its **Build-Up** (Concrete Ground Floor, Timber Upper Floor, Concrete Upper Floor, Flat Roof Deck, Terrace, Plain Concrete), its own **Layers** with **Edit Layers…**, its **Top Height** above the layer, an **Edge Offset** that moves its edge out or in from the outline, and a Mark; it shows the thickness, area, perimeter and volume. The **Reshape** tool and the 3D handles move its corners, and **Modify › Clip Surface** cuts a hole in it or takes a piece off its edge. With a stair selected, **Modify › Surfaces › Stair Opening** cuts its opening in the slab it comes up to.
 
 **Building › Slab from Selection** makes a slab over the outside of the selected walls, or over each selected closed shape.
 

@@ -1,5 +1,5 @@
-// Modify > Surfaces > Stair Opening: cuts a stair's plan footprint out of the slab whose underside is at the stair's top,
-// as Clip Surface cuts a hole in a slab. The footprint is the stair's 3D solids seen from above, joined (a stair's
+// Modify > Surfaces > Stair Opening: cuts a stair's plan footprint out of the slab it rises to (its top level with the
+// slab's, its underside, or between), as Clip Surface cuts a hole in a slab. The footprint is the stair's 3D solids seen from above, joined (a stair's
 // rails and newels come in too, so the opening is their plan). One undo step; moving the stair afterwards doesn't move it.
 
 import polygonClipping from "polygon-clipping";
@@ -12,7 +12,7 @@ import { valuesOf } from "../features/building/kind.ts";
 import { layersThickness, parseLayers } from "../features/building/layers.ts";
 import { cutHoleIn } from "./surfaces.ts";
 
-/** mm: how far a slab's underside may sit from the stair's top and still be the slab above it */
+/** mm: how far off a slab the stair's top may be and still come up through it (a floor finish, a landing's step) */
 const TOP_TOLERANCE = 100;
 
 const elevationOf = (s: EditSession, layerId: string): number => s.doc.layers().find((l) => l.id === layerId)?.elevation ?? 0;
@@ -51,7 +51,7 @@ function footprintOf(s: EditSession, stair: string): Pt[][] {
   return joined.map((poly) => poly[0].map(([x, y]) => ({ x, y })));
 }
 
-/** The slabs whose underside is at `top` (mm, absolute), to within TOP_TOLERANCE. */
+/** The slabs a stair that rises to `top` (mm, absolute) comes up through: `top` is in their depth, to within TOP_TOLERANCE. */
 function slabsAt(s: EditSession, top: number): string[] {
   const out: string[] = [];
   for (const layer of s.doc.layers()) {
@@ -59,8 +59,9 @@ function slabsAt(s: EditSession, top: number): string[] {
       const found = buildingOf(s, o.id);
       if (found?.kind.name !== "Rodeo Slab") continue;
       const v = valuesOf(found.kind, found.values);
-      const underside = elevationOf(s, layer.id) + v.num("Top") - layersThickness(parseLayers(v.text("Layers")));
-      if (Math.abs(underside - top) <= TOP_TOLERANCE) out.push(o.id);
+      const face = elevationOf(s, layer.id) + v.num("Top");
+      const underside = face - layersThickness(parseLayers(v.text("Layers")));
+      if (top >= underside - TOP_TOLERANCE && top <= face + TOP_TOLERANCE) out.push(o.id);
     }
   }
   return out;
@@ -77,7 +78,7 @@ export function stairOpening(): void {
   const rings = footprintOf(s0, stair);
   const slabs = slabsAt(s0, top);
   if (!rings.length) {
-    toast("The stair has no plan to cut with.", "info");
+    toast("Nothing of the stair is in 3D to cut with.", "info");
     return;
   }
   if (!slabs.length) {

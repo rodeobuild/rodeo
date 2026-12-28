@@ -4,6 +4,8 @@
 // apart again gives lines and arcs with the same centre, radius and sweep. Lines alone join as the
 // Compose join always has.
 
+import { openVwx } from "@rodeo.build/vwx";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx";
 import { chainRunsTs } from "@rodeo.build/geom/outlinePoints";
 import { chainNewShape, chainNodes, decomposeArcLines, nodeChainTolerance, openNodes } from "./composeArcs.ts";
@@ -43,15 +45,11 @@ function composeShapes(shapes: Shape[]): NewShape | null {
 }
 
 /** The pieces a decomposed polyline gives back, as lines and arcs. */
+/** The shape as a drawing holds it: its bends sampled into its points. */
 function shapeOf(ns: NewShape): Shape {
-  if (ns.kind !== "polyline") throw new Error(`expected a polyline, got ${ns.kind}`);
-  return {
-    kind: "polyline",
-    points: ns.points,
-    closed: ns.closed,
-    bbox: null,
-    vertices: ns.points.map((p, i) => ({ p, kind: ns.vertices?.[i] ?? "corner", radius: ns.radii?.[i] ?? 0 })),
-  };
+  const s = openVwx(blankDrawing("mm"), "compose.vwx");
+  const layer = s.doc.layers().find((l) => l.kind === "design")!;
+  return s.doc.object(s.addObject(layer.id, ns))!.shape!;
 }
 
 const C = { x: 0, y: 0 };
@@ -147,6 +145,14 @@ const C = { x: 0, y: 0 };
   const parts = s ? decomposeArcLines(shapeOf(s)) ?? [] : [];
   check(parts.filter((p) => p.kind === "arc").length === 1 && parts.filter((p) => p.kind === "line").length === 2,
     "polyline with an arc + line: one arc and two lines back");
+}
+
+// --- a rounded corner comes apart into its two lines and its arc ------------------------------
+{
+  const s = shapeOf({ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 }], closed: false, vertices: ["corner", "arc", "corner"], radii: [0, 2, 0] });
+  const parts = decomposeArcLines(s) ?? [];
+  check(parts.map((p) => p.kind).join() === "line,arc,line" && parts.some((p) => p.kind === "arc" && near(p.radius, 2) && near(p.center.x, 8) && near(p.center.y, 2) && near(p.sweepAngle, 90, 1e-6)),
+    `rounded corner: line, arc of radius 2, line (got ${parts.map((p) => p.kind).join()})`);
 }
 
 // --- an arc that is not a circle is sampled (not kept): openNodes gives no nodes --------------
