@@ -8,7 +8,8 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionOf, saveFormatOf, type SaveFormat } from "../../app/saveFormats.ts";
-import type { HeadlessDrawing, WrittenFile } from "../../convert/types.ts";
+import { siblingOf } from "../../convert/besideNode.ts";
+import type { HeadlessDrawing, ReadOptions, WrittenFile } from "../../convert/types.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { RODEO_EXT } from "@rodeo.build/vwx/rodeoFile";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
@@ -19,7 +20,7 @@ import type { McpCallResult, McpServer, McpTool } from "./wire.ts";
 
 /** What the headless tools need from the converter: its headless core, with these methods. */
 export interface HeadlessCore {
-  readAny(bytes: Uint8Array, name: string): Promise<HeadlessDrawing>;
+  readAny(bytes: Uint8Array, name: string, options?: ReadOptions): Promise<HeadlessDrawing>;
   writeAs(drawing: HeadlessDrawing, format: string): Promise<WrittenFile>;
   formats(): { read: readonly string[]; write: readonly string[] };
   describe(drawing: HeadlessDrawing): unknown;
@@ -153,7 +154,7 @@ function toolsFor(core: HeadlessCore, cwd: string): Tool[] {
       ),
       async run(a) {
         const file = at(needStr("inspect", a, "path"));
-        const drawing = await core.readAny(readInput(file), basename(file));
+        const drawing = await core.readAny(readInput(file), basename(file), { sibling: siblingOf(file) });
         return asText(core.describe(drawing));
       },
     },
@@ -178,7 +179,7 @@ function toolsFor(core: HeadlessCore, cwd: string): Tool[] {
         if (!writes.includes(to)) throw new ToolError(`There's no ${to} writer here: convert writes ${writes.join(", ")}.`);
         const output = optStr(tool, a, "output");
         const overwrite = optBool(tool, a, "overwrite") ?? false;
-        const drawing = await core.readAny(readInput(file), basename(file));
+        const drawing = await core.readAny(readInput(file), basename(file), { sibling: siblingOf(file) });
         const written = await core.writeAs(drawing, to);
         const out = output ? at(output) : join(dirname(file), written.name);
         if (out === file) throw new ToolError("That would write over the input: give another output");
@@ -446,7 +447,7 @@ async function openDrawing(core: HeadlessCore, file: string): Promise<HeadlessDr
     cache.set(file, hit); // most recently used last
     return hit.drawing;
   }
-  const drawing = await core.readAny(readFileSync(file), basename(file));
+  const drawing = await core.readAny(readFileSync(file), basename(file), { sibling: siblingOf(file) });
   cache.delete(file);
   cache.set(file, { mtimeMs: stamp.mtimeMs, size: stamp.size, drawing });
   const oldest = cache.keys().next().value;

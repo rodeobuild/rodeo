@@ -177,19 +177,20 @@ export function formatOfName(name: string): string | null {
 /** Pictures and PDFs a drawing or model is zipped with: they don't count against it. */
 const SUPPORTING = /\.(jpe?g|png|gif|bmp|tiff?|webp|pdf)$/i;
 
-/**
- * The files a plain .zip holds that Rodeo opens by their names, as { name, data } with the folders left out: not __MACOSX,
- * dot files or folders. `data` inflates an entry when it is called, so only the entry chosen is inflated. Empty when it
- * isn't a zip.
- */
-export function zipOpenable(bytes: Uint8Array): { name: string; data: () => Uint8Array }[] {
+/** A file in a zip by its own name, its folders left out; `data` inflates it when it is called. */
+export interface Zipped {
+  readonly name: string;
+  readonly data: () => Uint8Array;
+}
+
+/** The files a plain .zip holds, not __MACOSX, dot files or folders. Empty when it isn't a zip. */
+function zipFiles(bytes: Uint8Array): Zipped[] {
   try {
-    const out: { name: string; data: () => Uint8Array }[] = [];
+    const out: Zipped[] = [];
     for (const [path, data] of unzip(bytes)) {
       const parts = path.split("/");
       if (path.endsWith("/") || parts.some((p) => p === "__MACOSX" || p.startsWith("."))) continue;
-      const name = parts[parts.length - 1]!;
-      if (formatOfName(name)) out.push({ name, data });
+      out.push({ name: parts[parts.length - 1]!, data });
     }
     return out;
   } catch {
@@ -197,16 +198,23 @@ export function zipOpenable(bytes: Uint8Array): { name: string; data: () => Uint
   }
 }
 
+/** The files a plain .zip holds that Rodeo opens by their names; only the one chosen is inflated. */
+export function zipOpenable(bytes: Uint8Array): Zipped[] {
+  return zipFiles(bytes).filter((f) => formatOfName(f.name) !== null);
+}
+
 /**
- * The one file a plain .zip holds that Rodeo opens, to be read under its own name; null when it holds none. Pictures and PDFs
- * beside a drawing or model don't count, so plan.dwg with its pictures is that drawing. Several drawings or models are refused
- * in a sentence that says how many (unzip it and open the one wanted).
+ * The one file a plain .zip holds that Rodeo opens, to be read under its own name, with the zip's other files, which it may
+ * name (a .gltf's buffers and pictures, an .obj's .mtl); null when it holds none. Pictures and PDFs beside a drawing or
+ * model don't count, so plan.dwg with its pictures is that drawing. Several drawings or models are refused in a sentence
+ * that says how many (unzip it and open the one wanted).
  */
-export function zipOneOpenable(name: string, bytes: Uint8Array): { name: string; bytes: Uint8Array } | null {
-  const open = zipOpenable(bytes);
+export function zipOneOpenable(name: string, bytes: Uint8Array): { name: string; bytes: Uint8Array; beside: Zipped[] } | null {
+  const files = zipFiles(bytes);
+  const open = files.filter((f) => formatOfName(f.name) !== null);
   const main = open.filter((f) => !SUPPORTING.test(f.name));
   const chosen = main.length === 1 ? main[0] : main.length === 0 && open.length === 1 ? open[0] : null;
-  if (chosen) return { name: chosen.name, bytes: chosen.data() };
+  if (chosen) return { name: chosen.name, bytes: chosen.data(), beside: files.filter((f) => f !== chosen) };
   if (open.length === 0) return null;
   throw new Error(`${name} holds ${main.length || open.length} files Rodeo opens: unzip it and open the one you want.`);
 }

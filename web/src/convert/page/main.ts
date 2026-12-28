@@ -311,6 +311,8 @@ function contentsOf(s: DrawingSummary): string {
 /** A file on the page: its read, what the read says (a summary, a plan and a 3D model), and what it converts to, by format. */
 export class Row {
   readonly file: File;
+  /** the files dropped with it that it may name: a .gltf's buffers, an .obj's materials, pictures */
+  readonly beside: readonly File[];
   readonly name: string;
   readonly el: HTMLLIElement;
   /** the units and up axis the file is read with */
@@ -368,8 +370,9 @@ export class Row {
   private readonly errorEl: HTMLElement;
   private readonly actionsEl: HTMLElement;
 
-  constructor(file: File) {
+  constructor(file: File, beside: readonly File[]) {
     this.file = file;
+    this.beside = beside;
     this.name = file.name;
     const id = formatOfName(file.name);
     // the defaults an STL or an OBJ is read with, as the readers take them when the file doesn't say
@@ -488,7 +491,7 @@ export class Row {
     try {
       const reply = await client.run(
         this,
-        { type: "read", id: ++readSeq, name: this.name, bytes, options: { units: this.units, yUp: this.yUp } },
+        { type: "read", id: ++readSeq, name: this.name, bytes, options: { units: this.units, yUp: this.yUp }, beside: this.beside },
         (step) => {
           if (gen !== this.gen) return;
           this.step = step;
@@ -964,10 +967,14 @@ refreshVersion();
 app.replaceChildren(dropEl, barEl, resultsEl);
 pingVisit();
 
+/** What a drawing or model names and is dropped with: no row of its own when there is one it can belong to. */
+const PART = /\.(bin|mtl|png|jpe?g|gif|webp|bmp|tga|tiff?)$/i;
+
 /** Adds the files dropped or chosen: each is a row, read in turn, and the first one picked shows its preview. */
 function addFiles(files: readonly File[]): void {
-  for (const file of files) {
-    const row = new Row(file);
+  const beside = files.filter((f) => PART.test(f.name) && !formatOfName(f.name));
+  for (const file of beside.length < files.length ? files.filter((f) => !beside.includes(f)) : files) {
+    const row = new Row(file, beside);
     rows.push(row);
     listEl.append(row.el);
     if (!selected) selectFile(row);

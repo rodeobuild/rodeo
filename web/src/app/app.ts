@@ -2477,7 +2477,7 @@ export class App {
     }
     // a plain .zip holding one file Rodeo opens is opened as that file, under its own name (its folders and __MACOSX left out)
     if (/\.zip$/i.test(file.name) && !zipped) {
-      let one: { name: string; bytes: Uint8Array } | null;
+      let one: ReturnType<typeof zipOneOpenable>;
       try {
         one = zipOneOpenable(file.name, new Uint8Array(await file.arrayBuffer()));
       } catch (err) {
@@ -2485,7 +2485,9 @@ export class App {
         return;
       }
       if (one) {
-        await this.openFile(new File([new Uint8Array(one.bytes)], one.name), Promise.resolve(null), all, own);
+        // with what the zip holds beside it: a .gltf's buffers and pictures
+        const beside = one.beside.map((f) => new File([new Uint8Array(f.data())], f.name));
+        await this.openFile(new File([new Uint8Array(one.bytes)], one.name), Promise.resolve(null), [...beside, ...all], own);
         return;
       }
     }

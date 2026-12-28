@@ -6,9 +6,10 @@
 // stdout is not disturbed.
 
 import type { Stats } from "node:fs";
-import { glob, mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { glob, mkdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { plain, siblingOf } from "./besideNode.ts";
 import { writeOutput } from "./writeOutput.ts";
 import {
   defaultWrite,
@@ -155,28 +156,6 @@ function settings(values: Values): Settings {
 /** The read options for a file, with the progress line that goes with them. */
 function readOptionsOf(s: Settings, progress: ((step: string) => void) | undefined, path: string): ReadOptions {
   return { units: s.units, yUp: s.yUp, page: s.page, scale: s.scale, progress, sibling: siblingOf(path) };
-}
-
-/** The picture files beside the input: a picture file in its folder by name, matched without case (as the editor matches dropped files). */
-function siblingOf(path: string): (name: string) => Promise<Uint8Array | null> {
-  let names: Promise<readonly string[]> | null = null;
-  return async (name) => {
-    if (!/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(name)) return null;
-    names ??= readdir(dirname(path)).catch(() => []);
-    const found = (await names).find((n) => n.toUpperCase() === name.toUpperCase());
-    if (!found) return null;
-    const at = join(dirname(path), found);
-    const info = await statOrNull(at);
-    return info?.isFile() && info.size < TWO_GB ? plain(await readFile(at)) : null;
-  };
-}
-
-/**
- * A file's bytes as a plain Uint8Array over Node's Buffer, as a browser gives a reader: a Buffer's slice is a view, not a
- * copy, so a reader that slices bytes and writes into the slice would change the file's own bytes.
- */
-function plain(b: Buffer): Uint8Array {
-  return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
 }
 
 /** The progress line a long read draws on stderr when the terminal shows it, else nothing. */

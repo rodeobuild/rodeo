@@ -61,8 +61,9 @@ export interface ReadOptions {
   /** hears each step of a long read ("Loading the Revit reader") */
   readonly progress?: (step: string) => void;
   /**
-   * DXF, DWG and SVG: the file of this name beside the input, matched without case (a picture an IMAGE or an image
-   * names, by its base name), or null when there is none; without it, every such picture is drawn as its outline
+   * the file of this name beside the input, matched without case, or null when there is none: a picture a DXF, DWG or SVG
+   * names by its base name (without it, drawn as its outline), and what a model names (beside.ts: a .gltf's buffers and
+   * pictures, an .obj's .mtl and its pictures)
    */
   readonly sibling?: (name: string) => Promise<Uint8Array | null>;
 }

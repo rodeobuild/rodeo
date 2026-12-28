@@ -208,7 +208,7 @@ New meshes copy their settings from a mesh in the drawing, or, in a drawing that
 
 Lights come in as lights where they stand in the model, from glTF (`KHR_lights_punctual`), 3DS, and, below, Collada, FBX and USD files: point lights, spots with their cone and directional lights, in their colour. A file of lights alone comes in as its lights. Ambient lights and area lights are left out and counted.
 
-**Limits:** a 3DS picture that is mirrored or a decal (drawn repeating, and said so), 3DS master scale (not applied), OBJ normals and smoothing groups (faces are flat), rational OBJ surfaces (counted) and OBJ trim loops on rational curves (that surface comes in whole, and the import says so), Draco-compressed glTF (refused, naming the extension) is left out. glTF skins and animations are counted and left out: a skinned model comes in at its bind pose, an animated one at its rest pose. A `.gltf` whose buffers or pictures are separate files opens when you pick or drop it together with them; without them it says which file it needs. A model brought in as a symbol leaves its textures out.
+**Limits:** a 3DS picture that is mirrored or a decal (drawn repeating, and said so), 3DS master scale (not applied), OBJ normals and smoothing groups (faces are flat), rational OBJ surfaces (counted) and OBJ trim loops on rational curves (that surface comes in whole, and the import says so), a glTF's KTX2 pictures (the model opens without them). glTF skins and animations are counted and left out: a skinned model comes in at its bind pose, an animated one at its rest pose. A `.gltf` whose buffers or pictures are separate files opens when you pick or drop it together with them, or in one `.zip`; without them it says which file it needs. The command line takes them from beside the file. A model brought in as a symbol leaves its textures out.
 
 ### STL
 
@@ -382,13 +382,13 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Import 3D Tiles…** reads OGC 3D Tiles, the city and site models Cesium and other globes stream: a single tile (`.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, or a `.glb` in a 3D Tiles 1.1 tileset), a `tileset.json` with its tiles picked or dropped beside it, or a zip of the tileset's folder (best for a tileset whose tiles sit in folders). Each tile is placed by its tileset's transforms at its finest detail, an earth-centred model is turned to stand up where it is (east, north and up), instanced models come in once per instance, and point clouds (`.pnts` tiles, and the points of glTF tiles) come in as one point cloud with their colours (see Point clouds). A tile also opens with **File › Open** or a drop.
 
-**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), implicit tiling and metadata aren't read. Past 40 million points a cloud is thinned, and the import's notes say by how much.
+**Limits:** batch tables (the buildings' attributes), implicit tiling and metadata aren't read. Past 40 million points a cloud is thinned, and the import's notes say by how much.
 
 ### Esri scene layer packages
 
 **Import Scene Layer Package…** reads Esri I3S scene layer packages (`.slpk`, from ArcGIS Pro and ArcGIS Online): 3D object layers (buildings and other models) and integrated meshes, each node at its finest detail. A layer in a projected coordinate system keeps its coordinates and is moved to the origin, and the message says from where; a layer in latitude and longitude is turned to stand up where it is; a Web Mercator layer is scaled to true metres at its latitude. A `.slpk` also opens with **File › Open** or a drop.
 
-**Limits:** Draco-compressed nodes, textures and feature colours aren't read, and a layer whose nodes are all Draco-compressed is refused. Point cloud layers (LEPCC-compressed) are refused.
+**Limits:** textures and feature colours aren't read. Point cloud layers (LEPCC-compressed) are refused.
 
 ### Alembic
 

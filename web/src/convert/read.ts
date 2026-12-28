@@ -29,6 +29,7 @@ import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex, readSettings } f
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "@rodeo.build/rvt/rvtModel";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import type { UsdFile } from "@rodeo.build/usd";
+import { filesNamed } from "./beside.ts";
 import { formatById, formatInfo, formatOfName, zipHoldsOneIfc, zipOneOpenable } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { cameInEmpty } from "../app/readerFailure.ts";
@@ -37,6 +38,7 @@ import { placeDxf, placeMesh, placePage } from "./place.ts";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
+import { dracoWasm } from "../app/dracoLoader.ts";
 import { lazWasm } from "../app/lazLoader.ts";
 import { movedNote } from "../app/mapOriginOf.ts";
 import { withWasm } from "../app/formatWasm.ts";
@@ -63,7 +65,8 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   const id = formatOfName(name) ?? sniff(bytes) ?? (/\.zip$/i.test(name) && zipHoldsOneIfc(bytes) ? "ifc" : null);
   if (!id && /\.zip$/i.test(name)) {
     const one = zipOneOpenable(name, bytes);
-    if (one) return readAny(one.bytes, one.name, options);
+    // what the zip holds beside it is what the file finds beside it
+    if (one) return readAny(one.bytes, one.name, { ...options, sibling: async (name) => one.beside.find((f) => f.name.toLowerCase() === name.toLowerCase())?.data() ?? null });
   }
   if (!id) refuse(name);
   // a drawing's own reader runs in vwx.wasm, so it is waited for; any other file is read while it comes, and placed with it
@@ -379,7 +382,7 @@ async function fromPage(page: PdfPage, name: string, from: string, scale: number
 async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   const base = name.replace(/\.[^.]+$/, "") || (formatById(id)?.name ?? id);
   progress("Reading the model");
-  const read = await readModel(id, name, base, bytes, progress);
+  const read = await readModel(id, name, base, bytes, await filesNamed(id, bytes, options.sibling), progress);
   const settings = settingsOf(id, read, options);
   // one in a map's coordinates comes to the origin, as the editor brings it (meshImport.ts); a Rhino file goes back over itself
   const model = id === "3dm" ? read : toMap(read, read.tree ? { mm: read.frame?.mm ?? 1, yUp: false } : settings);
@@ -397,14 +400,14 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */
-async function readModel(id: string, name: string, base: string, bytes: Uint8Array, progress: Progress): Promise<MeshFile> {
+async function readModel(id: string, name: string, base: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, progress: Progress): Promise<MeshFile> {
   switch (id) {
     case "obj":
-      return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes));
+      return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes), files, base);
     case "glb":
-      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes);
+      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm());
     case "3ds":
-      return (await withWasm(import("@rodeo.build/3ds"), "3ds")).parse3ds(bytes);
+      return (await withWasm(import("@rodeo.build/3ds"), "3ds")).parse3ds(bytes, files);
     case "stl":
       return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     case "ifc":
@@ -431,13 +434,13 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "fbx":
       return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
-      const { decodeCollada, parseCollada, parseKmz, parseZae } = await withWasm(import("@rodeo.build/collada"), "collada");
-      return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
+      const { decodeCollada, parseColladaFiles, parseKmz, parseZae } = await withWasm(import("@rodeo.build/collada"), "collada");
+      return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseColladaFiles(decodeCollada(bytes), files);
     }
     case "blend":
       return (await withWasm(import("@rodeo.build/blend"), "blend")).parseBlend(bytes);
     case "ply":
-      return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base);
+      return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base, files);
     case "3mf":
       return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
@@ -455,7 +458,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "sh3d":
       return (await withWasm(import("@rodeo.build/sh3d"), "sh3d")).readSh3d(bytes, name);
     case "lwo":
-      return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name);
+      return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name, files);
     case "houdini":
       return (await withWasm(import("@rodeo.build/houdini"), "houdini")).readHoudiniGeo(bytes, name);
     case "rvm":
@@ -467,17 +470,17 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "off":
       return (await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name);
     case "ac":
-      return (await withWasm(import("@rodeo.build/ac3d"), "ac3d")).readAc3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/ac3d"), "ac3d")).readAc3d(bytes, name, files);
     case "x":
-      return (await withWasm(import("@rodeo.build/directx"), "directx")).readDirectX(bytes, name);
+      return (await withWasm(import("@rodeo.build/directx"), "directx")).readDirectX(bytes, name, files);
     case "ms3d":
-      return (await withWasm(import("@rodeo.build/ms3d"), "ms3d")).readMs3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/ms3d"), "ms3d")).readMs3d(bytes, name, files);
     case "vox":
       return (await withWasm(import("@rodeo.build/vox"), "vox")).readVox(bytes, name);
     case "3dtiles":
-      return (await withWasm(import("@rodeo.build/3dtiles"), "3dtiles")).readTiles3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/3dtiles"), "3dtiles")).readTiles3dFile(bytes, name, undefined, dracoWasm());
     case "i3s":
-      return nearOrigin((await withWasm(import("@rodeo.build/i3s"), "i3s")).readI3s(bytes, name));
+      return nearOrigin(await (await withWasm(import("@rodeo.build/i3s"), "i3s")).readI3sFile(bytes, name, dracoWasm()));
     case "gdtf":
       return (await withWasm(import("@rodeo.build/gdtf"), "gdtf")).parseGdtf(bytes).mesh;
     case "mvr":
@@ -501,7 +504,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return parseSat(bytes, () => libraries().occtFresh());
     }
     case "wrl":
-      return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes);
+      return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes, files, name);
     case "scad": {
       const [{ parseScad }, { scadBooleans }, { loadCsgWasm }] = await Promise.all([import("@rodeo.build/scad"), import("../app/scadBooleans.ts"), import("../app/csgWasm.ts")]);
       await loadCsgWasm();

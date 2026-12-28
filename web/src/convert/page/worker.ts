@@ -34,7 +34,7 @@ void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
  * A peek reads converted bytes back the way a read does, but keeps no drawing: it is the check that an output opens.
  */
 export type ToWorker =
-  | { type: "read"; id: number; name: string; bytes: Uint8Array; options: { units?: Unit; yUp?: boolean } }
+  | { type: "read"; id: number; name: string; bytes: Uint8Array; options: { units?: Unit; yUp?: boolean }; beside?: readonly File[] }
   | { type: "write"; id: number; format: string; version?: string }
   | { type: "peek"; id: number; name: string; bytes: Uint8Array }
   | { type: "drop"; id: number };
@@ -141,6 +141,10 @@ async function read(m: Extract<ToWorker, { type: "read" }>): Promise<void> {
   try {
     const drawing = await readAny(m.bytes, m.name, {
       ...m.options,
+      sibling: async (name) => {
+        const file = m.beside?.find((f) => f.name.toLowerCase() === name.toLowerCase());
+        return file ? new Uint8Array(await file.arrayBuffer()) : null;
+      },
       progress: (step) => post({ type: "progress", id: m.id, step }),
     });
     drawings.set(m.id, drawing);
