@@ -5830,6 +5830,13 @@ const FONT_FILES: Readonly<Record<string, string>> = {
   georgia: "Georgia",
   isocpeur: "ISOCPEUR",
   isocp: "ISOCPEUR",
+  swiss: "Swis721 BT",
+  swissl: "Swis721 Lt BT",
+  swissc: "Swis721 Cn BT",
+  swisscb: "Swis721 Cn BT",
+  swisscl: "Swis721 LtCn BT",
+  swissck: "Swis721 BlkCn BT",
+  swisscbo: "Swis721 BdCnOul BT",
   simsun: "SimSun",
   msgothic: "MS Gothic",
 };

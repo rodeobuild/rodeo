@@ -58,7 +58,10 @@ export function withFontTs(d: Uint8Array, name: string): Uint8Array {
   return out;
 }
 
-/** True for a font drawn narrower than its family's regular face (Arial Narrow, … Condensed). */
+/**
+ * True for a font drawn narrower than its family's regular face (Arial Narrow, … Condensed, … Cond, and Bitstream's … Cn BT,
+ * the Swiss 721 that comes with AutoCAD). "CN" on its own is not: Noto Sans CN is the Chinese one.
+ */
 export function isNarrowFont(name: string | undefined): boolean {
-  return !!name && /narrow|condensed|compressed/i.test(name);
+  return !!name && /narrow|condensed|compressed|\bcond\b|cn(?:oul)? bt\b/i.test(name);
 }

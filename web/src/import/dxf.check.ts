@@ -14,7 +14,7 @@ import { parseDwg } from "@rodeo.build/dwg/read";
 import { earClip } from "@rodeo.build/dxf/dxfThick";
 import { keepAttributes } from "../app/dxfExtras.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
-import { openVwx } from "@rodeo.build/vwx";
+import { isNarrowFont, openVwx } from "@rodeo.build/vwx";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -155,7 +155,7 @@ function zOf(s: DxfShape): unknown {
   check(mtext === "a\\b\n日c", `MTEXT: \\U+005C is a backslash, not a code, and \\P starts a line (${JSON.stringify(mtext)})`);
 }
 
-// ---- MTEXT colour (63 index, 421 true colour) is the text's colour --------------------------------------
+// ---- an MTEXT's 63 and 421 are the colour of the mask behind it, not the text's ------------------------
 
 {
   const d = parseDxf(drawingOf([
@@ -164,8 +164,8 @@ function zOf(s: DxfShape): unknown {
     [0, "MTEXT"], [8, "0"], [10, "0"], [20, "20"], [40, "2.5"], [1, "plain"],
   ]));
   const [index, true_, plain] = d.entities.map((e) => e.style);
-  check(index.color === 0x0000ff && index.index === 5, "an MTEXT index colour (63 5) is the text's colour");
-  check(true_.color === 0x0000ff && true_.index === undefined, "an MTEXT true colour (421) is the text's colour");
+  check(index.color === plain.color && index.index === plain.index, "an MTEXT keeps its own colour beside a mask's index colour (63 5)");
+  check(true_.color === plain.color && true_.index === plain.index, "an MTEXT keeps its own colour beside a mask's true colour (421)");
   check(plain.color === 0x000000, "an MTEXT with no colour keeps its style's");
 }
 
@@ -1339,6 +1339,7 @@ if (samples) {
 
 // ---- a text style's font file as the family the text is drawn in ----
 check(dxfFontFamily("arial.ttf") === "Arial" && dxfFontFamily("TIMES.TTF") === "Times New Roman" && dxfFontFamily("C:\\Windows\\Fonts\\cour.ttf") === "Courier New", "TrueType files name their families (arial.ttf is Arial, TIMES.TTF Times New Roman, a path's cour.ttf Courier New)");
+check(dxfFontFamily("swissc.ttf") === "Swis721 Cn BT" && isNarrowFont(dxfFontFamily("swisscb.ttf")) && !isNarrowFont("Noto Sans CN"), "AutoCAD's condensed Swiss is a narrow font, so it is set narrow where it isn't installed (Noto Sans CN is not)");
 check(dxfFontFamily("txt") === undefined && dxfFontFamily("romans.shx") === undefined && dxfFontFamily("") === undefined && dxfFontFamily(undefined) === undefined, "SHX fonts (txt, romans.shx) and none leave the drawing's default");
 check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily("bahnschrift.ttf") === "Bahnschrift", "a family written out stays as it is; an unknown file is its name in title case");
 

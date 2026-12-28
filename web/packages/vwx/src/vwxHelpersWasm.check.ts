@@ -261,7 +261,7 @@ function bits(r: Rng): number[] {
   return rows;
 }
 
-const FONTS = ["Arial Narrow", "Helvetica Condensed", "Compressed", "NARROWFONT", "Arial", "", "Condenſed", "Times New Roman", "condensed bold", "Narrow"];
+const FONTS = ["Arial Narrow", "Helvetica Condensed", "Compressed", "NARROWFONT", "Arial", "", "Condenſed", "Times New Roman", "condensed bold", "Narrow", "Swis721 Cn BT", "Swis721 BdCnOul BT", "Noto Sans CN", "Myriad Pro Cond", "Second Hand", "cond_x", "écond", "Zurich Cn BTx"];
 
 // ---- the operations on made-up inputs -----------------------------------------------------------------------------
 

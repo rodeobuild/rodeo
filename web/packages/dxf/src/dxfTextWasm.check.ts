@@ -606,7 +606,7 @@ function imageMap(): Map<string, Uint8Array> {
   }
   byteItems.push(Uint8Array.of(0xef, 0xbb, 0xbf, 0x41), Uint8Array.of(0x41, 0xc3), Uint8Array.of(0xa9, 0x41));
   sameItems("textOf", 36, [byteItems], () => byteItems.map((b) => tsItem(() => textOf(b))));
-  const parts = ["arial", "ARIAL", "Arial", "arialbd", "times", "constructor", "__proto__", "toString", "txt", "TXT", "simplex", "isocp", "isocp2", "isocp12", "extfont1", "extfont", "romans", "hztxt", "Arial Unicode MS", "foo bar", "héllo", "ǆungla", "ßtraße", "\u212Aelvin", "x\ny", "x\u2028y", "stem", "ＡＢ", "a.b", "😀font", "MY FONT", "  ", ""];
+  const parts = ["arial", "ARIAL", "Arial", "arialbd", "times", "constructor", "__proto__", "toString", "txt", "TXT", "simplex", "isocp", "isocp2", "isocp12", "swiss", "swissl", "SWISSC", "swisscb", "swisscl", "swissck", "swisscbo", "extfont1", "extfont", "romans", "hztxt", "Arial Unicode MS", "foo bar", "héllo", "ǆungla", "ßtraße", "\u212Aelvin", "x\ny", "x\u2028y", "stem", "ＡＢ", "a.b", "😀font", "MY FONT", "  ", ""];
   const dirs = ["", "dir/", "dir\\", "C:\\fonts\\", "/x/", "a/b\\c/"];
   const exts = ["", ".ttf", ".TTC", ".otf", ".shx", ".SHX", ".dwg", ".TTF ", "."];
   const names: (string | undefined)[] = [undefined, "", "  ", "\n"];
