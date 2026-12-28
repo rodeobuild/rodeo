@@ -132,6 +132,7 @@ import {
 } from "./compose.ts";
 import { canCut2DSection, canCut3DSection } from "./cutSection.ts";
 import { addSurface, canClipSurface, clipSurface, hasClosedSelection, intersectSurface } from "./surfaces.ts";
+import { canStairOpening, stairOpening } from "./stairOpening.ts";
 import { canCombineIntoSurface, combineIntoSurface } from "./boundary.ts";
 import { canSelectSimilar, isSymbolInstance, selectSameSymbol, selectSimilar } from "./selectSimilar.ts";
 import { canConvertArc, convertArcToRadiusPolyline } from "./radiusPolyline.ts";
@@ -934,6 +935,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Add Surface", why: need.twoClosed, enabled: hasTwoClosed, run: addSurface },
             { label: "Clip Surface", why: need.twoClosed, enabled: canClipSurface, run: clipSurface },
             { label: "Intersect Surface", why: need.twoClosed, enabled: hasTwoClosed, run: intersectSurface },
+            { label: "Stair Opening", why: whyIn("Select a stair first"), enabled: canStairOpening, run: stairOpening },
           ],
         },
         { label: "Combine into Surface", why: whyIn("Select lines or shapes that enclose an area first"), enabled: canCombineIntoSurface, run: combineIntoSurface },
