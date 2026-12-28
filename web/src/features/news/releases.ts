@@ -22,6 +22,55 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-28T12:13:00Z",
+    "match-photo",
+    "Match the 3D view to a photo",
+    `View › Match Photo stands the 3D view where a photo was taken, with the photo behind your model.
+- Drag two lines along X and two along Y, and give one length you know.`,
+    "camera",
+  ),
+  release(
+    "2026-12-28T12:12:00Z",
+    "openscad",
+    "OpenSCAD files open",
+    `Drop an .scad file on the window, or use File › Import › Import OpenSCAD, and it comes in as solids.
+- The converter takes them too.`,
+    "code",
+  ),
+  release(
+    "2026-12-28T12:11:00Z",
+    "align-scatter-stair-opening",
+    "Align, Scatter and Stair Opening",
+    `Move by Points has Align: line an object up by two pairs of points, to scale if you like.
+- Duplicate Array has Scatter: copies over an area, turned at random.
+- Modify › Surfaces › Stair Opening cuts the hole a stair needs in the slab above it.
+- Compose keeps arcs as arcs, and Decompose gives them back.
+- Cutting a hollow solid again, or solids that touch, gives the right shape.
+- A new title block takes the size of its sheet.`,
+    "shapes",
+  ),
+  release(
+    "2026-12-28T12:10:00Z",
+    "views-kept",
+    "Files keep your views",
+    `A Rodeo file keeps its saved views, working planes, georeferencing and render settings.
+- A saved view keeps the clip cube.
+- A SketchUp section plane lying flat comes in as a section on its own sheet.
+- The converter keeps the property sets of an IFC file.`,
+    "viewcube",
+  ),
+  release(
+    "2026-12-28T12:09:00Z",
+    "dxf-keeps-more",
+    "DXF files keep more",
+    `Saved views and see-through objects go into the DXF you export, and curves stay smooth in DXF, PDF, SVG and Rhino.
+- Hatches whose outlines cross fill as AutoCAD fills them.
+- Every copy of a clipped block is cut, with its pictures.
+- Text after an accented letter comes in whole.
+- A sheet viewport set to hidden line or shaded shows the model from where it looks.`,
+    "sheet",
+  ),
+  release(
     "2026-12-28T12:08:00Z",
     "path-traced-specks",
     "Cleaner Path Traced pictures",

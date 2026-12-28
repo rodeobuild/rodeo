@@ -123,6 +123,7 @@ const ARRANGEMENT: readonly MenuSpec[] = [
           "Import OpenCascade BREP…",
           "Import ACIS…",
           "Import CAD Parts…",
+          "Import OpenSCAD…",
           "Import JT…",
           "Import AVEVA RVM…",
           "Import 3D PDF or U3D…",
