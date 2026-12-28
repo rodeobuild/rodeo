@@ -1,6 +1,7 @@
 // View › Match Photo…, the maths: the camera that took a photo, from lines drawn along its edges.
 //
 // Ported from SketchCraft's viewmath/src/photo.rs (MIT License, Copyright (c) 2026 Jason Sutter).
+// The licence's text is in packages/scad/NOTICES.md, which carries it for SketchCraft's code there.
 //
 // Two lines that are parallel along X in the model meet at a vanishing point in the photo; so do two
 // along Y. From those two points, with the photo's middle as the lens axis:
