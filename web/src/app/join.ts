@@ -5,9 +5,12 @@
 // the crossing stays as it is, and a wall running past it stays whole while the other runs into its
 // side. Each object keeps its class and attributes. One undo step.
 
-import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
-import { attempt } from "./commands.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
+import { attempt, setSelection } from "./commands.ts";
 import { moveEnd, pathOf, type CutPath } from "@rodeo.build/geom/cutting";
+import { joinGaps, type JoinPiece } from "@rodeo.build/geom/joinGaps";
+import { isFullArc } from "@rodeo.build/geom/appShapes";
+import { isCircularArc } from "./composeArcs.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
@@ -94,4 +97,53 @@ export function joinSelection(trim: boolean): void {
       }
     }),
   );
+}
+
+/** A selected line or circular arc as a piece AutoCAD's JOIN can take; null for anything else. */
+function pieceOf(o: ObjectInfo): JoinPiece | null {
+  const sh = o.shape;
+  if (!sh) return null;
+  if (sh.kind === "line" && sh.points.length === 2) {
+    const [a, b] = sh.points as [Pt, Pt];
+    return { kind: "line", a: [a.x, a.y, 0], b: [b.x, b.y, 0] };
+  }
+  if (sh.kind === "arc" && sh.center && isCircularArc(sh) && !isFullArc(sh)) {
+    return { kind: "arc", center: [sh.center.x, sh.center.y, 0], radius: sh.rx ?? 0, start: sh.startAngle ?? 0, sweep: sh.sweepAngle ?? 0 };
+  }
+  return null;
+}
+
+/**
+ * AutoCAD's JOIN (the AutoCAD look's JOIN): the first selected line or arc takes the others on its
+ * line or circle, gaps and all, into one line or arc (a circle when arcs cover one). Anything else
+ * goes to Modify > Join. One undo step.
+ */
+export function autocadJoin(): void {
+  const s = store.session;
+  const layerId = store.activeLayerId;
+  if (!s || !layerId) return;
+  const byId = new Map(s.doc.objects(layerId).map((o) => [o.id, o] as const));
+  const picked = [...store.selection]
+    .map((id) => byId.get(id))
+    .filter((o): o is ObjectInfo => o !== undefined && o.parentId === store.editGroupId && !isDerivedId(o.id));
+  const first = picked[0];
+  const firstPiece = first ? pieceOf(first) : null;
+  const others: { id: string; piece: JoinPiece }[] = [];
+  for (const o of picked.slice(1)) {
+    const piece = pieceOf(o);
+    if (piece) others.push({ id: o.id, piece });
+  }
+  const joined = firstPiece && first ? joinGaps(firstPiece, others.map((x) => x.piece)) : null;
+  if (!first || !joined) {
+    joinSelection(true);
+    return;
+  }
+  const { piece } = joined;
+  const shape: NewShape =
+    piece.kind === "line"
+      ? { kind: "line", a: { x: piece.a[0], y: piece.a[1] }, b: { x: piece.b[0], y: piece.b[1] } }
+      : { kind: "arc", center: { x: piece.center[0], y: piece.center[1] }, radius: piece.radius, startAngle: piece.start, sweepAngle: piece.sweep };
+  const ids = [first.id, ...joined.used.map((k) => (others[k] as { id: string }).id)];
+  const r = attempt("Join", (sess) => sess.replaceObjects(ids, [shape]));
+  if (r) setSelection(r.value);
 }

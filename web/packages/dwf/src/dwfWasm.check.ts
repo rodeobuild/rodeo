@@ -4,8 +4,7 @@
 // On DWF and DWFx files made up here (every header, manifest and descriptor shape, W2D streams of every opcode in random
 // order, damaged and cut files, XPS pages with path data of random tokens), on path data made of random tokens, on the
 // DWF_SAMPLES folder (default: ~/Desktop/openvwx-scratch/version-samples/dwf; its files are counted, never named), on a
-// 60,000-polyline sheet, timed, and on an XPS page nested 1,100 deep, which must trap in Rust on purpose and still read in
-// TypeScript. Set DWF_WASM_ROUNDS for more made-up files (default 1). `npx tsx scripts/rust.ts check` makes sure dwf.wasm
+// 60,000-polyline sheet, timed, and on an XPS page nested 1,100 deep, which both read with the deep subtree skipped. Set DWF_WASM_ROUNDS for more made-up files (default 1). `npx tsx scripts/rust.ts check` makes sure dwf.wasm
 // was built from the Rust as it is.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -378,11 +377,11 @@ if (existsSync(folder)) {
 {
   const deep = `<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" Width="96" Height="96">${"<Canvas>".repeat(1100)}${"</Canvas>".repeat(1100)}</FixedPage>`;
   const file = zipFiles([["Pages/1.fpage", enc(deep)]]);
-  const rust = run(() => wasm.strict(1, [file]));
-  check("trap" in rust, "an XPS page nested 1,100 deep traps in dwf.wasm, as it should");
-  const viaIndex = run(() => readDwfWasm(file));
+  const rust = run(() => withPages(wasm.strict(1, [file]) as Wire));
   const ts = run(() => readDwfTs(file));
-  check(differ(viaIndex, ts) === "", "the same page, read through the module's fallback, reads as read.ts reads it");
+  check(differ(rust, ts) === "", "an XPS page nested 1,100 deep reads the same in dwf.wasm and read.ts: the deep subtree is skipped in both");
+  const viaIndex = run(() => readDwfWasm(file));
+  check(differ(viaIndex, ts) === "", "the same page, read through the module, reads as read.ts reads it");
 }
 
 // ---- the module's readers (readDwfWasm, parseDwfWasm) against read.ts; index.ts's readers are read.ts's, module or not ----

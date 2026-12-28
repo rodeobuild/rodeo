@@ -282,5 +282,24 @@ if (folder) {
   for (const row of rows) console.log(row);
 }
 
+// a DWFx page nested far past the cap: the deep part is skipped and counted, the shallow paths still read
+{
+  const deep = 4000;
+  const page = `<?xml version="1.0" encoding="utf-8"?><FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" Width="96" Height="96"><Canvas><Path Data="M 0,0 L 10,0 L 10,10 Z" Fill="#FF00FF00"/>${"<Canvas>".repeat(deep)}<Path Data="M 0,0 L 50,50" Stroke="#FF000000"/>${"</Canvas>".repeat(deep)}</Canvas></FixedPage>`;
+  const deepDwfx = zipFiles([
+    ["[Content_Types].xml", enc(DWFX_CT)],
+    ["FixedDocumentSequence.fdseq", enc(FDSEQ)],
+    ["Documents/1/FixedDocument.fdoc", enc(FDOC)],
+    ["Documents/1/Pages/1.fpage", enc(page)],
+  ]);
+  const r = readDwf(deepDwfx);
+  const p = r.pages[0]!;
+  check(r.pages.length === 1 && p.entities.length === 1, "a DWFx page nested 4000 deep reads: its shallow path is there, the deep one is left out");
+  check(Object.keys(p.skipped).some((k) => /nested too deep/.test(k)), "the deep subtree is counted as skipped, not refused");
+}
+
+// a DWF whose records run past its end is refused as damaged, in plain words
+check(refuses(() => readDwf(new Uint8Array([0x50, 0x4b, 3, 4, ...new Array(40).fill(0)])), /damaged|isn't a zip|zip/), "a package that is short is refused, not crashed on");
+
 console.log(failures === 0 ? "all DWF checks passed" : `${failures} DWF check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

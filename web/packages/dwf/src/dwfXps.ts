@@ -323,6 +323,12 @@ export interface XpsPageOut {
 }
 
 /**
+ * How deeply Canvas and unknown elements may nest. A subtree nested past it is skipped and counted, not read:
+ * real pages nest a few levels, and a page nested thousands deep would overrun the stack. Rust's xps.rs has the same cap.
+ */
+export const MAX_XPS_DEPTH = 64;
+
+/**
  * Reads one FixedPage. `base` maps the page's XPS units to millimetres with the sheet's centre at 0, 0 and Y up; each
  * element's own transform and its Canvas.Left and Canvas.Top are composed on top of it.
  */
@@ -331,7 +337,11 @@ export function readXpsPage(page: XmlNode, base: Affine, layer: string): XpsPage
   const skipped: Skipped = {};
   let paths = 0;
   let glyphs = 0;
-  const visit = (node: XmlNode, m: Affine): void => {
+  const visit = (node: XmlNode, m: Affine, depth: number): void => {
+    if (depth > MAX_XPS_DEPTH) {
+      count(skipped, "XPS element nested too deep");
+      return;
+    }
     for (const child of node.children) {
       if (child.name.includes(".")) {
         // a property element (Canvas.RenderTransform, Path.Fill): its element is handled by its parent
@@ -339,7 +349,7 @@ export function readXpsPage(page: XmlNode, base: Affine, layer: string): XpsPage
       }
       const local = mulAffine(m, mulAffine(translateOf(child), renderTransform(child)));
       if (child.name === "Canvas") {
-        visit(child, local);
+        visit(child, local, depth + 1);
       } else if (child.name === "Path") {
         paths++;
         drawPath(child, local, entities, skipped, layer);
@@ -348,12 +358,12 @@ export function readXpsPage(page: XmlNode, base: Affine, layer: string): XpsPage
         drawGlyphs(child, local, entities, skipped, layer);
       } else {
         count(skipped, `XPS ${child.name} element`);
-        visit(child, local);
+        visit(child, local, depth + 1);
       }
     }
   };
   // the page itself: a FixedPage holds its Canvas (and any property children it has, not used here)
-  visit(page, base);
+  visit(page, base, 0);
   return { entities, skipped, paths, glyphs };
 }
 

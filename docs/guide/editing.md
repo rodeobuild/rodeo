@@ -341,11 +341,11 @@ An L's inner lines round at the radius and its outer ones a width further out, a
 
 ### Compose
 
-**Compose** joins lines, polylines and arcs that meet end to end into a polyline (or a polygon when the chain closes).
+**Compose** joins lines, polylines and arcs that meet end to end into a polyline (or a polygon when the chain closes). Arcs stay arcs: **Decompose** gives them back as arcs.
 
 ### Decompose
 
-**Decompose** breaks shapes into their edges.
+**Decompose** breaks shapes into their edges (a polyline's arcs come back as arcs).
 
 ### Converting to polygons and lines
 

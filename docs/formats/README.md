@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-87 pages, 4764 parts: 731 ✅, 2919 🟡, 430 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+87 pages, 4765 parts: 731 ✅, 2919 🟡, 431 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -140,7 +140,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [U3D and PRC (3D in PDF)](u3d.md) | 48 | 5 | 24 | 1 | 18 | 10% | 60% | 2026-12-07 | A PRC file with tessellation (a CAD export: SolidWorks, Creo, Inventor, or NIST's PMI 3D PDFs). Then `prc.ts`… |
 | [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-08 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
-| [DWF (.dwf, .dwfx)](dwf.md) | 31 | 15 | 5 | 7 | 4 | 48% | 65% | 2026-12-07 | Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅. |
+| [DWF (.dwf, .dwfx)](dwf.md) | 32 | 15 | 5 | 8 | 4 | 47% | 63% | 2026-12-07 | Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅. |
 
 ### Survey, GIS and point clouds
 

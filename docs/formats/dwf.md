@@ -71,7 +71,8 @@ Code: `web/packages/dwf/src/dwfXps.ts`
 - [x] ✅ **Page size and units** — DWFx — Rodeo: reads — XPS units are 1/96 inch, Y down; a 1-inch test page is checked
 - [ ] 🟡 **Path** — DWFx — Rodeo: reads — `Data` mini-language (M L H V C Q S A Z, F0/F1, relative lowercase); arcs by SVG endpoint parameterisation, capped at 1024 steps; `Fill` and `Stroke` as `#AARRGGBB` with `StrokeThickness`. Brushes other than a solid colour are skipped and counted. Fill rule F1 (nonzero) is drawn as even-odd
 - [ ] 🟡 **Glyphs** — DWFx — Rodeo: reads — `OriginX`, `OriginY`, `FontRenderingEmSize`, `UnicodeString`; drawn in the default font, with cap height 0.72 em. `Indices` and `FontUri` are ignored; embedded obfuscated `.odttf` fonts are not decoded
-- [ ] 🟡 **Canvas** — DWFx — Rodeo: reads — `Canvas.RenderTransform` and `Left`/`Top` offsets applied (checked: Left 10, Top 20). The canvas `Name` (`dwfresource_N`) is not used as a layer
+- [ ] 🟡 **Canvas** — DWFx — Rodeo: reads — `Canvas.RenderTransform` and `Left`/`Top` offsets applied (checked: Left 10, Top 20). The canvas `Name` (`dwfresource_N`) is not used as a layer. Canvases nested more than 64 deep are skipped and counted (a page nested 4,000 deep reads its shallow paths; the Rust and TypeScript readers agree, `dwfWasm.check.ts`)
+- [ ] 🟠 **Damaged records** — DWF 6, DWFx — Rodeo: refused — a DataView read past the end of the file is refused as "this DWF is damaged"; not yet checked against a real damaged file (none in the corpus).
 - [ ] ⬜ **Image, gradient and clip elements** — DWFx — Rodeo: — — not read; counted as skipped where they are met in a `Path`
 
 ### 3D content (eModel, W3D, HSF)

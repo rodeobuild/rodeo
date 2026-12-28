@@ -12,6 +12,7 @@ import { AREA, CANCEL, dim, LIST, MAKE2D, ORTHO, REGEN } from "./extra.ts";
 import { appContext } from "../ext.ts";
 import { orthoOn, setOrtho } from "../ortho.ts";
 import { rodeoPanel } from "./rodeoKit.ts";
+import { autocadJoin } from "../join.ts";
 import "./autocad.css";
 
 /** A tool as a command. */
@@ -113,7 +114,7 @@ const commandLine: CommandLineSpec = {
     ARRAY: { select: "Select objects:", do: m("Edit › Duplicate Array…") },
     ERASE: { select: "Select objects:", do: m("Edit › Delete") },
     EXPLODE: { select: "Select objects:", do: m("Modify › Decompose") },
-    JOIN: { select: "Select source object or multiple objects to join at once:", do: m("Modify › Join › Join") },
+    JOIN: { select: "Select source object or multiple objects to join at once:", do: { run: autocadJoin } },
     GROUP: { select: "Select objects:", do: m("Modify › Group") },
     UNGROUP: { select: "Select objects:", do: m("Modify › Ungroup") },
     BLOCK: { select: "Select objects:", do: m("Modify › Create Symbol…") },
