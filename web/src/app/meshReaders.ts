@@ -6,6 +6,7 @@
 import { decodeText as objText } from "@rodeo.build/format";
 import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { loadCsgWasm } from "./csgWasm.ts";
+import { dracoWasm } from "./dracoLoader.ts";
 import { withWasm } from "./formatWasm.ts";
 
 export interface MeshReader {
@@ -72,7 +73,7 @@ export const MESH_READERS = {
   gltf: {
     module: "gltf",
     beside: { like: /\.(bin|png|jpe?g|gif|webp|bmp)$/i, lower: true },
-    read: async (bytes, _name, files) => (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes, files),
+    read: async (bytes, _name, files) => (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm()),
   },
   // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map beside it, as an OBJ's are
   "3ds": {
@@ -124,10 +125,7 @@ export const MESH_READERS = {
   "3dtiles": {
     module: "3dtiles",
     beside: { like: /\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i },
-    read: async (bytes, name, files) => {
-      const tiles = await withWasm(import("@rodeo.build/3dtiles"), "3dtiles");
-      return isZip(name) ? tiles.readTiles3dZip(bytes, name) : tiles.readTiles3d(bytes, name, files);
-    },
+    read: async (bytes, name, files) => (await withWasm(import("@rodeo.build/3dtiles"), "3dtiles")).readTiles3dFile(bytes, name, files, dracoWasm()),
   },
   lwo: { module: "lwo", beside: { like: PICTURES }, read: async (bytes, name, files) => (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name, files) },
   houdini: { module: "houdini", read: async (bytes, name) => (await withWasm(import("@rodeo.build/houdini"), "houdini")).readHoudiniGeo(bytes, name) },
@@ -163,7 +161,7 @@ export const MESH_READERS = {
     },
   },
   // an Esri scene layer package: a projected layer far from 0 is moved to the origin, as a survey is
-  i3s: { read: async (bytes, name) => nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name)) },
+  i3s: { read: async (bytes, name) => nearOrigin(await (await import("@rodeo.build/i3s")).readI3sFile(bytes, name, dracoWasm())) },
   // the attribute file (.att) beside it, found by its base name in any case
   rvm: {
     module: "rvm",

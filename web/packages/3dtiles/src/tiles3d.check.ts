@@ -8,6 +8,8 @@
 
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
+import { createRequire } from "node:module";
+import { readTiles3dFile } from "./index.ts";
 import { readTiles3d } from "./read.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
@@ -381,6 +383,37 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
     threw = true;
   }
   check(threw, "not a 3D Tiles file: refused");
+}
+
+// ---- Draco geometry: refused until the decoder is started, which readTiles3dFile does ----
+{
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m: any = await createRequire(import.meta.url)("draco3d").createEncoderModule({});
+  const mesh = new m.Mesh();
+  const builder = new m.MeshBuilder();
+  builder.AddFacesToMesh(mesh, 2, new Uint32Array([0, 1, 2, 1, 3, 2]));
+  const id = builder.AddFloatAttributeToMesh(mesh, m.POSITION, 4, 3, new Float32Array([0, 0, 0, 4, 0, 0, 0, 30, 0, 4, 30, 0]));
+  const out = new m.DracoInt8Array();
+  const n = new m.Encoder().EncodeMeshToDracoBuffer(mesh, out);
+  const drc = Uint8Array.from({ length: n }, (_, i) => out.GetValue(i) & 255);
+  const DRACO = "KHR_draco_mesh_compression";
+  const glb = glbPack(
+    JSON.stringify({
+      asset: { version: "2.0" },
+      extensionsUsed: [DRACO],
+      extensionsRequired: [DRACO],
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, extensions: { [DRACO]: { bufferView: 0, attributes: { POSITION: id } } } }] }],
+      accessors: [{ componentType: 5126, count: 4, type: "VEC3" }, { componentType: 5123, count: 6, type: "SCALAR" }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: drc.length }],
+      buffers: [{ byteLength: drc.length }],
+    }),
+    drc,
+  );
+  const f = await readTiles3dFile(b3dm(glb, { RTC_CENTER: [100, 0, 0] }), "packed.b3dm");
+  const b = bounds(f);
+  check(modelFaces(f) === 2 && near(b.min[0], 100, 0.01) && near(b.max[0], 104, 0.01) && near(b.max[2], 30, 0.01) && !(f.warnings ?? []).some((w) => /draco/i.test(w)), `Draco b3dm: its two faces, 30 m high at x 100 (got ${modelFaces(f)}, ${b.min[0]}..${b.max[0]}, ${JSON.stringify(f.warnings)})`);
 }
 
 // ---- the public samples ----

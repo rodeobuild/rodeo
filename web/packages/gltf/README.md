@@ -24,7 +24,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| glTF 1.0 | `"version": "1.0"` | — | — | retired |
+| glTF 1.0 | `"version": "1.0"` | yes | — | brought up to 2.0 as it opens: meshes, colours, pictures and cameras; its shaders and animations are left out |
 | glTF 2.0 | `"version": "2.0"` | yes | partly |  |
 <!-- versions:end -->
 

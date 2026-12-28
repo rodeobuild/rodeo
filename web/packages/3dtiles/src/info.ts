@@ -11,7 +11,7 @@ export const tiles3dSpec: FormatSpec = {
   extensions: ["b3dm", "i3dm", "pnts", "cmpt"],
   mime: "application/octet-stream",
   versions: [
-    versionRow("1.0", "3D Tiles 1.0", 2019, "b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0", "part", "no", "Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read"),
+    versionRow("1.0", "3D Tiles 1.0", 2019, "b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0", "part", "no", "Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF is decoded; batch tables and point colours are not read"),
     versionRow("1.1", "3D Tiles 1.1", 2022, "glTF (.glb) content under a tileset.json with asset.version 1.1", "part", "no", "Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not"),
   ],
   // a tile starts with its four-letter magic: b3dm, i3dm, pnts or cmpt

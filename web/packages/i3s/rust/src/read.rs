@@ -533,8 +533,9 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
             continue;
         }
 
-        // a mesh's geometry: pages name it through the layer's geometry definitions (buffer 0 is the uncompressed one the
-        // spec requires); an index document names it by href, with the layer's default schema and its header
+        // a mesh's geometry: pages name it through the layer's geometry definitions, whose buffers are the resource's files
+        // in order (0.bin is the uncompressed one the spec requires; a Draco one is left to read.ts, which index.ts reads such
+        // a layer with); an index document names it by href, with the layer's default schema and its header
         let data: Option<Vec<u8>>;
         let offset: f64;
         let vertex_count: f64;
@@ -562,11 +563,7 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
                 None | Some(J::Null) => key.clone(),
                 Some(v) => string_of(v),
             };
-            let def_text = match get(&geo, "definition")? {
-                None | Some(J::Null) => u("0"),
-                Some(v) => string_of(v),
-            };
-            let path = cat(&[&u("nodes/"), &resource, &u("/geometries/"), &def_text, &u(".bin")]);
+            let path = cat(&[&u("nodes/"), &resource, &u("/geometries/0.bin")]);
             data = entries_resource(&reader, &path)?;
             offset = number_or_zero(get(&buffer, "offset")?);
             // the node's count, or the buffer's own header when the node has none (some 1.8 leaves)
@@ -576,12 +573,12 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
             };
             let given = number_or_zero(get(&geo, "vertexCount")?);
             vertex_count = (if given != 0.0 && !given.is_nan() { given } else { header_count }).floor();
-            // a Draco-compressed file starts with the "DRAC" magic (a 1.8 file can hold only that, under an uncompressed definition)
-            if let Some(d) = &data {
-                if d.len() >= 4 && d[..4] == b"DRAC"[..] {
-                    skip(&mut skipped, u("Draco-compressed node"));
-                    continue;
-                }
+            // Draco data (its "DRAC" magic) in the uncompressed buffer's place, or in the second file when the first is missing
+            // (a 1.8 file can hold only that, under an uncompressed definition)
+            let draco = |d: &Option<Vec<u8>>| d.as_ref().is_some_and(|d| d.len() >= 4 && d[..4] == b"DRAC"[..]);
+            if draco(&data) || (data.is_none() && draco(&entries_resource(&reader, &cat(&[&u("nodes/"), &resource, &u("/geometries/1.bin")]))?)) {
+                skip(&mut skipped, u("Draco-compressed node"));
+                continue;
             }
             if truthy(get(&mesh, "material")?) {
                 textured += 1.0;

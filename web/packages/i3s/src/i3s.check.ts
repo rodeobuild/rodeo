@@ -8,7 +8,10 @@
 import { gzipSync } from "node:zlib";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { createRequire } from "node:module";
+import { readI3sFile } from "./index.ts";
 import { readI3s } from "./read.ts";
+import { wasm } from "./wasm.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
@@ -225,6 +228,40 @@ const dracoPackage = zipOf({
     message = e instanceof Error ? e.message : String(e);
   }
   check(message.includes("Draco-compressed node"), `compressed mesh: counted and refused (${message})`);
+}
+
+// 5b. a layer whose nodes use its second geometry definition: a definition's buffers are the resource's files in order, so the
+// uncompressed one is 0.bin whichever definition it is (1.bin is the Draco one), and a node with only that is decoded
+{
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m: any = await createRequire(import.meta.url)("draco3d").createEncoderModule({});
+  const encoder = new m.Encoder();
+  const builder = new m.MeshBuilder();
+  const mesh = new m.Mesh();
+  const at = new Float32Array([0, 0, 0, 4, 0, 0, 0, 3, 0, 4, 3, 1]);
+  builder.AddFacesToMesh(mesh, 2, new Uint32Array([0, 1, 2, 1, 3, 2]));
+  builder.AddFloatAttributeToMesh(mesh, m.POSITION, 4, 3, at);
+  const packed = new m.DracoInt8Array();
+  const n = encoder.EncodeMeshToDracoBuffer(mesh, packed);
+  const drc = Uint8Array.from({ length: n }, (_, i) => packed.GetValue(i) & 255);
+  const flat = new Uint8Array(new Float32Array([0, 1, 2, 1, 3, 2].flatMap((v) => [...at.subarray(3 * v, 3 * v + 3)])).buffer);
+  const node = (index: number, x: number): Json => ({ index, obb: { center: [x, 0, 0], halfSize: [5, 5, 5], quaternion: [0, 0, 0, 1] }, children: [], mesh: { geometry: { definition: 1, resource: index, vertexCount: 6 } } });
+  const buffers = [{ offset: 0, position: { type: "Float32", component: 3 } }, { compressedAttributes: { encoding: "draco", attributes: ["position"] } }];
+  const slpk = zipOf({
+    "3dSceneLayer.json": json({ layerType: "3DObject", spatialReference: { wkid: 3301 }, store: { version: "1.8", index: { nodesPerPage: 64 } }, geometryDefinitions: [{ geometryBuffers: buffers }, { geometryBuffers: buffers }] }),
+    "nodepages/0.json": json({ nodes: [{ index: 0, obb: { center: [0, 0, 0], halfSize: [50, 50, 50], quaternion: [0, 0, 0, 1] }, children: [1, 2] }, node(1, 100), node(2, 200)] }),
+    "nodes/1/geometries/0.bin": flat,
+    "nodes/1/geometries/1.bin": drc,
+    "nodes/2/geometries/1.bin": drc,
+  });
+  for (const on of [false, true]) {
+    await wasm.use(on ? readFileSync(new URL("../i3s.wasm", import.meta.url)) : null);
+    const f = await readI3sFile(slpk, "two.slpk");
+    const area = (p: MeshPart): number => facesOf(p).reduce((s, q) => s + Math.hypot((q[4] - q[1]) * (q[8] - q[2]) - (q[5] - q[2]) * (q[7] - q[1]), (q[5] - q[2]) * (q[6] - q[0]) - (q[3] - q[0]) * (q[8] - q[2]), (q[3] - q[0]) * (q[7] - q[1]) - (q[4] - q[1]) * (q[6] - q[0])) / 2, 0);
+    const [one, two] = [...f.parts].sort((a, b) => Math.min(...a.xyz) - Math.min(...b.xyz));
+    check(f.parts.length === 2 && faceCount(one) === 2 && faceCount(two) === 2 && near(area(one), area(two), 0.01) && Object.keys(f.skipped).length === 0, `second definition: a node from its 0.bin and one from its Draco 1.bin (${on ? "module, then TypeScript" : "TypeScript"}; ${JSON.stringify(f.skipped)})`);
+  }
+  await wasm.use(null);
 }
 
 // 6. the files that must be refused

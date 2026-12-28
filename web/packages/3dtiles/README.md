@@ -23,7 +23,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| 3D Tiles 1.0 | `b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0` | partly | — | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read |
+| 3D Tiles 1.0 | `b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0` | partly | — | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF is decoded; batch tables and point colours are not read |
 | 3D Tiles 1.1 | `glTF (.glb) content under a tileset.json with asset.version 1.1` | partly | — | Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not |
 <!-- versions:end -->
 

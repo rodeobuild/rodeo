@@ -39,6 +39,7 @@
     "cadkit-wasm": "0.5.8",
     "dictionary-en": "4.0.0",
     "dictionary-en-gb": "3.0.0",
+    "draco3d": "1.5.9",
     "earcut": "3.0.1",
     "fzstd": "^0.1.1",
     "gifenc": "^1.0.3",

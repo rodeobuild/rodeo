@@ -54,7 +54,9 @@ const MAX_DEPTH: usize = 64;
 /// the most nodes one walk of the tree places or counts (read.ts's MAX_NODE_VISITS): a cycle or shared children are cut here
 const MAX_NODE_VISITS: usize = 1 << 22;
 /// the extensions a file may require and this reader applies or ignores; any other required one is refused
-const ACCEPTED_REQUIRED: [&str; 6] = ["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"];
+const ACCEPTED_REQUIRED: [&str; 4] = ["KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"];
+/// those that change how a surface looks or moves, never its shape: read or left out, but no reason to refuse the file
+const LOOKS_ONLY: [&str; 9] = ["KHR_materials_", "KHR_texture_", "KHR_technique", "KHR_animation", "KHR_lights_", "KHR_xmp", "EXT_texture_", "EXT_lights_", "MSFT_texture_"];
 /// the meshopt compression a buffer view may carry
 const MESHOPT: [&str; 2] = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
 /// the image types a texture comes in with
@@ -1302,7 +1304,8 @@ impl<'a> Reader<'a> {
         let mut made: Option<usize> = None;
         let mime_show = mime_text.as_ref().map(|m| lossy(m)).unwrap_or_else(|| "of no known type".to_string());
         if image.is_none() {
-            self.warn(u("a texture has no image"));
+            let ktx2 = truthy(get(get_opt(t, "extensions").unwrap_or(&J::Null), "KHR_texture_basisu"));
+            self.warn(u(if ktx2 { "a texture's image is KTX2, not read" } else { "a texture has no image" }));
         } else if image_uri.is_some_and(|uri| !uri.starts_with(&u("data:"))) && beside.is_none() {
             let uri = image_uri.unwrap_or(&[]);
             self.warn(cat(&[&u("a texture's image is in a separate file ("), uri, &u("), not given with the .gltf")]));
@@ -1971,7 +1974,7 @@ fn parse_inner<'a, T>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>
         .unwrap_or(&[])
         .iter()
         .filter_map(|e| text(Some(e)))
-        .filter(|e| !ACCEPTED_REQUIRED.iter().any(|a| is(e, a)))
+        .filter(|e| !ACCEPTED_REQUIRED.iter().any(|a| is(e, a)) && !LOOKS_ONLY.iter().any(|p| e.starts_with(&u(p))))
         .map(lossy)
         .collect();
     if !needs.is_empty() {

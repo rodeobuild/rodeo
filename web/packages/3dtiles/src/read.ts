@@ -4,9 +4,10 @@
 // tileset (a content that is another tileset.json) is walked too. Tiles are usually earth-centred (ECEF, metres): the
 // model is moved so its centre sits at the origin with east, north and up along x, y and z, which is what buildings
 // need to stand up. Specs: 3D Tiles 1.0 (github.com/CesiumGS/3d-tiles, specification/TileFormats) and the glTF y-up to
-// z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
+// z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is
+// decoded once its decoder is started (index.ts's readTiles3dFile does).
 
-import { parseGltf } from "@rodeo.build/gltf";
+import { dracoLoaded, parseGltf } from "@rodeo.build/gltf";
 import { CLOUD_POINTS_MAX, cloudStride, unfoldTree, type MeshCloud, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { unzip } from "@rodeo.build/codecs";
@@ -300,7 +301,7 @@ function readB3dm(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
   const rtc = vec3(ft.RTC_CENTER) ?? [0, 0, 0];
   const glb = bytes.subarray(glbStart, Math.min(byteLength || bytes.length, bytes.length));
   if (magicOf(glb) !== "glTF") throw new Error(`${path}: the b3dm holds no binary glTF`);
-  if (glbUsesExtension(glb, "KHR_draco_mesh_compression")) ctx.warnings.push(`${path}: Draco-compressed glTF is not decoded`);
+  if (!dracoLoaded() && glbUsesExtension(glb, "KHR_draco_mesh_compression")) ctx.warnings.push(`${path}: Draco-compressed glTF is not decoded`);
   const gltf = parseGltf(glb);
   addGltf(gltf, mul(m, mul(translation(rtc[0], rtc[1], rtc[2]), turnOf(gltf, ctx))), ctx);
 }
@@ -323,7 +324,7 @@ function readI3dm(bytes: Uint8Array, path: string, m: Mat, ctx: Ctx): void {
   const body = bytes.subarray(bodyStart, Math.min(byteLength || bytes.length, bytes.length));
   let gltf: MeshFile | null = null;
   if (format === 1) {
-    if (glbUsesExtension(body, "KHR_draco_mesh_compression")) ctx.warnings.push(`${path}: Draco-compressed glTF is not decoded`);
+    if (!dracoLoaded() && glbUsesExtension(body, "KHR_draco_mesh_compression")) ctx.warnings.push(`${path}: Draco-compressed glTF is not decoded`);
     gltf = parseGltf(body);
   } else {
     const uri = decoder.decode(body).replace(/\0+$/, "").trim();

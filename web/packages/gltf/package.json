@@ -1,7 +1,7 @@
 {
   "name": "@rodeo.build/gltf",
   "version": "0.1.2",
-  "description": "Read and write glTF 2.0 (.glb and .gltf): meshes, materials, textures, lights, cameras and meshopt compression. No DOM, no Node APIs for the reader.",
+  "description": "Read glTF 1.0 and 2.0 and write 2.0 (.glb and .gltf): meshes, materials, textures, lights, cameras, meshopt and Draco compression. No DOM, no Node APIs for the reader.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -27,7 +27,8 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.1",
     "@rodeo.build/format": "0.2.1",
-    "@rodeo.build/vwx": "0.2.1"
+    "@rodeo.build/vwx": "0.2.1",
+    "draco3d": "1.5.9"
   },
   "devDependencies": {
     "three": "0.188.0"

@@ -62,7 +62,7 @@ Code: `web/packages/3dtiles/src/read.ts` (`readB3dm`, `readI3dm`, `readContent`,
 - [x] ✅ **Embedded binary glTF (b3dm, i3dm, glb content)** — 1.0 and 1.1 — Rodeo: reads — read by `parseGltf`: meshes, node transforms, materials' colours, textures (as `MeshTexture`), lines and points (their tree)
 - [x] ✅ **glTF y-up to z-up turn** — 1.0 and 1.1 — Rodeo: reads — (x, y, z) goes to (x, -z, y) before the tile transform, as the spec's core-y-up-to-z-up gives it. Checked on the public BoundingBoxTests: each box lands at the bounds its file name gives (`0_2_0-1_4_1` is x 0 to 1, y 2 to 4, z 0 to 1), so z is up
 - [ ] 🟡 **asset.gltfUpAxis "Z"** — 1.1 — Rodeo: reads — no turn is applied; no public file uses it
-- [ ] ⬜ **KHR_draco_mesh_compression (Draco glTF)** — 1.0 and 1.1 — Rodeo: — — not decoded: its primitives are counted as skipped with a warning, and the rest of the tile is read. No decoder is added
+- [x] ✅ **KHR_draco_mesh_compression (Draco glTF)** — 1.0 and 1.1 — Rodeo: reads — a tileset or tile with Draco glTF is read again with the decoder started (`readTiles3dFile`; the glTF package's `draco.ts`); checked on a made-up b3dm, no public Draco tileset read yet
 - [ ] 🟡 **Textures and UVs inside tile glTF** — 1.0 and 1.1 — Rodeo: reads — through `parseGltf`, carried as `MeshTexture`; not checked on a tile
 - [ ] ⬜ **glTF extensions 3DTILES_metadata, EXT_structural_metadata, EXT_mesh_features, CESIUM_primitive_outline** — 1.1 — Rodeo: — — not read; the samples under the repo's `glTF/` folder are named for them; not fetched
 - [ ] 🟠 **Instance `EXT_mesh_gpu_instancing` inside a glTF** — 1.1 — Rodeo: — — parseGltf reads it as far as it does; not checked on a tile
@@ -116,4 +116,4 @@ Code: `web/packages/3dtiles/src/read.ts` (`readPnts`), shape from `web/packages/
 2. Find a public i3dm with NORMAL_UP and NORMAL_RIGHT (or the oct form) and a public `.cmpt`, and check the instance orientation and the composite against them (moves the orientation and cmpt lines to ✅).
 3. Read the pnts colours (RGBA, RGB, RGB565, CONSTANT_RGBA) once Rodeo has a point object that shows them (moves the colour lines).
 4. Read the batch table (BATCH_LENGTH and the per-feature properties) into the parts' Object Info (moves the batch table line).
-5. Decide on a Draco decoder for `KHR_draco_mesh_compression` (the Draco lines), or keep it counted.
+5. Read a public tileset whose tiles are Draco-compressed (only a made-up b3dm has been).

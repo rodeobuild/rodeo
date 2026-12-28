@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4793 parts: 742 ✅, 2931 🟡, 433 🟠, 687 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4793 parts: 746 ✅, 2930 🟡, 433 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -110,7 +110,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Autodesk FBX (.fbx)](fbx.md) | 92 | 32 | 40 | 4 | 16 | 35% | 78% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [glTF (.glb, .gltf)](glb.md) | 86 | 6 | 68 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
+| [glTF (.glb, .gltf)](glb.md) | 86 | 8 | 66 | 5 | 7 | 9% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
 | [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |
 | [Houdini geometry (.geo, .bgeo)](houdini.md) | 60 | 44 | 8 | 7 | 1 | 73% | 87% | 2026-12-07 | Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples),… |
 | [Collada (.dae)](dae.md) | 58 | 1 | 46 | 2 | 9 | 2% | 81% | 2026-12-08 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
@@ -118,7 +118,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 47 | 14 | 27 | 0 | 6 | 30% | 87% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the first decision was to divide by `w`, but Blender 4.4 ignores `w`, and… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 44 | 2 | 28 | 11 | 3 | 5% | 68% | 2026-12-07 | Read a conforming X3D 4.0 file with geometry, not a lower-case one (the coxeter solids need their tags capita… |
 | [3D Studio (.3ds)](3ds.md) | 42 | 2 | 24 | 2 | 14 | 5% | 62% | 2026-12-08 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
-| [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 17 | 10 | 4 | 10 | 41% | 66% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
+| [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 18 | 10 | 4 | 9 | 44% | 68% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
 | [AVEVA RVM plant model (.rvm, with its .att)](rvm.md) | 35 | 19 | 12 | 3 | 1 | 54% | 89% | 2026-12-07 | Find a licensed public RVM with a version 3 group, an OBST or INSU, a snout, a sphere or an elliptical dish,… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
 | [PLY (.ply)](ply.md) | 33 | 7 | 19 | 4 | 3 | 21% | 79% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
@@ -152,7 +152,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [LAS and LAZ (.las, .laz)](las.md) | 50 | 28 | 15 | 5 | 2 | 56% | 86% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
-| [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 9 | 8 | 3 | 9 | 31% | 59% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |
+| [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 10 | 9 | 2 | 8 | 34% | 66% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 21 | 4 | 1 | 10% | 83% | 2026-12-07 | Find a public LandXML file with a grid surface (a Civil 3D, 12d or OpenRoads surface export), then prove the… |
 | [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
 | [CityJSON (.city.json, .cityjson, .city.jsonl)](cityjson.md) | 16 | 5 | 10 | 0 | 1 | 31% | 94% | 2026-12-09 | The Rust reader (operation 3) is routed for every text, with no size gate (line `Performance`, 2026-12-15 fig… |

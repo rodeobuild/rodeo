@@ -5,7 +5,7 @@
 // Positions are offsets from the node's centre in the vertex CRS: metres for a projected layer (its own CRS); for a
 // geographic layer (vertexCRS EPSG 4326) x and y are degrees of longitude and latitude and z is metres of height, and
 // they are moved to a local east-north-up frame at the root node's centre.
-// Not read yet, and counted: LEPCC point clouds (encoding lepcc-xyz), Draco-compressed meshes. Textures are not applied
+// Not read yet, and counted: LEPCC point clouds (encoding lepcc-xyz). Textures are not applied
 // (counted in the notes); feature colours are not read.
 // Spec: github.com/Esri/i3s-spec (docs/1.10 and docs/2.0: 3DSceneLayer, nodePage, geometryBuffer, obb).
 
@@ -81,7 +81,7 @@ function skip(skipped: Record<string, number>, kind: string, n = 1): void {
  * east-north-up frame at the root node's centre; a projected layer keeps its own coordinates (the import moves a far
  * model's middle to the origin, as for the XML readers).
  */
-export function readI3s(bytes: Uint8Array, name: string): MeshFile {
+export function readI3s(bytes: Uint8Array, name: string, draco?: (packed: Uint8Array) => Float32Array | null): MeshFile {
   let entries: Map<string, () => Uint8Array>;
   try {
     entries = unzip(bytes);
@@ -235,8 +235,9 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       continue;
     }
 
-    // a mesh's geometry: pages name it through the layer's geometry definitions (buffer 0 is the uncompressed one the
-    // spec requires); an index document names it by href, with the layer's default schema and its header
+    // a mesh's geometry: pages name it through the layer's geometry definitions, whose buffers are the resource's files in
+    // order (0.bin is the uncompressed one the spec requires, 1.bin a Draco one); an index document names it by href, with
+    // the layer's default schema and its header
     let data: Uint8Array | null;
     let offset: number;
     let vertexCount: number;
@@ -244,20 +245,27 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       const mesh = (node.mesh ?? {}) as Json;
       const geo = (mesh.geometry ?? {}) as Json;
       const def = geometryDefinitions[Number(geo.definition ?? 0)] as Json | undefined;
-      const buffer = (def?.geometryBuffers as Json[] | undefined)?.[0];
-      if (!buffer || buffer.compressedAttributes !== undefined) {
-        skip(skipped, "Draco-compressed node");
-        continue;
-      }
-      data = resourceOf(entries, `nodes/${geo.resource ?? key}/geometries/${geo.definition ?? 0}.bin`);
-      offset = Number(buffer.offset ?? 0);
+      const buffers = def?.geometryBuffers as Json[] | undefined;
+      const fileOf = (buffer: number): Uint8Array | null => resourceOf(entries, `nodes/${geo.resource ?? key}/geometries/${buffer}.bin`);
+      const isDraco = (b: Uint8Array | null): b is Uint8Array => b !== null && b.length >= 4 && String.fromCharCode(...b.subarray(0, 4)) === "DRAC";
+      const plain = buffers?.[0] ?? undefined;
+      data = plain && plain.compressedAttributes === undefined ? fileOf(0) : null;
+      offset = Number(plain?.offset ?? 0);
       // the node's count, or the buffer's own header when the node has none (some 1.8 leaves)
       const headerCount = data && data.length >= 4 ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true) : 0;
       vertexCount = Math.floor(Number(geo.vertexCount ?? 0) || headerCount);
-      // a Draco-compressed file starts with the "DRAC" magic (a 1.8 file can hold only that, under an uncompressed definition)
-      if (data && data.length >= 4 && String.fromCharCode(...data.subarray(0, 4)) === "DRAC") {
-        skip(skipped, "Draco-compressed node");
-        continue;
+      // no uncompressed buffer, or Draco data in its place (a 1.8 file can hold only that, under an uncompressed definition)
+      const named = plain !== undefined && plain.compressedAttributes === undefined;
+      const packed = isDraco(data) ? data : named && data ? null : ([0, 1].map(fileOf).find(isDraco) ?? null);
+      if (!named || packed) {
+        const corners = packed && draco ? draco(packed) : null;
+        if (!corners) {
+          skip(skipped, "Draco-compressed node");
+          continue;
+        }
+        data = new Uint8Array(corners.buffer);
+        offset = 0;
+        vertexCount = corners.length / 3;
       }
       if (mesh.material) textured++;
     } else {

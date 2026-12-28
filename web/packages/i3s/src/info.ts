@@ -19,8 +19,8 @@ export const i3sSpec: FormatSpec = {
   mime: "application/octet-stream",
   versions: [
     versionRow("1.6", "I3S 1.6", undefined, "store.version 1.6, per-node index documents", "part", "no", "a public integrated mesh (WGS 84) reads as triangles in a local east-north-up frame; textures are not applied"),
-    versionRow("1.7", "I3S 1.7", undefined, "store.version 1.7, node pages and geometryDefinitions", "part", "no", "a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers; Draco buffers and textures are not read"),
-    versionRow("1.8", "I3S 1.8", undefined, "store.version 1.8", "part", "no", "a public Web Mercator layer reads, scaled to true metres; leaves stored only as Draco are counted and left out"),
+    versionRow("1.7", "I3S 1.7", undefined, "store.version 1.7, node pages and geometryDefinitions", "part", "no", "a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers, and one with its Draco buffers alone reads the same; textures are not read"),
+    versionRow("1.8", "I3S 1.8", undefined, "store.version 1.8", "part", "no", "a public Web Mercator layer reads, scaled to true metres, Draco buffers too"),
     versionRow("1.9+", "I3S 1.9 and 1.10", undefined, "store.version 1.9 or 1.10", "untested", "no", "no public file read yet"),
     versionRow("2.0", "I3S 2.0 point cloud", undefined, "layerType PointCloud, lepcc-xyz", "no", "no", "LEPCC-compressed points are not decoded: refused"),
   ],

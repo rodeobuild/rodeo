@@ -29,3 +29,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Draco
+
+`src/draco.ts` unpacks `KHR_draco_mesh_compression` geometry with draco3d (https://github.com/google/draco), a dependency under the Apache License 2.0, Copyright 2016-2026 The Draco Authors. No Draco code is in this package.

@@ -78,7 +78,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [DWF](#dwf-dwf-dwfx) | 2 | 2 🟡❔ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 8 ✅ | 5 ✅ |
 | [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
-| [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
+| [glTF](#gltf-glb-gltf) | 2 | 2 ✅ | 1 🟡❔ |
 | [USD](#usd-usdz-usd-usda-usdc) | 3 | 3 ✅ | 1 🟡❔ |
 | [Wavefront OBJ](#wavefront-obj-obj) | 1 | 1 ✅ | 1 🟡❔ |
 | [STL](#stl-stl) | 2 | 2 ✅ | 2 ✅ |
@@ -644,7 +644,7 @@ Meshes and scenes.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3D Tiles 1.0 | b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0 | 2019 | 🟡 | ⬜ |  | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read |
+| 3D Tiles 1.0 | b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0 | 2019 | 🟡 | ⬜ |  | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF is decoded; batch tables and point colours are not read |
 | 3D Tiles 1.1 | glTF (.glb) content under a tileset.json with asset.version 1.1 | 2022 | 🟡 | ⬜ |  | Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not |
 
 ### I3S scene layer package (.slpk)
@@ -652,8 +652,8 @@ Meshes and scenes.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | I3S 1.6 | store.version 1.6, per-node index documents |  | 🟡 | ⬜ |  | a public integrated mesh (WGS 84) reads as triangles in a local east-north-up frame; textures are not applied |
-| I3S 1.7 | store.version 1.7, node pages and geometryDefinitions |  | 🟡 | ⬜ |  | a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers; Draco buffers and textures are not read |
-| I3S 1.8 | store.version 1.8 |  | 🟡 | ⬜ |  | a public Web Mercator layer reads, scaled to true metres; leaves stored only as Draco are counted and left out |
+| I3S 1.7 | store.version 1.7, node pages and geometryDefinitions |  | 🟡 | ⬜ |  | a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers, and one with its Draco buffers alone reads the same; textures are not read |
+| I3S 1.8 | store.version 1.8 |  | 🟡 | ⬜ |  | a public Web Mercator layer reads, scaled to true metres, Draco buffers too |
 | I3S 1.9 and 1.10 | store.version 1.9 or 1.10 |  | ❔ | ⬜ |  | no public file read yet |
 | I3S 2.0 point cloud | layerType PointCloud, lepcc-xyz |  | ⬜ | ⬜ |  | LEPCC-compressed points are not decoded: refused |
 
@@ -764,7 +764,7 @@ Checked without the program by: the Khronos glTF validator.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| glTF 1.0 | "version": "1.0" | 2015 | ⬜ | ⬜ |  | retired |
+| glTF 1.0 | "version": "1.0" | 2015 | ✅ | ⬜ |  | brought up to 2.0 as it opens: meshes, colours, pictures and cameras; its shaders and animations are left out |
 | glTF 2.0 | "version": "2.0" | 2017 | ✅ | 🟡 | `2.0` (default) |  |
 
 ### USD (.usdz, .usd, .usda, .usdc)
@@ -867,7 +867,7 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| XYZ text |  |  | ✅ | ⬜ |  | x y z a line, with intensity (4 columns) or colour (6 columns, 0 to 255); other lines are left out; metres assumed |
+| XYZ text |  |  | ✅ | ⬜ |  | x y z a line, split by spaces, commas or semicolons, with an intensity, a colour (0 to 255) or both; normals and other columns are left out; metres assumed |
 
 ### LAS point cloud (.las, .laz)
 

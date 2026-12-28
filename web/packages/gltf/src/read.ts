@@ -25,7 +25,7 @@ interface Gltf {
   bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; extensions?: Record<string, unknown> }[];
   buffers?: { uri?: string; byteLength: number; extensions?: Record<string, unknown> }[];
   materials?: GltfMaterial[];
-  textures?: { name?: string; source?: number; sampler?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
+  textures?: { name?: string; source?: number; sampler?: number; extensions?: { EXT_texture_webp?: { source?: number }; KHR_texture_basisu?: object } }[];
   images?: { name?: string; uri?: string; mimeType?: string; bufferView?: number }[];
   extensionsRequired?: string[];
   extensions?: { KHR_lights_punctual?: { lights?: GltfLight[] } };
@@ -166,7 +166,9 @@ const MAX_DEPTH = 64;
 /** the most nodes one walk of the tree places or counts: a real file's tree is far smaller; a cycle or shared children are cut here */
 const MAX_NODE_VISITS = 1 << 22;
 /** the extensions a file may require and this reader applies or ignores; any other required one is refused */
-const ACCEPTED_REQUIRED = new Set(["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"]);
+const ACCEPTED_REQUIRED = new Set(["KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"]);
+/** those that change how a surface looks or moves, never its shape: read or left out, but no reason to refuse the file */
+const LOOKS_ONLY = ["KHR_materials_", "KHR_texture_", "KHR_technique", "KHR_animation", "KHR_lights_", "KHR_xmp", "EXT_texture_", "EXT_lights_", "MSFT_texture_"];
 /** the meshopt compression a buffer view may carry: its accessors read the decoded bytes (meshopt.ts) */
 const MESHOPT = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
 /** the image types a texture comes in with */
@@ -179,17 +181,7 @@ const IMAGE_MIMES: readonly MeshTexture["mime"][] = ["image/png", "image/jpeg", 
  * points as left out, for readers that take only `parts` (Revit's bodies, a GDTF fixture's models).
  */
 export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, facesOnly = false): MeshModel {
-  // a file the .gltf names by its relative URI, found by its base name among the files given beside it
-  const fileOf = (uri: string): Uint8Array | null => {
-    if (!files) return null;
-    let path = uri;
-    try {
-      path = decodeURIComponent(uri);
-    } catch {
-      // a malformed escape is taken as written
-    }
-    return files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()) ?? null;
-  };
+  const fileOf = (uri: string): Uint8Array | null => besideFile(uri, files);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let json: Gltf;
   let bin: Uint8Array | null = null;
@@ -214,7 +206,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   fitPath.length = 0;
   fit(json, GLTF_SHAPE);
   if (json.asset.version && !json.asset.version.startsWith("2")) throw new Error(`it is a glTF ${json.asset.version} file; only glTF 2 is read`);
-  const needs = (json.extensionsRequired ?? []).filter((e) => !ACCEPTED_REQUIRED.has(e));
+  const needs = (json.extensionsRequired ?? []).filter((e) => !ACCEPTED_REQUIRED.has(e) && !LOOKS_ONLY.some((p) => e.startsWith(p)));
   if (needs.length) throw new Error(`it needs ${needs.join(", ")} (compressed or extended geometry), which isn't read yet`);
 
   const buffers = (json.buffers ?? []).map((b, i): Uint8Array => {
@@ -353,7 +345,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     const beside = image?.uri !== undefined && !image.uri.startsWith("data:") ? fileOf(image.uri) : null;
     const mime = image?.mimeType ?? (image?.uri ? /^data:([^;,]+)/.exec(image.uri)?.[1] : undefined) ?? (beside ? imageMime(beside) ?? undefined : undefined);
     let made: number | undefined;
-    if (!image) warnings.push("a texture has no image");
+    if (!image) warnings.push(t?.extensions?.KHR_texture_basisu ? "a texture's image is KTX2, not read" : "a texture has no image");
     else if (image.uri !== undefined && !image.uri.startsWith("data:") && !beside) warnings.push(`a texture's image is in a separate file (${image.uri}), not given with the .gltf`);
     else if (!IMAGE_MIMES.includes(mime as MeshTexture["mime"])) warnings.push(`a texture's image is ${mime ?? "of no known type"}, not read`);
     else {
@@ -935,6 +927,23 @@ function readJson(text: string): Gltf {
   } catch {
     throw new Error("it isn't a glTF file");
   }
+}
+
+/** a file the .gltf names by its relative URI, found by its base name among the files given beside it */
+function besideFile(uri: string, files?: ReadonlyMap<string, Uint8Array>): Uint8Array | null {
+  if (!files) return null;
+  let path = uri;
+  try {
+    path = decodeURIComponent(uri);
+  } catch {
+    // a malformed escape is taken as written
+  }
+  return files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()) ?? null;
+}
+
+/** a buffer's bytes by its URI (data:, or a file beside the .gltf), or null */
+export function bufferBytes(uri: unknown, files?: ReadonlyMap<string, Uint8Array>): Uint8Array | null {
+  return typeof uri === "string" ? (dataUri(uri) ?? besideFile(uri, files)) : null;
 }
 
 /** the bytes of a base64 data: URI, or null when the URI is anything else */
