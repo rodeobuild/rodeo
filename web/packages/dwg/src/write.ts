@@ -1442,7 +1442,9 @@ function viewportFieldsOf(e: Rec): ViewportFields {
     gridUnit: [num(e, 15, spacing), num(e, 25, spacing)],
     circleZoom: num(e, 72, VIEWPORT_DEFAULTS.circleZoom),
     status: num(e, 90, VIEWPORT_DEFAULTS.status),
+    render: num(e, 281),
     frozen: all(e, 331).map((v) => parseInt(v, 16) || 0),
+    clip: parseInt(all(e, 340)[0] ?? "0", 16) || 0,
   };
 }
 
@@ -1524,7 +1526,7 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
     case "VIEWPORT": {
       const f = viewportFieldsOf(e);
       data.append(viewportData(f));
-      hs.append(viewportHandles(f.frozen));
+      hs.append(viewportHandles(f.frozen, f.clip));
       return TYPE.VIEWPORT;
     }
     default:

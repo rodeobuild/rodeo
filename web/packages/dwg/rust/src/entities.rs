@@ -15,6 +15,8 @@ use crate::records::Pair;
 use crate::tables::{cmc_color, line_weight_of};
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
+/// the bit of a VIEWPORT's status (90) that says it is cut to an outline of its own
+const VIEWPORT_CLIPPED: i32 = 0x10000;
 
 /// A DXF group: its code, and its value as text (`String(value)`).
 pub fn pair(code: f64, value: String) -> Pair {
@@ -797,7 +799,7 @@ pub fn spline_entity(c: &mut Ctx, heights: bool) -> R<Body> {
 
 /// VIEWPORT (34): the view a paper-space viewport shows, with the group codes the DXF VIEWPORT gives it (its centre, size,
 /// view direction and target, twist, height, lens, clips, snap angle and view centre). R13 gives only its centre and size.
-/// Its frozen layers are handles in the handle stream, read after the common ones.
+/// Its frozen layers are handles in the handle stream, read after the common ones, and its clip outline after them.
 fn viewport_entity(c: &mut Ctx) -> R<Body> {
     let v = c.m.v;
     let centre = c.m.bd3();
@@ -828,13 +830,17 @@ fn viewport_entity(c: &mut Ctx) -> R<Body> {
         c.m.bs();
     }
     let frozen_count = c.m.bl();
-    c.m.bl(); // the status flag (90)
+    let status = c.m.bl();
+    crate::objects::text(c)?; // the plot style sheet
+    let render = c.m.byte();
     let mut frozen: Vec<f64> = Vec::new();
     let mut k = 0.0;
     while k < frozen_count && k < 10000.0 {
         frozen.push(c.h.handle(c.handle)?);
         k += 1.0;
     }
+    // the clip outline's comes after them
+    let clip = if frozen_count < 10000.0 { c.h.handle(c.handle)? } else { 0.0 };
     let mut pairs: Vec<Pair> = Vec::new();
     for h in frozen {
         pairs.push(pair(331.0, crate::objects::hex_upper(h)));
@@ -851,6 +857,11 @@ fn viewport_entity(c: &mut Ctx) -> R<Body> {
     pairs.push(num(44.0, back));
     pairs.push(num(50.0, snap_angle / DEG));
     pairs.extend(at(12.0, view_centre));
+    pairs.push(num(90.0, status));
+    pairs.push(num(281.0, render as f64));
+    if js::to_int32(status) & VIEWPORT_CLIPPED != 0 && clip > 0.0 {
+        pairs.push(pair(340.0, crate::objects::hex_upper(clip)));
+    }
     Ok(Body { typ: "VIEWPORT".to_string(), pairs, r#ref: None, data: None, style: None })
 }
 

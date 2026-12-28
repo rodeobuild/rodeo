@@ -35,8 +35,12 @@ export interface ViewportFields {
   readonly circleZoom: number;
   /** the status flags (90) */
   readonly status: number;
+  /** how the view is drawn: 0 wireframe, 2 hidden line, 3 to 6 shaded (281) */
+  readonly render: number;
   /** the layer handles it freezes (331) */
   readonly frozen: readonly number[];
+  /** the handle of the outline it is cut to (340), 0 for its own rectangle */
+  readonly clip: number;
 }
 
 /**
@@ -77,7 +81,7 @@ export function viewportData(v: ViewportFields): BitWriter {
   d.bl(v.frozen.length);
   d.bl(v.status);
   d.tv(""); // style sheet
-  d.rc(0); // render mode
+  d.rc(v.render);
   d.bit(0); // UCS at origin (74)
   d.bit(1); // UCS per viewport (71)
   d.bd3({ x: 0, y: 0, z: 0 }); // UCS origin
@@ -92,10 +96,10 @@ export function viewportData(v: ViewportFields): BitWriter {
  * The VIEWPORT handle stream after the common entity handles: each frozen layer (a hard pointer), the clip boundary, the
  * viewport entity header and the named and base UCS, which the writer leaves empty.
  */
-export function viewportHandles(frozen: readonly number[]): BitWriter {
+export function viewportHandles(frozen: readonly number[], clip = 0): BitWriter {
   const h = new BitWriter();
   for (const layer of frozen) h.h(HANDLE.hardPointer, layer);
-  h.h(HANDLE.hardPointer, 0); // clip boundary (340)
+  h.h(HANDLE.hardPointer, clip); // clip boundary (340)
   h.h(HANDLE.hardPointer, 0); // viewport entity header (none written)
   h.h(HANDLE.hardPointer, 0); // named UCS (345)
   h.h(HANDLE.hardPointer, 0); // base UCS (346)

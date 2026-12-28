@@ -1307,7 +1307,7 @@ function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
 // ---- 11. VIEWPORT (type 34): every field of the R2000 order, read back with the exported Bits -------------------------
 // Each field has its own value, so a field read from the wrong place shows. The data stream is read in the order of
 // LibreDWG's dwg.spec (VIEWPORT, the non-DXF branch), then the handle stream: the frozen layers (hard pointers), the clip
-// boundary, the viewport entity header, and the named and base UCS (all null here).
+// boundary, the viewport entity header, and the named and base UCS (null here).
 {
   const f: ViewportFields = {
     centre: { x: 133.25, y: 101.5, z: 0 },
@@ -1327,7 +1327,9 @@ function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
     gridUnit: [5, 6],
     circleZoom: 1000,
     status: 32800,
+    render: 2,
     frozen: [0x2a, 0x3b],
+    clip: 0x4c,
   };
   const d = readerOf(viewportData(f).finish());
   const near1 = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-12;
@@ -1358,11 +1360,11 @@ function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
   const ucsOk = p3(d.bd3(), { x: 0, y: 0, z: 0 }) && p3(d.bd3(), { x: 1, y: 0, z: 0 }) && p3(d.bd3(), { x: 0, y: 1, z: 0 }) && near1(d.bd(), 0) && d.bs() === 0;
   const dataEnd = d.pos;
   const bad = Object.entries(got).filter(([, ok]) => !ok).map(([k]) => k);
-  check(bad.length === 0 && render === 0 && ucsAtOrigin === 0 && ucsOn === 1 && ucsOk, `a VIEWPORT's data reads back field by field in the R2000 order (${bad.join(", ") || "every field equal"})`);
+  check(bad.length === 0 && render === f.render && ucsAtOrigin === 0 && ucsOn === 1 && ucsOk, `a VIEWPORT's data reads back field by field in the R2000 order (${bad.join(", ") || "every field equal"})`);
   check(dataEnd === viewportData(f).length, `a VIEWPORT's data ends where it was written (bit ${dataEnd})`);
-  const h = readerOf(viewportHandles(f.frozen).finish());
+  const h = readerOf(viewportHandles(f.frozen, f.clip).finish());
   const handles = [h.handle(), h.handle(), h.handle(), h.handle(), h.handle(), h.handle()];
-  check(handles[0] === 0x2a && handles[1] === 0x3b && handles.slice(2).every((x) => x === 0), `a VIEWPORT's handles are its frozen layers, then clip boundary, entity header, named and base UCS (${handles.map((x) => x.toString(16)).join(", ")})`);
+  check(handles[0] === 0x2a && handles[1] === 0x3b && handles[2] === 0x4c && handles.slice(3).every((x) => x === 0), `a VIEWPORT's handles are its frozen layers, then clip boundary, entity header, named and base UCS (${handles.map((x) => x.toString(16)).join(", ")})`);
 }
 
 console.log(failures === 0 ? "all dwg checks passed" : `${failures} check(s) failed`);

@@ -338,7 +338,9 @@ pub struct ViewportFields {
     pub grid_unit: [f64; 2],
     pub circle_zoom: f64,
     pub status: f64,
+    pub render: f64,
     pub frozen: Vec<f64>,
+    pub clip: f64,
 }
 
 /// The defaults of a viewport's fields the DXF gives no group for (VIEWPORT_DEFAULTS).
@@ -369,7 +371,7 @@ pub fn viewport_data(v: &ViewportFields) -> R<BitWriter> {
     d.bl(v.frozen.len() as f64)?;
     d.bl(v.status)?;
     d.tv("")?;
-    d.rc(0.0);
+    d.rc(v.render);
     d.bit(false);
     d.bit(true);
     d.bd3(Vec3::new(0.0, 0.0, 0.0))?;
@@ -380,13 +382,14 @@ pub fn viewport_data(v: &ViewportFields) -> R<BitWriter> {
     Ok(d)
 }
 
-/// viewportHandles: each frozen layer, then four null or empty hard pointers.
-pub fn viewport_handles(frozen: &[f64]) -> R<BitWriter> {
+/// viewportHandles: each frozen layer, the clip outline, then three empty hard pointers.
+pub fn viewport_handles(frozen: &[f64], clip: f64) -> R<BitWriter> {
     let mut h = BitWriter::new();
     for layer in frozen {
         h.h(HANDLE_HARD_POINTER, *layer)?;
     }
-    for _ in 0..4 {
+    h.h(HANDLE_HARD_POINTER, clip)?;
+    for _ in 0..3 {
         h.h(HANDLE_HARD_POINTER, 0.0)?;
     }
     Ok(h)
@@ -414,6 +417,8 @@ pub fn viewport_fields_of(e: &Rec) -> ViewportFields {
         grid_unit: [e.num(15.0, VP_SPACING), e.num(25.0, VP_SPACING)],
         circle_zoom: e.num(72.0, VP_CIRCLE_ZOOM),
         status: e.num(90.0, VP_STATUS),
+        render: e.num(281.0, 0.0),
         frozen: e.all(331.0).iter().map(|v| crate::write_dxf::handle_of(v)).collect(),
+        clip: e.all(340.0).first().map(|v| crate::write_dxf::handle_of(v)).unwrap_or(0.0),
     }
 }

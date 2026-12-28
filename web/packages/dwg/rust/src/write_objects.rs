@@ -416,7 +416,7 @@ pub fn encode_entity(e: &Rec, data: &mut BitWriter, hs: &mut BitWriter, tables: 
         "VIEWPORT" => {
             let f = viewport_fields_of(e);
             data.append(&viewport_data(&f)?);
-            hs.append(&viewport_handles(&f.frozen)?);
+            hs.append(&viewport_handles(&f.frozen, f.clip)?);
             Ok(T_VIEWPORT)
         }
         other => Err(format!("stage 1 does not encode {}", other)),

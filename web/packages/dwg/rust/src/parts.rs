@@ -22,6 +22,9 @@ use crate::objects::{hex_upper, read_objects, BY_BLOCK, CONTINUOUS};
 use crate::order::{block_order, chain_of, in_draw_order};
 use crate::records::{BlockHeader, Db, FMap, Pair, Rec};
 
+/// the bit of a VIEWPORT's status (90) that says it is switched off
+const VIEWPORT_OFF: i32 = 0x20000;
+
 /// A Map keyed by strings, as JavaScript keeps it: a key set again keeps its first place and takes the new value.
 #[derive(Clone, Debug)]
 pub struct Keyed<T> {
@@ -573,7 +576,8 @@ pub fn group_defs_of(db: &Db) -> Vec<(String, Vec<String>)> {
 }
 
 /// read.ts's layoutSourcesOf: each LAYOUT but Model, in tab order, with its paper entities and VIEWPORTs. The first of a
-/// layout's viewports is its sheet view (DXF id 1, not shown); a layout with nothing on it is left out.
+/// layout's viewports (of its list, or of its block's own order) is its sheet view (DXF id 1, not shown), one whose status
+/// says it is off isn't shown either; a layout with nothing on it is left out.
 fn layout_sources_of(db: &Db, walk: &Walk) -> PaperOut {
     let mut layer_names: Vec<(String, String)> = Vec::new();
     for (handle, l) in &db.layers.items {
@@ -595,10 +599,11 @@ fn layout_sources_of(db: &Db, walk: &Walk) -> PaperOut {
         listed.extend(chain_of(block, &db.links));
         listed.extend(l.viewports.iter().copied());
         let own: Vec<&Rec> = db.recs.iter().filter(|r| listed.contains(&r.handle)).collect();
-        let order = in_draw_recs(&order_recs(&own, db.blocks.get(l.block), &db.links), db.sorts.get(l.block));
+        let stored = order_recs(&own, db.blocks.get(l.block), &db.links);
+        let order = in_draw_recs(&stored, db.sorts.get(l.block));
         let vp_recs: Vec<&Rec> = order.iter().copied().filter(|r| r.typ == "VIEWPORT").collect();
         let vp_entries = walk.emit(&vp_recs);
-        let sheet_view: Option<f64> = l.viewports.first().copied().or_else(|| vp_recs.first().map(|r| r.handle));
+        let sheet_view: Option<f64> = l.viewports.first().copied().or_else(|| stored.iter().find(|r| r.typ == "VIEWPORT").map(|r| r.handle));
         let mut next = 2.0;
         let viewports: Vec<Entry> = vp_recs
             .iter()
@@ -612,7 +617,8 @@ fn layout_sources_of(db: &Db, walk: &Walk) -> PaperOut {
                     v
                 };
                 let mut pairs = vp_entries[i].pairs.clone();
-                pairs.push(pair(68.0, if id == 1.0 { "0".to_string() } else { "1".to_string() }));
+                let off = pairs.iter().any(|p| p.code == 90.0 && js::to_int32(js::to_number(&p.value.text())) & VIEWPORT_OFF != 0);
+                pairs.push(pair(68.0, if id == 1.0 || off { "0".to_string() } else { "1".to_string() }));
                 pairs.push(pair(69.0, js::num_to_string(id)));
                 plain("VIEWPORT", pairs)
             })

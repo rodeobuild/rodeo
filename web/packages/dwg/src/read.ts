@@ -97,6 +97,9 @@ const ENTITY_NAMES: Readonly<Record<number, string>> = {
 const DICTIONARY = 42;
 /** LAYOUT objects (a sheet's page setup, name, tab order, paper-space block and viewports), read for the sheets (see layoutSourcesOf) */
 const LAYOUT = 82;
+/** bits of a VIEWPORT's status (90): cut to an outline of its own, and switched off */
+const VIEWPORT_CLIPPED = 0x10000;
+const VIEWPORT_OFF = 0x20000;
 const XRECORD = 79;
 const BLOCK_HEADER = 49;
 const LAYER = 51;
@@ -3979,8 +3982,8 @@ function lwPolyline(c: Ctx): Body {
  * VIEWPORT (34): the view a paper-space viewport shows, with the group codes the DXF VIEWPORT gives it:
  * its centre on the sheet (10 to 30), its width and height (40, 41), the view's direction (16), target
  * (17), twist (51, degrees), height (45), lens (42), clips (43, 44), snap angle (50, degrees) and view
- * centre (12, 22). The scale is the sheet height over the view height. Its frozen layers, status and id
- * come after these in the record and are not read here. Before AutoCAD 2000 the record holds only the centre and
+ * centre (12, 22), its frozen layers (331), status (90), render mode (281) and clip outline (340). The scale is the sheet
+ * height over the view height. Before AutoCAD 2000 the record holds only the centre and
  * size: the view is in the entity's extended data (ACAD, MVIEW), which the DXF reader takes it from (viewportView).
  */
 function viewportEntity(c: Ctx): Body {
@@ -4005,10 +4008,13 @@ function viewportEntity(c: Ctx): Body {
   m.bs();
   if (c.f.v >= 1021) m.bs();
   const frozenCount = m.bl();
-  m.bl(); // the status flag (90), which the DXF's 68 and 69 are not read from
-  // the frozen layers are handles in the handle stream, after the common ones (the clip boundary's comes after them, and is not read)
+  const status = m.bl();
+  text(c); // the plot style sheet
+  const render = m.byte();
+  // the frozen layers are handles in the handle stream, after the common ones, and the clip outline's comes after them
   const frozen: number[] = [];
   for (let k = 0; k < frozenCount && k < 10000; k++) frozen.push(c.h.handle(c.handle));
+  const clip = frozenCount < 10000 ? c.h.handle(c.handle) : 0;
   return {
     type: "VIEWPORT",
     pairs: [
@@ -4025,6 +4031,9 @@ function viewportEntity(c: Ctx): Body {
       pair(44, back),
       pair(50, snapAngle / DEG),
       ...at(12, viewCentre),
+      pair(90, status),
+      pair(281, render),
+      ...((status & VIEWPORT_CLIPPED) !== 0 && clip > 0 ? [pair(340, clip.toString(16).toUpperCase())] : []),
     ],
   };
 }
@@ -4475,8 +4484,9 @@ function groupDefsOf(db: Db): DxfGroupDef[] {
 /**
  * The layouts of a DWG drawing as the sheets dxf.ts places: each LAYOUT object but Model, in tab order, with its paper-space
  * entities (the active layout's are flagged paper space; the others are owned by their block) and its VIEWPORTs. The first of
- * a layout's viewports is its own sheet view (DXF id 1, not shown), the rest are shown, numbered 2 and up as DXF does. A DWG
- * does not store a viewport's on or off status, so every shown one is on (68 is 1). A layout with nothing on it is left out.
+ * a layout's viewports (of its list, or in AutoCAD 2000, which has none, of its block's own order: a draw order may put another
+ * under it) is its own sheet view (DXF id 1, not shown), the rest are numbered 2 and up as DXF does, and shown (68 is 1) unless
+ * their status says they are off. A layout with nothing on it is left out.
  */
 function layoutSourcesOf(db: Db, emit: (list: readonly Rec[]) => Entry[]): PaperSource {
   const layerNames = new Map<string, string>();
@@ -4490,14 +4500,16 @@ function layoutSourcesOf(db: Db, emit: (list: readonly Rec[]) => Entry[]): Paper
     const block = db.blocks.get(L.block);
     const listed = new Set<number>([...(block?.owned ?? []), ...chainOf(block, db.links), ...L.viewports]);
     const own = db.recs.filter((r) => listed.has(r.handle));
-    const order = inDrawOrder(blockOrder(own, db.blocks.get(L.block), db.links), db.sorts.get(L.block));
+    const stored = blockOrder(own, db.blocks.get(L.block), db.links);
+    const order = inDrawOrder(stored, db.sorts.get(L.block));
     const vpRecs = order.filter((r) => r.type === "VIEWPORT");
     const vpEntries = emit(vpRecs);
-    const sheetView = L.viewports[0] ?? vpRecs[0]?.handle;
+    const sheetView = L.viewports[0] ?? stored.find((r) => r.type === "VIEWPORT")?.handle;
     let next = 2;
     const viewports: Entry[] = vpRecs.map((r, i) => {
       const id = r.handle === sheetView ? 1 : next++;
-      return { type: "VIEWPORT", pairs: [...vpEntries[i].pairs, pair(68, id === 1 ? 0 : 1), pair(69, id)] };
+      const off = vpEntries[i].pairs.some((p) => p.code === 90 && (Number(p.value) & VIEWPORT_OFF) !== 0);
+      return { type: "VIEWPORT", pairs: [...vpEntries[i].pairs, pair(68, id === 1 || off ? 0 : 1), pair(69, id)] };
     });
     const entries = emit(order.filter((r) => r.type !== "VIEWPORT"));
     if (entries.length === 0 && !viewports.some((v) => v.pairs.some((p) => p.code === 69 && p.value !== "1"))) {
