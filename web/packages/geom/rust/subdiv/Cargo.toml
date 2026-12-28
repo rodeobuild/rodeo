@@ -1,0 +1,11 @@
+[package]
+name = "rodeo-subdiv"
+version = "0.1.0"
+description = "@rodeo.build/geom's Catmull-Clark subdivision (subdivide.ts) in Rust, for the readers' modules"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+rodeo-format = { path = "../../../format/rust" }
