@@ -11,6 +11,7 @@ pub mod layer_boxes;
 pub mod lval;
 pub mod scene;
 pub mod scene_maths;
+pub mod surface;
 pub mod write;
 
 use layer::Arena;
