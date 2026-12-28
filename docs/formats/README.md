@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-88 pages, 4781 parts: 736 ✅, 2928 🟡, 431 🟠, 686 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4793 parts: 742 ✅, 2931 🟡, 433 🟠, 687 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -156,6 +156,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 21 | 4 | 1 | 10% | 83% | 2026-12-07 | Find a public LandXML file with a grid surface (a Civil 3D, 12d or OpenRoads surface export), then prove the… |
 | [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
 | [CityJSON (.city.json, .cityjson, .city.jsonl)](cityjson.md) | 16 | 5 | 10 | 0 | 1 | 31% | 94% | 2026-12-09 | The Rust reader (operation 3) is routed for every text, with no size gate (line `Performance`, 2026-12-15 fig… |
+| [PTX, PTS and XYZ point clouds (.ptx, .pts, .xyz, .asc)](ptx.md) | 11 | 6 | 2 | 2 | 1 | 55% | 73% | 2026-12-28 | Speed: about 1.6 µs a point (2,000,000 points in 3.3 s on this Mac, `ptx-time` in the scratchpad). A gigabyte… |
 
 ### Parts, plug-ins and scripts
 

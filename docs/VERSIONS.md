@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 344 versions of 81 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 347 versions of 84 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -90,6 +90,9 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [OpenSCAD](#openscad-scad) | 1 | 1 ✅ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | 1 🟡❔ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
+| [PTX point cloud](#ptx-point-cloud-ptx) | 1 | 1 ✅ | ⬜ |
+| [PTS point cloud](#pts-point-cloud-pts) | 1 | 1 ✅ | ⬜ |
+| [XYZ point cloud](#xyz-point-cloud-xyz-asc) | 1 | 1 ✅ | ⬜ |
 | [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | 1 ✅ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
@@ -847,6 +850,24 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | E57 1.0 |  | 2011 | ✅ | ⬜ |  | points, colour and intensity of every scan, placed by its pose; 31 public files match pye57, pictures are not read; the plan keeps at most 100,000 points |
+
+### PTX point cloud (.ptx)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Leica Cyclone PTX |  |  | ✅ | ⬜ |  | every scan's points, placed by its 4 x 4 matrix (metres); intensity 0 to 1 becomes 16 bits; colour when the file has it; points with no return (0 0 0) are left out |
+
+### PTS point cloud (.pts)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| PTS text |  |  | ✅ | ⬜ |  | x y z, intensity and colour when the lines have them; the file's own intensity range is stretched to 16 bits; metres assumed |
+
+### XYZ point cloud (.xyz, .asc)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| XYZ text |  |  | ✅ | ⬜ |  | x y z a line, with intensity (4 columns) or colour (6 columns, 0 to 255); other lines are left out; metres assumed |
 
 ### LAS point cloud (.las, .laz)
 

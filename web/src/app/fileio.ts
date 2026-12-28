@@ -87,7 +87,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "VRML, X3D or AMF model", accept: { "application/octet-stream": [".wrl", ".wrz", ".x3d", ".x3dv", ".x3dz", ".amf"] } },
   { description: "LandXML, CityGML or gbXML model", accept: { "application/xml": [".xml", ".landxml", ".gml", ".citygml", ".gbxml"] } },
   { description: "CityJSON model", accept: { "application/json": [".json", ".cityjson", ".jsonl"] } },
-  { description: "LAS or E57 point cloud", accept: { "application/octet-stream": [".las", ".laz", ".e57"] } },
+  { description: "Point cloud (LAS, E57, PTX, PTS, XYZ)", accept: { "application/octet-stream": [".las", ".laz", ".e57", ".ptx", ".pts", ".xyz", ".asc"] } },
   { description: "GDTF lighting fixture", accept: { "application/octet-stream": [".gdtf"] } },
   { description: "My Virtual Rig lighting scene", accept: { "application/zip": [".mvr"] } },
 ];

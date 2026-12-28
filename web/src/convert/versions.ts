@@ -36,6 +36,7 @@ import { mayaSpec } from "@rodeo.build/maya/info";
 import { threemfSpec } from "@rodeo.build/3mf/info";
 import { tiles3dSpec } from "@rodeo.build/3dtiles/info";
 import { e57Spec } from "@rodeo.build/e57/info";
+import { ptsSpec, ptxSpec, xyzSpec } from "@rodeo.build/ptx/info";
 import { i3sSpec } from "@rodeo.build/i3s/info";
 import { lasSpec } from "@rodeo.build/las/info";
 import { blendSpec } from "@rodeo.build/blend/info";
@@ -173,6 +174,9 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "scad", name: "OpenSCAD", extensions: scadSpec.extensions, group: "model", versions: scadSpec.versions },
   { format: "u3d", name: "3D PDF", extensions: u3dSpec.extensions, group: "model", versions: u3dSpec.versions },
   { format: "e57", name: "E57 point cloud", extensions: e57Spec.extensions, group: "model", versions: e57Spec.versions },
+  { format: "ptx", name: "PTX point cloud", extensions: ptxSpec.extensions, group: "model", versions: ptxSpec.versions },
+  { format: "pts", name: "PTS point cloud", extensions: ptsSpec.extensions, group: "model", versions: ptsSpec.versions },
+  { format: "xyz", name: "XYZ point cloud", extensions: xyzSpec.extensions, group: "model", versions: xyzSpec.versions },
   { format: "las", name: "LAS point cloud", extensions: lasSpec.extensions, group: "model", writes: lasSpec.writes, check: "laspy 2.7.0 reads it back, every position, intensity and class as Rodeo had them", versions: lasSpec.versions },
   // pages
   { format: "pdf", name: "PDF", extensions: ["pdf"], group: "page", writes: "1.6", check: "qpdf's check (through pikepdf), pdfinfo, and pdfium drawing each version's pages the same", versions: pdfSpec.versions },

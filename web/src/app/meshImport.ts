@@ -74,7 +74,7 @@ import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "scad" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf" | "mvr";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "scad" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "ptx" | "pts" | "xyz" | "gdtf" | "mvr";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -107,7 +107,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply", "abc", "off", "ac", "x", "ms3d", "vox"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "rvm", "abc", "3dtiles", "i3s", "skp", "step", "iges", "brep", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "rvm", "abc", "3dtiles", "i3s", "skp", "step", "iges", "brep", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "ptx", "pts", "xyz", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -157,6 +157,9 @@ const FORMAT_NAME: Record<Format, string> = {
   gbxml: "gbXML",
   las: "LAS",
   e57: "E57",
+  ptx: "PTX",
+  pts: "PTS",
+  xyz: "XYZ",
   gdtf: "GDTF",
   mvr: "MVR",
 };
@@ -209,6 +212,9 @@ const A_FORMAT: Record<Format, string> = {
   gbxml: "a gbXML",
   las: "a LAS",
   e57: "an E57",
+  ptx: "a PTX",
+  pts: "a PTS",
+  xyz: "an XYZ",
   gdtf: "a GDTF",
   mvr: "an MVR",
 };
@@ -262,6 +268,9 @@ const ACCEPT: Record<Format, string> = {
   gbxml: ".xml,.gbxml",
   las: ".las,.laz",
   e57: ".e57",
+  ptx: ".ptx",
+  pts: ".pts",
+  xyz: ".xyz,.asc",
   gdtf: ".gdtf",
 };
 /** each format's file names */
@@ -321,6 +330,9 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["gbxml", /\.gbxml$/i],
   ["las", /\.(las|laz)$/i],
   ["e57", /\.e57$/i],
+  ["ptx", /\.ptx$/i],
+  ["pts", /\.pts$/i],
+  ["xyz", /\.(xyz|asc)$/i],
 ];
 
 /** OBJ units the dialog offers, in millimetres each. */

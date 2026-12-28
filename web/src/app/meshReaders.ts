@@ -23,6 +23,12 @@ export interface MeshReader {
 const PICTURES = /\.(png|jpe?g|gif|webp|bmp|tga)$/i;
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const isZip = (name: string): boolean => /\.zip$/i.test(name);
+/** The text point-cloud readers (packages/ptx) and the point cloud's mesh, loaded when a PTX, PTS or XYZ file is read. */
+async function cloudMesh(): Promise<{ cloud: (bytes: Uint8Array, id: "ptx" | "pts" | "xyz") => MeshFile }> {
+  const [ptx, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/ptx"), import("@rodeo.build/vwx/pointcloud")]);
+  const read = { ptx: ptx.parsePtx, pts: ptx.parsePts, xyz: ptx.parseXyz };
+  return { cloud: (bytes, id) => cloudToMeshFile(read[id](bytes)) };
+}
 
 export const MESH_READERS = {
   // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names
@@ -145,6 +151,10 @@ export const MESH_READERS = {
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     },
   },
+  // text clouds: PTX (every scan through its matrix), PTS and XYZ, read in pieces (packages/ptx), in metres
+  ptx: { read: async (bytes) => nearOrigin((await cloudMesh()).cloud(bytes, "ptx")) },
+  pts: { read: async (bytes) => nearOrigin((await cloudMesh()).cloud(bytes, "pts")) },
+  xyz: { read: async (bytes) => nearOrigin((await cloudMesh()).cloud(bytes, "xyz")) },
   // a scan's points, a LAS file's, or a LAZ's (laz-perf decodes it, its WebAssembly found where Vite serves it: lazLoader.ts), as a point-cloud object per class
   las: {
     read: async (bytes) => {

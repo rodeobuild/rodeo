@@ -148,7 +148,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | GeoPackage | .gpkg | SQLite | published | 1 |
 | IES VE (Integrated Environmental Solutions Virtual Environment) | .ve | closed | closed |  |
 | Intergraph / Hexagon SmartPlant Review | .dri .vue | closed binary | closed |  |
-| Leica Cyclone | .lgs .ptg .pts .ptx | .ptx and .pts are text | partial | 1 |
+| Leica Cyclone | .lgs .ptg | not known (.ptx and .pts are text: see [ptx.md](ptx.md)) | partial | 1 |
 | OpenStudio | .osm .osw | text | published | 1 |
 | PCD (Point Cloud Library) | .pcd | text header then ASCII or binary | published | 1 |
 | Pix4D (Pix4Dmapper / Pix4Dcloud) | .p4d | closed | closed |  |

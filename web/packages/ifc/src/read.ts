@@ -17,7 +17,7 @@ import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
 import { concat } from "@rodeo.build/vwx/bytes";
 import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "@rodeo.build/vwx/building";
-import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { treeTop, type MeshFile, type MeshLine, type MeshTreeGroup } from "@rodeo.build/vwx/meshFile";
 import type { MeshTexture } from "@rodeo.build/format";
 import { applyFrame, applyFrames, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
 import { LoopAreas, surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
@@ -363,6 +363,8 @@ const NOT_BODIES = /^Ifc(Space|OpeningElement|Site|Building|BuildingStorey|Facil
 
 /** The curve items an IfcAnnotation's representation can hold as lines (the curves curveReader reads). */
 const CURVE_ITEMS = new Set(["IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCELLIPSE", "IFCLINE", "IFCGEOMETRICCURVESET", "IFCGEOMETRICSET"]);
+/** The representations whose items are axis curves (IFC2X3 and IFC4 Axis, the 2D and 3D curve identifiers). */
+const AXIS_REPRESENTATIONS = new Set(["AXIS", "CURVE2D", "CURVE3D"]);
 
 /** The 2D text items an IfcAnnotation can hold (IfcTextLiteral, and the form with an extent that gives its height). */
 const TEXT_ITEMS = new Set(["IFCTEXTLITERAL", "IFCTEXTLITERALWITHEXTENT"]);
@@ -1474,6 +1476,38 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // clipping result it can't mesh): their geometry is left out, so each class is counted in `skipped`. A product with no
     // representation at all (an aggregate such as a road or a bridge, a virtual element) has no geometry to leave out.
     const noBody = new Map<string, number>();
+    // a product whose only shape is axis curves (a railing's Axis, a pipe's line) comes in as 3D lines on a group named
+    // after it, of its class: web-ifc meshes no curves, so they are read here with the curve reader (in millimetres,
+    // placed by the product's placement, drawn in metres as the parts are). Any other representation keeps it out.
+    const axisGroups: MeshTreeGroup[] = [];
+    const axisGroupOf = (id: number, cls: string): MeshTreeGroup | null => {
+      const shape = ref(line(id).Representation);
+      if (shape === null) return null;
+      const reps = refs(line(shape).Representations);
+      const items: number[] = [];
+      for (const r of reps) {
+        if (!AXIS_REPRESENTATIONS.has(text(line(r).RepresentationIdentifier).toUpperCase())) return null;
+        for (const item of refs(line(r).Items)) {
+          if (!CURVE_ITEMS.has(className(item))) return null;
+          items.push(item);
+        }
+      }
+      const pid = ref(line(id).ObjectPlacement);
+      const frame: Frame | null = pid === null ? IDENTITY : curves.frame(pid);
+      if (!reps.length || !items.length || !frame) return null;
+      const lines: MeshLine[] = [];
+      for (const item of items) {
+        for (const c of curves.curves(item)) {
+          // an untrimmed line runs on for ever: it has no ends to draw
+          if (c.kind !== "poly") continue;
+          const flat: number[] = [];
+          for (const p of c.points) for (const v of applyFrame(frame, p)) flat.push(v / 1000);
+          if (flat.length >= 6) lines.push({ points: flat, closed: c.closed, tag: tagFor(cls, line(id)) });
+        }
+      }
+      if (!lines.length) return null;
+      return { name: text(line(id).Name) || cls, tag: tagFor(cls, line(id)), parts: [], groups: [], instances: [], lines };
+    };
     for (const id of ids(lib.IFCPRODUCT, true)) {
       if (produced.has(id) || unreadLines.has(id)) continue;
       const cls = api.GetNameFromTypeCode(api.GetLineType(model, id));
@@ -1484,7 +1518,11 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         if (wholes.has(id)) continue;
         const why = `${cls} with no shape`;
         noBody.set(why, (noBody.get(why) ?? 0) + 1);
-      } else noBody.set(`${cls} with no body`, (noBody.get(`${cls} with no body`) ?? 0) + 1);
+      } else {
+        const drawn = axisGroupOf(id, cls);
+        if (drawn) axisGroups.push(drawn);
+        else noBody.set(`${cls} with no body`, (noBody.get(`${cls} with no body`) ?? 0) + 1);
+      }
     }
     // 2D lines: grid axes and annotation curves, in plan (x and y of the file, in millimetres)
     const shapes: NonNullable<MeshFile["shapes"]> = [];
@@ -1878,11 +1916,25 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       }
     }
     const alignments = [...alignmentsRead.values()];
+    // the flat parts and the axis groups make the tree; a file without axis-only elements keeps its flat parts
+    // a tree is taken as z up, as the lines are (the curves are read in the file's own axes); the parts come from web-ifc
+    // y up, and turn as the flat path turns them (y = -z, z = y), so both are in the same place
+    const upright = (xyz: Float64Array): Float64Array => {
+      const out = new Float64Array(xyz.length);
+      for (let k = 0; k + 2 < xyz.length; k += 3) {
+        out[k] = xyz[k]!;
+        out[k + 1] = -xyz[k + 2]!;
+        out[k + 2] = xyz[k + 1]!;
+      }
+      return out;
+    };
+    const top = treeTop(axisGroups.length ? kept.map((p) => ({ ...p, xyz: upright(p.xyz) })) : kept, [], shapes);
     return {
-      parts: kept,
+      parts: axisGroups.length ? [] : kept,
+      ...(axisGroups.length ? { tree: { symbols: [], top: { ...top, groups: [...top.groups, ...axisGroups] } } } : {}),
       skipped,
-      frame: { mm: 1000, yUp: true },
-      ...(shapes.length ? { shapes } : {}),
+      frame: axisGroups.length ? { mm: 1000, yUp: false } : { mm: 1000, yUp: true },
+      ...(shapes.length && !axisGroups.length ? { shapes } : {}),
       ...(hasSpaces ? { hiddenTags: ["IfcSpace"] } : {}),
       ...(warnings.length ? { warnings } : {}),
       ...(Object.keys(georef).length ? { georeference: georef } : {}),

@@ -1,0 +1,44 @@
+{
+  "name": "@rodeo.build/ptx",
+  "version": "0.1.0",
+  "description": "Read text point clouds: Leica Cyclone PTX (scans with a pose matrix), PTS and XYZ. No DOM, no Node APIs.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/ptx"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "ptx",
+    "pts",
+    "xyz",
+    "leica",
+    "cyclone",
+    "point-cloud",
+    "file-format"
+  ]
+}
