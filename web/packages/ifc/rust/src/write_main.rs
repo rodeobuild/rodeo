@@ -697,12 +697,14 @@ impl<'a> Writer<'a> {
         } else {
             None
         };
-        if let Some(style) = style_name.filter(|s| !s.is_empty()) {
+        // a set of that name the object keeps takes the style as its Reference (property_sets_styled), so only one without one gets its own
+        let style_set = if truthy(wall_info) { "Pset_WallCommon" } else { "Pset_SlabCommon" };
+        let kept_set = arr(self.records_of(oid)?).iter().any(|r| r.get("name").as_str() == Some(style_set));
+        if let Some(style) = style_name.clone().filter(|s| !s.is_empty()).filter(|_| !kept_set) {
             let reference = self.add(&format!("IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER({}),$)", step_string(&style)));
             let g = self.guid_for(None)?;
             let root = self.root(&g);
-            let pset = if truthy(wall_info) { "Pset_WallCommon" } else { "Pset_SlabCommon" };
-            let set = self.add(&format!("IFCPROPERTYSET({root},'{pset}',$,({reference}))"));
+            let set = self.add(&format!("IFCPROPERTYSET({root},'{style_set}',$,({reference}))"));
             let g = self.guid_for(None)?;
             let root = self.root(&g);
             self.add(&format!("IFCRELDEFINESBYPROPERTIES({root},$,$,({element}),{set})"));
@@ -727,7 +729,8 @@ impl<'a> Writer<'a> {
             self.add(&format!("IFCRELAGGREGATES({root},$,$,{element},({}))", slabs.join(",")));
         }
 
-        self.property_sets(oid, &element)?;
+        let style_for = style_name.as_deref().filter(|s| !s.is_empty()).map(|s| (style_set, s));
+        self.property_sets_styled(oid, &element, style_for)?;
         if let (true, Some(k)) = (door_or_window, kind) {
             self.common_set_of(oid, &element, k.entity)?;
         }

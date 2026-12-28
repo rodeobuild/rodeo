@@ -742,7 +742,7 @@ export interface IfcProbeApi {
   lineCount(): number;
   linesFrom(base: number): string[];
   // the property sets, quantities, layer sets, types and door and window parts (slice 6d part 2)
-  propertySets(objectId: string, element: string): null;
+  propertySets(objectId: string, element: string, style?: { set: string; name: string } | null): null;
   quantity(entity: string, name: string, value: string): string;
   layerSetOf(name: string, thickness: number): { set: string; usage: string } | null;
   componentSetOf(name: string, layers: readonly BuildLayer[], axis: "AXIS2" | "AXIS3", offset: number): { set: string; usage: string };
@@ -1185,7 +1185,9 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   };
   // an object's records as property sets, each linked to its element: one per record with a named field, but not the
   // "IFC" record of an imported element's identity, which its GlobalId already carries
-  const propertySets = (objectId: string, element: string): void => {
+  // `style` is a wall's or slab's style name for its Reference (its Pset_WallCommon or Pset_SlabCommon): a record of that
+  // set takes it as its Reference, unless the record has a Reference of its own, so the file gets one set, not two
+  const propertySets = (objectId: string, element: string, style: { set: string; name: string } | null = null): void => {
     for (const record of recordsOf(objectId)) {
       if (record.name === "IFC" && record.fields.some((f) => f.name === "GlobalId")) continue;
       // the whole an imported part is aggregated under is written as the whole (keptWholeOf), not as a property set
@@ -1196,6 +1198,9 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
       // of its 2D attribute names (2DTrimClass and 15 more, 2026-12-07), so the first of each name is the one written
       const props: string[] = [];
       const named = new Set<string>();
+      if (style && record.name === style.set && !record.fields.some((f) => f.name === "Reference" && f.kind === "text" && f.value !== "")) {
+        props.push(add(`IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER(${stepString(style.name)}),$)`));
+      }
       for (const f of record.fields) {
         if (!f.name || named.has(f.name)) continue;
         // an empty text is a value the drawing doesn't have (a record's fields are shared by its set, so an object the
@@ -1475,8 +1480,8 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
         },
         lineCount: () => lines.length,
         linesFrom: (base) => lines.slice(base),
-        propertySets: (objectId, element) => {
-          propertySets(objectId, element);
+        propertySets: (objectId, element, style) => {
+          propertySets(objectId, element, style ?? null);
           return null;
         },
         quantity: (entity, name, value) => quantity(entity, name, value),
@@ -1973,7 +1978,10 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
       // a wall's or slab's style name as the Reference of its Pset_WallCommon or Pset_SlabCommon, where Rodeo keeps a style (the
       // named style files, 2026-12-07); its other values (IsExternal, LoadBearing, ...) are not kept, so they are left out
       const styleName = wallInfo ? wallInfo.style : slabInfo ? slabInfo.style : null;
-      if (styleName) {
+      // a set of that name the object keeps takes the style as its Reference (propertySets), so only a wall or slab without one gets its own
+      const styleSet = wallInfo ? "Pset_WallCommon" : "Pset_SlabCommon";
+      const keptSet = recordsOf(objectId).some((r) => r.name === styleSet);
+      if (styleName && !keptSet) {
         const reference = add(`IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER(${stepString(styleName)}),$)`);
         const set = add(`IFCPROPERTYSET(${root(guidFor())},'${wallInfo ? "Pset_WallCommon" : "Pset_SlabCommon"}',$,(${reference}))`);
         add(`IFCRELDEFINESBYPROPERTIES(${root(guidFor())},$,$,(${element}),${set})`);
@@ -1987,7 +1995,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
         });
         add(`IFCRELAGGREGATES(${root(guidFor())},$,$,${element},(${slabs.join(",")}))`);
       }
-      propertySets(objectId, element);
+      propertySets(objectId, element, styleName ? { set: wallInfo ? "Pset_WallCommon" : "Pset_SlabCommon", name: styleName } : null);
       if (kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW") commonSetOf(objectId, element, kind.entity);
       if (usage) add(`IFCRELASSOCIATESMATERIAL(${root(guidFor())},$,$,(${element}),${usage})`);
       // its type: a wall's or slab's build-up (whose layer set the type takes), or a door's, window's, column's or beam's

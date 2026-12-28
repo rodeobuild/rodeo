@@ -224,6 +224,12 @@ impl<'a> Writer<'a> {
     /// relation. The IFC identity record and the whole an imported part is aggregated under are skipped, as are
     /// Vectorworks' NNA_TIfc identity records.
     pub fn property_sets(&mut self, object_id: &str, element: &str) -> Result<(), String> {
+        self.property_sets_styled(object_id, element, None)
+    }
+
+    /// propertySets (write.ts) with a wall's or slab's style (`(set, name)`): a record of the set takes the style as its
+    /// Reference, unless the record has a Reference of its own.
+    pub fn property_sets_styled(&mut self, object_id: &str, element: &str, style: Option<(&str, &str)>) -> Result<(), String> {
         let records = arr(self.records_of(object_id)?);
         for record in records {
             let name: &str = match record.get("name") {
@@ -242,6 +248,16 @@ impl<'a> Writer<'a> {
             let mut props: Vec<String> = Vec::with_capacity(fields.len());
             // the names written so far, borrowed from the record (a name is left out once it has been written)
             let mut named: HashSet<&str> = HashSet::with_capacity_and_hasher(fields.len(), Default::default());
+            if let Some((set, style_name)) = style {
+                let own_reference = fields.iter().any(|f| {
+                    f.get("name").as_str() == Some("Reference") && f.get("kind").as_str() == Some("text") && matches!(f.get("value"), Value::Str(v) if !v.is_empty())
+                });
+                if name == set && !own_reference {
+                    let mut text = String::new();
+                    push_step(&mut text, style_name);
+                    props.push(self.add(&format!("IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER({text}),$)")));
+                }
+            }
             for f in fields {
                 let fname: &str = match f.get("name") {
                     Value::Str(s) => s,
