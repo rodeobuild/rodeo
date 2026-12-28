@@ -300,7 +300,7 @@ function clickHits(
 }
 
 /**
- * The plan viewport (or design-layer viewport) whose box holds a screen point, topmost first, or
+ * The plan viewport (or design-layer viewport) whose crop holds a screen point, topmost first, or
  * null. The layers a viewport shows are drawn live rather than being objects of its layer, so a
  * click on them picks the viewport.
  */
@@ -309,7 +309,10 @@ export function pickViewport(scene: Scene, view: View, screen: Pt, layerIds: rea
   for (const layerId of layerIds) {
     const views = scene.viewports(layerId);
     for (let i = views.length - 1; i >= 0; i--) {
-      if (outside(p, views[i].clip, 0)) continue;
+      const { clip } = views[i];
+      if (outside(p, clip, 0)) continue;
+      // what its crop cuts away isn't there to pick
+      if (clip.outline && clip.outline.length >= 3 && !pointInPolygon(p, clip.outline)) continue;
       const obj = scene.document?.object(views[i].id);
       if (obj && scene.isClassPickable(obj.classIndex) && !scene.isLocked(obj)) return obj;
     }
