@@ -395,6 +395,47 @@ function curvesOf(g: Node): Polyline[] | undefined {
   return out.every((p) => p.points.every(Number.isFinite)) ? out : undefined;
 }
 
+/**
+ * The edges of a mesh that is only edges (every polygon two corners, as Blender writes a mesh's loose edges) as
+ * polylines, each running on while the next edge starts where it ended. Undefined for a mesh with any other polygon.
+ */
+function edgesOf(g: Node): Polyline[] | undefined {
+  const pvi = listOf(g, "PolygonVertexIndex");
+  const verts = listOf(g, "Vertices");
+  if (!pvi?.length || pvi.length % 2 !== 0 || !verts) return undefined;
+  const n = Math.floor(verts.length / 3);
+  const edges: [number, number][] = [];
+  for (let k = 0; k < pvi.length; k += 2) {
+    const a = pvi[k];
+    const b = -pvi[k + 1] - 1;
+    if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < n && b >= 0 && b < n)) return undefined;
+    edges.push([a, b]);
+  }
+  const out: Polyline[] = [];
+  let run: number[] = [];
+  const flush = (): void => {
+    if (!run.length) return;
+    const closed = run.length > 3 && run[0] === run[run.length - 1];
+    if (closed) run.pop();
+    const points = run.flatMap((i) => [verts[3 * i], verts[3 * i + 1], verts[3 * i + 2]]);
+    if (points.every(Number.isFinite)) out.push({ points, closed });
+    run = [];
+  };
+  for (const [a, b] of edges) {
+    // a run's first edge may have been written the other way round from how the next one meets it
+    const end = run[run.length - 1];
+    if (run.length === 2 && end !== a && end !== b && (run[0] === a || run[0] === b)) run.reverse();
+    if (run[run.length - 1] === a) run.push(b);
+    else if (run[run.length - 1] === b) run.push(a);
+    else {
+      flush();
+      run.push(a, b);
+    }
+  }
+  flush();
+  return out;
+}
+
 /** A record's Properties70 entries: each P's name to its values (those after its type, label and flags). */
 function props70(n: Node | undefined): Map<string, Value[]> {
   const out = new Map<string, Value[]>();
@@ -900,11 +941,19 @@ function meshesOf(records: Node[]): MeshFile {
   for (const gids of geometry.values()) {
     for (const gid of gids) {
       const g = byId.get(gid);
-      if (!g || !isCurveRecord(g) || curveReads.has(gid)) continue;
-      const read = curvesOf(g);
-      curveReads.set(gid, read);
-      if (!read) skip(classOf(g) === "Line" ? "line not read" : "curve not read");
-      else if (read.length) anyCurve = true;
+      if (!g || curveReads.has(gid)) continue;
+      if (isCurveRecord(g)) {
+        const read = curvesOf(g);
+        curveReads.set(gid, read);
+        if (!read) skip(classOf(g) === "Line" ? "line not read" : "curve not read");
+        else if (read.length) anyCurve = true;
+      } else if (holdsMesh(g)) {
+        // a mesh of edges alone comes in as lines, as a Line does
+        const edges = edgesOf(g);
+        if (!edges) continue;
+        curveReads.set(gid, edges);
+        if (edges.length) anyCurve = true;
+      }
     }
   }
 
@@ -937,7 +986,7 @@ function meshesOf(records: Node[]): MeshFile {
       const g = byId.get(gid);
       if (!g) continue;
       // a Line or NURBS curve comes in as lines, placed by the model's transform as its parts are, and hidden with it
-      if (isCurveRecord(g)) {
+      if (isCurveRecord(g) || curveReads.has(gid)) {
         for (const poly of curveReads.get(gid) ?? []) {
           const at: number[] = [];
           for (let k = 0; k < poly.points.length; k += 3) {

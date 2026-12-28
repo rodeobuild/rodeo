@@ -54,7 +54,7 @@ const file6 = (objects: string, connections = ""): Uint8Array =>
 
 {
   const m = read(file6(triangle6("A", settings6(2, 1, -1, 2.54))), "an FBX 6 file in inches with z up");
-  if (m) check(m.frame.mm === 25.4 && !m.frame.yUp, `it is read in inches with z up (${JSON.stringify(m.frame)})`);
+  if (m) check(m.frame?.mm === 25.4 && !m.frame.yUp, `it is read in inches with z up (${JSON.stringify(m.frame)})`);
 }
 
 // ---- the text's grammar ----
@@ -72,6 +72,16 @@ const faces = (m: ReturnType<typeof parseFbxTs> | undefined): number => m?.parts
   check(faces(nan) === 1 && nan?.skipped["bad face"] === 1, `the face on it is left out and counted (${faces(nan)}, ${JSON.stringify(nan?.skipped)})`);
   const nan6 = read(file6(`\tModel: "Model::N", "Mesh" {\n\t\tVertices: 0,0,0,1,0,0,0,1,0,1.#NAN,0,0\n\t\tPolygonVertexIndex: 0,1,-3,0,3,-2\n\t}\n`), "the same in an FBX 6 list");
   check(faces(nan6) === 1, "the mesh's other face is read");
+}
+
+// ---- a mesh of edges alone ----
+
+{
+  // a triangle's three edges, then one apart
+  const m = read(enc(mesh7("0,0,0,1,0,0,0,1,0,0,0,1,1,0,1", "; FBX 7.4.0 project file\n").replace("0,1,-3,0,3,-2", "0,-2,1,-3,2,-1,3,-5")), "a mesh of edges");
+  const lines = m?.tree?.top.lines;
+  check(lines?.length === 2 && lines[0]!.closed && lines[0]!.points.length === 9 && !lines[1]!.closed, `its edges are lines, those that run on joined (${JSON.stringify(lines)})`);
+  check(!m?.skipped["bad face"], "nothing is counted as a bad face");
 }
 
 // ---- FBX before 6000: no Objects, models at the top ----

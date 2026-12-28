@@ -208,6 +208,57 @@ fn is_curve_record(g: &Node) -> bool {
     g.name == "Geometry" && (class_of(g) == "Line" || class_of(g) == "NurbsCurve")
 }
 
+/// read.ts's edgesOf: the edges of a mesh that is only edges as polylines, None for a mesh with any other polygon.
+fn edges_of(g: &Node) -> Option<Vec<Polyline>> {
+    let pvi = list_of(Some(g), "PolygonVertexIndex")?;
+    let verts = list_of(Some(g), "Vertices")?;
+    if pvi.is_empty() || pvi.len() % 2 != 0 {
+        return None;
+    }
+    let n = (verts.len() / 3) as f64;
+    let good = |i: f64| i.fract() == 0.0 && i >= 0.0 && i < n;
+    let mut edges = Vec::with_capacity(pvi.len() / 2);
+    for pair in pvi.chunks_exact(2) {
+        let (a, b) = (pair[0], -pair[1] - 1.0);
+        if !(good(a) && good(b)) {
+            return None;
+        }
+        edges.push((a as usize, b as usize));
+    }
+    let mut out = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    let mut flush = |run: &mut Vec<usize>| {
+        if run.is_empty() {
+            return;
+        }
+        let closed = run.len() > 3 && run.first() == run.last();
+        if closed {
+            run.pop();
+        }
+        let points: Vec<f64> = run.iter().flat_map(|&i| [verts[3 * i], verts[3 * i + 1], verts[3 * i + 2]]).collect();
+        if points.iter().all(|v| v.is_finite()) {
+            out.push(Polyline { points, closed });
+        }
+        run.clear();
+    };
+    for (a, b) in edges {
+        // a run's first edge may have been written the other way round from how the next one meets it
+        if run.len() == 2 && run[1] != a && run[1] != b && (run[0] == a || run[0] == b) {
+            run.reverse();
+        }
+        if run.last() == Some(&a) {
+            run.push(b);
+        } else if run.last() == Some(&b) {
+            run.push(a);
+        } else {
+            flush(&mut run);
+            run.extend([a, b]);
+        }
+    }
+    flush(&mut run);
+    Some(out)
+}
+
 /// read.ts's listOf: a child list of a record as numbers (a typed array, or one property per value).
 fn list_of(n: Option<&Node>, name: &str) -> Option<Vec<f64>> {
     let rec = pick(&n?.children, name)?;
@@ -811,7 +862,7 @@ impl<'a> Reader<'a> {
         for gid in self.geometry.get(&id).cloned().unwrap_or_default() {
             let Some(g) = self.by_id.get(&gid).copied() else { continue };
             // a Line or NURBS curve comes in as lines, placed by the model's transform as its parts are
-            if is_curve_record(g) {
+            if is_curve_record(g) || self.curve_reads.contains_key(&gid) {
                 let polys = self.curve_reads.get(&gid).cloned().flatten().unwrap_or_default();
                 for poly in polys {
                     let mut at = Vec::with_capacity(poly.points.len());
@@ -1214,7 +1265,17 @@ pub fn meshes_of(top: &[Node]) -> Value {
     let geometry_ids: Vec<String> = r.geometry.values().flatten().cloned().collect();
     for gid in geometry_ids {
         let Some(g) = r.by_id.get(&gid).copied() else { continue };
-        if !is_curve_record(g) || r.curve_reads.contains_key(&gid) {
+        if r.curve_reads.contains_key(&gid) {
+            continue;
+        }
+        if !is_curve_record(g) {
+            // a mesh of edges alone comes in as lines, as a Line does
+            if holds_mesh(Some(g)) {
+                if let Some(edges) = edges_of(g) {
+                    any_curve = any_curve || !edges.is_empty();
+                    r.curve_reads.insert(gid, Some(edges));
+                }
+            }
             continue;
         }
         let read = curves_of(g);

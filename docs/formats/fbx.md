@@ -184,6 +184,7 @@ Code: `web/packages/fbx/src/read.ts` (`meshesOf`, the `frame` and `rows`); `web/
 - [ ] 🟡 **Mirrored placements (negative scale) and left-handed frames** — binary, ASCII — Rodeo: reads — a mirrored placement or a left-handed frame turns the face corners round; both together cancel. A hand-written file checks this (the front axis turned)
 
 - [ ] 🟡 **Before 6000: top-level Model records** — binary, ASCII — Rodeo: reads — `fbxLegacy.ts` (`rust/src/legacy.rs`) turns them into the FBX 6 shape: Vertices and PolygonVertexIndex, `Children`, `Channel` defaults (T, R, S), `Material` (Diffuse, Alpha), `MaterialAssignation` and `Materials`, a light's Type, LightType, Color, Intensity, ConeAngle and CastLight (aimed along its −Z, as the same 3ds Max scene says in 6100's PostRotation). Not read: `GeometryUVInfo`, textures, cameras, animation keys, pivots (none seen)
+- [x] ✅ **A mesh of edges alone** — binary, ASCII — Rodeo: reads — a mesh whose every polygon has two corners (Blender's loose edges) comes in as 3D lines, edges that run on joined into one. A mesh with faces still counts its two-corner polygons as `bad face`. Checked: `fbxOld.check.ts` and ufbx's `blender_279_edge_circle`, `edge_vertex` (2026-12-28)
 
 ## Open questions
 
