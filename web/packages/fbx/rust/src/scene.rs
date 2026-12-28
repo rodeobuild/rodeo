@@ -1121,7 +1121,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
     }
 
     // the axes: FBX's up, front and coordinate axes with their signs
-    let settings_node = pick(top, "GlobalSettings");
+    // (FBX 6 writes GlobalSettings inside Objects)
+    let settings_node = pick(top, "GlobalSettings").or_else(|| pick(objects, "GlobalSettings"));
     let settings = props70(settings_node);
     let axes_n = [integer(&settings, "UpAxis", 1.0), integer(&settings, "FrontAxis", 2.0), integer(&settings, "CoordAxis", 0.0)];
     let usable = axes_n.iter().all(|a| *a >= 0.0 && *a <= 2.0) && axes_n[0] != axes_n[1] && axes_n[0] != axes_n[2] && axes_n[1] != axes_n[2];

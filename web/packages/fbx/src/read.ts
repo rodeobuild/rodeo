@@ -754,7 +754,8 @@ function meshesOf(top: Node[]): MeshFile {
   for (const m of objects) if (m.name === "Model" && holdsMesh(m)) add(geometry, idOf(m), idOf(m));
 
   // the axes: FBX's up, front and coordinate axes with their signs, as vectors in the file's numbers
-  const settings = props70(pick(top, "GlobalSettings"));
+  // (FBX 6 writes GlobalSettings inside Objects)
+  const settings = props70(pick(top, "GlobalSettings") ?? pick(objects, "GlobalSettings"));
   const axes = [integer(settings, "UpAxis", 1), integer(settings, "FrontAxis", 2), integer(settings, "CoordAxis", 0)];
   const usable = axes.every((a) => a >= 0 && a <= 2) && new Set(axes).size === 3;
   const [up, front, coord] = usable ? axes : [1, 2, 0];
