@@ -28,8 +28,8 @@ export interface Subdivided extends SubdivMesh {
 /** How many faces the smoothed meshes of one file may have: past it, fewer levels, then the cage. */
 export const SMOOTH_MAX_FACES = 300_000;
 
-/** The most levels any file's meshes are subdivided (64 quads a quad). */
-export const SMOOTH_MAX_LEVELS = 3;
+/** The most levels any file's meshes are subdivided, whatever it asks: Blender's own highest (4,096 quads a quad). */
+export const SMOOTH_MAX_LEVELS = 6;
 
 /**
  * The levels to subdivide a mesh of `sides` sides in all, when `want` are asked for and `room` faces are left: the most

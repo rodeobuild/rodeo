@@ -23,6 +23,7 @@
 // Colours are converted from Blender's linear values to sRGB, the palette a drawing's colours are picked from.
 // The scene's unit scale sets the millimetres per unit.
 
+import { SMOOTH_MAX_FACES, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import { decompress } from "fzstd";
 import { inflate } from "@rodeo.build/codecs";
 import { treeTop, type MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -110,6 +111,8 @@ const EULER_ORDER: ReadonlyArray<readonly [number, number, number]> = [
   [2, 1, 0],
 ];
 const PRINCIPLED = "ShaderNodeBsdfPrincipled";
+/** ModifierData.type of a Subdivision Surface */
+const MODIFIER_SUBSURF = 1;
 const TEX_IMAGE = "ShaderNodeTexImage";
 /** object type of a legacy curve (a Bezier, poly or NURBS spline set) */
 const OB_CURVE = 2;
@@ -449,6 +452,8 @@ class Reader {
   private readonly version: number;
   /** how many objects come in hidden, on the class Hidden in Blender */
   private hiddenCount = 0;
+  /** the faces the file's smoothed meshes may still have */
+  private room = SMOOTH_MAX_FACES;
 
   constructor(private readonly bytes: Uint8Array) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -972,7 +977,9 @@ class Reader {
     if (type !== OB_MESH) return this.leave("other object");
     const me = this.refOf(this.ptr(ob, ["data"]), "Mesh");
     if (!me) return;
-    if (this.ptr(this.sub(ob, ["modifiers"]), ["first"])) this.leave("unapplied modifier");
+    const smooth = this.subsurf(ob);
+    // a Subdivision Surface that is applied here is not one left out; any other modifier still is
+    if (this.ptr(this.sub(ob, ["modifiers"]), ["first"]) && !(smooth && smooth.alone)) this.leave("unapplied modifier");
     if (this.ptr(this.sub(ob, ["constraints"]), ["first"])) this.leave("unapplied constraint");
 
     const m = this.meshData(me);
@@ -1012,24 +1019,9 @@ class Reader {
     };
     // a colour attribute colours each face, except a face whose material shows a picture
     const colours = this.faceColours(me, m);
-    for (let f = 0; f < m.faces; f++) {
-      const a = m.offsets[f];
-      const z = m.offsets[f + 1];
-      if (z - a < 3) continue;
-      // a face's slot is clamped to the object's slots, as Blender clamps it on load
-      const slot = m.mats && slots.length ? Math.min(slots.length - 1, Math.max(0, m.mats[f])) : 0;
-      const key = slots.length ? slots[slot] : 0n;
-      const corners: number[] = [];
-      let ok = true;
-      for (let c = a; c < z; c++) {
-        const v = c >= 0 && c < m.corners.length ? m.corners[c] : -1;
-        if (v < 0 || v >= m.nv) {
-          ok = false;
-          break;
-        }
-        corners.push(wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]);
-      }
-      if (!ok) continue;
+    // a face into the part of its material and colour; `pairs` gives its (u, v) at each corner, in the corners' order
+    const put = (f: number, corners: number[], pairs: (map: Float64Array) => ArrayLike<number>): void => {
+      const key = keyOf(f);
       const own = colours && !textured(key) ? faceColour(colours, f) : null;
       const pk = `${key}|${own ? `${own.r},${own.g},${own.b}` : ""}`;
       let part = byKey.get(pk);
@@ -1041,9 +1033,54 @@ class Reader {
       // a textured part's (u, v) at each corner, in the face's corner order
       if (part.uvs) {
         const map = uvMap();
-        const pairs: number[] = [];
-        if (map) for (let c = a; c < z; c++) pairs.push(map[2 * c], map[2 * c + 1]);
-        part.uvs.add(pairs);
+        part.uvs.add(map ? Array.from(pairs(map)) : []);
+      }
+    };
+    // a face's slot is clamped to the object's slots, as Blender clamps it on load
+    const keyOf = (f: number): bigint => (slots.length ? slots[m.mats ? Math.min(slots.length - 1, Math.max(0, m.mats[f])) : 0] : 0n);
+    const pairsOf = (f: number, map: Float64Array): number[] => {
+      const pairs: number[] = [];
+      for (let c = m.offsets[f]; c < m.offsets[f + 1]; c++) pairs.push(map[2 * c], map[2 * c + 1]);
+      return pairs;
+    };
+    // a face's corners as vertex numbers, or null for one that isn't whole
+    const ringOf = (f: number): number[] | null => {
+      const a = m.offsets[f];
+      const z = m.offsets[f + 1];
+      if (z - a < 3) return null;
+      const ring: number[] = [];
+      for (let c = a; c < z; c++) {
+        const v = c >= 0 && c < m.corners.length ? m.corners[c] : -1;
+        if (v < 0 || v >= m.nv) return null;
+        ring.push(v);
+      }
+      return ring;
+    };
+    let levels = 0;
+    const of: number[] = [];
+    const rings: number[][] = [];
+    if (smooth) {
+      for (let f = 0; f < m.faces; f++) {
+        const ring = ringOf(f);
+        if (!ring) continue;
+        of.push(f);
+        rings.push(ring);
+      }
+      const sides = rings.reduce((n, r) => n + r.length, 0);
+      levels = smoothLevels(sides, smooth.levels, this.room);
+      if (levels) this.room -= sides * 4 ** (levels - 1);
+      else if (sides) this.leave("smooth mesh kept as its cage");
+    }
+    if (levels) {
+      const points: number[][] = [];
+      for (let v = 0; v < m.nv; v++) points.push([wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]]);
+      const map = of.some((f) => textured(keyOf(f))) ? uvMap() : null;
+      const fine = subdivideMesh({ points, faces: rings, ...this.creasesOf(me, m.nv), keepCorners: smooth!.keepCorners, uvs: map ? of.map((f) => pairsOf(f, map)) : null }, levels);
+      fine.faces.forEach((ring, k) => put(of[fine.from[k]], ring.flatMap((v) => [fine.points[v][0], fine.points[v][1], fine.points[v][2]]), () => fine.uvs![k]));
+    } else {
+      for (let f = 0; f < m.faces; f++) {
+        const ring = ringOf(f);
+        if (ring) put(f, ring.flatMap((v) => [wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]]), (map) => pairsOf(f, map));
       }
     }
     // an object hidden in Blender is counted once, whether it comes in as parts, lines or both
@@ -1055,6 +1092,67 @@ class Reader {
       if (sets) part.extras = sets;
     }
     out.push({ holder, parts: [...byKey.values()] });
+  }
+
+  /**
+   * The Catmull-Clark Subdivision Surface an object is shown with: the first modifier that is on in the viewport, so
+   * that nothing left out changes the mesh before it. `alone` when the object has no other modifier.
+   */
+  private subsurf(ob: Ref): { levels: number; keepCorners: boolean; alone: boolean } | null {
+    let addr = this.ptr(this.sub(ob, ["modifiers"]), ["first"]);
+    const first = addr;
+    for (let i = 0; i < 64 && addr; i++) {
+      const md = this.refOf(addr, "ModifierData");
+      if (!md) return null;
+      const next = this.ptr(md, ["next"]);
+      // mode 1 is "on in the viewport"
+      if (this.num(md, ["mode"]) & 1) {
+        const sub = this.num(md, ["type"]) === MODIFIER_SUBSURF ? this.refOf(addr, "SubsurfModifierData") : null;
+        // subdivType 1 is "simple", which splits faces without smoothing them
+        if (!sub || this.num(sub, ["subdivType"]) !== 0) return null;
+        const levels = this.num(sub, ["levels"]);
+        // boundarySmooth 1 is "keep corners"
+        return levels >= 1 ? { levels, keepCorners: this.has(sub, ["boundarySmooth"]) && this.num(sub, ["boundarySmooth"]) === 1, alone: addr === first && !next } : null;
+      }
+      addr = next;
+    }
+    return null;
+  }
+
+  /**
+   * A mesh's creases, 0 to 1, as levels of sharpness (Blender's square times 10): the "crease_edge" and "crease_vert"
+   * layers, else the MEdge records' own crease byte.
+   */
+  private creasesOf(me: Ref, nv: number): { creases: [number, number, number][]; corners: [number, number][] } {
+    const sharp = (c: number): number => (c >= 1 ? Infinity : c > 0 ? c * c * 10 : 0);
+    const creases: [number, number, number][] = [];
+    const corners: [number, number][] = [];
+    const floats = (name: string, count: number, data: string[]): Float32Array | null => {
+      const raw = this.attribute(me, name, count) ?? this.layer(me, data, name);
+      return raw && raw.len >= 4 * count ? Float32Array.from({ length: count }, (_, i) => this.dv.getFloat32(raw.at + 4 * i, this.le)) : null;
+    };
+    floats("crease_vert", nv, ["vdata", "vert_data"])?.forEach((c, v) => {
+      if (sharp(c)) corners.push([v, sharp(c)]);
+    });
+    const ne = this.has(me, ["totedge", "edges_num"]) ? this.num(me, ["totedge", "edges_num"]) : 0;
+    if (ne <= 0) return { creases, corners };
+    const byEdge = floats("crease_edge", ne, ["edge_data", "edata"]);
+    const ev = this.attribute(me, ".edge_verts", ne) ?? this.layer(me, ["edge_data", "edata"], ".edge_verts");
+    if (byEdge && ev && ev.len >= 8 * ne) {
+      const ends = this.ints(ev, 2 * ne);
+      byEdge.forEach((c, e) => {
+        if (sharp(c)) creases.push([ends[2 * e], ends[2 * e + 1], sharp(c)]);
+      });
+      return { creases, corners };
+    }
+    const medge = this.optPtr(me, ["medge"]) || this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE) || 0n;
+    if (!medge) return { creases, corners };
+    for (let e = 0; e < ne; e++) {
+      const rec = this.elem(medge, "MEdge", e);
+      const c = byEdge ? byEdge[e] : this.has(rec, ["crease"]) ? (this.num(rec, ["crease"]) & 255) / 255 : 0;
+      if (sharp(c)) creases.push([this.num(rec, ["v1"]), this.num(rec, ["v2"]), sharp(c)]);
+    }
+    return { creases, corners };
   }
 
   /** An object's material slots, each the address of its material (zero for none), in slot order. */

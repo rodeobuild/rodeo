@@ -252,6 +252,8 @@ pub struct Reader<'a> {
     pub view_bases: Option<Option<std::collections::HashSet<usize>>>,
     /// how many objects come in hidden, on the class Hidden in Blender
     pub hidden_count: u64,
+    /// the faces the file's smoothed meshes may still have
+    pub room: f64,
 }
 
 /// A surface's values (read.ts's Surface).
@@ -281,6 +283,7 @@ impl<'a> Reader<'a> {
             cameras: Vec::new(),
             view_bases: None,
             hidden_count: 0,
+            room: rodeo_subdiv::SMOOTH_MAX_FACES,
         };
         r.read_blocks(h)?;
         let dna = match r.blocks.iter().find(|b| &b.code == b"DNA1") {

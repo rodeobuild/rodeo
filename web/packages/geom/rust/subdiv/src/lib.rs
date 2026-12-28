@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub const SMOOTH_MAX_FACES: f64 = 300_000.0;
 
 /// The most levels any file's meshes are subdivided.
-pub const SMOOTH_MAX_LEVELS: f64 = 3.0;
+pub const SMOOTH_MAX_LEVELS: f64 = 6.0;
 
 /// The levels to subdivide a mesh of `sides` sides in all, when `want` are asked for and `room` faces are left.
 pub fn smooth_levels(sides: f64, want: f64, room: f64) -> f64 {

@@ -505,7 +505,7 @@ function xformOf(w: Walk, props: Compound | undefined, name: string): { local: M
  * cage's faces that were left out; null for another scheme than Catmull-Clark, or past the file's face budget, when the
  * cage is drawn and counted.
  */
-function smoothed(w: Walk, geom: Compound, placed: Float64Array, np: number, idx: ArrayLike<number>, cnt: ArrayLike<number>): { placed: Float64Array; np: number; idx: Float64Array; cnt: Float64Array; bad: number } | null {
+function smoothed(w: Walk, geom: Compound, placed: Float64Array, np: number, idx: ArrayLike<number>, cnt: ArrayLike<number>): { placed: Float64Array<ArrayBuffer>; np: number; idx: Float64Array<ArrayBuffer>; cnt: Float64Array<ArrayBuffer>; bad: number } | null {
   const list = (name: string): ArrayLike<number> => {
     const p = prop(w, geom, name);
     return (p?.h.ptype === 2 ? arrayValues(w, p) : undefined) ?? [];
