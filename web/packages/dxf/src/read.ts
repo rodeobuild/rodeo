@@ -3425,6 +3425,57 @@ export function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
 
 
 /**
+ * An MTEXT's background mask: a filled box behind its text, in the mask's colour (63 or 421), or white when 90 has bit 2
+ * (the background colour). The box is the text's (42 and 43 when the file gives them, else measured from its lines), turned
+ * with the text, from its insertion point by its attachment; with 45 above 1 it grows by (45 - 1) times the text height on
+ * every side (45 is AutoCAD's border offset: 1 fits exactly, 1.5 grows by half the height). Null when 90 sets no mask.
+ */
+function mtextMask(
+  e: Entry,
+  style: DxfStyle,
+  m: Affine,
+  at: Pt,
+  rotation: number,
+  hAlign: number,
+  vAlign: number,
+  lines: readonly (readonly MRun[])[],
+  sizeOf: (r: MRun) => number,
+  factor: number,
+): { ring: Pt[]; style: DxfStyle } | null {
+  const flags = numOf(e, 90);
+  if (flags === 0) return null;
+  const ownHeight = numOf(e, 40);
+  const runs = lines.flat();
+  const widths = helveticaWidths(runs.map((r) => r.text));
+  let measured = 0;
+  let k = 0;
+  for (const line of lines) {
+    let w = 0;
+    for (const r of line) w += (widths[k++] * sizeOf(r)) / CAP_HEIGHT;
+    measured = Math.max(measured, w);
+  }
+  const width = numOf(e, 42) > 0 ? numOf(e, 42) : measured;
+  const height = numOf(e, 43) > 0 ? numOf(e, 43) : lines.length * LEADING * factor * ownHeight;
+  const grow = numOf(e, 45, 1) > 1 ? (numOf(e, 45, 1) - 1) * ownHeight : 0;
+  const x0 = (hAlign === 1 ? 0 : hAlign === 2 ? -width / 2 : -width) - grow;
+  const x1 = x0 + width + 2 * grow;
+  const y0 = (vAlign === 1 ? -height : vAlign === 3 ? -height / 2 : 0) - grow;
+  const y1 = y0 + height + 2 * grow;
+  const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
+  const above = { x: -u.y, y: u.x };
+  const to = (x: number, y: number): Pt => applyPt(m, { x: at.x + u.x * x + above.x * y, y: at.y + u.y * x + above.y * y });
+  // 63 is an index colour, 421 a true colour; 90 bit 2 is the background colour, white
+  const aci = numOf(e, 63);
+  const hasRgb = e.pairs.some((p) => p.code === 421);
+  let colour: DxfStyle = { ...style, color: 0xffffff, index: undefined };
+  if ((flags & 2) === 0) {
+    if (hasRgb) colour = { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
+    else if (aci >= 1 && aci <= 255) colour = { ...style, color: aciColor(aci), index: aci };
+  }
+  return { ring: [to(x0, y0), to(x1, y0), to(x1, y1), to(x0, y1)], style: colour };
+}
+
+/**
  * An MTEXT. When every run has the same height and colour it is one text object, as a TEXT is. Otherwise each run is a
  * text object of its own colour and height: the runs of a line follow each other from the line's start (left), its
  * middle or its end, as the attachment says, each run as wide as Helvetica sets it (`helveticaWidth`); the lines stack
@@ -3473,6 +3524,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   if (!first || (uniform && factor === 1 && !exact)) {
     const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
     const shapeStyle = first ? { ...style, color: first.color, index: first.index } : style;
+    const mask = mtextMask(e, style, m, at, rotation, hAlign, vAlign, lines, sizeOf, factor);
+    if (mask) push(w, e.type, layer, { kind: "fill", rings: [mask.ring] }, mask.style);
     push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
     return;
   }
@@ -3491,6 +3544,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it), all of
   // the text's runs in one module call
   const runWidths = helveticaWidths(lines.flatMap((line) => line.map((r) => r.text)));
+  const mask = mtextMask(e, style, m, at, rotation, hAlign, vAlign, lines, sizeOf, factor);
+  if (mask) push(w, e.type, layer, { kind: "fill", rings: [mask.ring] }, mask.style);
   let fromRun = 0;
   lines.forEach((line, k) => {
     const widths = line.map((r, j) => (runWidths[fromRun + j] * sizeOf(r)) / CAP_HEIGHT);

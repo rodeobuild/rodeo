@@ -391,6 +391,60 @@ fn wrap_mtext_lines_at(lines: Vec<Vec<MRun>>, width: f64, size_of: &dyn Fn(&MRun
     out
 }
 
+/// An MTEXT's background mask (read.ts's mtextMask): the box behind the text, in the mask's colour (63 or 421), or white
+/// when 90 has bit 2; turned with the text, grown by (45 - 1) times the text height on each side when 45 is above 1.
+/// None when 90 sets no mask. The corners are in the drawing's frame, counter-clockwise.
+fn mtext_mask<S: Colour + Clone>(
+    e: &Entry,
+    style: &S,
+    m: &Affine,
+    at: Pt,
+    rotation: f64,
+    h_align: f64,
+    v_align: f64,
+    lines: &[Vec<MRun>],
+    size_of: &dyn Fn(&MRun) -> f64,
+    factor: f64,
+) -> Option<(Vec<Pt>, S)> {
+    let flags = num_of(e, 90.0, 0.0);
+    if flags == 0.0 || flags.is_nan() {
+        return None;
+    }
+    let own_height = num_of(e, 40.0, 0.0);
+    let mut measured = 0.0_f64;
+    for line in lines {
+        let mut w = 0.0;
+        for r in line {
+            w += (helvetica_width(&r.text) * size_of(r)) / CAP_HEIGHT;
+        }
+        measured = measured.max(w);
+    }
+    let width = if num_of(e, 42.0, 0.0) > 0.0 { num_of(e, 42.0, 0.0) } else { measured };
+    let height = if num_of(e, 43.0, 0.0) > 0.0 { num_of(e, 43.0, 0.0) } else { lines.len() as f64 * LEADING * factor * own_height };
+    let grow = if num_of(e, 45.0, 1.0) > 1.0 { (num_of(e, 45.0, 1.0) - 1.0) * own_height } else { 0.0 };
+    let x0 = (if h_align == 1.0 { 0.0 } else if h_align == 2.0 { -width / 2.0 } else { -width }) - grow;
+    let x1 = x0 + width + 2.0 * grow;
+    let y0 = (if v_align == 1.0 { -height } else if v_align == 3.0 { -height / 2.0 } else { 0.0 }) - grow;
+    let y1 = y0 + height + 2.0 * grow;
+    let u = Pt { x: js::cos(rotation * DEG), y: js::sin(rotation * DEG) };
+    let above = Pt { x: -u.y, y: u.x };
+    let to = |x: f64, y: f64| apply_pt(m, Pt { x: at.x + u.x * x + above.x * y, y: at.y + u.y * x + above.y * y });
+    let ring = vec![to(x0, y0), to(x1, y0), to(x1, y1), to(x0, y1)];
+    // 63 is an index colour, 421 a true colour; 90 bit 2 is the background colour, white
+    let aci = num_of(e, 63.0, 0.0);
+    let has_rgb = e.pairs.iter().any(|p| p.code == 421.0);
+    let colour = if ((flags as i64) & 2) != 0 {
+        style.with_colour(0xffffff as f64, None)
+    } else if has_rgb {
+        style.with_colour((num_of(e, 421.0, 0.0) as i64 & 0xffffff) as f64, None)
+    } else if (1.0..=255.0).contains(&aci) {
+        style.with_colour(aci_color(aci), Some(aci))
+    } else {
+        style.with_colour(0xffffff as f64, None)
+    };
+    Some((ring, colour))
+}
+
 pub fn mtext_entity<S: Colour>(
     w: &mut TextWalk<'_, S>,
     m: &Affine,
@@ -479,6 +533,9 @@ pub fn mtext_entity<S: Colour>(
             Some(f) => size_of(f),
             None => num_of(e, 40.0, 0.0),
         };
+        if let Some((ring, mask_style)) = mtext_mask(e, style, m, at, rotation, h_align, v_align, &lines, &size_of, factor) {
+            push(w, &e.kind, layer, Some(DxfShape::Fill { rings: vec![ring] }), &mask_style, None, None);
+        }
         let shape = text_shape(m, at, &text, size, rotation, h_align, v_align, face);
         push(w, &e.kind, layer, shape, &shape_style, attribute, ids);
         return Ok(());
@@ -512,6 +569,9 @@ pub fn mtext_entity<S: Colour>(
     // the text's own x axis and the axis above it, in the entity's frame
     let u = Pt { x: js::cos(rotation * DEG), y: js::sin(rotation * DEG) };
     let above = Pt { x: -u.y, y: u.x };
+    if let Some((ring, mask_style)) = mtext_mask(e, style, m, at, rotation, h_align, v_align, &lines, &size_of, factor) {
+        push(w, &e.kind, layer, Some(DxfShape::Fill { rings: vec![ring] }), &mask_style, None, None);
+    }
     let mut attr = attribute;
     for (k, line) in lines.iter().enumerate() {
         // each run as wide as Helvetica sets it (the reader has no font to measure with)
