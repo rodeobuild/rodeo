@@ -10,7 +10,7 @@ const TWO_GB = 2 ** 31;
 export function siblingOf(path: string): (name: string) => Promise<Uint8Array | null> {
   let names: Promise<readonly string[]> | null = null;
   return async (name) => {
-    if (!/\.(png|jpe?g|gif|bmp|webp|tga|tiff?|bin|mtl|wrl|x3dv?)$/i.test(name)) return null;
+    if (!/\.(png|jpe?g|gif|bmp|webp|ktx2|tga|tiff?|bin|mtl|wrl|x3dv?)$/i.test(name)) return null;
     names ??= readdir(dirname(path)).catch(() => []);
     const found = (await names).find((n) => n.toUpperCase() === name.toUpperCase());
     if (!found) return null;

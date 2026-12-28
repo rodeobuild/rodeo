@@ -3,7 +3,7 @@
 // Apache-2.0) does the unpacking; it is a WebAssembly module that a program starts once, with loadDraco, when a file
 // needs it. 3D Tiles hold glTF, and an I3S node can be a Draco mesh of its own: they use it from here.
 
-import { type Json, makeGlb, mentions, openGltf } from "./container.ts";
+import { appender, dropExtension, type Json, mentions, openGltf } from "./container.ts";
 import { bufferBytes } from "./read.ts";
 
 const DRACO = "KHR_draco_mesh_compression";
@@ -153,31 +153,14 @@ export function undraco(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arra
   const buffers = list("buffers");
   const views = list("bufferViews");
   const accessors = list("accessors");
-  // the unpacked bytes go in the .glb's own buffer, after what it has; a .gltf gets one, before its others
-  const own = bin !== null && buffers[0] !== undefined && buffers[0].uri === undefined;
-  const moved = own ? 0 : 1;
-  const chunks: Uint8Array[] = own ? [bin] : [];
-  let length = own ? bin.length : 0;
-  const pad = (): void => {
-    const by = -length & 3;
-    if (by) chunks.push(new Uint8Array(by));
-    length += by;
-  };
-  const added: Json[] = [];
-  const put = (data: Uint8Array, accessor: Json): number => {
-    pad();
-    added.push({ buffer: 0, byteOffset: length, byteLength: data.length });
-    chunks.push(data);
-    length += data.length;
-    return accessors.push({ ...accessor, bufferView: views.length + added.length - 1, byteOffset: 0 }) - 1;
-  };
+  const room = appender(json, bin);
+  const put = (data: Uint8Array, accessor: Json): number => accessors.push({ ...accessor, bufferView: room.put(data), byteOffset: 0 }) - 1;
   const sources = new Map<number, Uint8Array | null>();
   const source = (i: number): Uint8Array | null => {
-    if (!sources.has(i)) sources.set(i, i === 0 && own ? bin : bufferBytes(buffers[i]?.uri, files));
+    if (!sources.has(i)) sources.set(i, i === 0 && room.own ? bin : bufferBytes(buffers[i]?.uri, files));
     return sources.get(i)!;
   };
 
-  let unpacked = 0;
   for (const mesh of list("meshes")) {
     for (const prim of Array.isArray(mesh?.primitives) ? (mesh.primitives as Json[]) : []) {
       const packed = prim?.extensions?.[DRACO] as { bufferView?: number; attributes?: Record<string, number> } | undefined;
@@ -200,26 +183,11 @@ export function undraco(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arra
         // the decoder gives a strip's triangles one by one
         prim.mode = 4;
         delete prim.extensions[DRACO];
-        unpacked++;
       } catch {
         // left packed
       }
     }
   }
-  const without = (part: string): void => {
-    if (Array.isArray(json[part])) json[part] = json[part].filter((e: unknown) => e !== DRACO);
-  };
-  without("extensionsRequired");
-  without("extensionsUsed");
-  if (!unpacked) return bin ? makeGlb(json, [bin]) : new TextEncoder().encode(JSON.stringify(json));
-  if (moved) {
-    for (const v of views) {
-      if (typeof v?.buffer === "number") v.buffer += moved;
-      for (const e of Object.values((v?.extensions ?? {}) as Record<string, Json>)) if (typeof e?.buffer === "number") e.buffer += moved;
-    }
-    buffers.unshift({});
-  }
-  views.push(...added);
-  buffers[0].byteLength = length;
-  return makeGlb(json, chunks);
+  dropExtension(json, DRACO);
+  return room.done();
 }

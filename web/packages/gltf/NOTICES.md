@@ -33,3 +33,7 @@ SOFTWARE.
 ## Draco
 
 `src/draco.ts` unpacks `KHR_draco_mesh_compression` geometry with draco3d (https://github.com/google/draco), a dependency under the Apache License 2.0, Copyright 2016-2026 The Draco Authors. No Draco code is in this package.
+
+## Basis Universal
+
+`src/ktx2.ts` unpacks `KHR_texture_basisu` pictures with Basis Universal's transcoder (https://github.com/BinomialLLC/basis_universal), under the Apache License 2.0, Copyright Binomial LLC. The program that uses this package gives it the transcoder; none of it is in this package.

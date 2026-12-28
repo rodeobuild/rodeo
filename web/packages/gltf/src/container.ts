@@ -58,6 +58,51 @@ export function openGltf(bytes: Uint8Array): { json: Json; bin: Uint8Array | nul
   return { json, bin: null };
 }
 
+/**
+ * Room for new bytes in an opened glTF: put() adds a bufferView over `data` and gives its number, and done() is the file
+ * rebuilt as a .glb with them. The bytes go in the .glb's own buffer, after what it has; a .gltf gets one, before its others.
+ */
+export function appender(json: Json, bin: Uint8Array | null): { own: boolean; put(data: Uint8Array): number; done(): Uint8Array } {
+  const list = (part: string): Json[] => (Array.isArray(json[part]) ? json[part] : (json[part] = []));
+  const buffers = list("buffers");
+  const views = list("bufferViews");
+  const own = bin !== null && buffers[0] !== undefined && buffers[0].uri === undefined;
+  const moved = own ? 0 : 1;
+  const chunks: Uint8Array[] = own ? [bin] : [];
+  let length = own ? bin.length : 0;
+  const added: Json[] = [];
+  return {
+    own,
+    put(data) {
+      const by = -length & 3;
+      if (by) chunks.push(new Uint8Array(by));
+      length += by;
+      added.push({ buffer: 0, byteOffset: length, byteLength: data.length });
+      chunks.push(data);
+      length += data.length;
+      return views.length + added.length - 1;
+    },
+    done() {
+      if (!added.length) return bin ? makeGlb(json, [bin]) : new TextEncoder().encode(JSON.stringify(json));
+      if (moved) {
+        for (const v of views) {
+          if (typeof v?.buffer === "number") v.buffer += moved;
+          for (const e of Object.values((v?.extensions ?? {}) as Record<string, Json>)) if (typeof e?.buffer === "number") e.buffer += moved;
+        }
+        buffers.unshift({});
+      }
+      views.push(...added);
+      buffers[0].byteLength = length;
+      return makeGlb(json, chunks);
+    },
+  };
+}
+
+/** Takes an extension out of the lists of those a file uses and requires, once what it held has been unpacked. */
+export function dropExtension(json: Json, name: string): void {
+  for (const part of ["extensionsRequired", "extensionsUsed"]) if (Array.isArray(json[part])) json[part] = json[part].filter((e: unknown) => e !== name);
+}
+
 /** A 2.0 .glb of this JSON and these runs of binary, one after another (each a whole number of 4 bytes long but the last). */
 export function makeGlb(json: Json, bin: readonly Uint8Array[]): Uint8Array {
   const pad = (n: number): number => (n + 3) & ~3;
