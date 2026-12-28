@@ -74,6 +74,19 @@ const faces = (m: ReturnType<typeof parseFbxTs> | undefined): number => m?.parts
   check(faces(nan6) === 1, "the mesh's other face is read");
 }
 
+// ---- blend shapes left switched on ----
+
+{
+  const shaped = (percent: number): Uint8Array =>
+    enc(
+      `; FBX 7.4.0 project file\nObjects:  {\n\tGeometry: 1, "Geometry::T", "Mesh" {\n\t\tVertices: 0,0,0,1,0,0,0,1,0\n\t\tPolygonVertexIndex: 0,1,-3\n\t}\n\tGeometry: 4, "Geometry::Half", "Shape" {\n\t\tIndexes: 1\n\t\tVertices: 2,0,0\n\t}\n\tGeometry: 6, "Geometry::Full", "Shape" {\n\t\tIndexes: 1\n\t\tVertices: 4,0,0\n\t}\n\tModel: 2, "Model::T", "Mesh" {\n\t}\n\tDeformer: 3, "Deformer::", "BlendShape" {\n\t}\n\tDeformer: 5, "SubDeformer::", "BlendShapeChannel" {\n\t\tDeformPercent: ${percent}\n\t\tFullWeights: 50,100\n\t}\n}\nConnections:  {\n\tC: "OO",1,2\n\tC: "OO",3,1\n\tC: "OO",5,3\n\tC: "OO",4,5\n\tC: "OO",6,5\n}\n`,
+    );
+  for (const [percent, x] of [[0, 1], [25, 2], [50, 3], [75, 4], [100, 5], [-50, -1]] as const) {
+    const m = read(shaped(percent), `a blend shape at ${percent}%`);
+    check(m?.parts[0]?.xyz[3] === x, `its corner is at ${x} (${m?.parts[0]?.xyz[3]})`);
+  }
+}
+
 // ---- a mesh of edges alone ----
 
 {

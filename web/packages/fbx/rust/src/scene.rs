@@ -589,6 +589,8 @@ struct Reader<'a> {
     geometry: HashMap<String, Vec<String>>,
     materials: HashMap<String, Vec<String>>,
     attributes: HashMap<String, Vec<String>>,
+    blends: HashMap<String, Vec<String>>,
+    channels: HashMap<String, Vec<String>>,
     video_of: HashMap<String, String>,
     diffuse_of: HashMap<String, String>,
     bind_of: HashMap<String, M4>,
@@ -894,7 +896,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 match (list_of(Some(g), "Vertices"), list_of(Some(g), "PolygonVertexIndex")) {
-                    (Some(v), Some(p)) => (v, p),
+                    (Some(v), Some(p)) => (self.morphed(&gid, v), p),
                     _ => continue,
                 }
             };
@@ -960,6 +962,62 @@ impl<'a> Reader<'a> {
     }
 
     /// The face of one polygon (read.ts's emit): its material's part, its corners placed and its texture coordinates.
+    /// read.ts's morphed: a mesh's vertices with its blend shapes added at the weights the file leaves them at.
+    fn morphed(&self, gid: &str, mut verts: Vec<f64>) -> Vec<f64> {
+        for blend in self.blends.get(gid).map_or(&[][..], |v| &v[..]) {
+            for cid in self.channels.get(blend).map_or(&[][..], |v| &v[..]) {
+                let Some(channel) = self.by_id.get(cid).copied() else { continue };
+                let given = pick(&channel.children, "DeformPercent").and_then(|d| d.props.first());
+                let kept = props70(Some(channel));
+                let percent = to_number_t(given.or_else(|| get1(&kept, "DeformPercent")));
+                let Some(percent) = percent.filter(|p| *p != 0.0 && p.is_finite()) else { continue };
+                // a shape is a Geometry that hangs from the channel
+                let shapes: Vec<&Node> = self
+                    .geometry
+                    .get(cid)
+                    .map_or(&[][..], |v| &v[..])
+                    .iter()
+                    .filter_map(|x| self.by_id.get(x).copied())
+                    .filter(|x| class_of(x) == "Shape")
+                    .collect();
+                if shapes.is_empty() {
+                    continue;
+                }
+                let full = list_of(Some(channel), "FullWeights");
+                let weight = |i: usize| full.as_ref().and_then(|f| f.get(i).copied()).unwrap_or(100.0);
+                let mut upper = 0;
+                while upper < shapes.len() - 1 && percent > weight(upper) {
+                    upper += 1;
+                }
+                let mut add = |i: usize, factor: f64| {
+                    let (Some(index), Some(moves)) = (list_of(Some(shapes[i]), "Indexes"), list_of(Some(shapes[i]), "Vertices")) else { return };
+                    if !factor.is_finite() {
+                        return;
+                    }
+                    for (k, &v) in index.iter().enumerate() {
+                        if 3 * k + 2 >= moves.len() {
+                            break;
+                        }
+                        if v.fract() != 0.0 || v < 0.0 || 3.0 * v + 2.0 >= verts.len() as f64 {
+                            continue;
+                        }
+                        for j in 0..3 {
+                            verts[3 * v as usize + j] += factor * moves[3 * k + j];
+                        }
+                    }
+                };
+                if upper == 0 || percent > weight(upper) {
+                    add(upper, percent / weight(upper));
+                } else {
+                    let t = (percent - weight(upper - 1)) / (weight(upper) - weight(upper - 1));
+                    add(upper - 1, 1.0 - t);
+                    add(upper, t);
+                }
+            }
+        }
+        verts
+    }
+
     fn emit_face(&mut self, st: &mut GeoState<'_>, idx: &[f64], poly: f64, at: &[f64]) {
         // (a corner that isn't a number, or is infinite, leaves no face to draw)
         let lost = |c: f64| !(0..3).map(|k| js::at(&st.pos, 3.0 * c + k as f64).unwrap_or(f64::NAN)).sum::<f64>().is_finite();
@@ -1108,6 +1166,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
     let mut geometry: HashMap<String, Vec<String>> = HashMap::new();
     let mut materials: HashMap<String, Vec<String>> = HashMap::new();
     let mut attributes: HashMap<String, Vec<String>> = HashMap::new();
+    let mut blends: HashMap<String, Vec<String>> = HashMap::new();
+    let mut channels: HashMap<String, Vec<String>> = HashMap::new();
     let mut video_of: HashMap<String, String> = HashMap::new();
     let mut diffuse_of: HashMap<String, String> = HashMap::new();
     fn add(m: &mut HashMap<String, Vec<String>>, k: String, v: String) {
@@ -1141,8 +1201,15 @@ pub fn meshes_of(top: &[Node]) -> Value {
                 parents.insert(child, parent);
             }
             Some("NodeAttribute") if kind_of(&parent) == Some("Model") => add(&mut attributes, parent, child),
-            Some("Deformer") if by_id.get(&child).is_some_and(|d| class_of(d) == "Skin") && kind_of(&parent) == Some("Geometry") => {
-                skinned.insert(parent);
+            Some("Deformer") => {
+                let deformer = by_id.get(&child).map(|d| class_of(d)).unwrap_or_default();
+                if deformer == "Skin" && kind_of(&parent) == Some("Geometry") {
+                    skinned.insert(parent);
+                } else if deformer == "BlendShape" && kind_of(&parent) == Some("Geometry") {
+                    add(&mut blends, parent, child);
+                } else if deformer == "BlendShapeChannel" {
+                    add(&mut channels, parent, child);
+                }
             }
             _ => {}
         }
@@ -1225,6 +1292,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
         geometry,
         materials,
         attributes,
+        blends,
+        channels,
         video_of,
         diffuse_of,
         bind_of,

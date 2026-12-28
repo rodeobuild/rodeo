@@ -758,6 +758,9 @@ function meshesOf(records: Node[]): MeshFile {
   const skinned = new Set<string>();
   const geometry = new Map<string, string[]>();
   const materials = new Map<string, string[]>();
+  // each mesh's BlendShape deformers, and each of those deformers' channels
+  const blends = new Map<string, string[]>();
+  const channels = new Map<string, string[]>();
   // each model's node attributes (its lights, cameras and the like)
   const attributes = new Map<string, string[]>();
   const add = (m: Map<string, string[]>, k: string, v: string): void => {
@@ -784,7 +787,12 @@ function meshesOf(records: Node[]): MeshFile {
     else if (kind === "Video" && byId.get(parent)?.name === "Texture" && !videoOf.has(parent)) videoOf.set(parent, child);
     else if (kind === "Model" && byId.get(parent)?.name === "Model" && !parents.has(child)) parents.set(child, parent);
     else if (kind === "NodeAttribute" && byId.get(parent)?.name === "Model") add(attributes, parent, child);
-    else if (kind === "Deformer" && byId.get(child) && classOf(byId.get(child) as Node) === "Skin" && byId.get(parent)?.name === "Geometry") skinned.add(parent);
+    else if (kind === "Deformer") {
+      const deformer = classOf(byId.get(child) as Node);
+      if (deformer === "Skin" && byId.get(parent)?.name === "Geometry") skinned.add(parent);
+      else if (deformer === "BlendShape" && byId.get(parent)?.name === "Geometry") add(blends, parent, child);
+      else if (deformer === "BlendShapeChannel") add(channels, parent, child);
+    }
   }
   // the bind pose: each model's world matrix at bind time, from the BindPose record (FBX writes it column by column,
   // with the translation in the last four numbers, so it is turned to the row-major form the reader uses)
@@ -957,6 +965,44 @@ function meshesOf(records: Node[]): MeshFile {
     }
   }
 
+  // a mesh's vertices with its blend shapes added at the weights the file leaves them at (a channel's DeformPercent,
+  // its shapes reaching in full at its FullWeights: between two of them they blend, as ufbx has it)
+  const morphed = (gid: string, verts: Float64Array): Float64Array => {
+    let out = verts;
+    for (const blend of blends.get(gid) ?? []) {
+      for (const cid of channels.get(blend) ?? []) {
+        const channel = byId.get(cid) as Node;
+        const percent = toNumber(pick(channel.children, "DeformPercent")?.props[0] ?? props70(channel).get("DeformPercent")?.[0]);
+        if (!percent || !Number.isFinite(percent)) continue;
+        // a shape is a Geometry that hangs from the channel
+        const shapes = (geometry.get(cid) ?? []).map((x) => byId.get(x) as Node).filter((x) => classOf(x) === "Shape");
+        if (!shapes.length) continue;
+        const full = listOf(channel, "FullWeights");
+        const weight = (i: number): number => full?.[i] ?? 100;
+        let upper = 0;
+        while (upper < shapes.length - 1 && percent > weight(upper)) upper++;
+        const add = (i: number, factor: number): void => {
+          const index = listOf(shapes[i], "Indexes");
+          const moves = listOf(shapes[i], "Vertices");
+          if (!index || !moves || !Number.isFinite(factor)) return;
+          if (out === verts) out = Float64Array.from(verts);
+          for (let k = 0; k < index.length && 3 * k + 2 < moves.length; k++) {
+            const v = index[k];
+            if (!Number.isInteger(v) || v < 0 || 3 * v + 2 >= out.length) continue;
+            for (let j = 0; j < 3; j++) out[3 * v + j] += factor * moves[3 * k + j];
+          }
+        };
+        if (upper === 0 || percent > weight(upper)) add(upper, percent / weight(upper));
+        else {
+          const t = (percent - weight(upper - 1)) / (weight(upper) - weight(upper - 1));
+          add(upper - 1, 1 - t);
+          add(upper, t);
+        }
+      }
+    }
+    return out;
+  };
+
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
   const readModel = (m: Node, frame: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[], lightOut: MeshLight[] | null): void => {
     const id = idOf(m);
@@ -1016,6 +1062,7 @@ function meshesOf(records: Node[]): MeshFile {
         pvi = listOf(g, "PolygonVertexIndex");
       }
       if (!verts || !pvi) continue;
+      if (!surface) verts = morphed(gid, verts);
       const n = Math.floor(verts.length / 3);
       const pos = new Float64Array(3 * n);
       for (let k = 0; k < n; k++) {
