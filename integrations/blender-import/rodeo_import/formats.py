@@ -12,7 +12,7 @@ EXTENSIONS = (
     "ma", "mb", "jt", "db1", "sh3d", "b3dm", "i3dm", "pnts", "cmpt", "slpk", "abc",
     "c4d", "off", "ac", "acc", "x", "ms3d", "vox", "lwo", "geo", "bgeo", "rvm", "u3d",
     "max", "3mf", "gdtf", "stp", "step", "stpz", "brep", "brp", "igs", "iges", "sat",
-    "sab", "amf", "landxml", "gml", "citygml", "cityjson", "las", "laz", "e57", "gbxml",
+    "sab", "amf", "scad", "landxml", "gml", "citygml", "cityjson", "las", "laz", "e57", "gbxml",
     "sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt",
     "ad_smp", "eprt", "pvz",
 )

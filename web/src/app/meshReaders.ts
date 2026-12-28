@@ -5,6 +5,7 @@
 
 import { decodeText as objText } from "@rodeo.build/format";
 import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { loadCsgWasm } from "./csgWasm.ts";
 import { withWasm } from "./formatWasm.ts";
 
 export interface MeshReader {
@@ -14,6 +15,8 @@ export interface MeshReader {
   readonly beside?: { readonly like: RegExp; readonly lower?: boolean };
   /** it cuts solids, so how many triangles it takes on follows whether csg.wasm is in */
   readonly cuts?: true;
+  /** a small file can take long, so it is read off the page whatever its size */
+  readonly aside?: true;
   read(bytes: Uint8Array, name: string, files: Map<string, Uint8Array>): Promise<MeshFile>;
 }
 
@@ -27,6 +30,15 @@ export const MESH_READERS = {
     module: "vrml",
     beside: { like: /\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp|tga)$/i, lower: true },
     read: async (bytes, name, files) => (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes, files, name),
+  },
+  // a script, whose solids are cut and joined as it runs
+  scad: {
+    cuts: true,
+    aside: true,
+    read: async (bytes) => {
+      const [{ parseScad }, { scadBooleans }] = await Promise.all([import("@rodeo.build/scad"), import("./scadBooleans.ts"), loadCsgWasm()]);
+      return parseScad(bytes, scadBooleans);
+    },
   },
   amf: { module: "amf", read: async (bytes) => (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes) },
   // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)

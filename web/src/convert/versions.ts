@@ -8,6 +8,7 @@
 import { vwxSpec } from "@rodeo.build/vwx/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
 import { amfSpec } from "@rodeo.build/amf/info";
+import { scadSpec } from "@rodeo.build/scad/info";
 import { directxSpec } from "@rodeo.build/directx/info";
 import { geojsonSpec } from "@rodeo.build/geojson/info";
 import { kmlSpec } from "@rodeo.build/kml/info";
@@ -169,6 +170,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "3mf", name: "3MF", extensions: threemfSpec.extensions, group: "model", writes: threemfSpec.writes, check: "lib3mf (the 3MF Consortium's reader) reads it in strict mode", versions: threemfSpec.versions },
   { format: "wrl", name: "VRML and X3D", extensions: vrmlSpec.extensions, group: "model", versions: vrmlSpec.versions },
   { format: "amf", name: "AMF", extensions: amfSpec.extensions, group: "model", versions: amfSpec.versions },
+  { format: "scad", name: "OpenSCAD", extensions: scadSpec.extensions, group: "model", versions: scadSpec.versions },
   { format: "u3d", name: "3D PDF", extensions: u3dSpec.extensions, group: "model", versions: u3dSpec.versions },
   { format: "e57", name: "E57 point cloud", extensions: e57Spec.extensions, group: "model", versions: e57Spec.versions },
   { format: "las", name: "LAS point cloud", extensions: lasSpec.extensions, group: "model", writes: lasSpec.writes, check: "laspy 2.7.0 reads it back, every position, intensity and class as Rodeo had them", versions: lasSpec.versions },

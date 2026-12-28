@@ -495,6 +495,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "wrl":
       return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes);
+    case "scad": {
+      const [{ parseScad }, { scadBooleans }, { loadCsgWasm }] = await Promise.all([import("@rodeo.build/scad"), import("../app/scadBooleans.ts"), import("../app/csgWasm.ts")]);
+      await loadCsgWasm();
+      return parseScad(bytes, scadBooleans);
+    }
     case "amf":
       return (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes);
     // a survey's or a city's model, moved from its map's coordinates to lie about the origin

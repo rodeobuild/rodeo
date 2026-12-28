@@ -18,7 +18,7 @@ export async function readMeshAside(format: string, reader: MeshReader, file: Fi
   // what is beside it counts too: a small .gltf can name a large .bin
   let size = file.size;
   if (reader.beside) for (const f of siblings) if (reader.beside.like.test(f.name)) size += f.size;
-  if (size >= ASIDE_FROM && typeof Worker === "function") {
+  if ((size >= ASIDE_FROM || reader.aside) && typeof Worker === "function") {
     try {
       return await inWorker(format, reader, file, siblings);
     } catch (err) {

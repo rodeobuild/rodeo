@@ -428,6 +428,12 @@ Pick or drop the `.att` attribute file with the `.rvm`, and each element's attri
 
 **Limits:** normals and texture coordinates are passed over. n-dimensional files (`nOFF`) are refused.
 
+### OpenSCAD
+
+**Import OpenSCAD…** runs a `.scad` script and brings in what it builds: a mesh for each top-level object, named by the module that made it and in its `color()`, in millimetres. The shapes, transforms, booleans, extrusions, hull, offset, projection, modules, functions and list comprehensions work, with `$fn`, `$fa` and `$fs`; `$preview` is false, as in a final render, and `echo` output goes to the log. A `.scad` also opens with **File › Open** or a drop.
+
+**Limits:** a script is one file, so `include`, `use`, `import()` and `surface()` are left out and named, with what would have come from them. `text()` is left out, and `minkowski` sums convex shapes only. A script that does more than 20 million steps is stopped.
+
 ### MagicaVoxel
 
 **Import MagicaVoxel…** reads MagicaVoxel models (`.vox`): the voxels come in as meshes on the active layer, one per palette colour, with only their outside faces and neighbouring faces of a colour joined. A scene's models are placed as MagicaVoxel shows them, and hidden objects and layers are left out. One voxel is one unit, and the import asks which unit. A `.vox` also opens with **File › Open** or a drop.
@@ -831,7 +837,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them. A plain `.zip` is opened as the one file it holds that Rodeo reads, under its own name; pictures and PDFs beside a drawing don't count, and a zip holding several files is refused with how many.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, 3D Tiles, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP, IGES and LAS (a drawing's point clouds; PLY and glTF take them too).
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, 3D Tiles, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, OpenSCAD, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP, IGES and LAS (a drawing's point clouds; PLY and glTF take them too).
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

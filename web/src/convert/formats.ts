@@ -38,6 +38,7 @@ import { houdiniSpec } from "@rodeo.build/houdini/info";
 import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
 import { amfSpec } from "@rodeo.build/amf/info";
+import { scadSpec } from "@rodeo.build/scad/info";
 import { directxSpec } from "@rodeo.build/directx/info";
 import { lwoSpec } from "@rodeo.build/lwo/info";
 import { ms3dSpec } from "@rodeo.build/ms3d/info";
@@ -121,6 +122,7 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(satSpec, "3d"),
   fromSpec(vrmlSpec, "3d"),
   fromSpec(amfSpec, "3d"),
+  fromSpec(scadSpec, "3d"),
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
   fromSpec(landxmlSpec, "3d"),
   fromSpec(citygmlSpec, "3d"),

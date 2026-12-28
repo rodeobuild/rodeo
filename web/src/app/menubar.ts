@@ -675,6 +675,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },
             { label: "Import VRML or X3D…", enabled: hasLayer, run: () => actions.importMesh("wrl") },
             { label: "Import AMF…", enabled: hasLayer, run: () => actions.importMesh("amf") },
+            { label: "Import OpenSCAD…", enabled: hasLayer, run: () => actions.importMesh("scad") },
             { label: "Import LandXML…", enabled: hasLayer, run: () => actions.importMesh("landxml") },
             { label: "Import CityGML…", enabled: hasLayer, run: () => actions.importMesh("citygml") },
             { label: "Import CityJSON…", enabled: hasLayer, run: () => actions.importMesh("cityjson") },
