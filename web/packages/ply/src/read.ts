@@ -125,6 +125,8 @@ interface Header {
 /** The values of the body, read in turn: each one's type decides how many bytes it takes. */
 interface Values {
   next(t: Scalar): number;
+  /** an ASCII body only: whether the rest of the current line holds no more values (a list missing from its line) */
+  lineEnds?(): boolean;
 }
 
 /** The vertex positions (x, y, z per vertex) and, where the vertices have them, their 0..1 red, green and blue, alpha, and texture u and v. */
@@ -137,6 +139,10 @@ interface Positions {
   /** the intensity as the file gives it (its own units), when the vertices have one and no colours; `intensityFull` is its scalar's full value */
   intensity: Float64Array | null;
   intensityFull: number;
+  /** the vertices have no z property: z is 0 (a file of x and y alone) */
+  noZ: boolean;
+  /** vertices whose list was missing from their line (an ASCII body): taken as empty lists */
+  emptyLists: number;
 }
 
 /** The vertex properties a point cloud's intensity is read from, in the order a file names them. */
@@ -159,7 +165,7 @@ function clamp01(v: number): number {
 /** The header: the format and the elements with their properties; comment and obj_info lines are ignored. Throws when it is not a PLY file it can read. */
 function readHeader(bytes: Uint8Array): Header {
   const text = decodeLatin1(bytes.subarray(0, Math.min(bytes.length, HEADER_LIMIT)));
-  if (!/^ply\r?\n/.test(text)) throw new Error("it isn't a PLY file");
+  if (!/^ply[ \t]*\r?\n/.test(text)) throw new Error("it isn't a PLY file");
   const end = /^end_header[ \t\r]*\n/m.exec(text);
   if (!end) throw new Error("it has no end_header line");
   let format: Header["format"] | undefined;
@@ -221,6 +227,11 @@ function asciiValues(text: string): Values {
       if (Number.isNaN(v)) throw new Error(`it has a value that isn't a number, "${m[0]}"`);
       return v;
     },
+    lineEnds() {
+      let i = token.lastIndex;
+      while (i < text.length && (text[i] === " " || text[i] === "\t" || text[i] === "\r")) i++;
+      return i >= text.length || text[i] === "\n";
+    },
   };
 }
 
@@ -248,7 +259,10 @@ function skipProp(prop: Prop, values: Values): void {
  */
 function readVertices(el: Element, values: Values, size: number): Positions {
   const slot = el.props.map((p) => (p.count ? -1 : (SLOT.get(p.name) ?? -1)));
-  for (const s of [0, 1, 2]) if (!slot.includes(s)) throw new Error("it has no x, y and z vertex positions");
+  for (const s of [0, 1]) if (!slot.includes(s)) throw new Error("it has no x, y and z vertex positions");
+  // a file of x and y alone (no z property) is read at z 0, as assimp reads it
+  const noZ = !slot.includes(2);
+  let emptyLists = 0;
   const coloured = [3, 4, 5].every((s) => slot.includes(s));
   const n = Math.min(el.count, size);
   const xyz = new Float64Array(3 * n);
@@ -266,6 +280,11 @@ function readVertices(el: Element, values: Values, size: number): Positions {
         intensity[i] = values.next(prop.type);
         continue;
       }
+      if (prop.count && values.lineEnds && values.lineEnds()) {
+        // a list the line does not hold (a Blender 2.77 export's vertex list, issue #4866): an empty list
+        emptyLists++;
+        continue;
+      }
       if (prop.count || s < 0) {
         skipProp(prop, values);
         continue;
@@ -279,7 +298,7 @@ function readVertices(el: Element, values: Values, size: number): Positions {
       } else if (uv) uv[2 * i + s - 7] = v;
     }
   }
-  return { count: el.count, xyz, rgb, alpha, uv, intensity, intensityFull: iProp >= 0 ? el.props[iProp].type.full : 1 };
+  return { count: el.count, xyz, rgb, alpha, uv, intensity, intensityFull: iProp >= 0 ? el.props[iProp].type.full : 1, noZ, emptyLists };
 }
 
 /**
@@ -424,8 +443,8 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   const values =
     format === "ascii" ? asciiValues(new TextDecoder().decode(bytes.subarray(body))) : binaryValues(bytes, body, format === "little");
   const vertexEl = elements.find((e) => e.name === "vertex");
-  // the first face element with an index list, and where that list is among its properties
-  const faceEl = elements.find((e) => indexOf(e) >= 0);
+  // the first face element with an index list, and where that list is among its properties (the vertex element's own list is not a face's)
+  const faceEl = elements.find((e) => e !== vertexEl && indexOf(e) >= 0);
   const edgeEl = elements.find(isEdges);
   // keyed by the file's element names, so counted in a Map: a name like __proto__ or constructor is a kind of its own
   const counts = new Map<string, number>();
@@ -434,7 +453,11 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   const edgeList: number[][] = [];
   let vertices: Positions | null = null;
   for (const el of elements) {
-    if (el === vertexEl) vertices = readVertices(el, values, bytes.length);
+    if (el === vertexEl) {
+      vertices = readVertices(el, values, bytes.length);
+      if (vertices.noZ) warnings.push("the vertices have no z: it is taken as 0");
+      if (vertices.emptyLists) warnings.push(`${vertices.emptyLists.toLocaleString("en")} vertex ${vertices.emptyLists === 1 ? "list is" : "lists are"} missing from ${vertices.emptyLists === 1 ? "its" : "their"} line: taken as empty`);
+    }
     else if (el === faceEl) readFaces(el, values, indexOf(el), polys);
     else if (el === edgeEl) readEdges(el, values, edgeList);
     else {

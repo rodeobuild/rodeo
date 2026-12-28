@@ -134,6 +134,18 @@ fn next_token<'a>(text: &'a str, at: &mut usize) -> Option<&'a str> {
 }
 
 impl Vals<'_> {
+    /// Whether the rest of the current ASCII line holds no more values (a list missing from its line); never for a binary body.
+    fn line_ends(&self) -> bool {
+        match self {
+            Vals::Bin { .. } => false,
+            Vals::Ascii { text, at } => {
+                let rest = &text.as_bytes()[*at..];
+                let end = rest.iter().position(|&c| !(c == b' ' || c == b'\t' || c == b'\r')).unwrap_or(rest.len());
+                end == rest.len() || rest[end] == b'\n'
+            }
+        }
+    }
+
     /// One value of type `t`: refused where the body runs out, or where an ASCII token is not a number.
     fn next(&mut self, t: Ty) -> Result<f64, String> {
         match self {
@@ -251,7 +263,15 @@ fn num_at(w: &[&str], i: usize) -> f64 {
 /// The header: the format and the elements with their properties; comment and obj_info lines are ignored.
 fn read_header(bytes: &[u8]) -> Result<Header, String> {
     let head = &bytes[..bytes.len().min(HEADER_LIMIT)];
-    if !(head.starts_with(b"ply\n") || head.starts_with(b"ply\r\n")) {
+    // "ply", blanks (space or tab) and the line end: a magic line with trailing blanks is read as the magic (ply/src/read.ts)
+    let mut j = 3usize;
+    if head.starts_with(b"ply") {
+        while j < head.len() && (head[j] == b' ' || head[j] == b'\t') {
+            j += 1;
+        }
+    }
+    let magic_ok = head.starts_with(b"ply") && (head.get(j) == Some(&b'\n') || (head.get(j) == Some(&b'\r') && head.get(j + 1) == Some(&b'\n')));
+    if !magic_ok {
         return Err("it isn't a PLY file".into());
     }
     let Some((end_index, end_len)) = find_end_header(head) else {
@@ -368,6 +388,10 @@ struct Positions {
     /// the intensity as the file gives it, when the vertices have one and no colours; intensity_full is its scalar's full value
     intensity: Option<Vec<f64>>,
     intensity_full: f64,
+    /// the vertices have no z property: z is 0
+    no_z: bool,
+    /// vertices whose list was missing from their line (an ASCII body): taken as empty lists
+    empty_lists: usize,
 }
 
 /// The vertex properties a point cloud's intensity is read from, in the order a file names them (ply/src/read.ts's INTENSITY_PROPS).
@@ -377,11 +401,14 @@ fn is_intensity_prop(name: &str) -> bool {
 
 fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
     let slot: Vec<i32> = el.props.iter().map(|p| if p.count.is_some() { -1 } else { slot_of(&p.name).unwrap_or(-1) }).collect();
-    for s in 0..3 {
+    // x and y are needed; a file of x and y alone (no z property) is read at z 0, as assimp reads it
+    for s in 0..2 {
         if !slot.contains(&s) {
             return Err("it has no x, y and z vertex positions".into());
         }
     }
+    let no_z = !slot.contains(&2);
+    let mut empty_lists = 0usize;
     let coloured = [3, 4, 5].iter().all(|s| slot.contains(s));
     let has_alpha = slot.contains(&6);
     let has_uv = slot.contains(&7) && slot.contains(&8);
@@ -395,6 +422,8 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
         uv: has_uv.then(Vec::new),
         intensity: i_prop.map(|_| Vec::new()),
         intensity_full: i_prop.map_or(1.0, |p| el.props[p].ty.full()),
+        no_z,
+        empty_lists: 0,
     };
     let mut i = 0.0;
     while i < el.count {
@@ -407,6 +436,11 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
             let s = slot[p];
             if Some(p) == i_prop {
                 i1 = v.next(prop.ty)?;
+                continue;
+            }
+            if prop.count.is_some() && v.line_ends() {
+                // a list the line does not hold (a Blender 2.77 export's vertex list, issue #4866): an empty list
+                empty_lists += 1;
                 continue;
             }
             if prop.count.is_some() || s < 0 {
@@ -436,6 +470,7 @@ fn read_vertices(el: &Element, v: &mut Vals) -> Result<Positions, String> {
         }
         i += 1.0;
     }
+    out.empty_lists = empty_lists;
     Ok(out)
 }
 
@@ -693,16 +728,31 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
     };
     let els = &h.elements;
     let vertex_idx = els.iter().position(|e| e.name == "vertex");
-    let face_idx = els.iter().position(|e| index_of(e).is_some());
+    // the first face element with an index list (the vertex element's own list is not a face's)
+    let face_idx = els.iter().enumerate().position(|(i, e)| Some(i) != vertex_idx && index_of(e).is_some());
     let edge_idx = els.iter().position(is_edges);
     // the element names key this (a name like __proto__ is a key of its own, as Object.create(null) gives it)
     let mut skipped = Obj::new();
     let mut polys: Vec<Poly> = Vec::new();
     let mut edge_list: Vec<[f64; 2]> = Vec::new();
     let mut vertices: Option<Positions> = None;
+    // the warnings of the vertex element, which come first (read_vertices' notes, as read.ts gives them)
+    let mut early_warnings: Vec<String> = Vec::new();
     for (i, el) in els.iter().enumerate() {
         if Some(i) == vertex_idx {
-            vertices = Some(read_vertices(el, &mut vals)?);
+            let read = read_vertices(el, &mut vals)?;
+            if read.no_z {
+                early_warnings.push("the vertices have no z: it is taken as 0".into());
+            }
+            if read.empty_lists > 0 {
+                let n = read.empty_lists;
+                early_warnings.push(if n == 1 {
+                    format!("{} vertex list is missing from its line: taken as empty", grouped(&num_to_string(n as f64)))
+                } else {
+                    format!("{} vertex lists are missing from their line: taken as empty", grouped(&num_to_string(n as f64)))
+                });
+            }
+            vertices = Some(read);
         } else if Some(i) == face_idx {
             read_faces(el, &mut vals, index_of(el), &mut polys)?;
         } else if Some(i) == edge_idx {
@@ -776,7 +826,7 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
 
     // the picture the texture coordinates map, when it came with the file
     let mut textures: Vec<Value> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = early_warnings;
     let mapped = !face_uvs.is_empty() && face_uvs.iter().all(|u| u.as_ref().is_some_and(|u| u.iter().all(|x| x.is_finite())));
     if let (true, Some(tex)) = (mapped, h.texture.as_deref()) {
         let key = base_key(tex);
