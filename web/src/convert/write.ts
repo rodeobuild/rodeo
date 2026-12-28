@@ -78,6 +78,12 @@ function resolveLayers(doc: VwxDocument, keys: readonly string[]): string[] {
   });
 }
 
+/** A format that holds no pictures: the drawing's image textures are noted as left out, as the SketchUp writer notes its colour. */
+function leftOutPictures(doc: VwxDocument, notes: string[], format: string): void {
+  const n = doc.resources().filter((r) => r.kind === "texture" && r.image).length;
+  if (n > 0) notes.push(`${counted(n, "texture")} left out (${format} holds no pictures)`);
+}
+
 /** Pluralises a count of things for a note: "1 image", "2 images". */
 function counted(n: number, word: string): string {
   return `${n} ${n === 1 ? word : `${word}s`}`;
@@ -261,15 +267,18 @@ async function model3dBytes(
     }
     case "stl": {
       const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await withWasm(import("@rodeo.build/stl"), "stl");
+      leftOutPictures(doc, notes, "STL");
       // "ascii" is the text form, which some slicers and scripts want; binary is a fifth of its size
       return version === "ascii" ? encodeParts(exportStlAsciiParts(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
     case "ply": {
       const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
+      leftOutPictures(doc, notes, "PLY");
       return exportPly(scene3d.modelOf(doc, set, false, true), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "las": {
       const { exportLas } = await withWasm(import("@rodeo.build/las"), "las");
+      leftOutPictures(doc, notes, "LAS");
       return exportLas(scene3d.modelOf(doc, set, false, true));
     }
     case "3mf": {
@@ -282,6 +291,7 @@ async function model3dBytes(
       return export3ds(doc, set);
     }
     case "fbx": {
+      leftOutPictures(doc, notes, "FBX");
       const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
       return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("@rodeo.build/fbx/write").FbxVersion | undefined);
     }
@@ -314,12 +324,14 @@ async function model3dBytes(
     }
     case "step": {
       const [{ exportStep }] = await Promise.all([import("@rodeo.build/step/write"), withWasm(import("@rodeo.build/step"), "step")]);
+      leftOutPictures(doc, notes, "STEP");
       const stepVersion = version as import("@rodeo.build/step/write").StepVersion | undefined;
       if (stepVersion === "ap203") notes.push("AP203 has no colours or layers: the solids are written without them");
       return encodeParts(exportStep(scene3d.modelOf(doc, set), false, baseOf(name), undefined, stepVersion).parts);
     }
     case "iges": {
       const [{ exportIges }] = await Promise.all([import("@rodeo.build/step/igesWrite"), withWasm(import("@rodeo.build/step"), "step")]);
+      leftOutPictures(doc, notes, "IGES");
       return exportIges(scene3d.modelOf(doc, set), false, baseOf(name)).bytes;
     }
     case "usdz": {

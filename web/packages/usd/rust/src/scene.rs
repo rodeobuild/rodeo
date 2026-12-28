@@ -497,6 +497,40 @@ fn display_colour(attrs: &OMap<LVal>) -> Option<Color> {
 }
 
 /// The part's faces for a primitive (Cube, Sphere, Cylinder, Cone, Capsule or Plane), as x, y, z triples.
+/// A NurbsPatch as triangles (x, y, z per corner), tessellated from its knots, control points and
+/// weights (USD lists the points U fastest), or the reason it is left out. Mirrors nurbsPatchFaces in usd/src/read.ts.
+fn nurbs_patch_faces(attrs: &OMap<LVal>) -> Result<Vec<Vec<f64>>, String> {
+    let count = |k: &str| nums(attrs.get(k)).first().copied().unwrap_or(f64::NAN);
+    let (nu, nv) = (count("uVertexCount"), count("vVertexCount"));
+    if !(nu >= 2.0 && nv >= 2.0 && nu.fract() == 0.0 && nv.fract() == 0.0) {
+        return Err("surface with no control points".into());
+    }
+    let points = nums(attrs.get("points"));
+    if points.len() as f64 != 3.0 * nu * nv {
+        return Err("surface whose points do not fit its counts".into());
+    }
+    let (nu_i, nv_i) = (nu as usize, nv as usize);
+    let weights = nums(attrs.get("pointWeights"));
+    let mut ctrl = vec![0.0f64; 4 * nu_i * nv_i];
+    for i in 0..nu_i * nv_i {
+        ctrl[4 * i] = points[3 * i];
+        ctrl[4 * i + 1] = points[3 * i + 1];
+        ctrl[4 * i + 2] = points[3 * i + 2];
+        ctrl[4 * i + 3] = if weights.len() == nu_i * nv_i { weights[i] } else { 1.0 };
+    }
+    let form = |k: &str| if crate::lval::is_str(attrs.get(k), "periodic") { "Periodic".to_string() } else { "Open".to_string() };
+    let fields = crate::surface::SurfaceFields {
+        order: [count("uOrder"), count("vOrder")],
+        dimensions: [nu, nv],
+        form: [form("uForm"), form("vForm")],
+        knots: [nums(attrs.get("uKnots")), nums(attrs.get("vKnots"))],
+        points: ctrl,
+        step: [8.0, 8.0],
+    };
+    let triangles = crate::surface::tessellate(&fields)?;
+    Ok(triangles.into_iter().map(|t| t.iter().flat_map(|c| c.iter().copied()).collect()).collect())
+}
+
 fn primitive_faces(ty: &str, attrs: &OMap<LVal>) -> Option<Vec<Vec<f64>>> {
     let num = |k: &str, d: f64| match attrs.get(k) {
         Some(LVal::Num(n)) => *n,
@@ -1397,7 +1431,14 @@ impl<'a> Scene<'a> {
         let ty = self.arena.prims[body].ty.clone();
         let g = if depth == 1 && !children.is_empty() { name.clone() } else { group.to_string() };
         if ty == "NurbsPatch" {
-            self.skip("surface");
+            match nurbs_patch_faces(&attrs) {
+                Ok(polys) => {
+                    let surface = self.surface_of(bound.as_deref())?;
+                    let colour = display_colour(&attrs);
+                    self.add_part(name.clone(), polys, &m, &surface, colour, &g, false, None);
+                }
+                Err(reason) => self.skip(&reason),
+            }
         } else if LIGHT_TYPES.contains(&ty.as_str()) {
             match light_of(&ty, &name, &attrs, &m) {
                 Ok((mut light, temp)) => {

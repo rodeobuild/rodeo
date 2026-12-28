@@ -10,6 +10,7 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { openPdf } from "@rodeo.build/pdf/read";
 import { exportPdf } from "@rodeo.build/pdf/write";
 import { exportSvg } from "@rodeo.build/svg/write";
 import { flatFaces } from "@rodeo.build/format";
@@ -60,10 +61,10 @@ check(svg.includes("#ff0000") || /stroke="(red|#f00)"/.test(svg), "and the curve
 
 const pdf = exportPdf(s.doc, { layerIds: [layer.id] });
 const bytes = pdf instanceof Uint8Array ? pdf : (pdf as { bytes: Uint8Array }).bytes;
-const text = new TextDecoder("latin1").decode(bytes);
-// each box's plan is at least four line operators; the curve alone is four
-const lineOps = (text.match(/ l\n/g) ?? []).length;
-check(lineOps >= 12 * 3, `the PDF draws the meshes (${lineOps} line operators)`);
+// each box's plan is at least four lines; the curve alone is four
+const page = await (await openPdf(bytes)).page(0);
+const lines = page.paths.reduce((n, p) => n + p.subpaths.reduce((m, q) => m + q.points.length - 1, 0), 0);
+check(lines >= 12 * 3, `the PDF draws the meshes (${lines} lines)`);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

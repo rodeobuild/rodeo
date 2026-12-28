@@ -27,6 +27,7 @@ import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { basisLine, nurbsLines, triplesOf } from "./usdCurves.ts";
 import { readCrate } from "./usdc.ts";
 import { unzip } from "@rodeo.build/codecs";
+import { tessellateNurbsSurface } from "@rodeo.build/geom/nurbsSurface";
 
 export interface UsdFile extends MeshFile {
   /** metres per unit of the file's coordinates */
@@ -539,6 +540,51 @@ function apply(m: Mat, x: number, y: number, z: number): [number, number, number
 const SEGMENTS = 24;
 
 /** A Cube, Sphere, Cylinder or Cone as polygons (x, y, z triples), or null for another type. */
+/**
+ * A NurbsPatch as triangles (x, y, z per corner), tessellated from its knots, control points and
+ * weights (USD lists the points U fastest, as the FBX reader does), or the reason it is left out.
+ * A closed form is read as open: with its knots at the ends, the two draw the same surface.
+ */
+function nurbsPatchFaces(p: Prim): number[][] | string {
+  const count = (k: string): number => nums(p.attrs.get(k))[0] ?? NaN;
+  const nu = count("uVertexCount");
+  const nv = count("vVertexCount");
+  if (!(nu >= 2 && nv >= 2 && Number.isInteger(nu) && Number.isInteger(nv))) return "surface with no control points";
+  const points = nums(p.attrs.get("points"));
+  if (points.length !== 3 * nu * nv) return "surface whose points do not fit its counts";
+  const weights = nums(p.attrs.get("pointWeights"));
+  const ctrl = new Float64Array(4 * nu * nv);
+  for (let i = 0; i < nu * nv; i++) {
+    ctrl[4 * i] = points[3 * i];
+    ctrl[4 * i + 1] = points[3 * i + 1];
+    ctrl[4 * i + 2] = points[3 * i + 2];
+    ctrl[4 * i + 3] = weights.length === nu * nv ? weights[i] : 1;
+  }
+  const form = (k: string): string => (p.attrs.get(k) === "periodic" ? "Periodic" : "Open");
+  let surface;
+  try {
+    surface = tessellateNurbsSurface({
+      order: [count("uOrder"), count("vOrder")],
+      dimensions: [nu, nv],
+      form: [form("uForm"), form("vForm")],
+      knots: [nums(p.attrs.get("uKnots")), nums(p.attrs.get("vKnots"))],
+      points: ctrl,
+      // a USD surface has no display setting of its own: eight samples a knot span, which for a patch with its knots at the ends is eight in each direction
+      step: [8, 8],
+    });
+  } catch (e) {
+    return e instanceof Error ? e.message : "surface not read";
+  }
+  // the triangles: three corners each, the last one written ~index, as the tessellator leaves them
+  const polys: number[][] = [];
+  const { verts, pvi } = surface;
+  for (let i = 0; i + 2 < pvi.length; i += 3) {
+    const corners = [pvi[i], pvi[i + 1], ~pvi[i + 2]];
+    polys.push(corners.flatMap((c) => [verts[3 * c], verts[3 * c + 1], verts[3 * c + 2]]));
+  }
+  return polys;
+}
+
 function primitiveFaces(p: Prim): number[][] | null {
   const num = (k: string, d: number): number => {
     const v = p.attrs.get(k);
@@ -643,9 +689,7 @@ function primitiveFaces(p: Prim): number[][] | null {
 const PRIMITIVES = new Set(["Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"]);
 /** The UsdLux light types, each read as its MeshLight kind or counted (see lightOf). */
 const LIGHT_TYPES = new Set(["DistantLight", "SphereLight", "DiskLight", "RectLight", "CylinderLight", "DomeLight"]);
-const SKIPPED_TYPES: Readonly<Record<string, string>> = {
-  NurbsPatch: "surface",
-};
+const SKIPPED_TYPES: Readonly<Record<string, string>> = {};
 
 /**
  * A UsdLux light as a MeshLight at the place its prim's transform `m` gives, or the reason it is
@@ -1358,6 +1402,10 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       } else if (PRIMITIVES.has(body.type)) {
         const polys = primitiveFaces(body);
         if (polys) addPart(body.name, polys, m, surfaceOf(bound), displayColour(body), g, false);
+      } else if (body.type === "NurbsPatch") {
+        const made = nurbsPatchFaces(body);
+        if (typeof made === "string") skip(made);
+        else addPart(body.name, made, m, surfaceOf(bound), displayColour(body), g, false);
       } else if (body.type === "Mesh") {
         const pts = nums(body.attrs.get("points"));
         const counts = nums(body.attrs.get("faceVertexCounts"));
