@@ -1223,7 +1223,13 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
             let to = compose(m, &local);
             clip_to = Some(to);
             let inner = Place { m: to, m3: compose3(&outer3, &local3), layer: Some(layer.to_string()), prefix: prefix.clone(), depth: place.depth + 1.0, by_block: style.clone(), paper: false };
+            let copy_from = w.entities.len();
             read_entries(entries, w, &inner)?;
+            if let (Some(clip), None) = (&e.extra.clip, clip_from) {
+                // an arrayed one clips each copy to the boundary placed with it
+                let poly: Vec<Pt> = clip.iter().map(|p| apply_pt(&to, *p)).collect();
+                clip_entities(&mut w.entities, copy_from, &poly, |p| &p.shape, |p, shape| Placed { shape, ..p.clone() });
+            }
             i += 1.0;
         }
         j += 1.0;

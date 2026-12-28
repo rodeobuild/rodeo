@@ -4,7 +4,10 @@
 // must keep only the part of its line inside its own square, from 1000 k to 1000 k + 100. Run from web/:
 //   node --import tsx packages/dxf/src/xclipArray.check.ts </dev/null
 
+import { readFileSync } from "node:fs";
+import { differ } from "@rodeo.build/format";
 import { parseDxf, type DxfEntity } from "./read.ts";
+import { wasm } from "./wasm.ts";
 import { clipEntities } from "./xclip.ts";
 
 let failures = 0;
@@ -123,6 +126,12 @@ check(outside.length === 0, "picture: one wholly outside the boundary is dropped
 const inside = [picture([[10, 10], [20, 10], [20, 20], [10, 20]])];
 clipEntities(inside, 0, boundary);
 check(inside.length === 1 && (inside[0]?.shape as { clip: unknown }).clip === null, "picture: one wholly inside is kept whole, no clip");
+
+// the editor reads with the module: the same drawings, to the bit
+const typescript = [dxf, nestedDxf].map((t) => parseDxf(t));
+await wasm.use(await WebAssembly.compile(readFileSync(new URL("../dxf.wasm", import.meta.url))));
+check(wasm.inUse(), "dxf.wasm starts");
+[dxf, nestedDxf].forEach((t, i) => check(!differ(parseDxf(t), typescript[i]), `dxf.wasm reads the ${i ? "nested" : "arrayed"} one the same`));
 
 console.log(failures === 0 ? "all checks pass" : `${failures} failed`);
 process.exitCode = failures === 0 ? 0 : 1;

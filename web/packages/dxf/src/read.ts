@@ -3426,14 +3426,13 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const hAlign = 1 + ((attach - 1) % 3);
   const vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
   const face = styleFace(w, e);
-  // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90 (see mtextMask)
-  const own = style;
+  // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90
   const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
   // the text wraps at its width (41), as AutoCAD sets it, so a paragraph too long for it comes in as lines
   // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew: they tell how many lines it wrapped to
   // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
   const drawn = numOf(e, 75) > 0 ? { lines: 0, widest: 0 } : { lines: mtextDrawnLines(numOf(e, 40), numOf(e, 43), numOf(e, 44, 1)), widest: numOf(e, 42) };
-  const paragraphs = mtextParagraphs(raw, { height: numOf(e, 40), color: own.color, index: own.index });
+  const paragraphs = mtextParagraphs(raw, { height: numOf(e, 40), color: style.color, index: style.index });
   const lines = wrapMtextLines(paragraphs.lines, numOf(e, 41), sizeOf, drawn, paragraphs.indents);
   const runs = lines.flat();
   const first = runs[0];
@@ -3443,7 +3442,7 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const exact = numOf(e, 73, 1) === 2;
   if (!first || (uniform && factor === 1 && !exact)) {
     const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
-    const shapeStyle = first ? { ...style, color: first.color, index: first.index } : own;
+    const shapeStyle = first ? { ...style, color: first.color, index: first.index } : style;
     push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
     return;
   }

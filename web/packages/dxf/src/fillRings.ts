@@ -10,6 +10,8 @@ import { wasm } from "./wasm.ts";
 
 /** read.ts's MAX_NESTED_SUBPATHS (the same number as pdf's): past it, every ring stands alone. */
 const MAX_NESTED_SUBPATHS = 200;
+/** The most loops that cross one another filled by the even-odd rule: the cost grows with their square (64 take a tenth of a second or so). Past it they fill as nested loops do. */
+const MAX_CROSSING = 64;
 
 /** geom's EPS (surfaceBooleans.ts). */
 const EPS = 1e-7;
@@ -149,12 +151,11 @@ export function islandRings(rings: readonly Pt[][], style: number, marks: readon
 }
 
 /**
- * Two loops of a group cross when an edge of one crosses an edge of the other, not at a corner. The sweep tests an edge
- * only against the edges whose x range it shares, so nested loops cost about their edges, not every pair of edges. Each
- * crossing pair of loops goes to `visit`, which returns true to stop; the answer is whether it stopped. Edges with a
- * corner that is not finite are left out (fill.rs's loops_cross the same).
+ * Whether two loops of a group cross: an edge of one crosses an edge of the other, not at a corner. The sweep tests an edge
+ * only against the edges whose x range it shares, so nested loops cost about their edges, not every pair of edges. Edges with
+ * a corner that is not finite are left out (fill.rs's loops_cross the same).
  */
-function sweepCrossings(rings: readonly Pt[][], visit: (a: number, b: number) => boolean): boolean {
+export function loopsCross(rings: readonly Pt[][]): boolean {
   const edges: { ring: number; a: Pt; b: Pt; x0: number; x1: number }[] = [];
   rings.forEach((r, ring) =>
     r.forEach((a, i) => {
@@ -167,16 +168,11 @@ function sweepCrossings(rings: readonly Pt[][], visit: (a: number, b: number) =>
   for (const e of edges) {
     active = active.filter((f) => f.x1 >= e.x0);
     for (const f of active) {
-      if (f.ring !== e.ring && sideOf(f.a, f.b, e.a) * sideOf(f.a, f.b, e.b) < 0 && sideOf(e.a, e.b, f.a) * sideOf(e.a, e.b, f.b) < 0 && visit(f.ring, e.ring)) return true;
+      if (f.ring !== e.ring && sideOf(f.a, f.b, e.a) * sideOf(f.a, f.b, e.b) < 0 && sideOf(e.a, e.b, f.a) * sideOf(e.a, e.b, f.b) < 0) return true;
     }
     active.push(e);
   }
   return false;
-}
-
-/** Whether any two loops of a group cross. */
-export function loopsCross(rings: readonly Pt[][]): boolean {
-  return sweepCrossings(rings, () => true);
 }
 
 /**
@@ -212,7 +208,7 @@ function evenOddPieces(rings: readonly Pt[][]): MultiPolygon | null {
 /** fillShapes in TypeScript: the reference the module is checked against (fillShapesWasm.check.ts). */
 export function fillShapesTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
-  if (loopsCross(rings)) {
+  if (rings.length <= MAX_CROSSING && loopsCross(rings)) {
     const pieces = evenOddPieces(rings);
     if (pieces) {
       return pieces.map((poly) => {
@@ -274,14 +270,11 @@ export function fillRingGroups(groups: readonly (readonly Pt[][])[]): { points: 
   });
   const out = wasm.call(180, [xy, counts, sizes]);
   if (out === NO_WASM) return groups.map((g) => fillShapesTs(g as Pt[][]));
-  // a null group has crossing loops: the module hands it back (rust/src/fill.rs)
-  return (out as ({ xy: Float64Array; holes: boolean }[] | null)[]).map((fills, gi) =>
-    fills === null
-      ? fillShapesTs(groups[gi] as Pt[][])
-      : fills.map((f) => {
-          const points: Pt[] = [];
-          for (let i = 0; i < f.xy.length; i += 2) points.push({ x: f.xy[i], y: f.xy[i + 1] });
-          return { points, holes: f.holes };
-        }),
+  return (out as { xy: Float64Array; holes: boolean }[][]).map((fills) =>
+    fills.map((f) => {
+      const points: Pt[] = [];
+      for (let i = 0; i < f.xy.length; i += 2) points.push({ x: f.xy[i], y: f.xy[i + 1] });
+      return { points, holes: f.holes };
+    }),
   );
 }

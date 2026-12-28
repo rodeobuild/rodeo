@@ -341,15 +341,50 @@ fn clip_shape(s: &DxfShape, clip: &Boundary) -> Vec<Piece> {
             }
         }
         DxfShape::Fill { rings } => clip_fill(rings, clip),
-        // a picture is kept whole when any corner is inside the boundary; its own clip boundary is kept with it
-        // for the import to cut (a picture that only partly meets the boundary is not cut here)
-        DxfShape::Picture { corners, .. } => {
-            if corners.iter().any(|p| clip.inside(*p)) {
-                vec![Piece::Same]
-            } else {
-                Vec::new()
+        // a picture inside the boundary is kept whole; one that meets it is cut to the part inside, as its own clip (the
+        // import cuts a picture to its clip). An inverted picture, or one cut into several pieces, is kept whole when any
+        // corner is inside.
+        DxfShape::Picture { corners, clip: own, inverted, .. } => {
+            if corners.iter().all(|p| clip.inside(*p)) {
+                return vec![Piece::Same];
+            }
+            let kept = if corners.iter().any(|p| clip.inside(*p)) { vec![Piece::Same] } else { Vec::new() };
+            if *inverted == Some(true) {
+                return kept;
+            }
+            match picture_cut(own.as_deref().unwrap_or(corners), &clip.pts) {
+                PictureCut::Pieces => kept,
+                PictureCut::Out => Vec::new(),
+                PictureCut::To(outline) => {
+                    let mut cut = s.clone();
+                    if let DxfShape::Picture { clip, .. } = &mut cut {
+                        *clip = Some(outline);
+                    }
+                    vec![Piece::New(cut)]
+                }
             }
         }
+    }
+}
+
+/// What xclip.ts's pictureCut finds: none of the picture is inside, one outline of it is, or several pieces or holes are.
+enum PictureCut {
+    Out,
+    To(Vec<Pt>),
+    Pieces,
+}
+
+/// xclip.ts's pictureCut: the part of a picture's outline inside the boundary.
+fn picture_cut(outline: &[Pt], boundary: &[Pt]) -> PictureCut {
+    let poly = |pts: &[Pt]| -> MultiPoly { vec![vec![pts.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()]] };
+    match polyclip::intersection(&poly(outline), &[poly(boundary)]) {
+        Ok(out) if out.is_empty() => PictureCut::Out,
+        Ok(out) if out.len() == 1 && out[0].len() == 1 => {
+            let ring = &out[0][0];
+            PictureCut::To(ring[..ring.len().saturating_sub(1)].iter().map(|q| Pt { x: q[0], y: q[1] }).collect())
+        }
+        // several pieces, or an outline polygon-clipping cannot take
+        _ => PictureCut::Pieces,
     }
 }
 

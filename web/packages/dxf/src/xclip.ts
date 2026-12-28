@@ -219,10 +219,15 @@ function clipShape(s: DxfShape, clip: Boundary): DxfShape[] {
  * comes in several pieces or with holes (polygon-clipping's intersection).
  */
 function pictureCut(outline: readonly Pt[], boundary: readonly Pt[]): Pt[] | null | undefined {
-  const out = polygonClipping.intersection([outline.map((p): PcPair => [p.x, p.y])], [boundary.map((p): PcPair => [p.x, p.y])]);
-  if (out.length === 0) return null;
-  if (out.length !== 1 || out[0]!.length !== 1) return undefined;
-  return out[0]![0]!.slice(0, -1).map(([x, y]): Pt => ({ x, y }));
+  try {
+    const out = polygonClipping.intersection([outline.map((p): PcPair => [p.x, p.y])], [boundary.map((p): PcPair => [p.x, p.y])]);
+    if (out.length === 0) return null;
+    if (out.length !== 1 || out[0]!.length !== 1) return undefined;
+    return out[0]![0]!.slice(0, -1).map(([x, y]): Pt => ({ x, y }));
+  } catch {
+    // an outline polygon-clipping cannot take
+    return undefined;
+  }
 }
 
 /** Marks a path left whole, for an arc that is then kept as an arc. */

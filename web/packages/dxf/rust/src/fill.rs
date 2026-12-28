@@ -3,10 +3,13 @@
 //! copied here for this crate (not shared), step for step. Copied to packages/dxf/rust/src/fill.rs as well.
 
 use rodeo_format::js;
+use rodeo_format::polyclip::{self, MultiPoly};
 use rodeo_format::wasm::to_typescript;
 
 /// The most subpaths a fill may nest (read.ts's MAX_NESTED_SUBPATHS); past it every ring stands alone.
 pub const MAX_NESTED_SUBPATHS: usize = 200;
+/// The most loops that cross one another filled by the even-odd rule (fillRings.ts's MAX_CROSSING): the cost grows with their square.
+const MAX_CROSSING: usize = 64;
 
 /// geom's EPS (surfaceBooleans.ts).
 const EPS: f64 = 1e-7;
@@ -242,6 +245,36 @@ fn loops_cross(rings: &[&[P]]) -> bool {
     false
 }
 
+/// evenOddPieces in fillRings.ts: the points inside an odd number of loops, as polygons, by the same unions, intersections
+/// and differences in the same order.
+fn even_odd_pieces(rings: &[&[P]]) -> Result<MultiPoly, String> {
+    let mut levels: Vec<MultiPoly> = Vec::new(); // levels[k]: the points inside at least k + 1 loops
+    for r in rings {
+        let ring: MultiPoly = vec![vec![r.iter().map(|p| [p.0, p.1]).collect()]];
+        levels.push(Vec::new());
+        for k in (1..levels.len()).rev() {
+            let inner = if levels[k - 1].is_empty() { Vec::new() } else { polyclip::intersection(&levels[k - 1], std::slice::from_ref(&ring))? };
+            if !inner.is_empty() {
+                levels[k] = if levels[k].is_empty() { inner } else { polyclip::union(&levels[k], &[inner])? };
+            }
+        }
+        levels[0] = if levels[0].is_empty() { ring } else { polyclip::union(&levels[0], &[ring])? };
+    }
+    while levels.last().is_some_and(|l| l.is_empty()) {
+        levels.pop();
+    }
+    let mut out: MultiPoly = Vec::new();
+    let mut k = 0;
+    while k < levels.len() {
+        match levels.get(k + 1) {
+            Some(next) if !next.is_empty() => out.extend(polyclip::difference(&levels[k], std::slice::from_ref(next))?),
+            _ => out.extend(levels[k].iter().cloned()),
+        }
+        k += 2;
+    }
+    Ok(out)
+}
+
 /// fillShapes of one group of rings. Fails with the TypeScript's hand-off when a ring is empty (its innerPoint is
 /// undefined in the TypeScript, which the module does not reproduce).
 pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
@@ -250,6 +283,21 @@ pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
     }
     if rings.iter().any(|r| r.is_empty()) {
         return Err(to_typescript("a fill with an empty ring"));
+    }
+    if (2..=MAX_CROSSING).contains(&rings.len()) && loops_cross(rings) {
+        // loops polygon-clipping cannot take are filled as nested ones
+        if let Ok(pieces) = even_odd_pieces(rings) {
+            return Ok(pieces
+                .iter()
+                .map(|poly| {
+                    // ring.slice(0, -1): each comes closed
+                    let open: Vec<Vec<P>> = poly.iter().map(|r| r[..r.len().saturating_sub(1)].iter().map(|q| (q[0], q[1])).collect()).collect();
+                    let holes: Vec<&[P]> = open[1..].iter().map(|h| h.as_slice()).collect();
+                    let points = if holes.is_empty() { open[0].clone() } else { join_holes(&open[0], &holes) };
+                    Filled { points, holes: !holes.is_empty() }
+                })
+                .collect());
+        }
     }
     let mut sized: Vec<Sized> = rings.iter().map(|r| Sized { pts: r, size: area2(r).abs(), depth: 0, parent: None }).collect();
     js::sort_by(&mut sized, |a: &Sized, b: &Sized| b.size - a.size);
@@ -280,9 +328,8 @@ pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
 }
 
 /// Every group's fills in one call: `xy` the points of every ring (x, y pairs), `counts` each ring's point count, and
-/// `groups` each group's ring count. Returns one list of fills per group, in order; None for a group whose loops cross
-/// (2 to 200 of them), which the TypeScript fills by the even-odd rule (fillShapesTs, polygon-clipping's xor).
-pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Option<Vec<Filled>>>, String> {
+/// `groups` each group's ring count. Returns one list of fills per group, in order.
+pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Vec<Filled>>, String> {
     let pts: Vec<P> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
     let mut rings: Vec<&[P]> = Vec::with_capacity(counts.len());
     let mut at = 0usize;
@@ -295,9 +342,7 @@ pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Opt
     let mut k = 0usize;
     for &g in groups {
         let g = g as usize;
-        let group = &rings[k..k + g];
-        let crossing = (2..=MAX_NESTED_SUBPATHS).contains(&g) && loops_cross(group);
-        out.push(if crossing { None } else { Some(fill_shapes(group)?) });
+        out.push(fill_shapes(&rings[k..k + g])?);
         k += g;
     }
     Ok(out)

@@ -10,7 +10,7 @@
 use crate::entry::text_or;
 use crate::entry::text_at;
 use crate::read::PairValue;
-use crate::entry::{has_code, num_of, point_of, raw_of, xdata_of, XData};
+use crate::entry::{num_of, point_of, raw_of, xdata_of, XData};
 use crate::ordered::Ordered;
 use crate::proxy::image_key;
 use crate::read::{Entry, Pair};
@@ -440,7 +440,8 @@ pub fn mtext_entity<S: Colour>(
         5.0
     };
     let face = style_face(w, e);
-    let (own_color, own_index) = mtext_style(e, style).colour();
+    // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90
+    let (own_color, own_index) = style.colour();
     let base = MFormat { height: num_of(e, 40.0, 0.0), color: own_color, index: own_index };
     let size_of = |r: &MRun| match face {
         Some(f) if f.height > 0.0 => f.height,
@@ -472,7 +473,7 @@ pub fn mtext_entity<S: Colour>(
         let text = js::trim_end(&text).to_string();
         let shape_style = match first {
             Some(f) => style.with_colour(f.color, f.index),
-            None => mtext_style(e, style),
+            None => style.clone(),
         };
         let size = match first {
             Some(f) => size_of(f),
@@ -539,20 +540,6 @@ pub fn mtext_entity<S: Colour>(
         up -= pitch(k);
     }
     Ok(())
-}
-
-/// read.ts's mtextStyle: an MTEXT's own colour, 421 (true colour) or 63 (index colour), in place of the style's.
-pub fn mtext_style<S: Colour>(e: &Entry, style: &S) -> S {
-    if has_code(e, 421.0) {
-        let c = (js::to_int32(num_of(e, 421.0, 0.0)) & 0xff_ffff) as f64;
-        return style.with_colour(c, None);
-    }
-    let index = js::round(num_of(e, 63.0, 0.0));
-    if index >= 1.0 && index <= 255.0 {
-        style.with_colour(aci_color(index), Some(index))
-    } else {
-        style.clone()
-    }
 }
 
 /// read.ts's near0: within a thousandth of a pixel of 0.

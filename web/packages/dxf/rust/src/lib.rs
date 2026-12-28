@@ -250,8 +250,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let counts: Vec<u32> = input.at(1).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
             let groups: Vec<u32> = input.at(2).nums().unwrap_or_default().into_iter().map(|c| c as u32).collect();
             let fills = fill::fill_groups(&xy, &counts, &groups)?;
-            // a group whose loops cross is null: the TypeScript fills it (fillRingGroups)
-            Ok(rodeo_format::Value::Arr(fills.iter().map(|g| g.as_ref().map_or(rodeo_format::Value::Null, |f| fill::filled_value(f))).collect()))
+            Ok(rodeo_format::Value::Arr(fills.iter().map(|g| fill::filled_value(g)).collect()))
         }
         170..=175 => lisp_dxf::call(op, &input),
         // 70 decodeLatin1 of the bytes (format's text.rs, windows-1252): read.ts's code page scan and windows-1252 decoder,

@@ -3,7 +3,10 @@
 // 63 = 97 and 421 = 0x36708 beside 90 = 1; the reader took the mask's colour for the text). Run from web/:
 //   node --import tsx packages/dxf/src/dxfMtextMask.check.ts </dev/null
 
+import { readFileSync } from "node:fs";
+import { differ } from "@rodeo.build/format";
 import { aciColor, parseDxf, type DxfEntity } from "./read.ts";
+import { wasm } from "./wasm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -27,6 +30,12 @@ check(texts.length === 3, `three MTEXTs read (${texts.length})`);
 check(texts[0]?.style?.color === aciColor(1), "the text with 62 = 1 is red, not the blue of its mask");
 check(texts[1]?.style?.color !== 0x0000ff, "the text with only a mask colour is not drawn in the mask's colour");
 check(texts[2]?.style?.color === 0x00ff00, "a text with its own true colour (420) keeps it beside an index mask");
+
+// the editor reads with the module: the same drawing, to the bit
+const typescript = parseDxf(dxf);
+await wasm.use(await WebAssembly.compile(readFileSync(new URL("../dxf.wasm", import.meta.url))));
+check(wasm.inUse(), "dxf.wasm starts");
+check(!differ(parseDxf(dxf), typescript), "dxf.wasm reads the same");
 
 console.log(failures === 0 ? "all checks pass" : `${failures} failed`);
 process.exitCode = failures === 0 ? 0 : 1;
