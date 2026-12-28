@@ -12,7 +12,7 @@ import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
 import type { Point3 } from "@rodeo.build/geom/loftShapes";
 import { isFlatRing, ringSheet, thickenedSurface } from "@rodeo.build/geom/powerPackShapes";
-import { edgeCuts, edgeProblem, faceOutline, healed, isClosedMesh, meshVolume, shellCopies, solidEdges, tangentFaces, taperedFace, type FacePick, type SolidEdge } from "@rodeo.build/geom/solidOps";
+import { cutLimit, edgeCuts, edgeProblem, faceOutline, healed, isClosedMesh, meshVolume, shellCopies, solidEdges, tangentFaces, taperedFace, type FacePick, type SolidEdge } from "@rodeo.build/geom/solidOps";
 import { aboveLayer, pickedEdges, sheetLines } from "@rodeo.build/geom/solidTools";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
@@ -341,6 +341,14 @@ function apply(): void {
   if (!tool || !ready(tool)) return;
   const value = readValue(tool);
   if (value === null) return;
+  // a cut wider than the faces it is cut from would run through the solid's other faces: say how far it can go
+  if (tool === "chamferedge" || tool === "filletedge") {
+    const limit = cutLimit(picking.tris, picking.edges, picking.chosen, tool === "chamferedge" ? "chamfer" : "fillet");
+    if (value > limit * (1 + 1e-6)) {
+      toast(`${VALUE_LABELS[tool]} too big: ${formatLengthValue(limit, units())} at most`, "info");
+      return;
+    }
+  }
   if (picking.sheets.length) {
     applySheets(value);
     return;

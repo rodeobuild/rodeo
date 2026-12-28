@@ -582,6 +582,81 @@ export function edgeCutsTs(triangles: ArrayLike<number>, edges: readonly SolidEd
   });
 }
 
+/** How far a cut of `kind` and `size` runs along each of its two faces from the edge. */
+function cutReach(e: SolidEdge, kind: EdgeCut, size: number): number {
+  if (kind === "chamfer") return size;
+  const halfAngle = Math.acos(Math.min(1, Math.max(-1, dot(e.d1, e.d2)))) / 2;
+  return size / Math.tan(halfAngle);
+}
+
+/** How far each chosen edge's cut may run along its faces (cutReach): the least of the limits cutLimit describes. */
+function reachLimits(triangles: ArrayLike<number>, picks: readonly SolidEdge[]): number[] {
+  const tol = Math.max(1e-3, toleranceOf(triangles) * 10);
+  const limits = picks.map((e) => Math.min(faceDepth(triangles, e, e.n1, e.d1), faceDepth(triangles, e, e.n2, e.d2)));
+  // two chosen edges that face each other across one face share it, half each
+  for (let i = 0; i < picks.length; i++) {
+    for (let j = i + 1; j < picks.length; j++) {
+      const [e, f] = [picks[i], picks[j]];
+      const along = unit(sub(e.b, e.a));
+      if (Math.abs(dot(along, unit(sub(f.b, f.a)))) < 0.999) continue;
+      const [s0, s1] = [dot(sub(f.a, e.a), along), dot(sub(f.b, e.a), along)];
+      if (Math.min(length(sub(e.b, e.a)), Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1)) <= tol) continue;
+      for (const [na, da] of [[e.n1, e.d1], [e.n2, e.d2]] as const) {
+        for (const [nb, db] of [[f.n1, f.d1], [f.n2, f.d2]] as const) {
+          if (dot(na, nb) < 0.999 || dot(da, db) > -0.999 || Math.abs(dot(sub(f.a, e.a), na)) > tol) continue;
+          const gap = dot(sub(f.a, e.a), da);
+          if (gap <= tol) continue;
+          limits[i] = Math.min(limits[i], gap / 2);
+          limits[j] = Math.min(limits[j], gap / 2);
+        }
+      }
+    }
+  }
+  return limits;
+}
+
+/**
+ * How far the face on one side of an edge goes from it, in front of the edge: the furthest its triangles reach along `d`
+ * between the edge's two ends. A curved face's next triangles count too (their normals within TANGENT of `n`), so a cut is
+ * held back only where the face truly stops. Infinity when no triangle of it is found.
+ */
+function faceDepth(triangles: ArrayLike<number>, e: SolidEdge, n: Vec3, d: Vec3): number {
+  const along = unit(sub(e.b, e.a));
+  const span = length(sub(e.b, e.a));
+  let deepest = -Infinity;
+  for (let i = 0; i + 8 < triangles.length; i += 9) {
+    const [a, b, c] = [0, 3, 6].map((k): Vec3 => sub([triangles[i + k], triangles[i + k + 1], triangles[i + k + 2]], e.a));
+    const across = cross(sub(b, a), sub(c, a));
+    if (length(across) === 0 || dot(unit(across), n) < Math.cos(TANGENT)) continue;
+    // the triangle as (along the edge, away from it), cut to the edge's own length
+    let ring = [a, b, c].map((p): [number, number] => [dot(p, along), dot(p, d)]);
+    for (const [at, side] of [[0, 1], [span, -1]] as const) {
+      const cut: [number, number][] = [];
+      ring.forEach((p, k) => {
+        const q = ring[(k + 1) % ring.length];
+        const [u, v] = [(p[0] - at) * side, (q[0] - at) * side];
+        if (u >= 0) cut.push(p);
+        if (u >= 0 !== v >= 0) cut.push([at, p[1] + ((q[1] - p[1]) * u) / (u - v)]);
+      });
+      ring = cut;
+    }
+    for (const p of ring) deepest = Math.max(deepest, p[1]);
+  }
+  return deepest > 0 ? deepest : Infinity;
+}
+
+/**
+ * The largest size a cut of `kind` can have on all the chosen edges: no cut may run past the end of a face it is cut from,
+ * nor two that face each other across a face past its middle. A larger one would go through the solid's other faces and
+ * make a solid no one drew (the four top edges of a 1000 cube take 500). It holds back only what is sure not to fit.
+ * Infinity when nothing limits it.
+ */
+export function cutLimit(triangles: ArrayLike<number>, edges: readonly SolidEdge[], chosen: Iterable<number>, kind: EdgeCut): number {
+  const picks = [...chosen].map((i) => edges[i]);
+  const limits = reachLimits(triangles, picks);
+  return picks.reduce((least, e, i) => Math.min(least, limits[i] / cutReach(e, kind, 1)), Infinity);
+}
+
 interface Plane {
   readonly n: Vec3;
   readonly d: number;
