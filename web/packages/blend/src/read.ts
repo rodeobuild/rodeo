@@ -1092,7 +1092,8 @@ class Reader {
 
   private surface(mat: Ref): Surface {
     const mode = this.modeOf(mat);
-    const tree = this.refOf(this.ptr(mat, ["nodetree"]), "bNodeTree");
+    // a file before the node editor (2.41, say) has no node tree: its material is its viewport colour
+    const tree = this.refOf(this.optPtr(mat, ["nodetree"]), "bNodeTree");
     if (tree) {
       const links = this.list(tree, ["links"], "bNodeLink");
       for (const node of this.list(tree, ["nodes"], "bNode")) {
