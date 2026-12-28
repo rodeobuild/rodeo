@@ -779,9 +779,15 @@ impl<'a> Reader<'a> {
         let id = id_of(m);
         let hidden = hidden_model(m);
         // the model's lights, placed by its own frame (no geometric offset: that belongs to the mesh)
-        for aid in self.attributes.get(&id).cloned().unwrap_or_default() {
-            let Some(attr) = self.by_id.get(&aid).copied() else { continue };
-            if class_of(attr) != "Light" {
+        let mut held: Vec<Option<&'a Node>> = self.attributes.get(&id).cloned().unwrap_or_default().iter().map(|aid| self.by_id.get(aid).copied()).collect();
+        // FBX 6 has no NodeAttribute for a light: its properties are in the Model itself, of class Light
+        let own_light = matches!(m.props.first(), Some(Prop::Str(_))) && matches!(m.props.get(1), Some(Prop::Str(c)) if c == "Light") && held.is_empty();
+        if own_light {
+            held.push(Some(m));
+        }
+        for attr in held {
+            let Some(attr) = attr else { continue };
+            if !std::ptr::eq(attr, m) && class_of(attr) != "Light" {
                 continue;
             }
             let Some(l) = lights_out.as_deref_mut() else {
@@ -1035,6 +1041,8 @@ struct GeoState<'g> {
 
 /// The fields of the tree a file's models make: the symbols, and the top's parts, instances and lines.
 pub fn meshes_of(top: &[Node]) -> Value {
+    let legacy = crate::legacy::legacy_scene(top);
+    let top = legacy.as_deref().unwrap_or(top);
     let objects: &[Node] = pick(top, "Objects").map_or(empty_nodes(), |o| &o.children[..]);
     let mut by_id: HashMap<String, &Node> = HashMap::new();
     for o in objects {

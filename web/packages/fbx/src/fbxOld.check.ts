@@ -68,10 +68,41 @@ const faces = (m: ReturnType<typeof parseFbxTs> | undefined): number => m?.parts
   check(faces(bare) === 2, "its two faces are read");
   const named = read(enc(mesh7("0,0,0,1,0,0,0,1,0,0,0,1", '; FBX 7.4.0 project file\n"Tool Settings":  {\n\t"Take 001":  {\n\t\tZoom: 1\n\t}\n}\n')), "a record named by a quoted text");
   check(faces(named) === 2, "the mesh after it is read");
-  const nan = read(enc(mesh7("0,0,0,1,0,0,0,1,0,1.#QNAN,-1.#INF,0", "; FBX 7.4.0 project file\n")), "a corner written 1.#QNAN");
+  const nan = read(enc(mesh7("0,0,0,1,0,0,0,1,0,1.#QNAN,-1.#INF,0.#INF", "; FBX 7.4.0 project file\n")), "a corner written 1.#QNAN");
   check(faces(nan) === 1 && nan?.skipped["bad face"] === 1, `the face on it is left out and counted (${faces(nan)}, ${JSON.stringify(nan?.skipped)})`);
   const nan6 = read(file6(`\tModel: "Model::N", "Mesh" {\n\t\tVertices: 0,0,0,1,0,0,0,1,0,1.#NAN,0,0\n\t\tPolygonVertexIndex: 0,1,-3,0,3,-2\n\t}\n`), "the same in an FBX 6 list");
   check(faces(nan6) === 1, "the mesh's other face is read");
+}
+
+// ---- FBX before 6000: no Objects, models at the top ----
+
+{
+  const channel = (letter: string, x: number, y: number, z: number): string =>
+    `\t\tChannel: "${letter}" {\n${[["X", x], ["Y", y], ["Z", z]].map(([a, v]) => `\t\t\tChannel: "${a}" {\n\t\t\t\tDefault: ${v}\n\t\t\t}\n`).join("")}\t\t}\n`;
+  const transform = (t: number[], s: number[]): string => `\tChannel: "Transform" {\n${channel("T", t[0]!, t[1]!, t[2]!)}${channel("S", s[0]!, s[1]!, s[2]!)}\t}\n`;
+  const box = 'Model: "Model::Box" {\n\tMaterial: "Material::Red" {\n\t\tDiffuse: 1,0,0\n\t\tAlpha: 0.5\n\t}\n\tVertices: 0,0,0,1,0,0,0,1,0\n\tPolygonVertexIndex: 0,1,-3\n\tMaterialAssignation: "AllSame"\n\tMaterials: 0\n}\n';
+  const root = (channels: string): string => `Model: "Model::Root" {\n${channels}\tChildren: "Model::Box"\n}\n`;
+  // FBX 5000 keeps a model's channels in it, 5800 in the take
+  const kept = read(enc(`; FBX 5.0.0 project file\n${root(transform([10, 0, 0], [2, 2, 2]))}${box}`), "a 5000 file");
+  const taken = read(enc(`; FBX 5.8.0 project file\n${root("")}${box}Takes:  {\n\tCurrent: "Take 001"\n\tTake: "Take 001" {\n\t\tModel: "Model::Root" {\n${transform([10, 0, 0], [2, 2, 2])}\t\t}\n\t}\n}\n`), "a 5800 file");
+  for (const [m, what] of [[kept, "5000"], [taken, "5800"]] as const) {
+    const p = m?.parts[0];
+    check(!!p && faces(m) === 1 && p.xyz[0] === 10 && p.xyz[3] === 12, `${what}: the mesh is placed by the model that names it (${p ? [...p.xyz] : "no part"})`);
+    check(p?.color?.r === 1 && p.color.g === 0 && p.opacity === 0.5, `${what}: it has its material's colour and alpha`);
+  }
+}
+
+{
+  const m = read(enc('; FBX 5.8.0 project file\nModel: "Model::Sun" {\n\tType: "Light"\n\tLightType: 1\n\tIntensity: 100\n}\nModel: "Model::T" {\n\tVertices: 0,0,0,1,0,0,0,1,0\n\tPolygonVertexIndex: 0,1,-3\n}\n'), "a 5800 light");
+  const d = m?.lights?.[0]?.direction;
+  check(m?.lights?.[0]?.kind === "directional" && !!d && Math.abs(d[2]! + 1) < 1e-12, `it is read, aiming down its -Z (${JSON.stringify(m?.lights)})`);
+}
+
+// ---- FBX 6 keeps a light in its Model ----
+
+{
+  const m = read(file6('\tModel: "Model::Lamp", "Light" {\n\t\tProperties60:  {\n\t\t\tProperty: "Lcl Translation", "Lcl Translation", "A+",1,2,3\n\t\t\tProperty: "LightType", "enum", "",0\n\t\t\tProperty: "Intensity", "Intensity", "A+",50\n\t\t}\n\t}\n'), "an FBX 6 light");
+  check(m?.lights?.length === 1 && m.lights[0]!.kind === "point" && m.lights[0]!.brightness === 0.5 && m.lights[0]!.at[2] === 3, `it is read (${JSON.stringify(m?.lights)})`);
 }
 
 // ---- binary, either byte order ----

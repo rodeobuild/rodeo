@@ -23,6 +23,7 @@ import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTex
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { inflate } from "@rodeo.build/codecs";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
+import { legacyScene } from "./fbxLegacy.ts";
 import { uvToTextureMap, type TexturePlacement, type V3 as TextureV3 } from "./fbxTexture.ts";
 
 /**
@@ -61,7 +62,7 @@ const I4: M4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const UTF8 = new TextDecoder();
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 /** infinity and not-a-number as Microsoft's C runtime prints them, which some exporters wrote: NaN here */
-const NOT_A_NUMBER = /^[+-]?1\.#(inf|ind|qnan|snan|nan)0*$/i;
+const NOT_A_NUMBER = /^[+-]?\d\.#(inf|ind|qnan|snan|nan)0*$/i;
 /** an ASCII file starts with a "; FBX" comment, or (some exporters) straight into its header record */
 const ASCII_HEAD = /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/;
 /** the characters that end a bare word in ASCII FBX */
@@ -704,7 +705,8 @@ function colourOf(material: Node | undefined): { r: number; g: number; b: number
 }
 
 /** The meshes of the objects, placed and split by material. */
-function meshesOf(top: Node[]): MeshFile {
+function meshesOf(records: Node[]): MeshFile {
+  const top = legacyScene(records) ?? records;
   const objects = pick(top, "Objects")?.children ?? [];
   const byId = new Map<string, Node>();
   for (const o of objects) if (o.props.length) byId.set(idOf(o), o);
@@ -911,9 +913,11 @@ function meshesOf(top: Node[]): MeshFile {
     const id = idOf(m);
     const hidden = hiddenModel(m);
     // the model's lights, placed by its own frame (no geometric offset: that belongs to the mesh)
-    for (const aid of attributes.get(id) ?? []) {
-      const attr = byId.get(aid);
-      if (!attr || classOf(attr) !== "Light") continue;
+    const held = (attributes.get(id) ?? []).map((a) => byId.get(a));
+    // FBX 6 has no NodeAttribute for a light: its properties are in the Model itself, of class Light
+    if (typeof m.props[0] === "string" && m.props[1] === "Light" && !held.length) held.push(m);
+    for (const attr of held) {
+      if (!attr || (attr !== m && classOf(attr) !== "Light")) continue;
       if (!lightOut) {
         skip("light in a component");
         continue;

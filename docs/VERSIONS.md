@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 347 versions of 84 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 348 versions of 84 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -76,7 +76,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [CityJSON](#cityjson-json-cityjson-cityjsonl) | 3 | 3 🟡❔ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 6 | 6 🟡❔ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | 2 🟡❔ | ⬜ |
-| [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 8 ✅ | 5 ✅ |
+| [Autodesk FBX](#autodesk-fbx-fbx) | 9 | 9 ✅ | 5 ✅ |
 | [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
 | [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
 | [USD](#usd-usdz-usd-usda-usdc) | 3 | 3 ✅ | 1 🟡❔ |
@@ -739,7 +739,8 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| FBX 6.1 (2006 to 2010) | 6100 | 2006 | ✅ | ⬜ |  | the mesh sits in its Model; three public files read (binary and text); taken as centimetres, as it names no units |
+| FBX 5.8 and older (to 2008) | 3000 to 5800 | 2001 | ✅ | ⬜ |  | meshes, their models' places, material colours and lights; no pictures; taken as centimetres, as they name no units |
+| FBX 6.1 (2006 to 2010) | 6100 | 2006 | ✅ | ⬜ |  | the mesh sits in its Model; units and axes as the file gives them |
 | FBX 7.1 (2011) | 7100 | 2010 | ✅ | ⬜ |  |  |
 | FBX 7.2 (2012) | 7200 | 2011 | ✅ | ✅ | `7.2` | Blender 4.4 imports Rodeo's file with each object where it should be |
 | FBX 7.3 (2013) | 7300 | 2012 | ✅ | ✅ | `7.3` | as 7.2 |
@@ -867,7 +868,7 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| XYZ text |  |  | ✅ | ⬜ |  | x y z a line, with intensity (4 columns) or colour (6 columns, 0 to 255); other lines are left out; metres assumed |
+| XYZ text |  |  | ✅ | ⬜ |  | x y z a line, split by spaces, commas or semicolons, with an intensity, a colour (0 to 255) or both; normals and other columns are left out; metres assumed |
 
 ### LAS point cloud (.las, .laz)
 

@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4795 parts: 745 ✅, 2930 🟡, 433 🟠, 687 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4796 parts: 745 ✅, 2931 🟡, 433 🟠, 687 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -108,7 +108,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Autodesk FBX (.fbx)](fbx.md) | 94 | 35 | 39 | 4 | 16 | 37% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
+| [Autodesk FBX (.fbx)](fbx.md) | 95 | 35 | 40 | 4 | 16 | 37% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [glTF (.glb, .gltf)](glb.md) | 86 | 6 | 68 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
 | [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |

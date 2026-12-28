@@ -27,7 +27,8 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| FBX 6.1 (2006 to 2010) | `6100` | yes | — | the mesh sits in its Model; three public files read (binary and text); taken as centimetres, as it names no units |
+| FBX 5.8 and older (to 2008) | `3000 to 5800` | yes | — | meshes, their models' places, material colours and lights; no pictures; taken as centimetres, as they name no units |
+| FBX 6.1 (2006 to 2010) | `6100` | yes | — | the mesh sits in its Model; units and axes as the file gives them |
 | FBX 7.1 (2011) | `7100` | yes | — |  |
 | FBX 7.2 (2012) | `7200` | yes | yes | Blender 4.4 imports Rodeo's file with each object where it should be |
 | FBX 7.3 (2013) | `7300` | yes | yes | as 7.2 |

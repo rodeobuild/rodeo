@@ -7,6 +7,7 @@
 
 pub mod flat;
 pub mod jsx;
+mod legacy;
 pub mod math;
 pub mod nurbs;
 pub mod read;

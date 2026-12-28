@@ -511,10 +511,10 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, String> {
     Ok(out)
 }
 
-/// NOT_A_NUMBER in read.ts: /^[+-]?1\.#(inf|ind|qnan|snan|nan)0*$/i
+/// NOT_A_NUMBER in read.ts: /^[+-]?\d\.#(inf|ind|qnan|snan|nan)0*$/i
 fn is_not_a_number(w: &str) -> bool {
     let w = w.strip_prefix(['+', '-']).unwrap_or(w);
-    let Some(rest) = w.strip_prefix("1.#") else { return false };
+    let Some(rest) = w.strip_prefix(|c: char| c.is_ascii_digit()).and_then(|r| r.strip_prefix(".#")) else { return false };
     let rest = rest.trim_end_matches('0');
     ["inf", "ind", "qnan", "snan", "nan"].iter().any(|k| rest.eq_ignore_ascii_case(k))
 }
