@@ -5,6 +5,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx/types";
+import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
 import { wasm } from "./wasm.ts";
 
 /** read.ts's MAX_NESTED_SUBPATHS (the same number as pdf's): past it, every ring stands alone. */
@@ -147,9 +148,84 @@ export function islandRings(rings: readonly Pt[][], style: number, marks: readon
   });
 }
 
+/**
+ * Two loops of a group cross when an edge of one crosses an edge of the other, not at a corner. The sweep tests an edge
+ * only against the edges whose x range it shares, so nested loops cost about their edges, not every pair of edges. Each
+ * crossing pair of loops goes to `visit`, which returns true to stop; the answer is whether it stopped. Edges with a
+ * corner that is not finite are left out (fill.rs's loops_cross the same).
+ */
+function sweepCrossings(rings: readonly Pt[][], visit: (a: number, b: number) => boolean): boolean {
+  const edges: { ring: number; a: Pt; b: Pt; x0: number; x1: number }[] = [];
+  rings.forEach((r, ring) =>
+    r.forEach((a, i) => {
+      const b = r[(i + 1) % r.length]!;
+      if (Number.isFinite(a.x + a.y + b.x + b.y)) edges.push({ ring, a, b, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x) });
+    }),
+  );
+  edges.sort((p, q) => p.x0 - q.x0);
+  let active: typeof edges = [];
+  for (const e of edges) {
+    active = active.filter((f) => f.x1 >= e.x0);
+    for (const f of active) {
+      if (f.ring !== e.ring && sideOf(f.a, f.b, e.a) * sideOf(f.a, f.b, e.b) < 0 && sideOf(e.a, e.b, f.a) * sideOf(e.a, e.b, f.b) < 0 && visit(f.ring, e.ring)) return true;
+    }
+    active.push(e);
+  }
+  return false;
+}
+
+/** Whether any two loops of a group cross. */
+export function loopsCross(rings: readonly Pt[][]): boolean {
+  return sweepCrossings(rings, () => true);
+}
+
+/**
+ * The even-odd fill of loops that cross (AutoCAD's fill of a HATCH): the points inside an odd number of loops, as polygons.
+ * Built as the regions held by at least 1, 2, 3 ... loops (each one union and intersection of the last), so every piece is
+ * union, intersection and difference of simple outlines. polygon-clipping's xor does not do: it returns the holes of two
+ * crossing loops as two full rings that cross each other. Null when polygon-clipping takes a loop.
+ */
+function evenOddPieces(rings: readonly Pt[][]): MultiPolygon | null {
+  try {
+    const levels: MultiPolygon[] = []; // levels[k]: the points inside at least k + 1 loops
+    for (const r of rings) {
+      const loop: Polygon = [r.map((p): Pair => [p.x, p.y])];
+      levels.push([]);
+      for (let k = levels.length - 1; k >= 1; k--) {
+        const inner = levels[k - 1]!.length ? polygonClipping.intersection(levels[k - 1]!, loop) : [];
+        if (inner.length) levels[k] = levels[k]!.length ? polygonClipping.union(levels[k]!, inner) : inner;
+      }
+      levels[0] = levels[0]!.length ? polygonClipping.union(levels[0]!, loop) : [loop];
+    }
+    while (levels.length && levels[levels.length - 1]!.length === 0) levels.pop();
+    const out: MultiPolygon = [];
+    for (let k = 0; k < levels.length; k += 2) {
+      const next = levels[k + 1];
+      out.push(...(next && next.length ? polygonClipping.difference(levels[k]!, next) : levels[k]!));
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 /** fillShapes in TypeScript: the reference the module is checked against (fillShapesWasm.check.ts). */
 export function fillShapesTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
+  if (loopsCross(rings)) {
+    const pieces = evenOddPieces(rings);
+    if (pieces) {
+      return pieces.map((poly) => {
+        const [outer, ...holes] = poly.map((ring) => ring.slice(0, -1).map(([x, y]): Pt => ({ x, y })));
+        return { points: holes.length ? joinHolesTs(outer!, holes) : outer!, holes: holes.length > 0 };
+      });
+    }
+  }
+  return nestedFillsTs(rings);
+}
+
+/** fillShapesTs for loops that do not cross: each outline with the holes directly inside it, joined in. */
+function nestedFillsTs(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   const sized = rings.map((points) => ({ points, size: Math.abs(area2(points)), depth: 0, parent: -1 })).sort((a, b) => b.size - a.size);
   for (let i = 0; i < sized.length; i++) {
     // the smallest ring holding this one is the one checked last
@@ -198,11 +274,14 @@ export function fillRingGroups(groups: readonly (readonly Pt[][])[]): { points: 
   });
   const out = wasm.call(180, [xy, counts, sizes]);
   if (out === NO_WASM) return groups.map((g) => fillShapesTs(g as Pt[][]));
-  return (out as { xy: Float64Array; holes: boolean }[][]).map((fills) =>
-    fills.map((f) => {
-      const points: Pt[] = [];
-      for (let i = 0; i < f.xy.length; i += 2) points.push({ x: f.xy[i], y: f.xy[i + 1] });
-      return { points, holes: f.holes };
-    }),
+  // a null group has crossing loops: the module hands it back (rust/src/fill.rs)
+  return (out as ({ xy: Float64Array; holes: boolean }[] | null)[]).map((fills, gi) =>
+    fills === null
+      ? fillShapesTs(groups[gi] as Pt[][])
+      : fills.map((f) => {
+          const points: Pt[] = [];
+          for (let i = 0; i < f.xy.length; i += 2) points.push({ x: f.xy[i], y: f.xy[i + 1] });
+          return { points, holes: f.holes };
+        }),
   );
 }

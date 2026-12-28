@@ -56,7 +56,9 @@ function viaWasm(rings: Pt[][]): unknown {
   });
   const out = wasm.call(180, [xy, counts, Uint32Array.of(rings.length)]);
   if (out === NO_WASM) return NO_WASM;
-  const [fills] = out as { xy: Float64Array; holes: boolean }[][];
+  const [fills] = out as ({ xy: Float64Array; holes: boolean }[] | null)[];
+  // a group whose loops cross comes back null: the module hands it back (fill.rs)
+  if (fills === null || fills === undefined) return NO_WASM;
   return fills.map((f) => {
     const points: Pt[] = [];
     for (let i = 0; i < f.xy.length; i += 2) points.push({ x: f.xy[i], y: f.xy[i + 1] });
