@@ -91,6 +91,7 @@ import { exportShapefileDialog } from "./shapefileExport.ts";
 import { warmExports } from "./formatWarm.ts";
 import { warmPictures } from "./picturesWarm.ts";
 import { set3dViewDialog } from "./set3dView.ts";
+import { matchPhotoCommand } from "./matchPhoto.ts";
 import { rotate3dViewDialog } from "./rotate3dView.ts";
 import { planOnScreen, threeDOnScreen } from "./viewTargets.ts";
 import {
@@ -808,6 +809,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Rotated Top/Plan", keys: "⌘5", enabled: hasDoc, checked: () => !store.view3d && planRotated(), run: toggleRotatedPlan },
         { label: "Set 3D View…", enabled: hasDoc, run: () => void set3dViewDialog(scene, view) },
         { label: "Rotate 3D View…", enabled: hasDoc, run: () => void rotate3dViewDialog() },
+        { label: "Match Photo…", enabled: hasDoc, run: matchPhotoCommand },
         { label: "Onscreen View Control", items: viewControlRows },
         { label: "Multiple View Panes", items: () => paneRows(() => true) },
         { label: "Rendering", why: need.threeD, enabled: threeDOnScreen, items: renderModeRows(actions, false) },

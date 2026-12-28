@@ -35,6 +35,7 @@ import {
 import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.build/geom/modelBuild";
 import { fillIndex as fillIndexRuns, lightTriangles as lightTriangleRuns, ownUvs as ownUvsInto } from "@rodeo.build/geom/viewIndex";
 import { cameraNear, clipPlanes, sceneRadius } from "./view3dFit.ts";
+import { PhotoBackdrop, type MatchedPhoto } from "./view3dPhoto.ts";
 import { h } from "./dom.ts";
 import { GroundGrid, type GroundColours } from "./groundGrid.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -712,6 +713,14 @@ export class View3D {
   private shown = false;
   private disposed = false;
   private framed = false;
+  /** the matched photo behind the model, and the camera it shows with (matchPhoto) */
+  private backdrop: { readonly picture: PhotoBackdrop; readonly eye: THREE.Vector3; readonly target: THREE.Vector3; readonly still: () => boolean } | null = null;
+  /** Escape takes the matched photo away, outside a box or a field */
+  private readonly photoKey = (e: KeyboardEvent): void => {
+    if (e.key !== "Escape" || document.querySelector(".menu-dialog-backdrop") || (e.target instanceof Element && e.target.closest("input, select, textarea, .menu-panel"))) return;
+    this.dropPhoto();
+    this.requestRender();
+  };
   /** what the model on the GPU was made of (setModel); null when there is none */
   private modelOf: { readonly meshes: readonly Mesh3D[]; readonly resources: readonly ResourceInfo[]; readonly clouds: number } | null = null;
   /** the next model set is framed, as the first is (frameNextModel) */
@@ -1180,6 +1189,71 @@ export class View3D {
     this.controls.target.set(...target);
     this.controls.update();
     this.requestRender();
+  }
+
+  /**
+   * View › Match Photo…: the perspective camera at `eye` looking at `target`, with `photo` behind the
+   * model for as long as the view keeps that camera (and `still` holds).
+   */
+  matchPhoto(eye: Vec3, target: Vec3, photo: MatchedPhoto, still: () => boolean): void {
+    if (this.camera !== this.persp) return;
+    this.stopGlide();
+    this.dropPhoto();
+    this.framed = true;
+    const backdrop = { picture: new PhotoBackdrop(photo), eye: new THREE.Vector3(...eye), target: new THREE.Vector3(...target), still };
+    this.backdrop = backdrop;
+    this.updateClipping();
+    this.persp.position.copy(backdrop.eye);
+    this.controls.target.copy(backdrop.target);
+    this.controls.update();
+    this.fitCameras(this.host.clientWidth, this.host.clientHeight);
+    // as the controls left them
+    backdrop.eye.copy(this.persp.position);
+    backdrop.target.copy(this.controls.target);
+    window.addEventListener("keydown", this.photoKey, true);
+    this.requestRender();
+  }
+
+  private dropPhoto(): void {
+    if (!this.backdrop) return;
+    window.removeEventListener("keydown", this.photoKey, true);
+    this.backdrop.picture.dispose();
+    this.backdrop = null;
+  }
+
+  /** Takes the matched photo away once the camera is no longer the one it was matched with: orbit, pan, zoom, any other view. */
+  private checkPhoto(): void {
+    const b = this.backdrop;
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    if (!b || w === 0 || h === 0) return;
+    const near = 1e-6 * b.eye.distanceTo(b.target);
+    const { left, right } = this.clearSides;
+    if (
+      this.camera !== this.persp ||
+      !b.still() ||
+      this.persp.position.distanceTo(b.eye) > near ||
+      this.controls.target.distanceTo(b.target) > near ||
+      Math.abs(this.persp.fov - b.picture.lens(w - left - right, h)) > 1e-6
+    )
+      this.dropPhoto();
+  }
+
+  /** Draws the model with the matched photo behind it. */
+  private overPhoto(render: () => void): void {
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    if (!this.backdrop || w === 0 || h === 0) {
+      render();
+      return;
+    }
+    const { left, right } = this.clearSides;
+    this.scene.background = this.backdrop.picture.picture(w, h, w / 2 + (left - right) / 2, w - left - right, this.baseRatio, this.background());
+    try {
+      render();
+    } finally {
+      this.scene.background = null;
+    }
   }
 
   /** The view as a layer saves it: the screen's axes in the model, and the eye (perspective) or the centre (orthogonal). */
@@ -1762,6 +1836,7 @@ export class View3D {
   dispose(): void {
     if (this.disposed) return;
     this.hide();
+    this.dropPhoto();
     this.disposed = true;
     this.offLook();
     this.offLookCanvas();
@@ -1839,6 +1914,11 @@ export class View3D {
       if (shift.left !== shift.right) cam.setViewOffset(w, height, (shift.right - shift.left) / 2, 0, w, height);
       else cam.clearViewOffset();
       cam.updateProjectionMatrix();
+    }
+    if (this.backdrop) {
+      // the angle that keeps the matched photo under the model in a view of this shape
+      this.persp.fov = this.backdrop.picture.lens(w - shift.left - shift.right, height);
+      this.persp.updateProjectionMatrix();
     }
   }
 
@@ -2014,6 +2094,7 @@ export class View3D {
     this.placeSun();
     this.syncLookGrid();
     this.syncLookAxes();
+    this.checkPhoto();
     this.syncNear();
     for (const fn of this.beforeRender) fn();
     const rendered = this.hook !== null && isRealistic(this.mode);
@@ -2026,12 +2107,16 @@ export class View3D {
       // a picture still refining asks for the next frame itself
       if (this.hook.draw(this.mode, this.renderer, this.camera)) this.requestRender();
     } else if (step > 0) {
-      this.renderLighter(this.renderer, MOVING[step].detail);
+      const { renderer } = this;
+      this.overPhoto(() => this.renderLighter(renderer, MOVING[step].detail));
       // the view drawn in full once it rests
       this.restSoon();
     } else {
       const { renderer } = this;
-      this.withGround(() => renderer.render(this.scene, this.camera), selection);
+      // a capture (renderNow) has the model alone, never somebody's photo
+      const model = (): void => this.withGround(() => renderer.render(this.scene, this.camera), selection);
+      if (selection) this.overPhoto(model);
+      else model();
       this.shadeCorners(renderer);
     }
     this.freeRetired();
@@ -2329,7 +2414,7 @@ export class View3D {
   /** Draws now, so the canvas can be read straight after (image and video capture): the model without the selection's highlight, which the next frame puts back. */
   renderNow(): void {
     this.draw(false);
-    if (this.selected.size > 0) this.requestRender();
+    if (this.selected.size > 0 || this.backdrop) this.requestRender();
   }
 
   /** Puts the camera at `position` looking at `target` (following a collaborator's view). */
@@ -3381,7 +3466,8 @@ export class View3D {
 
   /** Clip planes and dolly limits from the whole model's size, so the depth buffer stays precise. */
   private updateClipping(): void {
-    const radius = this.modelRadius();
+    // a matched photo may have been taken from far off a small model: the camera can stand there
+    const radius = Math.max(this.modelRadius(), this.backdrop ? this.backdrop.eye.distanceTo(this.backdrop.target) / 25 : 0);
     const clip = clipPlanes(radius);
     this.clipNear = clip.near;
     for (const cam of [this.persp, this.ortho]) {

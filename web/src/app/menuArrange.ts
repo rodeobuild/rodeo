@@ -251,6 +251,7 @@ const ARRANGEMENT: readonly MenuSpec[] = [
       "Rotated Top/Plan",
       "Set 3D View…",
       "Rotate 3D View…",
+      "Match Photo…",
       "Multiple View Panes",
       "Clip Cube",
       "Exploded View",
