@@ -3015,16 +3015,37 @@ function faceEntity(c: Ctx): Body {
   return { type: "3DFACE", pairs: [...at3(10, corners[0]), ...at3(11, corners[1]), ...at3(12, corners[2]), ...at3(13, corners[3]), pair(70, flags)] };
 }
 
+/** A MESH's edges and their creases, as DXF pairs; none when they run past its data (the mesh is then smooth all over). */
+function meshCreases(m: Ctx["m"]): ReturnType<typeof pair>[] {
+  const fits = (bits: number): boolean => {
+    try {
+      m.room(bits);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const edges = m.bl();
+  if (!fits(edges * 4)) return [];
+  const ends: number[] = [];
+  for (let k = 0; k < 2 * edges; k++) ends.push(m.bl());
+  const creases = m.bl();
+  if (!fits(creases * 2)) return [];
+  const values: number[] = [];
+  for (let k = 0; k < creases; k++) values.push(m.bd());
+  return [pair(94, edges), ...ends.map((v) => pair(90, v)), pair(95, creases), ...values.map((v) => pair(140, v))];
+}
+
 /**
  * A MESH (AcDbSubDMesh), as a DXF one: its vertices (92, and 10 to 30) and its face list (93 items: each
- * face's corner count, then its corners' indices from 0). Its base cage is what is read; the subdivision
- * levels, edges and creases are not.
+ * face's corner count, then its corners' indices from 0). One with a subdivision level gives that too (91), its edges
+ * (94 pairs of 90) and their creases (95 values of 140), for the DXF reader to smooth it by.
  */
 function meshEntity(c: Ctx): Body {
   const m = c.m;
   m.bs(); // version
   m.bit(); // blend crease
-  m.bl(); // subdivision level
+  const level = m.bl();
   const count = m.bl();
   m.room(count * 6);
   const verts: { x: number; y: number; z: number }[] = [];
@@ -3040,7 +3061,9 @@ function meshEntity(c: Ctx): Body {
     for (let k = 0; k < corners; k++) items.push(m.bl());
     used += corners + 1;
   }
-  return { type: "MESH", pairs: [pair(92, count), ...verts.flatMap((p) => at3(10, p)), pair(93, size), ...items.map((v) => pair(90, v))] };
+  const pairs = [pair(92, count), ...verts.flatMap((p) => at3(10, p)), pair(93, size), ...items.map((v) => pair(90, v))];
+  if (level > 0) pairs.push(pair(91, level), ...meshCreases(m));
+  return { type: "MESH", pairs };
 }
 
 /**

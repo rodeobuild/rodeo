@@ -11,6 +11,7 @@ use crate::ordered::Ordered;
 use crate::read::{Entry};
 use crate::tables::aci_color;
 use rodeo_format::js;
+use rodeo_subdiv::{smooth_levels, subdivide, Mesh as Cage};
 use rodeo_format::json::{self, J};
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Key, Obj, Value};
@@ -338,17 +339,16 @@ pub fn polygon_faces(e: &Entry, kids: &[Entry]) -> Vec<Vec<f64>> {
     faces
 }
 
-/// read.ts's subdFaces: a MESH's faces over its base cage: each face is its corner count and that many indices into
-/// its vertices (from 0), from the face list's first 93 items. The vertices are the 10, 20 and 30 groups. A face with a
-/// missing or out-of-range corner is left out.
-pub fn subd_faces(e: &Entry) -> Vec<Vec<f64>> {
+/// read.ts's subdCage: a MESH's vertices and each face's corner numbers, from the face list's first 93 items. A face
+/// with a missing or out-of-range corner is left out.
+fn subd_cage(e: &Entry) -> (Vec<Pt3>, Vec<Vec<usize>>) {
     let xs = values_of(e, 10.0);
     let ys = values_of(e, 20.0);
     let zs = values_of(e, 30.0);
     let count = xs.len().min(ys.len()).min(zs.len());
     let verts: Vec<Pt3> = (0..count).map(|k| Pt3 { x: xs[k], y: ys[k], z: zs[k] }).collect();
     let items = js::slice(&values_of(e, 90.0), 0.0, num_of(e, 93.0, 0.0));
-    let mut faces: Vec<Vec<f64>> = Vec::new();
+    let mut rings: Vec<Vec<usize>> = Vec::new();
     let mut i = 0.0f64;
     while i < items.len() as f64 {
         // items[i] is undefined where i is not a whole number: the TypeScript stops there too
@@ -359,16 +359,71 @@ pub fn subd_faces(e: &Entry) -> Vec<Vec<f64>> {
             break;
         }
         let idx = js::slice(&items, i + 1.0, i + 1.0 + n);
-        let in_range = |k: f64| k.is_finite() && k.trunc() == k && k >= 0.0 && k < count as f64;
-        if idx.len() as f64 == n && n >= 3.0 && idx.iter().all(|&k| in_range(k)) {
-            faces.push(idx.iter().flat_map(|&k| {
-                let v = verts[k as usize];
-                [v.x, v.y, v.z]
-            }).collect());
+        if idx.len() as f64 == n && n >= 3.0 && idx.iter().all(|&k| is_corner(k, count)) {
+            rings.push(idx.iter().map(|&k| k as usize).collect());
         }
         i += n + 1.0;
     }
-    faces
+    (verts, rings)
+}
+
+fn is_corner(k: f64, count: usize) -> bool {
+    k.is_finite() && k.trunc() == k && k >= 0.0 && k < count as f64
+}
+
+fn cage_faces(verts: &[Pt3], rings: &[Vec<usize>]) -> Vec<Vec<f64>> {
+    rings.iter().map(|ring| ring.iter().flat_map(|&k| [verts[k].x, verts[k].y, verts[k].z]).collect()).collect()
+}
+
+/// read.ts's subdFaces: a MESH's faces over its cage, as it is before any smoothing.
+pub fn subd_faces(e: &Entry) -> Vec<Vec<f64>> {
+    let (verts, rings) = subd_cage(e);
+    cage_faces(&verts, &rings)
+}
+
+/// read.ts's smoothedFaces: a MESH's faces as it is shown, its cage subdivided to its level (group 91) within `room`.
+/// The second value is true when it was to be smoothed and there was no room.
+pub fn smoothed_faces(e: &Entry, room: &mut f64) -> (Vec<Vec<f64>>, bool) {
+    let (verts, all) = subd_cage(e);
+    let want = num_of(e, 91.0, 0.0);
+    if !(want >= 1.0) {
+        return (cage_faces(&verts, &all), false);
+    }
+    let rings: Vec<Vec<usize>> = all.iter().filter(|r| r.iter().all(|&k| finite3(&verts[k]))).cloned().collect();
+    let sides: usize = rings.iter().map(Vec::len).sum();
+    if sides == 0 {
+        return (cage_faces(&verts, &all), false);
+    }
+    let levels = smooth_levels(sides as f64, want, *room);
+    if levels == 0.0 {
+        return (cage_faces(&verts, &all), true);
+    }
+    *room -= sides as f64 * 4f64.powf(levels - 1.0);
+    let size = num_of(e, 93.0, 0.0);
+    let edges = js::slice(&values_of(e, 90.0), size, size + 2.0 * num_of(e, 94.0, 0.0));
+    let values = js::slice(&values_of(e, 140.0), 0.0, num_of(e, 95.0, 0.0));
+    let mut creases = Vec::new();
+    for (i, &value) in values.iter().enumerate() {
+        if 2 * i + 1 >= edges.len() {
+            break;
+        }
+        let (a, b) = (edges[2 * i], edges[2 * i + 1]);
+        let sharpness = if value < 0.0 { f64::INFINITY } else { value };
+        if sharpness > 0.0 && is_corner(a, verts.len()) && is_corner(b, verts.len()) {
+            creases.push([a, b, sharpness]);
+        }
+    }
+    let mesh = Cage {
+        points: verts.iter().map(|p| [p.x, p.y, p.z]).collect(),
+        faces: rings,
+        creases,
+        corners: Vec::new(),
+        keep_corners: true,
+        uvs: None,
+        from: Vec::new(),
+    };
+    let fine = subdivide(&mesh, levels);
+    (fine.faces.iter().map(|f| f.iter().flat_map(|&k| fine.points[k]).collect()).collect(), false)
 }
 
 /// read.ts's polylineShape: the shape of plan points under the drawing's plan transform (null under two points).

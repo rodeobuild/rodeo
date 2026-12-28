@@ -5,6 +5,7 @@
 // what write.ts writes, plus the common AutoCAD entities; anything else is counted as skipped.
 // packages/dwg/src/read.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
+import { SMOOTH_MAX_FACES, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import type { Affine, GradientStop, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { rememberXrefFile } from "./xrefFiles.ts";
 import type { DrawnGradient } from "@rodeo.build/vwx/building";
@@ -730,6 +731,8 @@ export interface Walk {
   /** the LIGHT entities read so far */
   readonly lights: DxfLight[];
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
+  /** the faces the drawing's smoothed meshes may still have */
+  room: number;
   faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly material: string; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
 }
 
@@ -895,7 +898,7 @@ function walkOf(
   images: ReadonlyMap<string, Uint8Array>,
   materials: ReadonlyMap<string, DxfMaterial> = new Map(),
 ): Walk {
-  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), materials, sources, images, missing: new Set(), underlays: new Set(), underlayFrames: [], open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), materials, sources, images, missing: new Set(), underlays: new Set(), underlayFrames: [], open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [], room: SMOOTH_MAX_FACES };
 }
 
 /** The drawing a walk made: its entities, meshes, solids and counts, in millimetres at `mmPerUnit`. */
@@ -2323,7 +2326,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       return;
     }
     case "MESH":
-      pushMesh(w, place, e.type, layer, subdFaces(e), style);
+      pushMesh(w, place, e.type, layer, smoothedFaces(w, e), style);
       return;
     case "3DSOLID":
     case "REGION":
@@ -4442,13 +4445,18 @@ export function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
   return faces;
 }
 
+/** A MESH's cage: its vertices, and each face's corner numbers. */
+interface SubdCage {
+  readonly verts: readonly Pt3[];
+  readonly rings: readonly (readonly number[])[];
+}
+
 /**
- * A MESH's faces, read over its base cage (its subdivision is not applied): each face is its corner
- * count and that many indices into its vertices (from 0), from the face list's first 93 items. The
- * vertices are the 10, 20 and 30 groups, not the 92 count: a DXF MESH may carry a proxy graphic's
+ * A MESH's cage: each face is its corner count and that many indices into its vertices (from 0), from the face list's
+ * first 93 items. The vertices are the 10, 20 and 30 groups, not the 92 count: a DXF MESH may carry a proxy graphic's
  * byte count under 92 as well. A face with a missing or out-of-range corner is left out.
  */
-export function subdFaces(e: Entry): number[][] {
+function subdCage(e: Entry): SubdCage {
   const xs = valuesOf(e, 10);
   const ys = valuesOf(e, 20);
   const zs = valuesOf(e, 30);
@@ -4456,17 +4464,55 @@ export function subdFaces(e: Entry): number[][] {
   const verts: Pt3[] = [];
   for (let k = 0; k < count; k++) verts.push({ x: xs[k], y: ys[k], z: zs[k] });
   const items = valuesOf(e, 90).slice(0, numOf(e, 93));
-  const faces: number[][] = [];
+  const rings: number[][] = [];
   for (let i = 0; i < items.length; ) {
     const n = items[i];
     if (!(n >= 1)) break;
     const idx = items.slice(i + 1, i + 1 + n);
-    if (idx.length === n && n >= 3 && idx.every((k) => Number.isInteger(k) && k >= 0 && k < verts.length)) {
-      faces.push(idx.flatMap((k) => [verts[k].x, verts[k].y, verts[k].z]));
-    }
+    if (idx.length === n && n >= 3 && idx.every((k) => Number.isInteger(k) && k >= 0 && k < verts.length)) rings.push(idx);
     i += n + 1;
   }
-  return faces;
+  return { verts, rings };
+}
+
+const cageFaces = ({ verts, rings }: SubdCage): number[][] => rings.map((ring) => ring.flatMap((k) => [verts[k].x, verts[k].y, verts[k].z]));
+
+/** A MESH's faces over its cage, as it is before any smoothing. */
+export function subdFaces(e: Entry): number[][] {
+  return cageFaces(subdCage(e));
+}
+
+/**
+ * A MESH's faces as it is shown: its cage subdivided by Catmull-Clark to its level (group 91; 0 is the cage), within the
+ * drawing's face budget. The edge list (94 pairs of the 90 groups after the face list) and its creases (95 values of
+ * 140) say what stays sharp: a negative value always, a positive one up to that level, 0 not at all. A crease value
+ * goes with the edge of its place in the list. The later 91 and 92 groups are property overrides, not read.
+ */
+export function smoothedFaces(w: Walk, e: Entry): number[][] {
+  const cage = subdCage(e);
+  const want = numOf(e, 91);
+  if (!(want >= 1)) return cageFaces(cage);
+  const rings = cage.rings.filter((ring) => ring.every((k) => finite3(cage.verts[k])));
+  const sides = rings.reduce((n, ring) => n + ring.length, 0);
+  if (!sides) return cageFaces(cage);
+  const levels = smoothLevels(sides, want, w.room);
+  if (!levels) {
+    skip(w, "smooth mesh kept as its cage");
+    return cageFaces(cage);
+  }
+  w.room -= sides * 4 ** (levels - 1);
+  const size = numOf(e, 93);
+  const edges = valuesOf(e, 90).slice(size, size + 2 * numOf(e, 94));
+  const values = valuesOf(e, 140).slice(0, numOf(e, 95));
+  const corner = (k: number): boolean => Number.isInteger(k) && k >= 0 && k < cage.verts.length;
+  const creases: [number, number, number][] = [];
+  for (let i = 0; i < values.length && 2 * i + 1 < edges.length; i++) {
+    const [a, b, value] = [edges[2 * i], edges[2 * i + 1], values[i]];
+    const sharpness = value < 0 ? Infinity : value;
+    if (sharpness > 0 && corner(a) && corner(b)) creases.push([a, b, sharpness]);
+  }
+  const fine = subdivideMesh({ points: cage.verts.map((p) => [p.x, p.y, p.z]), faces: rings, creases, corners: [], keepCorners: true, uvs: null }, levels);
+  return fine.faces.map((f) => f.flatMap((k) => fine.points[k] as number[]));
 }
 
 /**
