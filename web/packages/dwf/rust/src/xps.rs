@@ -632,9 +632,9 @@ pub struct XpsOut {
     pub skipped: Skipped,
 }
 
-/// The deepest nesting of Canvas and unknown elements the walk recurses into. Past it the module traps and the
-/// TypeScript (whose own recursion goes far deeper) reads the page.
-const MAX_DEPTH: usize = 1000;
+/// How deeply Canvas and unknown elements may nest (dwfXps.ts's MAX_XPS_DEPTH). A subtree nested past it is skipped and
+/// counted, the same as in TypeScript.
+const MAX_DEPTH: usize = 64;
 
 /// readXpsPage: walks one FixedPage. `base` maps its units to millimetres with the sheet's centre at 0, 0; each
 /// element's own transform and its Canvas.Left and Canvas.Top are composed on top of it.
@@ -646,7 +646,8 @@ pub fn read_xps_page(page: &XmlNode, base: Affine, layer: &str) -> XpsOut {
 
 fn visit(node: &XmlNode, m: Affine, layer: &str, out: &mut XpsOut, depth: usize) {
     if depth > MAX_DEPTH {
-        panic!("the XPS page nests too deep for the module");
+        count(&mut out.skipped, "XPS element nested too deep", 1.0);
+        return;
     }
     for child in &node.children {
         if child.name.contains('.') {

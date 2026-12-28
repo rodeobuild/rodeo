@@ -77,9 +77,18 @@ interface Section {
 
 /**
  * Reads a DWF or DWFx file's pages. A file that is not a DWF, a DWF older than revision 6, or a package with no sheet
- * at all (only 3D) is refused with an Error that says why.
+ * at all (only 3D) is refused with an Error that says why; a file whose records run past its end is refused as damaged.
  */
 export function readDwf(bytes: Uint8Array): DwfRead {
+  try {
+    return readDwfFile(bytes);
+  } catch (e) {
+    if (e instanceof RangeError && /outside the bounds/.test(e.message)) throw new Error("this DWF is damaged: its data runs past its end");
+    throw e;
+  }
+}
+
+function readDwfFile(bytes: Uint8Array): DwfRead {
   const header = /^\(DWF V(\d+)\.(\d+)\)/.exec(asciiHead(bytes));
   let zipStart = 0;
   let version = "";
