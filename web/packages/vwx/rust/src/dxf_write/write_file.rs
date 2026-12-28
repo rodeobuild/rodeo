@@ -6,7 +6,7 @@
 
 use crate::dxf_write::write_dims::{any_dimension_layout, dimension_entity, dxf_light_of, light_pairs};
 use crate::dxf_write::write_entities::{
-    emit, gradient_hatch, hatch, polyline, insert, insert3, layer_ink, mesh3d, pattern_hatch, raised_entity, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
+    emit, gradient_hatch, hatch, polyline, insert, insert3, layer_ink, layer_transparency, mesh3d, pattern_hatch, raised_entity, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
     PatternLine, ViewportSpec, Writer, R,
 };
 use crate::dxf_write::write_gather::{num_key, opt_text, text, AttrRef, Gather, Layer, Obj, View};
@@ -231,7 +231,7 @@ struct File<'g> {
 
 /// The file's context for a writer of the file (write.ts's `{ ...ctx, owner: record }`), shared handles included.
 fn ctx_with_owner(c: &Option<Ctx>, owner: &str) -> Option<Ctx> {
-    c.as_ref().map(|c| Ctx { version: c.version.clone(), handles: c.handles.clone(), owner: owner.to_string() })
+    c.as_ref().map(|c| Ctx { version: c.version.clone(), handles: c.handles.clone(), owner: owner.to_string(), clear_layers: c.clear_layers })
 }
 
 impl<'g> File<'g> {
@@ -242,7 +242,9 @@ impl<'g> File<'g> {
             Some(v) => {
                 let mut handles = Handles::default();
                 let owner = handles.next();
-                Some(Ctx { version: v.clone(), handles, owner })
+                let clear = |a: &'g Value| AttrRef::Value(a).num("penOpacity") < 100.0;
+                let clear_layers = g.by_class && js::to_number(v) >= 2004.0 && g.classes.iter().any(|c| c.name != NONE_CLASS && c.attrs.is_some_and(clear));
+                Some(Ctx { version: v.clone(), handles, owner, clear_layers })
             }
             None => None,
         };
@@ -1235,6 +1237,7 @@ impl<'g> File<'g> {
             pairs(&mut tables, &[("70", if layer.hidden { "1" } else { "0" })]);
             layer_ink(&mut tables, layer.ink);
             tables.pair("6", "CONTINUOUS");
+            layer_transparency(&mut tables, layer.ink);
         }
         end_table(&mut tables);
 
@@ -1253,11 +1256,16 @@ impl<'g> File<'g> {
         open_table(&mut tables, "UCS", &ucs_table, "0", None);
         end_table(&mut tables);
 
+        // the applications the file names: ACAD, and AcCmTransparency when a layer is see-through (from 2004 on)
+        let see = js::to_number(&ctx.version) >= 2004.0 && table.iter().any(|l| l.ink.is_some_and(|i| i.opacity < 100.0));
+        let apps: Vec<&str> = if see { vec!["ACAD", "AcCmTransparency"] } else { vec!["ACAD"] };
         let app_table = handles.next();
-        open_table(&mut tables, "APPID", &app_table, "1", None);
-        let h = handles.next();
-        table_entry(&mut tables, "APPID", &h, &app_table, "AcDbRegAppTableRecord", "ACAD");
-        pairs(&mut tables, &[("70", "0")]);
+        open_table(&mut tables, "APPID", &app_table, &apps.len().to_string(), None);
+        for app in apps {
+            let h = handles.next();
+            table_entry(&mut tables, "APPID", &h, &app_table, "AcDbRegAppTableRecord", app);
+            pairs(&mut tables, &[("70", "0")]);
+        }
         end_table(&mut tables);
 
         let dim_table = handles.next();

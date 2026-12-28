@@ -67,6 +67,7 @@ fn state_of(v: &Value) -> R<Writer> {
             version: version.clone(),
             handles: Handles::at(vnum(field(v, "handle")).max(0.0) as u64),
             owner: text_arg(field(v, "owner"))?,
+            clear_layers: matches!(field(v, "clearLayers"), Value::Bool(true)),
         }),
         _ => None,
     };

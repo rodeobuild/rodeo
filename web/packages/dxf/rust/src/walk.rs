@@ -1312,9 +1312,17 @@ fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, s
         }
     }
     let len = ((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y)).sqrt();
+    // a set text replaces the measurement as it is; an unset one is the style's DIMPOST with "<>" for the measurement
+    let measured = js::num_to_string(js::round(len * num_of(e, crate::leader::DIM_LFAC, 1.0) * 1e4) / 1e4);
     let given = text_at(e, 1.0);
-    let measured = js::num_to_string(js::round(len * 1e4) / 1e4);
-    let text = if given.is_empty() { measured } else { given.replacen("<>", &measured, 1) };
+    let post = text_at(e, crate::leader::DIM_POST);
+    let text = if !given.is_empty() {
+        given.replacen("<>", &measured, 1)
+    } else if post.contains("<>") {
+        post.replacen("<>", &measured, 1)
+    } else {
+        measured
+    };
     if js::trim(&text).is_empty() {
         return Ok(true);
     }

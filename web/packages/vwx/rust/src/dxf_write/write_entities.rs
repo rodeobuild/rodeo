@@ -40,6 +40,8 @@ pub struct Ctx {
     pub version: String,
     pub handles: Handles,
     pub owner: String,
+    /// a layer of the file may be see-through, so an opaque object says that it is (see transparency_pair)
+    pub clear_layers: bool,
 }
 
 /// The DXF writer (write.ts's Writer): the pairs written so far, as UTF-8 bytes (each pair is its code, a newline, its
@@ -301,11 +303,29 @@ pub fn ink_pairs(w: &mut Writer, ink: Ink) {
 const LEAST_ALPHA: f64 = 25.0;
 
 /// transparencyPair: an entity's transparency (440, from 2004 on: 0x02000000 with the alpha in its low byte), when it is
-/// not opaque. A layer's is extended data, so layer_ink leaves its pen's out.
+/// not opaque. In a file with a see-through layer an opaque one is written too (255), or it would take its layer's. A
+/// layer's is extended data, so layer_ink leaves its pen's out.
 fn transparency_pair(w: &mut Writer, opacity: f64) {
-    let modern = w.ctx.as_ref().is_some_and(|c| js::to_number(&c.version) >= 2004.0);
-    if opacity < 100.0 && modern {
+    let Some(ctx) = w.ctx.as_ref() else { return };
+    if js::to_number(&ctx.version) < 2004.0 {
+        return;
+    }
+    let clear_layers = ctx.clear_layers;
+    if opacity < 100.0 {
         w.pair_ns("440", 33554432.0 + f64::max(LEAST_ALPHA, (255.0 * opacity / 100.0).floor()));
+    } else if clear_layers {
+        w.pair("440", "33554687");
+    }
+}
+
+/// layerTransparency (write.ts): a see-through layer's AcCmTransparency extended data from 2004 on, 1071 with the alpha the
+/// way an object's 440 has it. A missing opacity (NaN) is opaque, as is one of 100 or more, and gets none.
+pub fn layer_transparency(w: &mut Writer, ink: Option<Ink>) {
+    let modern = w.ctx.as_ref().is_some_and(|c| js::to_number(&c.version) >= 2004.0);
+    let Some(opacity) = ink.map(|i| i.opacity) else { return };
+    if opacity < 100.0 && modern {
+        w.pair("1001", "AcCmTransparency");
+        w.pair_ns("1071", 33554432.0 + f64::max(LEAST_ALPHA, (255.0 * opacity / 100.0).floor()));
     }
 }
 

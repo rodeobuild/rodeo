@@ -82,6 +82,8 @@ export interface Ctx {
   readonly version: Exclude<DxfVersion, "r12">;
   readonly handles: Handles;
   readonly owner: string;
+  /** a layer of the file may be see-through, so an opaque object says that it is (see transparencyPair) */
+  readonly clearLayers: boolean;
 }
 
 /** The drawing as DXF text, joined into one string; a big drawing's file is written with exportDxfParts. */
@@ -254,14 +256,15 @@ export function exportDxfPartsDirect(doc: VwxDocument, opts: DxfOptions = {}): s
 function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { version: DxfVersion }): string[] {
   const version = opts.version;
   const r12 = version === "r12";
-  const ctx = modernCtx(version);
+  const byClass = opts.layersFrom === "classes";
+  const clearLayers = byClass && Number(version) >= 2004 && doc.classes().some((c) => c.name !== NONE_CLASS && seeThrough(c.attrs?.penOpacity));
+  const ctx = modernCtx(version, clearLayers);
   const allLayers = doc.layers();
   const layers = pickLayers(allLayers, opts.layerIds);
   // A design layer hidden in the drawing is still drawn through each sheet viewport that shows it (the viewport's own
   // setting decides), so it is not frozen: a frozen layer draws in no viewport, so its sheet would show nothing of it.
   const shownInViewport = new Set(doc.shownInViewport());
   const frozenIn = (layer: LayerInfo): boolean => layer.visibility === "hidden" && !shownInViewport.has(layer.id);
-  const byClass = opts.layersFrom === "classes";
   const blockMode = opts.symbols !== "flat";
   // a pen's colour as 0xRRGGBB, looked up once per palette index
   const rgbs = new Map<number, number>();
@@ -1023,11 +1026,11 @@ function writeBlock(w: Writer, b: BlockDef, ctx: Ctx | null): void {
 }
 
 /** The state a file of a version after R12 needs, or null for R12. */
-function modernCtx(version: DxfVersion): Ctx | null {
+function modernCtx(version: DxfVersion, clearLayers: boolean): Ctx | null {
   if (version === "r12") return null;
   const handles = new Handles();
   // the first handle is the *Model_Space block record, which owns every entity
-  return { version, handles, owner: handles.next() };
+  return { version, handles, owner: handles.next(), clearLayers };
 }
 
 /** A symbol-table name: R12's rule, or the version's rule for a file after R12. */
@@ -1088,6 +1091,7 @@ function modernFile(
     const entry = tableEntry(tables, "LAYER", layerHandle(layer.name), layerTable, "AcDbLayerTableRecord", layer.name)
       .pair(70, layer.hidden ? "1" : "0"); // frozen
     layerInk(entry, layer.ink).pair(6, "CONTINUOUS");
+    layerTransparency(entry, layer.ink?.opacity);
   }
   endTable(tables);
 
@@ -1105,9 +1109,11 @@ function modernFile(
   openTable(tables, "UCS", ucsTable, 0);
   endTable(tables);
 
+  // the applications the file names: ACAD, and AcCmTransparency when a layer is see-through (from 2004 on)
+  const appNames = ["ACAD", ...(Number(ctx.version) >= 2004 && tableLayers.some((l) => seeThrough(l.ink?.opacity)) ? ["AcCmTransparency"] : [])];
   const appTable = handles.next();
-  openTable(tables, "APPID", appTable, 1);
-  tableEntry(tables, "APPID", handles.next(), appTable, "AcDbRegAppTableRecord", "ACAD").pair(70, "0");
+  openTable(tables, "APPID", appTable, appNames.length);
+  for (const app of appNames) tableEntry(tables, "APPID", handles.next(), appTable, "AcDbRegAppTableRecord", app).pair(70, "0");
   endTable(tables);
 
   const dimTable = handles.next();
@@ -1216,11 +1222,27 @@ const LEAST_ALPHA = 25;
 
 /**
  * An entity's transparency (440, from 2004 on: 0x02000000 with the alpha in its low byte, cut to a whole number as AutoCAD
- * does), when it is not opaque. A layer's is extended data, so layerInk leaves its pen's out.
+ * does), when it is not opaque. In a file with a see-through layer an opaque one is written too (255), or it would take its
+ * layer's. A layer's is extended data, so layerInk leaves its pen's out.
  */
 function transparencyPair(w: Writer, opacity: number | undefined): void {
-  if (opacity === undefined || !(opacity < 100) || !w.ctx || Number(w.ctx.version) < 2004) return;
-  w.pair(440, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * opacity) / 100))));
+  if (!w.ctx || Number(w.ctx.version) < 2004) return;
+  if (opacity !== undefined && opacity < 100) w.pair(440, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * opacity) / 100))));
+  else if (w.ctx.clearLayers) w.pair(440, String(0x020000ff));
+}
+
+/** Whether a layer is see-through: its opacity under 100 (none is opaque). */
+function seeThrough(opacity: number | undefined): boolean {
+  return opacity !== undefined && opacity < 100;
+}
+
+/**
+ * A layer's transparency from 2004 on, as AutoCAD writes it: the layer's AcCmTransparency extended data, 1071 with the
+ * alpha the way an object's 440 has it. The application is named in the APPID table (see modernFile). Opaque layers get none.
+ */
+function layerTransparency(w: Writer, opacity: number | undefined): void {
+  if (!seeThrough(opacity) || !w.ctx || Number(w.ctx.version) < 2004) return;
+  w.pair(1001, "AcCmTransparency").pair(1071, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * (opacity ?? 100)) / 100))));
 }
 
 /** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */

@@ -169,7 +169,7 @@ for (let round = 0; round < ROUNDS; round++) {
     const version = int(3) === 0 ? null : pick(MODERN);
     await compare("106", [raws, version, taken0], () => {
       const taken = new Set(taken0);
-      const ctx = version === null ? null : { version, handles: new Handles(), owner: "" };
+      const ctx = version === null ? null : { version, handles: new Handles(), owner: "", clearLayers: false };
       return raws.map((raw) => symbolName(raw, taken, ctx));
     });
   }
