@@ -50,6 +50,7 @@ DomCR/ACadSharp	f5fcc5d9	fixed	A layout viewport looking from the side, set to h
 DomCR/ACadSharp	geoloc*.dwg/dxf, empty.dwg	no	Genuinely empty drawings (LAYOUT only); the error is correct.	baseline err nothing in it
 DomCR/ACadSharp	sample-AC1018	no	ASCII and binary sample_AC1018 read bounds differ: the ASCII file holds a literal line feed in one MTEXT line, binary a CR. A sample artefact, not a reader fault.	corpus sample_AC1018_ascii.dxf line 21096
 DomCR/ACadSharp	sample_AC1009.dwg	fixed	Pre-R13 DWG paper space was left out as PAPER SPACE 44; now a sheet Paper space, as an R12 DXF's is. Commit b186d8aa9.	dwgOld.check.ts (new assertion); baseline sample_AC1009.dwg
+DomCR/ACadSharp	text escapes	fixed	A text after an accented letter or sign written as an escape was swallowed by it (the escape took the letters after it as hex digits)	dxfR12Text.check.ts, dxfTextWasm.check.ts
 HakanSeven12/OpenCADStudio	#1057 (polyline with arcs)	had	A HATCH whose polyline boundary has a bulge fills the arc, closing straight back to the start	picks-left/hpoly.dxf: 24 points, ends at 10,0 (TS)
 HakanSeven12/OpenCADStudio	#1136	fixed	TRIM on arc segments of polylines was cut as chords: a contact was up to 0.3 units off the arc at radius 50. Chain paths keep arc segments as arcs; cut pieces keep them as through vertices.	ca58493cb; web/packages/geom/src/cuttingChainArcs.check.ts
 HakanSeven12/OpenCADStudio	#1495	fixed	A perpendicular snap from the drawing point to a circle or arc was not offered; now it is, on the radius through that point (both sides of the centre).	f5e8a4a04; web/packages/geom/src/snapPerpendicular.check.ts
@@ -59,15 +60,15 @@ HakanSeven12/OpenCADStudio	#1608	had	Subtracting several cutters in one go, or o
 HakanSeven12/OpenCADStudio	#1625	had	Fillet of a box: one, two adjacent and all four top edges give a closed solid, and the removed volume matches the rounded-edge formula to about 1 percent (r 200 to 600); the two-edge pick in the UI was not run	p3-fillet.mts: box 2000x1000x1500, edgeCuts fillet + subtractMeshes: removed 17.32M, 25.2M, 48.9M mm3 at r 200 (formula one edge 17.17M); r 400-900 all closed
 HakanSeven12/OpenCADStudio	#164	fixed	An R12 DXF wrote text past ASCII as raw UTF-8, which R12 readers show as mojibake; R12 now writes \U+XXXX as 2000 does (TypeScript and Rust writers)	dxfR12Text.check.ts; commit 4ff2d665b
 HakanSeven12/OpenCADStudio	#1645	fixed	A dimension copied with its object stayed tied to the first one, and a flip sent it to the opposite edge	web/src/app/assocDimensions.check.ts, on a blank drawing and on a file with Vectorworks dimension objects
-HakanSeven12/OpenCADStudio	#1729	open	Dashed line ends with a dash, short line solid, PSLTSCALE: dash arrays come from packages/vwx/src/dashes.ts; the stroke end is drawn by the editor canvas, not run	not run
+HakanSeven12/OpenCADStudio	#1729	had	A dashed line follows its line type from its start, and a line shorter than a dash is solid	run in the editor
 HakanSeven12/OpenCADStudio	#1749	had	Thin lines keep their own width in PDF	p1/lw.dxf: each line's own w
-HakanSeven12/OpenCADStudio	#1765	open	Join (Modify) meets two lines at their crossing; Compose joins chains. Multi-square join freeze not probed.	src/app/join.ts; compose.ts
+HakanSeven12/OpenCADStudio	#1765	had	Compose joins 4,090 shared edges into 89 outlines in 2.0 s, with no length lost	run in the editor
 HakanSeven12/OpenCADStudio	#1801	had	edit bundle: one undo step, failing step leaves nothing; run_script's earlier edits are not said in its error	ids.check.ts (334a4d54d); run_script needs a Worker, not run in node
 HakanSeven12/OpenCADStudio	#1904	open	Not checked in a viewport	not tested
 HakanSeven12/OpenCADStudio	#1978 #3184	had	Trim speed in a 50,000-object drawing: not measured.	one long line over 50,000 lines: the first hover about 100 ms, then 9 to 19 ms; a click 99 to 128 ms
 HakanSeven12/OpenCADStudio	#2007	had	Colour 7 prints black (a DXF line in colour 7 is 0 0 0 RG)	convert col7.dxf (colour 7 line) to PDF: 0 0 0 RG
 HakanSeven12/OpenCADStudio	#2017	added	AutoCAD's JOIN joins lines on one line and arcs on one circle across a gap	joinGaps.check.ts, command.check.ts
-HakanSeven12/OpenCADStudio	#2090 #1057 inner delete	open	Clip Surface makes the hole part of the outline and keeps no link to the shape that cut it, so deleting that shape leaves the hole	not run
+HakanSeven12/OpenCADStudio	#2090 #1057 inner delete	open	Clip Surface makes a hole part of the outline; one of its own needs a hole in the model	surfaces.ts joinHoles
 HakanSeven12/OpenCADStudio	#2219	open	Not checked	not tested
 HakanSeven12/OpenCADStudio	#2349 #1764	open	narrow fonts replaced: not run	not run
 HakanSeven12/OpenCADStudio	#2421	open	DGN V8 element streams: read by cadkit-wasm, no V8 file in the corpus	dgn/src/dgnV8.ts
@@ -80,11 +81,11 @@ HakanSeven12/OpenCADStudio	#2763	fixed	Fillet on a polyline's corner between two
 HakanSeven12/OpenCADStudio	#2767	fixed	A save to the current path could skip the external-change check; Rodeo's save() now checks the file first (commit 11a331810), so this is the same guard, covered by fileStamp.	11a331810
 HakanSeven12/OpenCADStudio	#2772	had	Circles, arcs and ellipses are cubic Beziers	p1/curves.dxf: c operators for a circle and an ellipse
 HakanSeven12/OpenCADStudio	#2820	open	DGN V8 empty first streams: cadkit, no V8 file in the corpus	dgn/src/dgnV8.ts
-HakanSeven12/OpenCADStudio	#2878	open	hatch direction on mirror/rotate/scale: not run	not run
+HakanSeven12/OpenCADStudio	#2878	had	A hatch follows its object when it is mirrored, turned or scaled	run in the editor
 HakanSeven12/OpenCADStudio	#2891	had	Page sizes exact to a thousandth of a point	p1/mb.tsx: MediaBox A4 595.276 841.89, Letter 612 792, A3 841.89 1190.551
 HakanSeven12/OpenCADStudio	#2910	had	Arrows and ticks are drawn from the dimension's own block, which holds oblique, flipped and custom ones; a dimension with no block has none	128 dimensions of an AutoCAD file
 HakanSeven12/OpenCADStudio	#2921	had	A full ellipse's and a quarter ellipse's bounds are the drawn extent (arcBounds, shapeBBox), not the whole ellipse box for the quarter.	node probe: shapeBBox quarter ellipse 5000..6000 x 0..200; full 1000x200 correct
-HakanSeven12/OpenCADStudio	#2951	open	A block-less dimension's text with \X should break above and below the line; it does not split	read of dimensionFromPoints
+HakanSeven12/OpenCADStudio	#2951	fixed	A dimension with no block whose text has \X stacks above and below its line	dxfDimensionFallback.check.ts
 HakanSeven12/OpenCADStudio	#2979	had	A block on layer 0 inside a block on layer MID reads as MID, so a freeze of layer 0 at read time does not hide it; the viewport freeze in the editor not run	picks-left/frz.dxf: SOLID reads layer MID
 HakanSeven12/OpenCADStudio	#3047	had	An IGES surface of revolution with a huge angle is read by the kernel	run on a made file
 HakanSeven12/OpenCADStudio	#3048	had	IGES plane 108 faces come in (Rodeo reads IGES through occt; plane108.igs gives a 2-triangle mesh)	rodeo.ts info plane108.igs --json: mesh 1, triangles 2
@@ -117,7 +118,7 @@ HakanSeven12/OpenCADStudio	#501	no	Resizable Properties panel, a UI item	none
 HakanSeven12/OpenCADStudio	#5046	had	The number pad's keys	web/src/app/shortcuts.ts padView/padCommand
 HakanSeven12/OpenCADStudio	#5192	had	A guide line doesn't take part in a fit	not run
 HakanSeven12/OpenCADStudio	#544	had	Offset by a distance along a curve	not run
-HakanSeven12/OpenCADStudio	#561	open	Far-from-origin drawings: 3D meshes are float32 buffers (THREE) in world millimetres, so at 500 km the 3D steps about 30 mm; plan and measuring use doubles.	src/app/view3d.ts and render path use Float32Array; no rebasing found; not changed
+HakanSeven12/OpenCADStudio	#561	fixed	A drawing in map coordinates is moved to the origin as it opens, and goes back to its place when exported	onMap.check.ts, nearOrigin.check.ts; run in the editor
 HakanSeven12/OpenCADStudio	#576 / OCS 576	had	A symbol's insertion point moves by moving its contents in Edit Symbol; every copy follows	read of symbolEdit.ts
 HakanSeven12/OpenCADStudio	#627	had	Smooth polylines can be offset	src/app/tools/offset.ts:28
 HakanSeven12/OpenCADStudio	#653	had	Offset is not limited to the first object: the tool keeps going after each copy, source cleared, so the next pick offsets another object.	offset.ts place(): this.source = null, tool stays active
@@ -161,7 +162,7 @@ HakanSeven12/OpenCADStudio	b9013d919,d47434950	had	Undo memory is budgeted by si
 HakanSeven12/OpenCADStudio	c827b87cf	fixed	Trim to the exact contact point, now fixed for arc segments inside polylines (the chord error of 0.30 at radius 50 is gone: contact at x = 30.000000).	ca58493cb; cuttingChainArcs.check.ts
 HakanSeven12/OpenCADStudio	cd10aa036	had	3D picking takes the front-most object: a box in front hides one behind it, a box behind a tall box shows above it, and a point hidden behind a box picks the box.	driven in the 3D view m3d1-pick4.cjs, not committed): front centre, back above, side, hidden-behind all picked right. Edges behind a face are not picked: picking is by faces. Window and crossing for symbols in 3D not tested
 HakanSeven12/OpenCADStudio	d77a3bd77	had	STL small facets keep their own normal (only zero-area facets dropped)	stl/src/write.ts:35 n > 1e-9
-HakanSeven12/OpenCADStudio	d7bdec244	open	Far from the origin (5,000 km in mm) in the 3D view, orbit and picking: already open in the ledger (bim-1: the 3D view is float32 at 5e8 mm; the fix is an origin shift); not run again	bim-1 row (far from origin); not run
+HakanSeven12/OpenCADStudio	d7bdec244	fixed	As OpenCADStudio 561: the 3D view works near the origin	run in the editor
 HakanSeven12/OpenCADStudio	draw order	had	Overlapping solids and lines are drawn in the drawing's order (solid 1, solid 2, line)	convert order.dxf to PDF: "1 0 0 rg" fill, "0 0 1 rg" fill, then the line
 HakanSeven12/OpenCADStudio	e2f5715de	had	An ARC with extrusion 0,0,-1 reads as the mirror it is, top level and inside a mirrored insert in a block; TS and dxf.wasm give the same entities	picks-left/ext1.dxf (centre -10,0 start 90 sweep 90); ext2.dxf nested mirrored insert midpoint -3.5355,18.5355 as computed by hand; picks-left/probe-wasm.mts same entities
 HakanSeven12/OpenCADStudio	embedded-image-print.dxf	fixed	Converter refused it as nothing drawable: its layout holds 4 paper objects, the model space is empty, and the converter placed only the model. Now read from the first sheet with drawing (both readers agree; the TILEMODE 0 fallback in the reader is 8a1bd4db8). Commit 8e0305493.	rodeo info: 4 objects drawn; dxfTilemodeZero.check.ts. Correction: its paper entities DO match Layout1 (owner 1B), so the 'no LAYOUT block' premise was wrong
@@ -169,9 +170,11 @@ HakanSeven12/OpenCADStudio	f6b894813	had	Fit to Objects frames solids in plan an
 HakanSeven12/OpenCADStudio	fae64886e	fixed	A polyline's arc segments (fillet and through vertices) offered no centre or quadrant snap; now they do. Quadrants come under the Centres toggle (kind center): no separate quadrant snap kind exists.	f117da7d0; web/packages/geom/src/snapPolylineArcs.check.ts, snapHeldWasm.check.ts, snapParity.check.ts (0 differ)
 HakanSeven12/OpenCADStudio	n/a	fixed	A LEADER is drawn with its arrowhead, sized DIMASZ times DIMSCALE from its named dimstyle; none when group 71 is 0	1b8d98aa6 dxfLeaderArrow.check.ts; leaders in BLOCKS take the default size 2.5 (not passed through leadersNamed); XDATA arrow override not implemented
 HakanSeven12/OpenCADStudio	repeated symbols	open	An INSERT of a block is drawn in full every time, so 2,000 inserts of a 60-line block make 120,000 lines (1.38 MB); a PDF form per block would fix it; needs the gather to know the block instances, both writers	p1/sym.dxf to PDF: 1,377,902 bytes; write_draw.rs and pdfText gather; not built
+HakanSeven12/OpenCADStudio	#3314	added	Move by Points lines objects up by two pairs of points, with or without scale; AutoCAD's ALIGN runs it	alignPoints.check.ts
+HakanSeven12/OpenCADStudio	38fe2b0b0	fixed	A text's background mask is drawn behind it, in the size and colour the file gives	dxfMtextMask.check.ts
 IPedrax/BIMCraft	#1037	had	feet and inches: 0, 6 in, 11 15/16 in, 11.99 in rounds to 1'-0", 12 in as 1'-0	pd-feet.mts (units.ts formatLengthTs)
-IPedrax/BIMCraft	#1055 #1164 #568 #313 #9fc5955c5 #dbf382541 #a31a3ce6d	open	An elevation viewport drawn empty, a dark background printing dark, a duplicated plan: not run	
-IPedrax/BIMCraft	#1056 #1035 #330	open	A very wide elevation cut at the right, a 3D viewport running off its sheet at the default scale: not run	
+IPedrax/BIMCraft	#1055 #1164 #568 #313 #9fc5955c5 #dbf382541 #a31a3ce6d	had	An elevation viewport is drawn, a dark background prints white and a plan is not doubled	run in the editor and its PDF
+IPedrax/BIMCraft	#1056 #1035 #330	fixed	Create Multiple Viewports takes the largest usual scale that fits the page, and a new viewport goes in the first free spot on it; a 200 m elevation is drawn whole	sheetFit.check.ts; run in the editor
 IPedrax/BIMCraft	#1140	no	Extrude makes a solid of each outline on purpose; Subtract Solids makes the hole	p3-holes.cjs: 3000 mm square + 1000 mm inner square, Model Extrude on both: two solids, volumes 9 and 1 (m3), 12 triangles each; guide 3d-modeling.md says each extrude stands alone
 IPedrax/BIMCraft	#11468	had	An element in an IfcSpace is grouped under its storey.	probe ifc2/zone.ifc: wall contained in a space aggregated under storey Ground, group Ground
 IPedrax/BIMCraft	#1147	fixed	A wall's own Pset_WallCommon and its style's are written as one set, and the converter keeps an IFC's property sets as the editor does	ifcWallStyleCommon.check.ts, src/convert/psets.check.ts
@@ -183,9 +186,9 @@ IPedrax/BIMCraft	#149	had	A partition that ends at a wall's face splits the room
 IPedrax/BIMCraft	#15377	had	A property set on the type and on the object: both properties come in, merged by set name.	read.ts:167 type sets merged into each element by set name, the element's own value kept
 IPedrax/BIMCraft	#215	had	Door taller than wall.	Probe: door reaches 2.6 m, drawn as given
 IPedrax/BIMCraft	#298	open	Missing data features from IFC: too vague to check.	not probed
-IPedrax/BIMCraft	#314	open	Native grid axes on export: Rodeo writes grids only from plug-in grid objects.	write.ts:903-917 (NNA_TIfcGrid); a native grid is not checked
+IPedrax/BIMCraft	#314	added	The Grid Line tool's lines are written as an IFC grid, with their labels	gridLine.check.ts; drawn and exported in the editor
 IPedrax/BIMCraft	#318	no	Grid labels with prime marks in BIMCraft's own drawing lettering (not Rodeo: Rodeo draws text with its font and keeps U+2032).	dxf read.ts textCodes keeps non-escape characters; the prime survives (probe 1′ -> 1′)
-IPedrax/BIMCraft	#321	open	Wall location lines and floor attachment identities do not round-trip.	not probed
+IPedrax/BIMCraft	#321	had	A wall drawn on its left or right side keeps its place, height and thickness through IFC	run
 IPedrax/BIMCraft	#348	fixed	Room property set (Pset_SpaceCommon) no longer invents IsExternal false; the export's invented-values part of #1147/#15377 family.	web/src/export/ifc.check.ts expects no IsExternal; commit 59f28264b (Rust twin write_space.rs in the same commit's follow-up, lead also fixed a room with no number)
 IPedrax/BIMCraft	#409	had	Skylight window in roof with opening.	Probe: window placed in roof opening, opening skipped as cut-out
 IPedrax/BIMCraft	#410	had	Wall without Axis along Y: length and thickness right (earlier team's probe, read again).	see earlier ledger line
@@ -197,7 +200,7 @@ IPedrax/BIMCraft	#478	no	Two-letter tool keys (GR, WA) are not in Rodeo: tools h
 IPedrax/BIMCraft	#7870	had	Elements of a nested zone come in as members of the zone they are assigned to (direct membership).	probe ifc2/zone.ifc: wall assigned to Inner zone shows groups ["Inner zone"]; the outer zone is not listed, which matches the file's own assignment
 IPedrax/BIMCraft	#794	no	Rodeo's walls don't lean	not run
 IPedrax/BIMCraft	#811	open	A wall has one top height, so it can't follow a roof's underside; it needs a height at each point in the model, the solid, IFC and vwx	not run
-IPedrax/BIMCraft	#839	open	Paint tool: sides of a wall paint per layer of its wall type; painting a wall's end or top gives 'no face is selected' in the report; not reproduced in the browser.	src/features/building/paint/paint.ts layerDecision, paintWallLayers
+IPedrax/BIMCraft	#839	had	Painting a side, top, reveal or corner of a wall in 3D gives its layers to pick from; a wall with no layers is painted	run in the editor
 IPedrax/BIMCraft	#918	no	The Roof object has hip, gable and custom edges, no half-hip setting to come out wrong	not run
 IPedrax/BIMCraft	0003368c2	had	every body of a STEP assembly comes in: core_operations.step 14 solids, 15 meshes; Ironcad_2025 5 of 5	rodeo.ts info on corpus step files
 IPedrax/BIMCraft	3443720e	had	Two walls at a shallow angle meet without a long spike.	shallow L (2.9 deg and 0.95 deg): wall 2 volume equals its length x T x H within 50000 mm3
@@ -208,15 +211,17 @@ IPedrax/BIMCraft	8e62f53c	had	Same as #412: the opening is not applied to the ro
 IPedrax/BIMCraft	b48c80e5	had	Ctrl+C/X/V/A/Z in a text field act on the field, and the letter shortcuts are not taken while a field has focus.	web/src/app/shortcuts.ts keydown (isTextEntry return), fieldCombination (FIELD_KEYS)
 IPedrax/BIMCraft	dd17cf20	open	A wall whose roof leaves no height keeps its own box: not reproduced (no.rvt sample).	web/packages/rvt/src/rvtBuilding.ts (wall top, roof handling)
 IPedrax/BIMCraft	e092a848	had	Raising or lowering a wall's base moves the door's hole with it.	setWallHeights 500/2500/0/-300: hole z0 follows base, wall volume 2385 L*T consistent
+IPedrax/BIMCraft	#1164	had	A title block copied to a sheet that has one, and between drawings, saves and opens again	run in the editor
+IPedrax/BIMCraft	#1056	fixed	A new title block takes the size of the sheet's page, so it prints whole	run in the editor
 LTplus-AG/ifc-lite	#11464	fixed	BCF markup in UTF-16 or ISO-8859-1 was read as UTF-8, so accents broke or the file was rejected.	web/packages/bcf/src/bcf.check.ts and bcfWasm.check.ts (UTF-16 and Latin-1 cases); commit f45e02236"
 LTplus-AG/ifc-lite	#11466	had	Layers with offsets read the same as those without (earlier team).	earlier ledger
 LTplus-AG/ifc-lite	#1147	fixed	An empty text property (FireRating of a wall that has none) is not written; booleans still are (open).	web/src/export/ifcWallCommon.check.ts "no FireRating"; fails without the rule; commit 8781bec5d; Rust twin cc0f4c84a
 LTplus-AG/ifc-lite	#12127	had	A viewpoint coordinate with a decimal comma is not read as its prefix; Rodeo's num() uses Number, so "1,5" is unreadable and the camera is dropped, not misplaced.	web/packages/bcf/src/read.ts:208 num(); vec() returns undefined
 LTplus-AG/ifc-lite	#14108	had	IfcGrid axes not drawn or listed.	Rodeo draws grid axes; web/packages/ifc/src/ifc.check.ts "a grid draws its two axes" passes. Upstream fix in #14117
 LTplus-AG/ifc-lite	#14566	fixed	Several IfcProjects in one file: web-ifc returned raw coordinates, so a millimetre project drew at metre scale.	web/packages/ifc/src/ifc.check.ts two-project checks; commit 581497b3f (lead has equivalent 581497b3f)
-LTplus-AG/ifc-lite	#14970	open	A gradient curve's heights are read and not drawn, so nothing is placed by DistanceAlong	
+LTplus-AG/ifc-lite	#14970	fixed	An alignment or element that is only its axis curve is drawn as 3D lines	ifc.check.ts
 LTplus-AG/ifc-lite	#14979	fixed	A record number written twice comes in as one object, the last one read	ifc.check.ts
-LTplus-AG/ifc-lite	#14982	open	A cylinder written as one IfcAdvancedFace has a gap.	geometry is web-ifc's; not probed
+LTplus-AG/ifc-lite	#14982	had	A cylinder that is one face round its axis comes in closed	the file, through web-ifc
 LTplus-AG/ifc-lite	#14986	fixed	An integer property comes out as IfcInteger, not IfcReal (the declared type is kept for integers only).	web/src/export/ifcPropertyTypes.check.ts (IFC 4, 4x3, 2x3); ifcWriteWasm.check.ts agrees; commit 7b46620ef
 LTplus-AG/ifc-lite	#14994	had	An object far away with no placement is drawn where the file puts it	not probed
 LTplus-AG/ifc-lite	#15457	fixed	Merged models with several projects drew all in the first one's length unit; each now draws in its own.	
@@ -243,19 +248,19 @@ Rodeo	B-paste-into-edit	had	A symbol can't hold itself: the paste and the comman
 Rodeo	DXF point style	no	The point style of a DXF (PDMODE) as drawn marks: Rodeo draws a point as a fixed-size cross	drawing it as lines lost the point's height and handle
 Rodeo	Extrude Along Path (bent 3D paths)	had	Extrude Along Path on bent 3D paths (90 degrees, a sharp turn near 150 degrees, a zig with two corners, a bend in height) gives closed solids with the right volume; the profile is centred on the path start, as the guide says	p3-sweep.cjs: volumes 200, 209, 300, 200 (m3 units) all match length times 40000 mm2, closed true, 20 to 28 triangles
 Rodeo	Fit to Objects with only 2D objects selected, in the 3D view	fixed	A selection of flat 2D shapes (no solid) fitted in the 3D view frames the whole drawing, not the selection: the 3D fit takes faces and point clouds only (view3d.ts objectsBox 3122), so an empty box frames everything. The choice: draw the 2D outlines into the fit, or refuse with a message	23a7de0a6, d80bbdc35
-Rodeo	PTX scans	open	Rodeo reads no PTX file; a reader for it is a feature	no reader in web/packages
+Rodeo	PTX scans	added	PTX, PTS and XYZ scans open as point clouds	ptx.check.ts; four PTX files and PDAL's PTS and XYZ files
 Rodeo	STL far from the origin	no	The 3D view hands the writer float32 corners, so recentring wins nothing back and moves the part off its place	measured: same facets and widths with and without, 3M triangles 424 to 749 ms
 Rodeo	a .zip holding one drawing	fixed	A plain.zip with one file Rodeo opens was refused; it opens as that file	3aa730423; zipOne.check.ts
 Rodeo	a > in a GDTF name	fixed	gdtf.wasm ended a tag at the first > inside a quoted value	49a3cf1be; gdtfWasm.check.ts
 Rodeo	a cropped viewport in a DXF	added	A cropped viewport is written with its outline, so it reads back with its crop	8821e3791; dxfViewportClipWrite.check.ts; not opened in AutoCAD
 Rodeo	brief item 1 massing roof pitch	had	The massing field's Roof Pitch cannot be 0 (the massing model falls back to a flat slab at 0, probe). Massing write clamps to 1.	packages/building/src/massingShapes probe slope 0 fellBack true
-Rodeo	brief item 13 and 12 pick order	open	Door or window pick order and pick-through: pickInLayer/openingAt logic is elaborate; not probed in browser.	src/app/hittest.ts:69-100
+Rodeo	brief item 13 and 12 pick order	fixed	A door or window under the click is in the pick-through list, and a click in its opening in 3D picks it rather than the wall	pickOrder.check.ts, openingIn3d.check.ts; run in the editor
 Rodeo	brief item 2 self join	had	A wall can't be joined to itself.	joinWallPair(w,w) throws 'a wall can't be joined to itself' (edit.ts:3656)
 Rodeo	brief item 3 room island	fixed	A Space's computed MeasuredNetArea (space.ts figureValues; building roomFigures) is the room outline's ring area only: a column or closed wall island inside is not taken off (probe: 0.25 m² island not subtracted). Fixing it means feeding obstacle rings into figuresOf (vwx op 1236) and roomFigures (building op 4101), TS and Rust, and collecting columns (column2.ts) and islands: more than 200 lines, not done this round.	a9856423e, 7c1c1e9ec; walls standing free in a room; columns are not taken off yet
 Rodeo	brief item 3 wall ending inside	had	A wall ending inside a room cuts its area by its length inside the room: 4 x 3 m room with a 900 mm spur gives 10.46 m2, 10.64 minus 0.18.	roomsOf probe, throwaway, not kept
 Rodeo	brief item 5 0735601cd	fixed	Screen text with no place of its own is not put at the origin. Landed before this round (0735601cd).	skp.check.ts passes (ran this round)
 Rodeo	brief item 5 9866c8273 + 47ac557d6	fixed	First try (any face, edge or corner on the plane gives nothing) broke stacked halves and sloping ground at a corner height; reverted. Redone as adf9fbbd4: a body with no corner strictly past the plane gives no contours, both sides alike; the half-open >= rule is kept.	packages/vwx/src/contoursTouch.check.ts (wall, box, halves, ground); contoursWasm.check.ts passes
-Rodeo	brief item 6 far from origin	open	3D: a 6 m house at x = 500,000,000 mm looks the same as at 0 (screenshots differ at about 13,850 edge pixels, sub-pixel). Float32 spacing at 5e8 mm is 32 mm, so the cure is an origin subtraction. No scene origin exists; 34 files build Float32Array (view3d.ts positionsOf and its mesh types, renderer buffers, packages/vwx scene3d.ts, model3d.ts, column2.ts, edit.ts, types.ts). Over 200 lines: stopped here. 2D not verified (View fit to the far box did not take in the harness).	shots far3d_0.png vs far3d_500000000.png
+Rodeo	brief item 6 far from origin	fixed	As OpenCADStudio 561	run in the editor
 Rodeo	brief item 7 renames	open	Rename keeps story levels (renameStoryLevels, had). Data-visualisation criteria match layer, story and class by name (dataviz.ts vizMatches); the rOSC records are read-only in Rodeo (no writer), so a rename leaves a file's criteria naming the old name. Not fixed: needs a viz record writer.	dataviz.ts:243-255; edit.ts renameLayer 2022, renameClass 2311
 Rodeo	brief item 8 landmark roof pitch	fixed	A landmark's Roof Pitch typed 0 becomes 30 on redraw (landmark/massing.ts:42 num || 30); the massing model would clamp 0 to 1 anyway, so the fix is a product choice.	d2da48f58
 Rodeo	brief items 9-13 not probed	open	Not probed this round: roofs (9), wall textures per side (10), schedules (11), door pick order (12: hittest.ts pickInLayer reads topmost first, opening only over floor; a headless door was placed, the stacked case not run), furniture on walls (13).	
@@ -264,7 +269,7 @@ Rodeo	cut-100km-from-origin	had	A cut 100 km (1e8 mm) from the origin keeps its 
 Rodeo	flush-cutters	had	A cutter flush with a face, or with two faces, cuts a closed solid with the right volume.	csgHard.check.ts 'cutter flush with the top', 'flush with a side wall', 'two cutters sharing a face plane': 0 open edges
 Rodeo	moving a wall with a door, sliding a door along its wall	had	Moving a wall takes its door along (insertion moved by the wall move); a door slid along its wall keeps its turn and parameters (DoorWidth, Operation, OpenAngle same); mirror of a wall with a door not run	p3-wall.cjs: door at (1000,0) in wall 0..4000; moveObjects wall (0,1000) -> door (1000,1000); door moved (500,0) -> (1500,0), turned 0 kept, params same
 Rodeo	notch extrude (L shape)	had	An L-shaped outline with a notch extrudes to one closed solid with the right volume (no missing top or bottom face)	p3-notch.cjs: closed true, volume 5000 m3 units expected 5000, 20 triangles
-Rodeo	pick 9 locks	open	Object locks (Lock Selection) stop picking, marquee, Select All, so editing UI leaves them alone; scripts, agent tools and MCP are not checked and Rodeo has no layer lock. Whether locks should bind scripts is a decision.	lockedObjects.ts (session-only); scene.ts isLocked; not run through agents/Python/MCP
+Rodeo	pick 9 locks	open	A locked object can't be picked or moved in the editor; a script or an agent can still move it, and whether it should is Cal's to say	run in the editor
 Rodeo	roof on a rectangle with mixed slopes (pick 13 part)	had	A hipped roof on a rectangle with steeper slopes on one pair of edges gives the ridge heights the speed rule predicts (uniform 30 deg: highest 4663; 60 deg on the short sides: 4663; 60 deg on the long sides: 5818, the 30 deg slopes meeting at x=5000) and closes	p3-roof.mts: buildRoof, thickness 200, eaveTop 2931; no spike seen in these three
 Rodeo	run10	had	Drag 5,000 selected objects: 195-301 ms from mouse down to drop, including two frames; Undo 48-82 ms; the object moves by the 60 px drag (600, -300 mm at 0.1 px/mm) and comes back on undo	rd-run10.cjs (second version: grab on the object nearest the view centre; the first version grabbed empty space and moved nothing, which is my harness mistake, not logged as a defect)
 Rodeo	run1a	had	A line trimmed beside a removed cut stays cut at the next crossing: trim at x=300 then x=500 on a line crossed at 200,400,600,800 gives 0-200, 600-1000	rd-run1.cjs printed start / after trim 300 / after trim 500 (ends 0..200 and 600..1000)
@@ -297,9 +302,12 @@ Rodeo	several-cutters	had	Several cutters in one subtract, or one at a time, on 
 Rodeo	tangent-cylinder	had	A cylinder touching a wall from inside cuts a closed solid with the right volume.	csgHard.check.ts 'cylinder tangent to a wall': 608.421
 Rodeo	text-1 #711	had	A single-format MTEXT takes its line spacing (group 44 factor, group 73 at-least or exact).	47a859276 (in this branch); dxfMtextSpacing.check.ts passes (factor 2 gives 3.333, exact 1.667)
 Rodeo	torus-vs-cylinder	had	A torus against a cylinder, both ways, closes with volumes that add up with the union and intersection.	csgHard.check.ts 'torus minus cylinder', 'cylinder minus torus', 'torus union cylinder': 0 open edges
+Rodeo	solids that touch	fixed	Found with a gear in OpenSCAD: cutting or adding a hollow solid, or solids that touch along an edge, turned faces the wrong way and came out broken	packages/vwx/src/csgWasm.check.ts
+Rodeo	3D mouse	added	A 3D mouse moves the 3D view and the plan (Chrome and Edge)	spaceMouseMove.check.ts; no real device tried
+Rodeo	scatter copies	added	Duplicate Array scatters copies over an area, turned at random, no nearer than a spacing	scatterSpots.check.ts
 RuegerEvents/stagecraft	c9c7d73	fixed	Vectorworks' own fixtures (one size for every axis) keep their proportions	gdtf.check.ts, gdtfWasm.check.ts
 ThatOpen/engine_web-ifc	ISSUE_053 Holter	had	Holter Tower railings (40 with Axis Curve2D) load.	Rodeo info: 70,264 objects, railings listed under Left out (no body), no error
-ThatOpen/web-ifc	ISSUE_053	open	A railing with only an axis curve is listed as having no body; drawing it needs 3D lines in the IFC model	
+ThatOpen/web-ifc	ISSUE_053	fixed	A railing or pipe that is only its axis comes in as a 3D line of its class	ifc.check.ts; the file
 cadmpeg/cadmpeg	e85604acc9	no	Format detection for another project.	commit message only
 getcadcraft/civilcraft	#17/#10	no	LandXML station equations and alignment segments: Rodeo's LandXML reads surfaces only	landxml/src/index.ts:18
 getcadcraft/civilcraft	edc3f8a	no	LandXML reader keeps no profile names: parseLandXml reads the surfaces only (landxml/src/index.ts:18)	landxml/src/index.ts
@@ -360,6 +368,8 @@ jasonsutter87/sketchcraft	#977	had	A repeated group or component comes in at its
 jasonsutter87/sketchcraft	#988	had	GLB export writes plain colours as linear light (baseColorFactor), not sRGB	gltf/src/write.ts linearRgb() line ~401
 jasonsutter87/sketchcraft	b2ef350	fixed	A 2D cut (Cut 2D Section, Create Contours) of a plane on a solid's face, edge or corner gave a cut on one side and nothing on the other; touching is now no cut on either side (contours.ts, edit_section.rs op 918, vwx.wasm rebuilt).	packages/vwx/src/contoursTouch.check.ts (failed: 4 cases with a closed outline on the right face and top/end); contoursWasm.check.ts parity passed
 jasonsutter87/sketchcraft	e5be528	fixed	A scene that hides tags opens with them hidden. Landed before this round as e2fa3ff7b / e2fa3ff7b.	web/packages/skp/src/skp.check.ts passes (ran this round)
+jasonsutter87/sketchcraft	app/src/matchphoto.tsx	added	View › Match Photo stands the 3D camera where a photo was taken, with the photo behind the model	photoMatch.check.ts, run in the editor
+jasonsutter87/sketchcraft	core/src/scad	added	OpenSCAD files open, import and convert, by an interpreter of the language	packages/scad/src/scad.check.ts, run in the editor
 laanlabs/openPlan3D	(L join)	had	L join with different thicknesses: total volume equals the two walls' centre-line volumes.	L 200/400 total 6.48e9 = 3.24e9+3.24e9
 laanlabs/openPlan3D	(T join)	had	T and X joins with different thicknesses land on the far face of the through wall.	tee 400/200 stem ends y=200; X 200/400 w1 ends at 2800, X 400/200 at 2900
 laanlabs/openPlan3D	(item 3 island)	fixed	A column or island inside a room is not taken off the room's area: wallPolys keeps only holes of the joined wall areas, so a separate island polygon is not subtracted (hall 1186.04 m2 with a 0.5 m column, should be 1185.79).	a9856423e, 7c1c1e9ec; walls standing free in a room; columns are not taken off yet
@@ -387,7 +397,7 @@ mozman/ezdxf	#252	had	A malformed SPLINE is skipped, not a crash.	probe/spline0.
 mozman/ezdxf	#338	had	A HATCH in a block scaled by its INSERT scales its pattern with it (rectangle and two-circle loops probed at scale 1 and 2: same stroke count, lengths doubled)	text3/probe-blockhatch.ts; the issue's own file (block_circles_with_hatch_2.dxf) is not in the corpus
 mozman/ezdxf	#dgn-v8	open	DGN V8 reader is cadkit-wasm; no V8 sample in the corpus, so level names, element streams and damaged files not tested	packages/dgn/src/dgnV8.ts header; corpus has 0.dgn
 mozman/ezdxf	3dface.dxf	had	16 of 44 3DFACEs are skipped: zero-area faces (their corners lie on a line), which draw nothing.	probe: 15 of 44 with under three distinct corners; the rest drawn as one mesh
-mozman/ezdxf	5_us_states.dxf (LINE 1)	open	One LINE is skipped with no zero length and no missing end. Cause not found.	probe of ENTITIES and blocks
+mozman/ezdxf	5_us_states.dxf (LINE 1)	had	The one line left out has no length (3.2e-12)	read by ezdxf: handle B448
 mozman/ezdxf	5_us_states.dxf (LINE)	had	One LINE is left out: its end points are 3e-12 apart, under the zero-length rule (same(), 1e-9).	probe: the LINE at ENTITIES index 5545 has length 3.16e-12; lineShape returns null for it by design; nothing visible is lost
 mozman/ezdxf	65060ef0	no	GeoJSON hatch/polygon writer in ezdxf's add-on: Rodeo's geojson package only reads GeoJSON (read.ts, index.ts exports)	geojson/src/index.ts:14-16
 mozman/ezdxf	96030132	no	polyline decimal step: ezdxf math, no such Rodeo function	not applicable
@@ -431,10 +441,10 @@ storytold/cadcraft	#1650	fixed	The DXF header writes $TEXTSTYLE, $DIMSTYLE and $
 storytold/cadcraft	#166	had	Zoom to fit (Fit to Objects in 3D) with one solid far away: the view frames the selected solid, both near (1000 mm) and far (1e8 mm) gave the right target and distance	p3-fit.cjs: target 1000,500 and 1e8+500, distance 235754 for the far one
 storytold/cadcraft	#177	fixed	Undo during a running interactive command is not checked here; needs a browser run with a tool half way.	1c3918792
 storytold/cadcraft	#1928	fixed	A desktop save renamed its temp file over the path it was given, so a symbolic link to a drawing was replaced by the drawing and the file it named was left behind; the save now writes the file the link points to. The random temp name in the same folder, the flush and the kept permissions were already there (had).	desktop/src-tauri/src/files.rs write_target and its unit case a_save_through_a_link (run once locally, against the rule: see report)
-storytold/cadcraft	#204	open	A symbol's text linked to a record field is written without ATTDEF and ATTRIB, so AutoCAD gets no attribute	
+storytold/cadcraft	#204	open	A symbol's text linked to a record field is written without ATTDEF and ATTRIB: how a Vectorworks symbol keeps that link isn't known, so there is nothing to write from	docs/formats/vwx.md; needs a file with one
 storytold/cadcraft	#2162 (OCS)	had	Paste of a symbol whose insertion point is far from its geometry: not run.	a symbol whose geometry is 100 m from its insertion point pastes in place and at the middle of the view
 storytold/cadcraft	#2252	fixed	The DXF header writes $CLAYER (the active design layer, layer 0 when frozen or by class), so the file reopens on the layer it was on	dxfHeaderVars.check.ts; commit 3294e3a6c
-storytold/cadcraft	#2252 (reading)	open	A DXF or DWG opened as a new drawing does not start on its $CLAYER's class: the reader does not read $CLAYER (packages/dxf/src/read.ts tablesOf/headerNum only read $LTSCALE, $INSUNITS, $DWGCODEPAGE); the open path is convert/read.ts for a DXF and dxfImport openDwgBytes for a DWG, which sets no activeClassIndex. Needs the name carried from the reader to the new drawing and store.activeClassIndex set; not done this round.	grep CLAYER in packages/dxf/src and packages/dwg/src (only the writer and dwgHeader.ts handle name)
+storytold/cadcraft	#2252 (reading)	fixed	A drawing opened from DXF or DWG starts on the layer it was saved on	dxfCurrentLayer.check.ts, dwgCurrentLayer.check.ts
 storytold/cadcraft	#241	no	Rodeo has no typed UNDO command that takes a count.	none
 storytold/cadcraft	#2411	had	ATTRIB vertical justification 3 gives top, 2 gives middle; the alignment point (11) is used when justified	picks-left/att.dxf: HELLO at 50,60 top; MID at 100,60 centre (TS only)
 storytold/cadcraft	#2429	no	Rodeo writes an empty CLASSES section, so no CLASS record with group 91 is written	write.ts modern file: CLASSES holds no records
@@ -451,10 +461,10 @@ storytold/cadcraft	#2634	had	A DXF DIMENSION is drawn from its anonymous block a
 storytold/cadcraft	#2716	had	Arrows and ticks are drawn from the dimension's own block, which holds oblique, flipped and custom ones; a dimension with no block has none	128 dimensions of an AutoCAD file
 storytold/cadcraft	#2841	fixed	Compose keeps arcs as arcs, whichever way round they were drawn, and Decompose gives them back; a rounded corner comes apart as its arc	composeArcs.check.ts
 storytold/cadcraft	#2856	had	Codes after the second subclass marker are still read: layer and colour set after 100 AcDbLine apply	two-probe parseDxf: LINE with 8 WALL and 62 1 after the markers gets layer WALL, colour red
-storytold/cadcraft	#2899	open	Thai, Devanagari, Hebrew and Arabic are '?' in a PDF: the writer embeds no fonts yet (Noto Sans Thai is OFL)	
+storytold/cadcraft	#2899	added	PDF text in Thai, Hebrew, Arabic, Devanagari, Georgian and Armenian, and emoji	pdfScripts.check.ts
 storytold/cadcraft	#292	no	The default line weight as the header variable $LWDEFAULT	AutoCAD keeps LWDEFAULT in its own settings, not in the drawing; none of 109 public DXF files that carry line weight headers has it
 storytold/cadcraft	#2926	open	A DWG before 2018 with no viewport list takes its first VIEWPORT in draw order as the sheet view.	dwg read.ts layoutSourcesOf: sheetView = L.viewports[0] ?? vpRecs[0]; no DWG 2000 layout run
-storytold/cadcraft	#2959 #257	open	Dashed line ends with a dash, short line solid, PSLTSCALE: dash arrays come from packages/vwx/src/dashes.ts; the stroke end is drawn by the editor canvas, not run	not run
+storytold/cadcraft	#2959 #257	had	As OpenCADStudio 1729	run in the editor
 storytold/cadcraft	#2968	had	A hatch pattern turns, mirrors and scales with its shape	read of the hatch code; run in the editor for a mirror
 storytold/cadcraft	#2983	fixed	(command...) read all its arguments before running the command, so (entlast) saw the drawing from before; now each argument is taken just before it is used (apply still works)	command.check.ts new section (ERASE of (entlast) left 1 line before, 0 after); commit b67642262
 storytold/cadcraft	#2984	open	an ordering comparison with nil is an error in Rodeo; the idea says it should be nil, not checked against AutoCAD	probe: (> nil 0) error numberp: nil
@@ -462,7 +472,7 @@ storytold/cadcraft	#2986	open	write-line always ends a line with LF; AutoCAD on 
 storytold/cadcraft	#2989	open	USERI1-5 header variables are read into the header table but have no place in Rodeo's drawing model, so they are not saved	read.ts dxfHeaderVariables; write.ts writes no $USERI
 storytold/cadcraft	#2994	had	text given through command keeps its spaces ("3P, " stays with the space)	probe: [3P, ] from (command "_.text"... "3P, ")
 storytold/cadcraft	#2998, #3000	had	vl-registry-read/write and vl-file-systime are defined	builtins/vla.ts:409 VL-REGISTRY-READ; builtins/misc.ts:321 VL-FILE-SYSTIME
-storytold/cadcraft	#3006	open	DWG draw order (SORTENTSTABLE) may not be written back.	not run in Rodeo's DWG writer
+storytold/cadcraft	#3006	had	The draw order of a DXF or DWG is written back	three overlapping squares through DXF 2018 and DWG 2000
 storytold/cadcraft	#3008	had	ssget X with (410. Model) finds the objects of the layout	probe: ssget "X" (410. "Model") returned 1 of 1 line; selection.ts ssget X branch
 storytold/cadcraft	#3017	had	Truncated DXF opens with the entities before the cut and reports the rest as skipped	cutsweep: full.dxf cut at every line in the reader gives entities and skipped counts, no refusal; read.ts:1254 EOF handling. Cosmetic: a cut inside a record gives a skipped entry with an empty type name
 storytold/cadcraft	#3252	had	%%c, %%d, %%p, %%%, %%nnn in DXF text become the sign, not a box or ?.	dxf read.ts textCodes (3418-3450); probed: %%c25 -> Ø25, %%d -> °, %%p3 -> ±3, %%%% -> %
@@ -479,7 +489,7 @@ storytold/cadcraft	#3549	had	Duplicate Along Path on a closed path: no copy land
 storytold/cadcraft	#3675	had	ssget with no argument keeps asking and takes several picks until Enter; only a single-pick mode ends on the first click	pageUi.ts:250-252 (single only with the S modifier), pageUi.ts:121 Enter finishes
 storytold/cadcraft	#371	had	After an undo that removes the current layer or class, reconcile() picks a valid one, run on every document change.	web/src/app/commands.ts reconcile(); app.ts onDocChange
 storytold/cadcraft	#3729	had	justified text keeps its anchor on value, size and font change (left, centre, right)	pd-anchor.cjs; Object Info, Find and Replace use the same setText/setTextStyle
-storytold/cadcraft	#3771	open	Not checked: raster image frames printed with IMAGEFRAME 0	not tested
+storytold/cadcraft	#3771	had	A picture is drawn, and its frame only when the picture is missing, as with IMAGEFRAME 0	made-up DXF with IMAGEFRAME 0 and 1
 storytold/cadcraft	#3813 #3474	had	DWG angular values: two-line and three-point sectors give the angle picked	pd-ang.mts: 90 deg in all four sectors (two-line), three-point 90/270 by arc side; DXF block path not run
 storytold/cadcraft	#3821	had	Sheet pages are centred on their origin, so an extents plot is never in the paper's corner; plot offset not implemented	writer code: sheetPage (write.ts) origin at the page centre; offset: not checked
 storytold/cadcraft	#3822	fixed	MTEXT wraps where AutoCAD drew its lines (groups 42 and 43), so a word wrap matches the file's line count	f4153ded6 dxfMtextWrap.check.ts; 142 DXF MTEXT rows: 84 to 118 match drawn line count (97 DWG rows: 1232 to 1166 line mismatches)
@@ -544,12 +554,9 @@ storytold/cadcraft	ef599e58	had	Split opens a closed polyline, polygon, rectangl
 storytold/cadcraft	mirror arc/ellipse/polyline	had	Mirror of an arc, an elliptical arc and a polyline with an arc vertex: correct bounds and sweep; mirror twice gives the original back, on x=0 and on y=x.	probe through openVwx + transformObjects (vwx edit.ts transformObjects)
 xiangechen/chili3d	5a182b24	no	Offset of an arc inside a polyline (through vertex, radius 50, offset 10 and -10): offset points lie within 0.05 of the exact radius (59.96 to 60.05). Sampling error only; left alone.	probe only (offsetPolyline on polylineOutline samples)
 xiangechen/chili3d	7f6026e8	had	a STEP with a 10 KB comment inside DATA reads as before: same 5 meshes, 2176 triangles	rodeo.ts info on step-comment-long.stp vs the original
-DomCR/ACadSharp	text escapes	fixed	A text after an accented letter or sign written as an escape was swallowed by it (the escape took the letters after it as hex digits)	dxfR12Text.check.ts, dxfTextWasm.check.ts
-IPedrax/BIMCraft	#1164	had	A title block copied to a sheet that has one, and between drawings, saves and opens again	run in the editor
-IPedrax/BIMCraft	#1056	fixed	A new title block takes the size of the sheet's page, so it prints whole	run in the editor
-jasonsutter87/sketchcraft	app/src/matchphoto.tsx	added	View › Match Photo stands the 3D camera where a photo was taken, with the photo behind the model	photoMatch.check.ts, run in the editor
-jasonsutter87/sketchcraft	core/src/scad	added	OpenSCAD files open, import and convert, by an interpreter of the language	packages/scad/src/scad.check.ts, run in the editor
-Rodeo	solids that touch	fixed	Found with a gear in OpenSCAD: cutting or adding a hollow solid, or solids that touch along an edge, turned faces the wrong way and came out broken	packages/vwx/src/csgWasm.check.ts
-Rodeo	3D mouse	added	A 3D mouse moves the 3D view and the plan (Chrome and Edge)	spaceMouseMove.check.ts; no real device tried
-Rodeo	scatter copies	added	Duplicate Array scatters copies over an area, turned at random, no nearer than a spacing	scatterSpots.check.ts
-HakanSeven12/OpenCADStudio	#3314	added	Move by Points lines objects up by two pairs of points, with or without scale; AutoCAD's ALIGN runs it	alignPoints.check.ts
+assimp/assimp	test/models glTF	fixed	A .gltf's buffers and pictures and an .obj's materials are found beside it on the command line, dropped on the converter, or in one zip	beside.check.ts
+KhronosGroup/glTF-Sample-Assets	Draco models	added	glTF with Draco-compressed geometry opens, in 3D Tiles and I3S layers too	draco.check.ts; 15 models beside their plain twins
+KhronosGroup/glTF-Sample-Assets	glTF 1.0 models	added	glTF 1.0 files open	20 models, 15 beside their 2.0 twins
+KhronosGroup/glTF-Sample-Assets	SunglassesKhronos	fixed	A file that requires an extension for its looks alone is not refused	cmp over the set
+PDAL/PDAL	PTS and XYZ files	added	Colour and intensity columns of text scans are told apart; a height grid is refused by name	ptx.check.ts
+visgl/loaders.gl	DA12_subset.slpk	fixed	An I3S layer's nodes with a second geometry definition were left out	i3s.check.ts; the public 1.8 building: 1 of 4 nodes, now 4
