@@ -51,6 +51,7 @@ DomCR/ACadSharp	geoloc*.dwg/dxf, empty.dwg	no	Genuinely empty drawings (LAYOUT o
 DomCR/ACadSharp	sample-AC1018	no	ASCII and binary sample_AC1018 read bounds differ: the ASCII file holds a literal line feed in one MTEXT line, binary a CR. A sample artefact, not a reader fault.	corpus sample_AC1018_ascii.dxf line 21096
 DomCR/ACadSharp	sample_AC1009.dwg	fixed	Pre-R13 DWG paper space was left out as PAPER SPACE 44; now a sheet Paper space, as an R12 DXF's is. Commit b186d8aa9.	dwgOld.check.ts (new assertion); baseline sample_AC1009.dwg
 DomCR/ACadSharp	text escapes	fixed	A text after an accented letter or sign written as an escape was swallowed by it (the escape took the letters after it as hex digits)	dxfR12Text.check.ts, dxfTextWasm.check.ts
+DomCR/ACadSharp	MESH samples	fixed	A DXF or DWG mesh set to be smooth opens smooth, with its creases	dxfSmoothMesh.check.ts, dwgMesh.check.ts; no public file has a level above 0
 HakanSeven12/OpenCADStudio	#1057 (polyline with arcs)	had	A HATCH whose polyline boundary has a bulge fills the arc, closing straight back to the start	picks-left/hpoly.dxf: 24 points, ends at 10,0 (TS)
 HakanSeven12/OpenCADStudio	#1136	fixed	TRIM on arc segments of polylines was cut as chords: a contact was up to 0.3 units off the arc at radius 50. Chain paths keep arc segments as arcs; cut pieces keep them as through vertices.	ca58493cb; web/packages/geom/src/cuttingChainArcs.check.ts
 HakanSeven12/OpenCADStudio	#1495	fixed	A perpendicular snap from the drawing point to a circle or arc was not offered; now it is, on the radius through that point (both sides of the centre).	f5e8a4a04; web/packages/geom/src/snapPerpendicular.check.ts
@@ -305,6 +306,9 @@ Rodeo	torus-vs-cylinder	had	A torus against a cylinder, both ways, closes with v
 Rodeo	solids that touch	fixed	Found with a gear in OpenSCAD: cutting or adding a hollow solid, or solids that touch along an edge, turned faces the wrong way and came out broken	packages/vwx/src/csgWasm.check.ts
 Rodeo	3D mouse	added	A 3D mouse moves the 3D view and the plan (Chrome and Edge)	spaceMouseMove.check.ts; no real device tried
 Rodeo	scatter copies	added	Duplicate Array scatters copies over an area, turned at random, no nearer than a spacing	scatterSpots.check.ts
+Rodeo	Hebrew and Arabic PDF import	fixed	Hebrew and Arabic text comes out of a PDF in reading order	pdfRtlOrder.check.ts; 672 public PDFs the same from both readers
+Rodeo	converter textures	added	The converter and the command line keep a model's textures	texturePlace.check.ts; run on the converter page and in the editor
+Rodeo	scans on paper	fixed	Laser scans show in exported PDF, SVG, PNG, EPS and EMF files	write.check.ts; a PTX and a LAS file
 RuegerEvents/stagecraft	c9c7d73	fixed	Vectorworks' own fixtures (one size for every axis) keep their proportions	gdtf.check.ts, gdtfWasm.check.ts
 ThatOpen/engine_web-ifc	ISSUE_053 Holter	had	Holter Tower railings (40 with Axis Curve2D) load.	Rodeo info: 70,264 objects, railings listed under Left out (no body), no error
 ThatOpen/web-ifc	ISSUE_053	fixed	A railing or pipe that is only its axis comes in as a 3D line of its class	ifc.check.ts; the file
@@ -558,13 +562,16 @@ xiangechen/chili3d	7f6026e8	had	a STEP with a 10 KB comment inside DATA reads as
 3MFConsortium/3mf-samples	beam lattice	had	A beam lattice is drawn as its beams	pyramid.3mf 9,228 triangles, spinal implant.3mf 300,268
 3MFConsortium/3mf-samples	multiprop-metallic.3mf	had	The unit a 3MF names sizes it	100 mm for 10 centimetres
 3MFConsortium/3mf-samples	multiple_cylinders.3mf	had	An object placed six times is there six times	528 triangles, 6 of 88
-3MFConsortium/3mf-samples	cube_gears.3mf	open	54 triangles fewer than assimp counts, and an extent 1.3 mm along; not explained	25,638 beside 25,692
+3MFConsortium/3mf-samples	cube_gears.3mf	had	The gears are placed by their build transforms; the 54 triangles left out have no size	25,638 of 25,692; the extents differ from assimp's by exactly the transform
 assimp/assimp	test/models glTF	fixed	A .gltf's buffers and pictures and an .obj's materials are found beside it on the command line, dropped on the converter, or in one zip	beside.check.ts
 assimp/assimp	OBJ/point_cloud.obj	added	An .obj of vertices alone opens as a point cloud	objCloud.check.ts
 assimp/assimp	X/test_cube_compressed.x	added	Compressed DirectX files (tzip, bzip) open	directxZip.check.ts
 assimp/assimp	PLY/issue623.ply	fixed	A PLY whose vertices declare a list their lines leave out opens	plyTolerant.check.ts; 24 vertices, as assimp reads it
 assimp/assimp	AC/closedLine.ac openLine.ac nosurfaces.ac	added	AC3D lines, closed and open, and vertices with no surface open	ac3dLines.check.ts
-assimp/assimp	BLEND/fleurOptonl.blend	fixed	A Blender 2.41 file, from before materials had nodes, opens	2,577 triangles; its extent differs from assimp's by 1.4 units, not explained
+assimp/assimp	BLEND/fleurOptonl.blend	fixed	A Blender 2.41 file, from before materials had nodes, opens	2,577 triangles; its extent matches Blender's own
+gdsestimating/dxf-parser	#38 #23 #39 #50 #91 #109 #90 #3 #33 #64 #36	had	SOLID corners, extrusions, bulges, whole-circle arcs, attributes, block ends, layer colours, codes out of order, long MTEXT	made-up files
+gdsestimating/dxf-parser	#118	open	An attribute definition outside a block is drawn as its tag; what AutoCAD draws isn't checked	made-up file
+gdsestimating/dxf-parser	#47 #65	open	Not tried: an unknown code, and a dynamic block's own name	
 KhronosGroup/glTF-Sample-Assets	Draco models	added	glTF with Draco-compressed geometry opens, in 3D Tiles and I3S layers too	draco.check.ts; 15 models beside their plain twins
 KhronosGroup/glTF-Sample-Assets	glTF 1.0 models	added	glTF 1.0 files open	20 models, 15 beside their 2.0 twins
 KhronosGroup/glTF-Sample-Assets	SunglassesKhronos	fixed	A file that requires an extension for its looks alone is not refused	cmp over the set
@@ -573,8 +580,11 @@ LibreCAD/LibreCAD	#2822 #2813	had	A line type keeps its name through a DXF	PHANT
 LibreCAD/LibreCAD	#2551	had	Characters a layer name can't have are left out of a DXF	dxfModern.ts FORBIDDEN_NAME
 LibreCAD/LibreCAD	#2817	open	Text set at an oblique angle is drawn upright: the drawing has no oblique text to put it in	made-up MTEXT and TEXT
 LibreCAD/LibreCAD	#2202	had	A solid hatch bounded by arcs starts on its edge	made-up file
+LibreCAD/LibreCAD	#1894	fixed	Text in a mirrored block reads the right way round, in the box the mirror gives it	dxfMirroredText.check.ts, dwgMirroredText.check.ts; 108 texts within 0.01 mm of ezdxf's
+LibreCAD/LibreCAD	#1960 #1896 #2491 #2681 #2522 #3014 #2758	had	A straight spline, a whole-circle arc, an arc in a mirrored block, dimension colours, a line weight in a block, Turkish letters	made-up files
+LibreCAD/LibreCAD	#2723	open	Not tried: a dimension style from a DXF	
 lighttransport/LightUSD	models/reference-geom-001.usda and three more	fixed	A USD file that is a reference to another opens with that file beside it, through the references that one makes in turn, and with the pictures they name	usdRefs.check.ts, beside.check.ts
-lighttransport/LightUSD	models/lusdview-nurbs-patch.usda	open	A USD NurbsPatch is counted and not drawn	the file
+lighttransport/LightUSD	models/lusdview-nurbs-patch.usda	fixed	A USD NurbsPatch is drawn	nurbsPatch.check.ts; the file
 lighttransport/LightUSD	subdivision surfaces	fixed	A USD mesh that says it is a Catmull-Clark surface opens smoothed	usdSmooth.check.ts
 PDAL/PDAL	PTS and XYZ files	added	Colour and intensity columns of text scans are told apart; a height grid is refused by name	ptx.check.ts
 PDAL/PDAL	ply/simple_text.ply sized_dims.ply	fixed	A PLY with a blank after its first word, or with no z, opens	plyTolerant.check.ts
@@ -594,4 +604,9 @@ vagran/dxf-viewer	#183	had	A SPLINE with only fit points is drawn	made-up file
 vagran/dxf-viewer	#176	had	MTEXT with no attachment point is drawn	made-up file
 vagran/dxf-viewer	#160	had	A colour inside MTEXT is on its text	made-up file
 vagran/dxf-viewer	#135	had	A DXF in code page 1254 keeps its Turkish letters	made-up file
+vagran/dxf-viewer	#50 #48 #122 #123 #107 #134 #70 #54	had	Block attributes, dimension blocks, layer 0 and BYBLOCK in a block, and an object on a layer the file doesn't list	made-up files
+vagran/dxf-viewer	#105 #51 #56 #88 #32 #115 #179 #180 #178 #177	had	Mirrored extrusions, text alignment, paper space, a hatch of 70,000 corners, Chinese layer names, invisible and damaged objects	made-up files
+vagran/dxf-viewer	#129	open	A hatch that names a pattern but holds no lines of it is left out and counted: there is no pattern library to draw it from	made-up file
+vagran/dxf-viewer	#80 #34	open	A dimension with arrow blocks of its own is drawn with plain arrows when it has no block	DIMBLK isn't read
+vagran/dxf-viewer	#92 #133 #164 #166	open	Not tried: 3D objects with an odd extrusion, a hatch line along its outline, two lines in a table cell, a slow file	
 visgl/loaders.gl	DA12_subset.slpk	fixed	An I3S layer's nodes with a second geometry definition were left out	i3s.check.ts; the public 1.8 building: 1 of 4 nodes, now 4

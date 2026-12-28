@@ -2,7 +2,7 @@
 
 Other open-source CAD, BIM and stage projects meet the same files and the same geometry as Rodeo, and their issues and commits say where it goes wrong. This folder is the record of reading them: [considered.tsv](considered.tsv) has a line for each issue or commit somebody looked into, so the next sweep starts where the last one stopped.
 
-First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 596 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
+First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 611 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
 
 ## considered.tsv
 
@@ -36,7 +36,7 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 | [pascalorg/editor](https://github.com/pascalorg/editor) | MIT | 565a9b13 2026-12-27 | 1,071 |  | 8 |  |  |
 | [jasonsutter87/sketchcraft](https://github.com/jasonsutter87/sketchcraft) | MIT | 325ad4d 2026-12-26 | 950 | 6 | 11 | 1 |  |
 | [mlightcad/mlightcad](https://github.com/mlightcad/mlightcad) | MIT | 43296f0c 2026-12-27 | 798 | 1 | 5 |  | 1 |
-| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 7 | 25 |  | 4 |
+| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 8 | 25 |  | 4 |
 | [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 10 | 9 |  |  |
 | [iamahsanmehmood/openskp](https://github.com/iamahsanmehmood/openskp) | MIT | dbaf1b1 2026-12-26 | 573 | 1 | 10 | 1 | 4 |
 | [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 3 |  |  |  |
@@ -81,12 +81,13 @@ On 2026-12-28 the test files of seven more projects, 2,826 of them, were opened 
 | [assimp/assimp](https://github.com/assimp/assimp) | BSD-3-Clause | 443680bc3 2026-12-25 | 382 | 6 |  |  |  |
 | [ufbx/ufbx](https://github.com/ufbx/ufbx) | MIT or public domain | 29903ab59 2026-12-13 | 2,027 | 8 | 1 |  | 1 |
 | [PDAL/PDAL](https://github.com/PDAL/PDAL) | BSD-3-Clause | 0f3cc5d74 2026-12-18 | 137 | 2 |  |  |  |
-| [lighttransport/LightUSD](https://github.com/lighttransport/LightUSD) | Apache-2.0 | c092af0c9 2026-12-27 | 115 | 2 |  | 1 |  |
-| [3MFConsortium/3mf-samples](https://github.com/3MFConsortium/3mf-samples) | BSD-2-Clause | 665e20d 2018-09-14 | 80 |  | 3 | 1 |  |
+| [lighttransport/LightUSD](https://github.com/lighttransport/LightUSD) | Apache-2.0 | c092af0c9 2026-12-27 | 115 | 3 |  |  |  |
+| [3MFConsortium/3mf-samples](https://github.com/3MFConsortium/3mf-samples) | BSD-2-Clause | 665e20d 2018-09-14 | 80 |  | 4 |  |  |
 | [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) | each model its own | 6927e3f72 |  | 4 |  |  |  |
 | [tinyobjloader/tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | MIT | bafe58774 2026-12-21 | 55 |  |  |  |  |
 | [elalish/manifold](https://github.com/elalish/manifold) | Apache-2.0 | 00f2f9604 2026-12-27 | 30 |  |  |  |  |
 | [visgl/loaders.gl](https://github.com/visgl/loaders.gl) | MIT | 14b2914e9 |  | 1 |  |  |  |
-| [vagran/dxf-viewer](https://github.com/vagran/dxf-viewer) | MPL-2.0 | e82ba658e 2026-12-06 | 143 | 1 | 5 |  |  |
-| [LibreCAD/LibreCAD](https://github.com/LibreCAD/LibreCAD) | GPL-2.0 | 6fa37d62c | 3,174 |  | 3 | 1 |  |
+| [vagran/dxf-viewer](https://github.com/vagran/dxf-viewer) | MPL-2.0 | e82ba658e 2026-12-06 | 143 | 1 | 7 | 3 |  |
+| [LibreCAD/LibreCAD](https://github.com/LibreCAD/LibreCAD) | GPL-2.0 | 6fa37d62c | 3,174 | 1 | 4 | 2 |  |
+| [gdsestimating/dxf-parser](https://github.com/gdsestimating/dxf-parser) | MIT | 0df7a37a4 | 85 |  | 1 | 2 |  |
 
