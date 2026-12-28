@@ -2,6 +2,7 @@
 //! the text run that they make (merged with the run before it when they join), and the Type 3 glyphs a run paints.
 //! painter_draw.rs has the walk and the other operators.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rodeo_format::js;
@@ -26,6 +27,27 @@ pub enum Body {
 /// The characters read.ts's NONCHARACTERS removes (U+FDD0 to U+FDEF, U+FFFE and U+FFFF, as UTF-16 units).
 fn is_nonchar(u: u16) -> bool {
     (0xFDD0..=0xFDEF).contains(&u) || u == 0xFFFE || u == 0xFFFF
+}
+
+thread_local! {
+    /// Set when the page being read needs read.ts's reading order or its /ActualText: a text with a right-to-left letter, an
+    /// /ActualText in a complex script, or one over a glyph with no text of its own. page_op hands such a page over.
+    pub static READ_IN_TS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A UTF-16 unit of a right-to-left letter (Hebrew, Arabic, Syriac, Thaana, N'Ko, presentation forms): read.ts's RTL_LETTER.
+fn is_rtl_unit(u: u16) -> bool {
+    (0x0590..=0x08FF).contains(&u) || (0xFB1D..=0xFDFF).contains(&u) || (0xFE70..=0xFEFF).contains(&u)
+}
+
+/// Whether an /ActualText's bytes hold a letter of a complex script (read.ts's actualTextOf and COMPLEX_LETTER).
+pub fn says_complex_script(bytes: &[u8]) -> bool {
+    let complex = |u: u16| is_rtl_unit(u) || (0x0900..=0x109F).contains(&u) || (0x1780..=0x17FF).contains(&u);
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).encode_utf16().any(complex),
+        [0xFE, 0xFF, rest @ ..] => rest.chunks_exact(2).any(|c| complex(u16::from_be_bytes([c[0], c[1]]))),
+        _ => false,
+    }
 }
 
 /// JavaScript's whitespace for one UTF-16 unit (String.prototype.trim).
@@ -96,6 +118,9 @@ impl Walk {
                 }
             }
         }
+        if out.iter().any(|c| c.is_empty()) && p.marks.iter().any(|m| m.actual) {
+            READ_IN_TS.with(|c| c.set(true));
+        }
         let m1 = self.trm();
         let glyphs = std::mem::take(&mut self.pending_glyphs);
         // invisible text (OCR layers) and text with no font draw nothing
@@ -106,6 +131,9 @@ impl Walk {
         let painted = if glyphs.is_empty() { 0 } else { p.paint_type3(&glyphs, &self.st, res, depth, draw_hook)? };
         let mut units: Vec<u16> = out.concat();
         units.retain(|u| !(*u <= 0x1f || *u == 0x7f));
+        if units.iter().any(|u| is_rtl_unit(*u)) {
+            READ_IN_TS.with(|c| c.set(true));
+        }
         if units.iter().all(|u| is_js_space(*u)) {
             // characters with no text behind them (a font without a character map), unless their glyphs are painted
             if !out.is_empty() && out.iter().all(|c| c.is_empty()) && painted == 0 {

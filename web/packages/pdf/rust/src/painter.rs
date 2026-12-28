@@ -224,6 +224,8 @@ pub fn start_state(ctm: M6) -> GState {
 pub struct Mark {
     pub hidden: bool,
     pub name: Option<Vec<u16>>,
+    /// its property list has an /ActualText (read.ts's `actual`)
+    pub actual: bool,
 }
 
 /// The text run being joined: the last text and where its baseline ended.

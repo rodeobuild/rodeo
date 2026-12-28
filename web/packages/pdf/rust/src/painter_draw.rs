@@ -14,7 +14,7 @@ use crate::file::{is_hand, name_of, Dict, Got, Lexer, Obj, Raw, Stream};
 use crate::geometry::{self, box_meet, clip_rings, clip_subpaths, cut_polygon, line_dashes, rect_of, BBox, Clip, Pt, Sub, M6};
 use crate::painter::{gray, GState, Mark, PdfColor, PdfPath, PdfSubpath, Painter, MAX_FORM_DEPTH};
 use crate::painter_annotations::Type3Glyph;
-use crate::painter_draw_text::COLOUR_OPS;
+use crate::painter_draw_text::{says_complex_script, COLOUR_OPS, READ_IN_TS};
 
 /// read.ts's `{ x: m[0]*x + m[2]*y + m[4], y: ... }`.
 pub fn apply(m: &M6, x: f64, y: f64) -> Pt {
@@ -339,7 +339,7 @@ impl Walk {
             "J" => self.st.cap = self.at(0),
             "j" => self.st.join = self.at(0),
             "M" => self.st.miter = self.at(0),
-            "BMC" => p.marks.push(Mark { hidden: false, name: None }),
+            "BMC" => p.marks.push(Mark { hidden: false, name: None, actual: false }),
             "BDC" => self.begin_marked(p, res)?,
             "EMC" => {
                 p.marks.pop();
@@ -526,6 +526,31 @@ impl Walk {
     fn begin_marked(&mut self, p: &mut Painter, res: Option<&Dict>) -> Result<(), String> {
         let tag = name_of(self.ops.first());
         let props = self.ops.get(1).cloned();
+        // what the glyphs inside say, when the writer put it down. A complex script's is read by read.ts, which has the rules for it
+        let listed = match &props {
+            Some(Obj::Dict(d)) => Some(d.clone()),
+            Some(Obj::Name(n)) => {
+                let found = match &res_entry(p, res, "Properties")? {
+                    Obj::Dict(d) => d.get(n).cloned(),
+                    _ => None,
+                };
+                match found.map(|o| p.r.get(&o)).transpose()? {
+                    Some(Obj::Dict(d)) => Some(d),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let said = listed.and_then(|d| d.get("ActualText").cloned()).map(|o| p.r.get(&o)).transpose()?;
+        let actual = match &said {
+            Some(Obj::Str(b)) => {
+                if says_complex_script(b) {
+                    READ_IN_TS.with(|c| c.set(true));
+                }
+                true
+            }
+            _ => false,
+        };
         let target: Option<Obj> = if tag == Some("OC") && matches!(props, Some(Obj::Name(_))) {
             let pd = res_entry(p, res, "Properties")?;
             match (&pd, &props) {
@@ -540,9 +565,9 @@ impl Walk {
         match target {
             Some(t) if !matches!(t, Obj::Null) => {
                 let s = p.oc_state(&t, 0)?;
-                p.marks.push(Mark { hidden: !s.on, name: s.name });
+                p.marks.push(Mark { hidden: !s.on, name: s.name, actual });
             }
-            _ => p.marks.push(Mark { hidden: false, name: None }),
+            _ => p.marks.push(Mark { hidden: false, name: None, actual }),
         }
         Ok(())
     }
@@ -661,7 +686,7 @@ impl Walk {
         }
         let mark = p.marks.len();
         if let Some(name) = own.as_ref().and_then(|o| o.name.clone()) {
-            p.marks.push(Mark { hidden: false, name: Some(name) });
+            p.marks.push(Mark { hidden: false, name: Some(name), actual: false });
         }
         let sub_obj = p.r.field(&s.dict, "Subtype")?;
         let sub = name_of(Some(&sub_obj)).map(|x| x.to_string());

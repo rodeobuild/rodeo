@@ -248,7 +248,7 @@ pub fn call(op: u32, input: &V) -> Result<V, String> {
             let layer = name16_str(input.at(6))?;
             let mut p = painter_on(&mut r, as_gradients);
             if let Some(name) = &layer {
-                p.marks.push(crate::painter::Mark { hidden: false, name: Some(name.encode_utf16().collect()) });
+                p.marks.push(crate::painter::Mark { hidden: false, name: Some(name.encode_utf16().collect()), actual: false });
             }
             let paths = p.shading_paths(&reference(n), res.as_ref(), ctm, &region)?;
             let out = match paths {

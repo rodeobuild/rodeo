@@ -10,6 +10,7 @@ use rodeo_format::js;
 use rodeo_format::wasm::held_changed;
 use rodeo_format::{Obj as VObj, Value as V};
 
+use crate::painter_draw_text::READ_IN_TS;
 use crate::file::{is_hand, name_of, Dict, Obj, Reader, Ref, Stream};
 use crate::geometry::{BBox, Pt, M6};
 use crate::page_parts::{optional_content, text_string, OptionalContent};
@@ -569,13 +570,19 @@ fn open_reader(bytes: &[u8]) -> Result<Opened, String> {
     Ok(Opened { r, pages, oc, form, file: V::Obj(file) })
 }
 
-/// page(n) of an opened file: the page's body, or read.ts's "no page" error past the last page.
+/// page(n) of an opened file: the page's body, or read.ts's "no page" error past the last page. A page whose text needs
+/// read.ts's reading order or its /ActualText is handed over to it.
 fn page_of(o: &mut Opened, n: usize, gradients: bool, texts: &Texts) -> Result<V, String> {
     let p = match o.pages.get(n) {
         Some(p) => p.clone(),
         None => return Err(format!("no page {}", n + 1)),
     };
-    page_value(&mut o.r, p, &o.oc, &o.form, gradients, texts, n)
+    READ_IN_TS.with(|c| c.set(false));
+    let page = page_value(&mut o.r, p, &o.oc, &o.form, gradients, texts, n);
+    if READ_IN_TS.with(|c| c.replace(false)) {
+        return Err(to_typescript("right-to-left text or an ActualText: the TypeScript reads this page"));
+    }
+    page
 }
 
 /// read.ts's openPdf summary and page(n): what the file and page n give, as the TypeScript's objects.

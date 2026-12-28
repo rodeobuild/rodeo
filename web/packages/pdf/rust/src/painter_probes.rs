@@ -139,7 +139,7 @@ pub fn call(op: u32, input: &V) -> Result<V, String> {
             let mut marks = Vec::new();
             for mv in items(input.at(0))? {
                 let m = items(mv)?;
-                marks.push(Mark { hidden: flag(m.first().unwrap_or(&V::Undefined))?, name: name16(m.get(1).unwrap_or(&V::Undefined))? });
+                marks.push(Mark { hidden: flag(m.first().unwrap_or(&V::Undefined))?, name: name16(m.get(1).unwrap_or(&V::Undefined))?, actual: false });
             }
             let mut r = Reader::new(Vec::new());
             let mut p = Painter::new(&mut r, OptionalContent::default(), true);
