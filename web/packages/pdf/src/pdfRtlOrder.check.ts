@@ -29,6 +29,14 @@ const pieces = (...texts: string[]) => texts.map((text, i) => ({ text, x: i }));
   check(readingOrder(pieces("(", "ם", "ו", "ל", "ש", ")")) === "(שלום)", "brackets round a right-to-left word read the right way round");
   check(readingOrder(pieces("abc", " ", "ם", "ו", "ל", "ש", " ", "def")) === "abc שלום def", "a left-to-right line reverses only its right-to-left stretch");
   check(readingOrder(pieces("abc", " ", "def")) === "abc def", "a line with no right-to-left letter is its pieces joined");
+  // digit groups in a right-to-left line (UAX #9 W4 to W7 and N1): a run of digits is one group; / . , : join two groups in every
+  // script, - and + only before no Arabic letter in reading order; a space never joins
+  check(readingOrder(pieces("2", "8", "-", "1", "2", "-", "2", "0", "2", "6", " ", "م", "ر")) === "رم 2026-12-28", "Arabic: 28-12-2026 left of the words reads 2026-12-28 ('-' after Arabic does not join)");
+  check(readingOrder(pieces("2", "8", "/", "1", "2", "/", "2", "0", "2", "6", " ", "م", "ر")) === "رم 28/12/2026", "Arabic: 28/12/2026 stays 28/12/2026 ('/' always joins)");
+  check(readingOrder(pieces("2", "8", "-", "1", "2", "-", "2", "0", "2", "6", " ", "ם")) === "ם 28-12-2026", "Hebrew: 28-12-2026 stays in order ('-' after Hebrew joins)");
+  check(readingOrder(pieces("1", "2", " ", "3", "4", " ", "ם")) === "ם 34 12", "a space never joins digit groups: groups read right to left");
+  check(readingOrder(pieces("2", "8", "-", "1", "2", " ", "ם")) === "ם 28-12", "a '-' between two digits after Hebrew joins them, and a space outside the group stays outside");
+  check(readingOrder(pieces("2", "8", "-", " ", "1", "2", " ", "ם")) === "ם 12 -28", "a '-' with a space after it is not a joiner: the groups read right to left, the '-' between them");
 }
 
 // ---- a drawing's own export, read back ---------------------------------------------------------------
@@ -46,7 +54,9 @@ async function roundTrip(lines: readonly string[]): Promise<string[]> {
   return (await (await openPdf(bytes)).page(0)).texts.map((t) => t.text);
 }
 {
-  const got = await roundTrip(["שלום עולם", "مرحبا بك", "Hello world", "שלום עולם 12"]);
+  const got = await roundTrip(["שלום עולם", "مرحبا بك", "Hello world", "שלום עולם 12", "مرحبا بك 2026-12-28", "חדר 12.5 m²", "שלום 28/12/2026"]);
+  check(got.includes("مرحبا بك 2026-12-28"), `an Arabic line with 28-12-2026 in the drawing comes back 2026-12-28 (${JSON.stringify(got)})`);
+  check(got.includes("שלום 28/12/2026"), "a Hebrew line with 28/12/2026 comes back 28/12/2026");
   check(got.includes("שלום עולם"), `Hebrew comes back in reading order (${JSON.stringify(got)})`);
   check(got.includes("مرحبا بك"), "Arabic comes back in reading order");
   check(got.includes("Hello world"), "a Latin line comes back as it was written");

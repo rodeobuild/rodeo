@@ -1298,8 +1298,48 @@ export interface LineItem {
  * neutral items strictly between two of them, goes back to page order. A left-to-right line only reverses each right-to-left
  * stretch, with the neutrals between its items. A bracket in a reversed item is shown the other way round.
  */
+const ARABIC_LETTER = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const DIGITS = /^\p{Nd}+$/u;
+const NUMBER_ITEM = /^[\p{Nd}/.,:+-]*\p{Nd}[\p{Nd}/.,:+-]*$/u;
+/** Whether the separator at item k joins the digits on either side of it, in a right-to-left line: / . , : always (W4 and CS),
+ *  - and + only when no Arabic letter comes before them in reading order (after Hebrew, or after no letter: W4 and ES; after
+ *  an Arabic letter the digits are Arabic numbers, which an ES does not join). */
+function separatorJoins(texts: readonly string[], k: number): boolean {
+  const c = texts[k];
+  if (c === "/" || c === "." || c === "," || c === ":") return true;
+  if (c !== "-" && c !== "+") return false;
+  for (let j = k + 1; j < texts.length; j++) {
+    for (const ch of texts[j]) if (RTL_LETTER.test(ch)) return !ARABIC_LETTER.test(ch);
+  }
+  return true;
+}
+/** The page-order item ranges [a, b] of digit groups in a right-to-left line: a run of digit items, and where a single
+ *  separator the rules allow sits between two digit items, the digits on both sides. A space or a letter ends a group. */
+function numberGroups(texts: readonly string[]): [number, number][] {
+  const out: [number, number][] = [];
+  const n = texts.length;
+  let i = 0;
+  while (i < n) {
+    if (!DIGITS.test(texts[i])) {
+      i++;
+      continue;
+    }
+    let end = i;
+    for (;;) {
+      if (end + 1 < n && DIGITS.test(texts[end + 1])) end++;
+      else if (end + 2 < n && texts[end + 1].length === 1 && DIGITS.test(texts[end + 2]) && separatorJoins(texts, end + 1)) end += 2;
+      else break;
+    }
+    if (end > i) out.push([i, end]);
+    i = end + 1;
+  }
+  return out;
+}
+
 export function readingOrder(items: readonly LineItem[]): string {
-  const texts = items.map((i) => i.text);
+  // an item of digits and separators (a whole number written as one piece, "28-12-2026") is split into its characters: a
+  // digit group and the separators between them are read by character, whatever the pieces are
+  const texts = items.flatMap((i) => (NUMBER_ITEM.test(i.text) ? [...i.text] : [i.text]));
   if (!texts.some((t) => RTL_LETTER.test(t))) return texts.join("");
   let rtl = 0;
   let latin = 0;
@@ -1329,12 +1369,32 @@ export function readingOrder(items: readonly LineItem[]): string {
         if (kk === "L") end = k;
         else if (kk === "R") break;
       }
+      // a stretch of digits only (no Latin letter) is not one run: its digit groups are restored below, by numberGroups
+      if (!order.slice(i, end + 1).some((p) => LATIN_LETTER.test(texts[p]))) {
+        i = end + 1;
+        continue;
+      }
       const stretch = order.slice(i, end + 1).reverse();
       for (let k = i; k <= end; k++) {
         order[k] = stretch[k - i];
         reversed[order[k]] = false;
       }
       i = end + 1;
+    }
+    // digit groups (a run of digit items, joined by a separator the rules allow) go back to page order
+    const pos = new Array<number>(n);
+    for (let k = 0; k < n; k++) pos[order[k]] = k;
+    for (const [a, b] of numberGroups(texts)) {
+      if (!reversed[b] || !reversed[a]) continue;
+      // positions of b..a are contiguous and run backwards in order: reverse them to a..b
+      const from = pos[b];
+      const to = pos[a];
+      const seg = order.slice(from, to + 1).reverse();
+      for (let k = from; k <= to; k++) {
+        order[k] = seg[k - from];
+        pos[order[k]] = k;
+        reversed[order[k]] = false;
+      }
     }
   } else {
     order = Array.from({ length: n }, (_, k) => k);
