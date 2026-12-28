@@ -1327,22 +1327,36 @@ fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, s
         return Ok(true);
     }
     let at = pt_of(e, 11.0).unwrap_or(Pt { x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0 });
-    let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
-    let label = Entry {
-        kind: "TEXT".to_string(),
-        pairs: vec![
-            pair(10.0, js::num_to_string(at.x)),
-            pair(20.0, js::num_to_string(at.y)),
-            pair(40.0, js::num_to_string(num_of(e, crate::leader::DIM_TEXT, crate::leader::DIM_TEXT_HEIGHT))),
-            pair(1.0, text),
-            pair(72.0, "1".to_string()),
-            pair(11.0, js::num_to_string(at.x)),
-            pair(21.0, js::num_to_string(at.y)),
-            pair(50.0, js::num_to_string((turn * 180.0) / std::f64::consts::PI)),
-        ],
-        extra: Default::default(),
+    // \X stacks the text: what comes before it sits above the dimension line, what comes after below it (read.ts's
+    // dimensionFromPoints; the text's up is the turn's left normal, the offsets in the text's height)
+    let height = num_of(e, crate::leader::DIM_TEXT, crate::leader::DIM_TEXT_HEIGHT);
+    let parts: Vec<(String, f64)> = match text.find("\\X") {
+        Some(i) => vec![(text[..i].to_string(), 0.25 * height), (text[i + 2..].to_string(), -0.95 * height)],
+        None => vec![(text, 0.0)],
     };
-    w.add_text(m, &label, layer, style, None)?;
+    let n = Pt { x: -u.y, y: u.x };
+    let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
+    for (part, up) in parts {
+        if js::trim(&part).is_empty() {
+            continue;
+        }
+        let p = Pt { x: at.x + n.x * up, y: at.y + n.y * up };
+        let label = Entry {
+            kind: "TEXT".to_string(),
+            pairs: vec![
+                pair(10.0, js::num_to_string(p.x)),
+                pair(20.0, js::num_to_string(p.y)),
+                pair(40.0, js::num_to_string(height)),
+                pair(1.0, part),
+                pair(72.0, "1".to_string()),
+                pair(11.0, js::num_to_string(p.x)),
+                pair(21.0, js::num_to_string(p.y)),
+                pair(50.0, js::num_to_string((turn * 180.0) / std::f64::consts::PI)),
+            ],
+            extra: Default::default(),
+        };
+        w.add_text(m, &label, layer, style, None)?;
+    }
     Ok(true)
 }
 

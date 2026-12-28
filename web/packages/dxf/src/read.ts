@@ -2893,20 +2893,30 @@ function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style:
   const text = given !== "" ? given.replace("<>", measured) : post.includes("<>") ? post.replace("<>", measured) : measured;
   if (text.trim() === "") return true;
   const at = pointOf(e, 11) ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
-  const label: Entry = {
-    type: "TEXT",
-    pairs: [
-      { code: 10, value: String(at.x) },
-      { code: 20, value: String(at.y) },
-      { code: 40, value: String(numOf(e, DIM_TEXT, DIM_TEXT_HEIGHT)) },
-      { code: 1, value: text },
-      { code: 72, value: "1" },
-      { code: 11, value: String(at.x) },
-      { code: 21, value: String(at.y) },
-      { code: 50, value: String((turn * 180) / Math.PI) },
-    ],
-  };
-  addText(w, m, label, layer, style);
+  // \X stacks the text: what comes before it sits above the dimension line, what comes after below it. The text's up is
+  // the turn's left normal (the way a text reads, along u, is up); the offsets are in the text's height, as AutoCAD sets them
+  const height = numOf(e, DIM_TEXT, DIM_TEXT_HEIGHT);
+  const stack = text.indexOf("\\X");
+  const parts: [string, number][] = stack < 0 ? [[text, 0]] : [[text.slice(0, stack), 0.25 * height], [text.slice(stack + 2), -0.95 * height]];
+  const n = { x: -u.y, y: u.x };
+  for (const [part, up] of parts) {
+    if (part.trim() === "") continue;
+    const p = { x: at.x + n.x * up, y: at.y + n.y * up };
+    const label: Entry = {
+      type: "TEXT",
+      pairs: [
+        { code: 10, value: String(p.x) },
+        { code: 20, value: String(p.y) },
+        { code: 40, value: String(height) },
+        { code: 1, value: part },
+        { code: 72, value: "1" },
+        { code: 11, value: String(p.x) },
+        { code: 21, value: String(p.y) },
+        { code: 50, value: String((turn * 180) / Math.PI) },
+      ],
+    };
+    addText(w, m, label, layer, style);
+  }
   return true;
 }
 

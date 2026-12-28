@@ -108,6 +108,18 @@ check(textOfStyled(`3\nPLAIN\n${at100}${dsOverride}`) === "10", "the dimension's
 check(textOfStyled(`3\nHALF\n1\nTWO 5 CM\n${at100}`) === "TWO 5 CM", "a set text is kept as it is, DIMLFAC not applied");
 check(textOfStyled(`3\nHALF\n1\n<>\n${at100}`) === "50", 'a set text of "<>" is the measurement times DIMLFAC');
 
+// "\X" stacks the text: what comes before it sits above the dimension line, what comes after it below (the text is
+// 2.5 tall with no style, the line through 10 is y 20, and the text's up is +y for a horizontal dimension)
+const stacked = dxf(dimension(`1\nABOVE\\XBELOW\n70\n1\n10\n50\n20\n20\n11\n50\n21\n20\n13\n0\n23\n0\n14\n100\n24\n0\n`));
+{
+  const ts = parseDxf(stacked).entities.filter((e) => e.type === "TEXT" && e.shape.kind === "text");
+  const above = ts.find((e) => e.shape.kind === "text" && e.shape.text === "ABOVE")?.shape;
+  const below = ts.find((e) => e.shape.kind === "text" && e.shape.text === "BELOW")?.shape;
+  check(ts.length === 2 && !!above && !!below, "a stacked \\X text gives two texts, ABOVE and BELOW");
+  check(!!above && above.kind === "text" && above.at.y > 20, "ABOVE sits above the dimension line");
+  check(!!below && below.kind === "text" && below.at.y < 20, "BELOW sits below the dimension line");
+}
+
 await wasm.use(readFileSync(new URL("../dxf.wasm", import.meta.url)));
 
 // the module draws the same pieces (it is what a larger or warmed file reads with)
@@ -122,7 +134,7 @@ for (const [name, text] of [["aligned", dxf(aligned)], ["styled", styled("Metres
 }
 
 // the module draws the same for the DIMLFAC and DIMPOST cases (the styles are in the TABLES of each file)
-for (const [name, text] of [["lfac half", lfacStyles + dxf(dimension(`3\nHALF\n${at100}`))], ["lfac override", lfacStyles + dxf(dimension(`3\nPLAIN\n${at100}${dsOverride}`))], ["lfac set", lfacStyles + dxf(dimension(`3\nHALF\n1\n<>\n${at100}`))], ["lfac paper", lfacStyles + dxf(dimension(`3\nPAPER\n${at100}`))]]) {
+for (const [name, text] of [["stacked", stacked], ["lfac half", lfacStyles + dxf(dimension(`3\nHALF\n${at100}`))], ["lfac override", lfacStyles + dxf(dimension(`3\nPLAIN\n${at100}${dsOverride}`))], ["lfac set", lfacStyles + dxf(dimension(`3\nHALF\n1\n<>\n${at100}`))], ["lfac paper", lfacStyles + dxf(dimension(`3\nPAPER\n${at100}`))]]) {
   const ts = parseDxf(text);
   const mod = parseDxfWasm(text);
   check(mod !== NO_WASM, `${name}: the module loads`);
