@@ -19,7 +19,7 @@ import { withoutHiddenIds } from "./withoutHiddenIds.ts";
 /** One export: the format and the arguments its writer takes that the page knows. */
 export type DrawingJob =
   | { readonly format: "skp"; readonly layers: readonly string[]; readonly version: string | undefined; readonly flat: FlatObject[] | null }
-  | { readonly format: "dxf"; readonly version: string | undefined; readonly views?: readonly DxfView[] }
+  | { readonly format: "dxf"; readonly version: string | undefined; readonly views?: readonly DxfView[]; /** where on the map the drawing goes back to (metres) */ readonly at?: readonly [number, number] }
   | { readonly format: "eps"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
   | { readonly format: "obj"; readonly layers: readonly string[]; readonly name: string; readonly zip: boolean }
   | { readonly format: "emf"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
@@ -65,7 +65,9 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
       const report: Record<string, number> = {};
       // a big drawing's pictures are read back from its file for the export (withHeldImages): none on a drawing the worker takes
       const parts = await withHeldImages(d, () => dxf.exportDxfParts(d, { version: job.version as DxfVersion | undefined, report, views: job.views }));
-      return { blob: partsBlob(parts, "application/dxf"), report };
+      // a drawing opened from a file in a map's coordinates goes back to them
+      const placed = job.at ? (await import("@rodeo.build/dxf/onMap")).dxfOnMap(parts, job.at) : parts;
+      return { blob: partsBlob(placed, "application/dxf"), report };
     }
     case "eps": {
       const { layersPage } = await import("@rodeo.build/pdf/write");

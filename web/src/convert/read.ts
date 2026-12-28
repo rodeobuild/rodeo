@@ -19,7 +19,7 @@ import { parseSvgFile } from "@rodeo.build/svg";
 import { dwfDrawing } from "@rodeo.build/dwf/read";
 import { readEmf, readWmf } from "@rodeo.build/emf";
 import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
-import { type MeshFile, nearOrigin } from "@rodeo.build/vwx/meshFile";
+import { type MeshFile, nearOrigin, toMap } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText } from "@rodeo.build/format";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
@@ -38,6 +38,7 @@ import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 import { lazWasm } from "../app/lazLoader.ts";
+import { movedNote } from "../app/mapOriginOf.ts";
 import { withWasm } from "../app/formatWasm.ts";
 import { drawingModules, readingModules, startDrawingModules } from "./modules.ts";
 
@@ -378,15 +379,21 @@ async function fromPage(page: PdfPage, name: string, from: string, scale: number
 async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   const base = name.replace(/\.[^.]+$/, "") || (formatById(id)?.name ?? id);
   progress("Reading the model");
-  const model = await readModel(id, name, base, bytes, progress);
+  const read = await readModel(id, name, base, bytes, progress);
+  const settings = settingsOf(id, read, options);
+  // one in a map's coordinates comes to the origin, as the editor brings it (meshImport.ts); a Rhino file goes back over itself
+  const model = id === "3dm" ? read : toMap(read, read.tree ? { mm: read.frame?.mm ?? 1, yUp: false } : settings);
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
   await drawingModules(bytes.length);
-  const placed = placeMesh(s, designLayer(s), model, settingsOf(id, model, options), id !== "skp", id !== "3dm");
+  const placed = placeMesh(s, designLayer(s), model, settings, id !== "skp", id !== "3dm");
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   // a Rhino file is written back over itself, keeping what the drawing hasn't changed as Rhino has it
   const rhino = id === "3dm" ? { bytes, prints: (await import("@rodeo.build/rhino/rhinoTrip")).rhinoPrints(model, { shapesStay: !!placed.skipped["2D object"] }) } : undefined;
-  return { session: s, name, from: id, skipped: placed.skipped, notes: model.warnings ?? [], ...(rhino ? { rhino } : {}) };
+  const notes = [...(model.warnings ?? [])];
+  const { moved } = model;
+  if (moved) notes.push(movedNote(moved));
+  return { session: s, name, from: id, skipped: placed.skipped, notes, ...(moved ? { settings: { mapOrigin: { at: moved, whole: true } } } : {}), ...(rhino ? { rhino } : {}) };
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */

@@ -1,7 +1,7 @@
 // The 3D model a mesh reader gives Rodeo (MeshFile): @rodeo.build/format's MeshModel with the drawing's own 2D objects
 // (MeshShape, a NewShape with what holds it) and a model file's pages, and the helpers every such reader and the
 // importer share: shapeOnLayer (a 2D object sized for its layer's scale), nearOrigin (a map's model moved near the
-// origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
+// origin) and toMap (any model in map coordinates, lined up with earlier ones), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
 import type { MeshCloudNode, NewShape } from "./types.ts";
 import { NO_WASM, treeTop as kitTreeTop } from "@rodeo.build/format";
@@ -195,38 +195,121 @@ export function nearOriginTs(file: MeshFile): MeshFile {
   return shiftNear(file, mm, dx, dy);
 }
 
-/** A far model moved by (dx, dy) in its own units (mm over the file's unit): its points, instances' origins and 2D objects. */
-function shiftNear(file: MeshFile, mm: number, dx: number, dy: number): MeshFile {
+/** A far model moved by (dx, dy) in its own units (mm over the file's unit), y in plan being -z where the file is y up: its points, instances' origins, lights and 2D objects. */
+function shiftNear(file: MeshFile, mm: number, dx: number, dy: number, yUp = false): MeshFile {
   const top: MeshTreeNode = file.tree?.top ?? { parts: file.parts, groups: [], instances: [] };
-  const visit = (n: MeshTreeNode, f: (xyz: { length: number; [i: number]: number }) => void, at: (m: number[]) => void): void => {
-    for (const p of n.parts) f(p.xyz);
-    for (const l of n.lines ?? []) f(l.points);
-    for (const q of n.points ?? []) f(q.at);
-    for (const c of n.clouds ?? []) f(c.xyz);
-    for (const i of n.instances) at(i.matrix);
-    for (const g of n.groups) visit(g, f, at);
-  };
+  // points two parts share move once
+  const done = new Set<object>();
+  const across = yUp ? 2 : 1;
+  const by = yUp ? -dy : dy;
   const shift = (xyz: { length: number; [i: number]: number }): void => {
-    for (let i = 0; i + 1 < xyz.length; i += 3) {
+    if (done.has(xyz)) return;
+    done.add(xyz);
+    for (let i = 0; i + 2 < xyz.length; i += 3) {
       xyz[i] -= dx;
-      xyz[i + 1] -= dy;
+      xyz[i + across] -= by;
     }
   };
-  const shiftAt = (m: number[]): void => {
-    m[9] -= dx;
-    m[10] -= dy;
+  const visit = (n: MeshTreeNode): void => {
+    for (const p of n.parts) shift(p.xyz);
+    for (const l of n.lines ?? []) shift(l.points);
+    for (const q of n.points ?? []) shift(q.at);
+    for (const c of n.clouds ?? []) shift(c.xyz);
+    for (const { matrix: m } of n.instances) {
+      if (done.has(m)) continue;
+      done.add(m);
+      m[9] -= dx;
+      m[9 + across] -= by;
+    }
+    for (const g of n.groups) visit(g);
   };
-  visit(top, shift, shiftAt);
+  visit(top);
   if (file.tree) for (const p of file.parts) shift(p.xyz);
+  for (const l of file.lights ?? []) shift(l.at);
   // 2D objects are in millimetres, on the file and on the tree's nodes
-  const by = { x: -dx * mm, y: -dy * mm };
-  const movedShapes = (list: MeshFile["shapes"]): MeshFile["shapes"] => list?.map((s) => ({ ...s, shape: shapeMovedBy(s.shape, by) }));
+  const flat = { x: -dx * mm, y: -dy * mm };
+  const movedShapes = (list: MeshFile["shapes"]): MeshFile["shapes"] => list?.map((s) => ({ ...s, shape: shapeMovedBy(s.shape, flat), ...(s.paper ? { paper: { x: s.paper.x + flat.x, y: s.paper.y + flat.y } } : {}) }));
   const nodeShapes = (n: MeshTreeNode): void => {
     if (n.shapes) n.shapes = movedShapes(n.shapes);
     n.groups.forEach(nodeShapes);
   };
   nodeShapes(top);
-  return { ...file, ...(file.shapes ? { shapes: movedShapes(file.shapes) } : {}), moved: [(dx * mm) / 1000, (dy * mm) / 1000] };
+  const was = file.moved ?? [0, 0];
+  const { place: _, ...rest } = file;
+  // where the file's own origin lies on the Earth is no longer where the drawing's does
+  return { ...rest, ...(file.shapes ? { shapes: movedShapes(file.shapes) } : {}), moved: [was[0] + (dx * mm) / 1000, was[1] + (dy * mm) / 1000] };
+}
+
+/** How near an earlier import's place a model lies for it to be moved by the same distance, so the two line up (metres): 100 km, where 3D is still exact to 8 mm. */
+const SAME_MAP_M = 100_000;
+
+/** The nearest a model outside its map's coordinates comes to its origin (mm): 1 km. One with a stray object far off has the origin inside its extent and stays. */
+const CLEAR_MM = 1_000_000;
+
+const sameMap = (e: number, n: number, known: readonly [number, number] | null): known is readonly [number, number] => !!known && Math.abs(e - known[0]) <= SAME_MAP_M && Math.abs(n - known[1]) <= SAME_MAP_M;
+
+/**
+ * Where in a map's coordinates (metres) the drawing's origin goes for something of this plan extent (mm: x0, y0, x1, y1): its
+ * middle rounded to a whole metre, or `known`, where an earlier import put it, when that is within 100 km. Null for what lies
+ * about the origin already: it comes within 1 km of it or doesn't reach past 10 km.
+ */
+export function mapPlace([x0, y0, x1, y1]: readonly [number, number, number, number], known: readonly [number, number] | null = null): readonly [number, number] | null {
+  const reach = Math.max(Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1));
+  const gap = (lo: number, hi: number): number => Math.max(lo, -hi, 0);
+  if (!(reach > FAR_MM && Math.hypot(gap(x0, x1), gap(y0, y1)) > CLEAR_MM)) return null;
+  const e = Math.round((x0 + x1) / 2000);
+  const n = Math.round((y0 + y1) / 2000);
+  return sameMap(e, n, known) ? known : [e, n];
+}
+
+/**
+ * Any 3D file's model, once its units (`mm`) and up axis are known, where the 3D view and the 3D formats can hold it: their
+ * numbers have seven digits, so at a map's coordinates (5,700 km north) a corner is half a metre out. One lying whole in a
+ * map's coordinates is moved to the origin (mapPlace), and `moved` says from where. `known` is where the drawing's origin
+ * lies on the map after an earlier import: a model near it, a map's file its reader moved (nearOrigin) included, is moved by
+ * as much, so two tiles of a scan or a site and its building line up.
+ */
+export function toMap(file: MeshFile, { mm, yUp }: { readonly mm: number; readonly yUp: boolean }, known: readonly [number, number] | null = null): MeshFile {
+  const metre = 1000 / mm;
+  if (file.moved) {
+    const [e, n] = file.moved;
+    if (!sameMap(e, n, known) || (e === known[0] && n === known[1])) return file;
+    return shiftNear(file, mm, (known[0] - e) * metre, (known[1] - n) * metre, yUp);
+  }
+  const b = planOf(file, yUp);
+  const at = b && mapPlace([b[0] * mm, b[1] * mm, b[2] * mm, b[3] * mm], known);
+  return at ? shiftNear(file, mm, at[0] * metre, at[1] * metre, yUp) : file;
+}
+
+/** A model's plan extent in its own units (x0, y0, x1, y1; y in plan is -z where it is y up), from its points and where its symbols are placed. */
+function planOf(file: MeshFile, yUp: boolean): [number, number, number, number] | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const across = yUp ? 2 : 1;
+  const take = (xyz: { length: number; [i: number]: number }, from = 0): void => {
+    for (let i = from; i + 2 < xyz.length; i += 3) {
+      const x = xyz[i];
+      const y = xyz[i + across];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  };
+  const visit = (n: MeshTreeNode): void => {
+    for (const p of n.parts) take(p.xyz);
+    for (const l of n.lines ?? []) take(l.points);
+    for (const q of n.points ?? []) take(q.at);
+    for (const c of n.clouds ?? []) take(c.xyz);
+    for (const i of n.instances) take(i.matrix, 9);
+    for (const g of n.groups) visit(g);
+  };
+  visit(file.tree?.top ?? { parts: file.parts, groups: [], instances: [] });
+  if (file.tree) for (const p of file.parts) take(p.xyz);
+  if (!(x0 <= x1 && y0 <= y1)) return null;
+  return yUp ? [x0, -y1, x1, -y0] : [x0, y0, x1, y1];
 }
 
 /** A 2D object moved by `d` (millimetres). */

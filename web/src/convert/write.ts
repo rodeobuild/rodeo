@@ -18,6 +18,9 @@ import { exportForAnyYear } from "@rodeo.build/vwx/oldYearExport";
 import type { DxfVersion } from "@rodeo.build/dxf/write";
 import type { PdfVersion } from "@rodeo.build/pdf/write";
 import { formatById, formats, outputFormat } from "./formats.ts";
+import { mapOriginOf, movedNote } from "../app/mapOriginOf.ts";
+import { mapPlace } from "@rodeo.build/vwx/meshFile";
+import { openVwx } from "@rodeo.build/vwx";
 import { baseOf } from "../app/saveFormats.ts";
 import { writeVersion } from "./versions.ts";
 import { libraries } from "./libs.ts";
@@ -120,7 +123,9 @@ async function writeBytes(
       const report: Record<string, number> = {};
       const parts = exportDxfParts(doc, { layerIds: ids, layersFrom, version: version as DxfVersion | undefined, report });
       for (const [why, n] of Object.entries(report)) notes.push(`${n} × ${why}`);
-      return encodeParts(parts);
+      // a drawing read in a map's coordinates goes back to them
+      const map = ids ? null : mapOriginOf(drawing.settings?.mapOrigin);
+      return encodeParts(map?.whole ? (await import("@rodeo.build/dxf/onMap")).dxfOnMap(parts, map.at) : parts);
     }
     case "eps":
     case "emf": {
@@ -190,6 +195,21 @@ async function parasolidFaces(doc: VwxDocument, notes: string[]): Promise<void> 
   }
 }
 
+/** Where on the map the 3D on these layers lies, for one far from the origin (mapPlace); else null. */
+function placeOf(doc: VwxDocument, layers: ReadonlySet<string>): readonly [number, number] | null {
+  const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { layerId, triangles: t } of doc.model3d()) {
+    if (!layers.has(layerId)) continue;
+    for (let i = 0; i < t.length; i += 3) {
+      if (t[i] < b[0]) b[0] = t[i];
+      if (t[i] > b[2]) b[2] = t[i];
+      if (t[i + 1] < b[1]) b[1] = t[i + 1];
+      if (t[i + 1] > b[3]) b[3] = t[i + 1];
+    }
+  }
+  return b[0] <= b[2] ? mapPlace(b) : null;
+}
+
 /** The bytes of a 3D format's file, from the model on the layers `layers`; notes gets what was left out. */
 async function model3dBytes(
   id: string,
@@ -204,6 +224,17 @@ async function model3dBytes(
   const set = new Set(layers);
   const scene3d = await import("@rodeo.build/vwx/scene3d");
   await parasolidFaces(doc, notes);
+  // 3D kilometres from the origin (a DWG's in a map's coordinates) is written from a copy moved to it, where it is exact
+  const at = drawing.settings?.mapOrigin || drawing.rhino ? null : placeOf(doc, set);
+  if (at) {
+    const near = openVwx(doc.toVectorworksBytes(), doc.info.fileName);
+    const { views, designLayerViewports, unmovable } = near.drawingMoveBlockers();
+    if (!views && !designLayerViewports && !unmovable.size) {
+      near.moveDrawing(-at[0] * 1000, -at[1] * 1000);
+      notes.push(movedNote(at));
+      return model3dBytes(id, { ...drawing, session: near, settings: { ...drawing.settings, mapOrigin: { at, whole: true } } }, layers, name, base, notes, version);
+    }
+  }
   // 2D linework goes to a Rhino file as curves and to a SketchUp file as edges; every other 3D format needs a solid or a mesh
   const flat = id === "3dm" || id === "skp" ? scene3d.flatOf(doc, set) : [];
   // a point cloud goes to the formats that hold points (PLY, glTF, LAS), and only it to LAS
@@ -214,7 +245,10 @@ async function model3dBytes(
   switch (id) {
     case "ifc": {
       const [{ exportIfcParts }] = await Promise.all([import("@rodeo.build/ifc/write"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
-      return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
+      const file = encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
+      // a drawing read in a map's coordinates goes back to them
+      const map = mapOriginOf(drawing.settings?.mapOrigin);
+      return map?.whole ? (await import("@rodeo.build/ifc/site")).placeSite(file, map.at) : file;
     }
     case "glb": {
       const { exportGlb } = await withWasm(import("@rodeo.build/gltf"), "gltf");

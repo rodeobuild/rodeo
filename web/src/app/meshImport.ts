@@ -31,7 +31,7 @@ import { placeMeshLights } from "./meshLights.ts";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "@rodeo.build/vwx";
 import { carryProperties, carryPropertiesOf, treeParts } from "./meshProperties.ts";
-import { cloudNode, countOf, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { cloudNode, countOf, shapeOnLayer, toMap, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
@@ -56,6 +56,7 @@ import { showDialog } from "./menubar.ts";
 import { reportFailure, note } from "./reports.ts";
 import { textureSpecs } from "./textureAside.ts";
 import type { Scene } from "./scene.ts";
+import { alreadyDrawn, drawingIsEmpty, earlierMap, keepMap, movedFrom } from "./mapOrigin.ts";
 import { store } from "./state.ts";
 import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -321,14 +322,6 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["las", /\.(las|laz)$/i],
   ["e57", /\.e57$/i],
 ];
-
-/** "; moved to the origin from 366,970 m, 5,807,975 m" for a map's model moved near the origin (nearOrigin), else "". */
-function movedFrom(model: MeshFile): string {
-  if (!model.moved) return "";
-  const m = (v: number): string => `${Math.round(v).toLocaleString("en")} m`;
-  return `; its middle moved to the origin from x ${m(model.moved[0])}, y ${m(model.moved[1])}`;
-}
-
 
 /** OBJ units the dialog offers, in millimetres each. */
 const UNITS: readonly { label: string; mm: number }[] = [
@@ -791,13 +784,16 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   }
   const layerId = store.activeLayerId;
   if (!layerId) return;
+  // what the user said, else what the file says, else glTF's metres and y up
+  const settings: MeshUnits = asked ?? model.frame ?? { mm: 1000, yUp: true };
+  // a model in a map's coordinates comes to the origin, where 3D is exact, and beside the ones that came before it. A
+  // Rhino file goes back over itself with its own coordinates, and an offset given is where the model is wanted
+  if (format !== "3dm" && !settings.offset) model = toMap(model, model.tree ? { mm: model.frame?.mm ?? 1, yUp: false } : settings, earlierMap(alreadyDrawn()));
   if (model.tree) {
     await importTree(file, format, model, model.tree, layerId, scene, view, c);
     return;
   }
 
-  // what the user said, else what the file says, else glTF's metres and y up
-  const settings: MeshUnits = asked ?? model.frame ?? { mm: 1000, yUp: true };
   const { mm, yUp } = settings;
   const [dx, dy, dz] = settings.offset ?? [0, 0, 0];
   // y up turns into z up: (x, y, z) to (x, −z, y)
@@ -971,7 +967,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   if (alone && model.views?.named.length) {
     try {
       // a 3DS file's cameras are read as if in metres and z up, as its parts are not: they take the unit, up axis and offset its parts were given
-      const named = format === "3ds" ? model.views.named.map((v) => placedView(v, mm / 1000, yUp, [dx, dy, dz])) : model.views.named;
+      const named = format === "3ds" ? model.views.named.map((v) => placedView(v, mm / 1000, yUp, [dx - (model.moved?.[0] ?? 0) * 1000, dy - (model.moved?.[1] ?? 0) * 1000, dz])) : model.views.named;
       views = (await (await import("./rhinoLayouts.ts")).placeLayouts({ ...model, views: { ...model.views, named }, pages: [] })).views;
     } catch (err) {
       reportFailure("import", err, { step: "named views" });
@@ -984,7 +980,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   if (lightCount) said.push(countOf("light", lightCount));
   if (views) said.push(countOf("named view", views));
   const as = symbol ? ` as the symbol ${symbol}` : "";
-  toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
+  toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model.moved, keepMap(model.moved, alone))}.`, "info");
   fileIn(file, file.name);
 }
 
@@ -1144,6 +1140,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);
   if (alone) setEditGroup(null, []);
+  const onto = keepMap(model.moved, alone);
   const { meshes, instances, lines, loci, flat, clouds, cloudPoints, symbols } = r.value;
   const said = meshes ? [`${meshes.toLocaleString("en")} ${meshes === 1 ? "mesh" : "meshes"}, ${faces.toLocaleString("en")} ${faces === 1 ? "face" : "faces"}`] : [];
   if (lines) said.push(countOf("3D polygon", lines));
@@ -1161,16 +1158,11 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (layouts?.skipped) skipped["layout detail"] = layouts.skipped;
   // one the drawing has no template for
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
-  toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
+  toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model.moved, onto)}.`, "info");
   fileIn(file, file.name);
   return r.value.ids;
 }
 
-
-/** Whether no layer of the drawing holds anything yet (a drawing just made for the file being opened). */
-function drawingIsEmpty(s: NonNullable<typeof store.session>): boolean {
-  return s.doc.layers().every((l) => s.doc.objects(l.id).length === 0);
-}
 
 /** Every container of a tree, each symbol's once. */
 function treeNodes(tree: MeshTree): MeshTreeNode[] {

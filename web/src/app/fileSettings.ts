@@ -1,4 +1,4 @@
-// What a drawing has outside its records (saved views, working planes, its place on the Earth, its render settings) is
+// What a drawing has outside its records (saved views, working planes, its place on the Earth and on a map, its render settings) is
 // kept in this browser under the drawing's file name, by the module of each. A .rodeo file takes a copy with it, so they
 // are there on another computer too: rodeoOut.ts writes them (settingsOf) and app.ts puts them in this browser as the
 // file opens (takeSettings), before the modules look for them.
@@ -10,6 +10,7 @@ const KEPT: Readonly<Record<string, string>> = {
   views: "openvwx.views.",
   workingPlanes: "openvwx.workingPlanes.",
   georef: "openvwx.georef.",
+  mapOrigin: "openvwx.mapOrigin.",
   render: "openvwx.render.v1:",
 };
 /** the settings as last read from or written to the file of this name, as a checksum */

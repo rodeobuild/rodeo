@@ -74,6 +74,7 @@ import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, to
 import { bytesRefusal, extensionName, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
+import { exportMap } from "./mapOrigin.ts";
 import { exportAdvice, importMesh, importMeshFile, importMvrFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
@@ -4936,7 +4937,7 @@ export class App {
     if (version === null || store.session !== session) return false;
     try {
       // written in a worker when the drawing is big enough (drawingWrite.ts); a big drawing's pictures are read back from its file on the page (withHeldImages)
-      const { blob, report = {} } = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "dxf", version, views: savedViews()?.dxfViews() } });
+      const { blob, report = {} } = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "dxf", version, views: savedViews()?.dxfViews(), at: exportMap() } });
       const name = `${baseOf(store.fileName)}.dxf`;
       await out(name, blob);
       // lights: AutoCAD 2004 and older have no light, and one in a symbol or a group isn't written yet

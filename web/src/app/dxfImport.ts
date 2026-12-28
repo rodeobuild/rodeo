@@ -35,7 +35,9 @@ import {
   type DxfStyle,
   type XrefSource,
 } from "@rodeo.build/dxf/read";
-import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
+import { attempt, fitToPage, selectionBounds, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
+import { drawingIsEmpty, earlierMap, keepMap, movedFrom } from "./mapOrigin.ts";
+import { mapPlace } from "@rodeo.build/vwx/meshFile";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -316,11 +318,40 @@ async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, sc
 }
 
 /** What saves a drawing's named views (a DXF's VIEW table) as saved views, loaded only when it has some. */
-async function namedViewsOf(drawing: DxfDrawing): Promise<(() => number) | null> {
+async function namedViewsOf(drawing: DxfDrawing): Promise<NamedViews | null> {
   const named = drawing.views ?? [];
   if (!named.length) return null;
   const { placeNamedViews } = await import("./rhinoLayouts.ts");
-  return () => placeNamedViews(named);
+  return (at) => placeNamedViews(at ? named.map((v) => ({ ...v, location: offMap(v.location, at), target: v.target && offMap(v.target, at) })) : named);
+}
+
+/** Saves a drawing's named views as saved views, off the map when the drawing was moved from `at` (metres); how many. */
+type NamedViews = (at: readonly [number, number] | null) => number;
+
+/** A point (millimetres) as it stands once the drawing is moved from `at` on the map (metres) to its origin. */
+const offMap = (p: readonly [number, number, number], at: readonly [number, number]): [number, number, number] => [p[0] - at[0] * 1000, p[1] - at[1] * 1000, p[2]];
+
+/**
+ * A drawing with 3D in a map's coordinates, moved to the origin, where 3D is exact, or any beside an earlier import from
+ * the same map, moved by as much as that one was. `ids` is what came in; where it was on the map (metres), or null left there.
+ */
+function bringNear(drawing: DxfDrawing, ids: readonly string[], drawn: boolean, scene: Scene, undo: string): readonly [number, number] | null {
+  const has3d = drawing.meshes.length > 0 || !!drawing.solidSymbols?.length;
+  const known = earlierMap(drawn);
+  if (!has3d && !known) return null;
+  const b = selectionBounds(scene);
+  const at = b && mapPlace([b.x0, b.y0, b.x1, b.y1], known);
+  if (!at || (!has3d && at !== known)) return null;
+  return attempt(undo, (s) => s.followOn(() => s.moveObjects([...ids], -at[0] * 1000, -at[1] * 1000))) ? at : null;
+}
+
+/** A drawing's layouts with what their viewports look at moved from `at` on the map (metres), as the model was. */
+function layoutsOffMap(drawing: DxfDrawing, [e, n]: readonly [number, number]): DxfDrawing {
+  const off = <P extends { readonly x: number; readonly y: number }>(p: P): P => ({ ...p, x: p.x - e * 1000, y: p.y - n * 1000 });
+  return {
+    ...drawing,
+    layouts: drawing.layouts?.map((l) => ({ ...l, viewports: l.viewports.map((v) => ({ ...v, at: off(v.at), ...(v.view3d ? { view3d: { ...v.view3d, target: off(v.view3d.target) } } : {}) })) })),
+  };
 }
 
 /** SVG files from this many bytes up are read by svg.wasm (smaller ones read as fast in read.ts). */
@@ -591,7 +622,7 @@ function placeDrawing(
   from: string,
   missing: readonly string[] = [],
   pictures: ReadonlyMap<DxfShape, Picture> = new Map(),
-  namedViews: (() => number) | null = null,
+  namedViews: NamedViews | null = null,
   onSheet: string | null = null,
   underlays: readonly PlacedUnderlay[] = [],
 ): boolean {
@@ -599,6 +630,7 @@ function placeDrawing(
   // the picker is open while the user chooses, so the layer is read again here; a layout's paper goes on its sheet instead
   const layerId = onSheet ?? store.activeLayerId;
   if (!session || !layerId) return false;
+  const drawn = !onSheet && !drawingIsEmpty(session);
   // file units to millimetres, which are the world units whatever the document's units are
   const scale = drawing.mmPerUnit;
   const placements = dxfPlacements(drawing, scale);
@@ -875,12 +907,15 @@ function placeDrawing(
   const { count, hidden, groups, symbols } = r.value;
   // a sheet's paper is placed quietly: the model's selection and view stay as they are, and the layouts report once
   if (onSheet) return true;
+  let at: readonly [number, number] | null = null;
   if (groups.length > 0) {
     setEditGroup(null, groups);
+    at = bringNear(drawing, groups, drawn, scene, undo);
     zoomToSelection(scene, view);
   }
+  const place = movedFrom(at, keepMap(at, !drawn));
   // the file's named views (a DXF's VIEW table) as saved views, once the drawing is in
-  const views = namedViews?.() ?? 0;
+  const views = namedViews?.(at) ?? 0;
   const kinds = Object.keys(skipped)
     .filter((k) => skipped[k] > 0)
     .sort();
@@ -891,11 +926,11 @@ function placeDrawing(
   // a file of sheets alone (a DWF, a DXF with an empty model) has nothing for the model: its sheets say what came in
   const sheetsOnly = count === 0 && (drawing.layouts?.length ?? 0) > 0;
   const head = sheetsOnly ? `Imported ${name}${from} as sheets` : count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
-  toast(left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head, "info");
+  toast(`${left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head}${place}`, "info");
   if (missing.length > 0) toast(`${missing.length === 1 ? "External reference" : "External references"} not found: ${missing.join(", ")}`, "info");
   // the drawing's layouts (paper spaces) become sheets, each with its paper and viewports on the model placed here
   if (drawing.layouts?.length) {
-    const made = placeLayoutSheets(drawing, layerId, (layout, sheet) => placeDrawing(layout.paper, name, undo, scene, view, ` on the sheet "${layout.name}"`, [], new Map(), null, sheet));
+    const made = placeLayoutSheets(at ? layoutsOffMap(drawing, at) : drawing, layerId, (layout, sheet) => placeDrawing(layout.paper, name, undo, scene, view, ` on the sheet "${layout.name}"`, [], new Map(), null, sheet));
     // a file of sheets alone is looked at on its first sheet, its page filling the window
     if (sheetsOnly && made.first) {
       setActiveLayer(made.first);

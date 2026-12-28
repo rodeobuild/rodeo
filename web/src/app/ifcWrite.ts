@@ -8,6 +8,7 @@ import type { IfcEntryInput, IfcInput, IfcVersion } from "@rodeo.build/ifc/write
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { exportAside, seedRandom, writeInWorker } from "./exportAside.ts";
 import { preparedModules } from "./formatWasm.ts";
+import { exportMap } from "./mapOrigin.ts";
 import type { IfcWriteRequest } from "./ifcWrite.worker.ts";
 
 const TYPE = "application/x-step";
@@ -19,6 +20,13 @@ const OBJECTS_PER_PIECE = 100_000;
  * the page (exportIfcParts). The drawing is gathered when this is called, so edits made afterwards are not in the file.
  */
 export async function writeIfcFile(doc: VwxDocument, layers: ReadonlySet<string>, fileName: string, version: IfcVersion | undefined): Promise<Blob> {
+  // a drawing opened from a file in a map's coordinates goes back to them, asked before the write takes its time
+  const at = exportMap();
+  const file = await written(doc, layers, fileName, version);
+  return at ? (await import("@rodeo.build/ifc/site")).placeSiteBlob(file, at) : file;
+}
+
+async function written(doc: VwxDocument, layers: ReadonlySet<string>, fileName: string, version: IfcVersion | undefined): Promise<Blob> {
   const ifc = await import("@rodeo.build/ifc/write");
   const { partsBlob } = await import("@rodeo.build/codecs");
   const seed = exportAside.seed;
