@@ -35,6 +35,49 @@ pub struct Mesh {
     pub from: Vec<usize>,
 }
 
+/// A sharpness as USD and Alembic write it: 10 is sharp for good.
+fn of_ten(s: f64) -> f64 {
+    if s >= 10.0 {
+        f64::INFINITY
+    } else if s > 0.0 {
+        s
+    } else {
+        0.0
+    }
+}
+
+/// subdivide.ts's sharpRuns: creases and corners as USD and Alembic write them.
+pub fn sharp_runs(indices: &[f64], lengths: &[f64], sharpnesses: &[f64], corner_indices: &[f64], corner_sharpnesses: &[f64]) -> (Vec<[f64; 3]>, Vec<[f64; 2]>) {
+    let mut creases = Vec::new();
+    let edges: f64 = lengths.iter().map(|&l| js::max(0.0, l - 1.0)).sum();
+    let per_edge = sharpnesses.len() as f64 == edges && edges != lengths.len() as f64;
+    let mut at = 0.0;
+    let mut edge = 0usize;
+    for (r, &len) in lengths.iter().enumerate() {
+        if at >= indices.len() as f64 {
+            break;
+        }
+        let mut k = 1.0;
+        while k < len && at + k < indices.len() as f64 {
+            let s = of_ten(sharpnesses.get(if per_edge { edge } else { r }).copied().unwrap_or(0.0));
+            if s != 0.0 {
+                creases.push([js::at(indices, at + k - 1.0).unwrap_or(f64::NAN), js::at(indices, at + k).unwrap_or(f64::NAN), s]);
+            }
+            k += 1.0;
+            edge += 1;
+        }
+        at += js::max(0.0, len);
+    }
+    let mut corners = Vec::new();
+    for (i, &v) in corner_indices.iter().enumerate() {
+        let s = of_ten(corner_sharpnesses.get(i).copied().unwrap_or(0.0));
+        if s != 0.0 {
+            corners.push([v, s]);
+        }
+    }
+    (creases, corners)
+}
+
 struct Edge {
     a: usize,
     b: usize,

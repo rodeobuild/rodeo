@@ -45,6 +45,41 @@ export function smoothLevels(sides: number, want: number, room: number): number 
   return levels;
 }
 
+/** A sharpness as USD and Alembic write it (OpenSubdiv's): 10 is sharp for good. */
+const ofTen = (s: number): number => (s >= 10 ? Infinity : s > 0 ? s : 0);
+
+/**
+ * Creases and corners as USD and Alembic write them: runs of points (`indices` cut by `lengths`), with a sharpness for
+ * each run or for each of its edges, and points with a sharpness each.
+ */
+export function sharpRuns(
+  indices: ArrayLike<number>,
+  lengths: ArrayLike<number>,
+  sharpnesses: ArrayLike<number>,
+  cornerIndices: ArrayLike<number>,
+  cornerSharpnesses: ArrayLike<number>,
+): { creases: [number, number, number][]; corners: [number, number][] } {
+  const creases: [number, number, number][] = [];
+  let edges = 0;
+  for (let r = 0; r < lengths.length; r++) edges += Math.max(0, lengths[r] - 1);
+  const perEdge = sharpnesses.length === edges && edges !== lengths.length;
+  let at = 0;
+  let edge = 0;
+  for (let r = 0; r < lengths.length && at < indices.length; r++) {
+    for (let k = 1; k < lengths[r] && at + k < indices.length; k++, edge++) {
+      const s = ofTen(sharpnesses[perEdge ? edge : r] ?? 0);
+      if (s) creases.push([indices[at + k - 1], indices[at + k], s]);
+    }
+    at += Math.max(0, lengths[r]);
+  }
+  const corners: [number, number][] = [];
+  for (let i = 0; i < cornerIndices.length; i++) {
+    const s = ofTen(cornerSharpnesses[i] ?? 0);
+    if (s) corners.push([cornerIndices[i], s]);
+  }
+  return { creases, corners };
+}
+
 interface Edge {
   readonly a: number;
   readonly b: number;

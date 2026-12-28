@@ -7,6 +7,7 @@ use crate::curves::{basis_line, nurbs_lines, triples_of, P3};
 use crate::layer::{Arena, Parser, Prim, MAX_DEPTH};
 use crate::lval::{asset_of, entries_js, is_str, nums, path_of, str_or, str_of, LVal, OMap};
 use rodeo_format::{js, tree, Value};
+use rodeo_subdiv::{sharp_runs, smooth_levels, subdivide, Mesh, SMOOTH_MAX_FACES};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -368,6 +369,8 @@ pub struct Scene<'a> {
     tags: Vec<Value>,
     tag_names: HashSet<String>,
     skipped: OMap<f64>,
+    /// the faces the file's subdivision surfaces may still have
+    room: f64,
     counted: HashSet<String>,
     meters_per_unit: f64,
 }
@@ -739,6 +742,7 @@ impl<'a> Scene<'a> {
             tags: Vec::new(),
             tag_names: HashSet::new(),
             skipped: OMap::new(),
+            room: SMOOTH_MAX_FACES,
             counted: HashSet::new(),
             meters_per_unit,
         }
@@ -1407,6 +1411,65 @@ impl<'a> Scene<'a> {
         Ok(())
     }
 
+    /// read.ts's smoothed: a mesh that says catmullClark, subdivided; its faces, their texture coordinates and each
+    /// face's pieces.
+    #[allow(clippy::type_complexity)]
+    fn smoothed(&mut self, attrs: &OMap<LVal>, pts: &[f64], idx: &[f64], counts: &[f64], polys: &[Vec<f64>], uv_all: Option<&[Vec<f64>]>) -> Option<(Vec<Vec<f64>>, Option<Vec<Vec<f64>>>, Vec<Vec<usize>>)> {
+        if !is_str(attrs.get("subdivisionScheme"), "catmullClark") {
+            return None;
+        }
+        let n = pts.len() / 3;
+        let mut of: Vec<usize> = Vec::new();
+        let mut faces: Vec<Vec<usize>> = Vec::new();
+        let mut at = 0.0;
+        for (f, &c) in counts.iter().enumerate() {
+            let start = at;
+            at += c;
+            if polys[f].is_empty() {
+                continue;
+            }
+            let ring: Option<Vec<usize>> = (0..c as usize)
+                .map(|k| js::at(idx, start + k as f64).filter(|v| v.fract() == 0.0 && *v >= 0.0 && *v < n as f64).map(|v| v as usize))
+                .collect();
+            let Some(ring) = ring else { continue };
+            of.push(f);
+            faces.push(ring);
+        }
+        if faces.is_empty() {
+            return None;
+        }
+        let sides: usize = faces.iter().map(|f| f.len()).sum();
+        let levels = smooth_levels(sides as f64, 2.0, self.room);
+        if levels == 0.0 {
+            self.skip("smooth mesh kept as its cage");
+            return None;
+        }
+        self.room -= sides as f64 * 4f64.powf(levels - 1.0);
+        let (creases, corners) = sharp_runs(
+            &nums(attrs.get("creaseIndices")),
+            &nums(attrs.get("creaseLengths")),
+            &nums(attrs.get("creaseSharpnesses")),
+            &nums(attrs.get("cornerIndices")),
+            &nums(attrs.get("cornerSharpnesses")),
+        );
+        let mesh = Mesh {
+            points: (0..n).map(|i| [pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]]).collect(),
+            faces,
+            creases,
+            corners,
+            keep_corners: !is_str(attrs.get("interpolateBoundary"), "edgeOnly"),
+            uvs: uv_all.map(|u| of.iter().map(|&f| u[f].clone()).collect()),
+            from: Vec::new(),
+        };
+        let fine = subdivide(&mesh, levels);
+        let mut pieces: Vec<Vec<usize>> = vec![Vec::new(); counts.len()];
+        for k in 0..fine.faces.len() {
+            pieces[of[fine.from[k]]].push(k);
+        }
+        let polys = fine.faces.iter().map(|f| f.iter().flat_map(|&v| fine.points[v]).collect()).collect();
+        Some((polys, fine.uvs, pieces))
+    }
+
     /// A Mesh's faces, with each GeomSubset bound to a material of its own as a part of its own.
     fn mesh(&mut self, body: usize, attrs: &OMap<LVal>, m: &Mat, bound: Option<&str>, g: &str) -> R<()> {
         let pts = nums(attrs.get("points"));
@@ -1454,7 +1517,14 @@ impl<'a> Scene<'a> {
             *m
         };
         let flip = is_str(attrs.get("orientation"), "leftHanded");
-        let uv_all = face_uvs(attrs, &counts, &idx);
+        let mut uv_all = face_uvs(attrs, &counts, &idx);
+        // a subdivision surface comes in smoothed; a face's pieces stand for it from here on
+        let mut pieces: Option<Vec<Vec<usize>>> = None;
+        if let Some((fine, uvs, of)) = self.smoothed(attrs, &pts, &idx, &counts, &polys, uv_all.as_deref()) {
+            polys = fine;
+            uv_all = uvs;
+            pieces = Some(of);
+        }
         let colour = display_colour(attrs);
         let mut taken: HashSet<usize> = HashSet::new();
         let children = self.arena.prims[body].children.clone();
@@ -1464,7 +1534,11 @@ impl<'a> Scene<'a> {
                 continue;
             }
             let sub = path_of(sp.attrs.get("material:binding"));
-            let wanted = nums(sp.attrs.get("indices"));
+            let named = nums(sp.attrs.get("indices"));
+            let wanted: Vec<f64> = match &pieces {
+                Some(p) => named.iter().filter_map(|&i| js::index_of(i, p.len())).flat_map(|k| p[k].iter().map(|&n| n as f64)).collect(),
+                None => named,
+            };
             let ids: Vec<usize> = wanted
                 .iter()
                 .filter_map(|&i| js::index_of(i, polys.len()).filter(|&k| !polys[k].is_empty() && !taken.contains(&k)))
