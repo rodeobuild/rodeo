@@ -143,4 +143,5 @@ for (const file of readdirSync(dist).sort()) {
   console.log(`${file.padEnd(22)} ${(size / 1e6).toFixed(2)} MB`);
 }
 console.log(`${"total".padEnd(22)} ${(total / 1e6).toFixed(2)} MB`);
-if (total > 25e6) console.warn("Warning: the bundle is over 25 MB.");
+// most of it is the packages' Rust engines (about 75 .wasm files) and the Revit reader
+if (total > 100e6) console.warn("Warning: the bundle is over 100 MB.");
