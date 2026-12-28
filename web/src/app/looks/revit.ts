@@ -399,14 +399,15 @@ const TOOLS_ROWS = [
 /** Revit's status bar words for the steps of the tools it shares with Rodeo, by Rodeo's hint's first part. */
 const REVIT_PROMPTS: Readonly<Record<string, string>> = {
   "Click the wall's start, or a wall's end or side to join it": "Click to enter wall start point.",
-  "Click the next corner, or a wall to join": "Click to enter wall end point.",
+  "Click the next corner or a wall to join": "Click to enter wall end point.",
   "Click or drag to draw a line": "Click to enter line start point.",
   // Rodeo's select has no TAB alternates and Ctrl enters a group; Shift adds, and removes what it holds
   "Click or drag a box to select": "Click to select, SHIFT adds or removes.",
   // Space holds the pan here, so the door is flipped from its Object Info buttons, not on placement
-  "Click a * wall where the door's middle goes": "Click on Wall to place Door.",
+  "Click a wall to set a door in it": "Click on Wall to place Door.",
+  "Click a wall to set a window in it": "Click on Wall to place Window.",
   "Click the point to move from": "Click to enter move start point.",
-  "Click the point to move to": "Click to enter move end point.",
+  "Click to move to": "Click to enter move end point.",
 };
 
 export const look: LookSpec = {

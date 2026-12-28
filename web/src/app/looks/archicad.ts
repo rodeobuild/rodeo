@@ -23,7 +23,7 @@ function labelled(label: string, c: Command): LookButton {
 const ARCHICAD_PROMPTS: Readonly<Record<string, string>> = {
   "Click or drag a box to select": "Click an element or draw a selection area.",
   "Click the wall's start, or a wall's end or side to join it": "Enter first node of PolyWall",
-  "Click the next corner, or a wall to join": "Enter next node of PolyWall",
+  "Click the next corner or a wall to join": "Enter next node of PolyWall",
 };
 
 export const look: LookSpec = {

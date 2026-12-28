@@ -573,7 +573,7 @@ export const look: LookSpec = {
       "Click to zoom in or drag a box": "Select a corner of the zoom window",
       "Select objects first": "Select objects",
       "Click the point to move from": "Point to move from",
-      "Click the point to move to": "Point to move to",
+      "Click to move to": "Point to move to",
       "Click the point to copy from": "Point to copy from",
       "Click where each copy goes": "Point to copy to. Press Enter when done",
     },
