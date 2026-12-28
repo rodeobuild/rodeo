@@ -13,6 +13,7 @@ use rodeo_dxf::tables::{LineType as DLineType, Layer, TableRecord, TextStyle, Ta
 use rodeo_dxf::walk::{drawing_flat, drawing_with};
 use rodeo_format::{Key, Obj, Value};
 
+use crate::header::{Header, HV};
 use crate::objects::hex_upper;
 use crate::parts::{group_defs_of, pairs_v, pt_v, xdata_of_handle, xdata_v, Entry, Parts, PaperOut, TablesOut, Walk, XData};
 
@@ -153,6 +154,7 @@ pub fn source_of(parts: Parts, insunits: f64) -> Source {
         sun: Vec::new(),
         paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
         materials: Ordered::default(),
+        current_layer: String::new(),
     }
 }
 
@@ -161,7 +163,8 @@ pub fn source_of(parts: Parts, insunits: f64) -> Source {
 /// objects. `images` is the pictures by upper-case name, `sources` the xref files given, by upper-case name. With `flat`,
 /// the entities (the drawing's and each sheet's) come as dxf's flat arrays (rodeo_dxf::flat), which src/dwgFlat.ts makes
 /// back into the same objects.
-pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources, flat: bool) -> Result<Value, String> {
+pub fn assemble(db: &Db, parts: Parts, header: &Header, release: &str, images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources, flat: bool) -> Result<Value, String> {
+    let insunits = header.insunits;
     let draw = |s: &Source| if flat { drawing_flat(s, sources, images) } else { drawing_with(s, sources, images) };
     let Parts { model, paper, blocks: parts_blocks, tables: parts_tables, xrefs: parts_xrefs, layouts, kids } = parts;
     let walk = Walk { db, kids: &kids };
@@ -184,6 +187,11 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
         sun,
         paper: dx_paper(layouts),
         materials,
+        // the layer the file was saved on (the header's CLAYER handle, looked up in the layer table)
+        current_layer: match header.variables.get("CLAYER") {
+            Some(HV::Num(handle)) => db.layers.get(*handle).map(|l| l.name.clone()).unwrap_or_default(),
+            _ => String::new(),
+        },
     };
     let mut drawing = draw(&source)?;
     // the paper-space reading below needs the same blocks, tables, xrefs and materials: they come back out of the source
@@ -203,6 +211,7 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
             sun: Vec::new(),
             paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
             materials,
+            current_layer: String::new(),
         };
         drawing = draw(&paper_source)?;
         space = "paper";

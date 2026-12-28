@@ -2022,7 +2022,8 @@ function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number,
   for (const [name, control] of tables.controls) handles.set(`${name}_CONTROL`, control);
   handles.set("LINETYPE_CONTROL", tables.controls.get("LTYPE") ?? 0);
   handles.set("VIEWPORT_ENTITY_HEADER_CONTROL", vpEntHdr);
-  handles.set("CLAYER", tables.layers.get("0") ?? 0);
+  const current = dxf.header.get("$CLAYER")?.find((p) => p.code === 8)?.value ?? "0";
+  handles.set("CLAYER", tables.layers.get(current.toUpperCase()) ?? tables.layers.get("0") ?? 0);
   handles.set("TEXTSTYLE", tables.styles.get("STANDARD") ?? 0);
   // the current dimension style and its text style: the Standard entries, as sample_2000.dwg's header names them
   const standardDim = (tables.entries.get("DIMSTYLE") ?? []).find((r) => (first(r, 2) ?? "").toUpperCase() === "STANDARD");

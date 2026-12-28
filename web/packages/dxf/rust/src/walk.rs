@@ -159,6 +159,8 @@ pub struct Walk<'a> {
     blocks: &'a Ordered<Block>,
     tables: Cow<'a, Tables>,
     insunits: f64,
+    /// the drawing's $CLAYER (read.ts's currentLayer), set on the top-level walk only
+    current_layer: String,
     xrefs: Ordered<&'a Xref>,
     materials: &'a Ordered<Material>,
     sources: &'a Sources,
@@ -279,6 +281,7 @@ impl<'a> Walk<'a> {
             solids: Vec::new(),
             rays: Vec::new(),
             current: None,
+            current_layer: String::new(),
             names: HashMap::default(),
             lights: Vec::new(),
             shared: 0,
@@ -1327,22 +1330,36 @@ fn dimension_from_points(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, s
         return Ok(true);
     }
     let at = pt_of(e, 11.0).unwrap_or(Pt { x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0 });
-    let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
-    let label = Entry {
-        kind: "TEXT".to_string(),
-        pairs: vec![
-            pair(10.0, js::num_to_string(at.x)),
-            pair(20.0, js::num_to_string(at.y)),
-            pair(40.0, js::num_to_string(num_of(e, crate::leader::DIM_TEXT, crate::leader::DIM_TEXT_HEIGHT))),
-            pair(1.0, text),
-            pair(72.0, "1".to_string()),
-            pair(11.0, js::num_to_string(at.x)),
-            pair(21.0, js::num_to_string(at.y)),
-            pair(50.0, js::num_to_string((turn * 180.0) / std::f64::consts::PI)),
-        ],
-        extra: Default::default(),
+    // \X stacks the text: what comes before it sits above the dimension line, what comes after below it (read.ts's
+    // dimensionFromPoints; the text's up is the turn's left normal, the offsets in the text's height)
+    let height = num_of(e, crate::leader::DIM_TEXT, crate::leader::DIM_TEXT_HEIGHT);
+    let parts: Vec<(String, f64)> = match text.find("\\X") {
+        Some(i) => vec![(text[..i].to_string(), 0.25 * height), (text[i + 2..].to_string(), -0.95 * height)],
+        None => vec![(text, 0.0)],
     };
-    w.add_text(m, &label, layer, style, None)?;
+    let n = Pt { x: -u.y, y: u.x };
+    let pair = |code: f64, value: String| Pair { code, value: PairValue::Text(value.into()) };
+    for (part, up) in parts {
+        if js::trim(&part).is_empty() {
+            continue;
+        }
+        let p = Pt { x: at.x + n.x * up, y: at.y + n.y * up };
+        let label = Entry {
+            kind: "TEXT".to_string(),
+            pairs: vec![
+                pair(10.0, js::num_to_string(p.x)),
+                pair(20.0, js::num_to_string(p.y)),
+                pair(40.0, js::num_to_string(height)),
+                pair(1.0, part),
+                pair(72.0, "1".to_string()),
+                pair(11.0, js::num_to_string(p.x)),
+                pair(21.0, js::num_to_string(p.y)),
+                pair(50.0, js::num_to_string((turn * 180.0) / std::f64::consts::PI)),
+            ],
+            extra: Default::default(),
+        };
+        w.add_text(m, &label, layer, style, None)?;
+    }
     Ok(true)
 }
 
@@ -1414,6 +1431,7 @@ fn groups_in(entities: &[Placed<Value>], defs: &[GroupDef]) -> Value {
 
 /// read.ts's finishOf: the drawing the walk made. `sun` and `groups` are the drawing's objects (none for a sheet).
 fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], groups: &[GroupDef], sun: &[Light], solids: bool, flat: bool) -> Value {
+    let current_layer = std::mem::take(&mut w.current_layer);
     let sources = w.sources;
     let xref_hidden = std::mem::take(&mut w.hidden);
     draw_rays(&mut w);
@@ -1465,6 +1483,9 @@ fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], gro
             "tableRecords",
             Value::Arr(tables.records.iter().map(|r| Obj::new().set("table", r.table.as_str()).set("name", r.name.as_str()).set("xdata", xdata_value(&r.xdata)).into()).collect()),
         );
+    }
+    if !current_layer.is_empty() {
+        o = o.set("currentLayer", current_layer.as_str());
     }
     o.into()
 }
@@ -1647,6 +1668,7 @@ fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bo
     let sheets_empty = s.paper.sheets.iter().all(|ls| ls.entries.is_empty() && ls.viewports.is_empty());
     let paper_list: Vec<Entry> = if sheets_empty { paper_entities_of(&s.entities) } else { Vec::new() };
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
+    w.current_layer = s.current_layer.clone();
     // each top-level entity makes at least one entity, unless it is skipped: presize the list for them
     w.entities.reserve(s.entities.len());
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };

@@ -3383,13 +3383,28 @@ function mtextEntity(c: Ctx): Body {
   // the line spacing style and factor (groups 73 and 44) follow the text
   const spacingStyle = m.bs();
   const spacingFactor = m.bd();
+  const mask = c.f.v >= 1018 ? maskPairs(c) : [];
   // its style's handle comes after the common handles, as in a TEXT
   const style = c.h.handle(c.handle);
   return {
     type: "MTEXT",
-    pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(41, width), pair(42, extentsWidth), pair(43, extentsHeight), pair(44, spacingFactor), pair(71, attach), pair(73, spacingStyle), pair(1, value)],
+    pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(41, width), pair(42, extentsWidth), pair(43, extentsHeight), pair(44, spacingFactor), pair(71, attach), pair(73, spacingStyle), pair(1, value), ...mask],
     style,
   };
+}
+
+/**
+ * An MTEXT's background (2004 on), after a bit Rodeo doesn't use: its flags (90: 1 a colour, 2 the drawing's background,
+ * 16 a frame round the text, 2018 on), then with 1 (or 16 from 2018) its size (45), colour (63 or 421) and transparency.
+ * Nothing for a text without one.
+ */
+function maskPairs(c: Ctx): Pair[] {
+  const m = c.m;
+  m.bit();
+  const flags = m.bl();
+  if ((flags & (c.f.v >= 1032 ? 17 : 1)) === 0) return flags & 3 ? [pair(90, flags)] : [];
+  const size = m.bd();
+  return [pair(90, flags), pair(45, size), ...colourPairs(cmcColor(c))];
 }
 
 /** INSERT and MINSERT: the block, where, how scaled and turned, and for MINSERT the array. */
@@ -4521,7 +4536,10 @@ function clipOfInsert(db: Db, xdic: number): Pt[] | null {
 function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>, images: ReadonlyMap<string, Uint8Array>): DwgDrawing {
   const parts = partsOf(db, header);
   const materials = new Map([...db.materials].map(([handle, m]): [string, DxfMaterial] => [handle.toString(16).toUpperCase(), m]));
-  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns, materials });
+  // the layer the file was saved on (the header's CLAYER handle, looked up in the layer table)
+  const clayer = header.variables.get("CLAYER");
+  const currentLayer = typeof clayer === "number" ? db.layers.get(clayer)?.name : undefined;
+  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns, materials, currentLayer });
   let space: "model" | "paper" = "model";
   const sheet = parts.paper.filter((r) => r.type !== "VIEWPORT" && r.type !== "VERTEX" && r.type !== "ATTRIB").length;
   // a file whose layouts could not be read still shows its paper space as the drawing when model space is empty

@@ -1,5 +1,6 @@
 // Checks how an MTEXT's rotation is read (read.ts, mtextEntity) against the DXF rules: its 11 and 21 (the x-axis
-// direction) and 50 (a rotation in radians) are its own; an embedded object after 101 has groups of its own with
+// direction) and 50 (a rotation in degrees: the DXF reference says radians, but the files programs write hold degrees, as
+// ezdxf's mtext.py and dxflib note) are its own; an embedded object after 101 has groups of its own with
 // the same codes, which must not turn the text. The entity is the first MTEXT of a file AutoCAD 2018 wrote with a
 // negative extrusion (ezdxf's text_negative_extrusion.dxf): no direction of its own, so it is level.
 // Run from web/:
@@ -26,10 +27,10 @@ const first = (entity: string) => parseDxf(dxf(entity)).entities.find((e) => e.t
   check(!!shape && Math.abs(shape.at.x - 1657.956251725807) < 1e-9 && Math.abs(shape.at.y - 2717.727336589698) < 1e-9, "the insertion point is where the file puts it (world coordinates)");
 }
 {
-  // its own rotation, in radians, before the embedded object: the text turns by it
-  const turned = MTEXT.replace("210\n0.0\n", "50\n0.5\n210\n0.0\n");
+  // its own rotation, in degrees, before the embedded object: the text turns by it
+  const turned = MTEXT.replace("210\n0.0\n", "50\n30.5\n210\n0.0\n");
   const shape = first(turned)?.shape as { rotation: number } | undefined;
-  check(!!shape && Math.abs(shape.rotation - 0.5 * 180 / Math.PI) < 1e-9, `group 50 turns it, in radians (got ${shape?.rotation})`);
+  check(!!shape && Math.abs(shape.rotation - 30.5) < 1e-9, `group 50 turns it, in degrees (got ${shape?.rotation})`);
 }
 {
   // its own x-axis direction turns it, with the embedded object's 11 and 21 still after 101

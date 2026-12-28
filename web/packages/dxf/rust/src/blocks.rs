@@ -90,6 +90,24 @@ pub fn header_num(header: Option<&[Pair]>, name: &str, code: f64, fallback: f64)
 }
 
 /// read.ts's insUnits: $INSUNITS, rounded; 0 when it is not set.
+/// read.ts's headerText: a header variable's text (its group `code`), or None when the header has none.
+pub fn header_text(header: Option<&[Pair]>, name: &str, code: f64) -> Option<String> {
+    let h = header?;
+    for i in 0..h.len() {
+        if h[i].code != 9.0 || trim(&h[i].value.text()).to_uppercase() != name {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < h.len() && h[j].code != 9.0 {
+            if h[j].code == code {
+                return Some(trim(&h[j].value.text()).to_string());
+            }
+            j += 1;
+        }
+    }
+    None
+}
+
 pub fn ins_units(header: Option<&[Pair]>) -> f64 {
     js::round(header_num(header, "$INSUNITS", 70.0, 0.0))
 }

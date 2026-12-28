@@ -551,6 +551,7 @@ fn mtext_entity(c: &mut Ctx) -> R<Body> {
     // the line spacing style and factor (groups 73 and 44) follow the text
     let spacing_style = c.m.bs();
     let spacing_factor = c.m.bd();
+    let mask = if c.m.v >= 1018 { mask_pairs(c)? } else { Vec::new() };
     // its style's handle comes after the common handles, as in a TEXT
     let style = c.h.handle(c.handle)?;
     let mut pairs = at(10.0, (ins.x, ins.y));
@@ -563,7 +564,27 @@ fn mtext_entity(c: &mut Ctx) -> R<Body> {
     pairs.push(num(71.0, attach));
     pairs.push(num(73.0, spacing_style));
     pairs.push(pair(1.0, value));
+    pairs.extend(mask);
     Ok(Body { typ: "MTEXT".to_string(), pairs, r#ref: None, data: None, style: Some(style) })
+}
+
+/// An MTEXT's background (2004 on), after a bit Rodeo doesn't use: its flags (90: 1 a colour, 2 the drawing's background,
+/// 16 a frame round the text, 2018 on), then with 1 (or 16 from 2018) its size (45), colour (63 or 421) and transparency.
+/// Nothing for a text without one.
+fn mask_pairs(c: &mut Ctx) -> R<Vec<Pair>> {
+    c.m.bit();
+    let value = c.m.bl();
+    let flags = js::to_int32(value);
+    if flags & (if c.m.v >= 1032 { 17 } else { 1 }) == 0 {
+        return Ok(if flags & 3 != 0 { vec![num(90.0, value)] } else { Vec::new() });
+    }
+    let size = c.m.bd();
+    let colour = cmc_color(c)?;
+    let colour = match colour.rgb {
+        Some(rgb) => num(421.0, rgb),
+        None => num(63.0, colour.index),
+    };
+    Ok(vec![num(90.0, value), num(45.0, size), colour])
 }
 
 /// INSERT and MINSERT: the block, where, how scaled and turned, and for MINSERT the array.

@@ -36,7 +36,7 @@ pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::w
     }
     let (db, header, info, version) = read_dwg(bytes)?;
     let parts = parts_of(&db, header.ltscale);
-    let mut drawing = assemble(&db, parts, header.insunits, &release_of(bytes), images, sources, flat)?;
+    let mut drawing = assemble(&db, parts, &header, &release_of(bytes), images, sources, flat)?;
     for (k, v) in info_entries(&info, version, &header.variables, flat) {
         put(&mut drawing, k.as_str(), v);
     }

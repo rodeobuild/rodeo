@@ -404,6 +404,8 @@ export interface DxfDrawing {
   readonly mmPerUnit: number;
   /** the layers that are off or frozen, by upper-case name: what is on them is not shown */
   readonly hiddenLayers: ReadonlySet<string>;
+  /** the layer the file was saved on ($CLAYER, group 8), when it names one: a file opened as a drawing of its own starts on its class */
+  readonly currentLayer?: string;
   /** the external references the drawing defines, each with whether its file was given */
   readonly xrefs: readonly DxfXref[];
   /** the named views of the VIEW table, in millimetres and z up (the importer saves them as views); absent or empty when there are none */
@@ -542,6 +544,8 @@ export interface XrefSource {
   readonly tables: DxfTables;
   /** its $INSUNITS code, which scales it into the drawing it is inserted in */
   readonly insunits: number;
+  /** $CLAYER, the layer the file was saved on */
+  readonly currentLayer?: string;
   readonly xrefs: readonly XrefDef[];
   /** the GROUP objects the file defines (its own drawing's; an xref's are not used) */
   readonly groups?: readonly DxfGroupDef[];
@@ -744,7 +748,7 @@ export function parseDxf(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper, materials: file.materials });
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper, materials: file.materials, currentLayer: file.currentLayer });
 }
 
 /**
@@ -765,6 +769,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
+    currentLayer: headerText(header, "$CLAYER", 8),
     xrefs,
     groups: groupDefsOf(objects),
     sun: [...objects.values()].filter((o) => o.type === "SUN").map(sunOf),
@@ -838,7 +843,7 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource; readonly materials?: ReadonlyMap<string, DxfMaterial> } = {},
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource; readonly materials?: ReadonlyMap<string, DxfMaterial>; readonly currentLayer?: string } = {},
 ): DxfDrawing {
   const w = walkOf(blocks, tables, insunits, xrefs, sources, images, objects.materials);
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
@@ -900,7 +905,7 @@ function finishOf(
   tables: DxfTables,
   xrefs: readonly XrefDef[],
   sources: ReadonlyMap<string, XrefSource>,
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[] },
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly currentLayer?: string },
 ): DxfDrawing {
   drawRays(w);
   const groups = groupsIn(w.entities, objects.groups ?? []);
@@ -921,6 +926,7 @@ function finishOf(
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
     ...(tables.records && tables.records.length > 0 ? { tableRecords: tables.records } : {}),
+    ...(objects.currentLayer ? { currentLayer: objects.currentLayer } : {}),
   };
 }
 
@@ -2012,6 +2018,16 @@ export function headerNum(header: readonly Pair[] | undefined, name: string, cod
   return fallback;
 }
 
+/** A header variable's text (its group `code`), or undefined when the header has none. */
+export function headerText(header: readonly Pair[] | undefined, name: string, code: number): string | undefined {
+  if (!header) return undefined;
+  for (let i = 0; i < header.length; i++) {
+    if (header[i].code !== 9 || header[i].value.trim().toUpperCase() !== name) continue;
+    for (let j = i + 1; j < header.length && header[j].code !== 9; j++) if (header[j].code === code) return header[j].value.trim();
+  }
+  return undefined;
+}
+
 /** The LAYER and LTYPE records of the TABLES section. */
 export function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const layers = new Map<string, DxfLayer>();
@@ -2893,20 +2909,30 @@ function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style:
   const text = given !== "" ? given.replace("<>", measured) : post.includes("<>") ? post.replace("<>", measured) : measured;
   if (text.trim() === "") return true;
   const at = pointOf(e, 11) ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
-  const label: Entry = {
-    type: "TEXT",
-    pairs: [
-      { code: 10, value: String(at.x) },
-      { code: 20, value: String(at.y) },
-      { code: 40, value: String(numOf(e, DIM_TEXT, DIM_TEXT_HEIGHT)) },
-      { code: 1, value: text },
-      { code: 72, value: "1" },
-      { code: 11, value: String(at.x) },
-      { code: 21, value: String(at.y) },
-      { code: 50, value: String((turn * 180) / Math.PI) },
-    ],
-  };
-  addText(w, m, label, layer, style);
+  // \X stacks the text: what comes before it sits above the dimension line, what comes after below it. The text's up is
+  // the turn's left normal (the way a text reads, along u, is up); the offsets are in the text's height, as AutoCAD sets them
+  const height = numOf(e, DIM_TEXT, DIM_TEXT_HEIGHT);
+  const stack = text.indexOf("\\X");
+  const parts: [string, number][] = stack < 0 ? [[text, 0]] : [[text.slice(0, stack), 0.25 * height], [text.slice(stack + 2), -0.95 * height]];
+  const n = { x: -u.y, y: u.x };
+  for (const [part, up] of parts) {
+    if (part.trim() === "") continue;
+    const p = { x: at.x + n.x * up, y: at.y + n.y * up };
+    const label: Entry = {
+      type: "TEXT",
+      pairs: [
+        { code: 10, value: String(p.x) },
+        { code: 20, value: String(p.y) },
+        { code: 40, value: String(height) },
+        { code: 1, value: part },
+        { code: 72, value: "1" },
+        { code: 11, value: String(p.x) },
+        { code: 21, value: String(p.y) },
+        { code: 50, value: String((turn * 180) / Math.PI) },
+      ],
+    };
+    addText(w, m, label, layer, style);
+  }
   return true;
 }
 
@@ -3399,6 +3425,58 @@ export function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
 
 
 /**
+ * An MTEXT's background mask: a filled box behind its text, in the mask's colour (63 or 421), or white when 90 has bit 2
+ * (the background colour). The box is the text's (42 and 43 when the file gives them, else measured from its lines), turned
+ * with the text, from its insertion point by its attachment; with 45 above 1 it grows by (45 - 1) times the text height on
+ * every side (45 is AutoCAD's border offset: 1 fits exactly, 1.5 grows by half the height). Null when 90 sets no mask.
+ */
+function mtextMask(
+  e: Entry,
+  style: DxfStyle,
+  m: Affine,
+  at: Pt,
+  rotation: number,
+  hAlign: number,
+  vAlign: number,
+  lines: readonly (readonly MRun[])[],
+  sizeOf: (r: MRun) => number,
+  factor: number,
+): { ring: Pt[]; style: DxfStyle } | null {
+  // 1 a colour of its own, 2 the background's; 16 alone is a frame round the text, with no mask
+  const flags = numOf(e, 90);
+  if ((flags & 3) === 0) return null;
+  const ownHeight = numOf(e, 40);
+  const runs = lines.flat();
+  const widths = helveticaWidths(runs.map((r) => r.text));
+  let measured = 0;
+  let k = 0;
+  for (const line of lines) {
+    let w = 0;
+    for (const r of line) w += (widths[k++] * sizeOf(r)) / CAP_HEIGHT;
+    measured = Math.max(measured, w);
+  }
+  const width = numOf(e, 42) > 0 ? numOf(e, 42) : measured;
+  const height = numOf(e, 43) > 0 ? numOf(e, 43) : lines.length * LEADING * factor * ownHeight;
+  const grow = numOf(e, 45, 1) > 1 ? (numOf(e, 45, 1) - 1) * ownHeight : 0;
+  const x0 = (hAlign === 1 ? 0 : hAlign === 2 ? -width / 2 : -width) - grow;
+  const x1 = x0 + width + 2 * grow;
+  const y0 = (vAlign === 1 ? -height : vAlign === 3 ? -height / 2 : 0) - grow;
+  const y1 = y0 + height + 2 * grow;
+  const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
+  const above = { x: -u.y, y: u.x };
+  const to = (x: number, y: number): Pt => applyPt(m, { x: at.x + u.x * x + above.x * y, y: at.y + u.y * x + above.y * y });
+  // 63 is an index colour, 421 a true colour; 90 bit 2 is the background colour, white
+  const aci = numOf(e, 63);
+  const hasRgb = e.pairs.some((p) => p.code === 421);
+  let colour: DxfStyle = { ...style, color: 0xffffff, index: undefined };
+  if ((flags & 2) === 0) {
+    if (hasRgb) colour = { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
+    else if (aci >= 1 && aci <= 255) colour = { ...style, color: aciColor(aci), index: aci };
+  }
+  return { ring: [to(x0, y0), to(x1, y0), to(x1, y1), to(x0, y1)], style: colour };
+}
+
+/**
  * An MTEXT. When every run has the same height and colour it is one text object, as a TEXT is. Otherwise each run is a
  * text object of its own colour and height: the runs of a line follow each other from the line's start (left), its
  * middle or its end, as the attachment says, each run as wide as Helvetica sets it (`helveticaWidth`); the lines stack
@@ -3413,7 +3491,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   }
   // the text is group 3 pieces (each up to 250 characters) followed by group 1
   const raw = e.pairs.filter((p) => p.code === 3).map((p) => p.value).join("") + (rawOf(e, 1) ?? "");
-  // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians. Only the MTEXT's own
+  // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in degrees (the DXF reference
+  // says radians, but files hold degrees: ezdxf's mtext.py and dxflib say so). Only the MTEXT's own
   // groups count: AutoCAD 2018 writes an embedded object after 101, with groups 11 and 21 of its own, and a text with
   // no direction of its own (no 11, no 50) is level
   const embeddedAt = e.pairs.findIndex((p) => p.code === 101);
@@ -3424,7 +3503,7 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   };
   const dx = ownNum(11);
   const dy = ownNum(21);
-  const rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : ownNum(50) / DEG;
+  const rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : ownNum(50);
   // attachment point 1 to 9: top, middle or bottom row, left, centre or right column
   const attach = Math.min(9, Math.max(1, Math.round(numOf(e, 71, 1))));
   const hAlign = 1 + ((attach - 1) % 3);
@@ -3447,6 +3526,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   if (!first || (uniform && factor === 1 && !exact)) {
     const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
     const shapeStyle = first ? { ...style, color: first.color, index: first.index } : style;
+    const mask = mtextMask(e, style, m, at, rotation, hAlign, vAlign, lines, sizeOf, factor);
+    if (mask) push(w, e.type, layer, { kind: "fill", rings: [mask.ring] }, mask.style);
     push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
     return;
   }
@@ -3465,6 +3546,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it), all of
   // the text's runs in one module call
   const runWidths = helveticaWidths(lines.flatMap((line) => line.map((r) => r.text)));
+  const mask = mtextMask(e, style, m, at, rotation, hAlign, vAlign, lines, sizeOf, factor);
+  if (mask) push(w, e.type, layer, { kind: "fill", rings: [mask.ring] }, mask.style);
   let fromRun = 0;
   lines.forEach((line, k) => {
     const widths = line.map((r, j) => (runWidths[fromRun + j] * sizeOf(r)) / CAP_HEIGHT);

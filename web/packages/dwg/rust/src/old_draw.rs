@@ -60,6 +60,7 @@ pub fn old_source(bytes: &[u8], code: &str) -> R<Source> {
         sun: Vec::new(),
         paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
         materials: Ordered::default(),
+        current_layer: String::new(),
     })
 }
 
@@ -86,6 +87,7 @@ pub fn parse_dwg_old_as(bytes: &[u8], code: &str, flat: bool) -> R<Value> {
         sun: Vec::new(),
         paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
         materials: Ordered::default(),
+        current_layer: String::new(),
     };
     let mut drawing = draw(&src, &images)?;
     let mut space = "model";

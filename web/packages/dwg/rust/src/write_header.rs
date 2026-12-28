@@ -243,7 +243,8 @@ pub fn header_handles(dxf: &DxfParts, enc: &Encoder, tables: &Tables, vp_ent_hdr
     }
     handles.insert("LINETYPE_CONTROL".into(), tables.control("LTYPE"));
     handles.insert("VIEWPORT_ENTITY_HEADER_CONTROL".into(), vp_ent_hdr);
-    handles.insert("CLAYER".into(), tables.layers.get("0").copied().unwrap_or(0.0));
+    let current = dxf.header_get("$CLAYER").and_then(|ps| ps.iter().find(|p| p.code == 8.0)).map(|p| crate::write_objects::upper(&p.value)).unwrap_or_else(|| "0".to_string());
+    handles.insert("CLAYER".into(), tables.layers.get(current.as_str()).or_else(|| tables.layers.get("0")).copied().unwrap_or(0.0));
     handles.insert("TEXTSTYLE".into(), tables.styles.get("STANDARD").copied().unwrap_or(0.0));
     // the current dimension style and its text style: the Standard entries
     let standard_dim = tables
