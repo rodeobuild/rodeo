@@ -1,5 +1,5 @@
 // Move by Points tool: click a point, then the point it should go to, and the
-// selection moves by the distance between them. Five modes, chosen with 1–5 before
+// selection moves by the distance between them. Six modes, chosen with 1–6 before
 // the first click:
 //   1 Move: the selection moves. Option (Alt) on the second click copies it instead.
 //   2 Move and Duplicate: a copy moves and the originals stay. The Copies field in the
@@ -10,6 +10,9 @@
 //     on the second point; the originals stay.
 //   5 Reference Point: the first point, on the selection, lands at the second click's
 //     reference point plus the offset in the data bar (ΔX, ΔY, 0 at first).
+//   6 Align (AutoCAD's ALIGN): two pairs of points, each on the selection and then where it
+//     goes. The first pair moves the selection and the second turns it; Option (Alt) on the
+//     last click scales it too, so that both points land. Enter after one pair only moves.
 // After the first click the data bar shows ΔX and ΔY, then L and A, live as the pointer
 // moves. Tab goes into its fields and a typed number starts the first one. A typed value
 // holds while the pointer moves; the rest follow the pointer. Shift constrains the
@@ -24,7 +27,8 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import { ALT_KEY, BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
-import { drawLabel, drawMarker, mapOutlines, selectionOutlines, selectionUnchanged } from "./rotate.ts";
+import { alignPoints } from "./alignPoints.ts";
+import { degLabel, drawLabel, drawMarker, mapOutlines, selectionOutlines, selectionUnchanged } from "./rotate.ts";
 
 const MIN_WORLD = 1e-9;
 const DEFAULT_COPIES = 1;
@@ -32,14 +36,15 @@ const DEFAULT_SPREAD = 2;
 /** copies drawn as outlines while the pointer moves; past this only the last is drawn */
 const PREVIEW_COPIES = 50;
 
-type MoveMode = "move" | "copy" | "multiple" | "distribute" | "reference";
-const MODES: readonly MoveMode[] = ["move", "copy", "multiple", "distribute", "reference"];
+type MoveMode = "move" | "copy" | "multiple" | "distribute" | "reference" | "align";
+const MODES: readonly MoveMode[] = ["move", "copy", "multiple", "distribute", "reference", "align"];
 const MODE_NAME: Record<MoveMode, string> = {
   move: "Move",
   copy: "Move and Duplicate",
   multiple: "Copy Multiple",
   distribute: "Distribute",
   reference: "Reference Point",
+  align: "Align",
 };
 
 const FIELD_COPIES: BarField = { key: "copies", label: "Copies", digits: 0, kind: "count" };
@@ -78,6 +83,9 @@ export class MoveByPointsTool extends BaseTool {
   private mode: MoveMode = "move";
   /** the point picked up; null before the first click */
   private from: Pt | null = null;
+  /** Align: where the first point goes, then the second point on the selection */
+  private to: Pt | null = null;
+  private from2: Pt | null = null;
   /** selection when the gesture started; a change under the gesture drops it */
   private ids: readonly string[] = [];
   /** last pointer event; the preview and the data bar follow it */
@@ -124,27 +132,33 @@ export class MoveByPointsTool extends BaseTool {
 
   /** The point picked up, once it is: snaps and Ortho (View › Ortho) work from it. */
   snapFrom(): Pt | null {
-    return this.from;
+    return this.mode === "align" ? (this.from2 ? this.to : this.to ? null : this.from) : this.from;
   }
 
   hint(): string {
     if (store.selection.size === 0) return "Select objects first";
+    if (this.mode === "align") {
+      if (!this.from) return "Click a point on the selection · 1–6 mode";
+      if (!this.to) return "Click where it goes";
+      if (!this.from2) return "Click a second point on the selection · Enter to only move";
+      return `Click where it goes · ${ALT_KEY} scale to fit`;
+    }
     if (this.mode === "reference") {
       return this.from ? "Click the reference point · Tab for the offset" : "Click the point on the selection to move from";
     }
     if (this.mode === "multiple") {
-      if (!this.from) return "Click the point to copy from · 1–5 mode";
+      if (!this.from) return "Click the point to copy from · 1–6 mode";
       return "Click where each copy goes · Esc or Enter to stop";
     }
     if (this.mode === "distribute") {
-      if (!this.from) return "Click the point to distribute from · 1–5 mode";
+      if (!this.from) return "Click the point to distribute from · 1–6 mode";
       return "Click the second point · Tab for copies";
     }
     if (this.mode === "copy") {
-      if (!this.from) return "Click the point to move from · 1–5 mode";
+      if (!this.from) return "Click the point to move from · 1–6 mode";
       return "Click to move to · Tab for copies · Shift 45°";
     }
-    if (!this.from) return "Click the point to move from · 1–5 mode";
+    if (!this.from) return "Click the point to move from · 1–6 mode";
     return `Click to move to · Tab to type · ${ALT_KEY} copy`;
   }
 
@@ -158,7 +172,12 @@ export class MoveByPointsTool extends BaseTool {
       this.syncBar(p);
       return;
     }
-    this.apply(p);
+    if (this.mode !== "align") this.apply(p);
+    else if (!this.to) this.to = this.aim(p);
+    else if (!this.from2) {
+      // the first point again gives no direction to turn
+      if (dist(p.pos, this.from) > MIN_WORLD) this.from2 = p.pos;
+    } else this.align(p);
   }
 
   move(p: PointerInfo): void {
@@ -179,6 +198,15 @@ export class MoveByPointsTool extends BaseTool {
         return true;
       }
       return false;
+    }
+    if (this.mode === "align") {
+      if (e.key === "Escape") this.reset();
+      else if (e.key === "Enter" && this.to && !this.from2) {
+        const { from, to, ids } = this;
+        this.reset();
+        if (dist(from, to) >= MIN_WORLD) moveObjects([...ids], to.x - from.x, to.y - from.y);
+      } else return false;
+      return true;
     }
     // with the point picked up, a typed number can only be a distance: the mode keys wait
     if (e.metaKey || e.ctrlKey || e.altKey || !this.pointer) return false;
@@ -206,6 +234,10 @@ export class MoveByPointsTool extends BaseTool {
     const from = this.from;
     const p = this.pointer;
     if (!from || !p) return;
+    if (this.mode === "align") {
+      this.overlayAlign(g, from, p);
+      return;
+    }
     dataBar.position(g.toScreen(p.pos), g);
     const plan = this.plan(p);
     if (!plan || !selectionUnchanged(this.ids)) return;
@@ -224,7 +256,7 @@ export class MoveByPointsTool extends BaseTool {
     const len = dist(from, plan.end);
     if (this.mode !== "reference" && len > MIN_WORLD) {
       const B = g.toScreen(plan.end);
-      drawLabel(g, { x: B.x + 12, y: B.y - 22 }, formatLength(len, store.session?.doc.info.units));
+      drawLabel(g, { x: B.x + 12, y: B.y + 22 }, formatLength(len, store.session?.doc.info.units));
     }
   }
 
@@ -236,6 +268,8 @@ export class MoveByPointsTool extends BaseTool {
   private reset(): void {
     if (this.from) dataBar.reset();
     this.from = null;
+    this.to = null;
+    this.from2 = null;
     this.ids = [];
   }
 
@@ -262,8 +296,9 @@ export class MoveByPointsTool extends BaseTool {
 
   /** The pointer's second point: Shift keeps it at 45-degree steps from the first. The reference point is taken as it is. */
   private aim(p: PointerInfo): Pt {
-    if (!this.from || this.mode === "reference") return p.pos;
-    return p.shift ? constrainAngle(this.from, p.pos) : p.pos;
+    const from = this.mode === "align" && this.from2 ? this.to : this.from;
+    if (!from || this.mode === "reference") return p.pos;
+    return p.shift ? constrainAngle(from, p.pos) : p.pos;
   }
 
   /** The values the bar shows for the pointer: its own, from where the pointer is; the reference offset in Reference Point. */
@@ -356,6 +391,36 @@ export class MoveByPointsTool extends BaseTool {
     }
   }
 
+  /** Align's last click: the selection moves, turns and, with Option, scales, as one undo step. */
+  private align(p: PointerInfo): void {
+    const { from, to, from2 } = this;
+    const fit = from && to && from2 ? alignPoints(from, to, from2, this.aim(p), this.altHeld) : null;
+    if (!fit) return;
+    const ids = [...this.ids];
+    this.reset();
+    attempt("Align", (s) => s.transformObjects(ids, fit.m));
+  }
+
+  /** Align while its points are picked: the selection where a click would leave it, and each point joined to its place. */
+  private overlayAlign(g: Painter, from: Pt, p: PointerInfo): void {
+    if (!selectionUnchanged(this.ids)) return;
+    const { to, from2 } = this;
+    const end = this.aim(p);
+    const at = to ?? end;
+    const fit = to && from2 ? alignPoints(from, to, from2, end, this.altHeld) : null;
+    const m = fit?.m ?? { a: 1, b: 0, c: 0, d: 1, e: at.x - from.x, f: at.y - from.y };
+    withPreview(g, () => {
+      strokeScreen(g, [from, at], false);
+      if (from2) strokeScreen(g, [from2, end], false);
+      for (const line of mapOutlines(selectionOutlines(this.env.scene, this.ids), m)) strokeScreen(g, line, false);
+    });
+    for (const q of [from, at, from2, from2 && end]) if (q) drawMarker(g, q);
+    if (!fit) return;
+    const B = g.toScreen(end);
+    const turn = degLabel((fit.angle * 180) / Math.PI);
+    drawLabel(g, { x: B.x + 12, y: B.y + 22 }, this.altHeld ? `${turn} · ${Math.round(fit.scale * 1000) / 10}%` : turn);
+  }
+
   /** Enter in the data bar: the same as a click at the pointer, with the typed values. */
   private onBarCommit(): void {
     const p = this.pointer;
@@ -364,6 +429,8 @@ export class MoveByPointsTool extends BaseTool {
 
   /** Sets the bar's stage and live values for the pointer, and brings it out. */
   private syncBar(p: PointerInfo): void {
+    // Align has no distance to type
+    if (this.mode === "align") return;
     dataBar.show();
     dataBar.setStage(this.stage(), this.barHandlers);
     dataBar.update(this.liveValues(p));

@@ -108,6 +108,7 @@ const commandLine: CommandLineSpec = {
     // options are AutoCAD's, not the tool's modes (options: [] shows none)
     MOVE: { select: "Select objects:", do: { tool: "moveby", mode: "move" }, options: [] },
     COPY: { select: "Select objects:", do: { tool: "moveby", mode: "multiple" }, options: [], enter: t("select") },
+    ALIGN: { select: "Select objects:", do: { tool: "moveby", mode: "align" }, options: [] },
     ROTATE: { select: "Select objects:", do: t("rotate") },
     SCALE: { select: "Select objects:", do: m("Modify › Scale Objects…") },
     MIRROR: { select: "Select objects:", do: t("mirror") },
@@ -319,7 +320,6 @@ const commandLine: CommandLineSpec = {
     "3DMOVE": { select: "Select objects:", do: { tool: "moveby", mode: "move" } },
     "3DROTATE": { do: { menu: "Modify › Rotate 3D…" }, select: "Select objects:" },
     "3DARRAY": { select: "Select objects:", do: m("Edit › Duplicate Array…") },
-    ALIGN: { do: { menu: "Modify › Align › Align/Distribute…" }, select: "Select objects:" },
   },
   // short names from AutoCAD's acad.pgp, only where the full name above is in the commands
   aliases: {
@@ -587,9 +587,12 @@ const commandLine: CommandLineSpec = {
     "Click a face of a solid, or a flat closed curve": "Select a face or closed curve:",
     "Select objects first": "Select objects:",
     "Click the point to move from": "Specify base point:",
-    "Click the point to move to": "Specify second point:",
-    "Click the point to copy from": "Specify base point:",
+    "Click to move to": "Specify second point:",
     "Click where each copy goes": "Specify second point:",
+    "Click a point on the selection": "Specify source point:",
+    "Click where it goes": "Specify destination point:",
+    "Click a second point on the selection": "Specify second source point:",
+    "Click the point to copy from": "Specify base point:",
     "Select lines, polygons or polylines to reshape": "Select objects:",
     "Click or drag a box to select": "Select objects:",
     "Click to zoom in or drag a box": "Specify corner of window, enter a scale factor (nX or nXP), or",
@@ -635,7 +638,7 @@ const home: RibbonTab = {
         ],
         [ico("Erase", m("Edit › Delete"), "E"), ico("Explode", m("Modify › Decompose"), "X"), ico("Offset", t("offset"), "O")],
       ],
-      extra: [[b("Join", m("Modify › Join › Join"), "J"), b("Break", t("split"), "BR"), b("Align", m("Modify › Align › Align/Distribute…"), "AL")]],
+      extra: [[b("Join", m("Modify › Join › Join"), "J"), b("Break", t("split"), "BR"), b("Align", { tool: "moveby", mode: "align" }, "AL")]],
     },
     {
       title: "Annotation",

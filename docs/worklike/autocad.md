@@ -118,7 +118,7 @@ Typed in the command line, with Enter or Space. The guide's HOT KEYS A–Z list 
 - [x] ✅ **TORUS** — TOR — Rodeo: Torus tool
 - [ ] 🟡 **EXTRUDE** — EXT — Rodeo: Model › Extrude… — the guide's "extends a 2D object into 3D"
 - [ ] 🟡 **FLATSHOT** — FSHOT — Rodeo: Make 2D — not checked against AutoCAD's flat view
-- [ ] 🟡 **ALIGN** — AL — Rodeo: Modify › Align › Align/Distribute… — aligns and distributes; AutoCAD's ALIGN moves and rotates by point pairs
+- [ ] 🟡 **ALIGN** — AL — Rodeo: Move by Points in its Align mode — one or two pairs of points move and turn the objects; Option on the last click scales them, where AutoCAD asks; no third pair
 - [ ] 🟡 **HIDE** — HI — Rodeo: View › Rendering › Hidden Line — the view, not AutoCAD's regeneration
 - [ ] 🟡 **MLINE** — ML — Rodeo: Double Line tool — multiline's options not checked
 - [ ] 🟡 **MLEADER** — MLD — Rodeo: Callout tool
