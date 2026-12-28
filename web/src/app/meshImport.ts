@@ -1131,6 +1131,14 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       reportFailure("import", err, { step: "Rhino layouts" });
     }
   }
+  // a SketchUp file's flat section planes: each a horizontal section viewport on a sheet of its own (skpSections.ts)
+  if (alone && model.sections?.length) {
+    try {
+      (await import("./skpSections.ts")).placeFlatSections(model.sections);
+    } catch (err) {
+      reportFailure("import", err, { step: "section planes" });
+    }
+  }
   // a rig's pieces are framed and reported together by importMvrFile
   if (opts.quiet) return r.value.ids;
   // fitted in the window; a model opened on its own is left unselected, so a click picks one thing

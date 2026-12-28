@@ -458,6 +458,20 @@ export interface DxfLayoutViewport {
   readonly tilted: boolean;
   /** true when its clip boundary couldn't be read: it is the full rectangle */
   readonly clipped: boolean;
+  /** its render mode (VIEWPORT 281): 0 2D optimized, 1 wireframe, 2 hidden line, 3 to 6 shaded; 0 when the file gives none */
+  readonly style: number;
+  /**
+   * a view from the side or in 3D, in millimetres (the model's units scaled as the model is): its target, the unit way it
+   * looks from (from the target to the eye), its twist in degrees, the view's centre from the target in its own axes, and
+   * its height. Absent for a plan and for a view an old (pre-2000) file keeps in extended data.
+   */
+  readonly view3d?: {
+    readonly target: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+    readonly twist: number;
+    readonly centre: Pt;
+    readonly height: number;
+  };
 }
 
 /** A layout before its paper is read: its tab order, paper, the paper-space entries and VIEWPORT entries on it. */
@@ -971,6 +985,7 @@ function viewportOf(e: Entry, ls: LayoutSource, half: Pt, mmModel: number, paper
   const cos = view.twist === 0 ? 1 : Math.cos(t);
   const sin = view.twist === 0 ? 0 : Math.sin(t);
   const looks = { x: view.target.x + view.centre.x * cos + view.centre.y * sin, y: view.target.y - view.centre.x * sin + view.centre.y * cos };
+  const legacy = mviewOf(e) !== null;
   return [
     {
       centre: { x: (numOf(e, 10) - half.x) * paperMm, y: (numOf(e, 20) - half.y) * paperMm },
@@ -983,6 +998,18 @@ function viewportOf(e: Entry, ls: LayoutSource, half: Pt, mmModel: number, paper
       ...(clip ? { clip } : {}),
       tilted: Math.abs(view.direction.x) > 1e-9 || Math.abs(view.direction.y) > 1e-9 || view.direction.z <= 0,
       clipped: clipped && !clip,
+      style: numOf(e, 281, 0),
+      ...(legacy
+        ? {}
+        : {
+            view3d: {
+              target: { x: view.target.x * mmModel, y: view.target.y * mmModel, z: numOf(e, 37, 0) * mmModel },
+              direction: view.direction,
+              twist: view.twist,
+              centre: { x: view.centre.x * mmModel, y: view.centre.y * mmModel },
+              height: view.height * mmModel,
+            },
+          }),
     },
   ];
 }

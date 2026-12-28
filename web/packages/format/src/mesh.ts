@@ -105,6 +105,11 @@ export interface MeshModel<S = never> {
   warnings?: string[];
   /** a Rhino file's named views and its model viewports, which the importer saves as views */
   views?: { readonly named: readonly MeshView[]; readonly model: readonly MeshView[] };
+  /**
+   * the section planes the file holds flat (a SketchUp level plane): each the importer makes a horizontal section
+   * viewport of, at its height, looking down
+   */
+  sections?: readonly MeshSection[];
   /** the lights the file places, which the importer makes light objects of (meshLights.ts) */
   lights?: MeshLight[];
   /**
@@ -118,6 +123,12 @@ export interface MeshModel<S = never> {
    * a drawing opened from it that georeferencing (Document Settings > Georeferencing)
    */
   place?: { readonly latitude: number; readonly longitude: number; readonly north: number };
+}
+
+/** A flat section plane a file holds: its name and its height in millimetres (z up). */
+export interface MeshSection {
+  readonly name: string;
+  readonly height: number;
 }
 
 /** A camera read from a file, in millimetres, z up. */

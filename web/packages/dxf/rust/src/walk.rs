@@ -1515,7 +1515,20 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
         out = out.set("clip", Value::Arr(points));
     }
     let (dx, dy, dz) = view.direction;
-    Some(out.set("tilted", f64::abs(dx) > 1e-9 || f64::abs(dy) > 1e-9 || dz <= 0.0).set("clipped", clipped && !clip_given).into())
+    let mut out = out.set("tilted", f64::abs(dx) > 1e-9 || f64::abs(dy) > 1e-9 || dz <= 0.0).set("clipped", clipped && !clip_given).set("style", num_of(e, 281.0, 0.0));
+    // a view from the side or in 3D, for a hidden-line or shaded viewport (read.ts's view3d); an old file's MVIEW view has none
+    if crate::source::mview_of(e).is_none() {
+        out = out.set(
+            "view3d",
+            Obj::new()
+                .set("target", Obj::new().set("x", view.target.x * mm_model).set("y", view.target.y * mm_model).set("z", num_of(e, 37.0, 0.0) * mm_model))
+                .set("direction", Obj::new().set("x", view.direction.0).set("y", view.direction.1).set("z", view.direction.2))
+                .set("twist", view.twist)
+                .set("centre", Obj::new().set("x", view.centre.x * mm_model).set("y", view.centre.y * mm_model))
+                .set("height", view.height * mm_model),
+        );
+    }
+    Some(out.into())
 }
 
 /// read.ts's clipOutline: the outline of the paper entity with this handle, in paper units; None when it isn't a closed

@@ -101,7 +101,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid hatches come in filled, gradient ones as gradients (linear, cylinder and spherical; curved ones in their first colour), patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across: each line type the drawing has with the same dashes, or a new one named after the file's (a new drawing too).
-- Each layout (paper space) comes in as a sheet layer of its paper size, named after it, with its title block and notes, and its viewports as viewports onto the model at their scale, the layers frozen in them hidden there. A viewport turned on its paper stays turned, and one clipped to a shape is cropped to it. A viewport looking at the model in 3D is drawn as a plan, and the import says so.
+- Each layout (paper space) comes in as a sheet layer of its paper size, named after it, with its title block and notes, and its viewports as viewports onto the model at their scale, the layers frozen in them hidden there. A viewport turned on its paper stays turned, and one clipped to a shape is cropped to it. A viewport looking at the model from an angle is drawn as a plan, and the import says so, unless it is set to hidden line or shaded: then it is the model's hidden-line drawing from its view.
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
 - A DXF's or DWG's named views become saved views, each opening in 3D through its camera.
@@ -540,9 +540,10 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Texts come in as 2D text where they point, with their leader, in 12 point (SketchUp's own size isn't read). A text inside a component comes in at each place the component is placed, beside it.
 - Dimensions drawn in plan come in as 2D dimension drawings: the dimension line, its extension lines, a tick at each end and the length, in the model's own units (SketchUp 2021 and newer; millimetres for older files) or the dimension's own text. The ticks and the text keep their size on paper on a layer of any scale. A section plane standing upright comes in as a line across the model with its name and an arrow showing which way it faces.
 - Scenes and the view the model was saved in become saved views.
+- A section plane lying flat becomes a horizontal section viewport on a new sheet layer, cut at its height and looking down. An upright one comes in as a line on plan with an arrow.
 - A model placed with **Add Location** opens with its place and north as the drawing's georeferencing (**File › Document Settings › Georeferencing…**), unless the drawing already has one. Its shadow date and time aren't used.
 
-**Limits:** hidden geometry, screen texts (pinned to the window, not the model), dimensions that aren't drawn in plan and section planes lying flat are left out, and Rodeo says what it left out; radial dimensions aren't read. A dimension's length is shown as a decimal (SketchUp's architectural or fractional format isn't read). Arcs that are raised or tilted come in as lines.
+**Limits:** hidden geometry, screen texts (pinned to the window, not the model), dimensions that aren't drawn in plan are left out, and Rodeo says what it left out; radial dimensions aren't read. A dimension's length is shown as a decimal (SketchUp's architectural or fractional format isn't read). Arcs that are raised or tilted come in as lines.
 
 ### Archicad projects
 

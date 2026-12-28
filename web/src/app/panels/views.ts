@@ -17,6 +17,7 @@ import type { View } from "../view.ts";
 import { DISPLAY_MODES } from "../displayModes.ts";
 import { settle } from "../motion.ts";
 import { newDrawingSince } from "./common.ts";
+import { clipOf, parseSavedClip, type SavedClip } from "./savedClip.ts";
 
 const STORAGE_PREFIX = "openvwx.views.";
 /** how long a single click waits for a second one (a double-click renames instead of opening) */
@@ -39,6 +40,8 @@ interface SavedView {
   classes: Record<string, Visibility>;
   /** the 3D view's camera, for a view saved while it showed */
   camera?: SavedCamera;
+  /** the clip cube, when the view was saved in 3D or with the cube on: opening the view sets the cube to it; left out, the cube is left as it is */
+  clip?: SavedClip;
 }
 
 export interface SavedCamera {
@@ -149,6 +152,7 @@ function parseView(raw: unknown): SavedView | null {
     layers: visibilityMap(r.layers),
     classes: visibilityMap(r.classes),
     camera: parseCamera(r.camera),
+    clip: parseSavedClip(r.clip),
   };
 }
 
@@ -201,7 +205,7 @@ export interface SavedViews {
    * adds a view that opens in 3D through `camera` (a named view read from a file), at the end; with `classes` (by name) it
    * also shows and hides those classes when opened, and leaves the others and the layers as they are
    */
-  addCamera(name: string, camera: SavedCamera, classes?: Readonly<Record<string, Visibility>>): void;
+  addCamera(name: string, camera: SavedCamera, classes?: Readonly<Record<string, Visibility>>, clip?: SavedClip): void;
   /** calls `fn` whenever the list changes (a view saved, renamed, deleted, or another drawing's list loaded); returns what stops it */
   onChange(fn: () => void): () => void;
 }
@@ -260,8 +264,12 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
     const doc = store.session?.doc;
     const layers = doc?.layers() ?? [];
     const classes = doc?.classes() ?? [];
+    const cam = camera();
+    // the clip cube is kept when it is on, and for a 3D view (off too), so that opening the view sets it either way
+    const clip = cam || store.viz3d.clip.on ? clipOf(store.viz3d.clip) : undefined;
     return {
-      camera: camera(),
+      camera: cam,
+      clip,
       name,
       cx: view.cx,
       cy: view.cy,
@@ -311,6 +319,7 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
       });
     } else if (store.view3d) ctx?.show2d();
     glide(view, () => view.setCenterAndScale(v.cx, v.cy, v.scale));
+    if (v.clip) setViz({ clip: clipOf(v.clip) });
     store.layerMode = v.layerMode;
     store.classMode = v.classMode;
     if (v.activeLayerId && layers.some((l) => l.id === v.activeLayerId)) setActiveLayer(v.activeLayerId);
@@ -479,11 +488,12 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
         return [{ name: v.name, eye: c.position, target: c.target, angle: across }];
       }),
     views3d: () => views.flatMap((v) => (v.camera ? [{ name: v.name, camera: v.camera }] : [])),
-    addCamera: (name, cam, classes) => {
+    addCamera: (name, cam, classes, clip) => {
       if (!store.session) return;
       const index = new Map((store.session.doc.classes() ?? []).map((c) => [c.name, c.index]));
       const shown = classes ? Object.entries(classes).flatMap(([n, v]): [string, Visibility][] => (index.has(n) ? [[String(index.get(n)), v]] : [])) : [];
-      views.push({ ...capture(name), camera: cam, ...(shown.length ? { restoreVisibility: true, layers: {}, classes: Object.fromEntries(shown) } : {}) });
+      // an imported view keeps only the clip it was given: the cube as it stands is not the file's
+      views.push({ ...capture(name), camera: cam, clip, ...(shown.length ? { restoreVisibility: true, layers: {}, classes: Object.fromEntries(shown) } : {}) });
       persist();
       render();
     },

@@ -43,7 +43,7 @@
 import earcut from "earcut";
 import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Dimension, type Edge, type Face, type Material, type SectionPlane, type SkpModel, type TextEntity, type Vertex } from "openskp";
 import { type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart, type MeshTexture, type MeshView, flatFaces, flatUvs } from "@rodeo.build/format";
+import { type MeshLine, type MeshPart, type MeshSection, type MeshTexture, type MeshView, flatFaces, flatUvs } from "@rodeo.build/format";
 import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 import { sceneClasses, skpView } from "./skpViews.ts";
 
@@ -610,6 +610,8 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     return out;
   };
   let plan: { min: number[]; max: number[] } | null | undefined;
+  /** the flat section planes, in millimetres: the importer makes each a horizontal section viewport */
+  const sections: MeshSection[] = [];
   /** the model's extent in plan, read once */
   const planExtent = (): { min: number[]; max: number[] } | null => {
     if (plan === undefined) {
@@ -631,6 +633,13 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       return;
     }
     const normal = normalUnder([pa, pb, pc], m);
+    // a plane lying flat is a horizontal section viewport the importer makes, at its height, looking down as a plan does
+    // (which side of a plane SketchUp cuts away from its normal is not confirmed: docs/formats/skp.md)
+    if (Math.abs(normal[2]) >= Math.cos(LEVEL)) {
+      const P0 = placedPoint([(-pd * pa) / k, (-pd * pb) / k, (-pd * pc) / k], m);
+      sections.push({ name: p.name || p.label || "Section plane", height: P0[2] * MM });
+      return;
+    }
     if (Math.abs(normal[2]) > Math.sin(LEVEL)) {
       skip("section plane not upright");
       return;
@@ -731,6 +740,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     frame: { mm: MM, yUp: false },
     tree: { symbols, top },
     ...(named.length ? { views: { named, model: [] } } : {}),
+    ...(sections.length ? { sections } : {}),
     ...(textures.length ? { textures } : {}),
     ...(hiddenTags.size ? { hiddenTags: [...hiddenTags] } : {}),
     ...(location ? { location } : {}),

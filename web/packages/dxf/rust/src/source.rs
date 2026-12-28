@@ -191,7 +191,7 @@ pub fn viewport_view(e: &Entry) -> ViewportView {
 }
 
 /// read.ts's mviewOf: the extended data groups after "MVIEW" up to the next application's, of a VIEWPORT with no view height.
-fn mview_of(e: &Entry) -> Option<&[Pair]> {
+pub fn mview_of(e: &Entry) -> Option<&[Pair]> {
     if e.pairs.iter().any(|p| p.code == 45.0) {
         return None;
     }
