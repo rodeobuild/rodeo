@@ -28,6 +28,7 @@
 import earcut from "earcut";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
 import type { Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
+import { edgeRuns, type OutlineCurves, outlineCurves } from "@rodeo.build/vwx/geometry";
 import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "@rodeo.build/vwx/scene3d";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, primePrisms, type Prism } from "./prism.ts";
@@ -1246,11 +1247,21 @@ function writeFlat(rhino: Rhino, objects: ReturnType<File3dm["objects"]>, f: Fla
       case "rect":
       case "polygon":
       case "polyline": {
-        for (const ring of s.closed ? ringsOf(s.points) : [s.points]) {
+        const curves = outlineCurves(s);
+        if (curves && (!s.closed || ringsOf(s.points).length === 1)) {
+          writeCurves(rhino, objects, curves, s.closed, at, attrs);
+          break;
+        }
+        // an outline with hidden edges (a hatch's strokes, say) is a polyline for each run of the others
+        const runs = s.hidden?.length ? edgeRuns(s.points, s.hidden, s.closed) : null;
+        const rings = runs ? runs.map((run) => (run.closed ? [...run.points, run.points[0]] : run.points)) : s.closed ? ringsOf(s.points) : [s.points];
+        for (const ring of rings) {
           // a point repeated straight after itself makes a polyline Rhino calls bad (a contour through a corner at its level)
           const pts = ring.map(at).filter((p, i, all) => i === 0 || !samePoint(p, all[i - 1]));
-          if (s.closed && pts.length > 1 && samePoint(pts[0], pts[pts.length - 1])) pts.pop();
-          if (s.closed && pts.length) pts.push([...pts[0]]);
+          if (s.closed && !runs) {
+            if (pts.length > 1 && samePoint(pts[0], pts[pts.length - 1])) pts.pop();
+            if (pts.length) pts.push([...pts[0]]);
+          }
           if (pts.length >= 2) objects.addPolyline(pts, attrs);
         }
         break;
@@ -1271,6 +1282,37 @@ function writeFlat(rhino: Rhino, objects: ReturnType<File3dm["objects"]>, f: Fla
     }
   } finally {
     free(attrs);
+  }
+}
+
+/** A polyline that bends, as one curve of its lines, arcs and quadratic curves end to end. */
+function writeCurves(rhino: Rhino, objects: ReturnType<File3dm["objects"]>, curves: OutlineCurves, closed: boolean, at: (p: Pt) => number[], attrs: ObjectAttributes): void {
+  const whole = new rhino.PolyCurve();
+  try {
+    let from = curves.from;
+    const line = (to: Pt): void => {
+      if (from.x === to.x && from.y === to.y) return;
+      const edge = new rhino.Line(at(from), at(to));
+      whole.appendLine(edge);
+      free(edge);
+    };
+    for (const { to, quad, arc } of curves.pieces) {
+      if (arc) {
+        const mid = arc.a0 + arc.sweep / 2;
+        const bend = rhino.Arc.createFromPoints(at(from), at({ x: arc.centre.x + arc.r * Math.cos(mid), y: arc.centre.y + arc.r * Math.sin(mid) }), at(to));
+        whole.appendArc(bend);
+        free(bend);
+      } else if (quad) {
+        const bend = rhino.NurbsCurve.create(false, 2, [at(from), at(quad), at(to)]);
+        whole.appendCurve(bend);
+        free(bend);
+      } else line(to);
+      from = to;
+    }
+    if (closed) line(curves.from);
+    objects.addCurve(whole, attrs);
+  } finally {
+    free(whole);
   }
 }
 

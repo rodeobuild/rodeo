@@ -115,6 +115,8 @@ export type RhinoMeshFile = MeshFile & {
 const MAX_NEST = 8;
 /** Samples taken along a curve that is neither a line, a polyline nor an arc. */
 const CURVE_SAMPLES = 128;
+/** Degrees between the points of an arc that comes in as points (in a joined curve, or standing off the plan). */
+const ARC_STEP = 4;
 /** The text height a text without one is given (mm). */
 const DEFAULT_TEXT_MM = 2.5;
 /** Rhino's text dot size when it gives none (points). */
@@ -1257,9 +1259,37 @@ function spatialPoints(s: Scan, c: Curve): number[][] {
       }
     }
   }
+  return sampledPoints(s, c);
+}
+
+/**
+ * A curve that is no line or polyline as points along it. A joined curve is its pieces' points in turn, so the corners
+ * between them are kept, and an arc has a point every 4 degrees at most.
+ */
+function sampledPoints(s: Scan, c: Curve): number[][] {
+  const r = s.rhino;
+  if (c instanceof r.PolyCurve && c.segmentCount > 1 && !c.hasGap) {
+    const pts: number[][] = [];
+    for (let i = 0; i < c.segmentCount; i++) {
+      const piece = c.segmentCurve(i);
+      if (!piece) return evenPoints(c, CURVE_SAMPLES);
+      const own = spatialPoints(s, piece);
+      free(piece);
+      for (let k = i ? 1 : 0; k < own.length; k++) pts.push(own[k]);
+    }
+    return pts;
+  }
+  const arc = c.isArc() ? (c.tryGetArc() as Arc | null) : null;
+  if (!arc) return evenPoints(c, CURVE_SAMPLES);
+  const steps = Math.max(2, Math.ceil(Math.abs(arc.angleDegrees) / ARC_STEP));
+  free(arc);
+  return evenPoints(c, steps);
+}
+
+function evenPoints(c: Curve, steps: number): number[][] {
   const [t0, t1] = c.domain;
   const pts: number[][] = [];
-  for (let i = 0; i <= CURVE_SAMPLES; i++) pts.push(c.pointAt(t0 + ((t1 - t0) * i) / CURVE_SAMPLES));
+  for (let i = 0; i <= steps; i++) pts.push(c.pointAt(t0 + ((t1 - t0) * i) / steps));
   return pts;
 }
 
@@ -1860,10 +1890,7 @@ function curveShape(s: Scan, c: Curve): NewShape | null {
       }
     }
   }
-  const [t0, t1] = c.domain;
-  const pts: number[][] = [];
-  for (let i = 0; i <= CURVE_SAMPLES; i++) pts.push(c.pointAt(t0 + ((t1 - t0) * i) / CURVE_SAMPLES));
-  return polylineShape(s, pts, c.isClosed);
+  return polylineShape(s, sampledPoints(s, c), c.isClosed);
 }
 
 /** A polyline in plan; a closed one drops the point that repeats its first. */
