@@ -3,7 +3,7 @@
 //   node_modules/.bin/tsx --expose-gc src/app/sheetFit.check.ts
 
 import type { BBox } from "@rodeo.build/vwx";
-import { firstFreeSpot, fitsPaper, largestFittingScale, typedScale, usualScales } from "./sheetFit.ts";
+import { firstFreeSpot, spotOnSheet, fitsPaper, largestFittingScale, typedScale, usualScales } from "./sheetFit.ts";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -50,6 +50,17 @@ ok(s2 !== null && s2.x - 60 >= 20 - 1e-6, "left half taken: the spot is clear of
 // placing: a row below when the row above is full
 const s3 = firstFreeSpot(tabloid, [box(-215, 60, 215, 139)], 60, 40, 20, { x: 0, y: 100 });
 ok(s3 !== null && s3.y + 40 <= 60 - 20 + 1e-6, "the next free spot is below the full row");
+
+// a new viewport among what the sheet holds: a border round the page takes no room, a viewport that size does
+const border = { box: box(-210, -134, 210, 134), viewport: false };
+const alone = spotOnSheet(tabloid, [border], 60, 40, 20);
+ok(alone.x === 0 && alone.y === 0, "a sheet with only its border: the page's middle");
+const beside = spotOnSheet(tabloid, [border, { box: box(-60, -40, 60, 40), viewport: true }], 50, 40, 20);
+ok(beside.x === 130 && beside.y === 0, `beside the first, inside the border (${beside.x}, ${beside.y})`);
+const below = spotOnSheet(tabloid, [border, { box: box(-190, 20, 190, 120), viewport: true }], 60, 40, 20);
+ok(fitsPaper(below, 60, 40, tabloid) && below.y + 40 <= 0, `under a wide one, on the page (${below.x}, ${below.y})`);
+const full = spotOnSheet(tabloid, [{ box: box(-210, -134, 210, 134), viewport: true }], 60, 40, 20);
+ok(full.x === 210 + 20 + 60, "a sheet full of one viewport: right of it, as before");
 
 console.log(failed === 0 ? "all checks passed" : `${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

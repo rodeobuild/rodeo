@@ -45,6 +45,8 @@ interface CheckField extends FieldBase {
 interface TextField extends FieldBase {
   readonly kind: "text";
   readonly value: string;
+  /** what an empty field stands for, shown in it faintly */
+  readonly placeholder?: string;
 }
 
 interface ChoiceField extends FieldBase {
@@ -143,7 +145,7 @@ export async function toolPrefs(
     }
     if (f.kind === "text") {
       // a name is typed in full: on a finger it takes the choice lists' width (touch.css)
-      const input = h("input", { cls: "menu-dialog-input prefs-text", value: f.value, attrs: { type: "text", "aria-label": f.label } });
+      const input = h("input", { cls: "menu-dialog-input prefs-text", value: f.value, attrs: { type: "text", "aria-label": f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}) } });
       place(field(f.label, input, ""));
       reads.set(f.key, () => ({ value: input.value.trim() }));
       continue;

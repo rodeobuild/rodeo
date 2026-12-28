@@ -46,7 +46,7 @@ export async function createMultipleViewportsDialog(): Promise<void> {
     LABEL,
     [
       // blank: the largest usual scale the set fits on the sheet's page
-      { kind: "text", key: "scale", label: "Viewport Scale 1:", value: "" },
+      { kind: "text", key: "scale", label: "Viewport Scale 1:", value: "", placeholder: "Fit" },
       {
         kind: "choice",
         key: "method",

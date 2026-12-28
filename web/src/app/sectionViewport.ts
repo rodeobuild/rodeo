@@ -14,8 +14,7 @@ import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./comman
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { unionBBox } from "@rodeo.build/geom/geom";
-import { firstFreeSpot } from "./sheetFit.ts";
+import { spotOnSheet } from "./sheetFit.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { drawingLabel } from "@rodeo.build/stage/markerShapes";
@@ -88,14 +87,6 @@ function lineSource(): Source | string {
   return { ...src, look: side > 0 ? "left" : side < 0 ? "right" : null, number };
 }
 
-/** What's on a sheet already, together. */
-function sheetBox(sheetId: string): BBox | null {
-  const scene = appContext()?.scene;
-  let box: BBox | null = null;
-  for (const e of scene?.topLevelEntries(sheetId, null) ?? []) if (e.bbox) box = unionBBox(box, e.bbox);
-  return box;
-}
-
 /** The design layers a new section cuts: those the 3D view shows, or the visible ones. */
 export function sectionLayers(): string[] {
   const session = store.session;
@@ -126,19 +117,20 @@ export function sectionHalves(box: BBox, scale: number): { halfW: number; halfH:
   return { halfW: (box.x1 - box.x0) / 2 / scale + MARGIN_MM, halfH: (box.y1 - box.y0) / 2 / scale + MARGIN_MM };
 }
 
-/** Where a new viewport goes on a sheet: right of what it holds already, tops level; at its origin when it's empty (or new). */
+/** Vectorworks' viewport object type. */
+const VIEWPORT_TYPE = 122;
+
+/**
+ * Where a new viewport goes on a sheet: right of what it holds already, tops level, while that is on the page; else the
+ * first free spot on it; at its origin when it's empty (or new). A title block or border round the page takes no room.
+ */
 export function nextSpot(sheetId: string | null, halfW: number, halfH: number): Pt {
-  const busy = sheetId === null ? null : sheetBox(sheetId);
-  if (!busy || sheetId === null) return { x: 0, y: 0 };
-  const right = { x: busy.x1 + GAP_MM + halfW, y: busy.y1 - halfH };
-  // off the page: the first free spot on it (sheetFit.ts), else the spot right of the busy box, as before
-  const session = store.session;
-  const layer = session?.doc.layers().find((l) => l.id === sheetId);
-  const paper = layer?.page ?? (session ? defaultSheetPage(session.doc.info.units) : null);
-  if (!paper) return right;
-  const occupied: BBox[] = [];
-  for (const e of appContext()?.scene.topLevelEntries(sheetId, null) ?? []) if (e.bbox) occupied.push(e.bbox);
-  return firstFreeSpot(paper, occupied, halfW, halfH, GAP_MM, right) ?? right;
+  const doc = store.session?.doc;
+  if (sheetId === null || !doc) return { x: 0, y: 0 };
+  const paper = doc.layers().find((l) => l.id === sheetId)?.page ?? defaultSheetPage(doc.info.units);
+  const held: { box: BBox; viewport: boolean }[] = [];
+  for (const e of appContext()?.scene.topLevelEntries(sheetId, null) ?? []) if (e.bbox) held.push({ box: e.bbox, viewport: doc.object(e.id)?.type === VIEWPORT_TYPE });
+  return spotOnSheet(paper, held, halfW, halfH, GAP_MM);
 }
 
 /** What a section viewport is: its drawing, scale, middle on the sheet, the plan point it's of, its name, and the drawing label under it if any. */

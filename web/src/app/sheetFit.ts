@@ -47,6 +47,26 @@ export function typedScale(text: string): number | null {
   return n > 0 ? n : null;
 }
 
+/** How much of the page's width and height something that isn't a viewport spans to be a border or title block round it. */
+const BORDER_SPAN = 0.7;
+/** How far inside a border's edge its line, or the page's own margin, keeps a viewport, mm. */
+const BORDER_MM = 10;
+
+/**
+ * Where a new viewport of these half sizes goes among what a sheet `held`: right of it all with the tops level, else the
+ * first free spot on the page, else right of it all even so. The page's middle when it holds nothing but its border.
+ */
+export function spotOnSheet(paper: PaperSize, held: readonly { readonly box: BBox; readonly viewport: boolean }[], halfW: number, halfH: number, gap: number): Pt {
+  const border = (b: BBox): boolean => b.x1 - b.x0 >= BORDER_SPAN * paper.width && b.y1 - b.y0 >= BORDER_SPAN * paper.height;
+  const boxes = held.filter((h) => h.viewport || !border(h.box)).map((h) => h.box);
+  if (!boxes.length) return { x: 0, y: 0 };
+  const inside = boxes.length < held.length ? { width: paper.width - 2 * BORDER_MM, height: paper.height - 2 * BORDER_MM } : paper;
+  const x1 = boxes.reduce((x, b) => Math.max(x, b.x1), -Infinity);
+  const y1 = boxes.reduce((y, b) => Math.max(y, b.y1), -Infinity);
+  const right = { x: x1 + gap + halfW, y: y1 - halfH };
+  return firstFreeSpot(inside, boxes, halfW, halfH, gap, right) ?? right;
+}
+
 /** Whether two rectangles overlap once `a` is grown by `gap` on every side. */
 function overlapsWithGap(a: BBox, b: BBox, gap: number): boolean {
   return a.x0 - gap < b.x1 && b.x0 < a.x1 + gap && a.y0 - gap < b.y1 && b.y0 < a.y1 + gap;
