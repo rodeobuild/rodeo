@@ -19,7 +19,7 @@
 // AC3D is y up. It has no units, so `frame` is left unset: the program reading it takes its default for a file that does not say.
 // The points are not turned or mirrored.
 
-import { baseKey, decodeText, triangulate, type MeshModel, type MeshPart, type MeshPartDraft, type MeshTexture, type Point3 as Pt, flatPart } from "@rodeo.build/format";
+import { baseKey, cloudStride, decodeText, triangulate, type MeshCloud, type MeshLine, type MeshModel, type MeshPart, type MeshPartDraft, type MeshTexture, type Point3 as Pt, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 type Vec = [number, number, number];
@@ -259,14 +259,30 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
     return textures.length - 1;
   };
 
+  // the lines (AC3D's closed and open line surfaces) and, for a file of vertices alone, its points
+  const lines: MeshLine[] = [];
+  const points: number[] = [];
+  let anySurface = false;
   const walk = (o: Obj, parent: Xf) => {
     const xf = compose(parent, { m: o.rot, t: o.loc });
     if (o.type === "light") skipped.light = (skipped.light ?? 0) + 1;
     if (o.type === "poly") {
       const buckets = new Map<string, { part: MeshPartDraft; mat: number; texture?: number }>();
+      if (o.surfs.length === 0) for (const v of o.verts) points.push(...apply(xf, v as Pt));
       for (const s of o.surfs) {
+        anySurface = true;
         if (surfaceKind(s.flags) === "line") {
-          skipped.line = (skipped.line ?? 0) + 1;
+          if (s.refs.length < 2) {
+            skipped.line = (skipped.line ?? 0) + 1;
+            continue;
+          }
+          const pts = s.refs.map((r) => {
+            const v = o.verts[r.v];
+            if (!v) throw new Error(`object "${o.name}" refers to vertex ${r.v}, but has ${o.verts.length}`);
+            return apply(xf, v as Pt);
+          });
+          // flags & 3: 1 a closed line, 2 an open one
+          lines.push({ points: pts.flatMap((p) => [p[0], p[1], p[2]]), closed: (s.flags & 3) === 1 });
           continue;
         }
         if (s.refs.length < 3) {
@@ -312,7 +328,29 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   const identity: Xf = { m: [...IDENT] as Mat, t: [0, 0, 0] };
   for (const r of roots) walk(r, identity);
 
-  if (parts.length === 0) throw new Error("the AC3D file has no polygon faces to draw");
+  // a file of vertices alone (no surfaces at all): a point cloud, as an OBJ or PLY of vertices alone is
+  const clouds: MeshCloud[] = [];
+  if (!anySurface && points.length) {
+    const nv = points.length / 3;
+    const stride = cloudStride(nv);
+    if (stride > 1) warnings.push(`kept 1 in ${stride} of the ${nv.toLocaleString("en")} points`);
+    const kept = Math.ceil(nv / stride);
+    const xyz = new Float64Array(kept * 3);
+    for (let k = 0; k < kept; k++) for (let a = 0; a < 3; a++) xyz[3 * k + a] = points[3 * k * stride + a]!;
+    clouds.push({ tag: "Points", xyz });
+  }
+  if (parts.length === 0 && lines.length === 0 && clouds.length === 0) throw new Error("the AC3D file has no polygon faces to draw");
+  if (lines.length || clouds.length) {
+    // lines and clouds have no place in the flat parts: the file's model is a tree, its faces on its top
+    const top = { parts: [], groups: [], instances: [], ...(lines.length ? { lines } : {}), ...(clouds.length ? { clouds } : {}) };
+    return {
+      parts: [],
+      skipped,
+      tree: { symbols: [], top: { ...top, parts } },
+      ...(textures.length ? { textures } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    } as MeshModel;
+  }
   return {
     parts,
     skipped,

@@ -60,10 +60,10 @@ const bb = bounds(nested);
 check(near(bb[0]![0], 9.5) && near(bb[0]![1], 10.5), `nested: x 9.5..10.5 after the group's loc (got ${bb[0]!.join("..")})`);
 check(near(bb[1]![0], 4.5) && near(bb[1]![1], 5.5), `nested: y 4.5..5.5, rotated 90 and lifted 5 (got ${bb[1]!.join("..")})`);
 
-// 3. a line surface (SURF 0x21: a closed line) is counted, not drawn; a light object is counted
+// 3. a line surface (SURF 0x21: a closed line) is a tree line, not a face; a light object is counted
 const withLine = readAc3d(enc(`${header}OBJECT world\nkids 2\nOBJECT light\nname "light"\nkids 0\nOBJECT poly\nnumvert 4\n-1 0.5 0\n1 0.5 0\n1 -0.5 0\n-1 -0.5 0\nnumsurf 2\nSURF 0x21\nmat 0\nrefs 4\n3 0 0\n2 1 0\n1 1 1\n0 0 1\nSURF 0x10\nmat 0\nrefs 3\n0 0 0\n1 0 0\n2 0 0\nkids 0\n`), "lines");
-check(withLine.skipped.line === 1 && withLine.skipped.light === 1, `lines and light counted (got ${JSON.stringify(withLine.skipped)})`);
-check(triCount(withLine) === 1, "the polygon surface beside the line is drawn (1 triangle)");
+check(withLine.skipped.line === undefined && withLine.skipped.light === 1 && (withLine.tree?.top.lines ?? []).length === 1, `a closed line is a tree line, a light counted (got ${JSON.stringify(withLine.skipped)})`);
+check((withLine.tree?.top.parts ?? []).reduce((a, p) => a + faceCount(p), 0) === 1, "the polygon surface beside the line is drawn (1 triangle)");
 
 // 4. a SURF 0x14 (the .acc sample's polygon flags) is a polygon
 const acc = readAc3d(enc(`${header}OBJECT poly\nnumvert 3\n0 0 0\n1 0 0\n0 1 0\nnumsurf 1\nSURF 0x14\nmat 0\nrefs 3\n0 0 0\n1 0 0\n2 0 0\nkids 0\n`), "acc");
