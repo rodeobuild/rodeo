@@ -54,6 +54,7 @@ name = "rodeo-alembic"
 version = "0.1.0"
 dependencies = [
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]
@@ -103,6 +104,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]
@@ -236,6 +238,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]
@@ -378,6 +381,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]
@@ -495,6 +499,7 @@ dependencies = [
  "rodeo-codecs",
  "rodeo-dxf",
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]
@@ -581,6 +586,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-subdiv"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-svg"
 version = "0.1.0"
 dependencies = [
@@ -612,6 +624,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]

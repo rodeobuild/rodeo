@@ -86,6 +86,7 @@ Code: none (the `.3ds` reader is `web/packages/3ds/src/read.ts`, not this one).
 
 ## Open questions
 
+- **TurboSmooth and MeshSmooth modifiers are not applied (2026-12-28).** The mesh opens as its cage; their level parameters were not looked for.
 - Reader fixes (2026-12-09, with the Rust port; the 3 public samples read and scan the same before and after): the skipped tally is a null-prototype record, so a class named `constructor` counts from 0 rather than from Object's own function; a Text object's string is built in pieces, as `String.fromCharCode(...bytes)` on a string past about 100,000 characters threw a RangeError.
 - Placement: settled from BlenderMax. The stored 0x096A/B/C is the object offset (pivot), applied to the mesh vertices (`object_offset`, `build_object`). A node's own placement is its key-0 Position/Rotation/Scale controller (class 0x2005) at time 0, evaluated in `maxControllers.ts`; world = parent world × controller, vertices = world × pivot × v. Splines skip the pivot (BlenderMax's `create_shape_object`). Checked 2026-12-07 in the browser against the author's render on OpenGameArt: the house stands on its posts with the stairs, roof, palm, rock and plants where the render has them.
 - Colour: Batak's parts with a Physical material take its base colour; the rest have Multi/Sub-Object materials or none and come in uncoloured. The node's wire colour (shown in the viewport when a node has no material) is not found yet; reading it would give every node some colour.

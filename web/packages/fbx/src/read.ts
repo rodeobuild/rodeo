@@ -19,6 +19,7 @@
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // write.ts writes.
 
+import { SMOOTH_MAX_FACES, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, faceCount, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { inflate } from "@rodeo.build/codecs";
@@ -746,6 +747,48 @@ function colourOf(material: Node | undefined): { r: number; g: number; b: number
 }
 
 /** The meshes of the objects, placed and split by material. */
+/** How FBX's crease, 0 to 1, counts in levels of subdivision (Blender's squares it before writing it): 1 is sharp for good. */
+const sharpness = (v: number): number => (v >= 1 ? Infinity : v > 0 ? v * 10 : 0);
+
+/**
+ * The smoothing a mesh record asks for, when the file shows it smoothed: Smoothness 2 (cage and smooth) or 3 (smooth)
+ * with a preview level, and a boundary rule of 1 (corners stay) or 2 (corners round). ZBrush writes the same with rule
+ * 0 on meshes it shows as they are, so those stay their cage.
+ */
+function smoothingOf(g: Node): { levels: number; keepCorners: boolean } | null {
+  const value = (name: string): number => Number(pick(g.children, name)?.props[0] ?? 0);
+  const rule = value("BoundaryRule");
+  const levels = value("PreviewDivisionLevels");
+  return value("Smoothness") >= 2 && levels >= 1 && rule >= 1 ? { levels, keepCorners: rule === 1 } : null;
+}
+
+/** A mesh record's creases: its edges' (named by their place in the polygon list) and its points'. */
+function sharpOf(g: Node, pvi: ArrayLike<number>): { creases: [number, number, number][]; corners: [number, number][] } {
+  const creases: [number, number, number][] = [];
+  const corners: [number, number][] = [];
+  const edges = listOf(g, "Edges");
+  const byEdge = listOf(pick(g.children, "LayerElementEdgeCrease"), "EdgeCrease");
+  if (edges && byEdge?.some((v) => v > 0)) {
+    // each place's polygon's first place
+    const start: number[] = [];
+    for (let k = 0, first = 0; k < pvi.length; k++) {
+      start.push(first);
+      if (pvi[k] < 0) first = k + 1;
+    }
+    const vertex = (k: number): number => (pvi[k] < 0 ? -pvi[k] - 1 : pvi[k]);
+    for (let e = 0; e < edges.length; e++) {
+      const k = edges[e];
+      const s = sharpness(byEdge[e]);
+      if (s && Number.isInteger(k) && k >= 0 && k < pvi.length) creases.push([vertex(k), vertex(pvi[k] < 0 ? start[k] : k + 1), s]);
+    }
+  }
+  const byPoint = listOf(pick(g.children, "LayerElementVertexCrease"), "VertexCrease");
+  byPoint?.forEach((v, i) => {
+    if (sharpness(v)) corners.push([i, sharpness(v)]);
+  });
+  return { creases, corners };
+}
+
 function meshesOf(records: Node[]): MeshFile {
   const top = legacyScene(records) ?? records;
   const objects = pick(top, "Objects")?.children ?? [];
@@ -1003,6 +1046,9 @@ function meshesOf(records: Node[]): MeshFile {
     return out;
   };
 
+  // the faces the file's smoothed meshes may still have
+  let room = SMOOTH_MAX_FACES;
+
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
   const readModel = (m: Node, frame: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[], lightOut: MeshLight[] | null): void => {
     const id = idOf(m);
@@ -1098,9 +1144,9 @@ function meshesOf(records: Node[]): MeshFile {
       // the material of a polygon: its entry in the index list, which the mapping says is one for all polygons, one per
       // polygon, one per corner (the first corner's entry), or one per vertex (the first corner's vertex's entry).
       // `at` holds each corner's place in the polygon list, which is also its place in a per-corner UV index
-      const emit = (idx: number[], poly: number, at: number[]): void => {
-        // (a corner that isn't a number, or is infinite, leaves no face to draw)
-      if (idx.length < 3 || idx.some((c) => c >= n || !Number.isFinite(pos[3 * c] + pos[3 * c + 1] + pos[3 * c + 2]))) return skip("bad face");
+      // (a corner that isn't a number, or is infinite, leaves no face to draw)
+      const lost = (idx: number[]): boolean => idx.length < 3 || idx.some((c) => c >= n || !Number.isFinite(pos[3 * c] + pos[3 * c + 1] + pos[3 * c + 2]));
+      const partOf = (idx: number[], poly: number, at: number[]): { part: MeshPartDraft; key: number } => {
         const slot = mapping === "AllSame" ? 0 : mapping === "ByPolygonVertex" ? at[0] : mapping === "ByVertice" || mapping === "ByVertex" ? idx[0] : poly;
         const key = !indexes || indexes.length === 0 ? -1 : Math.round(indexes[slot] ?? indexes[0]);
         let part = byMaterial.get(key);
@@ -1127,23 +1173,49 @@ function meshesOf(records: Node[]): MeshFile {
             uvReadOf.set(key, placedUvs(uvOf(set), tex));
           }
         }
+        return { part, key };
+      };
+      // a face's texture coordinates, two numbers a corner
+      const uvsOf = (key: number, idx: number[], at: number[]): number[] => {
+        const read = uvReadOf.get(key);
+        const flat: number[] = [];
+        for (let k = 0; k < idx.length; k++) {
+          const [u, v] = read ? read(at[k], idx[k]) : [0, 0];
+          flat.push(u, v);
+        }
+        return flat;
+      };
+      // a face into its part: its corners as `points` places them, and their texture coordinates
+      const put = (part: MeshPartDraft, corners: readonly (readonly number[])[], uvs: readonly number[] | null): void => {
         // a left-handed placement turns the corners round, and their texture coordinates with them
-        const turnAt = (k: number): number => (flip ? idx.length - 1 - k : k);
-        const order = idx.map((_, k) => idx[turnAt(k)]);
+        const turnAt = (k: number): number => (flip ? corners.length - 1 - k : k);
         const face: number[] = [];
-        for (const c of order) face.push(pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]);
+        for (let k = 0; k < corners.length; k++) {
+          const c = corners[turnAt(k)];
+          face.push(c[0], c[1], c[2]);
+        }
         part.faces.push(face);
         if (part.uvs) {
-          const read = uvReadOf.get(key);
           const flat: number[] = [];
-          for (let k = 0; k < idx.length; k++) {
-            const j = turnAt(k);
-            const [u, v] = read ? read(at[j], idx[j]) : [0, 0];
-            flat.push(u, v);
-          }
+          for (let k = 0; k < corners.length; k++) flat.push(uvs![2 * turnAt(k)], uvs![2 * turnAt(k) + 1]);
           part.uvs.push(flat);
         }
       };
+      const pointAt = (c: number): number[] => [pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]];
+      const emit = (idx: number[], poly: number, at: number[]): void => {
+        if (lost(idx)) return skip("bad face");
+        const { part, key } = partOf(idx, poly, at);
+        put(part, idx.map(pointAt), part.uvs ? uvsOf(key, idx, at) : null);
+      };
+      // a mesh the file shows smoothed is read whole first, then subdivided (@rodeo.build/geom/subdivide)
+      const smoothing = surface ? null : smoothingOf(g);
+      const cage: { idx: number[]; at: number[]; part: MeshPartDraft; key: number }[] = [];
+      const take = smoothing
+        ? (idx: number[], poly: number, at: number[]): void => {
+            if (lost(idx)) return skip("bad face");
+            cage.push({ idx, at, ...partOf(idx, poly, at) });
+          }
+        : emit;
       // polygons end at a negative index, which holds the last corner's index as ~i
       let corners: number[] = [];
       let places: number[] = [];
@@ -1156,11 +1228,34 @@ function meshesOf(records: Node[]): MeshFile {
           continue;
         }
         corners.push(-v - 1);
-        emit(corners, poly++, places);
+        take(corners, poly++, places);
         corners = [];
         places = [];
       }
       if (corners.length) skip("bad face");
+      if (smoothing && cage.length) {
+        const sides = cage.reduce((sum, f) => sum + f.idx.length, 0);
+        const levels = smoothLevels(sides, smoothing.levels, room);
+        if (!levels) {
+          skip("smooth mesh kept as its cage");
+          for (const f of cage) put(f.part, f.idx.map(pointAt), f.part.uvs ? uvsOf(f.key, f.idx, f.at) : null);
+        } else {
+          room -= sides * 4 ** (levels - 1);
+          const points: number[][] = [];
+          for (let c = 0; c < n; c++) points.push(pointAt(c));
+          const fine = subdivideMesh(
+            {
+              points,
+              faces: cage.map((f) => f.idx),
+              ...sharpOf(g, pvi),
+              keepCorners: smoothing.keepCorners,
+              uvs: cage.some((f) => f.part.uvs) ? cage.map((f) => (f.part.uvs ? uvsOf(f.key, f.idx, f.at) : f.idx.flatMap(() => [0, 0]))) : null,
+            },
+            levels,
+          );
+          fine.faces.forEach((f, k) => put(cage[fine.from[k]].part, f.map((c) => fine.points[c]), fine.uvs ? fine.uvs[k] : null));
+        }
+      }
       for (const p of byMaterial.values()) out.push(flatPart(p));
     }
   };

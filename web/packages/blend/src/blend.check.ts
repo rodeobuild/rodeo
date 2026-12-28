@@ -21,10 +21,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
+import { wasm } from "./index.ts";
 import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, nurbSurfacePoints, parseBlend } from "./read.ts";
 import type { Property } from "@rodeo.build/vwx/building";
 import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart, type MeshView, faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
+import { type MeshLine, type MeshPart, type MeshView, differ, faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -140,6 +141,8 @@ const DNA5: Record<string, [string, string][]> = {
   AttributeStorage: [["*dna_attributes", "Attribute"], ["dna_attributes_num", "int"]],
   Attribute: [["*name", "char"], ["data_type", "short"], ["domain", "int8_t"], ["storage_type", "int8_t"], ["_pad[4]", "char"], ["*data", "AttributeArray"]],
   AttributeArray: [["*data", "void"], ["*sharing_info", "void"], ["size", "int64_t"], ["is_single", "int8_t"], ["_pad[7]", "char"]],
+  ModifierData: [["*next", "ModifierData"], ["*prev", "ModifierData"], ["type", "int"], ["mode", "int"]],
+  SubsurfModifierData: [["modifier", "ModifierData"], ["subdivType", "short"], ["levels", "short"], ["boundarySmooth", "short"]],
 };
 const BASIC_SIZE: Record<string, number> = { char: 1, int8_t: 1, short: 2, int: 4, float: 4, int64_t: 8 };
 
@@ -211,7 +214,7 @@ class Bytes {
  * in blocks whose address ranges overlap, as Blender 5.0's writer can leave them: a reader must find each block by
  * its own address, not by a range that the other block also covers.
  */
-function blend5Cube(scale: number, overlap: boolean): Uint8Array {
+function blend5Cube(scale: number, overlap: boolean, subsurf?: { type?: number; mode?: number; subdivType?: number; levels: number }): Uint8Array {
   const base = 0xb53c0d3b5cc0000n;
   const at = (k: number): bigint => base + BigInt(k) * 0x10n;
   const A = {
@@ -290,8 +293,10 @@ function blend5Cube(scale: number, overlap: boolean): Uint8Array {
   add("OB\0\0", A.ob, (b) =>
     b.struct("Object", {
       id: { name: "OBCube" }, type: 1, data: A.me, size: [1, 1, 1], dscale: [1, 1, 1], quat: [1, 0, 0, 0], dquat: [1, 0, 0, 0],
+      modifiers: subsurf ? { first: at(17), last: at(17) } : {},
     }),
   );
+  if (subsurf) add("DATA", at(17), (b) => b.struct("SubsurfModifierData", { modifier: { type: subsurf.type ?? 1, mode: subsurf.mode ?? 1 }, subdivType: subsurf.subdivType ?? 0, levels: subsurf.levels }));
   add("ME\0\0", A.me, (b) =>
     b.struct("Mesh", {
       totvert: 8, totpoly: 6, totloop: 24, poly_offset_indices: A.poly,
@@ -351,6 +356,23 @@ for (const overlap of [false, true]) {
 }
 const scaled = parseBlend(blend5Cube(0.001, false));
 check(scaled.frame?.mm === 1, `a Blender 5.0 scene with a unit scale of 0.001 is 1 mm to a unit: ${scaled.frame?.mm}`);
+
+// a Subdivision Surface on in the viewport is applied at its viewport level, and no longer counted as left out
+{
+  await wasm.use(readFileSync(new URL("../blend.wasm", import.meta.url)));
+  for (const [what, modifier, faces, left] of [
+    ["at level 2", { levels: 2 }, 96, 0],
+    ["switched off in the viewport", { levels: 2, mode: 2 }, 6, 1],
+    ["that only splits faces (simple)", { levels: 2, subdivType: 1 }, 6, 1],
+    ["that is another modifier", { levels: 2, type: 5 }, 6, 1],
+  ] as const) {
+    const file = blend5Cube(1, false, modifier);
+    const m = parseBlend(file);
+    const d = differ(wasm.strict(0, [file]), m);
+    const got = m.parts.reduce((n, p) => n + faceCount(p), 0);
+    check(!d && got === faces && (m.skipped["unapplied modifier"] ?? 0) === left, `a cube with a Subdivision Surface ${what}: ${faces} faces, ${left} modifier left out, in both readers (got ${got}, ${JSON.stringify(m.skipped)}${d ? `, ${d}` : ""})`);
+  }
+}
 
 // ---- Blender's own files -----------------------------------------------------------------------
 
@@ -432,8 +454,30 @@ os.makedirs(OUT, exist_ok=True)
 TRUTH = {}
 
 
+def applied(ob):
+    # the Subdivision Surface the reader applies: the first modifier on in the viewport, when it is a Catmull-Clark one
+    m = next((m for m in ob.modifiers if m.show_viewport), None)
+    ok = m is not None and m.type == 'SUBSURF' and m.subdivision_type == 'CATMULL_CLARK' and m.levels >= 1
+    if ok:
+        # the reader places the refined points, not Blender's limit surface (in this run only; nothing is saved)
+        m.use_limit_surface = False
+    return m if ok else None
+
+
+def shown_mesh(ob):
+    # the mesh as the reader draws it: subdivided where a Subdivision Surface is applied, else the base mesh
+    if applied(ob) is None:
+        return ob.data
+    return ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+
+
 def bbox(ob):
     # the vertices the faces use: a loose vertex is not drawn, so it does not count
+    if applied(ob) is not None:
+        me = shown_mesh(ob)
+        wm = ob.matrix_world if ob.visible_get() else ob.matrix_basis
+        pts = [wm @ me.vertices[v].co for p in me.polygons for v in p.vertices]
+        return [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
     used = sorted({v for p in ob.data.polygons for v in p.vertices})
     # an object hidden in Blender is not evaluated, so its matrix_world is not synced in a background run: its basis is its place (no parent here)
     wm = ob.matrix_world if ob.visible_get() else ob.matrix_basis
@@ -550,7 +594,7 @@ def modifiers_of(ob):
         if m.type != 'NODES':
             return False
         return bpy.data.version < (2, 92, 0) or (bpy.data.version < (4, 1, 0) and m.node_group is not None and m.node_group.name == 'Auto Smooth')
-    return sum(1 for m in ob.modifiers if not added_on_load(m))
+    return sum(1 for m in ob.modifiers if not added_on_load(m) and m != applied(ob))
 
 
 def holders_of(scene):
@@ -890,7 +934,7 @@ def truth(scene):
             parts.append({"colour": entry["colour"], "texture": entry["texture"], "opacity": entry["opacity"], "uv": stats})
         group = holders.get(ob.name, "")
         objs[ob.name] = {
-            "faces": len(ob.data.polygons),
+            "faces": len(shown_mesh(ob).polygons),
             "bbox": bbox(ob),
             "parts": parts,
             "hidden": not ob.visible_get(),

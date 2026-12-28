@@ -95,6 +95,7 @@ Code: `web/packages/c4d/src/c4dMaterials.ts` (`c4dMaterials`, `c4dWrapperColours
 
 ## Open questions
 
+- **Subdivision Surface objects (1007455) are not applied (2026-12-28).** Their child opens as its cage. No file with one was at hand to find the level's parameter ids; the subdivision to use is `@rodeo.build/geom/subdivide`.
 - A primitive's subdivision counts (cube 1102 to 1104, sphere 1111, torus 1152 and 1153, cylinder 5006 and 5008, plane 1232 and 1233, cone 1133 and 1135) go straight into the grid loops, in read.ts and in the Rust: a file with a huge count (a made-up scene had 1e308) builds a mesh until memory runs out. A cap at what Cinema 4D itself allows would refuse it instead; not known: Cinema 4D's limits. Seen 2026-12-09 by the Rust port's check.
 - Handedness: z is negated on the strength of Cinema 4D's documented left-handed axes (x right, y up, z away from the viewer in the front view). No sample scene is asymmetric enough to prove it against its preview yet.
 - The array element types that still stop the walk (the stops are where the walk breaks, and each line says what was seen there):

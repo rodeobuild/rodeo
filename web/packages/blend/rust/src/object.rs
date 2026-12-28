@@ -5,6 +5,8 @@ use crate::read::{Reader, Ref, R};
 use crate::scene::*;
 pub(crate) use crate::scene::Item;
 use rodeo_format::js;
+use rodeo_subdiv::smooth_levels;
+use crate::mesh::{typed_len, CD_MEDGE};
 use rodeo_format::{Obj, Value};
 
 /// A mesh read for its parts: the corners' vertices, the faces' offsets and materials (read.ts's MeshData, in its arrays).
@@ -223,7 +225,9 @@ impl Reader<'_> {
             None => return Ok(()),
         };
         let modifiers = self.sub(ob, &["modifiers"])?;
-        if self.ptr(modifiers, &["first"])? != 0 {
+        let smooth = self.subsurf(ob)?;
+        // a Subdivision Surface that is applied here is not one left out; any other modifier still is
+        if self.ptr(modifiers, &["first"])? != 0 && !smooth.is_some_and(|s| s.alone) {
             self.leave("unapplied modifier");
         }
         let constraints = self.sub(ob, &["constraints"])?;
@@ -270,38 +274,98 @@ impl Reader<'_> {
         let nl = m.corners.len();
         // a colour attribute colours each face, except a face whose material shows a picture
         let colours = self.face_colours(me, &m)?;
-        for f in 0..m.faces {
-            let a = m.offsets[f];
-            let z = m.offsets[f + 1];
-            if z - a < 3 {
-                continue;
-            }
-            // a face's slot is clamped to the object's slots, as Blender clamps it on load
+        // a face's slot is clamped to the object's slots, as Blender clamps it on load
+        let key_of = |f: usize| -> u64 {
             let slot = match &m.mats {
-                Some(mats) if !slots.is_empty() => {
-                    let v = mats[f];
-                    (slots.len() as i64 - 1).min(0.max(v)) as usize
-                }
+                Some(mats) if !slots.is_empty() => (slots.len() as i64 - 1).min(0.max(mats[f])) as usize,
                 _ => 0,
             };
-            let key = if slots.is_empty() { 0 } else { slots[slot] };
-            let mut corners: Vec<f64> = Vec::new();
-            let mut ok = true;
-            let mut c = a;
-            while c < z {
-                let v = if c >= 0 && (c as usize) < m.corners.len() { m.corners[c as usize] } else { -1 };
-                if v < 0 || v as usize >= m.nv {
-                    ok = false;
+            if slots.is_empty() { 0 } else { slots[slot] }
+        };
+        let pairs_of = |f: usize, map: &[f64]| -> Vec<f64> {
+            let mut pairs = Vec::new();
+            for c in m.offsets[f]..m.offsets[f + 1] {
+                pairs.push(map[2 * c as usize]);
+                pairs.push(map[2 * c as usize + 1]);
+            }
+            pairs
+        };
+        // a face's corners as vertex numbers, or None for one that isn't whole
+        let ring_of = |f: usize| -> Option<Vec<usize>> {
+            let (a, z) = (m.offsets[f], m.offsets[f + 1]);
+            if z - a < 3 {
+                return None;
+            }
+            (a..z)
+                .map(|c| {
+                    let v = if c >= 0 && (c as usize) < m.corners.len() { m.corners[c as usize] } else { -1 };
+                    if v < 0 || v as usize >= m.nv { None } else { Some(v as usize) }
+                })
+                .collect()
+        };
+        let mut levels = 0.0;
+        let mut of: Vec<usize> = Vec::new();
+        let mut rings: Vec<Vec<usize>> = Vec::new();
+        if let Some(smooth) = smooth {
+            for f in 0..m.faces {
+                if let Some(ring) = ring_of(f) {
+                    of.push(f);
+                    rings.push(ring);
+                }
+            }
+            let sides: usize = rings.iter().map(|r| r.len()).sum();
+            levels = smooth_levels(sides as f64, smooth.levels, self.room);
+            if levels != 0.0 {
+                self.room -= sides as f64 * 4f64.powf(levels - 1.0);
+            } else if sides != 0 {
+                self.leave("smooth mesh kept as its cage");
+            }
+        }
+        // the faces to put, each with the face of the mesh it is, its corners and, when smoothed, its (u, v)
+        let mut fine: Option<(rodeo_subdiv::Mesh, Vec<usize>)> = None;
+        if levels != 0.0 {
+            let mut textured = false;
+            for &f in &of {
+                if self.textured(key_of(f), &mut |s: &mut Reader| uv_bool(s, &mut uv, me, nl))? {
+                    textured = true;
                     break;
                 }
-                let vu = v as usize;
-                corners.push(wv[3 * vu]);
-                corners.push(wv[3 * vu + 1]);
-                corners.push(wv[3 * vu + 2]);
-                c += 1;
             }
-            if !ok {
-                continue;
+            if textured {
+                uv_bool(self, &mut uv, me, nl)?;
+            }
+            let uvs = match (&uv.value, textured) {
+                (Some(map), true) => Some(of.iter().map(|&f| pairs_of(f, map)).collect()),
+                _ => None,
+            };
+            let (creases, corners) = self.creases_of(me, m.nv)?;
+            let mesh = rodeo_subdiv::Mesh {
+                points: (0..m.nv).map(|v| [wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]]).collect(),
+                faces: rings,
+                creases,
+                corners,
+                keep_corners: smooth.is_some_and(|s| s.keep_corners),
+                uvs,
+                from: Vec::new(),
+            };
+            fine = Some((rodeo_subdiv::subdivide(&mesh, levels), of));
+        }
+        let count = fine.as_ref().map_or(m.faces, |(mesh, _)| mesh.faces.len());
+        for k in 0..count {
+            let (f, ring) = match &fine {
+                Some((mesh, of)) => (of[mesh.from[k]], mesh.faces[k].clone()),
+                None => match ring_of(k) {
+                    Some(ring) => (k, ring),
+                    None => continue,
+                },
+            };
+            let key = key_of(f);
+            let mut corners: Vec<f64> = Vec::with_capacity(ring.len() * 3);
+            for &v in &ring {
+                match &fine {
+                    Some((mesh, _)) => corners.extend_from_slice(&mesh.points[v]),
+                    None => corners.extend_from_slice(&wv[3 * v..3 * v + 3]),
+                }
             }
             let own = match &colours {
                 Some(cols) => {
@@ -328,16 +392,11 @@ impl Reader<'_> {
             part.faces.push(&corners);
             // a textured part's (u, v) at each corner, in the face's corner order
             if let Some(uvs) = part.uvs.as_mut() {
-                let mut pairs: Vec<f64> = Vec::new();
-                if let Some(map) = &uv.value {
-                    let mut c = a;
-                    while c < z {
-                        let cu = c as usize;
-                        pairs.push(map[2 * cu]);
-                        pairs.push(map[2 * cu + 1]);
-                        c += 1;
-                    }
-                }
+                let pairs = match (&uv.value, &fine) {
+                    (Some(_), Some((mesh, _))) => mesh.uvs.as_ref().map_or_else(Vec::new, |u| u[k].clone()),
+                    (Some(map), None) => pairs_of(f, map),
+                    (None, _) => Vec::new(),
+                };
                 uvs.push(&pairs);
             }
         }
@@ -370,5 +429,116 @@ pub fn face_colour(colours: &[f64], f: usize) -> Option<Rgb> {
         None
     } else {
         Some(Rgb { r, g: colours[3 * f + 1], b: colours[3 * f + 2] })
+    }
+}
+
+/// ModifierData.type of a Subdivision Surface
+const MODIFIER_SUBSURF: f64 = 1.0;
+
+#[derive(Clone, Copy)]
+pub struct Subsurf {
+    pub levels: f64,
+    pub keep_corners: bool,
+    pub alone: bool,
+}
+
+/// How a crease of 0 to 1 counts in levels of sharpness (read.ts's sharp).
+fn sharp(c: f64) -> f64 {
+    if c >= 1.0 {
+        f64::INFINITY
+    } else if c > 0.0 {
+        c * c * 10.0
+    } else {
+        0.0
+    }
+}
+
+impl Reader<'_> {
+    /// read.ts's subsurf: the Subdivision Surface an object is shown with.
+    fn subsurf(&mut self, ob: Ref) -> R<Option<Subsurf>> {
+        let modifiers = self.sub(ob, &["modifiers"])?;
+        let mut addr = self.ptr(modifiers, &["first"])?;
+        let first = addr;
+        for _ in 0..64 {
+            if addr == 0 {
+                break;
+            }
+            let Some(md) = self.ref_of(addr, "ModifierData")? else { return Ok(None) };
+            let next = self.ptr(md, &["next"])?;
+            if js::to_int32(self.num(md, &["mode"])?) & 1 != 0 {
+                let sub = if self.num(md, &["type"])? == MODIFIER_SUBSURF { self.ref_of(addr, "SubsurfModifierData")? } else { None };
+                let Some(sub) = sub else { return Ok(None) };
+                if self.num(sub, &["subdivType"])? != 0.0 {
+                    return Ok(None);
+                }
+                let levels = self.num(sub, &["levels"])?;
+                let keep_corners = self.has(sub, &["boundarySmooth"]) && self.num(sub, &["boundarySmooth"])? == 1.0;
+                return Ok(if levels >= 1.0 { Some(Subsurf { levels, keep_corners, alone: addr == first && next == 0 }) } else { None });
+            }
+            addr = next;
+        }
+        Ok(None)
+    }
+
+    /// read.ts's creasesOf.
+    #[allow(clippy::type_complexity)]
+    fn creases_of(&mut self, me: Ref, nv: usize) -> R<(Vec<[f64; 3]>, Vec<[f64; 2]>)> {
+        let mut creases = Vec::new();
+        let mut corners = Vec::new();
+        let floats = |r: &Reader, name: &str, count: usize, data: &[&str]| -> R<Option<Vec<f64>>> {
+            let raw = match r.attribute(me, name, count as f64)? {
+                Some(raw) => Some(raw),
+                None => r.layer(me, data, name)?,
+            };
+            match raw {
+                Some(raw) if raw.len >= 4 * count => Ok(Some((0..count).map(|i| r.f32_at(raw.at + 4 * i)).collect::<R<Vec<f64>>>()?)),
+                _ => Ok(None),
+            }
+        };
+        if let Some(values) = floats(self, "crease_vert", nv, &["vdata", "vert_data"])? {
+            for (v, &c) in values.iter().enumerate() {
+                if sharp(c) != 0.0 {
+                    corners.push([v as f64, sharp(c)]);
+                }
+            }
+        }
+        let ne_f = if self.has(me, &["totedge", "edges_num"]) { self.num(me, &["totedge", "edges_num"])? } else { 0.0 };
+        if !(ne_f > 0.0) {
+            return Ok((creases, corners));
+        }
+        let ne = typed_len(ne_f)?;
+        let by_edge = floats(self, "crease_edge", ne, &["edge_data", "edata"])?;
+        let ev = match self.attribute(me, ".edge_verts", ne as f64)? {
+            Some(r) => Some(r),
+            None => self.layer(me, &["edge_data", "edata"], ".edge_verts")?,
+        };
+        if let (Some(by_edge), Some(ev)) = (&by_edge, ev) {
+            if ev.len >= 8 * ne {
+                let ends = self.ints(Some(ev), (2 * ne) as f64)?;
+                for (e, &c) in by_edge.iter().enumerate() {
+                    if sharp(c) != 0.0 {
+                        creases.push([ends[2 * e] as f64, ends[2 * e + 1] as f64, sharp(c)]);
+                    }
+                }
+                return Ok((creases, corners));
+            }
+        }
+        let medge_addr = self.opt_ptr(me, &["medge"])?;
+        let medge = if medge_addr != 0 { medge_addr } else { self.layer_ptr_of_type(me, &["edge_data", "edata"], CD_MEDGE)?.unwrap_or(0) };
+        if medge == 0 {
+            return Ok((creases, corners));
+        }
+        for e in 0..ne {
+            let rec = self.elem(medge, "MEdge", e)?;
+            let c = match &by_edge {
+                Some(b) => b[e],
+                None if self.has(rec, &["crease"]) => (js::to_int32(self.num(rec, &["crease"])?) & 255) as f64 / 255.0,
+                None => 0.0,
+            };
+            if sharp(c) != 0.0 {
+                creases.push([self.num(rec, &["v1"])?, self.num(rec, &["v2"])?, sharp(c)]);
+            }
+        }
+        Ok((creases, corners))
     }
 }

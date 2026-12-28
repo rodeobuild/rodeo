@@ -968,7 +968,7 @@ app.replaceChildren(dropEl, barEl, resultsEl);
 pingVisit();
 
 /** What a drawing or model names and is dropped with: no row of its own when there is one it can belong to. */
-const PART = /\.(bin|mtl|png|jpe?g|gif|webp|bmp|tga|tiff?)$/i;
+const PART = /\.(bin|mtl|png|jpe?g|gif|webp|ktx2|bmp|tga|tiff?)$/i;
 
 /** Adds the files dropped or chosen: each is a row, read in turn, and the first one picked shows its preview. */
 function addFiles(files: readonly File[]): void {

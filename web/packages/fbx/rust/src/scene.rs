@@ -9,6 +9,7 @@ use crate::nurbs::{tessellate_curve, tessellate_surface, Polyline, Tessellation}
 use crate::records::{as_text, number_of, string_of, string_or_empty, to_number_t, Node, Prop};
 use crate::texture::{uv_to_texture_map, Placement, UvMap};
 use rodeo_format::{js, Obj, Value};
+use rodeo_subdiv::{smooth_levels, subdivide, Mesh, SMOOTH_MAX_FACES};
 use std::collections::{HashMap, HashSet};
 
 /// read.ts's HIDDEN_TAG: the class a hidden model's parts come in under.
@@ -612,6 +613,8 @@ struct Reader<'a> {
     curve_reads: HashMap<String, Option<Vec<Polyline>>>,
     skipped: Vec<(&'static str, f64)>,
     any_hidden: bool,
+    /// the faces the file's smoothed meshes may still have
+    room: f64,
     textures: Vec<Texture>,
     texture_index: HashMap<String, Option<usize>>,
     axes: Axes,
@@ -947,6 +950,9 @@ impl<'a> Reader<'a> {
                 uv_read_of: HashMap::new(),
                 uv_layers,
                 uv_cache: Vec::new(),
+                // a mesh the file shows smoothed is read whole first, then subdivided (rodeo-subdiv)
+                smoothing: if surface { None } else { smoothing_of(g) },
+                cage: Vec::new(),
             };
             st.uv_cache = (0..st.uv_layers.len()).map(|_| None).collect();
             let mut corners: Vec<f64> = Vec::new();
@@ -967,6 +973,7 @@ impl<'a> Reader<'a> {
             if !corners.is_empty() {
                 self.skip("bad face");
             }
+            self.smooth(&mut st, g, &pvi);
             out.extend(st.parts);
         }
     }
@@ -1038,6 +1045,61 @@ impl<'a> Reader<'a> {
             self.skip("bad face");
             return;
         }
+        let (local, mk) = self.part_of(st, idx, poly, at);
+        if st.smoothing.is_some() {
+            st.cage.push(CageFace { idx: idx.iter().map(|&c| c as usize).collect(), at: at.to_vec(), part: local, key: mk });
+            return;
+        }
+        let uvs = if st.parts[local].uvs.is_some() { Some(uvs_of(st, mk, idx, at)) } else { None };
+        let corners: Vec<[f64; 3]> = idx.iter().map(|&c| point_at(&st.pos, c as usize)).collect();
+        put(st, local, &corners, uvs.as_deref());
+    }
+
+    /// The cage of a smoothed mesh, subdivided into its parts (read.ts's smoothing branch).
+    fn smooth(&mut self, st: &mut GeoState<'_>, g: &Node, pvi: &[f64]) {
+        let Some((want, keep_corners)) = st.smoothing else { return };
+        if st.cage.is_empty() {
+            return;
+        }
+        let cage = std::mem::take(&mut st.cage);
+        let sides: usize = cage.iter().map(|f| f.idx.len()).sum();
+        let levels = smooth_levels(sides as f64, want, self.room);
+        let uvs: Vec<Option<Vec<f64>>> = cage
+            .iter()
+            .map(|f| {
+                let idx: Vec<f64> = f.idx.iter().map(|&c| c as f64).collect();
+                if st.parts[f.part].uvs.is_some() { Some(uvs_of(st, f.key, &idx, &f.at)) } else { None }
+            })
+            .collect();
+        if levels == 0.0 {
+            self.skip("smooth mesh kept as its cage");
+            for (f, uv) in cage.iter().zip(&uvs) {
+                let corners: Vec<[f64; 3]> = f.idx.iter().map(|&c| point_at(&st.pos, c)).collect();
+                put(st, f.part, &corners, uv.as_deref());
+            }
+            return;
+        }
+        self.room -= sides as f64 * 4f64.powf(levels - 1.0);
+        let (creases, corners) = sharp_of(g, pvi);
+        let textured = uvs.iter().any(|u| u.is_some());
+        let mesh = Mesh {
+            points: (0..st.n as usize).map(|c| point_at(&st.pos, c)).collect(),
+            faces: cage.iter().map(|f| f.idx.clone()).collect(),
+            creases,
+            corners,
+            keep_corners,
+            uvs: if textured { Some(cage.iter().zip(&uvs).map(|(f, u)| u.clone().unwrap_or_else(|| vec![0.0; 2 * f.idx.len()])).collect()) } else { None },
+            from: Vec::new(),
+        };
+        let fine = subdivide(&mesh, levels);
+        for (k, f) in fine.faces.iter().enumerate() {
+            let corners: Vec<[f64; 3]> = f.iter().map(|&c| fine.points[c]).collect();
+            put(st, cage[fine.from[k]].part, &corners, fine.uvs.as_ref().map(|u| &u[k][..]));
+        }
+    }
+
+    /// The part a polygon's material puts it in (read.ts's partOf), made on first use, and the material's key.
+    fn part_of(&mut self, st: &mut GeoState<'_>, idx: &[f64], poly: f64, at: &[f64]) -> (usize, u64) {
         let slot = match st.mapping.as_str() {
             "AllSame" => 0.0,
             "ByPolygonVertex" => at[0],
@@ -1095,42 +1157,7 @@ impl<'a> Reader<'a> {
                 k
             }
         };
-        // a left-handed placement turns the corners round, and their texture coordinates with them
-        let n = idx.len();
-        let flip = st.flip;
-        let turn_at = move |k: usize| if flip { n - 1 - k } else { k };
-        let part = &mut st.parts[local];
-        part.starts.push(part.xyz.len() as u32);
-        for k in 0..n {
-            let c = idx[turn_at(k)];
-            for j in 0..3 {
-                part.xyz.push(js::at(&st.pos, 3.0 * c + j as f64).unwrap_or(f64::NAN));
-            }
-        }
-        if part.uvs.is_some() {
-            let read = st.uv_read_of.get(&mk).cloned().flatten();
-            let mut flat: Vec<f64> = Vec::with_capacity(2 * n);
-            for k in 0..n {
-                let j = turn_at(k);
-                let uv: [f64; 2] = match read {
-                    Some((layer, map)) => {
-                        let base = uv_read(st.uv_cache[layer].as_ref().expect("uv layer built"), at[j], idx[j]);
-                        match map {
-                            Some(m) => m.apply(base[0], base[1]),
-                            None => base,
-                        }
-                    }
-                    None => [0.0, 0.0],
-                };
-                flat.push(uv[0]);
-                flat.push(uv[1]);
-            }
-            let part = &mut st.parts[local];
-            part.uv_starts.push(part.uvs.as_ref().map_or(0, |u| u.len()) as u32);
-            if let Some(uvs) = part.uvs.as_mut() {
-                uvs.extend_from_slice(&flat);
-            }
-        }
+        (local, mk)
     }
 
     /// The index of the UV layer a texture reads (its set by name, else the first), built on first use.
@@ -1159,6 +1186,120 @@ struct GeoState<'g> {
     uv_read_of: HashMap<u64, Option<(usize, Option<UvMap>)>>,
     uv_layers: Vec<&'g Node>,
     uv_cache: Vec<Option<UvLayer>>,
+    /// the levels to smooth by and whether corners stay (read.ts's smoothing), and the polygons waiting for it
+    smoothing: Option<(f64, bool)>,
+    cage: Vec<CageFace>,
+}
+
+struct CageFace {
+    idx: Vec<usize>,
+    at: Vec<f64>,
+    part: usize,
+    key: u64,
+}
+
+fn point_at(pos: &[f64], c: usize) -> [f64; 3] {
+    [0, 1, 2].map(|j| pos.get(3 * c + j).copied().unwrap_or(f64::NAN))
+}
+
+/// A face's texture coordinates, two numbers a corner.
+fn uvs_of(st: &GeoState<'_>, mk: u64, idx: &[f64], at: &[f64]) -> Vec<f64> {
+    let read = st.uv_read_of.get(&mk).cloned().flatten();
+    let mut flat: Vec<f64> = Vec::with_capacity(2 * idx.len());
+    for k in 0..idx.len() {
+        let uv: [f64; 2] = match read {
+            Some((layer, map)) => {
+                let base = uv_read(st.uv_cache[layer].as_ref().expect("uv layer built"), at[k], idx[k]);
+                match map {
+                    Some(m) => m.apply(base[0], base[1]),
+                    None => base,
+                }
+            }
+            None => [0.0, 0.0],
+        };
+        flat.push(uv[0]);
+        flat.push(uv[1]);
+    }
+    flat
+}
+
+/// A face into its part (read.ts's put): a left-handed placement turns the corners round, and their coordinates.
+fn put(st: &mut GeoState<'_>, local: usize, corners: &[[f64; 3]], uvs: Option<&[f64]>) {
+    let n = corners.len();
+    let flip = st.flip;
+    let turn_at = move |k: usize| if flip { n - 1 - k } else { k };
+    let part = &mut st.parts[local];
+    part.starts.push(part.xyz.len() as u32);
+    for k in 0..n {
+        part.xyz.extend_from_slice(&corners[turn_at(k)]);
+    }
+    if part.uvs.is_some() {
+        part.uv_starts.push(part.uvs.as_ref().map_or(0, |u| u.len()) as u32);
+        if let (Some(out), Some(uvs)) = (part.uvs.as_mut(), uvs) {
+            for k in 0..n {
+                out.extend_from_slice(&uvs[2 * turn_at(k)..2 * turn_at(k) + 2]);
+            }
+        }
+    }
+}
+
+/// read.ts's sharpness: FBX's crease, 0 to 1, in levels of subdivision.
+fn sharpness(v: f64) -> f64 {
+    if v >= 1.0 {
+        f64::INFINITY
+    } else if v > 0.0 {
+        v * 10.0
+    } else {
+        0.0
+    }
+}
+
+/// read.ts's smoothingOf: the preview level and the boundary rule of a mesh the file shows smoothed.
+fn smoothing_of(g: &Node) -> Option<(f64, bool)> {
+    let value = |name: &str| pick(&g.children, name).and_then(|n| n.props.first()).map_or(0.0, |p| number_of(Some(p)));
+    let rule = value("BoundaryRule");
+    let levels = value("PreviewDivisionLevels");
+    if value("Smoothness") >= 2.0 && levels >= 1.0 && rule >= 1.0 {
+        Some((levels, rule == 1.0))
+    } else {
+        None
+    }
+}
+
+/// read.ts's sharpOf: a mesh record's creases, of its edges and its points.
+fn sharp_of(g: &Node, pvi: &[f64]) -> (Vec<[f64; 3]>, Vec<[f64; 2]>) {
+    let mut creases = Vec::new();
+    let mut corners = Vec::new();
+    let edges = list_of(Some(g), "Edges");
+    let by_edge = list_of(pick(&g.children, "LayerElementEdgeCrease"), "EdgeCrease");
+    if let (Some(edges), Some(by_edge)) = (edges, by_edge) {
+        if by_edge.iter().any(|&v| v > 0.0) {
+            let mut start = Vec::with_capacity(pvi.len());
+            let mut first = 0;
+            for (k, &v) in pvi.iter().enumerate() {
+                start.push(first);
+                if v < 0.0 {
+                    first = k + 1;
+                }
+            }
+            let vertex = |k: usize| pvi.get(k).map_or(f64::NAN, |&v| if v < 0.0 { -v - 1.0 } else { v });
+            for (e, &k) in edges.iter().enumerate() {
+                let s = sharpness(by_edge.get(e).copied().unwrap_or(f64::NAN));
+                if s != 0.0 && k >= 0.0 && k.fract() == 0.0 && (k as usize) < pvi.len() {
+                    let k = k as usize;
+                    creases.push([vertex(k), vertex(if pvi[k] < 0.0 { start[k] } else { k + 1 }), s]);
+                }
+            }
+        }
+    }
+    if let Some(by_point) = list_of(pick(&g.children, "LayerElementVertexCrease"), "VertexCrease") {
+        for (i, &v) in by_point.iter().enumerate() {
+            if sharpness(v) != 0.0 {
+                corners.push([i as f64, sharpness(v)]);
+            }
+        }
+    }
+    (creases, corners)
 }
 
 /// The fields of the tree a file's models make: the symbols, and the top's parts, instances and lines.
@@ -1318,6 +1459,7 @@ pub fn meshes_of(top: &[Node]) -> Value {
         curve_reads: HashMap::new(),
         skipped: Vec::new(),
         any_hidden: false,
+        room: SMOOTH_MAX_FACES,
         textures: Vec::new(),
         texture_index: HashMap::new(),
         axes,

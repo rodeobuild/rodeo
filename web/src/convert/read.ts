@@ -38,6 +38,7 @@ import { placeDxf, placeMesh, placePage } from "./place.ts";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
+import { basisFiles } from "../app/basisLoader.ts";
 import { dracoWasm } from "../app/dracoLoader.ts";
 import { lazWasm } from "../app/lazLoader.ts";
 import { movedNote } from "../app/mapOriginOf.ts";
@@ -405,7 +406,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "obj":
       return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes), files, base);
     case "glb":
-      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm());
+      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm(), basisFiles);
     case "3ds":
       return (await withWasm(import("@rodeo.build/3ds"), "3ds")).parse3ds(bytes, files);
     case "stl":

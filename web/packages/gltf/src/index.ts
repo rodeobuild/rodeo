@@ -7,6 +7,7 @@ import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dracoLoaded, hasDraco, loadDraco, undraco } from "./draco.ts";
 import { fromGltf1, isGltf1 } from "./gltf1.ts";
+import { type BasisFiles, basisLoaded, hasKtx2, loadBasis, unktx2 } from "./ktx2.ts";
 import { gltfSpec } from "./info.ts";
 import { parseGltf as parseGltfTs } from "./read.ts";
 import { decodeExponential as decodeExponentialTs, decodeMeshopt as decodeMeshoptTs, decodeOctahedral as decodeOctahedralTs, decodeQuaternion as decodeQuaternionTs, type MeshoptMode } from "./meshopt.ts";
@@ -15,28 +16,39 @@ import { exportGlb } from "./write.ts";
 
 export { decodeDraco, dracoLoaded, type DracoGeometry, type DracoWant, hasDraco, loadDraco } from "./draco.ts";
 export { gltfSpec } from "./info.ts";
+export { type BasisFiles, basisLoaded, hasKtx2, ktx2ToPng, loadBasis } from "./ktx2.ts";
 export { exportGlb, glbFlat, moduleWritesGlb, writeGlb } from "./write.ts";
 export { wasm } from "./wasm.ts";
 
 /**
  * A .glb, or a .gltf whose buffers are data: URIs or files given beside it (`files`, by lower-case base name). Read in
  * gltf.wasm once `wasm` has the module, else in TypeScript (read.ts); the same model either way. A refusal is a plain
- * Error with the same message either way. Draco geometry is read once loadDraco has been called: readGltf does that.
+ * Error with the same message either way. Draco geometry is read once loadDraco has been called, and KTX2 pictures once
+ * loadBasis has: readGltf does both.
  */
 export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, facesOnly = false): MeshModel {
   let plain = bytes;
   if (isGltf1(plain)) plain = fromGltf1(plain) ?? plain;
   if (dracoLoaded() && hasDraco(plain)) plain = undraco(plain, files);
+  if (basisLoaded() && hasKtx2(plain)) plain = unktx2(plain, files);
   const model = wasm.call(0, [plain, files ?? null, facesOnly]);
   return model === NO_WASM ? parseGltfTs(plain, files, facesOnly) : (model as MeshModel);
 }
 
 /**
  * parseGltf, with the Draco decoder started first for a file that needs it: `draco` is where a browser program serves
- * draco3d's draco_decoder.wasm (its URL), and is left out under Node.
+ * draco3d's draco_decoder.wasm (its URL), and is left out under Node. `basis` gets the Basis Universal transcoder for a
+ * file with KTX2 pictures; without it, or if it won't start, the model opens without those pictures, with a warning.
  */
-export async function readGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, draco?: string): Promise<MeshModel> {
+export async function readGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, draco?: string, basis?: () => Promise<BasisFiles>): Promise<MeshModel> {
   if (hasDraco(bytes)) await loadDraco(draco);
+  if (basis && hasKtx2(bytes)) {
+    try {
+      await loadBasis(await basis());
+    } catch {
+      // the reader warns of the pictures it can't show
+    }
+  }
   return parseGltf(bytes, files);
 }
 

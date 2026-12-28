@@ -20,6 +20,7 @@
 // "USD layer" set on the file. Variants are indexed by path, nested selections are applied, and the
 // UsdPreviewSurface inputs beyond the colour come in as a "USD material" set on each part.
 
+import { SMOOTH_MAX_FACES, sharpRuns, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, flatPart } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
@@ -1286,6 +1287,53 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     return { body, scope: where };
   };
 
+  // the faces the file's subdivision surfaces may still have
+  let room = SMOOTH_MAX_FACES;
+
+  /**
+   * A mesh that says `subdivisionScheme = "catmullClark"`, subdivided: its faces' corners, their texture coordinates
+   * and, for each face of the mesh, the faces made from it; null for any other mesh, or past the file's face budget.
+   * USD's default scheme is catmullClark too, but a mesh that only leaves the attribute out is taken for the polygons
+   * it lists, since a box from an exporter that leaves it out would come in as a ball. USD names no level: 2.
+   */
+  const smoothed = (body: Prim, pts: readonly number[], idx: readonly number[], counts: readonly number[], polys: readonly number[][], uvAll: number[][] | null): { polys: number[][]; uvs: number[][] | null; pieces: number[][] } | null => {
+    if (body.attrs.get("subdivisionScheme") !== "catmullClark") return null;
+    // the faces that are whole, each a ring of point numbers
+    const of: number[] = [];
+    const faces: number[][] = [];
+    let at = 0;
+    for (let f = 0; f < counts.length; f++) {
+      const ring = polys[f].length ? idx.slice(at, at + counts[f]) : [];
+      at += counts[f];
+      if (!Number.isInteger(counts[f]) || !ring.length || !ring.every((v) => Number.isInteger(v) && v >= 0)) continue;
+      of.push(f);
+      faces.push(ring);
+    }
+    if (!faces.length) return null;
+    const sides = faces.reduce((n, f) => n + f.length, 0);
+    const levels = smoothLevels(sides, 2, room);
+    if (!levels) {
+      skip("smooth mesh kept as its cage");
+      return null;
+    }
+    room -= sides * 4 ** (levels - 1);
+    const points: number[][] = [];
+    for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i], pts[i + 1], pts[i + 2]]);
+    const fine = subdivideMesh(
+      {
+        points,
+        faces,
+        ...sharpRuns(nums(body.attrs.get("creaseIndices")), nums(body.attrs.get("creaseLengths")), nums(body.attrs.get("creaseSharpnesses")), nums(body.attrs.get("cornerIndices")), nums(body.attrs.get("cornerSharpnesses"))),
+        keepCorners: body.attrs.get("interpolateBoundary") !== "edgeOnly",
+        uvs: uvAll ? of.map((f) => uvAll[f]) : null,
+      },
+      levels,
+    );
+    const pieces: number[][] = counts.map(() => []);
+    fine.faces.forEach((_, k) => pieces[of[fine.from[k]]].push(k));
+    return { polys: fine.faces.map((f) => f.flatMap((v) => [fine.points[v][0], fine.points[v][1], fine.points[v][2]])), uvs: fine.uvs as number[][] | null, pieces };
+  };
+
   /** The meshes under `p` (at `path`), through `parent`'s transform, bound to `binding` unless they bind their own. */
   let walk: (p0: Prim, path: string, parent: Mat, binding: string | null, group: string, depth: number, seen: ReadonlySet<Prim>) => void = () => undefined;
   walk = (p0, path, parent, binding, group, depth, seen) => {
@@ -1314,7 +1362,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         const pts = nums(body.attrs.get("points"));
         const counts = nums(body.attrs.get("faceVertexCounts"));
         const idx = nums(body.attrs.get("faceVertexIndices"));
-        const polys: number[][] = [];
+        let polys: number[][] = [];
         let at = 0;
         for (const c of counts) {
           const f: number[] = [];
@@ -1333,13 +1381,18 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         const geomBind = nums(body.attrs.get("primvars:skel:geomBindTransform"));
         const mm = geomBind.length === 16 ? mul(m, Float64Array.from(geomBind)) : m;
         const flip = body.attrs.get("orientation") === "leftHanded";
-        const uvAll = faceUvs(body, counts, idx);
+        let uvAll = faceUvs(body, counts, idx);
+        // a subdivision surface comes in smoothed; a face's pieces stand for it from here on
+        let pieces: number[][] | null = null;
+        const fine = smoothed(body, pts, idx, counts, polys, uvAll);
+        if (fine) ({ polys, uvs: uvAll, pieces } = fine);
         // faces a subset binds to a material of its own come in as parts of their own
         const taken = new Set<number>();
         for (const s of body.children) {
           if (s.type !== "GeomSubset" || s.attrs.get("familyName") !== "materialBind") continue;
           const sub = pathOf(s.attrs.get("material:binding"));
-          const ids = nums(s.attrs.get("indices")).filter((i) => polys[i]?.length && !taken.has(i));
+          const named = nums(s.attrs.get("indices"));
+          const ids = (pieces ? named.flatMap((i) => pieces[i] ?? []) : named).filter((i) => polys[i]?.length && !taken.has(i));
           ids.forEach((i) => taken.add(i));
           const surface = surfaceOf(sub ?? bound);
           addPart(`${body.name}_${s.name}`, ids.map((i) => polys[i]), mm, surface, displayColour(body), g, flip, uvAll ? ids.map((i) => uvAll[i]) : undefined);

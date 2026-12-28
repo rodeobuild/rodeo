@@ -6,7 +6,7 @@
 /** The formats whose readers take files beside the model (src/app/meshReaders.ts says which), and never a zip or a .glb. */
 const TAKES = new Set(["obj", "glb", "3ds", "dae", "ply", "ac", "x", "ms3d", "lwo", "wrl"]);
 /** What such a file is called: a library, a buffer or a picture. */
-const NAMED = /\.(bin|mtl|png|jpe?g|gif|webp|bmp|tga|tiff?|wrl|x3dv?)(?![A-Za-z0-9])/gi;
+const NAMED = /\.(bin|mtl|png|jpe?g|gif|webp|ktx2|bmp|tga|tiff?|wrl|x3dv?)(?![A-Za-z0-9])/gi;
 /** The longest name looked for. */
 const LONGEST = 200;
 /** What can't be in a name as files give it, so what comes before it is left out. */

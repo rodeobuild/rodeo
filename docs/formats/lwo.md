@@ -54,8 +54,8 @@ Code: `web/packages/lwo/src/read.ts` (`readLwo2Chunk` `POLS`, `readLwobChunk` `P
 
 - [x] ✅ **POLS type `FACE`** — LWO2 — Rodeo: reads — `u16` with the vertex count in the low 10 bits (the top 6 are flags, read as 0 in every sample) then that many VX indices; convex polygons fanned, others earcut in the plane of their Newell normal; each triangle kept in the polygon's order, reflected (see the handedness note)
 - [x] ✅ **POLS (LWOB) polygon: `u16` count, `u16` indices, `i16` surface** — LWOB — Rodeo: reads — a positive surface is its number in `SRFS` (from 1); a degenerate polygon (under 3 corners) counted; a point number past the points counted
-- [ ] 🟡 **POLS type `PTCH` (subpatch)** — LWO2 — Rodeo: reads (as its cage) — `Subdivision.lwo` has 24 quads of `PTCH` with an `APSL` map. Drawn as the cage with a warning; the subdivision is not run
-- [ ] 🟠 **POLS type `SUBD` (subdivision)** — LWO2 — Rodeo: reads (as its cage) — no sample; the code treats it as `PTCH`. Unverified
+- [ ] 🟡 **POLS type `PTCH` (subpatch)** — LWO2 — Rodeo: reads — a layer's patches are subdivided by Catmull-Clark two levels (`@rodeo.build/geom/subdivide`), with their UVs, corners of an open border kept; past 300,000 smoothed faces in the file they stay their cage ("smooth mesh kept as its cage"). `Subdivision.lwo`'s 24 quads make 768 triangles. LightWave's own subpatch rule differs a little from Catmull-Clark, and its level is in the scene (.lws), not the object
+- [ ] 🟠 **POLS type `SUBD` (subdivision)** — LWO2 — Rodeo: reads — smoothed as `PTCH` is; checked on a made-up box only (no sample)
 - [ ] ⬜ **POLS type `CURV`** — LWO2 — Rodeo: counted in `skipped` (curve) — no sample
 - [ ] ⬜ **POLS type `MBAL` (metaball)** — LWO2 — Rodeo: counted in `skipped` (metaball) — no sample
 - [ ] ⬜ **POLS type `BONE`** — LWO2 — Rodeo: counted in `skipped` (bone) — no sample
@@ -132,7 +132,7 @@ Things seen in files that nobody has explained yet, with where they were seen (a
 - **Chirality against a real picture.** No public LWO sample is both asymmetric and paired with a known render. The handedness rests on LightWave's stated axes. Fix: a textured asymmetric model (a letter or a map) rendered in LightWave or Blender, read here and compared.
 - **v direction of UVs.** The reader takes TXUV's v as up from the lower-left corner (the MeshPart convention). LightWave's own origin is not confirmed on a sample. `boxuv.lwo` and `uvtest.lwo` show a picture on the faces, which would settle it when compared with `boxuv.png` in a render.
 - **Layer pivots.** Points are not offset by a pivot in the public samples (`hierarchy`, `hierarchy_smoothed`). The parent chain (`ChildOfRoot0` is the child of `RootOfHierarchy`) is not applied either: no sample is animated or posed, so the difference would not show here.
-- **Subdivision (`PTCH`).** `Subdivision.lwo` has 24 quads of `PTCH` and an `APSL` map (APS.Level). The cage is drawn, not the smoothed surface.
+- **Subpatch weights and levels.** `Subdivision.lwo` has an `APSL` map (APS.Level) and LightWave has `WGHT` subpatch weight maps (creases); neither is read.
 - **`COLR` polygon tag.** `PTAG` with type `COLR` names a `TAGS` entry (`DkBlu`) on every polygon of the earth files and `UglyVertexColors`. The colour behind the name is not in the file's `SURF` chunks.
 - **`VMPA` (8 bytes, `0` and `6`).** Before the maps in every sample; meaning not known.
 - **`IMAP` ordinal `80 00`.** The first byte of the ordinal string is `0x80` in every texture block; not explained.

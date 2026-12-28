@@ -15,6 +15,13 @@ if (gltf.detect(bytes)) {
 }
 ```
 
+`readGltf` also unpacks Draco geometry and KTX2 pictures (`KHR_texture_basisu`). For KTX2, give it Basis Universal's transcoder, which this package does not carry (three.js ships it in `examples/jsm/libs/basis`):
+
+```js
+const basis = async () => ({ script: await readFile("basis_transcoder.js"), wasm: await readFile("basis_transcoder.wasm") });
+const model = await readGltf(bytes, files, undefined, basis);
+```
+
 `import { gltfSpec } from "@rodeo.build/gltf/info"` gives what the format is (its extensions, versions and `detect`) without loading the reader.
 
 ## Versions

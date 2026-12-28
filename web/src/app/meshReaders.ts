@@ -6,6 +6,7 @@
 import { decodeText as objText } from "@rodeo.build/format";
 import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { loadCsgWasm } from "./csgWasm.ts";
+import { basisFiles } from "./basisLoader.ts";
 import { dracoWasm } from "./dracoLoader.ts";
 import { withWasm } from "./formatWasm.ts";
 
@@ -72,8 +73,8 @@ export const MESH_READERS = {
   // a .gltf's buffers (.bin) and pictures
   gltf: {
     module: "gltf",
-    beside: { like: /\.(bin|png|jpe?g|gif|webp|bmp)$/i, lower: true },
-    read: async (bytes, _name, files) => (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm()),
+    beside: { like: /\.(bin|png|jpe?g|gif|webp|bmp|ktx2)$/i, lower: true },
+    read: async (bytes, _name, files) => (await withWasm(import("@rodeo.build/gltf"), "gltf")).readGltf(bytes, files, dracoWasm(), basisFiles),
   },
   // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map beside it, as an OBJ's are
   "3ds": {

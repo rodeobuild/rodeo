@@ -65,6 +65,9 @@ const wasm = [
   [join(web, "vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm"), "cadmpeg_xt_bg.wasm"],
   // the decoder of a glTF's, a 3D tile's or a scene layer's Draco geometry
   [join(web, "node_modules/draco3d/draco_decoder.wasm"), "draco_decoder.wasm"],
+  // the transcoder of a glTF's KTX2 pictures, as three.js ships it (src/app/basisLoader.ts)
+  [join(web, "node_modules/three/examples/jsm/libs/basis/basis_transcoder.js"), "basis_transcoder.js"],
+  [join(web, "node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm"), "basis_transcoder.wasm"],
   // PDF export's shaper and fonts for the scripts its own fonts don't have (web/src/app/pdfFonts.ts)
   [join(web, "node_modules/harfbuzzjs/dist/harfbuzz.wasm"), "harfbuzz.wasm"],
   ...["sans-thai/files/noto-sans-thai-thai", "sans-hebrew/files/noto-sans-hebrew-hebrew", "sans-arabic/files/noto-sans-arabic-arabic", "sans-devanagari/files/noto-sans-devanagari-devanagari", "sans-georgian/files/noto-sans-georgian-georgian", "sans-armenian/files/noto-sans-armenian-armenian", "emoji/files/noto-emoji-emoji"].map((f) => {
@@ -124,6 +127,7 @@ for (const [dir, name] of [...packages].sort((a, b) => a[1].localeCompare(b[1]))
 }
 sections.push(`== Noto fonts (OFL-1.1) ==\n${readFileSync(join(web, "public/licences/noto-fonts.txt"), "utf8").trimEnd()}`);
 sections.push(`== Draco (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/draco.txt"), "utf8").trimEnd()}`);
+sections.push(`== Basis Universal transcoder (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/basis-universal.txt"), "utf8").trimEnd()}`);
 sections.push(`== rvt-rs (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/rvt-rs.txt"), "utf8").trimEnd()}`);
 sections.push(`== cadmpeg (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/cadmpeg.txt"), "utf8").trimEnd()}`);
 sections.push(`== Open BIM Suite's Allplan reader (LGPL-3.0-or-later) ==\n${readFileSync(join(web, "public/licences/open-bim-suite.txt"), "utf8").trimEnd()}`);

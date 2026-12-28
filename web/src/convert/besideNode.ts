@@ -18,7 +18,7 @@ export function siblingOf(path: string): (name: string) => Promise<Uint8Array | 
   const folder = dirname(path);
   let listing: Promise<ReadonlyMap<string, string>> | null = null;
   return async (name) => {
-    if (!/\.(png|jpe?g|gif|bmp|webp|tga|tiff?|bin|mtl|wrl|x3dv?|usd[ac]?)$/i.test(name)) return null;
+    if (!/\.(png|jpe?g|gif|bmp|webp|ktx2|tga|tiff?|bin|mtl|wrl|x3dv?|usd[ac]?)$/i.test(name)) return null;
     listing ??= filesAround(folder);
     const at = (await listing).get(name.toUpperCase());
     if (!at) return null;
