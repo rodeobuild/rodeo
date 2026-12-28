@@ -84,6 +84,8 @@ pub struct Source {
     pub blocks: Ordered<Block>,
     pub tables: Tables,
     pub insunits: f64,
+    /// $CLAYER, the layer the file was saved on (empty when the header names none)
+    pub current_layer: String,
     pub xrefs: Vec<Xref>,
     pub groups: Vec<GroupDef>,
     pub sun: Vec<Light>,
@@ -850,6 +852,7 @@ pub fn dxf_source(pairs: &[Pair], sections: &[(String, Range<usize>)]) -> Result
         blocks,
         tables,
         insunits: blocks::ins_units(header),
+        current_layer: blocks::header_text(header, "$CLAYER", 8.0).unwrap_or_default(),
         xrefs,
         groups: group_defs_of(&objects),
         sun,

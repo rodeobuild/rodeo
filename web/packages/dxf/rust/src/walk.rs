@@ -159,6 +159,8 @@ pub struct Walk<'a> {
     blocks: &'a Ordered<Block>,
     tables: Cow<'a, Tables>,
     insunits: f64,
+    /// the drawing's $CLAYER (read.ts's currentLayer), set on the top-level walk only
+    current_layer: String,
     xrefs: Ordered<&'a Xref>,
     materials: &'a Ordered<Material>,
     sources: &'a Sources,
@@ -279,6 +281,7 @@ impl<'a> Walk<'a> {
             solids: Vec::new(),
             rays: Vec::new(),
             current: None,
+            current_layer: String::new(),
             names: HashMap::default(),
             lights: Vec::new(),
             shared: 0,
@@ -1428,6 +1431,7 @@ fn groups_in(entities: &[Placed<Value>], defs: &[GroupDef]) -> Value {
 
 /// read.ts's finishOf: the drawing the walk made. `sun` and `groups` are the drawing's objects (none for a sheet).
 fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], groups: &[GroupDef], sun: &[Light], solids: bool, flat: bool) -> Value {
+    let current_layer = std::mem::take(&mut w.current_layer);
     let sources = w.sources;
     let xref_hidden = std::mem::take(&mut w.hidden);
     draw_rays(&mut w);
@@ -1470,6 +1474,9 @@ fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], gro
         )
         .set("missingImages", Value::Arr(w.missing.iter().map(|(k, _)| Value::from(k.as_str())).collect()))
         .set("underlays", Value::Arr(w.underlays.iter().map(|(k, _)| Value::from(k.as_str())).collect()));
+    if !current_layer.is_empty() {
+        o = o.set("currentLayer", current_layer.as_str());
+    }
     if !w.underlay_frames.is_empty() {
         o = o.set("underlayFrames", Value::Arr(w.underlay_frames.iter().map(text::frame_value).collect()));
     }
@@ -1661,6 +1668,7 @@ fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bo
     let sheets_empty = s.paper.sheets.iter().all(|ls| ls.entries.is_empty() && ls.viewports.is_empty());
     let paper_list: Vec<Entry> = if sheets_empty { paper_entities_of(&s.entities) } else { Vec::new() };
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
+    w.current_layer = s.current_layer.clone();
     // each top-level entity makes at least one entity, unless it is skipped: presize the list for them
     w.entities.reserve(s.entities.len());
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };

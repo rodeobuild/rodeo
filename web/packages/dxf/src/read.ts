@@ -404,6 +404,8 @@ export interface DxfDrawing {
   readonly mmPerUnit: number;
   /** the layers that are off or frozen, by upper-case name: what is on them is not shown */
   readonly hiddenLayers: ReadonlySet<string>;
+  /** the layer the file was saved on ($CLAYER, group 8), when it names one: a file opened as a drawing of its own starts on its class */
+  readonly currentLayer?: string;
   /** the external references the drawing defines, each with whether its file was given */
   readonly xrefs: readonly DxfXref[];
   /** the named views of the VIEW table, in millimetres and z up (the importer saves them as views); absent or empty when there are none */
@@ -542,6 +544,8 @@ export interface XrefSource {
   readonly tables: DxfTables;
   /** its $INSUNITS code, which scales it into the drawing it is inserted in */
   readonly insunits: number;
+  /** $CLAYER, the layer the file was saved on */
+  readonly currentLayer?: string;
   readonly xrefs: readonly XrefDef[];
   /** the GROUP objects the file defines (its own drawing's; an xref's are not used) */
   readonly groups?: readonly DxfGroupDef[];
@@ -744,7 +748,7 @@ export function parseDxf(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper, materials: file.materials });
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper, materials: file.materials, currentLayer: file.currentLayer });
 }
 
 /**
@@ -765,6 +769,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
+    currentLayer: headerText(header, "$CLAYER", 8),
     xrefs,
     groups: groupDefsOf(objects),
     sun: [...objects.values()].filter((o) => o.type === "SUN").map(sunOf),
@@ -838,7 +843,7 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource; readonly materials?: ReadonlyMap<string, DxfMaterial> } = {},
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource; readonly materials?: ReadonlyMap<string, DxfMaterial>; readonly currentLayer?: string } = {},
 ): DxfDrawing {
   const w = walkOf(blocks, tables, insunits, xrefs, sources, images, objects.materials);
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
@@ -900,7 +905,7 @@ function finishOf(
   tables: DxfTables,
   xrefs: readonly XrefDef[],
   sources: ReadonlyMap<string, XrefSource>,
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[] },
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly currentLayer?: string },
 ): DxfDrawing {
   drawRays(w);
   const groups = groupsIn(w.entities, objects.groups ?? []);
@@ -921,6 +926,7 @@ function finishOf(
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
     ...(tables.records && tables.records.length > 0 ? { tableRecords: tables.records } : {}),
+    ...(objects.currentLayer ? { currentLayer: objects.currentLayer } : {}),
   };
 }
 
@@ -2010,6 +2016,16 @@ export function headerNum(header: readonly Pair[] | undefined, name: string, cod
     }
   }
   return fallback;
+}
+
+/** A header variable's text (its group `code`), or undefined when the header has none. */
+export function headerText(header: readonly Pair[] | undefined, name: string, code: number): string | undefined {
+  if (!header) return undefined;
+  for (let i = 0; i < header.length; i++) {
+    if (header[i].code !== 9 || header[i].value.trim().toUpperCase() !== name) continue;
+    for (let j = i + 1; j < header.length && header[j].code !== 9; j++) if (header[j].code === code) return header[j].value.trim();
+  }
+  return undefined;
 }
 
 /** The LAYER and LTYPE records of the TABLES section. */

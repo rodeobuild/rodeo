@@ -35,7 +35,7 @@ import {
   type DxfStyle,
   type XrefSource,
 } from "@rodeo.build/dxf/read";
-import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
+import { attempt, fitToPage, setActiveClass, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -611,6 +611,9 @@ function placeDrawing(
   const paletteOf = (rgb: number): number => colorOf({ r: ((rgb >> 16) & 255) / 255, g: ((rgb >> 8) & 255) / 255, b: (rgb & 255) / 255 });
   const layerScale = session.doc.layers().find((l) => l.id === layerId)?.scale ?? 1;
 
+  // a drawing opened as its own (placed into an empty one) starts on the class of the layer the file was saved on
+  const opening = session.doc.layers().every((l) => session.doc.objects(l.id).length === 0);
+  let openClass: number | undefined;
   const r = attempt(undo, (s) =>
     s.batch(() => {
       const classes = new Map<string, number>();
@@ -867,10 +870,15 @@ function placeDrawing(
         pageIds.push(...made);
         groups.push(made.length < 2 ? made[0] : s.groupObjects(made));
       }
+      if (opening && drawing.currentLayer !== undefined && !drawing.hiddenLayers.has(drawing.currentLayer.toUpperCase())) {
+        const saved = drawing.currentLayer.toUpperCase();
+        for (const [layer, index] of classes) if (layer.toUpperCase() === saved) openClass = index;
+      }
       return { count: ids.length + meshIds.length + pageIds.length, hidden: hiddenCount, groups, symbols: solids.symbols };
     }),
   );
   if (!r) return false;
+  if (openClass !== undefined) setActiveClass(openClass);
 
   const { count, hidden, groups, symbols } = r.value;
   // a sheet's paper is placed quietly: the model's selection and view stay as they are, and the layouts report once

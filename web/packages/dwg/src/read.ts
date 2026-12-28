@@ -4521,7 +4521,10 @@ function clipOfInsert(db: Db, xdic: number): Pt[] | null {
 function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>, images: ReadonlyMap<string, Uint8Array>): DwgDrawing {
   const parts = partsOf(db, header);
   const materials = new Map([...db.materials].map(([handle, m]): [string, DxfMaterial] => [handle.toString(16).toUpperCase(), m]));
-  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns, materials });
+  // the layer the file was saved on (the header's CLAYER handle, looked up in the layer table)
+  const clayer = header.variables.get("CLAYER");
+  const currentLayer = typeof clayer === "number" ? db.layers.get(clayer)?.name : undefined;
+  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns, materials, currentLayer });
   let space: "model" | "paper" = "model";
   const sheet = parts.paper.filter((r) => r.type !== "VIEWPORT" && r.type !== "VERTEX" && r.type !== "ATTRIB").length;
   // a file whose layouts could not be read still shows its paper space as the drawing when model space is empty
