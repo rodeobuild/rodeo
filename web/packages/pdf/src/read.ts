@@ -1265,35 +1265,110 @@ export function glyphChar(name: string): string | null {
   return null;
 }
 
-/** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
-/** The text of a PDF string that is an /ActualText: UTF-16BE behind its byte order mark, else one byte a character. */
+/** The text of a PDF string that is an /ActualText: UTF-8 behind EF BB BF, UTF-16BE behind FE FF, else one byte a character. */
 export function actualTextOf(bytes: Uint8Array): string {
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder("utf-8").decode(bytes.subarray(3));
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
   let out = "";
   for (const b of bytes) out += String.fromCharCode(b);
   return out;
 }
 
-/** A Hebrew or Arabic letter (their presentation forms too), which is read right to left. */
+/** A letter read right to left: Hebrew, Arabic, Syriac, Thaana and NKo, with the presentation forms. */
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-const LATIN_LETTER_OR_DIGIT = /[A-Za-z0-9\u00C0-\u024F]/;
+/** A Latin letter (digits are not counted). */
+const LATIN_LETTER = /[A-Za-z\u00C0-\u024F]/;
+/** A Latin letter or any number, superscript digits too: the pieces that read left to right. */
+const LATIN_OR_NUMBER = /[A-Za-z\u00C0-\u024F\p{N}]/u;
+/** A letter of a script whose glyph order or shapes differ from its reading: right to left, Indic, Thai, Lao, Tibetan, Myanmar, Khmer. */
+const COMPLEX_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u0900-\u0DFF\u0E00-\u0FFF\u1000-\u109F\u1780-\u17FF]/;
+/** A bracket and the one it pairs with, which a stretch read right to left shows the other way round. */
+const MIRROR: Readonly<Record<string, string>> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<", "\u00ab": "\u00bb", "\u00bb": "\u00ab" };
 
-/** Text of right-to-left letters only (a word, or a line of them, with its spaces and marks). */
-function rtlWord(text: string): boolean {
-  return RTL_LETTER.test(text) && !LATIN_LETTER_OR_DIGIT.test(text);
+/** One piece of a line as drawn: its text (a glyph's, or an ActualText whole) and its place along the baseline, left to right. */
+export interface LineItem {
+  text: string;
+  x: number;
 }
 
 /**
- * True when a text body is right-to-left and was drawn left to right: its letters are Hebrew or Arabic (no Latin letter or digit
- * among them, so a mixed line stays as it is), and its characters run in the direction they were drawn, so the stream is in
- * visual order. Such a body is reversed to reading order.
+ * The reading order of a line's items, given in the order they lie on the page (left to right). A line with no right-to-left
+ * letter is its items joined, as they are. Otherwise the line is right-to-left when its right-to-left letters are at least as
+ * many as its Latin ones (digits do not count): its items are reversed, and each stretch of Latin letters and digits, with the
+ * neutral items strictly between two of them, goes back to page order. A left-to-right line only reverses each right-to-left
+ * stretch, with the neutrals between its items. A bracket in a reversed item is shown the other way round.
  */
-export function rtlBody(shown: readonly { ch: string; along: number }[]): boolean {
-  const text = shown.map((s) => s.ch).join("");
-  if (!rtlWord(text) || shown.length < 2) return false;
-  return shown[shown.length - 1].along > shown[0].along;
+export function readingOrder(items: readonly LineItem[]): string {
+  const texts = items.map((i) => i.text);
+  if (!texts.some((t) => RTL_LETTER.test(t))) return texts.join("");
+  let rtl = 0;
+  let latin = 0;
+  for (const t of texts) {
+    for (const ch of t) {
+      if (RTL_LETTER.test(ch)) rtl++;
+      else if (LATIN_LETTER.test(ch)) latin++;
+    }
+  }
+  // kind: 'R' a right-to-left letter in the item, 'L' a Latin letter or digit, 'N' neutral (spaces, marks, punctuation)
+  const kind = (t: string): "R" | "L" | "N" => (RTL_LETTER.test(t) ? "R" : LATIN_OR_NUMBER.test(t) ? "L" : "N");
+  const n = texts.length;
+  let order: number[] = [];
+  let reversed: boolean[] = new Array(n).fill(false);
+  if (rtl >= latin) {
+    order = Array.from({ length: n }, (_, k) => n - 1 - k);
+    reversed = new Array(n).fill(true);
+    // each stretch of Latin items (with neutrals strictly between two of them) goes back to page order
+    for (let i = 0; i < n; ) {
+      if (kind(texts[order[i]]) !== "L") {
+        i++;
+        continue;
+      }
+      let end = i;
+      for (let k = i + 1; k < n; k++) {
+        const kk = kind(texts[order[k]]);
+        if (kk === "L") end = k;
+        else if (kk === "R") break;
+      }
+      const stretch = order.slice(i, end + 1).reverse();
+      for (let k = i; k <= end; k++) {
+        order[k] = stretch[k - i];
+        reversed[order[k]] = false;
+      }
+      i = end + 1;
+    }
+  } else {
+    order = Array.from({ length: n }, (_, k) => k);
+    // each right-to-left stretch (with neutrals strictly between its items) is reversed
+    for (let i = 0; i < n; ) {
+      if (kind(texts[i]) !== "R") {
+        i++;
+        continue;
+      }
+      let end = i;
+      for (let k = i + 1; k < n; k++) {
+        const kk = kind(texts[k]);
+        if (kk === "R") end = k;
+        else if (kk === "L") break;
+      }
+      for (let k = i; k <= end; k++) reversed[k] = true;
+      const stretch = order.slice(i, end + 1).reverse();
+      for (let k = i; k <= end; k++) order[k] = stretch[k - i];
+      i = end + 1;
+    }
+  }
+  let out = "";
+  for (const k of order) {
+    const t = texts[k];
+    if (!reversed[k]) {
+      out += t;
+      continue;
+    }
+    for (const ch of t) out += MIRROR[ch] ?? ch;
+  }
+  return out;
 }
 
+/** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
 export function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
   const th = (angle * Math.PI) / 180;
   const up = { x: -Math.sin(th) * size, y: Math.cos(th) * size };
@@ -2797,6 +2872,8 @@ export function startState(ctm: M6): GState {
 interface Run {
   text: PdfText;
   end: Pt;
+  /** the pieces of a run with a right-to-left letter, in page order (its text is their reading order) */
+  items?: LineItem[];
   /** spaces followed it, not written yet */
   spaced?: boolean;
 }
@@ -2967,7 +3044,7 @@ export class Painter {
   private readonly fonts = new Map<Dict, Promise<Font>>();
   private run: Run | null = null;
   /** the marked-content entries open now (BMC, BDC, and XObjects with /OC); a hidden one hides what is inside */
-  private readonly marks: { hidden: boolean; name?: string; actual?: string; said?: boolean }[] = [];
+  private readonly marks: { hidden: boolean; name?: string; actual?: string; said?: boolean; use?: boolean }[] = [];
   /** set when a painted thing was under a clip that is not a rectangle, which is not applied */
   shapedClip = false;
   /** how many gradients were painted as their middle colour */
@@ -4133,10 +4210,14 @@ export class Painter {
     let pendingClip = false;
     /** the Type 3 characters shown since the text operator began, painted when it has been read */
     let pendingGlyphs: Type3Glyph[] = [];
-    /** each character shown since the text operator began, with its place along the baseline (for the reading order) */
-    let shownAt: { ch: string; along: number }[] = [];
-    /** an ActualText said its text in the operator's body */
-    let actualUsed = false;
+    /** the pieces shown since the text operator began, each with its place along the body's baseline (for the reading order) */
+    let shownItems: LineItem[] = [];
+    /** the direction of the body's baseline: a piece's place is its projection on it */
+    let bodyDir = { x: 1, y: 0 };
+    const placeOf = (): number => {
+      const q = apply(mul(mul([st.size * (st.hScale / 100), 0, 0, st.size, 0, st.rise], tm), st.ctm), 0, 0);
+      return q.x * bodyDir.x + q.y * bodyDir.y;
+    };
     const at = (i: number): number => num(ops[i]);
     const begin = (x: number, y: number): void => {
       cur = [apply(st.ctm, x, y)];
@@ -4225,18 +4306,23 @@ export class Painter {
       if (!f) return;
       // a predefined CMap's codes are read by its code space; otherwise one byte, or two, a code
       const codes = f.codes ? f.codes(s) : byteCodes(s, f.twoByte);
-      const span = this.marks.findLast((m) => m.actual !== undefined);
+      let span: (typeof this.marks)[number] | undefined;
+      for (let k = this.marks.length - 1; k >= 0 && span === undefined; k--) if (this.marks[k].actual !== undefined) span = this.marks[k];
       for (const code of codes) {
         // a noncharacter (U+FFFE, U+FFFF, U+FDD0 to U+FDEF) is no character: a ToUnicode entry naming one is a placeholder, so the glyph has no text
         const ch = f.text(code).replace(NONCHARACTERS, "");
+        // a span with /ActualText is decided at its first glyph: its text is used when it holds a letter of a complex script, or
+        // when this glyph has no text of its own; otherwise the glyphs are read as they are
+        let piece = ch;
         if (span) {
-          if (!span.said) {
+          if (span.use === undefined) span.use = COMPLEX_LETTER.test(span.actual!) || ch === "";
+          if (span.use) {
+            piece = span.said ? "" : span.actual!;
             span.said = true;
-            out.push(span.actual!);
-            actualUsed = true;
-          } else out.push("");
-        } else out.push(ch);
-        shownAt.push({ ch, along: tm[4] * tm[0] + tm[5] * tm[1] });
+          }
+        }
+        out.push(piece);
+        shownItems.push({ text: piece, x: placeOf() });
         // a Type 3 character's glyph is painted under the text matrix as it is for this character, before the advance moves it
         if (f.type3) pendingGlyphs.push({ font: f, code, ctm: mul(mul(mul(f.type3.matrix, [st.size * (st.hScale / 100), 0, 0, st.size, 0, st.rise]), tm), st.ctm) });
         const w0 = f.width(code) / 1000;
@@ -4251,11 +4337,10 @@ export class Painter {
       const m0 = trm();
       const out: string[] = [];
       pendingGlyphs = [];
-      shownAt = [];
-      actualUsed = false;
+      shownItems = [];
+      bodyDir = { x: Math.cos(Math.atan2(m0[1], m0[0])), y: Math.sin(Math.atan2(m0[1], m0[0])) };
       body(out);
-      // a body that shows only right-to-left letters, drawn left to right, is in visual order: its glyphs are turned into reading order
-      if (!actualUsed && rtlBody(shownAt)) out.reverse();
+      const items = shownItems;
       const m1 = trm();
       const glyphs = pendingGlyphs;
       pendingGlyphs = [];
@@ -4289,26 +4374,58 @@ export class Painter {
       // text that its glyphs paint is kept invisible (opacity 0): it stays searchable and selectable, and the glyphs are what shows
       const opacity = painted > 0 ? 0 : alpha < 1 ? alpha : undefined;
       const last = this.run;
+      const u = { x: Math.cos((angle * Math.PI) / 180), y: Math.sin((angle * Math.PI) / 180) };
+      const clean = (t: string): string => t.replace(/[\u0000-\u001f\u007f]/g, "");
+      const bodyItems: LineItem[] = items.map((it) => ({ text: clean(it.text), x: it.x }));
+      const bodyRtl = bodyItems.some((it) => RTL_LETTER.test(it.text));
+      const byPlace = (a: LineItem, b: LineItem): number => a.x - b.x;
+      const startX = start.x * u.x + start.y * u.y;
       if (last && Math.abs(last.text.angle - angle) < 0.5 && Math.abs(last.text.size - size) <= size * 0.02 && sameColor(last.text.color, color) && last.text.opacity === opacity) {
-        const u = { x: Math.cos((angle * Math.PI) / 180), y: Math.sin((angle * Math.PI) / 180) };
         const dx = start.x - last.end.x;
         const dy = start.y - last.end.y;
         const along = dx * u.x + dy * u.y;
         const across = -dx * u.y + dy * u.x;
-        if (Math.abs(across) < size * 0.2 && along > -size * 0.3 && along < size * 1.5) {
-          const gap = (last.spaced || along > size * 0.2) && !last.text.text.endsWith(" ") && !str.startsWith(" ");
-          // right-to-left text drawn from left to right puts each later word on the right, and the reading begins there
-          if (rtlWord(str) && rtlWord(last.text.text)) last.text.text = str + (gap ? " " : "") + last.text.text;
-          else last.text.text += (gap ? " " : "") + str;
-          last.end = end;
+        // a right-to-left line also takes a piece to the left of the run: its glyphs may be drawn in reading order, each to the left
+        const atX = last.text.at.x * u.x + last.text.at.y * u.y;
+        const alongLeft = atX - (end.x * u.x + end.y * u.y);
+        const rightward = along > -size * 0.3 && along < size * 1.5;
+        const leftward = (bodyRtl || RTL_LETTER.test(last.text.text) || !!last.items) && alongLeft > -size * 0.3 && alongLeft < size * 1.5;
+        if (Math.abs(across) < size * 0.2 && (rightward || leftward)) {
+          // the piece furthest right is the run's tail, and the one furthest left its head: a gap goes between a piece and the run
+          // when the run has no space there
+          const tail = last.items ? last.items.reduce((a, b) => (b.x > a.x ? b : a)).text : last.text.text;
+          const head = last.items ? last.items.reduce((a, b) => (b.x < a.x ? b : a)).text : last.text.text;
+          const gap = rightward ? (last.spaced || along > size * 0.2) && !tail.endsWith(" ") && !str.startsWith(" ") : (alongLeft > size * 0.2) && !head.startsWith(" ") && !str.endsWith(" ");
+          const gapX = rightward ? (last.end.x * u.x + last.end.y * u.y + startX) / 2 : (end.x * u.x + end.y * u.y + atX) / 2;
+          if (!last.items && !bodyRtl && !RTL_LETTER.test(last.text.text)) {
+            // ordinary text: the strings join, as they always have
+            last.text.text += (gap ? " " : "") + str;
+            last.end = end;
+            last.spaced = false;
+            last.text.width = Math.hypot(end.x - last.text.at.x, end.y - last.text.at.y);
+            return;
+          }
+          if (!last.items) {
+            // the spaces at the run's end are the gap before this body, a piece of their own (so they read between their words)
+            const body0 = last.text.text.replace(/ +$/, "");
+            last.items = [{ text: body0, x: last.text.at.x * u.x + last.text.at.y * u.y }];
+            if (body0.length < last.text.text.length) last.items.push({ text: last.text.text.slice(body0.length), x: startX - 1e-9 });
+          }
+          if (gap) last.items.push({ text: " ", x: gapX });
+          last.items.push(...bodyItems);
+          last.text.text = readingOrder(last.items.slice().sort(byPlace));
+          // the run's text starts at its leftmost piece, and ends at its rightmost
+          if (startX < last.text.at.x * u.x + last.text.at.y * u.y) last.text.at = start;
+          const endX = end.x * u.x + end.y * u.y;
+          if (endX > last.end.x * u.x + last.end.y * u.y) last.end = end;
           last.spaced = false;
-          last.text.width = Math.hypot(end.x - last.text.at.x, end.y - last.text.at.y);
+          last.text.width = Math.hypot(last.end.x - last.text.at.x, last.end.y - last.text.at.y);
           return;
         }
       }
-      const t: PdfText = { at: start, angle, size, width: Math.hypot(end.x - start.x, end.y - start.y), text: str, color, ...(opacity !== undefined ? { opacity } : {}), layer: this.layerNow() };
+      const t: PdfText = { at: start, angle, size, width: Math.hypot(end.x - start.x, end.y - start.y), text: bodyRtl ? readingOrder(bodyItems.slice().sort(byPlace)) : str, color, ...(opacity !== undefined ? { opacity } : {}), layer: this.layerNow() };
       this.texts.push(t);
-      this.run = { text: t, end };
+      this.run = { text: t, end, ...(bodyRtl ? { items: bodyItems.slice().sort(byPlace) } : {}) };
     };
 
     for (;;) {
@@ -4401,7 +4518,10 @@ export class Painter {
               target = isDict(pd) ? pd.get(props.v) : undefined;
             } else if (tag === "OC" && props !== undefined) target = props;
             // /ActualText is the text the marked content's glyphs say, in reading order (a writer's note for copying)
-            const actual = props instanceof Map && props.get("ActualText") instanceof Uint8Array ? actualTextOf(props.get("ActualText") as Uint8Array) : undefined;
+            // the property list is inline, or named in the resources' /Properties
+            const propList: Obj | undefined = props instanceof Map ? props : props instanceof Name && res ? (() => { const pd = r.get(res.get("Properties")); return isDict(pd) ? r.get(pd.get(props.v)) : undefined; })() : undefined;
+            const av = isDict(propList) ? r.get(propList.get("ActualText")) : undefined;
+            const actual = av instanceof Uint8Array ? actualTextOf(av) : undefined;
             if (target !== undefined && target !== null) {
               const s = this.ocState(target);
               this.marks.push({ hidden: !s.on, name: s.name, actual });
@@ -4582,7 +4702,10 @@ export class Painter {
                   const tx = (-e / 1000) * st.size * (st.hScale / 100);
                   tm = mul([1, 0, 0, 1, tx, 0], tm);
                   // a kern of a quarter em or more reads as a space
-                  if (e < -250) out.push(" ");
+                  if (e < -250) {
+                    out.push(" ");
+                    shownItems.push({ text: " ", x: placeOf() });
+                  }
                 }
               }
             });
