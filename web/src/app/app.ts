@@ -4934,7 +4934,7 @@ export class App {
     if (version === null || store.session !== session) return false;
     try {
       // written in a worker when the drawing is big enough (drawingWrite.ts); a big drawing's pictures are read back from its file on the page (withHeldImages)
-      const { blob, report = {} } = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "dxf", version } });
+      const { blob, report = {} } = await drawingFile(session.doc, { hidden: [...hiddenObjects()], job: { format: "dxf", version, views: savedViews()?.dxfViews() } });
       const name = `${baseOf(store.fileName)}.dxf`;
       await out(name, blob);
       // lights: AutoCAD 2004 and older have no light, and one in a symbol or a group isn't written yet

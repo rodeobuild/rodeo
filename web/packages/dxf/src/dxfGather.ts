@@ -11,6 +11,7 @@ import { findLayer } from "@rodeo.build/vwx/bounds";
 import { modelOf, type Model3D } from "@rodeo.build/vwx/scene3d";
 import type { Affine, Attributes, ClassInfo, LayerInfo, LineType, Light3D, ObjectInfo, ResourceInfo, SymbolInfo, ViewportInfo, ViewportView, VwxDocument } from "@rodeo.build/vwx/types";
 import type { DimensionSource, WrittenDimensionFacts } from "./dxfDimension.ts";
+import type { DxfView } from "./read.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -26,6 +27,8 @@ export interface DxfOptions {
   report?: Record<string, number>;
   /** symbols go out as BLOCKs and INSERTs ("blocks", the default), or flat, each drawable where it sits ("flat") */
   symbols?: "blocks" | "flat";
+  /** the named views the file gets in its VIEW table (writeViews.ts), in millimetres: a caller's own, as a drawing holds none */
+  views?: readonly DxfView[];
 }
 
 /** The DIMENSION type, a Vectorworks dimension's raw object type. */

@@ -5,6 +5,7 @@
 // opens in 2D. Saved per file name in localStorage, and in a .rodeo file with the drawing (fileSettings.ts).
 
 import type { ClassInfo, EditSession, LayerInfo, Vec3, Visibility } from "@rodeo.build/vwx";
+import type { DxfView } from "@rodeo.build/dxf/read";
 import { paperScale, type PdfView } from "@rodeo.build/pdf/write";
 import { attempt, setActiveClass, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
@@ -190,6 +191,8 @@ export interface SavedViews {
   rewrite(keep: readonly { readonly index: number; readonly name: string; readonly restoreVisibility: boolean }[]): void;
   /** each view as File > Publish draws it: what opening it would show on the canvas at its present size */
   pages(): { name: string; view: PdfView }[];
+  /** each view as a DXF's named view: one saved in 3D through its camera, one saved in 2D as a plan of the area it shows */
+  dxfViews(): DxfView[];
   /** the views saved in the 3D view in perspective, with their cameras, in their order */
   cameras(): ViewCamera[];
   /** every view saved in the 3D view, perspective or orthogonal, with its camera, in their order */
@@ -457,6 +460,17 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
       const doc = store.session?.doc;
       return doc ? views.map((v) => ({ name: v.name, view: pageOf(v, doc.layers(), doc.classes(), view) })) : [];
     },
+    dxfViews: () =>
+      views.map((v): DxfView => {
+        const c = v.camera;
+        if (!c) return { name: v.name, height: view.height / v.scale, width: view.width / v.scale, centre: { x: v.cx, y: v.cy }, direction: [0, 0, 1], target: [0, 0, 0], lens: 50, twist: 0, perspective: false };
+        const direction: [number, number, number] = [c.position[0] - c.target[0], c.position[1] - c.target[1], c.position[2] - c.target[2]];
+        const perspective = c.projection === "perspective";
+        // the lens that gives its angle on the 36 mm film a DXF's lens lengths are for (meshViewOf reads it back so)
+        const half = Math.tan((c.fov * Math.PI) / 360);
+        const height = 2 * (perspective ? Math.hypot(...direction) * half : c.half);
+        return { name: v.name, height, width: height * c.aspect, centre: { x: 0, y: 0 }, direction, target: [...c.target], lens: perspective ? 18 / half : 50, twist: 0, perspective };
+      }),
     cameras: () =>
       views.flatMap((v) => {
         const c = v.camera;

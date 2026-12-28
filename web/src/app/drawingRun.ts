@@ -3,6 +3,7 @@
 // hides (withoutHiddenIds), as the exports always have. The page's own state the job needs (the layers, the paper scale, the file
 // name) comes in the job; nothing else is read from the page.
 
+import type { DxfView } from "@rodeo.build/dxf/read";
 import type { DxfVersion } from "@rodeo.build/dxf/write";
 import type { PdfOptions } from "@rodeo.build/pdf/write";
 import type { SkpVersion } from "@rodeo.build/skp";
@@ -18,7 +19,7 @@ import { withoutHiddenIds } from "./withoutHiddenIds.ts";
 /** One export: the format and the arguments its writer takes that the page knows. */
 export type DrawingJob =
   | { readonly format: "skp"; readonly layers: readonly string[]; readonly version: string | undefined; readonly flat: FlatObject[] | null }
-  | { readonly format: "dxf"; readonly version: string | undefined }
+  | { readonly format: "dxf"; readonly version: string | undefined; readonly views?: readonly DxfView[] }
   | { readonly format: "eps"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
   | { readonly format: "obj"; readonly layers: readonly string[]; readonly name: string; readonly zip: boolean }
   | { readonly format: "emf"; readonly ids: readonly string[]; readonly scale: number; readonly name: string }
@@ -63,7 +64,7 @@ export async function runDrawingJob(doc: VwxDocument, hidden: readonly string[],
       if (seed !== null) seedRandom(seed);
       const report: Record<string, number> = {};
       // a big drawing's pictures are read back from its file for the export (withHeldImages): none on a drawing the worker takes
-      const parts = await withHeldImages(d, () => dxf.exportDxfParts(d, { version: job.version as DxfVersion | undefined, report }));
+      const parts = await withHeldImages(d, () => dxf.exportDxfParts(d, { version: job.version as DxfVersion | undefined, report, views: job.views }));
       return { blob: partsBlob(parts, "application/dxf"), report };
     }
     case "eps": {

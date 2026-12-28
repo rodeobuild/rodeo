@@ -42,6 +42,7 @@ import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { addWarmUp, wasm } from "./wasm.ts";
+import { withNamedViews } from "./writeViews.ts";
 import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
 import { flatDxfGather } from "./dxfGatherFlat.ts";
 import { warmDxfGather } from "./warmWrite.ts";
@@ -91,6 +92,12 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  const parts = drawingParts(doc, opts);
+  return opts.views?.length ? withNamedViews(parts, opts.views, opts.version ?? DXF_DEFAULT) : parts;
+}
+
+/** The file's parts from the drawing alone: written by the module that holds it, by dxf.wasm, or here. */
+function drawingParts(doc: VwxDocument, opts: DxfOptions): string[] {
   // the module's own copy of the drawing first (vwx's dxf_held.rs): it writes the file whole, building the object index in
   // the call when the dialog's warm-up hasn't (measured cheaper than the TypeScript gather on every public sample it was
   // timed on, 2026-12-22), and what it hands over (the reasons dxf_held.rs gives) is written here, once
