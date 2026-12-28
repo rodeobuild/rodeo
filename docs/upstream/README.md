@@ -2,7 +2,7 @@
 
 Other open-source CAD, BIM and stage projects meet the same files and the same geometry as Rodeo, and their issues and commits say where it goes wrong. This folder is the record of reading them: [considered.tsv](considered.tsv) has a line for each issue or commit somebody looked into, so the next sweep starts where the last one stopped.
 
-First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 554 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
+First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 593 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
 
 ## considered.tsv
 
@@ -29,15 +29,15 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 
 | Repository | Licence | Read up to | Items | Fixed or added | Had | Open | No |
 |---|---|---|--:|--:|--:|--:|--:|
-| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 30 | 62 | 19 | 9 |
-| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 38 | 58 | 17 | 9 |
-| [mozman/ezdxf](https://github.com/mozman/ezdxf) | MIT | c58cb9df 2026-12-27 | 2,496 | 5 | 10 | 3 | 2 |
-| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 | 3 | 21 | 12 | 5 |
+| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 34 | 65 | 13 | 9 |
+| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 40 | 61 | 12 | 9 |
+| [mozman/ezdxf](https://github.com/mozman/ezdxf) | MIT | c58cb9df 2026-12-27 | 2,496 | 5 | 12 | 2 | 2 |
+| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 | 5 | 24 | 7 | 5 |
 | [pascalorg/editor](https://github.com/pascalorg/editor) | MIT | 565a9b13 2026-12-27 | 1,071 |  | 8 |  |  |
 | [jasonsutter87/sketchcraft](https://github.com/jasonsutter87/sketchcraft) | MIT | 325ad4d 2026-12-26 | 950 | 6 | 11 | 1 |  |
 | [mlightcad/mlightcad](https://github.com/mlightcad/mlightcad) | MIT | 43296f0c 2026-12-27 | 798 | 1 | 5 |  | 1 |
 | [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 7 | 23 | 2 | 4 |
-| [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 9 | 8 | 2 |  |
+| [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 10 | 9 |  |  |
 | [iamahsanmehmood/openskp](https://github.com/iamahsanmehmood/openskp) | MIT | dbaf1b1 2026-12-26 | 573 | 1 | 10 | 1 | 4 |
 | [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 3 |  |  |  |
 | [xiangechen/chili3d](https://github.com/xiangechen/chili3d) | AGPL-3.0 | 8719c3c6 2026-12-23 | 524 |  | 1 |  | 1 |
@@ -52,7 +52,7 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 | [mitcad/Mitcad](https://github.com/mitcad/Mitcad) | MIT | 88257ad 2026-12-26 | 85 |  |  |  | 1 |
 | [RuegerEvents/stagecraft](https://github.com/RuegerEvents/stagecraft) | MIT | 0b0bc32 2026-12-27 | 69 | 1 |  |  |  |
 | [daugf2527/maiyulao-cad](https://github.com/daugf2527/maiyulao-cad) | AGPL-3.0 | 0a7a24e 2026-12-27 | 67 |  |  |  |  |
-| [ThatOpen/engine_web-ifc](https://github.com/ThatOpen/engine_web-ifc) | MPL-2.0 | 7bb1c631 2026-12-27 | 64 |  | 1 | 1 |  |
+| [ThatOpen/engine_web-ifc](https://github.com/ThatOpen/engine_web-ifc) | MPL-2.0 | 7bb1c631 2026-12-27 | 64 | 1 | 1 |  |  |
 | [getcadcraft/cadcraft](https://github.com/getcadcraft/cadcraft) | Apache-2.0 | af1ae41 2026-12-26 | 55 |  |  |  |  |
 | [getcadcraft/detailcraft](https://github.com/getcadcraft/detailcraft) | Apache-2.0 | 3570d71 2026-12-26 | 53 |  |  | 1 |  |
 | [jasonsutter87/rendercraft](https://github.com/jasonsutter87/rendercraft) | MIT | f537bd9 2026-12-26 | 37 |  |  |  |  |
@@ -71,3 +71,22 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 | [tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft) | MIT OR Apache-2.0 | 1551075095 2026-12-27 | 0 |  |  |  |  |
 | [storytold/materialcraft](https://github.com/storytold/materialcraft) | MIT OR Apache-2.0 | 90845e4b 2026-12-24 | 0 |  |  |  |  |
 | [mcneel/rhino3dm](https://github.com/mcneel/rhino3dm) | MIT | c4f4f99 2026-12-27 | 0 |  |  | 1 |  |
+
+### Their test files
+
+On 2026-12-28 the test files of seven more projects, 2,826 of them, were opened in Rodeo, and what was refused or came out at another size was looked into; many are meant to be refused (damaged, or a format Rodeo doesn't read). The Khronos and loaders.gl samples were read beside them. Items counts files, and for the last two the issues and pull requests.
+
+| Repository | Licence | Read up to | Items | Fixed or added | Had | Open | No |
+|---|---|---|--:|--:|--:|--:|--:|
+| [assimp/assimp](https://github.com/assimp/assimp) | BSD-3-Clause | 443680bc3 2026-12-25 | 382 | 6 |  |  |  |
+| [ufbx/ufbx](https://github.com/ufbx/ufbx) | MIT or public domain | 29903ab59 2026-12-13 | 2,027 | 7 | 1 |  | 1 |
+| [PDAL/PDAL](https://github.com/PDAL/PDAL) | BSD-3-Clause | 0f3cc5d74 2026-12-18 | 137 | 2 |  |  |  |
+| [lighttransport/LightUSD](https://github.com/lighttransport/LightUSD) | Apache-2.0 | c092af0c9 2026-12-27 | 115 | 1 |  | 1 |  |
+| [3MFConsortium/3mf-samples](https://github.com/3MFConsortium/3mf-samples) | BSD-2-Clause | 665e20d 2018-09-14 | 80 |  | 3 | 1 |  |
+| [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) | each model its own | 6927e3f72 |  | 3 |  |  |  |
+| [tinyobjloader/tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | MIT | bafe58774 2026-12-21 | 55 |  |  |  |  |
+| [elalish/manifold](https://github.com/elalish/manifold) | Apache-2.0 | 00f2f9604 2026-12-27 | 30 |  |  |  |  |
+| [visgl/loaders.gl](https://github.com/visgl/loaders.gl) | MIT | 14b2914e9 |  | 1 |  |  |  |
+| [vagran/dxf-viewer](https://github.com/vagran/dxf-viewer) | MPL-2.0 | e82ba658e 2026-12-06 | 143 | 1 | 5 |  |  |
+| [LibreCAD/LibreCAD](https://github.com/LibreCAD/LibreCAD) | GPL-2.0 | 6fa37d62c | 3,174 |  | 3 | 1 |  |
+

@@ -269,7 +269,7 @@ Rodeo	cut-100km-from-origin	had	A cut 100 km (1e8 mm) from the origin keeps its 
 Rodeo	flush-cutters	had	A cutter flush with a face, or with two faces, cuts a closed solid with the right volume.	csgHard.check.ts 'cutter flush with the top', 'flush with a side wall', 'two cutters sharing a face plane': 0 open edges
 Rodeo	moving a wall with a door, sliding a door along its wall	had	Moving a wall takes its door along (insertion moved by the wall move); a door slid along its wall keeps its turn and parameters (DoorWidth, Operation, OpenAngle same); mirror of a wall with a door not run	p3-wall.cjs: door at (1000,0) in wall 0..4000; moveObjects wall (0,1000) -> door (1000,1000); door moved (500,0) -> (1500,0), turned 0 kept, params same
 Rodeo	notch extrude (L shape)	had	An L-shaped outline with a notch extrudes to one closed solid with the right volume (no missing top or bottom face)	p3-notch.cjs: closed true, volume 5000 m3 units expected 5000, 20 triangles
-Rodeo	pick 9 locks	open	A locked object can't be picked or moved in the editor; a script or an agent can still move it, and whether it should is Cal's to say	run in the editor
+Rodeo	pick 9 locks	open	A locked object can't be picked or moved in the editor; a script or an agent can still move it, and whether it should isn't decided	run in the editor
 Rodeo	roof on a rectangle with mixed slopes (pick 13 part)	had	A hipped roof on a rectangle with steeper slopes on one pair of edges gives the ridge heights the speed rule predicts (uniform 30 deg: highest 4663; 60 deg on the short sides: 4663; 60 deg on the long sides: 5818, the 30 deg slopes meeting at x=5000) and closes	p3-roof.mts: buildRoof, thickness 200, eaveTop 2931; no spike seen in these three
 Rodeo	run10	had	Drag 5,000 selected objects: 195-301 ms from mouse down to drop, including two frames; Undo 48-82 ms; the object moves by the 60 px drag (600, -300 mm at 0.1 px/mm) and comes back on undo	rd-run10.cjs (second version: grab on the object nearest the view centre; the first version grabbed empty space and moved nothing, which is my harness mistake, not logged as a defect)
 Rodeo	run1a	had	A line trimmed beside a removed cut stays cut at the next crossing: trim at x=300 then x=500 on a line crossed at 200,400,600,800 gives 0-200, 600-1000	rd-run1.cjs printed start / after trim 300 / after trim 500 (ends 0..200 and 600..1000)
@@ -411,6 +411,7 @@ mozman/ezdxf	mtext_columns_R2000.dxf	had	MTEXT with no text is skipped (4 of 9);
 mozman/ezdxf	r12-paper-polyline	fixed	R12 DXF paper-space POLYLINE lost its vertices; now kept. Commit 7ba9e57a6.	dxfPaperSheet.check.ts
 mozman/ezdxf	text_in_viewports.dxf	fixed	A paper entity with a reactor list (102 ACAD_REACTORS) took its reactor's 330 as its owner, so four LWPOLYLINEs and ELLIPSEs on the layout were left out as PAPER SPACE. Owner is now read past the reactors, both readers. Commit a795c3e5c.	dxfReactorOwner.check.ts; sweep: PAPER SPACE 4 -> 0
 mozman/ezdxf	transform_hatch_pattern.dxf (HATCH x7)	had	Pattern scale 41 is right not to be applied: the lines' stored offsets carry it already, and no line of the seven falls inside its loop	an AutoCAD file at scale 3 stores offsets of 3
+mozman/ezdxf	left out: 3DFACE, LINE, POLYLINE, HATCH	had	What is left out of the 44 example files has no size: faces of two corners, lines of no length, polyfaces with no faces, patterns that miss their outline	the files, read by ezdxf too
 open-stage/blender-dmx	#13	had	Non-standard GDTF in an MVR import: Rodeo reads the MVR files and GDTFs in the sample set, no warnings.	ran packages/mvr probe on basic_fixture.mvr, capture_demo_show.mvr, scene_objects.mvr: 0 warnings
 open-stage/blender-dmx	#17	had	GDTF geometry is read as the tree the file gives, not by fixed names Base/Yoke/Head/Beam.	packages/gdtf/src/read.ts:276-298, 548-558
 open-stage/blender-dmx	#295	fixed	GDTF mode lost on export. Landed before this round as 9d618d4d4.	mvr.check.ts 'the GDTFMode is the mode the drawing knows' (ran this round)
@@ -554,9 +555,40 @@ storytold/cadcraft	ef599e58	had	Split opens a closed polyline, polygon, rectangl
 storytold/cadcraft	mirror arc/ellipse/polyline	had	Mirror of an arc, an elliptical arc and a polyline with an arc vertex: correct bounds and sweep; mirror twice gives the original back, on x=0 and on y=x.	probe through openVwx + transformObjects (vwx edit.ts transformObjects)
 xiangechen/chili3d	5a182b24	no	Offset of an arc inside a polyline (through vertex, radius 50, offset 10 and -10): offset points lie within 0.05 of the exact radius (59.96 to 60.05). Sampling error only; left alone.	probe only (offsetPolyline on polylineOutline samples)
 xiangechen/chili3d	7f6026e8	had	a STEP with a 10 KB comment inside DATA reads as before: same 5 meshes, 2176 triangles	rodeo.ts info on step-comment-long.stp vs the original
+3MFConsortium/3mf-samples	beam lattice	had	A beam lattice is drawn as its beams	pyramid.3mf 9,228 triangles, spinal implant.3mf 300,268
+3MFConsortium/3mf-samples	multiprop-metallic.3mf	had	The unit a 3MF names sizes it	100 mm for 10 centimetres
+3MFConsortium/3mf-samples	multiple_cylinders.3mf	had	An object placed six times is there six times	528 triangles, 6 of 88
+3MFConsortium/3mf-samples	cube_gears.3mf	open	54 triangles fewer than assimp counts, and an extent 1.3 mm along; not explained	25,638 beside 25,692
 assimp/assimp	test/models glTF	fixed	A .gltf's buffers and pictures and an .obj's materials are found beside it on the command line, dropped on the converter, or in one zip	beside.check.ts
+assimp/assimp	OBJ/point_cloud.obj	added	An .obj of vertices alone opens as a point cloud	objCloud.check.ts
+assimp/assimp	X/test_cube_compressed.x	added	Compressed DirectX files (tzip, bzip) open	directxZip.check.ts
+assimp/assimp	PLY/issue623.ply	fixed	A PLY whose vertices declare a list their lines leave out opens	plyTolerant.check.ts; 24 vertices, as assimp reads it
+assimp/assimp	AC/closedLine.ac openLine.ac nosurfaces.ac	added	AC3D lines, closed and open, and vertices with no surface open	ac3dLines.check.ts
+assimp/assimp	BLEND/fleurOptonl.blend	fixed	A Blender 2.41 file, from before materials had nodes, opens	2,577 triangles; its extent differs from assimp's by 1.4 units, not explained
 KhronosGroup/glTF-Sample-Assets	Draco models	added	glTF with Draco-compressed geometry opens, in 3D Tiles and I3S layers too	draco.check.ts; 15 models beside their plain twins
 KhronosGroup/glTF-Sample-Assets	glTF 1.0 models	added	glTF 1.0 files open	20 models, 15 beside their 2.0 twins
 KhronosGroup/glTF-Sample-Assets	SunglassesKhronos	fixed	A file that requires an extension for its looks alone is not refused	cmp over the set
+LibreCAD/LibreCAD	#2822 #2813	had	A line type keeps its name through a DXF	PHANTOM, converted
+LibreCAD/LibreCAD	#2551	had	Characters a layer name can't have are left out of a DXF	dxfModern.ts FORBIDDEN_NAME
+LibreCAD/LibreCAD	#2817	open	Text set at an oblique angle is drawn upright: the drawing has no oblique text to put it in	made-up MTEXT and TEXT
+LibreCAD/LibreCAD	#2202	had	A solid hatch bounded by arcs starts on its edge	made-up file
+lighttransport/LightUSD	models/reference-geom-001.usda and three more	fixed	A USD file that is a reference to another opens with that file beside it, through the references that one makes in turn, and with the pictures they name	usdRefs.check.ts, beside.check.ts
+lighttransport/LightUSD	models/lusdview-nurbs-patch.usda	open	A USD NurbsPatch is counted and not drawn	the file
 PDAL/PDAL	PTS and XYZ files	added	Colour and intensity columns of text scans are told apart; a height grid is refused by name	ptx.check.ts
+PDAL/PDAL	ply/simple_text.ply sized_dims.ply	fixed	A PLY with a blank after its first word, or with no z, opens	plyTolerant.check.ts
+ufbx/ufbx	FBX 6 units and up axis	fixed	FBX 6 files from 3ds Max come in at their own size and the right way up	fbxOld.check.ts; the 6100 files match their 7500 pairs
+ufbx/ufbx	FBX 6 text without its first comment	fixed	FBX text with no comment at the top, quoted record names or 1.#QNAN numbers opens	fbxOld.check.ts
+ufbx/ufbx	maya_cube_big_endian	added	Big-endian FBX files open	fbxOld.check.ts
+ufbx/ufbx	FBX 3000, 5000 and 5800	added	FBX files from before version 6 open	max6_teapot, max7_cube and max2009_blob match their OBJ
+ufbx/ufbx	FBX 6 lights	fixed	The lights of an FBX 6 file come in	as many as in the 7.x pairs
+ufbx/ufbx	blender_279_edge_circle	fixed	An FBX mesh of edges alone comes in as lines	fbxOld.check.ts
+ufbx/ufbx	blender_331_static_blend_shape	fixed	A shape key left on shows in the model	matches its OBJ
+ufbx/ufbx	data/fuzz	had	None of 840 damaged files hangs the reader	4 ms at worst
+ufbx/ufbx	skinned meshes	no	A skinned mesh is drawn as it was modelled, not in the pose of a frame	half_skinned, dual_quaternion, sausage_rrss
+vagran/dxf-viewer	#144	fixed	The dots of a dotted line type stay dots at a small scale	dashesWasm.check.ts; a DXF of the made-up line type
+vagran/dxf-viewer	#184	had	Every row and column of a MINSERT is drawn	made-up file, 3 by 2
+vagran/dxf-viewer	#183	had	A SPLINE with only fit points is drawn	made-up file
+vagran/dxf-viewer	#176	had	MTEXT with no attachment point is drawn	made-up file
+vagran/dxf-viewer	#160	had	A colour inside MTEXT is on its text	made-up file
+vagran/dxf-viewer	#135	had	A DXF in code page 1254 keeps its Turkish letters	made-up file
 visgl/loaders.gl	DA12_subset.slpk	fixed	An I3S layer's nodes with a second geometry definition were left out	i3s.check.ts; the public 1.8 building: 1 of 4 nodes, now 4
