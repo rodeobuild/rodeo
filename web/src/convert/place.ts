@@ -24,6 +24,7 @@ import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 import { fillShapesFirst as fillShapes } from "@rodeo.build/pdf/fillShapes";
 import { cloudNode, type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
 import { type FlatFaces, type MeshPart, faceCount, treeClouds, withoutClouds } from "@rodeo.build/format";
+import { carryProperties, treeParts } from "../app/meshProperties.ts";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 
 const MM_PER_PT = 25.4 / 72;
@@ -353,6 +354,8 @@ export function placeMesh(
     const built = model.tree ? treeModel(s, model, model.tree, named, none, scale) : flatModel(s, model, settings, named, none, scale, consume);
     if (!built) return { count: 0, meshes: 0, faces: 0, symbols: 0, instances: 0, flat: 0, skipped };
     const made = s.addMeshModel(layerId, built.model, none, { loose: true });
+    // the file's property sets as records on its meshes, as the editor attaches them (app/meshProperties.ts)
+    if (built.placed.length) carryProperties(s, layerId, [made.id, ...made.ids], built.placed);
     // 2D objects the drawing has no template for are left out, as the editor counts them
     if (built.twoD > made.flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + built.twoD - made.flat;
     return {
@@ -397,7 +400,7 @@ function stylesOf(s: EditSession, scale: number): Styles {
 }
 
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
-function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number, consume: boolean): { model: MeshModel; faces: number; twoD: number } | null {
+function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number, consume: boolean): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
   const { mm, yUp } = settings;
   // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
   // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
@@ -444,11 +447,13 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
     groups.size >= 2
       ? { groups: [...groups].map(([name, g]): MeshGroupNode => ({ ...node(g), name })) }
       : node([...groups.values()][0]);
-  return { model: { symbols: [], top }, faces, twoD: shapes.length };
+  // the parts in the order the meshes are made in (each group's, in turn): what their property sets pair with
+  const placed = [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i]));
+  return { model: { symbols: [], top }, faces, twoD: shapes.length, placed };
 }
 
 /** A tree model (a SketchUp file's components): each container in millimetres, its tags as classes, its symbols and instances. Null when there is nothing to place. */
-function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
+function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
   const mm = model.frame?.mm ?? 1;
   // a cloud's points are counted here, and never handed to the counting modules
   const counted = withoutClouds(tree);
@@ -501,7 +506,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
     const c = classOf.made(tag);
     if (c !== undefined) s.setClassVisibility(c, "hidden");
   }
-  return { model: { symbols, top }, faces, twoD: loose.shapes };
+  return { model: { symbols, top }, faces, twoD: loose.shapes, placed: treeParts(tree.top) };
 }
 
 /** Every container of a tree, each symbol's once. */
