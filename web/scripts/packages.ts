@@ -464,6 +464,15 @@ function onNpm(name: string, version: string): boolean {
 }
 
 /**
+ * What npm's own log says of its sign-in and its requests. In the workflow npm answers a publish it doesn't trust with a
+ * plain 404, and why GitHub's sign-in was refused is only in this log.
+ */
+function signInLines(logs: string): string {
+  const lines = readdirSync(logs).flatMap((f) => readFileSync(join(logs, f), "utf8").split("\n"));
+  return lines.filter((l) => /^\d+ (verbose|silly) oidc |^\d+ http fetch (POST|PUT) /.test(l)).join("\n");
+}
+
+/**
  * Publishes every package (or the ones named) whose version npm doesn't have, dependencies first. In the
  * workflow npm signs in through trusted publishing and adds provenance itself; from a computer it uses the npm
  * login there. A version npm has is never sent again: to publish a change, raise the package's version (and the
@@ -484,7 +493,8 @@ function publish(args: string[]): void {
   build(todo.map((p) => p.dir));
   try {
     for (const pkg of todo) {
-      const sent = spawnSync("npm", ["publish", "--access", "public", "--ignore-scripts", ...(dryRun ? ["--dry-run"] : [])], { cwd: pkg.path, encoding: "utf8" });
+      const logs = mkdtempSync(join(tmpdir(), "rodeo-npm-"));
+      const sent = spawnSync("npm", ["publish", "--access", "public", "--ignore-scripts", "--logs-dir", logs, ...(dryRun ? ["--dry-run"] : [])], { cwd: pkg.path, encoding: "utf8" });
       process.stdout.write(sent.stdout);
       process.stderr.write(sent.stderr);
       // npm holds a new package's first version for review for a few minutes (a placeholder 0.0.0-stage stands in for it
@@ -492,7 +502,7 @@ function publish(args: string[]): void {
       if (sent.status !== 0 && /publish over previously staged version/.test(sent.stderr)) console.log(`held ${pkg.manifest.name}@${pkg.manifest.version} is waiting at npm already`);
       // and once out of review it is published before npm view says so
       else if (sent.status !== 0 && /publish over the previously published versions/.test(sent.stderr)) console.log(`has  ${pkg.manifest.name}@${pkg.manifest.version} is on npm already`);
-      else if (sent.status !== 0) throw new Error(`npm publish of ${pkg.manifest.name}@${pkg.manifest.version} failed`);
+      else if (sent.status !== 0) throw new Error(`npm publish of ${pkg.manifest.name}@${pkg.manifest.version} failed\n${signInLines(logs)}`);
       else console.log(`${dryRun ? "dry " : "sent"} ${pkg.manifest.name}@${pkg.manifest.version}`);
     }
   } finally {
