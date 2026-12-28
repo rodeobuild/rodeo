@@ -95,12 +95,35 @@ pub const DIM_TEXT: f64 = 9002.0;
 /// read.ts's DIM_TEXT_HEIGHT: AutoCAD's default DIMTXT for a millimetre drawing, for a style that is not in the file.
 pub const DIM_TEXT_HEIGHT: f64 = 2.5;
 
+/// The group leadersNamed adds to a DIMENSION: its linear scale factor (read.ts's DIM_LFAC) and its style's DIMPOST (DIM_POST).
+pub const DIM_LFAC: f64 = 9003.0;
+pub const DIM_POST: f64 = 9004.0;
+
+/// read.ts's linearFactor: a negative or zero factor is 1 in model space (AutoCAD applies a negative one in paper space only).
+pub fn linear_factor(v: f64) -> f64 {
+    if v.is_finite() && v > 0.0 {
+        v
+    } else {
+        1.0
+    }
+}
+
+/// read.ts's dimLfacOverride: the DIMENSION's own DIMLFAC, its DSTYLE XDATA's 1070 144 with the value at 1040. None when it has none.
+pub fn dim_lfac_override(e: &Entry) -> Option<f64> {
+    e.pairs
+        .windows(2)
+        .find(|w| w[0].code == 1070.0 && w[0].value.text() == "144" && w[1].code == 1040.0)
+        .map(|w| linear_factor(w[1].value.text().trim().parse::<f64>().unwrap_or(f64::NAN)))
+}
+
 /// read.ts's leadersNamed: the MULTILEADERs with their blocks named the way a DWG reader names them (see read.ts), and each
 /// LEADER given its arrowhead size: DIMASZ times DIMSCALE of its dimension style (group 3, else Standard).
 pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
     let mut names: HashMap<String, String> = HashMap::new();
     let mut arrows: HashMap<String, f64> = HashMap::new();
     let mut texts: HashMap<String, f64> = HashMap::new();
+    let mut lfacs: HashMap<String, f64> = HashMap::new();
+    let mut posts: HashMap<String, String> = HashMap::new();
     for r in tables {
         let handle = js::trim(&text_at(r, 5.0)).to_uppercase();
         let name = js::trim(&text_at(r, 2.0)).to_string();
@@ -112,6 +135,8 @@ pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
             let scale = if scale > 0.0 { scale } else { 1.0 };
             arrows.insert(name.to_uppercase(), num_of(r, 41.0, DEFAULT_ARROW) * scale);
             texts.insert(name.to_uppercase(), num_of(r, 140.0, DIM_TEXT_HEIGHT) * scale);
+            lfacs.insert(name.to_uppercase(), linear_factor(num_of(r, 144.0, 1.0)));
+            posts.insert(name.to_uppercase(), text_at(r, 3.0).to_string());
         }
     }
     let name_of = |handle: &str| -> String { names.get(&js::trim(handle).to_uppercase()).cloned().unwrap_or_default() };
@@ -129,9 +154,14 @@ pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
             }
             if e.kind == "DIMENSION" {
                 let style = js::trim(&text_at(&e, 3.0)).to_uppercase();
-                let Some(text) = texts.get(if style.is_empty() { "STANDARD" } else { style.as_str() }) else { return e };
+                let style = if style.is_empty() { "STANDARD".to_string() } else { style };
+                let lfac = dim_lfac_override(&e).or_else(|| lfacs.get(&style).copied()).unwrap_or(1.0);
                 let mut pairs = e.pairs.clone();
-                pairs.push(Pair { code: DIM_TEXT, value: PairValue::Text(js::num_to_string(*text).into()) });
+                pairs.push(Pair { code: DIM_LFAC, value: PairValue::Text(js::num_to_string(lfac).into()) });
+                pairs.push(Pair { code: DIM_POST, value: PairValue::Text(posts.get(&style).cloned().unwrap_or_default().into()) });
+                if let Some(text) = texts.get(&style) {
+                    pairs.push(Pair { code: DIM_TEXT, value: PairValue::Text(js::num_to_string(*text).into()) });
+                }
                 return Entry { kind: e.kind, pairs, extra: e.extra };
             }
             if e.kind != "MULTILEADER" {

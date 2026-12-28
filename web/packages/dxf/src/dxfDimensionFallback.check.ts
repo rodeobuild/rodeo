@@ -89,10 +89,40 @@ const styled = (style: string): string =>
   check(d.entities.length === 0 && d.skipped.DIMENSION === 1, "a linear DIMENSION without 13 and 14 is left out and counted");
 }
 
+// DIMLFAC (group 144 of the DIMENSION's style, or its own override in the DSTYLE XDATA: 1070 144 then 1040): the measured
+// length the text shows is multiplied by it, a negative or zero factor counts as 1 (AutoCAD applies a negative one in paper
+// space only), and the style's DIMPOST (group 3) wraps the measured text when the dimension's text is not set
+const tables = (...rows: string[]): string => `0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nDIMSTYLE\n${rows.join("")}0\nENDTAB\n0\nENDSEC\n`;
+const styleRow = (name: string, lfac: number, post?: string): string =>
+  `0\nDIMSTYLE\n2\n${name}\n144\n${lfac}\n${post === undefined ? "" : `3\n${post}\n`}`;
+const lfacStyles = tables(styleRow("HALF", 0.5, "PAIR <>"), styleRow("PAPER", -2), styleRow("PLAIN", 1));
+const dsOverride = "1001\nACAD\n1000\nDSTYLE\n1002\n{\n1070\n144\n1040\n0.1\n1002\n}\n";
+const textOfStyled = (groups: string): string | undefined => {
+  const t = parseDxf(lfacStyles + dxf(dimension(groups))).entities.find((e) => e.type === "TEXT")?.shape;
+  return t?.kind === "text" ? t.text : undefined;
+};
+check(textOfStyled(`3\nHALF\n${at100}`) === "PAIR 50", `a style with DIMLFAC 0.5 and DIMPOST "PAIR <>" shows PAIR 50 (${textOfStyled(`3\nHALF\n${at100}`)})`);
+check(textOfStyled(`3\nPAPER\n${at100}`) === "100", "a negative DIMLFAC (paper space only) is 1 in model space");
+check(textOfStyled(`3\nPLAIN\n${at100}`) === "100", "a DIMLFAC of 1 shows the measured length");
+check(textOfStyled(`3\nPLAIN\n${at100}${dsOverride}`) === "10", "the dimension's own DIMLFAC override (0.1) wins over its style");
+check(textOfStyled(`3\nHALF\n1\nTWO 5 CM\n${at100}`) === "TWO 5 CM", "a set text is kept as it is, DIMLFAC not applied");
+check(textOfStyled(`3\nHALF\n1\n<>\n${at100}`) === "50", 'a set text of "<>" is the measurement times DIMLFAC');
+
 await wasm.use(readFileSync(new URL("../dxf.wasm", import.meta.url)));
 
 // the module draws the same pieces (it is what a larger or warmed file reads with)
 for (const [name, text] of [["aligned", dxf(aligned)], ["styled", styled("Metres")], ["unstyled", styled("Other")], ["typ", dxf(dimension(`1\n<> TYP.\n${at100}`))], ["blank", dxf(dimension(`1\n \n${at100}`))], ["rotated", dxf(dimension("70\n0\n50\n90\n10\n20\n20\n50\n11\n22\n21\n50\n13\n0\n23\n0\n14\n0\n24\n100\n"))]] as const) {
+  const ts = parseDxf(text);
+  const mod = parseDxfWasm(text);
+  check(mod !== NO_WASM, `${name}: the module loads`);
+  if (mod !== NO_WASM) {
+    check(JSON.stringify(mod.entities) === JSON.stringify(ts.entities), `${name}: the module draws the same entities as read.ts, to the bit`);
+    check(JSON.stringify(mod.skipped) === JSON.stringify(ts.skipped), `${name}: and skips the same`);
+  }
+}
+
+// the module draws the same for the DIMLFAC and DIMPOST cases (the styles are in the TABLES of each file)
+for (const [name, text] of [["lfac half", lfacStyles + dxf(dimension(`3\nHALF\n${at100}`))], ["lfac override", lfacStyles + dxf(dimension(`3\nPLAIN\n${at100}${dsOverride}`))], ["lfac set", lfacStyles + dxf(dimension(`3\nHALF\n1\n<>\n${at100}`))], ["lfac paper", lfacStyles + dxf(dimension(`3\nPAPER\n${at100}`))]]) {
   const ts = parseDxf(text);
   const mod = parseDxfWasm(text);
   check(mod !== NO_WASM, `${name}: the module loads`);

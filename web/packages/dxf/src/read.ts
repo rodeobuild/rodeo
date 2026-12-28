@@ -2881,7 +2881,11 @@ function dimensionFromPoints(w: Walk, m: Affine, e: Entry, layer: string, style:
     if (shape) push(w, e.type, layer, shape, style);
   }
   const len = Math.sqrt((p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y));
-  const text = (rawOf(e, 1) || "<>").replace("<>", String(Math.round(len * 1e4) / 1e4));
+  const measured = String(Math.round(len * numOf(e, DIM_LFAC, 1) * 1e4) / 1e4);
+  // a set text replaces the measurement as it is; an unset one is the style's DIMPOST with "<>" for the measurement
+  const given = rawOf(e, 1) ?? "";
+  const post = rawOf(e, DIM_POST) ?? "";
+  const text = given !== "" ? given.replace("<>", measured) : post.includes("<>") ? post.replace("<>", measured) : measured;
   if (text.trim() === "") return true;
   const at = pointOf(e, 11) ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
   const label: Entry = {
@@ -5513,6 +5517,9 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
   const arrows = new Map<string, number>();
   // and its text height, DIMTXT (140) times DIMSCALE, for a DIMENSION that has no block to be drawn from
   const texts = new Map<string, number>();
+  // and each style's linear scale factor (DIMLFAC, 144) and DIMPOST (3), for the same text
+  const lfacs = new Map<string, number>();
+  const posts = new Map<string, string>();
   for (const r of tables) {
     const handle = (rawOf(r, 5) ?? "").trim().toUpperCase();
     const name = (rawOf(r, 2) ?? "").trim();
@@ -5521,6 +5528,8 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
       const scale = numOf(r, 40, 1) > 0 ? numOf(r, 40, 1) : 1;
       arrows.set(name.toUpperCase(), numOf(r, 41, DEFAULT_ARROW) * scale);
       texts.set(name.toUpperCase(), numOf(r, 140, DIM_TEXT_HEIGHT) * scale);
+      lfacs.set(name.toUpperCase(), linearFactor(numOf(r, 144, 1)));
+      posts.set(name.toUpperCase(), rawOf(r, 3) ?? "");
     }
   }
   const nameOf = (handle: string): string => names.get(handle.trim().toUpperCase()) ?? "";
@@ -5531,8 +5540,11 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
       return { ...e, pairs: [...e.pairs, { code: LEADER_ARROW, value: String(arrows.get(style) ?? DEFAULT_ARROW) }] };
     }
     if (e.type === "DIMENSION") {
-      const text = texts.get((rawOf(e, 3) ?? "").trim().toUpperCase() || "STANDARD");
-      return text === undefined ? e : { ...e, pairs: [...e.pairs, { code: DIM_TEXT, value: String(text) }] };
+      const style = (rawOf(e, 3) ?? "").trim().toUpperCase() || "STANDARD";
+      const text = texts.get(style);
+      const lfac = dimLfacOverride(e) ?? lfacs.get(style) ?? 1;
+      const pairs: Pair[] = [...e.pairs, { code: DIM_LFAC, value: String(lfac) }, { code: DIM_POST, value: posts.get(style) ?? "" }];
+      return text === undefined ? { ...e, pairs } : { ...e, pairs: [...pairs, { code: DIM_TEXT, value: String(text) }] };
     }
     if (e.type !== "MULTILEADER") return e;
     const { context } = leaderGroups(e);
@@ -5550,6 +5562,22 @@ export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[
 export const LEADER_ARROW = 9001;
 /** The text height leadersNamed adds to a DIMENSION the same way, from its dimension style. */
 const DIM_TEXT = 9002;
+/** The linear scale factor (DIMLFAC) and the DIMPOST text leadersNamed adds to a DIMENSION the same way. */
+const DIM_LFAC = 9003;
+const DIM_POST = 9004;
+
+/** A DIMENSION's own DIMLFAC override: its DSTYLE XDATA holds 1070 144 with the value at 1040. Undefined when it has none. */
+function dimLfacOverride(e: Entry): number | undefined {
+  for (let i = 0; i + 1 < e.pairs.length; i++) {
+    if (e.pairs[i].code === 1070 && e.pairs[i].value === "144" && e.pairs[i + 1].code === 1040) return linearFactor(Number(e.pairs[i + 1].value));
+  }
+  return undefined;
+}
+
+/** A linear scale factor as AutoCAD applies it in model space: a negative one is paper space only, so 1; zero or none is 1 too. */
+function linearFactor(v: number): number {
+  return Number.isFinite(v) && v > 0 ? v : 1;
+}
 const DEFAULT_ARROW = 2.5;
 
 /** The section markers of a MULTILEADER's groups, by code: what opens one at each depth, and its close is the next code up. */
