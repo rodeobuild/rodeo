@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-27T12:14:00Z",
+    "2026-12-28T12:07:00Z",
     "rooms-lift-shafts",
     "Room areas leave out lift shafts",
     `A Space's net area leaves out walls standing free in the room, like those round a lift shaft.
@@ -30,7 +30,7 @@ export const RELEASES: readonly Release[] = [
     "building",
   ),
   release(
-    "2026-12-27T12:13:00Z",
+    "2026-12-28T12:06:00Z",
     "dxf-dwg-as-drawn",
     "DXF and DWG files as drawn",
     `Texts wrap, indent and space their lines as AutoCAD does, and hatches fill the parts they should.
@@ -43,7 +43,7 @@ export const RELEASES: readonly Release[] = [
     "sheet",
   ),
   release(
-    "2026-12-27T12:12:00Z",
+    "2026-12-28T12:05:00Z",
     "circles-fillets-offsets",
     "Circles, fillets and offsets",
     `Draw a circle that touches three objects, or two with a radius you type.
@@ -57,7 +57,7 @@ export const RELEASES: readonly Release[] = [
     "snap",
   ),
   release(
-    "2026-12-27T12:11:00Z",
+    "2026-12-28T12:04:00Z",
     "revit-as-revit-draws",
     "Revit files look like Revit",
     `Walls, railings, trees and reinforcement come in with the shapes Revit gives them.
@@ -65,7 +65,7 @@ export const RELEASES: readonly Release[] = [
     "building",
   ),
   release(
-    "2026-12-27T12:10:00Z",
+    "2026-12-28T12:03:00Z",
     "hatch-and-line-files",
     "Bring in .pat and .lin files",
     `File › Import Resources takes hatch patterns and line types made for AutoCAD or Revit. Tick the ones you want.
@@ -73,7 +73,7 @@ export const RELEASES: readonly Release[] = [
     "sheet",
   ),
   release(
-    "2026-12-27T12:09:00Z",
+    "2026-12-28T12:02:00Z",
     "more-solids",
     "Parasolid, Shapr3D and Plasticity files open",
     `They come in as solids, through File › Import or by dropping them on the window.
@@ -84,14 +84,14 @@ export const RELEASES: readonly Release[] = [
     "solids",
   ),
   release(
-    "2026-12-27T12:08:00Z",
+    "2026-12-28T12:01:00Z",
     "comments-as-bcf",
     "Comments go out as BCF",
     `File › Export › Export BCF writes a cloud drawing's comments as issues that other BIM programs open.`,
     "records",
   ),
   release(
-    "2026-12-27T12:07:00Z",
+    "2026-12-28T12:00:00Z",
     "saving-safely",
     "Safer saving",
     `Rodeo asks before it writes over a file another program changed.
