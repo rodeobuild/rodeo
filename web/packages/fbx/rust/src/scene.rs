@@ -210,11 +210,21 @@ fn is_curve_record(g: &Node) -> bool {
 
 /// read.ts's edgesOf: the edges of a mesh that is only edges as polylines, None for a mesh with any other polygon.
 fn edges_of(g: &Node) -> Option<Vec<Polyline>> {
-    let pvi = list_of(Some(g), "PolygonVertexIndex")?;
-    let verts = list_of(Some(g), "Vertices")?;
-    if pvi.is_empty() || pvi.len() % 2 != 0 {
+    // (a mesh with faces is told apart by its first polygon, before any list is copied)
+    let record = pick(&g.children, "PolygonVertexIndex")?;
+    let second = match record.props.first() {
+        Some(Prop::F64s(v)) => v.get(1).copied(),
+        Some(Prop::I64s(v)) => v.get(1).map(|x| *x as f64),
+        _ => to_number_t(record.props.get(1)),
+    };
+    if second.is_none_or(|v| v >= 0.0) {
         return None;
     }
+    let pvi = list_of(Some(g), "PolygonVertexIndex")?;
+    if pvi.len() % 2 != 0 {
+        return None;
+    }
+    let verts = list_of(Some(g), "Vertices")?;
     let n = (verts.len() / 3) as f64;
     let good = |i: f64| i.fract() == 0.0 && i >= 0.0 && i < n;
     let mut edges = Vec::with_capacity(pvi.len() / 2);
@@ -1020,7 +1030,10 @@ impl<'a> Reader<'a> {
 
     fn emit_face(&mut self, st: &mut GeoState<'_>, idx: &[f64], poly: f64, at: &[f64]) {
         // (a corner that isn't a number, or is infinite, leaves no face to draw)
-        let lost = |c: f64| !(0..3).map(|k| js::at(&st.pos, 3.0 * c + k as f64).unwrap_or(f64::NAN)).sum::<f64>().is_finite();
+        let lost = |c: f64| {
+            let i = c as usize;
+            i as f64 != c || !st.pos.get(3 * i..3 * i + 3).is_some_and(|p| (p[0] + p[1] + p[2]).is_finite())
+        };
         if idx.len() < 3 || idx.iter().any(|c| *c >= st.n || lost(*c)) {
             self.skip("bad face");
             return;
