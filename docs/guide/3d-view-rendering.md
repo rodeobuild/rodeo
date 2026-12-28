@@ -200,6 +200,24 @@ With the **Camera** tool (the **Model** group, Lights and Cameras), press where 
 
 **Limits:** a drawing without a camera can't take one yet.
 
+### Match a photo
+
+**View › Match Photo…** stands the 3D view's camera where a photo was taken from, with the photo behind the model. Use it to model over a photo of a site, or to see a design in its place. Pick a JPEG, PNG or WebP (HEIC where the browser can read it), then:
+
+1. Drag the two red lines onto two edges that run along X, and the two green lines onto two edges along Y. The letter is at the end that points toward plus X or plus Y. A magnifier follows the end you drag.
+2. Drag the yellow dot to the point in the photo that is the drawing's origin.
+3. Give one length you know, and say whether it lies on the front (the upright face along X, through the origin), the side (along Y) or the floor. The purple line starts on the first red line; drag its label to move it elsewhere, then drag its ends.
+4. Click **Match**.
+
+The photo stays behind the model until the view moves (orbit, pan, zoom, another view) or you press <kbd>Esc</kbd>. The camera is kept as a [Renderworks camera](#cameras) named after the photo, so you can open the view again. The photo itself isn't kept in the drawing.
+
+**Limits:**
+- The photo must show two vanishing points: taken square on to a face, one pair of lines is parallel and there is no camera to find.
+- The photo's middle must be where the camera pointed. A photo cropped to one side matches less well.
+- Lens distortion isn't corrected; a very wide angle bends edges.
+- Lines a pixel or two off change the depth by a few percent.
+- Realistic and Path Traced don't show the photo: matching from them changes to Shaded.
+
 ### Light objects
 
 The Visualization palette's Lights list holds the drawing's light objects (point, spot and directional, in light-fixture symbols too; a Heliodon's sun is left to the Lighting settings) with their colour and brightness. Clicking one selects what holds it. A light the drawing places itself turns on and off from its row.
