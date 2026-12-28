@@ -94,6 +94,11 @@ export function registerClipTarget(target: ClipTarget): void {
 
 const clipTargetOf = (doc: VwxDocument, id: string): ClipTarget | undefined => clipTargets.find((t) => t.is(doc, id));
 
+/** Cuts `ring` (a plan outline in document coordinates) out of object `id` as Clip Surface would: true when it took the cut. */
+export function cutHoleIn(s: EditSession, id: string, ring: readonly Pt[]): boolean {
+  return clipTargetOf(s.doc, id)?.cut(s, id, ring) ?? false;
+}
+
 /** Clip Surface takes two closed shapes, or one and an object it cuts. */
 export function canClipSurface(): boolean {
   if (hasClosedSelection(2)) return true;
