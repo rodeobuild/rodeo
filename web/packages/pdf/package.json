@@ -32,11 +32,18 @@
     "@rodeo.build/codecs": "0.1.1",
     "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1",
+    "bidi-js": "1.1.0",
     "polygon-clipping": "0.15.7"
   },
   "devDependencies": {
     "@rodeo.build/eps": "0.1.2",
-    "@rodeo.build/emf": "0.1.2"
+    "@rodeo.build/emf": "0.1.2",
+    "@fontsource/noto-emoji": "~5.3",
+    "@fontsource/noto-sans-arabic": "~5.3",
+    "@fontsource/noto-sans-devanagari": "~5.3",
+    "@fontsource/noto-sans-hebrew": "~5.3",
+    "@fontsource/noto-sans-thai": "~5.3",
+    "harfbuzzjs": "1.6.4"
   },
   "homepage": "https://rodeo.build",
   "repository": {

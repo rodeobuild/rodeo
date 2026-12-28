@@ -2,6 +2,10 @@
 
 @rodeo.build/pdf is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). Parts of it follow the work of other projects:
 
+## Fonts and shaping for other scripts
+
+The package holds no font and no shaper: a program hands `ScriptFonts` (src/pdfScripts.ts) HarfBuzz (harfbuzzjs, MIT) and the font files, and it puts subsets of those fonts into the PDFs it writes. Rodeo uses Google's Noto fonts, which are under the SIL Open Font License 1.1; that licence lets a font be embedded in a document. The right-to-left order comes from bidi-js (MIT), a dependency. The TrueType subsetter (src/pdfEmbed.ts) was written for Rodeo from the OpenType and WOFF specifications.
+
 ## pdf.js
 
 `src/pdfGlyphs.ts` is generated from pdf.js's src/core/glyphlist.js and its CFF standard strings, and `src/pdfStandard.ts` carries its encoding vectors, re-encoded as compact strings; `src/pdfFax.ts` and `src/pdfJbig2.ts` were written in Rodeo and compared with its src/core/ccitt.js and src/core/jbig2.js for the rules and tables (https://github.com/mozilla/pdf.js). pdf.js is licensed under the Apache License, Version 2.0 (the text is in LICENSE-APACHE).

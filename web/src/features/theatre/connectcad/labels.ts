@@ -17,7 +17,8 @@ import { runMenuCommand, showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, firstStep, toast } from "../../../app/toast.ts";
-import { exportPdf } from "@rodeo.build/pdf/write";
+import { exportPdfAllScripts } from "@rodeo.build/pdf/write";
+import { loadPdfFonts } from "../../../app/pdfFonts.ts";
 import { withHeldImages } from "@rodeo.build/vwx/held";
 import { baseOf } from "../../../app/saveFormats.ts";
 import { pageOutlines } from "@rodeo.build/stage/labelSheet";
@@ -374,7 +375,7 @@ export async function exportLabelsPdf(id: string): Promise<void> {
     const box: BBox = { x0: at.x + pg.x, y0: at.y + pg.y - l.sheet.pageHeight, x1: at.x + pg.x + l.sheet.pageWidth, y1: at.y + pg.y };
     return { layers: [{ id: o.layerId, ghosted: false }], classes: new Map(outline === undefined ? [] : [[outline, "hidden" as const]]), box, scale: 1 };
   });
-  const bytes = await withHeldImages(s.doc, () => exportPdf(s.doc, { layerIds: [], views, title: baseOf(s.doc.info.fileName) }));
+  const bytes = await withHeldImages(s.doc, () => exportPdfAllScripts(s.doc, { layerIds: [], views, title: baseOf(s.doc.info.fileName) }, loadPdfFonts));
   downloadBlob(`${(l.format || "Labels").replace(/[\\/:*?"<>|]+/g, "-")} labels.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
   toast(`Export to PDF: ${pages} page${pages > 1 ? "s" : ""} of labels saved.`, "info");
 }

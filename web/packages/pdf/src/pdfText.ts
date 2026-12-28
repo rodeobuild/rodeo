@@ -6,10 +6,14 @@
 // characters per font, as many fonts per face as the text needs. Japanese, Chinese (Simplified and
 // Traditional) and Korean go in Type0 fonts over non-embedded CID fonts, with the predefined UTF-16 CMaps. Each extra
 // font has a ToUnicode CMap so copy and search give the text back. Anything else is written as "?" and
-// counted, so the caller can say how many characters were not drawn as they are.
+// counted, so the caller can say how many characters were not drawn as they are. Given ScriptFonts
+// (pdfScripts.ts), the scripts it holds fonts for are embedded instead: a subset of each font, drawn as glyphs.
 
 import { GLYPH_NAMES, HELVETICA_BOLD_WIDTH_PAIRS, HELVETICA_WIDTH_PAIRS, WIN_ANSI_EXTRA } from "./pdfTextData.ts";
 import { GB1_NOT_JAPAN1, GB1_UNMAPPED } from "./pdfTextGb.ts";
+import { scriptOf, type ScriptKey } from "./pdfScriptOf.ts";
+import type { Glyph, ScriptFonts } from "./pdfScripts.ts";
+import { deflate } from "@rodeo.build/codecs";
 
 /** A base face pdf.ts writes: F1 Helvetica, F2 Helvetica-Bold, F3 Helvetica-Oblique, F4 Helvetica-BoldOblique. */
 export type Face = "F1" | "F2" | "F3" | "F4";
@@ -29,13 +33,17 @@ export interface Piece {
   readonly font: string;
   readonly bytes: string;
   readonly em: number;
+  /** a run of an embedded font, set as glyphs with `bytes` empty: each where HarfBuzz puts it, and the text it says */
+  readonly glyphs?: readonly Glyph[];
+  readonly says?: string;
 }
 
 /** What a writer needs to set an extra font: a simple font's glyph name for each code, or a CID font's collection. */
 export type FontSpec =
   | { readonly kind: "simple"; readonly face: Face; readonly names: readonly (string | null)[] }
   | { readonly kind: "cid"; readonly collection: Collection }
-  | { readonly kind: "symbol" };
+  | { readonly kind: "symbol" }
+  | { readonly kind: "embedded"; readonly key: ScriptKey };
 
 /** The resource name of the Symbol font, one of the standard 14 every PDF viewer and PostScript printer has. */
 export const SYMBOL_FONT_NAME = "SY";
@@ -169,6 +177,12 @@ function cjkOnlyGb1(units: readonly Unit[]): boolean {
   return units.some((unit) => (unit.cjk === "han" || unit.cjk === "symbol" || unit.cjk === "weak") && inRanges(GB1_NOT_JAPAN1, unit.u));
 }
 
+/** Whether the writer's own fonts set a character (no embedded font is needed for it). */
+function ownFont(u: number): boolean {
+  if (u < 0x100 || winByUnicode.has(u)) return true;
+  return u < 0x10000 && (collectionOf(u) !== null || CJK_SYMBOLS.has(u) || SYMBOL_GLYPHS.has(u) || extraCapable(u));
+}
+
 /** A PDF literal string's byte: the character itself when printable ASCII, else its octal escape. */
 function escapeByte(b: number): string {
   if (b === 0x28 || b === 0x29 || b === 0x5c) return `\\${String.fromCharCode(b)}`;
@@ -225,6 +239,8 @@ interface Unit {
    */
   cjk?: Collection | "han" | "symbol" | "weak";
   u: number;
+  glyphs?: readonly Glyph[];
+  says?: string;
 }
 
 /**
@@ -237,6 +253,13 @@ export class PdfText {
   private readonly cjkChars = new Map<Collection, Set<number>>();
   /** the characters set in the Symbol font */
   private readonly symbols = new Set<number>();
+  /**
+   * each embedded script's resource name and its CIDs: one for each glyph and what it stands for, as the same glyph (an
+   * Arabic letter's shape without its dots) stands for different letters, and ToUnicode gives one CID one text
+   */
+  private readonly embedded = new Map<ScriptKey, { name: string; cids: Map<string, number>; glyphs: { gid: number; says: string }[] }>();
+  /** the scripts whose characters went unwritten: what a program fetches fonts for */
+  readonly needs = new Set<ScriptKey>();
   private readonly specs = new Map<string, FontSpec>();
   private page = new Set<string>();
   /** characters written as "?" because no font Rodeo writes has them */
@@ -250,7 +273,10 @@ export class PdfText {
    * `han` is the collection of a line of Han with no kana, hangul or bopomofo: JP (as before), or CN for a drawing
    * whose text wantsCn.
    */
-  constructor(private readonly han: "JP" | "CN" = "JP") {}
+  constructor(
+    private readonly han: "JP" | "CN" = "JP",
+    private readonly scripts?: ScriptFonts,
+  ) {}
 
   /**
    * Whether the drawing's text reads as Chinese: some line holds a character only GB1 maps, another Han line went
@@ -283,8 +309,46 @@ export class PdfText {
    * when `counted`, added to `unwritten`.
    */
   pieces(line: string, face: Face, counted = true): Piece[] {
-    const isBold = face === "F2" || face === "F4";
     const units: Unit[] = [];
+    const runs = this.scripts?.runs(line, ownFont);
+    if (!runs) this.set(line, face, counted, units);
+    else
+      for (const run of runs) {
+        if (run.key === null) this.set(run.text, face, counted, units);
+        else units.push(this.glyphRun(run.key, run.text, run.rtl, counted));
+      }
+    this.resolveSymbols(units);
+    this.resolveHan(units);
+    return this.merge(units);
+  }
+
+  /** A script's run as one unit: its glyphs in the embedded font. Glyphs HarfBuzz has none for count as unwritten. */
+  private glyphRun(key: ScriptKey, text: string, rtl: boolean, counted: boolean): Unit {
+    const shaped = this.scripts!.shape(key, text, rtl);
+    let font = this.embedded.get(key);
+    if (!font) {
+      font = { name: `U${this.embedded.size + 1}`, cids: new Map(), glyphs: [{ gid: 0, says: "" }] };
+      this.embedded.set(key, font);
+      this.specs.set(font.name, { kind: "embedded", key });
+    }
+    const glyphs = shaped.map((g) => {
+      if (g.gid === 0 && counted) this.unwritten++;
+      const id = `${g.gid} ${g.says}`;
+      let cid = font.cids.get(id);
+      if (cid === undefined) {
+        cid = font.glyphs.push({ gid: g.gid, says: g.says }) - 1;
+        font.cids.set(id, cid);
+      }
+      // from here on a glyph is named by its CID
+      return { ...g, gid: cid };
+    });
+    // a right-to-left run says nothing of its own: poppler turns such a text round again, so its glyphs' characters serve
+    return { font: font.name, inner: "", em: glyphs.reduce((sum, g) => sum + g.adv, 0), u: 0, glyphs, says: rtl ? undefined : text };
+  }
+
+  /** `line`'s characters in the writer's own fonts, onto `units`. */
+  private set(line: string, face: Face, counted: boolean, units: Unit[]): void {
+    const isBold = face === "F2" || face === "F4";
     const base = (code: number, u: number): void => {
       units.push({ font: face, inner: escapeByte(code), em: glyphWidth(u, isBold) / 1000, u });
     };
@@ -294,7 +358,7 @@ export class PdfText {
       else if (u < 0x20 || (u >= 0x7f && u <= 0x9f)) continue;
       else if ((u >= 0x20 && u <= 0x7e) || (u >= 0xa0 && u <= 0xff)) base(u, u);
       else if (winByUnicode.has(u)) base(winByUnicode.get(u) ?? 0x3f, u);
-      else if (u >= 0x10000) this.unwrit(units, face, counted);
+      else if (u >= 0x10000) this.unwrit(units, face, counted, u);
       else {
         const coll = collectionOf(u);
         if (coll) {
@@ -307,16 +371,15 @@ export class PdfText {
         } else if (extraCapable(u)) {
           const slot = this.slotFor(face, u);
           units.push({ font: slot.name, inner: escapeByte(slot.code), em: glyphWidth(u, isBold) / 1000, u });
-        } else this.unwrit(units, face, counted);
+        } else this.unwrit(units, face, counted, u);
       }
     }
-    this.resolveSymbols(units);
-    this.resolveHan(units);
-    return this.merge(units);
   }
 
   /** A character no font has: a "?" in the face, counted unless the caller is drawing it again (a shadow's copy). */
-  private unwrit(units: Unit[], face: Face, counted: boolean): void {
+  private unwrit(units: Unit[], face: Face, counted: boolean, u: number): void {
+    const script = scriptOf(u);
+    if (script) this.needs.add(script);
     if (counted) this.unwritten++;
     const isBold = face === "F2" || face === "F4";
     units.push({ font: face, inner: escapeByte(0x3f), em: glyphWidth(0x3f, isBold) / 1000, u: 0x3f });
@@ -375,16 +438,17 @@ export class PdfText {
 
   /** Joins neighbouring units in the same font into one piece each. */
   private merge(units: Unit[]): Piece[] {
-    const out: { font: string; inner: string; em: number }[] = [];
+    const out: { font: string; inner: string; em: number; glyphs?: readonly Glyph[]; says?: string }[] = [];
     for (const u of units) {
       const last = out[out.length - 1];
-      if (last && last.font === u.font) {
+      if (last && last.font === u.font && !u.glyphs && !last.glyphs) {
         last.inner += u.inner;
         last.em += u.em;
-      } else out.push({ font: u.font, inner: u.inner, em: u.em });
+      } else out.push({ font: u.font, inner: u.inner, em: u.em, ...(u.glyphs ? { glyphs: u.glyphs, says: u.says } : {}) });
       if (!/^F[1-4]$/.test(u.font)) this.page.add(u.font);
     }
-    return out.map((p) => ({ font: p.font, bytes: `(${p.inner})`, em: p.em }));
+    // the keys in the order the Rust gives them (pdfTextWasm.check.ts compares)
+    return out.map((p) => ({ font: p.font, bytes: `(${p.inner})`, em: p.em, ...(p.glyphs ? { glyphs: p.glyphs, says: p.says } : {}) }));
   }
 
   /** The simple font and code that set a character of `face`: the first font of the face with it, else a free code in one, else a new font. */
@@ -414,7 +478,7 @@ export class PdfText {
    * dictionary by its resource name.
    */
   finish(): TextFonts {
-    const objects: (string | { data: string })[] = [];
+    const objects: TextFonts["objects"] = [];
     const roots = new Map<string, number>();
     for (const f of this.simple) {
       const root = objects.length;
@@ -455,13 +519,42 @@ export class PdfText {
       const chars = [...(this.cjkChars.get(coll) ?? [])].sort((a, b) => a - b);
       objects.push({ data: toUnicode(chars.map((u) => [u, u] as const), 2) });
     }
+    for (const [key, { name, glyphs }] of this.embedded) {
+      const { name: fontName, font, subset } = this.scripts!.font(key);
+      const root = objects.length;
+      roots.set(name, root);
+      const used = [...new Set(glyphs.map((g) => g.gid))].sort((a, b) => a - b);
+      const em = (v: number): number => Math.round((v * 1000) / font.unitsPerEm);
+      const file = subset(used);
+      // a subset's name starts with six capitals that tell it from another subset of the same font
+      let hash = used.reduce((h, gid) => (Math.imul(h, 31) + gid) >>> 0, 7);
+      const tag = Array.from({ length: 6 }, () => {
+        const c = String.fromCharCode(65 + (hash % 26));
+        hash = Math.floor(hash / 26);
+        return c;
+      }).join("");
+      const base = `${tag}+${fontName}`;
+      objects.push(`<< /Type /Font /Subtype /Type0 /BaseFont /${base} /Encoding /Identity-H /DescendantFonts [%%${root + 1}%% 0 R] /ToUnicode %%${root + 4}%% 0 R >>`);
+      objects.push(
+        `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> ` +
+          `/FontDescriptor %%${root + 2}%% 0 R /CIDToGIDMap %%${root + 5}%% 0 R /W [0 [${glyphs.map((g) => em(font.width(g.gid))).join(" ")}]] >>`,
+      );
+      objects.push(
+        `<< /Type /FontDescriptor /FontName /${base} /Flags 4 /FontBBox [${font.bbox.map(em).join(" ")}] /ItalicAngle 0 /Ascent ${em(font.ascent)} /Descent ${em(font.descent)} ` +
+          `/CapHeight ${em(font.ascent)} /StemV 80 /FontFile2 %%${root + 3}%% 0 R >>`,
+      );
+      objects.push({ dict: `/Filter /FlateDecode /Length1 ${file.length}`, bytes: deflate(file) });
+      objects.push({ data: toUnicode(glyphs.flatMap((g, cid) => (g.says ? [[cid, g.says] as const] : [])), 2) });
+      // each CID's glyph, two bytes each
+      objects.push({ dict: "/Filter /FlateDecode", bytes: deflate(Uint8Array.from(glyphs.flatMap((g) => [g.gid >> 8, g.gid & 0xff]))) });
+    }
     return { objects, roots };
   }
 }
 
 /** The font objects of a file (PdfText.finish): see there for the %%k%% references. */
 export interface TextFonts {
-  readonly objects: (string | { readonly data: string })[];
+  readonly objects: (string | { readonly data: string } | { readonly dict: string; readonly bytes: Uint8Array })[];
   /** each font's dictionary, by resource name, as an index into objects */
   readonly roots: ReadonlyMap<string, number>;
 }
@@ -475,14 +568,14 @@ function cjkEm(u: number): number {
  * A ToUnicode CMap: each [code, Unicode] entry maps a code of `bytes` bytes (one for a simple font, two for
  * a CJK font) to its Unicode. Entries are written in blocks of BLOCK.
  */
-function toUnicode(entries: readonly (readonly [number, number])[], bytes: 1 | 2): string {
+function toUnicode(entries: readonly (readonly [number, number | string])[], bytes: 1 | 2): string {
   const width = bytes === 1 ? 2 : 4;
   const codespace = bytes === 1 ? "<00> <FF>" : "<0000> <FFFF>";
   const rows: string[] = [];
   for (let i = 0; i < entries.length; i += BLOCK) {
     const block = entries.slice(i, i + BLOCK);
     rows.push(`${block.length} beginbfchar`);
-    for (const [code, u] of block) rows.push(`<${code.toString(16).toUpperCase().padStart(width, "0")}> <${hex4(u)}>`);
+    for (const [code, u] of block) rows.push(`<${code.toString(16).toUpperCase().padStart(width, "0")}> <${typeof u === "number" ? hex4(u) : utf16(u)}>`);
     rows.push("endbfchar");
   }
   return [
@@ -502,6 +595,13 @@ function toUnicode(entries: readonly (readonly [number, number])[], bytes: 1 | 2
     "end",
     "",
   ].join("\n");
+}
+
+/** A text's UTF-16BE code units in hex (no byte-order mark). */
+export function utf16(s: string): string {
+  let hex = "";
+  for (let i = 0; i < s.length; i++) hex += hex4(s.charCodeAt(i));
+  return hex;
 }
 
 /** A PDF text string for the document information (the title): Latin-1 literal, or UTF-16BE with its byte-order mark beyond Latin-1. */
