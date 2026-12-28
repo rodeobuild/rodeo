@@ -126,6 +126,8 @@ Walls, slabs, plug-in objects and lights cut, copy and paste within their drawin
 
 **Duplicate Array** (Edit menu) makes linear, rectangular grid or circular copies, optionally turned, in one undo step.
 
+**Scatter**, in the same dialog, fills an area at random: trees on a lawn, stones along a path. Select what to scatter together with a closed shape; the largest closed shape selected is the area, and each copy is one of the other objects. Set how many copies, the least distance between their centres, and whether each is turned at random. When no more fit, it says how many did.
+
 ### Duplicate Along Path
 
 **Duplicate Along Path** (Edit menu): select the objects and a line, polyline, polygon, rectangle, arc or circle, and copies go along it. They are a number spread from the start offset to its end (or round a closed path), or a distance apart. The centre of the objects is on the path and, with Tangent to Path, they are turned with it.

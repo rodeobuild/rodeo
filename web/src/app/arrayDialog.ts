@@ -1,15 +1,18 @@
 // Edit > Duplicate Array… and Modify > Create Symbol…: the two dialogs that take numbers or a
-// choice of their own. Duplicate Array makes its copies in a line, a grid or a circle, in one undo
-// step, and selects the original with the copies. Create Symbol turns the selection into a symbol
+// choice of their own. Duplicate Array makes its copies in a line, a grid or a circle, or scattered over
+// a closed shape, in one undo step, and selects the original with the copies. Create Symbol turns the selection into a symbol
 // definition and selects the new instance. Both use the in-page dialog shell from menubar.ts.
 
 import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
-import { degToRad, unionBBox } from "@rodeo.build/geom/geom";
+import { degToRad, signedArea, unionBBox } from "@rodeo.build/geom/geom";
 import { showDialog, type DialogCheck } from "./menubar.ts";
+import { closedOutline } from "./outlines.ts";
+import { scatterSpots } from "./scatterSpots.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
+import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./arrayDialog.css";
 
@@ -45,12 +48,21 @@ export type ArraySpec =
       readonly rotate: boolean;
     };
 
-type Mode = ArraySpec["mode"];
+/** Copies scattered over a closed shape: each of one of the other objects selected, at random. */
+interface ScatterSpec {
+  readonly mode: "scatter";
+  readonly copies: number;
+  readonly spacing: number;
+  readonly turn: boolean;
+}
+
+type Mode = ArraySpec["mode"] | ScatterSpec["mode"];
 
 const MODES: readonly { readonly mode: Mode; readonly label: string }[] = [
   { mode: "linear", label: "Linear" },
   { mode: "grid", label: "Rectangular" },
   { mode: "circular", label: "Circular" },
+  { mode: "scatter", label: "Scatter" },
 ];
 
 /**
@@ -130,6 +142,21 @@ function selectionBox(scene: Scene): BBox | null {
     if (e.bbox && store.selection.has(e.id)) box = unionBBox(box, e.bbox);
   }
   return box;
+}
+
+/** The selection as Scatter takes it: the largest closed shape is the area to fill, and the rest are what fills it. */
+function scatterParts(scene: Scene): { readonly ring: Pt[] | null; readonly sources: { readonly id: string; readonly box: BBox }[] } {
+  const layerId = store.activeLayerId;
+  const picked = !layerId ? [] : scene.topLevelEntries(layerId, store.editGroupId).filter((e) => store.selection.has(e.id));
+  let area: { readonly id: string; readonly ring: Pt[]; readonly size: number } | null = null;
+  for (const { id } of picked) {
+    const shape = store.session?.doc.object(id)?.shape;
+    const ring = shape ? closedOutline(shape) : null;
+    const size = ring ? Math.abs(signedArea(ring)) : 0;
+    if (ring && size > (area?.size ?? 0)) area = { id, ring, size };
+  }
+  const sources = picked.flatMap((e) => (e.bbox && e.id !== area?.id ? [{ id: e.id, box: e.bbox }] : []));
+  return { ring: area?.ring ?? null, sources };
 }
 
 // ---- Duplicate Array -------------------------------------------------------------
@@ -238,6 +265,13 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
     cy: numberField("Centre Y", formatLengthValue(c.y, units), unit),
   };
   const rotate = h("input", { attrs: { type: "checkbox" }, checked: true });
+  const parts = scatterParts(scene);
+  const widest = Math.max(0, ...parts.sources.map(({ box: b }) => Math.max(b.x1 - b.x0, b.y1 - b.y0)));
+  const scat = {
+    copies: numberField("Copies", "20"),
+    spacing: numberField("Least spacing", formatLengthValue(widest, units), unit),
+  };
+  const turnEach = h("input", { attrs: { type: "checkbox" }, checked: true });
 
   const groups: Record<Mode, HTMLElement> = {
     linear: h(
@@ -274,6 +308,14 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
         text: "A full turn spreads the copies evenly round the centre.",
       }),
     ),
+    scatter: h(
+      "div",
+      { cls: "array-group" },
+      scat.copies.row,
+      scat.spacing.row,
+      h("label", { cls: "array-check" }, turnEach, h("span", { text: "Turn each at random" })),
+      h("p", { cls: "array-hint", text: "Fills the largest closed shape selected with the rest." }),
+    ),
   };
   const showGroup = (): void => {
     for (const m of MODES) groups[m.mode].hidden = select.value !== m.mode;
@@ -281,8 +323,16 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
   select.addEventListener("change", showGroup);
   showGroup();
 
-  const check = (): DialogCheck<ArraySpec> => {
+  const check = (): DialogCheck<ArraySpec | ScatterSpec> => {
     const mode = select.value as Mode;
+    if (mode === "scatter") {
+      if (!parts.ring) return { error: "Select a closed shape too.", focus: select };
+      if (!parts.sources.length) return { error: "Select something to scatter too.", focus: select };
+      const r = gather([read(scat.copies.input, "Copies", { integer: true, min: 1 }), readLength(scat.spacing.input, "Least spacing", units)]);
+      if ("error" in r) return r;
+      const [copies, spacing] = r.value;
+      return { value: { mode, copies, spacing, turn: turnEach.checked } };
+    }
     if (mode === "linear") {
       const r = gather([
         read(lin.copies.input, "Copies", { integer: true, min: 1 }),
@@ -317,7 +367,7 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
     return { value: { mode, copies, angle, centre: { x: cx, y: cy }, rotate: rotate.checked } };
   };
 
-  const spec = await showDialog<ArraySpec>({
+  const spec = await showDialog<ArraySpec | ScatterSpec>({
     title: "Duplicate Array",
     okLabel: "Duplicate",
     cls: "array-dialog",
@@ -331,10 +381,15 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
       groups.linear,
       groups.grid,
       groups.circular,
+      groups.scatter,
     ],
     check,
   });
   if (!spec) return;
+  if (spec.mode === "scatter") {
+    if (parts.ring) scatter(spec, parts.ring, parts.sources);
+    return;
+  }
 
   const plans = planCopies(spec, c);
   const r = attempt("Duplicate Array", (s) =>
@@ -352,6 +407,25 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
     }),
   );
   if (r) setSelection([...ids, ...r.value]);
+}
+
+/** Scatter's copies, in one undo step; the copies are left selected. */
+function scatter(spec: ScatterSpec, ring: readonly Pt[], sources: ReturnType<typeof scatterParts>["sources"]): void {
+  const spots = scatterSpots(ring, spec.copies, spec.spacing);
+  const r = attempt("Duplicate Array", (s) =>
+    s.batch(() =>
+      spots.flatMap((at) => {
+        const { id, box } = sources[Math.floor(Math.random() * sources.length)]!;
+        const c = centreOf(box);
+        const copy = s.duplicateObjects([id], at.x - c.x, at.y - c.y);
+        if (spec.turn) s.transformObjects(copy, turnAbout(at, Math.random() * 360));
+        return copy;
+      }),
+    ),
+  );
+  if (!r) return;
+  setSelection(r.value);
+  if (spots.length < spec.copies) toast(`${spots.length} of ${spec.copies} fit.`, "info");
 }
 
 // ---- Create Symbol ----------------------------------------------------------------
