@@ -21,6 +21,7 @@ import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
 import { hiddenEdges, type OutlineCurves, outlineCurves, pieceCubics, edgeRuns } from "@rodeo.build/vwx/geometry";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
 import { callOnce } from "@rodeo.build/vwx/heldModel";
+import { cloudsAsPictures } from "@rodeo.build/vwx/cloudPicture";
 import { placedPlanLines } from "@rodeo.build/vwx/planLines";
 import { shadowOffset } from "@rodeo.build/vwx/shadow";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
@@ -329,7 +330,8 @@ interface Ctx {
  * are drawn where their format allows (pdfImage.ts); others are left out. A selection with no pages gets one blank page, since a PDF must have at least
  * one: A4, or the paper size when one is given.
  */
-export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+export function exportPdf(drawing: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+  const doc = cloudsAsPictures(drawing);
   const held = exportPdfHeld(doc, opts);
   if (held) return held;
   const [pages, images, title, version, textFonts, groups] = drawPdf(doc, opts);
@@ -706,7 +708,8 @@ export interface DrawnPage {
  * the area their drawings cover plus the margin, as Export EPSF takes it. A grayed layer draws
  * faded; objects of hidden classes are left out, as are drop shadows. Null when nothing is drawn.
  */
-export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null {
+export function layersPage(drawing: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null {
+  const doc = cloudsAsPictures(drawing);
   const held = layersPageHeld(doc, layerIds, scale);
   if (held !== undefined) return held;
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));

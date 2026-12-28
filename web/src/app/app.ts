@@ -8,6 +8,7 @@ import { inShell, inWebKitShell, type ShellFile } from "../platform/shell.ts";
 import { warmExportDxf } from "@rodeo.build/dxf/write";
 import type { FbxVersion } from "@rodeo.build/fbx/write";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
+import { CLOUDS_LEFT_OUT } from "@rodeo.build/dxf/leftOut";
 import type { ColladaVersion } from "@rodeo.build/collada";
 import type { PlyVersion } from "@rodeo.build/ply";
 import type { RhinoVersion } from "@rodeo.build/rhino/write";
@@ -4948,6 +4949,7 @@ export class App {
       const tooOld = report[LIGHT_TOO_OLD] ?? 0;
       const lights = tooOld + (report[LIGHT_NOT_PLACED] ?? 0);
       if (lights > 0) toast(`Exported ${name} without ${lights === 1 ? "a light" : `${lights} lights`}: ${tooOld > 0 ? "pick AutoCAD 2007 or newer to keep lights" : "lights in symbols and groups aren't written yet"}.`, "info");
+      else if (report[CLOUDS_LEFT_OUT]) toast(`Exported ${name} without its point clouds.`, "info");
       return true;
     } catch (err) {
       toast(`DXF export failed: ${errorMessage(err)}`);

@@ -16,6 +16,7 @@ import { placedPlanLines } from "@rodeo.build/vwx/planLines";
 import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
 import { shadowOffset } from "@rodeo.build/vwx/shadow";
+import { cloudsAsPictures } from "@rodeo.build/vwx/cloudPicture";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { joinParts } from "@rodeo.build/codecs";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
@@ -375,7 +376,8 @@ function meshPen(doc: VwxDocument, obj: ObjectInfo, style: StyleOverride | undef
  * written by svg.wasm when the program has handed the slot the module (the same text; a case the module hands back,
  * such as a lone surrogate, is written here).
  */
-export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
+export function exportSvgParts(drawing: VwxDocument, layerIds: string[]): string[] {
+  const doc = cloudsAsPictures(drawing);
   const held = exportSvgHeld(doc, layerIds);
   if (held) return held;
   const g = gatherSvg(doc, layerIds);

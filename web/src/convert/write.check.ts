@@ -11,6 +11,7 @@ import "./node.ts";
 import { openVwx } from "@rodeo.build/vwx";
 import { describe, summaryLine, summaryText } from "./describe.ts";
 import { formatById, formats, formatOfName, outputFormat } from "./formats.ts";
+import { decodePng } from "@rodeo.build/codecs";
 import { exportLas } from "@rodeo.build/las";
 import { fixtureDrawing } from "./fixture.ts";
 import { readAny } from "./read.ts";
@@ -92,6 +93,27 @@ for (const id of f.write) {
     if (sig) check(sig(out.bytes), `${id}: its file signature`);
   } catch (err) {
     check(false, `${id}: writes (${(err as Error).message})`);
+  }
+}
+{
+  // on paper a scan is a picture of its points from above: red at the origin, green a metre along x, blue two along y
+  const svg = new TextDecoder().decode((await writeAs(scan, "svg")).bytes);
+  const png = /data:image\/png;base64,([^"]+)/.exec(svg)?.[1];
+  check(png !== undefined, "svg: a scan is written as a picture");
+  const { width, height, rgba } = decodePng(Uint8Array.from(Buffer.from(png ?? "", "base64")));
+  const at = (x: number, y: number): string => [...rgba.subarray((y * width + x) * 4, (y * width + x + 1) * 4)].join();
+  const right = width - 3;
+  check(Math.abs((height - 4) / (width - 4) - 2) < 0.02, `svg: its picture is as wide and tall as the scan (${width} by ${height})`);
+  check(at(2, height - 3) === "255,0,0,255" && at(right, height - 3) === "0,255,0,255" && at(2, 2) === "0,0,255,255", "svg: each point is where it lies, in its colour");
+  check(at(width >> 1, height >> 1) === "0,0,0,0", "svg: between the points the page shows");
+  const dxf = await writeAs(scan, "dxf");
+  check(dxf.notes.join() === "1 × point cloud left out", `dxf: it says a scan is left out (${dxf.notes.join("; ")})`);
+  const back = await readAny((await writeAs(scan, "pdf")).bytes, "scan.pdf");
+  const picture = back.session.doc.layers().flatMap((l) => back.session.doc.objects(l.id)).find((o) => o.shape?.kind === "image");
+  check(picture !== undefined, "pdf: a scan's PDF opens again with its picture");
+  for (const id of ["eps", "emf"]) {
+    const out = await writeAs(scan, id);
+    check(out.bytes.length > 0 && out.notes.length === 0, `${id}: a scan is written, with nothing left out (${out.notes.join("; ")})`);
   }
 }
 {

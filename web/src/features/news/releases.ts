@@ -22,6 +22,68 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-28T12:20:00Z",
+    "dwg-text-and-sheets",
+    "AutoCAD sheets and notes as drawn",
+    `Notes keep their masks and angles, and stacked dimension text stacks.
+- Viewports keep the shape they were cropped to, and ones switched off stay hidden.
+- A drawing opens on the layer it was saved on.
+- Text in a mirrored block reads the right way round.
+- Dotted lines stay dotted at small scales.`,
+    "layers",
+  ),
+  release(
+    "2026-12-28T12:19:00Z",
+    "viewports-fit",
+    "Viewports that fit the sheet",
+    `Create Multiple Viewports picks the largest scale that fits the page, and a new viewport takes a free spot on it.
+- Click a door or window in 3D to pick it.`,
+    "sheet",
+  ),
+  release(
+    "2026-12-28T12:18:00Z",
+    "ifc-grid-lines",
+    "IFC grids and axis lines",
+    `Grid lines go into the IFC you export, with their labels.
+- Railings, pipes and coverings that a file draws by their axis come in as lines.`,
+    "grid",
+  ),
+  release(
+    "2026-12-28T12:17:00Z",
+    "pdf-scripts",
+    "PDFs in more scripts",
+    `Text in Thai, Hebrew, Arabic, Devanagari, Georgian and Armenian shows in the PDFs you export, and so do emoji.
+- Hebrew and Arabic text comes in from a PDF in reading order.`,
+    "language",
+  ),
+  release(
+    "2026-12-28T12:16:00Z",
+    "map-coordinates",
+    "Models in map coordinates stay exact",
+    `A model far from the origin is brought near it, so its shape stays exact. An IFC or DXF you export puts it back in its place.
+- Files from the same map line up.
+- Center Drawing on Internal Origin keeps the place on the map, the views and the working planes.`,
+    "site",
+  ),
+  release(
+    "2026-12-28T12:15:00Z",
+    "ptx-scans",
+    "PTX, PTS and XYZ scans open",
+    `Laser scans saved as PTX, PTS or XYZ open as point clouds, in their own colours.
+- Scans show in the PDF and SVG files you export.`,
+    "sphere",
+  ),
+  release(
+    "2026-12-28T12:14:00Z",
+    "more-3d-models",
+    "More 3D models open as they should",
+    `Compressed glTF models open with their pictures. So do glTF 1.0, older FBX and compressed DirectX files.
+- Models meant to look smooth come in smooth, from FBX, USD, Alembic, Blender, LightWave, DXF and DWG.
+- The files beside a model, in a textures folder or in the same zip, are found.
+- The converter keeps a model's textures.`,
+    "shapes",
+  ),
+  release(
     "2026-12-28T12:13:00Z",
     "match-photo",
     "Match the 3D view to a photo",

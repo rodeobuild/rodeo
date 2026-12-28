@@ -27,6 +27,7 @@
 // viewports are VIEWPORT entities there, after the paper's own viewport (id 1). Model space holds the design layers only.
 // R12 has no layouts: a sheet's objects go into model space as they always did.
 
+import { CLOUDS_LEFT_OUT } from "./leftOut.ts";
 import { aciColor } from "./read.ts";
 import { edgeRuns, hiddenEdges, textBaselines } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
@@ -99,6 +100,11 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
   const parts = drawingParts(doc, opts);
+  if (opts.report) {
+    const written = new Set(pickLayers(doc.layers(), opts.layerIds).map((l) => l.id));
+    const clouds = doc.pointClouds().filter((c) => written.has(c.layerId)).length;
+    if (clouds > 0) opts.report[CLOUDS_LEFT_OUT] = clouds;
+  }
   return opts.views?.length ? withNamedViews(parts, opts.views, opts.version ?? DXF_DEFAULT) : parts;
 }
 

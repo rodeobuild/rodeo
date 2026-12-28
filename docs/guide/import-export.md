@@ -477,9 +477,9 @@ A point-cloud object is one object however many points it holds: click any of it
 - **Colour**: Scan (the file's colours; grey when it has none), Intensity (grey, dark to bright returns), Height (blue at the bottom through green to red at the top) or Class (a colour for each LAS classification).
 - **Point Size (px)**: how big each point is drawn, 1 to 64 pixels.
 
-**File › Export › Export LAS…** writes the point clouds on the visible design layers as LAS 1.2, in metres, with their colours, intensities and classes, at the coordinates the scan came from (the move to the origin is taken back). Export PLY and Export glTF write them too, as points with their colours.
+**File › Export › Export LAS…** writes the point clouds on the visible design layers as LAS 1.2, in metres, with their colours, intensities and classes, at the coordinates the scan came from (the move to the origin is taken back). Export PLY and Export glTF write them too, as points with their colours. PDF, SVG, PNG, EPS and EMF exports show a scan as plan does, as a picture of its points.
 
-**Limits:** a `.laz` of waveform points (point formats 4, 5, 9 and 10) or from the first LASzip (1.x) is refused; unpack it with LAStools `las2las` or `pdal translate`. A scan of more than 40 million points keeps every second, third… point, and the message says so. E57 pictures are counted, not read. Point clouds don't show in Realistic or path-traced renders, in symbols, or in other formats' exports than LAS, PLY and glTF. A LAS export has no coordinate system record, so another program may ask for the projection.
+**Limits:** a `.laz` of waveform points (point formats 4, 5, 9 and 10) or from the first LASzip (1.x) is refused; unpack it with LAStools `las2las` or `pdal translate`. A scan of more than 40 million points keeps every second, third… point, and the message says so. E57 pictures are counted, not read. Point clouds don't show in Realistic or path-traced renders, in symbols, or in other formats' exports than these; Export DXF says when it leaves one out. A LAS export has no coordinate system record, so another program may ask for the projection.
 
 ### Blender
 
