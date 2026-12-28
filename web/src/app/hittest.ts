@@ -191,7 +191,17 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
     const layerScale = layerScaleOf(scene, layerId);
     const near = candidatesOf(scene, layerId, p, maxReachOf(objects, view, tol, layerScale), view);
     const hit = clickHits(scene, view, objects, p, tol, accept, false, near, layerScale);
-    for (let i = objects.length - 1; i >= 0; i--) if (hit[i]) out.push(objects[i]);
+    const found: ObjectInfo[] = [];
+    for (let i = objects.length - 1; i >= 0; i--) if (hit[i]) found.push(objects[i]);
+    // a click picks the door or window in its gap before the floor and wall under it (pickInLayer), so the
+    // list offers it there too: above the first floor or wall, below anything that stands over it
+    const opening = ownLayout() ? openingAt(scene, layerId, p, tol, accept, false) : null;
+    if (opening && !found.includes(opening)) {
+      const at = found.findIndex((o) => isFloor(scene, o) || scene.document?.object(scene.pickedUnitOf(o, null) ?? "")?.type === WALL_TYPE);
+      if (at < 0) found.push(opening);
+      else found.splice(at, 0, opening);
+    }
+    out.push(...found);
   }
   return out;
 }
