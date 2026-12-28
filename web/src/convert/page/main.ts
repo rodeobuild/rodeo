@@ -973,8 +973,10 @@ const PART = /\.(bin|mtl|png|jpe?g|gif|webp|bmp|tga|tiff?)$/i;
 /** Adds the files dropped or chosen: each is a row, read in turn, and the first one picked shows its preview. */
 function addFiles(files: readonly File[]): void {
   const beside = files.filter((f) => PART.test(f.name) && !formatOfName(f.name));
+  // a USD layer is a file of its own, and may be named by another
+  const layers = files.filter((f) => /\.usd[ac]?$/i.test(f.name));
   for (const file of beside.length < files.length ? files.filter((f) => !beside.includes(f)) : files) {
-    const row = new Row(file, beside);
+    const row = new Row(file, layers.includes(file) ? [...beside, ...layers.filter((f) => f !== file)] : beside);
     rows.push(row);
     listEl.append(row.el);
     if (!selected) selectFile(row);

@@ -2,7 +2,7 @@
 // names, from beside it on the disk (as the command line and the MCP server read) and from inside a zip. Run from web/:
 //   npx tsx src/convert/beside.check.ts </dev/null
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
@@ -66,6 +66,21 @@ try {
     const from = await readAny(zipped, "shed.zip");
     check(describe(from).totalObjects === 1 && from.name === name, `${name} opens from a zip that holds its files`);
   }
+  // a picture kept in a folder beside the model, as most exporters write one
+  const texturesOf = async (): Promise<number> => (await filesNamed("glb", gltf, siblingOf(join(dir, "a.gltf")))).size - 1;
+  check((await texturesOf()) === 1, "the picture beside it is on the model");
+  mkdirSync(join(dir, "textures"));
+  renameSync(join(dir, "OLD BRICK.PNG"), join(dir, "textures", "old brick.png"));
+  check((await texturesOf()) === 1, "and one in a textures folder there");
+  mkdirSync(join(dir, "other"));
+  renameSync(join(dir, "textures", "old brick.png"), join(dir, "other", "old brick.png"));
+  check((await texturesOf()) === 0, "but not one in any other folder");
+  // a USD layer that references another, whose picture is beside them
+  const tri = "def Mesh \"T\"\n{\n    int[] faceVertexCounts = [3]\n    int[] faceVertexIndices = [0, 1, 2]\n    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n}\n";
+  writeFileSync(join(dir, "part.usda"), `#usda 1.0\n${tri}`);
+  writeFileSync(join(dir, "middle.usda"), '#usda 1.0\n(\n    defaultPrim = "M"\n)\ndef Xform "M" (\n    references = @./part.usda@</T>\n)\n{\n}\n');
+  const usd = enc.encode('#usda 1.0\n(\n    defaultPrim = "R"\n)\ndef Xform "R" (\n    references = @./middle.usda@\n)\n{\n}\n');
+  check(describe(await readAny(usd, "r.usda", { sibling: siblingOf(join(dir, "r.usda")) })).totalObjects === 1, "a USD file opens with the layers it references, one through another");
   const alone = await readAny(gltf, "a.gltf").then(
     () => "",
     (e: Error) => e.message,

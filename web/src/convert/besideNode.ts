@@ -6,18 +6,41 @@ import { dirname, join } from "node:path";
 /** The largest file read beside an input. */
 const TWO_GB = 2 ** 31;
 
-/** The files beside the input that a drawing or model may name (a picture, a buffer, a material library), by name, matched without case as the editor matches dropped files. */
+/** A folder beside a model that its pictures, buffers or layers are usually kept in ("textures", "scene_images", "maps"). */
+const KEPT_IN = /tex|image|img|map|mat|asset|media|pic|buffer|layer|part|resource|source/i;
+
+/**
+ * The files beside the input that a drawing or model may name (a picture, a buffer, a material library, a USD layer), by
+ * name, matched without case as the editor matches dropped files: in its own folder, else in one there that such files
+ * are kept in.
+ */
 export function siblingOf(path: string): (name: string) => Promise<Uint8Array | null> {
-  let names: Promise<readonly string[]> | null = null;
+  const folder = dirname(path);
+  let listing: Promise<ReadonlyMap<string, string>> | null = null;
   return async (name) => {
-    if (!/\.(png|jpe?g|gif|bmp|webp|tga|tiff?|bin|mtl|wrl|x3dv?)$/i.test(name)) return null;
-    names ??= readdir(dirname(path)).catch(() => []);
-    const found = (await names).find((n) => n.toUpperCase() === name.toUpperCase());
-    if (!found) return null;
-    const at = join(dirname(path), found);
+    if (!/\.(png|jpe?g|gif|bmp|webp|tga|tiff?|bin|mtl|wrl|x3dv?|usd[ac]?)$/i.test(name)) return null;
+    listing ??= filesAround(folder);
+    const at = (await listing).get(name.toUpperCase());
+    if (!at) return null;
     const info = await stat(at).catch(() => null);
     return info?.isFile() && info.size < TWO_GB ? plain(await readFile(at)) : null;
   };
+}
+
+/** Where each file of a folder and of its folders of pictures is, by its name in upper case; one in the folder itself comes first. */
+async function filesAround(folder: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const inside: string[] = [];
+  const add = async (dir: string, deeper: boolean): Promise<void> => {
+    for (const f of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (f.isDirectory()) {
+        if (deeper && KEPT_IN.test(f.name)) inside.push(join(dir, f.name));
+      } else if (!out.has(f.name.toUpperCase())) out.set(f.name.toUpperCase(), join(dir, f.name));
+    }
+  };
+  await add(folder, true);
+  for (const dir of inside.sort()) await add(dir, false);
+  return out;
 }
 
 /**
