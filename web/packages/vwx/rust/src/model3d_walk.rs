@@ -120,7 +120,7 @@ pub struct Mesh {
     pub(crate) triangles: Vec<f32>,
     edges: Vec<f32>,
     pub(crate) color: String,
-    opacity: f64,
+    pub(crate) opacity: f64,
     texture: f64,
     texture_part: Option<f64>,
     pub(crate) part_id: Option<String>,

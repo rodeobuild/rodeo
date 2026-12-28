@@ -152,7 +152,7 @@ pub enum AttrRef<'g> {
     Flat(FlatAttrs),
 }
 
-/// The attributes the writer reads, from a flat row (write_flat.rs's slots 10 to 16): NaN where the object has none.
+/// The attributes the writer reads, from a flat row (write_flat.rs's slots 10 to 16 and 45): NaN where the object has none.
 #[derive(Clone, Copy)]
 pub struct FlatAttrs {
     pub line_style: f64,
@@ -162,6 +162,7 @@ pub struct FlatAttrs {
     pub fill_fore: f64,
     pub fill_pattern: f64,
     pub fill_opacity: f64,
+    pub pen_opacity: f64,
 }
 
 impl AttrRef<'_> {
@@ -177,6 +178,7 @@ impl AttrRef<'_> {
                 "fillFore" => f.fill_fore,
                 "fillPattern" => f.fill_pattern,
                 "fillOpacity" => f.fill_opacity,
+                "penOpacity" => f.pen_opacity,
                 _ => f64::NAN,
             },
         }
@@ -224,9 +226,10 @@ pub struct ViewInfo {
     pub box_: (f64, f64, f64, f64),
 }
 
-/// The 3D model's pieces: a piece's colour and its triangles (9 floats each).
+/// The 3D model's pieces: a piece's colour, its opacity (0 to 1) and its triangles (9 floats each).
 pub struct Piece<'g> {
     pub color: String,
+    pub opacity: f64,
     pub triangles: &'g [f32],
 }
 
@@ -441,7 +444,7 @@ fn model_obj_of(v: &Value) -> R<ModelObj<'_>> {
             Value::F32s(t) => t,
             _ => return Err(to_typescript("a 3D piece whose triangles are not a Float32Array")),
         };
-        pieces.push(Piece { color: text(field(p, "color"))?, triangles });
+        pieces.push(Piece { color: text(field(p, "color"))?, opacity: vnum(field(p, "opacity")), triangles });
     }
     let instance = match field(v, "instance") {
         Value::Obj(_) => Some((vnum(field(field(v, "instance"), "symbol")), crate::dxf_write::write_model::matrix_of(field(field(v, "instance"), "matrix"))?)),

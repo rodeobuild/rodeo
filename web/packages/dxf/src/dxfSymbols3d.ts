@@ -6,11 +6,13 @@
 
 import { compose, placed, type Model3D, type ModelObject } from "@rodeo.build/vwx/scene3d";
 
-/** One 3D piece as the writer takes it: the class of the object it is in, its colour and its triangles (9 floats each). */
+/** One 3D piece as the writer takes it: the class of the object it is in, its colour, its opacity and its triangles (9 floats each). */
 export interface Leaf {
   className: string;
   /** CSS hex, "#rrggbb" */
   color: string;
+  /** 0 (clear) to 1 */
+  opacity: number;
   /** 9 floats (three corners of x, y, z) per triangle, in the frame the walk was asked in (mm) */
   triangles: Float32Array;
 }
@@ -34,7 +36,7 @@ export function leavesOf(model: Model3D, objects: readonly ModelObject[], m: rea
       }
       for (const p of obj.pieces) {
         if (p.triangles.length < 9) continue;
-        out.push({ className: obj.className, color: p.color, triangles: isIdentity(at) ? p.triangles : placed(p.triangles, at) });
+        out.push({ className: obj.className, color: p.color, opacity: p.opacity, triangles: isIdentity(at) ? p.triangles : placed(p.triangles, at) });
       }
     }
   };

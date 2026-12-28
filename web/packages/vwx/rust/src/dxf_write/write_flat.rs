@@ -92,6 +92,7 @@ const S_ROUND_AT: usize = 41;
 const S_ROUND_N: usize = 42;
 const S_ROUND_RX: usize = 43;
 const S_ROUND_RY: usize = 44;
+const S_PEN_OPACITY: usize = 45;
 
 fn f64s_of(v: &Value) -> R<&[f64]> {
     match v {
@@ -139,6 +140,7 @@ fn flat_obj<'g>(r: &[f64], pts: &[f64], verts: &[f64], strs: &[&'g str]) -> R<Ob
             fill_fore: r[S_FILL_FORE],
             fill_pattern: r[S_FILL_PATTERN],
             fill_opacity: r[S_FILL_OPACITY],
+            pen_opacity: r[S_PEN_OPACITY],
         }))
     } else {
         None

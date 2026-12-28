@@ -107,7 +107,7 @@ async function compare(op: number, args: unknown[], ts: () => unknown): Promise<
 
 // ---- the writer's state, as the module is given it and the TypeScript builds it
 
-type State = { version: string | null; handle: number; owner: string; pen: { rgb: number; mils: number | null } | null; paper: boolean };
+type State = { version: string | null; handle: number; owner: string; pen: { rgb: number; mils: number | null; opacity?: number } | null; paper: boolean };
 
 /** The Writer a state describes (R12 has no context), and its handles. */
 function mk(st: State): { w: W.Writer; h: Handles | null } {
@@ -119,7 +119,7 @@ function mk(st: State): { w: W.Writer; h: Handles | null } {
     ctx = { version: st.version as W.Ctx["version"], handles: h, owner: st.owner };
   }
   const w = new W.Writer(ctx, st.paper);
-  w.pen = st.pen ? { rgb: st.pen.rgb, mils: st.pen.mils } : null;
+  w.pen = st.pen ? { rgb: st.pen.rgb, mils: st.pen.mils, opacity: st.pen.opacity } : null;
   return { w, h };
 }
 
@@ -135,7 +135,7 @@ function randState(): State {
     version: pick(VERSIONS),
     handle: pick([0, 1, 7, 255, int(5000)]),
     owner: pick(["1F", "A0", "7", "FFFF", "2"]),
-    pen: int(3) === 0 ? null : { rgb: pick([0, 0xffffff, 0x123456, int(0x1000000), 0xff0000]), mils: pick([null, null, 0, 5, 13, 25, 100, 211, 1000]) },
+    pen: int(3) === 0 ? null : { rgb: pick([0, 0xffffff, 0x123456, int(0x1000000), 0xff0000]), mils: pick([null, null, 0, 5, 13, 25, 100, 211, 1000]), opacity: pick([undefined, 100, 0, 3, 30, 33.3, 40, 99.9, 150, NaN]) },
     paper: int(4) === 0,
   };
 }
@@ -381,7 +381,7 @@ async function madeUpCases(): Promise<void> {
       W.meshEntity(w, polyMeshOf(tris), layer);
       return result(w, h, null);
     });
-    const leaf = { className: "Wall", color: pick(["#33aa66", "#000000", "no"]), triangles: tris };
+    const leaf = { className: "Wall", color: pick(["#33aa66", "#000000", "no"]), opacity: pick([1, 0, 0.3, 0.4, 0.333, NaN]), triangles: tris };
     await compare(135, [leaf, layer, st], () => {
       const { w, h } = mk(st);
       W.mesh3d(w, leaf, layer);

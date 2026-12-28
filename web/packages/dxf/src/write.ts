@@ -64,10 +64,14 @@ const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
 /** A sheet with no page set is written on A4 landscape, as the layouts the reader makes of no size are. */
 const DEFAULT_PAGE = { width: 297, height: 210 };
 
-/** A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils (1/1000 inch), when it has one. */
+/**
+ * A pen as DXF writes it: its colour (0xRRGGBB), its weight in mils (1/1000 inch), when it has one, and its opacity in
+ * percent, for an object's own pen (opaque when absent).
+ */
 export interface Ink {
   readonly rgb: number;
   readonly mils: number | null;
+  readonly opacity?: number;
 }
 
 /**
@@ -268,7 +272,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
       rgb = m ? parseInt(m[1], 16) : 0;
       rgbs.set(a.penFore, rgb);
     }
-    return { rgb, mils: a.lineWeight };
+    return { rgb, mils: a.lineWeight, opacity: a.penOpacity };
   };
 
   // "0" is the DXF default layer and is reserved; names compare case-insensitively.
@@ -400,6 +404,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
     const loops = fillLoops(shape);
     if (!loops) return;
     const b = shapeBounds(shape);
+    const opacity = obj.attrs?.fillOpacity;
     if (res.hatch) {
       if (!ctx) {
         note("named hatch (outline only: R12 has no HATCH)");
@@ -407,14 +412,14 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
       }
       const ground = doc.color(res.hatch.background);
       if (ground.toLowerCase() !== "#ffffff") {
-        w.pen = { rgb: rgbOf(ground), mils: null };
+        w.pen = { rgb: rgbOf(ground), mils: null, opacity };
         hatch(w, loops, layerName);
       }
       if (!b) return;
       // a page hatch keeps its size on the sheet, so the layer's scale enlarges it; any other the object's pattern scale
       const k = res.hatch.page ? scale : (obj.patternScale ?? 1);
       hatchFamilies(res.hatch, obj.fillMap, b, k).forEach((fam, i) => {
-        w.pen = { rgb: rgbOf(doc.color(fam.color)), mils: fam.weight };
+        w.pen = { rgb: rgbOf(doc.color(fam.color)), mils: fam.weight, opacity };
         patternHatch(w, loops, layerName, patternName(res.name, i), patternLineOf(fam));
       });
       return;
@@ -430,7 +435,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
         return;
       }
       if (g.dropped > 0) note("gradient middle stops left out (DXF gradients have two colours)");
-      w.pen = { rgb: rgbOf(g.colour1.color), mils: null };
+      w.pen = { rgb: rgbOf(g.colour1.color), mils: null, opacity };
       gradientHatch(w, loops, layerName, g);
     }
   };
@@ -484,7 +489,7 @@ function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { vers
       if (fill && loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
       else if (fill && loops && ctx) {
         if (fill.pattern) note("hatch pattern fill (written solid in its mix colour)");
-        w.pen = { rgb: rgbOf(fill.css), mils: null };
+        w.pen = { rgb: rgbOf(fill.css), mils: null, opacity: obj.attrs.fillOpacity };
         hatch(w, loops, layerName);
       }
     }
@@ -921,9 +926,9 @@ export function insert3(w: Writer, name: string, layer: string, at: Insert3D): v
     .pair(210, preciseNum(at.ext.x)).pair(220, preciseNum(at.ext.y)).pair(230, preciseNum(at.ext.z));
 }
 
-/** A 3D piece of a leaf as a MESH or polyface mesh on a layer, in its colour. */
+/** A 3D piece of a leaf as a MESH or polyface mesh on a layer, in its colour and opacity. */
 export function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
-  w.pen = { rgb: rgbOf(leaf.color), mils: null };
+  w.pen = { rgb: rgbOf(leaf.color), mils: null, opacity: leaf.opacity * 100 };
   meshEntity(w, polyMeshOf(leaf.triangles), layer);
   w.pen = null;
 }
@@ -1206,6 +1211,18 @@ export function inkPairs(w: Writer, ink: Ink): Writer {
   return w;
 }
 
+/** The least alpha a transparency is written with: AutoCAD's most is 90%. */
+const LEAST_ALPHA = 25;
+
+/**
+ * An entity's transparency (440, from 2004 on: 0x02000000 with the alpha in its low byte, cut to a whole number as AutoCAD
+ * does), when it is not opaque. A layer's is extended data, so layerInk leaves its pen's out.
+ */
+function transparencyPair(w: Writer, opacity: number | undefined): void {
+  if (opacity === undefined || !(opacity < 100) || !w.ctx || Number(w.ctx.version) < 2004) return;
+  w.pair(440, String(0x02000000 + Math.max(LEAST_ALPHA, Math.floor((255 * opacity) / 100))));
+}
+
 /** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */
 export function weightOf(mils: number): number {
   const want = mils * MILS_TO_HUNDREDTHS;
@@ -1384,7 +1401,10 @@ export function start(w: Writer, type: string, layer: string, ltype: string | nu
   }
   w.pair(8, layer);
   if (ltype) w.pair(6, ltype);
-  if (w.pen) inkPairs(w, w.pen);
+  if (w.pen) {
+    inkPairs(w, w.pen);
+    transparencyPair(w, w.pen.opacity);
+  }
   if (subclass) sub(w, subclass);
   return w;
 }

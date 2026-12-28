@@ -311,7 +311,7 @@ impl<'g> File<'g> {
     /// inkOf: a pen's colour (exact `#rrggbb`, else 0) and its weight in mils.
     fn ink_of(&self, a: AttrRef) -> R<Ink> {
         let rgb = strict_rgb(self.color(a.num("penFore"))?);
-        Ok(Ink { rgb, mils: Some(a.num("lineWeight")) })
+        Ok(Ink { rgb, mils: Some(a.num("lineWeight")), opacity: a.num("penOpacity") })
     }
 
     /// The DXF name of a layer by class (classLayer).
@@ -431,6 +431,7 @@ impl<'g> File<'g> {
         let res = &g.resources[ri].1;
         let Some(loops) = fill_loops(shape)? else { return Ok(()) };
         let b = shape_bounds(shape);
+        let opacity = a.num("fillOpacity");
         let fill_map = obj.fill_map.map(FillMapping::from_value);
         if let Some(hatch_v) = res.hatch {
             if self.ctx.is_none() {
@@ -439,7 +440,7 @@ impl<'g> File<'g> {
             }
             let ground = self.color(num_of(field(hatch_v, "background")))?;
             if ground.to_lowercase() != "#ffffff" {
-                w.pen = Some(Ink { rgb: rgb_of(ground), mils: None });
+                w.pen = Some(Ink { rgb: rgb_of(ground), mils: None, opacity });
                 hatch(w, &loops, layer);
             }
             let Some(b) = b else { return Ok(()) };
@@ -447,7 +448,7 @@ impl<'g> File<'g> {
             let fill = HatchFill::from_value(hatch_v);
             let fams = hatch_families(&fill, fill_map.as_ref(), &b, k);
             for (i, fam) in fams.iter().enumerate() {
-                w.pen = Some(Ink { rgb: rgb_of(self.color(fam.color)?), mils: Some(fam.weight) });
+                w.pen = Some(Ink { rgb: rgb_of(self.color(fam.color)?), mils: Some(fam.weight), opacity });
                 let line = pattern_line_from(&pattern_line_of(fam));
                 pattern_hatch(w, &loops, layer, &pattern_name(&res.name, i as f64), &line);
             }
@@ -468,7 +469,7 @@ impl<'g> File<'g> {
             }
             let c1 = text(field(field(&gr, "colour1"), "color"))?;
             let c2 = text(field(field(&gr, "colour2"), "color"))?;
-            w.pen = Some(Ink { rgb: rgb_of(&c1), mils: None });
+            w.pen = Some(Ink { rgb: rgb_of(&c1), mils: None, opacity });
             let gradient = Gradient { name: text(field(&gr, "name"))?, angle: an(&gr, "angle"), rgb1: rgb_of(&c1), rgb2: rgb_of(&c2) };
             gradient_hatch(w, &loops, layer, &gradient);
         }
@@ -552,7 +553,7 @@ impl<'g> File<'g> {
                         if *pattern {
                             self.note("hatch pattern fill (written solid in its mix colour)");
                         }
-                        w.pen = Some(Ink { rgb: rgb_of(css), mils: None });
+                        w.pen = Some(Ink { rgb: rgb_of(css), mils: None, opacity: a.num("fillOpacity") });
                         hatch(w, loops, layer);
                     }
                 }
@@ -844,7 +845,7 @@ impl<'g> File<'g> {
                 } else {
                     "0".to_string()
                 };
-                mesh3d(&mut body, rgb_of(leaf.color), &leaf.triangles, &layer);
+                mesh3d(&mut body, rgb_of(leaf.color), leaf.opacity, &leaf.triangles, &layer);
                 pieces += 1;
             }
         }
@@ -1080,7 +1081,7 @@ impl<'g> File<'g> {
                         (plan.clone(), plan_hidden)
                     };
                     let l3 = self.layer3d(&leaf_plan, leaf_hidden)?;
-                    mesh3d(&mut entities, rgb_of(leaf.color), &leaf.triangles, &l3);
+                    mesh3d(&mut entities, rgb_of(leaf.color), leaf.opacity, &leaf.triangles, &l3);
                     if let Some(b) = xy_bounds(&leaf.triangles) {
                         self.boxes.push(b);
                     }

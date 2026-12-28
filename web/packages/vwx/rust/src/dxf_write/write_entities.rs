@@ -24,11 +24,13 @@ const ELLIPSE_SEGMENTS: usize = 64;
 /// MTEXT's text goes in pieces of this many UTF-16 units (write.ts's mtext).
 const MTEXT_PIECE: usize = 250;
 
-/// A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils, when it has one (write.ts's Ink).
+/// A pen as DXF writes it: its colour (0xRRGGBB), its weight in mils, when it has one, and its opacity in percent (NaN when
+/// it has none, which is opaque) (write.ts's Ink).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
     pub rgb: f64,
     pub mils: Option<f64>,
+    pub opacity: f64,
 }
 
 /// What a file after R12 needs as well (write.ts's Ctx): the version's name, the handle counter and the owner handle.
@@ -294,6 +296,18 @@ pub fn ink_pairs(w: &mut Writer, ink: Ink) {
     }
 }
 
+/// The least alpha a transparency is written with: AutoCAD's most is 90%.
+const LEAST_ALPHA: f64 = 25.0;
+
+/// transparencyPair: an entity's transparency (440, from 2004 on: 0x02000000 with the alpha in its low byte), when it is
+/// not opaque. A layer's is extended data, so layer_ink leaves its pen's out.
+fn transparency_pair(w: &mut Writer, opacity: f64) {
+    let modern = w.ctx.as_ref().is_some_and(|c| js::to_number(&c.version) >= 2004.0);
+    if opacity < 100.0 && modern {
+        w.pair_ns("440", 33554432.0 + f64::max(LEAST_ALPHA, (255.0 * opacity / 100.0).floor()));
+    }
+}
+
 /// layerInk: an entity's ink when it has one, else the layer's colour 7.
 pub fn layer_ink(w: &mut Writer, ink: Option<Ink>) {
     match ink {
@@ -333,6 +347,7 @@ pub fn start(w: &mut Writer, typ: &str, layer: &str, ltype: Option<&str>, subcla
     }
     if let Some(ink) = w.pen {
         ink_pairs(w, ink);
+        transparency_pair(w, ink.opacity);
     }
     if let Some(name) = subclass {
         sub(w, name);
@@ -864,9 +879,9 @@ pub fn text_entity(w: &mut Writer, layer: &str, at: Pt, size: f64, value: &[u16]
     sub(w, "AcDbText");
 }
 
-/// A MESH of a 3D piece: its triangles as a polyface mesh, in its colour (write.ts's mesh3d).
-pub fn mesh3d(w: &mut Writer, rgb: f64, triangles: &[f32], layer: &str) {
-    w.pen = Some(Ink { rgb, mils: None });
+/// A MESH of a 3D piece: its triangles as a polyface mesh, in its colour and opacity, 0 to 1 (write.ts's mesh3d).
+pub fn mesh3d(w: &mut Writer, rgb: f64, opacity: f64, triangles: &[f32], layer: &str) {
+    w.pen = Some(Ink { rgb, mils: None, opacity: opacity * 100.0 });
     mesh_entity(w, &poly_mesh(triangles), layer);
     w.pen = None;
 }

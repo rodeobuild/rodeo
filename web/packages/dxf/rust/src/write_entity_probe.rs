@@ -76,7 +76,7 @@ fn state_of(v: &Value) -> R<Writer> {
                 Value::Num(m) => Some(*m),
                 _ => None,
             };
-            Some(Ink { rgb: vnum(field(field(v, "pen"), "rgb")), mils })
+            Some(Ink { rgb: vnum(field(field(v, "pen"), "rgb")), mils, opacity: vnum(field(field(v, "pen"), "opacity")) })
         }
         _ => None,
     };
@@ -248,7 +248,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let tris = f32s_of(field(leaf, "triangles"))?;
             let layer = text_arg(input.at(1))?;
             let mut w = state_of(input.at(2))?;
-            mesh3d(&mut w, rgb, tris, &layer);
+            mesh3d(&mut w, rgb, vnum(field(leaf, "opacity")), tris, &layer);
             Ok(text_only(&w))
         }
         136 => {
@@ -330,7 +330,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             };
             let rgb = vnum(field(ink, "rgb"));
             let mut w = state_of(input.at(1))?;
-            rodeo_vwx::dxf_write::write_entities::ink_pairs(&mut w, Ink { rgb, mils });
+            rodeo_vwx::dxf_write::write_entities::ink_pairs(&mut w, Ink { rgb, mils, opacity: vnum(field(ink, "opacity")) });
             Ok(text_only(&w))
         }
         145 => {
@@ -342,6 +342,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                         Value::Num(m) => Some(*m),
                         _ => None,
                     },
+                    opacity: vnum(field(k, "opacity")),
                 }),
             };
             let mut w = state_of(input.at(1))?;

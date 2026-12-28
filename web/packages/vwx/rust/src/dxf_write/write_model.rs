@@ -14,6 +14,7 @@ use std::borrow::Cow;
 pub struct Leaf<'a> {
     pub class_name: &'a str,
     pub color: &'a str,
+    pub opacity: f64,
     pub triangles: Cow<'a, [f32]>,
 }
 
@@ -204,7 +205,7 @@ fn walk<'a>(model: &'a Model<'a>, list: &[&'a ModelObj<'a>], at: Vec<f64>, out: 
                 continue;
             }
             let tri = if is_identity(&at) { Cow::Borrowed(p.triangles) } else { Cow::Owned(placed(p.triangles, &at)) };
-            out.push(Leaf { class_name: &obj.class_name, color: &p.color, triangles: tri });
+            out.push(Leaf { class_name: &obj.class_name, color: &p.color, opacity: p.opacity, triangles: tri });
         }
     }
 }

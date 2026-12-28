@@ -575,7 +575,7 @@ fn gather<'m>(model: &mut ModelBuild<'m>, doc: &Doc, meshes: &'m [Mesh], in_scop
             }
         };
         if model.objs[k].instance.is_none() {
-            model.objs[k].pieces.push(Piece { color: m.color.clone(), triangles: &m.triangles });
+            model.objs[k].pieces.push(Piece { color: m.color.clone(), opacity: m.opacity, triangles: &m.triangles });
         }
     }
     Ok(made)

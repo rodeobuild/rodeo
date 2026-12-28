@@ -8,8 +8,8 @@
 // The rule is exactness: a row is written only when every field the module reads has the type it reads (a number where it
 // reads a number, an object with numeric x and y where it reads a point, a string where it reads a string, absent or null
 // where it reads None). Anything else goes whole. The wire keeps only what the writer reads: not an object's type name,
-// layer, class index, name, byClass, turned, worksheet, clip, inClasses or bounds, nor the attributes it never reads
-// (penBack, penOpacity). The row slots are read by write_flat.rs; keep the two in step.
+// layer, class index, name, byClass, turned, worksheet, clip, inClasses or bounds, nor the attribute it never reads
+// (penBack). The row slots are read by write_flat.rs; keep the two in step.
 //
 // The cost (2026-12-18, opt-dxf-gather-rust): each field is read once, by its name, in straight-line code (the checks
 // first, then the writes in the same order, so the string table is the same as before); the points and vertices go into
@@ -23,7 +23,7 @@ export const FLAT_W = 46;
 
 // the flags (slot 1): each is one bit, written as a power of two so the sum stays exact
 export const FL_WIRE = 1; // wireframe (truthy)
-export const FL_ATTRS = 2; // attrs present (its seven numbers in slots 10 to 16)
+export const FL_ATTRS = 2; // attrs present (its eight numbers in slots 10 to 16 and 45)
 export const FL_SHAPE = 4; // a shape present
 export const FL_PARENT = 8; // parentId present (slot 4)
 export const FL_SYMBOL = 16; // symbol present (slot 6)
@@ -52,7 +52,7 @@ export const FL_ITALIC_ON = 67108864;
 export const FL_UNDERLINE = 134217728;
 export const FL_UNDERLINE_ON = 268435456;
 export const FL_VERTS = 536870912; // vertices present (slots 39, 40)
-export const FL_ROUND = 1073741824; // roundRect present (slots 41 to 45)
+export const FL_ROUND = 1073741824; // roundRect present (slots 41 to 44)
 
 /** The slots of a row (read by write_flat.rs). */
 export const S = {
@@ -101,6 +101,7 @@ export const S = {
   roundN: 42,
   roundRx: 43,
   roundRy: 44,
+  penOpacity: 45,
 } as const;
 
 /** One block of a layer's or a definition's objects. */
@@ -137,6 +138,7 @@ interface RowAttrs {
   fillFore?: unknown;
   fillPattern?: unknown;
   fillOpacity?: unknown;
+  penOpacity?: unknown;
 }
 /** The fields of a shape a row reads. */
 interface RowShape {
@@ -250,9 +252,9 @@ class Block {
   }
 }
 
-/** The attributes as write_flat.rs reads them: each of the seven a number or absent (a null is refused). */
+/** The attributes as write_flat.rs reads them: each of the eight a number or absent (a null is refused). */
 function attrsOk(a: RowAttrs): boolean {
-  return (a.lineStyle === undefined || typeof a.lineStyle === "number") && (a.lineWeight === undefined || typeof a.lineWeight === "number") && (a.penFore === undefined || typeof a.penFore === "number") && (a.fillBack === undefined || typeof a.fillBack === "number") && (a.fillFore === undefined || typeof a.fillFore === "number") && (a.fillPattern === undefined || typeof a.fillPattern === "number") && (a.fillOpacity === undefined || typeof a.fillOpacity === "number");
+  return (a.lineStyle === undefined || typeof a.lineStyle === "number") && (a.lineWeight === undefined || typeof a.lineWeight === "number") && (a.penFore === undefined || typeof a.penFore === "number") && (a.fillBack === undefined || typeof a.fillBack === "number") && (a.fillFore === undefined || typeof a.fillFore === "number") && (a.fillPattern === undefined || typeof a.fillPattern === "number") && (a.fillOpacity === undefined || typeof a.fillOpacity === "number") && (a.penOpacity === undefined || typeof a.penOpacity === "number");
 }
 
 /** A shape as write_flat.rs reads it (its checks; the shape is present, not null). */
@@ -346,6 +348,7 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
     r[o + S.fillFore] = a.fillFore === undefined ? Number.NaN : (a.fillFore as number);
     r[o + S.fillPattern] = a.fillPattern === undefined ? Number.NaN : (a.fillPattern as number);
     r[o + S.fillOpacity] = a.fillOpacity === undefined ? Number.NaN : (a.fillOpacity as number);
+    r[o + S.penOpacity] = a.penOpacity === undefined ? Number.NaN : (a.penOpacity as number);
   }
   if (shape !== null && shape !== undefined) {
     const sh = shape as RowShape;
