@@ -34,6 +34,7 @@ import { inflater, restInflaters } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, tellActiveLayer, vectorworksBytes, writeToFile } from "./writeOut.ts";
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
+import { takeSettings } from "./fileSettings.ts";
 import { isRodeoName, looksLikeRodeo } from "@rodeo.build/vwx/rodeoFile";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import { FORMATS, formatOfName, zipOneOpenable } from "../convert/formats.ts";
@@ -2741,7 +2742,7 @@ export class App {
       name,
       async () => {
         const rodeo = await readRodeoFile(file, handle);
-        return { data: rodeo.model, name, handle, refresh: rodeo.refresh, sources: rodeo.sources };
+        return { data: rodeo.model, name, handle, refresh: rodeo.refresh, sources: rodeo.sources, settings: rodeo.settings };
       },
       inPlace,
       source,
@@ -2791,6 +2792,8 @@ export class App {
       refresh?: () => Promise<ByteSource | null>;
       /** the files a .rodeo file kept with the drawing */
       sources?: readonly DrawingSource[];
+      /** what a .rodeo file has besides its records: saved views and the like (fileSettings.ts) */
+      settings?: Record<string, unknown> | null;
     } | null>,
     inPlace = false,
     source: DocumentSource | null = null,
@@ -2884,6 +2887,8 @@ export class App {
       const converted = session.doc.info.converted;
       const year = savedYear(session.doc.info.savedWith);
       const named = year !== null && year < 2018;
+      // before the drawing shows: its panels look for their settings as it does
+      if (file.settings) takeSettings(file.name, file.settings);
       this.attach(session, file.name, converted || mcd ? null : file.handle, size, source, replacing);
       const opened = this.drawingOf(session);
       if (opened && file.handle && !converted && !mcd && file.data instanceof File) opened.seen = stampOf(file.data);
@@ -4606,7 +4611,8 @@ export class App {
     try {
       // a .rodeo file is written as one (writeRodeoToFile), any other as a .vwx
       const write = isRodeoName(handle.name) ? writeRodeoToFile : writeToFile;
-      await write(session, handle, { follow, onProgress: (f) => overlay.progress(f), signal: stop.signal });
+      const name = store.session === session ? store.fileName : (this.drawingOf(session)?.name ?? handle.name);
+      await write(session, handle, { name, follow, onProgress: (f) => overlay.progress(f), signal: stop.signal });
       await this.noteWritten(session, handle);
       if (!edited) saved();
       return true;
@@ -4804,7 +4810,7 @@ export class App {
     }
     switch (id) {
       case "rodeo":
-        await out(nameIn(store.fileName, format), await rodeoBlob(session));
+        await out(nameIn(store.fileName, format), await rodeoBlob(session, store.fileName));
         return true;
       case "vwx":
         return this.writeVwxAs(session, format, out, ask, version);

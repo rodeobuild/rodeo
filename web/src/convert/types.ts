@@ -45,6 +45,8 @@ export interface HeadlessDrawing {
   readonly rhino?: { readonly bytes: Uint8Array; readonly prints: RhinoPrints };
   /** the files the drawing came from, kept (a Rodeo file's sources, or the file a non-Vectorworks drawing was read from) */
   readonly sources?: readonly HeadlessSource[];
+  /** what a Rodeo file has besides its records (saved views and the like), written back into one as it was */
+  readonly settings?: Readonly<Record<string, unknown>>;
 }
 
 export interface ReadOptions {

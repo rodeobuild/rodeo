@@ -159,7 +159,7 @@ async function rodeoBytes(drawing: HeadlessDrawing): Promise<Uint8Array> {
     data: s.bytes,
     ...(s.extras ? { extras: s.extras } : {}),
   }));
-  const { sink } = await rodeoInMemory({ app: RODEO_APP, model: (s) => doc.write(s), sources });
+  const { sink } = await rodeoInMemory({ app: RODEO_APP, model: (s) => doc.write(s), sources, settings: drawing.settings });
   return sink.bytes();
 }
 

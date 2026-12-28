@@ -125,7 +125,7 @@ The Navigation palette's Stories tab does the same with its **Edit…**, where e
 
 ### Saved views tab
 
-A fifth tab adds the current view, renames, deletes and reorders the saved views and sets which restore visibility. They are kept in the browser, outside the undo step.
+A fifth tab adds the current view, renames, deletes and reorders the saved views and sets which restore visibility. They are outside the undo step, and saved in a `.rodeo` file with the drawing. In other formats they are kept in this browser.
 
 ## Duplicating layers and classes
 

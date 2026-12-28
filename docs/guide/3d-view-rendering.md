@@ -485,7 +485,7 @@ The Reshape tool moves the path's points.
 
 The Working Planes palette (**Window › Palettes**, or the top bar's **View options › Active Plane**) sets a working plane on a face: **Set on Face**, then click one in the 3D view. The plane lies on it, its x along the world's as near as the face allows, and the 3D view draws its grid there with red and green x and y axes.
 
-- **Save** keeps it, by name, with the drawing's file name in this browser (double-click a row to rename it, × deletes it).
+- **Save** keeps it, by name, in this browser and in the `.rodeo` file (double-click a row to rename it, × deletes it).
 - Clicking a row makes it active.
 - **Layer Plane** goes back to none.
 - **Look At** turns the 3D view square onto it.

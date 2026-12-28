@@ -2,7 +2,7 @@
 // the active layer and class, the layer and class options and, when the entry's
 // "Visibility" box is ticked, the visibility of every layer and class. A view saved
 // while the 3D view shows keeps its camera too, and opens in 3D; one saved in 2D
-// opens in 2D. Saved per file name in localStorage.
+// opens in 2D. Saved per file name in localStorage, and in a .rodeo file with the drawing (fileSettings.ts).
 
 import type { ClassInfo, EditSession, LayerInfo, Vec3, Visibility } from "@rodeo.build/vwx";
 import { paperScale, type PdfView } from "@rodeo.build/pdf/write";

@@ -25,7 +25,7 @@ import { decodeText as objText } from "@rodeo.build/format";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
 import "../app/pdfCMapFiles.ts";
 import { chiefPlanRefusal } from "@rodeo.build/plan";
-import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "@rodeo.build/vwx/rodeoFile";
+import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex, readSettings } from "@rodeo.build/vwx/rodeoFile";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "@rodeo.build/rvt/rvtModel";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import type { UsdFile } from "@rodeo.build/usd";
@@ -139,7 +139,8 @@ async function rodeo(bytes: Uint8Array, name: string, progress: Progress): Promi
   const rhinoFile = sources.find((s) => s.format === "3dm" && s.extras?.["rhino-prints"] !== undefined);
   const rhino = rhinoFile ? { bytes: rhinoFile.bytes, prints: rhinoFile.extras?.["rhino-prints"] as RhinoPrints } : undefined;
   watchEdits(session, sources);
-  return { session, name, from: "rodeo", skipped: {}, notes: [], ...(rhino ? { rhino } : {}), ...(sources.length ? { sources } : {}) };
+  const settings = await readSettings(src, index);
+  return { session, name, from: "rodeo", skipped: {}, notes: [], ...(rhino ? { rhino } : {}), ...(sources.length ? { sources } : {}), ...(settings ? { settings } : {}) };
 }
 
 /** A read drawing with the file it came from kept as its one opened source; its Rhino prints are kept with it when it is a Rhino file. */

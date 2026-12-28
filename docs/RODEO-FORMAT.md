@@ -24,7 +24,8 @@ In this order (readers find entries through the central directory, never by posi
 | Path | What |
 |---|---|
 | `mimetype` | `application/vnd.rodeo.drawing`, ASCII, no newline. First, with no extra field, so a file sniffer sees `PK\x03\x04`, `mimetype` at offset 30 and this text at offset 38 (as ODF and EPUB do). |
-| `model/drawing` | The drawing Rodeo edits: its layers, objects, classes, sheets, viewports, records, symbols, textures, worksheets, views and settings. |
+| `model/drawing` | The drawing Rodeo edits: its layers, objects, classes, sheets, viewports, records, symbols, textures and worksheets. |
+| `model/settings.json` | What goes with the drawing outside its records, below. |
 | `sources/<id>/<file name>` | Each file the drawing came from, byte for byte, under its own name. |
 | `extras/<id>/<key>.json` | What an exporter needs, beyond the file itself, to write that file back (for a Rhino file, its objects' prints as they came in). |
 | `rodeo.json` | The manifest (below). Last, as only then are every entry's size and CRC known. |
@@ -66,6 +67,19 @@ UTF-8 JSON:
 - `edited` is whether the drawing has changed since this file came in (any edit, undone or not; only meaningful for `opened`). While it is false, saving the drawing in that file's own format writes the kept file as it is.
 - `at` is when it came in. `size` and `crc32` are the kept file's.
 - `extras` maps a key to the path of an entry under `extras/<id>/`.
+
+## Settings (`model/settings.json`)
+
+A JSON object with what Rodeo keeps beside the drawing, each under its name and only when there is one:
+
+| Name | What |
+|---|---|
+| `views` | The saved views, in order: centre and scale, active layer and class, layer and class options and visibility, and the 3D camera of a view saved in 3D |
+| `workingPlanes` | The saved working planes |
+| `georef` | The drawing's place on the Earth |
+| `render` | The render settings |
+
+While a drawing is open these are in the browser, under its file name (`web/src/app/fileSettings.ts`). Saving writes them here. Opening takes them from here, unless only the browser's have changed since the last save. A file with no such entry (saved before 28 December 2026) opens with what the browser has.
 
 ## What is kept, and what isn't
 

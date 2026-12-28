@@ -18,6 +18,8 @@ export const RODEO_VERSION = 1;
 /** Where the drawing is, and the manifest. */
 export const RODEO_MODEL_PATH = "model/drawing";
 export const RODEO_MANIFEST_PATH = "rodeo.json";
+/** What goes with the drawing outside its records (its saved views, its place on the Earth…), a JSON object by name. */
+export const RODEO_SETTINGS_PATH = "model/settings.json";
 /** How `model/drawing` is written in version 1: the record store Rodeo's drawing engine edits. */
 export const RODEO_MODEL_ENCODING = "vwx-records";
 
@@ -89,6 +91,8 @@ export interface RodeoPlan<T> {
    */
   readonly model: (sink: VwxSink) => Promise<T>;
   readonly sources?: readonly RodeoSourceInput[];
+  /** what goes with the drawing outside its records, as JSON values by name (RODEO_SETTINGS_PATH); no entry when absent */
+  readonly settings?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
   /** the time stamped on the entries and the manifest; now by default */
   readonly now?: Date;
@@ -428,6 +432,12 @@ export async function writeRodeo<T>(
     size: modelSize,
     crc32: modelCrc,
   };
+
+  if (plan.settings)
+    await whole(
+      RODEO_SETTINGS_PATH,
+      encoder.encode(JSON.stringify(plan.settings)),
+    );
 
   // the sources, a piece at a time, and their extras
   const sources = new Map<string, RodeoEntry>();
@@ -815,6 +825,26 @@ export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
     entries,
     model,
   };
+}
+
+/** What goes with the drawing outside its records, by name; null for a file with none (one saved before Rodeo kept it) or a damaged one. */
+export async function readSettings(
+  src: ByteSource,
+  index: RodeoIndex,
+): Promise<Record<string, unknown> | null> {
+  const entry = index.entries.get(RODEO_SETTINGS_PATH);
+  if (!entry) return null;
+  try {
+    const raw: unknown = JSON.parse(
+      decoder.decode(await readEntry(src, entry)),
+    );
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  } catch {
+    // the drawing opens without them
+    return null;
+  }
 }
 
 /** A source's extras, read back as the JSON values written. */

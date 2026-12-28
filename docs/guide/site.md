@@ -260,7 +260,7 @@ It draws its indicator in Vectorworks' eight styles and its label (ID, elevation
 
 ### Georeferencing
 
-Place a drawing on the Earth with **File › Document Settings › Georeferencing** (local, UTM or Pseudo-Mercator, kept in this browser). Then use **Graticule**, **Great Circle**, **Survey Point**, **GIS Stake** and **Modify › Move Geographic**. The Onscreen View Control gets a compass ring.
+Place a drawing on the Earth with **File › Document Settings › Georeferencing** (local, UTM or Pseudo-Mercator, saved in the `.rodeo` file). Then use **Graticule**, **Great Circle**, **Survey Point**, **GIS Stake** and **Modify › Move Geographic**. The Onscreen View Control gets a compass ring.
 
 **Limits:** other coordinate systems and background maps aren't there.
 

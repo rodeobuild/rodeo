@@ -6,9 +6,10 @@
 // the new file's model from then on.
 
 import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type Written } from "@rodeo.build/vwx";
-import { checkEntry, MemorySink, readExtras, readRodeoIndex, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "@rodeo.build/vwx/rodeoFile";
+import { checkEntry, MemorySink, readExtras, readRodeoIndex, readSettings, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "@rodeo.build/vwx/rodeoFile";
 import { deflater, inflater } from "./inflate.ts";
 import { type DrawingSource, dropSources, replaceSourceBlob, sourcesOf } from "./drawingSources.ts";
+import { settingsOf, settingsWritten } from "./fileSettings.ts";
 import { toast } from "./toast.ts";
 import { cut, isReplaced } from "./writeOut.ts";
 
@@ -42,12 +43,13 @@ async function inputsOf(session: EditSession): Promise<RodeoSourceInput[]> {
   return sourcesOf(session).map((s) => ({ id: s.id, name: s.name, format: s.format, role: s.role, at: s.at, edited: s.edited, data: s.blob, extras: s.extras }));
 }
 
-/** The drawing as a .rodeo file in memory, for a download or a drive. */
-export async function rodeoBlob(session: EditSession, onProgress?: (fraction: number) => void): Promise<Blob> {
+/** The drawing as a .rodeo file in memory, for a download or a drive, with the settings this browser keeps for `name`. */
+export async function rodeoBlob(session: EditSession, name: string, onProgress?: (fraction: number) => void): Promise<Blob> {
   const sink = new MemorySink();
   await writeRodeo(sink, {
     app: appName(),
     model: (s) => session.doc.write(s, { ...deflater(), onProgress }),
+    settings: settingsOf(name),
     sources: await inputsOf(session),
   });
   return sink.blob();
@@ -55,6 +57,8 @@ export async function rodeoBlob(session: EditSession, onProgress?: (fraction: nu
 
 /** The options writeRodeoToFile takes (as writeToFile's). */
 export interface WriteRodeo {
+  /** the drawing's name now: its settings are kept under it (fileSettings.ts) */
+  readonly name: string;
   /** the drawing goes on with this file (Save): its held parts are read from it from now on */
   readonly follow: boolean;
   readonly onProgress?: (fraction: number) => void;
@@ -91,6 +95,7 @@ export async function writeRodeoToFile(session: EditSession, handle: FileSystemF
     },
     patch: (at, bytes) => writable.write({ type: "write", position: at, data: bytes as Uint8Array<ArrayBuffer> }),
   };
+  const settings = settingsOf(options.name);
   let written: RodeoWritten<Written>;
   /** whether the file replaced is one held parts were read from */
   let replacing = false;
@@ -98,6 +103,7 @@ export async function writeRodeoToFile(session: EditSession, handle: FileSystemF
     written = await writeRodeo(sink, {
       app: appName(),
       model: (s) => session.doc.write(s, { ...deflater(), onProgress: options.onProgress, signal: options.signal }),
+      settings,
       sources: await inputsOf(session),
       signal: options.signal,
     });
@@ -118,6 +124,7 @@ export async function writeRodeoToFile(session: EditSession, handle: FileSystemF
     await writable.abort().catch(() => undefined);
     throw err;
   }
+  settingsWritten(handle.name, settings);
   // the new file as it is now: the model and the kept files are read from it from here on
   const next = await handle.getFile();
   for (const s of sourcesOf(session)) {
@@ -137,6 +144,8 @@ const CHECKED_UP_TO = 256 << 20;
 export interface RodeoOpen {
   readonly model: Blob;
   readonly sources: DrawingSource[];
+  /** what goes with the drawing outside its records (fileSettings.ts), null for a file with none */
+  readonly settings: Record<string, unknown> | null;
   /** the model again, read from the file as it is now (a held part whose read failed: the file changed on disk) */
   readonly refresh: () => Promise<ByteSource | null>;
 }
@@ -168,6 +177,7 @@ export async function readRodeoFile(file: File, handle: FileSystemFileHandle | n
   return {
     model: cut(file, index.model.at, index.model.size),
     sources,
+    settings: await readSettings(blobSource(file), index),
     refresh: () => (handle ? modelAgain(handle) : Promise.resolve(null)),
   };
 }

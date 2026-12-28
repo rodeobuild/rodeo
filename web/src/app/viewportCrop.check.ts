@@ -126,7 +126,7 @@ const savedVwx = openVwx(s.doc.toBytes(), "viewport-crop.vwx");
 check(corners(savedVwx.doc.viewport(vp)!.crop) === corners(s.doc.viewport(vp)!.crop), "the crop survives a save as .vwx");
 
 // save as .rodeo and reopen
-const blob = await rodeoBlob(s);
+const blob = await rodeoBlob(s, "crop.rodeo");
 const opened = await readRodeoFile(new File([blob as BlobPart], "viewport-crop.rodeo"), null);
 const rodeo = openVwx(new Uint8Array(await opened.model.arrayBuffer()), "viewport-crop.vwx");
 check(corners(rodeo.doc.viewport(vp)!.crop) === corners(s.doc.viewport(vp)!.crop), "the crop survives a save as .rodeo");
@@ -277,7 +277,7 @@ function addInCrop(x: EditSession, vp: string, shape: Parameters<EditSession["ad
   check(cropBox(c.s, c.vp) === s2({ x0: 150, y0: 120, x1: 200, y1: 160 }), "the box goes with the crop");
   const saved = openVwx(c.s.doc.toBytes(), "clip-uncropped.vwx");
   check(corners(saved.doc.viewport(c.vp)!.crop) === corners(CUT(150, 120, 200, 160)), "the clipped crop survives a save as .vwx");
-  const blob2 = await rodeoBlob(c.s);
+  const blob2 = await rodeoBlob(c.s, "crop.rodeo");
   const opened2 = await readRodeoFile(new File([blob2 as BlobPart], "clip-uncropped.rodeo"), null);
   const rodeo2 = openVwx(new Uint8Array(await opened2.model.arrayBuffer()), "clip-uncropped.vwx");
   check(corners(rodeo2.doc.viewport(c.vp)!.crop) === corners(CUT(150, 120, 200, 160)), "and survives a save as .rodeo");

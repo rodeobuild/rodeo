@@ -1,7 +1,7 @@
 // File > Document Settings > Georeferencing…, Modify > Move Geographic… and the drawing's place on
 // the Earth they keep. Vectorworks saves a drawing's georeferencing in the file and each design layer
 // can have its own; here there is one for the drawing, kept per file name in this browser as saved
-// views are (a drawing's own georeferencing isn't read yet).
+// views are, and in its .rodeo file (a Vectorworks drawing's own georeferencing isn't read yet).
 
 import type { Pt } from "@rodeo.build/vwx";
 import { moveBy, selectionBounds } from "./commands.ts";

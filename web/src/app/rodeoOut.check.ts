@@ -76,7 +76,7 @@ const dec = new TextDecoder();
 const session = drawing();
 keepSource(session, { name: "house.3dm", format: "3dm", role: "opened", blob: new Blob(["3dm bytes"]), extras: { "rhino-prints": { objects: [1, 2] } } });
 keepSource(session, { name: "plan.dwg", format: "dwg", role: "imported", blob: new Blob(["dwg bytes"]) });
-const blob = await rodeoBlob(session);
+const blob = await rodeoBlob(session, "a.rodeo");
 const memFile = new File([blob], "Untitled 1.rodeo");
 const memIndex = await readRodeoIndex(blobSource(memFile));
 assert.equal(memIndex.manifest.sources.length, 2);
@@ -99,7 +99,7 @@ pass("rodeoBlob: model reads back as the same drawing");
 
 // B: streamed to a handle
 const handle = fakeHandle("Untitled 1.rodeo", new Uint8Array(0));
-await writeRodeoToFile(session, handle, { follow: true });
+await writeRodeoToFile(session, handle, { name: "a.rodeo", follow: true });
 assert.ok(handle.patches > 0, "the headers are patched in place, as writeToFile does");
 const onDisk = await handle.getFile();
 const diskIndex = await readRodeoIndex(blobSource(onDisk));
@@ -117,7 +117,7 @@ assert.equal(dec.decode(new Uint8Array(await kept[0].blob.arrayBuffer())), "3dm 
 pass("writeRodeoToFile: kept files read from the new file after the save");
 
 // a second save over the same file, whose kept files are slices of the first: read before the file is replaced
-await writeRodeoToFile(session, handle, { follow: true });
+await writeRodeoToFile(session, handle, { name: "a.rodeo", follow: true });
 const again = await readRodeoIndex(blobSource(await handle.getFile()));
 assert.equal(dec.decode(await readEntry(blobSource(await handle.getFile()), again.entries.get(again.manifest.sources[1].path)!)), "dwg bytes");
 assert.equal(dec.decode(new Uint8Array(await sourcesOf(session)[1].blob.arrayBuffer())), "dwg bytes");
@@ -149,7 +149,7 @@ class Unreadable extends Blob {
 }
 keepSource(lostSession, { name: "gone.skp", format: "skp", role: "opened", blob: new Unreadable(["skp bytes"]) });
 keepSource(lostSession, { name: "plan.dwg", format: "dwg", role: "imported", blob: new Blob(["dwg bytes"]) });
-const lostIndex = await readRodeoIndex(blobSource(new File([await rodeoBlob(lostSession)], "lost.rodeo")));
+const lostIndex = await readRodeoIndex(blobSource(new File([await rodeoBlob(lostSession, "lost.rodeo")], "lost.rodeo")));
 console.warn = warn;
 assert.deepEqual(lostIndex.manifest.sources.map((s) => s.name), ["plan.dwg"], "only the readable kept file is written");
 assert.deepEqual(sourcesOf(lostSession).map((s) => s.name), ["plan.dwg"], "the drawing lets go of the unreadable one");
