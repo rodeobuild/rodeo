@@ -208,6 +208,67 @@ fn is_curve_record(g: &Node) -> bool {
     g.name == "Geometry" && (class_of(g) == "Line" || class_of(g) == "NurbsCurve")
 }
 
+/// read.ts's edgesOf: the edges of a mesh that is only edges as polylines, None for a mesh with any other polygon.
+fn edges_of(g: &Node) -> Option<Vec<Polyline>> {
+    // (a mesh with faces is told apart by its first polygon, before any list is copied)
+    let record = pick(&g.children, "PolygonVertexIndex")?;
+    let second = match record.props.first() {
+        Some(Prop::F64s(v)) => v.get(1).copied(),
+        Some(Prop::I64s(v)) => v.get(1).map(|x| *x as f64),
+        _ => to_number_t(record.props.get(1)),
+    };
+    if second.is_none_or(|v| v >= 0.0) {
+        return None;
+    }
+    let pvi = list_of(Some(g), "PolygonVertexIndex")?;
+    if pvi.len() % 2 != 0 {
+        return None;
+    }
+    let verts = list_of(Some(g), "Vertices")?;
+    let n = (verts.len() / 3) as f64;
+    let good = |i: f64| i.fract() == 0.0 && i >= 0.0 && i < n;
+    let mut edges = Vec::with_capacity(pvi.len() / 2);
+    for pair in pvi.chunks_exact(2) {
+        let (a, b) = (pair[0], -pair[1] - 1.0);
+        if !(good(a) && good(b)) {
+            return None;
+        }
+        edges.push((a as usize, b as usize));
+    }
+    let mut out = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    let mut flush = |run: &mut Vec<usize>| {
+        if run.is_empty() {
+            return;
+        }
+        let closed = run.len() > 3 && run.first() == run.last();
+        if closed {
+            run.pop();
+        }
+        let points: Vec<f64> = run.iter().flat_map(|&i| [verts[3 * i], verts[3 * i + 1], verts[3 * i + 2]]).collect();
+        if points.iter().all(|v| v.is_finite()) {
+            out.push(Polyline { points, closed });
+        }
+        run.clear();
+    };
+    for (a, b) in edges {
+        // a run's first edge may have been written the other way round from how the next one meets it
+        if run.len() == 2 && run[1] != a && run[1] != b && (run[0] == a || run[0] == b) {
+            run.reverse();
+        }
+        if run.last() == Some(&a) {
+            run.push(b);
+        } else if run.last() == Some(&b) {
+            run.push(a);
+        } else {
+            flush(&mut run);
+            run.extend([a, b]);
+        }
+    }
+    flush(&mut run);
+    Some(out)
+}
+
 /// read.ts's listOf: a child list of a record as numbers (a typed array, or one property per value).
 fn list_of(n: Option<&Node>, name: &str) -> Option<Vec<f64>> {
     let rec = pick(&n?.children, name)?;
@@ -538,6 +599,8 @@ struct Reader<'a> {
     geometry: HashMap<String, Vec<String>>,
     materials: HashMap<String, Vec<String>>,
     attributes: HashMap<String, Vec<String>>,
+    blends: HashMap<String, Vec<String>>,
+    channels: HashMap<String, Vec<String>>,
     video_of: HashMap<String, String>,
     diffuse_of: HashMap<String, String>,
     bind_of: HashMap<String, M4>,
@@ -779,9 +842,15 @@ impl<'a> Reader<'a> {
         let id = id_of(m);
         let hidden = hidden_model(m);
         // the model's lights, placed by its own frame (no geometric offset: that belongs to the mesh)
-        for aid in self.attributes.get(&id).cloned().unwrap_or_default() {
-            let Some(attr) = self.by_id.get(&aid).copied() else { continue };
-            if class_of(attr) != "Light" {
+        let mut held: Vec<Option<&'a Node>> = self.attributes.get(&id).cloned().unwrap_or_default().iter().map(|aid| self.by_id.get(aid).copied()).collect();
+        // FBX 6 has no NodeAttribute for a light: its properties are in the Model itself, of class Light
+        let own_light = matches!(m.props.first(), Some(Prop::Str(_))) && matches!(m.props.get(1), Some(Prop::Str(c)) if c == "Light") && held.is_empty();
+        if own_light {
+            held.push(Some(m));
+        }
+        for attr in held {
+            let Some(attr) = attr else { continue };
+            if !std::ptr::eq(attr, m) && class_of(attr) != "Light" {
                 continue;
             }
             let Some(l) = lights_out.as_deref_mut() else {
@@ -805,7 +874,7 @@ impl<'a> Reader<'a> {
         for gid in self.geometry.get(&id).cloned().unwrap_or_default() {
             let Some(g) = self.by_id.get(&gid).copied() else { continue };
             // a Line or NURBS curve comes in as lines, placed by the model's transform as its parts are
-            if is_curve_record(g) {
+            if is_curve_record(g) || self.curve_reads.contains_key(&gid) {
                 let polys = self.curve_reads.get(&gid).cloned().flatten().unwrap_or_default();
                 for poly in polys {
                     let mut at = Vec::with_capacity(poly.points.len());
@@ -837,7 +906,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 match (list_of(Some(g), "Vertices"), list_of(Some(g), "PolygonVertexIndex")) {
-                    (Some(v), Some(p)) => (v, p),
+                    (Some(v), Some(p)) => (self.morphed(&gid, v), p),
                     _ => continue,
                 }
             };
@@ -903,8 +972,69 @@ impl<'a> Reader<'a> {
     }
 
     /// The face of one polygon (read.ts's emit): its material's part, its corners placed and its texture coordinates.
+    /// read.ts's morphed: a mesh's vertices with its blend shapes added at the weights the file leaves them at.
+    fn morphed(&self, gid: &str, mut verts: Vec<f64>) -> Vec<f64> {
+        for blend in self.blends.get(gid).map_or(&[][..], |v| &v[..]) {
+            for cid in self.channels.get(blend).map_or(&[][..], |v| &v[..]) {
+                let Some(channel) = self.by_id.get(cid).copied() else { continue };
+                let given = pick(&channel.children, "DeformPercent").and_then(|d| d.props.first());
+                let kept = props70(Some(channel));
+                let percent = to_number_t(given.or_else(|| get1(&kept, "DeformPercent")));
+                let Some(percent) = percent.filter(|p| *p != 0.0 && p.is_finite()) else { continue };
+                // a shape is a Geometry that hangs from the channel
+                let shapes: Vec<&Node> = self
+                    .geometry
+                    .get(cid)
+                    .map_or(&[][..], |v| &v[..])
+                    .iter()
+                    .filter_map(|x| self.by_id.get(x).copied())
+                    .filter(|x| class_of(x) == "Shape")
+                    .collect();
+                if shapes.is_empty() {
+                    continue;
+                }
+                let full = list_of(Some(channel), "FullWeights");
+                let weight = |i: usize| full.as_ref().and_then(|f| f.get(i).copied()).unwrap_or(100.0);
+                let mut upper = 0;
+                while upper < shapes.len() - 1 && percent > weight(upper) {
+                    upper += 1;
+                }
+                let mut add = |i: usize, factor: f64| {
+                    let (Some(index), Some(moves)) = (list_of(Some(shapes[i]), "Indexes"), list_of(Some(shapes[i]), "Vertices")) else { return };
+                    if !factor.is_finite() {
+                        return;
+                    }
+                    for (k, &v) in index.iter().enumerate() {
+                        if 3 * k + 2 >= moves.len() {
+                            break;
+                        }
+                        if v.fract() != 0.0 || v < 0.0 || 3.0 * v + 2.0 >= verts.len() as f64 {
+                            continue;
+                        }
+                        for j in 0..3 {
+                            verts[3 * v as usize + j] += factor * moves[3 * k + j];
+                        }
+                    }
+                };
+                if upper == 0 || percent > weight(upper) {
+                    add(upper, percent / weight(upper));
+                } else {
+                    let t = (percent - weight(upper - 1)) / (weight(upper) - weight(upper - 1));
+                    add(upper - 1, 1.0 - t);
+                    add(upper, t);
+                }
+            }
+        }
+        verts
+    }
+
     fn emit_face(&mut self, st: &mut GeoState<'_>, idx: &[f64], poly: f64, at: &[f64]) {
-        if idx.len() < 3 || idx.iter().any(|c| *c >= st.n) {
+        // (a corner that isn't a number, or is infinite, leaves no face to draw)
+        let lost = |c: f64| {
+            let i = c as usize;
+            i as f64 != c || !st.pos.get(3 * i..3 * i + 3).is_some_and(|p| (p[0] + p[1] + p[2]).is_finite())
+        };
+        if idx.len() < 3 || idx.iter().any(|c| *c >= st.n || lost(*c)) {
             self.skip("bad face");
             return;
         }
@@ -1033,6 +1163,8 @@ struct GeoState<'g> {
 
 /// The fields of the tree a file's models make: the symbols, and the top's parts, instances and lines.
 pub fn meshes_of(top: &[Node]) -> Value {
+    let legacy = crate::legacy::legacy_scene(top);
+    let top = legacy.as_deref().unwrap_or(top);
     let objects: &[Node] = pick(top, "Objects").map_or(empty_nodes(), |o| &o.children[..]);
     let mut by_id: HashMap<String, &Node> = HashMap::new();
     for o in objects {
@@ -1047,6 +1179,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
     let mut geometry: HashMap<String, Vec<String>> = HashMap::new();
     let mut materials: HashMap<String, Vec<String>> = HashMap::new();
     let mut attributes: HashMap<String, Vec<String>> = HashMap::new();
+    let mut blends: HashMap<String, Vec<String>> = HashMap::new();
+    let mut channels: HashMap<String, Vec<String>> = HashMap::new();
     let mut video_of: HashMap<String, String> = HashMap::new();
     let mut diffuse_of: HashMap<String, String> = HashMap::new();
     fn add(m: &mut HashMap<String, Vec<String>>, k: String, v: String) {
@@ -1080,8 +1214,15 @@ pub fn meshes_of(top: &[Node]) -> Value {
                 parents.insert(child, parent);
             }
             Some("NodeAttribute") if kind_of(&parent) == Some("Model") => add(&mut attributes, parent, child),
-            Some("Deformer") if by_id.get(&child).is_some_and(|d| class_of(d) == "Skin") && kind_of(&parent) == Some("Geometry") => {
-                skinned.insert(parent);
+            Some("Deformer") => {
+                let deformer = by_id.get(&child).map(|d| class_of(d)).unwrap_or_default();
+                if deformer == "Skin" && kind_of(&parent) == Some("Geometry") {
+                    skinned.insert(parent);
+                } else if deformer == "BlendShape" && kind_of(&parent) == Some("Geometry") {
+                    add(&mut blends, parent, child);
+                } else if deformer == "BlendShapeChannel" {
+                    add(&mut channels, parent, child);
+                }
             }
             _ => {}
         }
@@ -1121,7 +1262,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
     }
 
     // the axes: FBX's up, front and coordinate axes with their signs
-    let settings_node = pick(top, "GlobalSettings");
+    // (FBX 6 writes GlobalSettings inside Objects)
+    let settings_node = pick(top, "GlobalSettings").or_else(|| pick(objects, "GlobalSettings"));
     let settings = props70(settings_node);
     let axes_n = [integer(&settings, "UpAxis", 1.0), integer(&settings, "FrontAxis", 2.0), integer(&settings, "CoordAxis", 0.0)];
     let usable = axes_n.iter().all(|a| *a >= 0.0 && *a <= 2.0) && axes_n[0] != axes_n[1] && axes_n[0] != axes_n[2] && axes_n[1] != axes_n[2];
@@ -1163,6 +1305,8 @@ pub fn meshes_of(top: &[Node]) -> Value {
         geometry,
         materials,
         attributes,
+        blends,
+        channels,
         video_of,
         diffuse_of,
         bind_of,
@@ -1203,7 +1347,17 @@ pub fn meshes_of(top: &[Node]) -> Value {
     let geometry_ids: Vec<String> = r.geometry.values().flatten().cloned().collect();
     for gid in geometry_ids {
         let Some(g) = r.by_id.get(&gid).copied() else { continue };
-        if !is_curve_record(g) || r.curve_reads.contains_key(&gid) {
+        if r.curve_reads.contains_key(&gid) {
+            continue;
+        }
+        if !is_curve_record(g) {
+            // a mesh of edges alone comes in as lines, as a Line does
+            if holds_mesh(Some(g)) {
+                if let Some(edges) = edges_of(g) {
+                    any_curve = any_curve || !edges.is_empty();
+                    r.curve_reads.insert(gid, Some(edges));
+                }
+            }
             continue;
         }
         let read = curves_of(g);

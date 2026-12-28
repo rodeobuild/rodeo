@@ -23,6 +23,7 @@ import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTex
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { inflate } from "@rodeo.build/codecs";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
+import { legacyScene } from "./fbxLegacy.ts";
 import { uvToTextureMap, type TexturePlacement, type V3 as TextureV3 } from "./fbxTexture.ts";
 
 /**
@@ -60,6 +61,10 @@ const ORDERS = ["XYZ", "XZY", "YZX", "YXZ", "ZXY", "ZYX"];
 const I4: M4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const UTF8 = new TextDecoder();
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+/** infinity and not-a-number as Microsoft's C runtime prints them, which some exporters wrote: NaN here */
+const NOT_A_NUMBER = /^[+-]?\d\.#(inf|ind|qnan|snan|nan)0*$/i;
+/** an ASCII file starts with a "; FBX" comment, or (some exporters) straight into its header record */
+const ASCII_HEAD = /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/;
 /** the characters that end a bare word in ASCII FBX */
 const DELIMITERS = new Set([" ", "\t", "\r", "\n", "{", "}", ":", ",", "*", '"', ";"]);
 
@@ -73,7 +78,7 @@ export function parseFbx(bytes: Uint8Array): MeshFile {
 export function fbxRecords(bytes: Uint8Array): Node[] {
   if (BINARY_START.split("").every((c, i) => bytes[i] === c.charCodeAt(0))) return readBinary(bytes);
   const head = new TextDecoder().decode(bytes.subarray(0, 512));
-  if (/^\s*;[^\n]*FBX/.test(head)) return parseAscii(new TextDecoder().decode(bytes));
+  if (ASCII_HEAD.test(head)) return parseAscii(new TextDecoder().decode(bytes));
   throw new Error("it isn't a binary or ASCII FBX file");
 }
 
@@ -86,12 +91,14 @@ function readBinary(b: Uint8Array): Node[] {
   };
   need(0, HEADER);
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const wide = dv.getUint32(23, true) >= 7500;
+  // byte 22 says the byte order: 1 is big-endian, every number of the file the other way round
+  const little = b[22] !== 1;
+  const wide = dv.getUint32(23, little) >= 7500;
   // a record's end offset, property count and property list length, each a word (4 or 8 bytes), then its name's length (a byte) and name
   const word = wide ? 8 : 4;
   const meta = 3 * word;
   /** the i-th word of a record's header: its end offset (0), property count (1) or property list length (2) */
-  const field = (at: number, i: number): number => (wide ? Number(dv.getBigUint64(at + i * word, true)) : dv.getUint32(at + i * word, true));
+  const field = (at: number, i: number): number => (wide ? Number(dv.getBigUint64(at + i * word, little)) : dv.getUint32(at + i * word, little));
 
   /** One property at `at`: its value and where the next one starts. */
   const prop = (at: number): [Value, number] => {
@@ -104,27 +111,27 @@ function readBinary(b: Uint8Array): Node[] {
         return [dv.getInt8(p), p + 1];
       case "Y":
         need(p, 2);
-        return [dv.getInt16(p, true), p + 2];
+        return [dv.getInt16(p, little), p + 2];
       case "C":
       case "B":
         need(p, 1);
         return [b[p] ? 1 : 0, p + 1];
       case "I":
         need(p, 4);
-        return [dv.getInt32(p, true), p + 4];
+        return [dv.getInt32(p, little), p + 4];
       case "F":
         need(p, 4);
-        return [dv.getFloat32(p, true), p + 4];
+        return [dv.getFloat32(p, little), p + 4];
       case "D":
         need(p, 8);
-        return [dv.getFloat64(p, true), p + 8];
+        return [dv.getFloat64(p, little), p + 8];
       case "L":
         need(p, 8);
-        return [dv.getBigInt64(p, true), p + 8];
+        return [dv.getBigInt64(p, little), p + 8];
       case "S":
       case "R": {
         need(p, 4);
-        const n = dv.getUint32(p, true);
+        const n = dv.getUint32(p, little);
         need(p + 4, n);
         const bytes = b.subarray(p + 4, p + 4 + n);
         return [code === "S" ? UTF8.decode(bytes) : bytes.slice(), p + 4 + n];
@@ -136,15 +143,15 @@ function readBinary(b: Uint8Array): Node[] {
       case "b":
       case "c": {
         need(p, 12);
-        const count = dv.getUint32(p, true);
-        const encoding = dv.getUint32(p + 4, true);
-        const len = dv.getUint32(p + 8, true);
+        const count = dv.getUint32(p, little);
+        const encoding = dv.getUint32(p + 4, little);
+        const len = dv.getUint32(p + 8, little);
         need(p + 12, len);
         let raw = b.subarray(p + 12, p + 12 + len);
         if (encoding === 1) raw = inflate(raw);
         else if (encoding !== 0) throw new Error("an array is in an unknown encoding");
         if (raw.length < count * ELEMENT_BYTES[code]) throw new Error("an array is cut short");
-        return [arrayOf(raw, code, count), p + 12 + len];
+        return [arrayOf(raw, code, count, little), p + 12 + len];
       }
       default:
         throw new Error(`it has a property of an unknown type ("${code}")`);
@@ -197,17 +204,17 @@ function readBinary(b: Uint8Array): Node[] {
 }
 
 /** The values of a binary array: numbers for f, d and i, longs for l, bytes for b and c. */
-function arrayOf(raw: Uint8Array, code: string, count: number): Value {
+function arrayOf(raw: Uint8Array, code: string, count: number, little: boolean): Value {
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   if (code === "b" || code === "c") return raw.slice(0, count);
   if (code === "l") {
     const out = new BigInt64Array(count);
-    for (let k = 0; k < count; k++) out[k] = dv.getBigInt64(8 * k, true);
+    for (let k = 0; k < count; k++) out[k] = dv.getBigInt64(8 * k, little);
     return out;
   }
   const out = new Float64Array(count);
   for (let k = 0; k < count; k++) {
-    out[k] = code === "f" ? dv.getFloat32(4 * k, true) : code === "d" ? dv.getFloat64(8 * k, true) : dv.getInt32(4 * k, true);
+    out[k] = code === "f" ? dv.getFloat32(4 * k, little) : code === "d" ? dv.getFloat64(8 * k, little) : dv.getInt32(4 * k, little);
   }
   return out;
 }
@@ -251,7 +258,7 @@ function tokenize(text: string): Token[] {
       while (end < text.length && !DELIMITERS.has(text[end])) end++;
       const word = text.slice(i, end);
       i = end;
-      out.push(NUMBER.test(word) ? { kind: "n", value: numberOf(word) } : { kind: "w", value: word });
+      out.push(NUMBER.test(word) || NOT_A_NUMBER.test(word) ? { kind: "n", value: numberOf(word) } : { kind: "w", value: word });
     }
   }
   return out;
@@ -261,13 +268,15 @@ function tokenize(text: string): Token[] {
 function parseAscii(text: string): Node[] {
   const toks = tokenize(text);
   let at = 0;
+  // a record's name is a word, or a quoted text (MotionBuilder names its tool settings so), with a colon after it
+  const named = (i: number): boolean => (toks[i].kind === "w" || toks[i].kind === "s") && toks[i + 1]?.kind === ":";
   const records = (): Node[] => {
     const out: Node[] = [];
     while (at < toks.length && toks[at].kind !== "}") out.push(record());
     return out;
   };
   const record = (): Node => {
-    if (at >= toks.length || toks[at].kind !== "w" || toks[at + 1]?.kind !== ":") throw new Error("a line is neither a property nor a block");
+    if (at >= toks.length || !named(at)) throw new Error("a line is neither a property nor a block");
     const name = String(toks[at].value);
     at += 2;
     const props: Value[] = [];
@@ -281,7 +290,7 @@ function parseAscii(text: string): Node[] {
         at++;
         break;
       }
-      if (t.kind === "}" || (t.kind === "w" && toks[at + 1]?.kind === ":")) break;
+      if (t.kind === "}" || named(at)) break;
       // an array's count (`*24`) is skipped; commas separate values and are dropped
       if (t.kind === "*") {
         at++;
@@ -384,6 +393,47 @@ function curvesOf(g: Node): Polyline[] | undefined {
     }
   }
   return out.every((p) => p.points.every(Number.isFinite)) ? out : undefined;
+}
+
+/**
+ * The edges of a mesh that is only edges (every polygon two corners, as Blender writes a mesh's loose edges) as
+ * polylines, each running on while the next edge starts where it ended. Undefined for a mesh with any other polygon.
+ */
+function edgesOf(g: Node): Polyline[] | undefined {
+  const pvi = listOf(g, "PolygonVertexIndex");
+  const verts = listOf(g, "Vertices");
+  if (!pvi?.length || pvi.length % 2 !== 0 || !verts) return undefined;
+  const n = Math.floor(verts.length / 3);
+  const edges: [number, number][] = [];
+  for (let k = 0; k < pvi.length; k += 2) {
+    const a = pvi[k];
+    const b = -pvi[k + 1] - 1;
+    if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < n && b >= 0 && b < n)) return undefined;
+    edges.push([a, b]);
+  }
+  const out: Polyline[] = [];
+  let run: number[] = [];
+  const flush = (): void => {
+    if (!run.length) return;
+    const closed = run.length > 3 && run[0] === run[run.length - 1];
+    if (closed) run.pop();
+    const points = run.flatMap((i) => [verts[3 * i], verts[3 * i + 1], verts[3 * i + 2]]);
+    if (points.every(Number.isFinite)) out.push({ points, closed });
+    run = [];
+  };
+  for (const [a, b] of edges) {
+    // a run's first edge may have been written the other way round from how the next one meets it
+    const end = run[run.length - 1];
+    if (run.length === 2 && end !== a && end !== b && (run[0] === a || run[0] === b)) run.reverse();
+    if (run[run.length - 1] === a) run.push(b);
+    else if (run[run.length - 1] === b) run.push(a);
+    else {
+      flush();
+      run.push(a, b);
+    }
+  }
+  flush();
+  return out;
 }
 
 /** A record's Properties70 entries: each P's name to its values (those after its type, label and flags). */
@@ -696,7 +746,8 @@ function colourOf(material: Node | undefined): { r: number; g: number; b: number
 }
 
 /** The meshes of the objects, placed and split by material. */
-function meshesOf(top: Node[]): MeshFile {
+function meshesOf(records: Node[]): MeshFile {
+  const top = legacyScene(records) ?? records;
   const objects = pick(top, "Objects")?.children ?? [];
   const byId = new Map<string, Node>();
   for (const o of objects) if (o.props.length) byId.set(idOf(o), o);
@@ -707,6 +758,9 @@ function meshesOf(top: Node[]): MeshFile {
   const skinned = new Set<string>();
   const geometry = new Map<string, string[]>();
   const materials = new Map<string, string[]>();
+  // each mesh's BlendShape deformers, and each of those deformers' channels
+  const blends = new Map<string, string[]>();
+  const channels = new Map<string, string[]>();
   // each model's node attributes (its lights, cameras and the like)
   const attributes = new Map<string, string[]>();
   const add = (m: Map<string, string[]>, k: string, v: string): void => {
@@ -733,7 +787,12 @@ function meshesOf(top: Node[]): MeshFile {
     else if (kind === "Video" && byId.get(parent)?.name === "Texture" && !videoOf.has(parent)) videoOf.set(parent, child);
     else if (kind === "Model" && byId.get(parent)?.name === "Model" && !parents.has(child)) parents.set(child, parent);
     else if (kind === "NodeAttribute" && byId.get(parent)?.name === "Model") add(attributes, parent, child);
-    else if (kind === "Deformer" && byId.get(child) && classOf(byId.get(child) as Node) === "Skin" && byId.get(parent)?.name === "Geometry") skinned.add(parent);
+    else if (kind === "Deformer") {
+      const deformer = classOf(byId.get(child) as Node);
+      if (deformer === "Skin" && byId.get(parent)?.name === "Geometry") skinned.add(parent);
+      else if (deformer === "BlendShape" && byId.get(parent)?.name === "Geometry") add(blends, parent, child);
+      else if (deformer === "BlendShapeChannel") add(channels, parent, child);
+    }
   }
   // the bind pose: each model's world matrix at bind time, from the BindPose record (FBX writes it column by column,
   // with the translation in the last four numbers, so it is turned to the row-major form the reader uses)
@@ -754,7 +813,8 @@ function meshesOf(top: Node[]): MeshFile {
   for (const m of objects) if (m.name === "Model" && holdsMesh(m)) add(geometry, idOf(m), idOf(m));
 
   // the axes: FBX's up, front and coordinate axes with their signs, as vectors in the file's numbers
-  const settings = props70(pick(top, "GlobalSettings"));
+  // (FBX 6 writes GlobalSettings inside Objects)
+  const settings = props70(pick(top, "GlobalSettings") ?? pick(objects, "GlobalSettings"));
   const axes = [integer(settings, "UpAxis", 1), integer(settings, "FrontAxis", 2), integer(settings, "CoordAxis", 0)];
   const usable = axes.every((a) => a >= 0 && a <= 2) && new Set(axes).size === 3;
   const [up, front, coord] = usable ? axes : [1, 2, 0];
@@ -889,22 +949,70 @@ function meshesOf(top: Node[]): MeshFile {
   for (const gids of geometry.values()) {
     for (const gid of gids) {
       const g = byId.get(gid);
-      if (!g || !isCurveRecord(g) || curveReads.has(gid)) continue;
-      const read = curvesOf(g);
-      curveReads.set(gid, read);
-      if (!read) skip(classOf(g) === "Line" ? "line not read" : "curve not read");
-      else if (read.length) anyCurve = true;
+      if (!g || curveReads.has(gid)) continue;
+      if (isCurveRecord(g)) {
+        const read = curvesOf(g);
+        curveReads.set(gid, read);
+        if (!read) skip(classOf(g) === "Line" ? "line not read" : "curve not read");
+        else if (read.length) anyCurve = true;
+      } else if (holdsMesh(g)) {
+        // a mesh of edges alone comes in as lines, as a Line does
+        const edges = edgesOf(g);
+        if (!edges) continue;
+        curveReads.set(gid, edges);
+        if (edges.length) anyCurve = true;
+      }
     }
   }
+
+  // a mesh's vertices with its blend shapes added at the weights the file leaves them at (a channel's DeformPercent,
+  // its shapes reaching in full at its FullWeights: between two of them they blend, as ufbx has it)
+  const morphed = (gid: string, verts: Float64Array): Float64Array => {
+    let out = verts;
+    for (const blend of blends.get(gid) ?? []) {
+      for (const cid of channels.get(blend) ?? []) {
+        const channel = byId.get(cid) as Node;
+        const percent = toNumber(pick(channel.children, "DeformPercent")?.props[0] ?? props70(channel).get("DeformPercent")?.[0]);
+        if (!percent || !Number.isFinite(percent)) continue;
+        // a shape is a Geometry that hangs from the channel
+        const shapes = (geometry.get(cid) ?? []).map((x) => byId.get(x) as Node).filter((x) => classOf(x) === "Shape");
+        if (!shapes.length) continue;
+        const full = listOf(channel, "FullWeights");
+        const weight = (i: number): number => full?.[i] ?? 100;
+        let upper = 0;
+        while (upper < shapes.length - 1 && percent > weight(upper)) upper++;
+        const add = (i: number, factor: number): void => {
+          const index = listOf(shapes[i], "Indexes");
+          const moves = listOf(shapes[i], "Vertices");
+          if (!index || !moves || !Number.isFinite(factor)) return;
+          if (out === verts) out = Float64Array.from(verts);
+          for (let k = 0; k < index.length && 3 * k + 2 < moves.length; k++) {
+            const v = index[k];
+            if (!Number.isInteger(v) || v < 0 || 3 * v + 2 >= out.length) continue;
+            for (let j = 0; j < 3; j++) out[3 * v + j] += factor * moves[3 * k + j];
+          }
+        };
+        if (upper === 0 || percent > weight(upper)) add(upper, percent / weight(upper));
+        else {
+          const t = (percent - weight(upper - 1)) / (weight(upper) - weight(upper - 1));
+          add(upper - 1, 1 - t);
+          add(upper, t);
+        }
+      }
+    }
+    return out;
+  };
 
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
   const readModel = (m: Node, frame: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[], lightOut: MeshLight[] | null): void => {
     const id = idOf(m);
     const hidden = hiddenModel(m);
     // the model's lights, placed by its own frame (no geometric offset: that belongs to the mesh)
-    for (const aid of attributes.get(id) ?? []) {
-      const attr = byId.get(aid);
-      if (!attr || classOf(attr) !== "Light") continue;
+    const held = (attributes.get(id) ?? []).map((a) => byId.get(a));
+    // FBX 6 has no NodeAttribute for a light: its properties are in the Model itself, of class Light
+    if (typeof m.props[0] === "string" && m.props[1] === "Light" && !held.length) held.push(m);
+    for (const attr of held) {
+      if (!attr || (attr !== m && classOf(attr) !== "Light")) continue;
       if (!lightOut) {
         skip("light in a component");
         continue;
@@ -924,7 +1032,7 @@ function meshesOf(top: Node[]): MeshFile {
       const g = byId.get(gid);
       if (!g) continue;
       // a Line or NURBS curve comes in as lines, placed by the model's transform as its parts are, and hidden with it
-      if (isCurveRecord(g)) {
+      if (isCurveRecord(g) || curveReads.has(gid)) {
         for (const poly of curveReads.get(gid) ?? []) {
           const at: number[] = [];
           for (let k = 0; k < poly.points.length; k += 3) {
@@ -954,6 +1062,7 @@ function meshesOf(top: Node[]): MeshFile {
         pvi = listOf(g, "PolygonVertexIndex");
       }
       if (!verts || !pvi) continue;
+      if (!surface) verts = morphed(gid, verts);
       const n = Math.floor(verts.length / 3);
       const pos = new Float64Array(3 * n);
       for (let k = 0; k < n; k++) {
@@ -990,7 +1099,8 @@ function meshesOf(top: Node[]): MeshFile {
       // polygon, one per corner (the first corner's entry), or one per vertex (the first corner's vertex's entry).
       // `at` holds each corner's place in the polygon list, which is also its place in a per-corner UV index
       const emit = (idx: number[], poly: number, at: number[]): void => {
-        if (idx.length < 3 || idx.some((c) => c >= n)) return skip("bad face");
+        // (a corner that isn't a number, or is infinite, leaves no face to draw)
+      if (idx.length < 3 || idx.some((c) => c >= n || !Number.isFinite(pos[3 * c] + pos[3 * c + 1] + pos[3 * c + 2]))) return skip("bad face");
         const slot = mapping === "AllSame" ? 0 : mapping === "ByPolygonVertex" ? at[0] : mapping === "ByVertice" || mapping === "ByVertex" ? idx[0] : poly;
         const key = !indexes || indexes.length === 0 ? -1 : Math.round(indexes[slot] ?? indexes[0]);
         let part = byMaterial.get(key);

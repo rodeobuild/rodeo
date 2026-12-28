@@ -122,6 +122,8 @@ function asciiWork(b: Uint8Array): number {
  */
 export function moduleReadsRecords(b: Uint8Array, warm = false): boolean {
   if (isBinary(b)) {
+    // a big-endian file (byte 22): read.ts reads it
+    if (b[22] === 1) return false;
     const least = warm ? BINARY_WARM_WORK_BYTES : BINARY_WORK_BYTES;
     if (b.length < least) return false;
     const { video, raw } = skimmedBytes(b);

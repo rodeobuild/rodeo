@@ -6,7 +6,8 @@
 import { head, versionRow, type FormatSpec, type VersionRow } from "@rodeo.build/format";
 
 const FBX: readonly VersionRow[] = [
-  versionRow("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "yes", "no", "the mesh sits in its Model; three public files read (binary and text); taken as centimetres, as it names no units"),
+  versionRow("5.8", "FBX 5.8 and older (to 2008)", 2001, "3000 to 5800", "yes", "no", "meshes, their models' places, material colours and lights; no pictures; taken as centimetres, as they name no units"),
+  versionRow("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "yes", "no", "the mesh sits in its Model; units and axes as the file gives them"),
   versionRow("7.1", "FBX 7.1 (2011)", 2010, "7100", "yes", "no"),
   versionRow("7.2", "FBX 7.2 (2012)", 2011, "7200", "yes", "yes", "Blender 4.4 imports Rodeo's file with each object where it should be"),
   versionRow("7.3", "FBX 7.3 (2013)", 2012, "7300", "yes", "yes", "as 7.2"),
@@ -24,6 +25,7 @@ export const fbxSpec: FormatSpec = {
   mime: "application/octet-stream",
   writes: "7.4",
   versions: FBX,
-  // a binary file starts "Kaydara FBX Binary" and two spaces; an ASCII one has a "; FBX" comment near its start
-  detect: (bytes) => head(bytes, 20) === "Kaydara FBX Binary  " || /^\s*;[^\n]*FBX/.test(head(bytes, 512)),
+  // a binary file starts "Kaydara FBX Binary" and two spaces; an ASCII one has a "; FBX" comment near its start, or
+  // goes straight into its header record
+  detect: (bytes) => head(bytes, 20) === "Kaydara FBX Binary  " || /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/.test(head(bytes, 512)),
 };

@@ -199,6 +199,8 @@ fn element_bytes(code: u8) -> usize {
 
 struct Bin<'b> {
     b: &'b [u8],
+    /// big-endian, as byte 22 of the header says
+    big: bool,
     wide: bool,
     word: usize,
     meta: usize,
@@ -212,14 +214,22 @@ impl Bin<'_> {
         Ok(())
     }
 
+    /// N bytes at `at`, little-endian whichever way the file has them.
+    fn bytes<const N: usize>(&self, at: usize) -> [u8; N] {
+        let mut a = [0u8; N];
+        a.copy_from_slice(&self.b[at..at + N]);
+        if self.big {
+            a.reverse();
+        }
+        a
+    }
+
     fn u32_at(&self, at: usize) -> u32 {
-        u32::from_le_bytes([self.b[at], self.b[at + 1], self.b[at + 2], self.b[at + 3]])
+        u32::from_le_bytes(self.bytes(at))
     }
 
     fn u64_at(&self, at: usize) -> u64 {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(&self.b[at..at + 8]);
-        u64::from_le_bytes(a)
+        u64::from_le_bytes(self.bytes(at))
     }
 
     /// The i-th word of a record's header as a number: its end offset (0), property count (1) or list length (2).
@@ -245,7 +255,7 @@ impl Bin<'_> {
             }
             b'Y' => {
                 self.need(p, 2)?;
-                Ok((Prop::Num(i16::from_le_bytes([b[p], b[p + 1]]) as f64), p + 2))
+                Ok((Prop::Num(i16::from_le_bytes(self.bytes(p)) as f64), p + 2))
             }
             b'C' | b'B' => {
                 self.need(p, 1)?;
@@ -253,19 +263,19 @@ impl Bin<'_> {
             }
             b'I' => {
                 self.need(p, 4)?;
-                Ok((Prop::Num(i32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as f64), p + 4))
+                Ok((Prop::Num(i32::from_le_bytes(self.bytes(p)) as f64), p + 4))
             }
             b'F' => {
                 self.need(p, 4)?;
-                Ok((Prop::Num(f32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as f64), p + 4))
+                Ok((Prop::Num(f32::from_le_bytes(self.bytes(p)) as f64), p + 4))
             }
             b'D' => {
                 self.need(p, 8)?;
-                Ok((Prop::Num(f64::from_le_bytes(self.arr8(p))), p + 8))
+                Ok((Prop::Num(f64::from_le_bytes(self.bytes(p))), p + 8))
             }
             b'L' => {
                 self.need(p, 8)?;
-                Ok((Prop::Long(i64::from_le_bytes(self.arr8(p))), p + 8))
+                Ok((Prop::Long(i64::from_le_bytes(self.bytes(p))), p + 8))
             }
             b'S' | b'R' => {
                 self.need(p, 4)?;
@@ -290,16 +300,15 @@ impl Bin<'_> {
                 if (raw.len() as f64) < count as f64 * element_bytes(code) as f64 {
                     return Err("an array is cut short".into());
                 }
+                if self.big {
+                    for element in raw.chunks_exact_mut(element_bytes(code)) {
+                        element.reverse();
+                    }
+                }
                 Ok((array_of(&raw, code, count), p + 12 + len))
             }
             _ => Err(format!("it has a property of an unknown type (\"{}\")", code as char)),
         }
-    }
-
-    fn arr8(&self, p: usize) -> [u8; 8] {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(&self.b[p..p + 8]);
-        a
     }
 
     /// The record at `at` and where it ends; a null record (no end offset) gives no node.
@@ -385,12 +394,13 @@ fn array_of(raw: &[u8], code: u8, count: usize) -> Prop {
 /// The top-level records of a binary file: 32-bit offsets before version 7500, 64-bit from it.
 fn read_binary(b: &[u8]) -> Result<Vec<Node>, String> {
     let wide = {
-        let r = Bin { b, wide: false, word: 4, meta: 12 };
+        let mut r = Bin { b, big: false, wide: false, word: 4, meta: 12 };
         r.need(0, HEADER)?;
+        r.big = b[22] == 1;
         r.u32_at(23) >= 7500
     };
     let word = if wide { 8 } else { 4 };
-    let r = Bin { b, wide, word, meta: 3 * word };
+    let r = Bin { b, big: b[22] == 1, wide, word, meta: 3 * word };
     let mut top = Vec::new();
     let mut at = HEADER;
     loop {
@@ -493,12 +503,20 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, String> {
             while end < n && !is_delimiter(b[end]) {
                 end += 1;
             }
-            let kind = if is_number(&text[i..end]) { b'n' } else { b'w' };
+            let kind = if is_number(&text[i..end]) || is_not_a_number(&text[i..end]) { b'n' } else { b'w' };
             out.push(Token { kind, start: i as u32, end: end as u32 });
             i = end;
         }
     }
     Ok(out)
+}
+
+/// NOT_A_NUMBER in read.ts: /^[+-]?\d\.#(inf|ind|qnan|snan|nan)0*$/i
+fn is_not_a_number(w: &str) -> bool {
+    let w = w.strip_prefix(['+', '-']).unwrap_or(w);
+    let Some(rest) = w.strip_prefix(|c: char| c.is_ascii_digit()).and_then(|r| r.strip_prefix(".#")) else { return false };
+    let rest = rest.trim_end_matches('0');
+    ["inf", "ind", "qnan", "snan", "nan"].iter().any(|k| rest.eq_ignore_ascii_case(k))
 }
 
 /// A word NUMBER matches, as Number reads it: a decimal literal, which Rust's parse rounds as JavaScript does.
@@ -523,6 +541,11 @@ struct Asc<'t> {
 impl<'t> Asc<'t> {
     fn kind_at(&self, i: usize) -> Option<u8> {
         self.toks.get(i).map(|t| t.kind)
+    }
+
+    /// Whether a record's name is at `i`: a word or a quoted text with a colon after it.
+    fn named(&self, i: usize) -> bool {
+        matches!(self.kind_at(i), Some(b'w' | b's')) && self.kind_at(i + 1) == Some(b':')
     }
 
     fn word(&self, t: Token) -> &'t str {
@@ -584,7 +607,7 @@ impl<'t> Asc<'t> {
         if depth > MAX_NEST {
             panic!("a record is nested more than 512 deep: the TypeScript reads it");
         }
-        if self.at >= self.toks.len() || self.toks[self.at].kind != b'w' || self.kind_at(self.at + 1) != Some(b':') {
+        if self.at >= self.toks.len() || !self.named(self.at) {
             return Err("a line is neither a property nor a block".into());
         }
         self.at += 2;
@@ -602,7 +625,7 @@ impl<'t> Asc<'t> {
                 self.at += 1;
                 break;
             }
-            if kind == b'}' || (kind == b'w' && self.kind_at(self.at + 1) == Some(b':')) {
+            if kind == b'}' || self.named(self.at) {
                 break;
             }
             // an array's count (`*24`) is skipped; commas separate values and are dropped
@@ -629,7 +652,7 @@ impl<'t> Asc<'t> {
 
     fn record(&mut self, depth: usize) -> Result<Node, String> {
         let name = match self.toks.get(self.at) {
-            Some(&t) if t.kind == b'w' => self.word(t).to_string(),
+            Some(&t) if matches!(t.kind, b'w' | b's') => self.word(t).to_string(),
             _ => String::new(),
         };
         // what this record's body pushes is above these marks: its properties and its completed children
@@ -668,13 +691,17 @@ fn parse_ascii(text: &str) -> Result<Vec<Node>, String> {
     Ok(top)
 }
 
-/// The head of an ASCII file: /^\s*;[^\n]*FBX/
+/// The head of an ASCII file: ASCII_HEAD in read.ts, /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/
 fn ascii_head(head: &str) -> bool {
-    let rest = head.trim_start_matches(js::is_space);
-    match rest.strip_prefix(';') {
-        Some(after) => after.split('\n').next().unwrap_or("").contains("FBX"),
-        None => false,
+    let mut rest = head.trim_start_matches(js::is_space);
+    if rest.strip_prefix(';').is_some_and(|after| after.split('\n').next().unwrap_or("").contains("FBX")) {
+        return true;
     }
+    while let Some(after) = rest.strip_prefix(';') {
+        let Some(end) = after.find('\n') else { return false };
+        rest = after[end + 1..].trim_start_matches(js::is_space);
+    }
+    rest.strip_prefix("FBXHeaderExtension").is_some_and(|r| r.trim_start_matches(js::is_space).starts_with(':'))
 }
 
 /// An ASCII file's text, or None when the bytes are not an ASCII FBX file: new TextDecoder().decode, the bytes
