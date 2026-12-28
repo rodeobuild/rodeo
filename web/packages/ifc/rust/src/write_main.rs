@@ -245,7 +245,8 @@ impl<'a> Writer<'a> {
                 .iter()
                 .map(|(l, _)| l.clone())
                 .chain(self.spaces_on.iter().map(|(l, _)| l.to_string()))
-                .chain(identified_on.iter().map(|(l, _)| l.clone()));
+                .chain(identified_on.iter().map(|(l, _)| l.clone()))
+                .chain(input.grid_lines.iter().map(|(l, _)| l.clone()));
             for l in all {
                 if seen.insert(l.clone()) {
                     store_layers.push(l);
@@ -326,6 +327,11 @@ impl<'a> Writer<'a> {
                     continue;
                 }
                 if let Some(grid) = self.grid_element_of_obj(o, &id, layer_id, &st.place)? {
+                    st.elements.push(grid);
+                }
+            }
+            for (_, lines) in input.grid_lines.iter().filter(|(l, _)| l == layer_id) {
+                if let Some(grid) = self.lines_grid(lines, &st.place)? {
                     st.elements.push(grid);
                 }
             }

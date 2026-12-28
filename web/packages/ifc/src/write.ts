@@ -49,6 +49,7 @@ import type {
 import { PartsWriter } from "@rodeo.build/codecs";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
+import { GRID_LINE_LABEL, GRID_LINE_RECORD } from "./gridLine.ts";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
 import { measureTriangles } from "./ifcQuantities.ts";
 import { predefinedSlotOf, SPACE_TYPES, shapeTypeOf } from "./ifcPredefined.ts";
@@ -447,6 +448,7 @@ function warmInput(): IfcInput {
     resources: [],
     meshes: [{ objectId: id, layerId, triangles, color: "#4080c0", opacity: 1, texture: -1, uvs: undefined, textureClamp: undefined, partId: undefined, insertId: undefined }],
     layerObjects: [],
+    gridLines: [],
     spacesOn: [{ layerId, spaces: [] }],
     entries: [{ id, object, records: [], wall: null, slab: null }],
     guidPool: null,
@@ -509,6 +511,8 @@ export interface IfcInput {
   meshes: IfcMesh[];
   /** each chosen layer's objects, as objects(layerId) lists them, with only what the writers read of them (layerObjectOf) */
   layerObjects: { layerId: string; objects: LayerObject[] }[];
+  /** each chosen layer's grid lines, for the layers that have some (gridLinesOf) */
+  gridLines: { layerId: string; lines: GridLine[] }[];
   /** each chosen layer's Space objects, in drawing order (spacesOnLayer) */
   spacesOn: { layerId: string; spaces: IfcSpaceInput[] }[];
   /** the objects the writer reads by id: the top-level objects on the chosen layers, and the meshes' objects, parts and insertions */
@@ -542,6 +546,63 @@ export function layerObjectOf(o: ObjectInfo): LayerObject {
     turned: o.turned,
     shape: sh ? { kind: sh.kind, points: sh.kind === "line" ? sh.points : [], center: sh.center, rx: sh.rx, ry: sh.ry, sweepAngle: sh.sweepAngle } : null,
   };
+}
+
+/** The class an imported IfcGrid's axes and labels are on (read.ts). */
+const GRID_CLASS = "IfcGrid";
+
+/** A line of a grid: the object it is drawn by, its label ("" for none) and its corners in plan. */
+export interface GridLine {
+  id: string;
+  tag: string;
+  points: Pt[];
+}
+
+/**
+ * The grid lines among a layer's objects: each group the Grid Line tool made (its record), as its longest line with the
+ * text in its bubble, and each axis brought in with an IfcGrid (its class), with the label at one of its ends. `format`
+ * and `cls` say whether the drawing has that record format and that class at all.
+ */
+function gridLinesOf(doc: VwxDocument, objects: readonly ObjectInfo[], format: boolean, cls: number | null): GridLine[] {
+  const out: GridLine[] = [];
+  const isAxis = (o: ObjectInfo): boolean =>
+    (o.shape?.kind === "line" || o.shape?.kind === "polyline") && !o.shape.closed && o.shape.points.length >= 2 && o.shape.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  const labels = new Map<string, string>();
+  const marked = new Map<string, { label: string; text: string; points: Pt[] | null; length: number }>();
+  for (const o of objects) {
+    if (format && o.kind === "group") {
+      const field = doc.records(o.id).find((r) => !r.parametric && r.name === GRID_LINE_RECORD)?.fields.find((f) => f.name === GRID_LINE_LABEL);
+      if (field) marked.set(o.id, { label: String(field.value ?? ""), text: "", points: null, length: 0 });
+    } else if (cls !== null && o.classIndex === cls && o.shape?.kind === "text" && o.shape.anchor) {
+      labels.set(`${o.shape.anchor.x},${o.shape.anchor.y}`, o.shape.text ?? "");
+    }
+  }
+  for (const o of objects) {
+    const g = o.parentId ? marked.get(o.parentId) : undefined;
+    if (g) {
+      if (o.shape?.kind === "text") g.text ||= (o.shape.text ?? "").trim();
+      else if (isAxis(o)) {
+        const points = o.shape!.points;
+        let length = 0;
+        for (let i = 1; i < points.length; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        if (length > g.length) Object.assign(g, { points, length });
+      }
+    } else if (cls !== null && o.classIndex === cls && isAxis(o)) {
+      const points = o.shape!.points;
+      const at = (p: Pt): string | undefined => labels.get(`${p.x},${p.y}`);
+      out.push({ id: o.id, tag: at(points[0]) ?? at(points[points.length - 1]) ?? "", points });
+    }
+  }
+  for (const [id, g] of marked) if (g.points) out.push({ id, tag: g.text || g.label, points: g.points });
+  return out;
+}
+
+/** gridLinesOf for each layer that has some. */
+function gridLinesOn(doc: VwxDocument, layerIds: readonly string[]): IfcInput["gridLines"] {
+  const format = doc.recordFormats().some((f) => f.name === GRID_LINE_RECORD);
+  const cls = doc.classes().find((c) => c.name === GRID_CLASS)?.index ?? null;
+  if (!format && cls === null) return [];
+  return layerIds.map((layerId) => ({ layerId, lines: gridLinesOf(doc, doc.objects(layerId), format, cls) })).filter((l) => l.lines.length > 0);
 }
 
 /** What the writers read of a mesh (Mesh3D's edges, class and the rest are never read). */
@@ -639,6 +700,7 @@ export function gatherIfcSlim(doc: VwxDocument, layerIds: ReadonlySet<string>, f
     resources: doc.resources().flatMap((r) => (r.kind === "texture" && r.image && shown.has(r.index) ? [{ index: r.index, kind: r.kind, image: r.image }] : [])),
     meshes,
     layerObjects,
+    gridLines: gridLinesOn(doc, ids),
     spacesOn,
     entries,
     guidPool: null,
@@ -698,6 +760,7 @@ export function gatherIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     resources: doc.resources().filter((r) => r.kind === "texture" && !!r.image),
     meshes,
     layerObjects,
+    gridLines: gridLinesOn(doc, ids),
     spacesOn,
     entries,
     guidPool: randomBytes,
@@ -1767,6 +1830,28 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     if (across.length < 2 || vertical.length < 2) return null;
     return gridOf(across.map(axis), vertical.map(axis));
   };
+  /**
+   * A layer's own grid lines (gridLinesOf) as one IfcGrid with their labels as its axes' tags: the ones running the first
+   * one's way, to within 45 degrees, are its UAxes, the others its VAxes. Null when they all run one way: IFC's grid needs both.
+   */
+  const linesGrid = (axes: readonly GridLine[], storeyPlace: string): string | null => {
+    const way = ({ points }: GridLine): Pt => ({ x: points[points.length - 1].x - points[0].x, y: points[points.length - 1].y - points[0].y });
+    const first = way(axes[0]);
+    const along = axes.map((a) => {
+      const w = way(a);
+      return Math.abs(first.x * w.y - first.y * w.x) <= Math.abs(first.x * w.x + first.y * w.y);
+    });
+    if (along.every((a) => a)) return null;
+    const written = axes.map((a) => {
+      const points = a.points.map((pt) => add(`IFCCARTESIANPOINT((${real(pt.x)},${real(pt.y)}))`));
+      const curve = add(`IFCPOLYLINE((${points.join(",")}))`);
+      return add(`IFCGRIDAXIS(${a.tag ? stepString(a.tag) : "$"},${curve},.T.)`);
+    });
+    const gridPlace = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
+    const u = written.filter((_, i) => along[i]);
+    const v = written.filter((_, i) => !along[i]);
+    return add(`IFCGRID(${root(guidFor(axes[0].id))},'Grid',$,$,${gridPlace},$,(${u.join(",")}),(${v.join(",")}),${is2x3 ? "$" : "$,$"})`);
+  };
   /** a door's or window's height and width, mm, from the first of `heights` and of `widths` its parameters have; null with none */
   const dimsOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: number; width: number } | null => {
     const fields = recordsOf(objectId).find((r) => r.parametric)?.fields ?? [];
@@ -1816,7 +1901,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   // the only layer of that story written; a layer on no story, or one of several layers of a story (each is a storey of
   // its own here, so the story's name would be on several storeys), is a storey named for the layer, as before
   const storyNames = new Map(input.stories.map((st) => [st.index, st.name] as const));
-  const storeyLayers = [...new Set([...byLayer.keys(), ...spacesOn.keys(), ...identifiedOn.keys()])];
+  const storeyLayers = [...new Set([...byLayer.keys(), ...spacesOn.keys(), ...identifiedOn.keys(), ...input.gridLines.map((g) => g.layerId)])];
   const storyOf = (layerId: string): number | undefined => layers.find((l) => l.id === layerId)?.story || undefined;
   const layersOnStory = new Map<number, number>();
   for (const layerId of storeyLayers) {
@@ -1846,6 +1931,11 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     for (const o of named) {
       if (vwEntityOf(o.id) !== "IFCGRID") continue;
       const grid = gridElementOf(o, layerObjects.get(layerId) ?? [], storeyPlace);
+      if (grid) elements.push(grid);
+    }
+    for (const g of input.gridLines) {
+      if (g.layerId !== layerId) continue;
+      const grid = linesGrid(g.lines, storeyPlace);
       if (grid) elements.push(grid);
     }
     const walls = new Map<string, string>();

@@ -17,7 +17,7 @@ use rodeo_format::{Obj, Value};
 
 use crate::num;
 use crate::vwx_space::{self, Field, F_AREA, F_BASE_FINISH, F_CEILING_FINISH, F_EAST_FINISH, F_FLOOR_ELEVATION, F_FLOOR_FINISH, F_GROSS_AREA, F_GROSS_PERIMETER, F_GROSS_VOLUME, F_HEIGHT, F_NORTH_FINISH, F_NUMBER, F_PERIMETER, F_PROPOSED_AREA, F_SOUTH_FINISH, F_VOLUME, F_WEST_FINISH};
-use crate::write::{arr, field_in, prism_triangles, real, space_fields, truthy, FieldIn, MeshIn, SpaceIn, Writer};
+use crate::write::{arr, field_in, prism_triangles, real, space_fields, truthy, FieldIn, GridLineIn, MeshIn, SpaceIn, Writer};
 use crate::write_props::{SpaceApi, CLASSES, ClassKind};
 
 /// SPACE_TYPES[version].values (ifcPredefined.ts): the space types each IFC version lists.
@@ -447,6 +447,40 @@ impl<'a> Writer<'a> {
         ));
         self.property_sets(id, &grid)?;
         Ok(grid)
+    }
+
+    /// linesGrid (write.ts): a layer's own grid lines as one IfcGrid with their labels as its axes' tags, the ones running
+    /// the first one's way (to within 45 degrees) its UAxes and the others its VAxes. None when they all run one way.
+    pub fn lines_grid(&mut self, axes: &[GridLineIn], storey_place: &str) -> Result<Option<String>, String> {
+        let way = |a: &GridLineIn| -> (f64, f64) {
+            let (p, q) = (a.points[0], a.points[a.points.len() - 1]);
+            (q.0 - p.0, q.1 - p.1)
+        };
+        let first = way(&axes[0]);
+        let along: Vec<bool> = axes
+            .iter()
+            .map(|a| {
+                let w = way(a);
+                (first.0 * w.1 - first.1 * w.0).abs() <= (first.0 * w.0 + first.1 * w.1).abs()
+            })
+            .collect();
+        if along.iter().all(|&a| a) {
+            return Ok(None);
+        }
+        let (mut u, mut v): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for (a, &along) in axes.iter().zip(&along) {
+            let points: Vec<String> = a.points.iter().map(|p| self.add(&format!("IFCCARTESIANPOINT(({},{}))", real(p.0), real(p.1)))).collect();
+            let curve = self.add(&format!("IFCPOLYLINE(({}))", points.join(",")));
+            let tag = if a.tag.is_empty() { "$".to_string() } else { step_string(&a.tag) };
+            let axis = self.add(&format!("IFCGRIDAXIS({tag},{curve},.T.)"));
+            if along { &mut u } else { &mut v }.push(axis);
+        }
+        let placement = self.placement.clone();
+        let grid_place = self.add(&format!("IFCLOCALPLACEMENT({storey_place},{placement})"));
+        let g = self.guid_for(Some(&axes[0].id))?;
+        let root = self.root(&g);
+        let tail = if self.is2x3 { "$" } else { "$,$" };
+        Ok(Some(self.add(&format!("IFCGRID({root},'Grid',$,$,{grid_place},$,({}),({}),{tail})", u.join(","), v.join(",")))))
     }
 
     /// gridElementOf (write.ts): a grid plug-in object as an IfcGrid of its straight plan lines (its UAxes across and its

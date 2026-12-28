@@ -294,6 +294,7 @@ function ifcInput(version: IfcVersion): IfcInput {
     resources: resources as unknown as IfcInput["resources"],
     meshes: Array.from({ length: int(3) }, () => mesh3d()),
     layerObjects: [],
+    gridLines: [],
     spacesOn: [],
     entries: [],
     guidPool: Uint8Array.from({ length: 16 * 60 }, () => int(256)),
@@ -491,6 +492,7 @@ function identityInput(version: IfcVersion, count: number): { input: IfcInput; i
     resources: [],
     meshes,
     layerObjects: layers.map((layerId) => ({ layerId, objects: [] })),
+    gridLines: [],
     spacesOn: [],
     entries,
     guidPool: Uint8Array.from({ length: 16 * 400 }, () => int(256)),
@@ -529,7 +531,7 @@ function spaceApiProbe(): void {
     const calls = Array.from({ length: 8 }, () => ({ method: pick(["has", "value", "num", "text", "flag"]), name: pick(["a", "b", "Area", "11_Name", "missing", "__proto__", "constructor"]) }));
     const input = { fields: probeFields(fields as unknown as RecordField[]), calls };
     const ifc = { ifc: null };
-    const ts = probeIfc({ version: "4", fileName: "", nowMs: 0, layerIds: [], units: undefined, layers: [], stories: [], resources: [], meshes: [], layerObjects: [], spacesOn: [], entries: [], guidPool: null } as unknown as IfcInput, (api) => calls.map((c) => api.spaceCall(fields as unknown as RecordField[], c.method as "has", c.name))).result;
+    const ts = probeIfc({ version: "4", fileName: "", nowMs: 0, layerIds: [], units: undefined, layers: [], stories: [], resources: [], meshes: [], layerObjects: [], gridLines: [], spacesOn: [], entries: [], guidPool: null } as unknown as IfcInput, (api) => calls.map((c) => api.spaceCall(fields as unknown as RecordField[], c.method as "has", c.name))).result;
     same(78, input, ts, `spaceApi #${i}`);
     void ifc;
   }
@@ -773,6 +775,16 @@ function spacesInput(version: IfcVersion, count: number): { input: IfcInput; spa
   }
   for (const m of input.meshes) if (rnd() < 0.5) m.insertId = pick(doorIds) as never;
   input.layerObjects = layerObjects as never;
+  // a layer's own grid lines: one to five, of two or three corners, with and without a label, all one way at times
+  for (const layerId of ["L1", "L2"]) {
+    if (rnd() < 0.5) continue;
+    const oneWay = rnd() < 0.2;
+    const lines = Array.from({ length: 1 + int(5) }, (_, i) => {
+      const points = Array.from({ length: 2 + int(2) }, (_, k) => (oneWay ? { x: k * 1000, y: i * 500 } : { x: coord(), y: coord() })).map((p) => ({ x: Number.isFinite(p.x) ? p.x : 0, y: Number.isFinite(p.y) ? p.y : 0 }));
+      return { id: `gl${layerId}${i}`, tag: pick(["", "A", "1", "it's", "Ünï"]), points };
+    });
+    input.gridLines.push({ layerId, lines });
+  }
   return { input, spaceIds, objectIds: input.entries.filter((e) => e.object).map((e) => e.id), gridIds, doorIds };
 }
 

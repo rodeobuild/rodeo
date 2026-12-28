@@ -72,8 +72,16 @@ pub struct EntryIn {
     pub slab: Value,
 }
 
+/// A line of a grid (GridLine): the object it is drawn by, its label and its corners in plan.
+#[derive(Clone, Debug)]
+pub struct GridLineIn {
+    pub id: String,
+    pub tag: String,
+    pub points: Vec<(f64, f64)>,
+}
+
 /// Everything the writer reads (IfcInput): the version, the file name, `now` in milliseconds, the chosen layers, the
-/// units, the layers, the storeys, the picture resources, the meshes, each layer's objects, each layer's Spaces, the
+/// units, the layers, the storeys, the picture resources, the meshes, each layer's objects, its grid lines and its Spaces, the
 /// entries by id, and the GUID pool (16 bytes a GUID; none when the caller gives none).
 #[derive(Clone, Debug)]
 pub struct IfcInput {
@@ -87,6 +95,7 @@ pub struct IfcInput {
     pub resources: Value,
     pub meshes: Vec<MeshIn>,
     pub layer_objects: Vec<(String, Value)>,
+    pub grid_lines: Vec<(String, Vec<GridLineIn>)>,
     pub spaces_on: Vec<(String, Vec<SpaceIn>)>,
     pub entries: Vec<EntryIn>,
     pub guid_pool: Option<Vec<u8>>,
@@ -236,6 +245,10 @@ impl IfcInput {
             resources: take_key(&mut v, "resources"),
             meshes: take_arr(&mut v, "meshes").into_iter().map(MeshIn::from_owned).collect(),
             layer_objects: take_arr(&mut v, "layerObjects").into_iter().map(|mut e| (take_str(&mut e, "layerId"), take_key(&mut e, "objects"))).collect(),
+            grid_lines: arr(v.get("gridLines"))
+                .iter()
+                .map(|e| (str_or_empty(e.get("layerId")), arr(e.get("lines")).iter().map(grid_line_in).collect()))
+                .collect(),
             spaces_on: arr(v.get("spacesOn"))
                 .iter()
                 .map(|e| (str_or_empty(e.get("layerId")), arr(e.get("spaces")).iter().map(space_in).collect()))
@@ -252,6 +265,14 @@ impl IfcInput {
                 .collect(),
             guid_pool,
         }
+    }
+}
+
+fn grid_line_in(v: &Value) -> GridLineIn {
+    GridLineIn {
+        id: str_or_empty(v.get("id")),
+        tag: str_or_empty(v.get("tag")),
+        points: arr(v.get("points")).iter().map(|p| (num(p.get("x")), num(p.get("y")))).collect(),
     }
 }
 

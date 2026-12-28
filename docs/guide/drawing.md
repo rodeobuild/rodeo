@@ -289,6 +289,8 @@ The **Grid Line** tool draws structural grid lines with a bubble holding the lab
 
 Each takes the next label, stepped on as Vectorworks does (1.9 to 2.0, Z to AA, past letters not to include).
 
+Lines running two ways go into an IFC you export as its grid, with their labels.
+
 ### Redline
 
 A **Redline** rings a change in red, as a cloud, rounded or plain (dashed when the drawing has a dashed line type):

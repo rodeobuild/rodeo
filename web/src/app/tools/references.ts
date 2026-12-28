@@ -16,7 +16,9 @@ import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
 import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "@rodeo.build/building/gridLineShapes";
 import { referenceMarker, type LeaderKind, type ReferenceLeader } from "@rodeo.build/stage/markerShapes";
+import { GRID_LINE_LABEL, GRID_LINE_RECORD } from "@rodeo.build/ifc/gridLine";
 import { startBuildingWasm } from "../buildingWasm.ts";
+import { formatNamed } from "../titleBlockData.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -239,7 +241,11 @@ export class GridLineTool extends BaseTool {
       toast(this.mode === "duplicate" ? "Move the pointer off the grid line to copy it there." : "Draw a grid line with some length.", "info");
       return;
     }
-    addPieces("Grid Line", [parts]);
+    // the record says it is a grid line, with its label, so that an IFC file has it in its grid
+    addPieces("Grid Line", [parts], undefined, undefined, (s, id) => {
+      const format = formatNamed(s.doc, GRID_LINE_RECORD) ?? s.createRecordFormat(GRID_LINE_RECORD, [{ name: GRID_LINE_LABEL, kind: "text", value: "" }]);
+      s.attachRecords([{ id, format, fields: { [GRID_LINE_LABEL]: this.next } }]);
+    });
     this.last = { path, centre };
     this.next = nextGridLabel(this.next, this.skip);
   }
