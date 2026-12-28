@@ -1089,7 +1089,38 @@ impl<'a> Reader<'a> {
         let mut file = Obj::new();
         let lines = std::mem::take(&mut self.lines);
         let points = std::mem::take(&mut self.points);
-        if !lines.is_empty() || !points.is_empty() {
+        // vertices and nothing else: a point cloud (a scan or a MeshLab export), its points with their colours when every vertex has one
+        let mut clouds: Vec<Value> = Vec::new();
+        if parts.is_empty() && lines.is_empty() && points.is_empty() && self.curves.is_empty() && self.surfaces.is_empty() && self.skips.is_empty() && self.verts.len() >= 3 {
+            let nv = self.verts.len() / 3;
+            let stride = js::max(1.0, (nv as f64 / 40_000_000.0).ceil()) as usize;
+            if stride > 1 {
+                self.warnings.push(format!("kept 1 in {} of the {} points", en(stride), en(nv)));
+            }
+            let kept = nv.div_ceil(stride);
+            let mut xyz: Vec<f64> = Vec::with_capacity(kept * 3);
+            let all_coloured = self.raw_colors.iter().all(|c| c.is_some());
+            let mut rgb: Vec<u8> = Vec::with_capacity(if all_coloured { kept * 3 } else { 0 });
+            for k in 0..kept {
+                let i = k * stride;
+                xyz.extend_from_slice(&self.verts[3 * i..3 * i + 3]);
+                if all_coloured {
+                    if let Some(c) = self.raw_colors[i] {
+                        // Math.round(clamp01(c / scale) * 255) stored in a Uint8Array
+                        for a in 0..3 {
+                            let v = js::round(clamp01(c[a] / scale) * 255.0);
+                            rgb.push(if v.is_nan() { 0 } else { v as u8 });
+                        }
+                    }
+                }
+            }
+            let mut c = Obj::new().set("tag", "Points").set("xyz", Value::F64s(xyz));
+            if all_coloured {
+                c.put("rgb", Value::Bytes(rgb));
+            }
+            clouds.push(c.into());
+        }
+        if !lines.is_empty() || !points.is_empty() || !clouds.is_empty() {
             // lines and points have no place in the flat parts: the file's model is a tree, its faces on its top
             let mut top = Obj::new().set("parts", Value::Arr(parts)).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(Vec::new()));
             if !lines.is_empty() {
@@ -1099,6 +1130,9 @@ impl<'a> Reader<'a> {
             if !points.is_empty() {
                 let ps: Vec<Value> = points.into_iter().map(|p| Value::Obj(Obj::new().set("at", Value::Nums(p.to_vec())).0)).collect();
                 top = top.set("points", Value::Arr(ps));
+            }
+            if !clouds.is_empty() {
+                top = top.set("clouds", Value::Arr(clouds));
             }
             let tree = Obj::new().set("symbols", Value::Arr(Vec::new())).set("top", top);
             file = file.set("parts", Value::Arr(Vec::new())).set("skipped", skipped).set("tree", tree);
