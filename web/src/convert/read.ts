@@ -34,7 +34,7 @@ import { formatById, formatInfo, formatOfName, zipHoldsOneIfc, zipOneOpenable } 
 import { libraries } from "./libs.ts";
 import { cameInEmpty } from "../app/readerFailure.ts";
 import { sniffPackaged } from "./packages.ts";
-import { placeDxf, placeMesh, placePage } from "./place.ts";
+import { placeDxf, placeMesh, placePage, placeTextures } from "./place.ts";
 import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
@@ -389,7 +389,9 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
   await drawingModules(bytes.length);
-  const placed = placeMesh(s, designLayer(s), model, settings, id !== "skp", id !== "3dm");
+  // the pictures the parts show, made one at a time before the drawing changes (a textured model keeps its textures)
+  const specs = await placeTextures(model, settings);
+  const placed = placeMesh(s, designLayer(s), model, settings, id !== "skp", id !== "3dm", specs);
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   // a Rhino file is written back over itself, keeping what the drawing hasn't changed as Rhino has it
   const rhino = id === "3dm" ? { bytes, prints: (await import("@rodeo.build/rhino/rhinoTrip")).rhinoPrints(model, { shapesStay: !!placed.skipped["2D object"] }) } : undefined;
@@ -400,7 +402,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */
-async function readModel(id: string, name: string, base: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, progress: Progress, options: ReadOptions): Promise<MeshFile> {
+export async function readModel(id: string, name: string, base: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, progress: Progress, options: ReadOptions): Promise<MeshFile> {
   switch (id) {
     case "obj":
       return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes), files, base);

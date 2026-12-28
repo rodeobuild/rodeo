@@ -3,7 +3,7 @@
 // batch, so it is one change. They are the headless side of app/dxfImport.ts, app/pdfImport.ts and
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
-import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, ImageTextureSpec, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "@rodeo.build/vwx";
 import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement, type DxfStyle } from "@rodeo.build/dxf/read";
 import { scaleFaces } from "@rodeo.build/dxf/scaleFaces";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
@@ -26,6 +26,8 @@ import { cloudNode, type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLaye
 import { type FlatFaces, type MeshPart, faceCount, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { carryProperties, treeParts } from "../app/meshProperties.ts";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
+import { textureMaker, type TextureOf } from "../import/textureMaker.ts";
+import { textureSpecsOf } from "../import/textureSpecOf.ts";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -345,14 +347,19 @@ export function placeMesh(
   settings: { mm: number; yUp: boolean },
   named: boolean,
   consume = false,
-): { count: number; meshes: number; faces: number; symbols: number; instances: number; flat: number; skipped: Record<string, number> } {
+  specs: readonly (ImageTextureSpec | null)[] = [],
+): { count: number; meshes: number; faces: number; symbols: number; instances: number; flat: number; textures: number; skipped: Record<string, number> } {
   const skipped: Record<string, number> = { ...model.skipped };
-  if (model.textures?.length) skipped["texture (kept as colour)"] = model.textures.length;
   const none = requireNone(s);
   const scale = layerScaleOf(s, layerId);
   return s.batch(() => {
-    const built = model.tree ? treeModel(s, model, model.tree, named, none, scale) : flatModel(s, model, settings, named, none, scale, consume);
-    if (!built) return { count: 0, meshes: 0, faces: 0, symbols: 0, instances: 0, flat: 0, skipped };
+    // each picture a part shows is made as a texture of the drawing (textureMaker, as the editor's import makes them)
+    const textureOf = textureMaker(s, model.textures ?? [], specs);
+    const built = model.tree ? treeModel(s, model, model.tree, named, none, scale, textureOf) : flatModel(s, model, settings, named, none, scale, consume, textureOf);
+    // a picture no part could be given as a texture leaves its parts in colour, counted as the editor counts it
+    const kept = textureOf.missed();
+    if (kept) skipped["texture (kept as colour)"] = (skipped["texture (kept as colour)"] ?? 0) + kept;
+    if (!built) return { count: 0, meshes: 0, faces: 0, symbols: 0, instances: 0, flat: 0, textures: 0, skipped };
     const made = s.addMeshModel(layerId, built.model, none, { loose: true });
     // the file's property sets as records on its meshes, as the editor attaches them (app/meshProperties.ts)
     if (built.placed.length) carryProperties(s, layerId, [made.id, ...made.ids], built.placed);
@@ -365,9 +372,29 @@ export function placeMesh(
       symbols: made.symbols.length,
       instances: made.instances,
       flat: made.flat,
+      textures: textureOf.made(),
       skipped,
     };
   });
+}
+
+/**
+ * The textures a model's parts use, made ready before the drawing changes (textureSpecOf, one picture at a time): in the
+ * order of `model.textures`, null for those no part shows. The sizes are in the model's units times what placeMesh scales
+ * its vertices by (a tree's frame, else the settings).
+ */
+export async function placeTextures(model: MeshFile, settings: { mm: number }): Promise<(ImageTextureSpec | null)[]> {
+  const textures = model.textures ?? [];
+  if (!textures.length) return [];
+  const used = new Set<number>();
+  for (const p of model.parts) if (p.texture !== undefined) used.add(p.texture);
+  if (model.tree) for (const n of treeNodes(model.tree)) for (const p of n.parts) if (p.texture !== undefined) used.add(p.texture);
+  return textureSpecsOf(textures, used, model.tree ? (model.frame?.mm ?? 1) : settings.mm);
+}
+
+/** A part's texture places as a node takes them (its uvs and their starts), or undefined for a part with none. */
+function uvsOf(p: MeshPart | undefined): { uvs: Float64Array; uvStarts?: Uint32Array } | undefined {
+  return p?.uvs ? { uvs: p.uvs, ...(p.uvStarts ? { uvStarts: p.uvStarts } : {}) } : undefined;
 }
 
 /** The class a model's parts go in when they have none of their own: the None class, or a refusal when the drawing has none. */
@@ -400,7 +427,7 @@ function stylesOf(s: EditSession, scale: number): Styles {
 }
 
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
-function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number, consume: boolean): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
+function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number, consume: boolean, textureOf: TextureOf): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
   const { mm, yUp } = settings;
   // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
   // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
@@ -436,9 +463,12 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
   const styles = stylesOf(s, scale);
   const attrs = model.parts.map(attrsMaker(colorOf));
   const names = named && model.parts.length <= MAX_NAMED ? model.parts.map((p) => p.name) : undefined;
+  const textured = !!model.textures?.length;
   const node = (g: { parts: number[]; shapes: number[] }): MeshNode => ({
     parts: g.parts.map((i) => parts[i]),
     attrs: g.parts.map((i) => attrs[i]),
+    // the textured parts as the editor's import gives them: each one's picture, and its places
+    ...(textured ? { textures: g.parts.map((i) => (model.parts[i]!.texture === undefined ? undefined : textureOf(model.parts[i]!.texture!))), uvs: g.parts.map((i) => uvsOf(model.parts[i])) } : {}),
     ...(classes ? { classes: g.parts.map((i) => classes[i]) } : {}),
     ...(names ? { names: g.parts.map((i) => names[i]) } : {}),
     shapes: g.shapes.map((i) => drawnObject(shapes[i], scale, colorOf, styles)),
@@ -453,7 +483,7 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
 }
 
 /** A tree model (a SketchUp file's components): each container in millimetres, its tags as classes, its symbols and instances. Null when there is nothing to place. */
-function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
+function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boolean, none: number, scale: number, textureOf: TextureOf): { model: MeshModel; faces: number; twoD: number; placed: MeshPart[] } | null {
   const mm = model.frame?.mm ?? 1;
   // a cloud's points are counted here, and never handed to the counting modules
   const counted = withoutClouds(tree);
@@ -482,6 +512,8 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
     parts: n.parts.map((p): FlatFaces => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
+    // the textured parts as the editor's import gives them: each one's picture, and its places
+    ...(model.textures?.length ? { textures: n.parts.map((p) => (p.texture === undefined ? undefined : textureOf(p.texture))), uvs: n.parts.map((p) => uvsOf(p)) } : {}),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),
     // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
     lines: (n.lines ?? []).map((q) => {
