@@ -13,6 +13,9 @@
 // bumps the major version, a "feat" the minor, anything else the patch. Before 1.0 a breaking change bumps the
 // minor instead (semver gives 0.y.z no promises, and 1.0 is a decision, not a side effect of a commit). Commits
 // not written in the convention (all of them before 2026-12-21) count as patches.
+//
+// A commit scoped "packages" is about the @rodeo.build/* packages on npm, for the people who build on them: it
+// counts as a patch here whatever it breaks there, and the app's release notes leave it out.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -55,6 +58,9 @@ export function classify(message) {
   return { kind, type, scope: m?.[2] ?? null, summary: m ? m[4] : subject.trim(), breaking };
 }
 
+/** Whether a classified commit is about the packages on npm, and so not news to someone using the app. */
+const aboutPackages = (k) => k.scope === "packages";
+
 /** The version after `version` for the biggest kind of change among `kinds`. */
 export function bump(version, kinds) {
   const [major, minor, patch] = version.split(".").map(Number);
@@ -85,7 +91,7 @@ function plan() {
     const y = b.split(".").map(Number);
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
   })[0];
-  const kinds = commits.map((c) => classify(c.message).kind);
+  const kinds = commits.map((c) => classify(c.message)).map((k) => (aboutPackages(k) ? "patch" : k.kind));
   const next = commits.length === 0 ? null : bump(base, kinds);
   return { last, base, commits: commits.length, kinds: { major: kinds.filter((k) => k === "major").length, minor: kinds.filter((k) => k === "minor").length, patch: kinds.filter((k) => k === "patch").length }, next };
 }
@@ -114,6 +120,7 @@ function notes(from, to) {
   const groups = { major: [], feat: [], fix: [], other: [] };
   for (const c of appCommits(from, to)) {
     const k = classify(c.message);
+    if (aboutPackages(k)) continue;
     // older subjects can run to a paragraph: the first 160 characters
     const text = k.summary.replace(/\s*\[skip (ci|cd)\]/gi, "");
     const short = text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
