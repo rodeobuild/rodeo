@@ -154,6 +154,7 @@ import { firstShownLayer, viewedVisibility, designRegion } from "./viewportDesig
 import { mountGroupBar } from "./exitGroup.ts";
 import { mountStatusBar } from "./statusbar.ts";
 import { mountViewControl } from "./viewControl.ts";
+import { start3dMouse } from "./spaceMouse.ts";
 import { installTheme } from "./theme.ts";
 import { errorMessage, notice, toast } from "./toast.ts";
 import { basicPalette, mountTopBar, setToolHelp, toolDisplayRows, toolSetsPalette } from "./toolbar.ts";
@@ -1344,6 +1345,7 @@ export class App {
       zoom: (factor) => zoomStep(this.view, factor),
     });
     setZoom3d((factor) => this.view3d?.zoomBy(factor));
+    start3dMouse();
     // the bars over the drawing: shown, moved and rolled up as the palettes' layout keeps them
     palettes.addBar("viewbar", byId("viewbar"));
     palettes.addBar("modebar", byId("modebar"));

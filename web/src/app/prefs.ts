@@ -60,6 +60,9 @@ export interface Prefs {
   animateViews: boolean;
   viewSeconds: number;
   viewMotion: ViewMotion;
+  /** how fast a 3D mouse moves the view, per cent, and whether it moves the viewer rather than the drawing */
+  mouse3dSpeed: number;
+  mouse3dReversed: boolean;
   /** the selection's outline and handles, and the tools' previews (#rrggbb) */
   selectionColor: string;
   /** the pre-selection highlight */
@@ -98,6 +101,8 @@ const DEFAULTS: Prefs = {
   animateViews: true,
   viewSeconds: 0.35,
   viewMotion: "smooth",
+  mouse3dSpeed: 100,
+  mouse3dReversed: false,
   ...APPEARANCE_DEFAULTS,
 };
 
@@ -107,6 +112,7 @@ export const PREF_RANGES = {
   selectBoxPx: [4, 40],
   preselectMs: [0, 1000],
   viewSeconds: [0.1, 2],
+  mouse3dSpeed: [20, 300],
 } as const;
 
 let current: Prefs | null = null;

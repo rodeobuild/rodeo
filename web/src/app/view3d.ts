@@ -1918,6 +1918,26 @@ export class View3D {
     this.requestRender();
   }
 
+  /** Moves the model to the right and up the screen, in heights of what the view shows at the orbit point. */
+  panBy(right: number, up: number): void {
+    this.stopGlide();
+    const target = this.controls.target;
+    const height =
+      this.camera === this.ortho
+        ? (2 * this.orthoHalf) / this.ortho.zoom
+        : 2 * this.camera.position.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    this.camera.updateMatrixWorld();
+    // the model going one way is the camera going the other
+    const shift = new THREE.Vector3()
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize(), -right * height)
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize(), -up * height);
+    this.camera.position.add(shift);
+    target.add(shift);
+    this.controls.update();
+    this.updateClipping();
+    this.requestRender();
+  }
+
   /** Zooms by `factor` (above 1 nearer) toward the orbit point, as the wheel does at the window's centre. */
   zoomBy(factor: number): void {
     this.stopGlide();

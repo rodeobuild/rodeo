@@ -24,6 +24,7 @@ import {
   type ViewMotion,
 } from "./prefs.ts";
 import { shell } from "../platform/shell.ts";
+import { canUse3dMouse, connect3dMouse, mouse3dName } from "./spaceMouse.ts";
 import { setSnapSettings, setZoomLineThickness, store } from "./state.ts";
 import { darkCanvas, setDarkCanvas, setTheme, theme, type Theme } from "./theme.ts";
 import { language, LANGUAGES, setLanguage } from "./i18n.ts";
@@ -116,6 +117,21 @@ export async function preferencesDialog(): Promise<void> {
   // 3D
   const resolution = select("3D conversion resolution", RESOLUTIONS, p.resolution3d);
   const [remember3d, remember3dRow] = check(p.remember3d, "Remember the last render mode and projection");
+  // a 3D mouse, where the browser can read one: how it moves the view shows once one is connected
+  const [mouseSpeed, mouseSpeedRow] = slider("3D mouse speed", PREF_RANGES.mouse3dSpeed, 10, p.mouse3dSpeed, (v) => `${v}%`);
+  const [mouseReversed, mouseReversedRow] = check(p.mouse3dReversed, "Reverse the 3D mouse");
+  const mouseBtn = h("button", { cls: "btn small", attrs: { type: "button" } });
+  // no <label>: its words would stand for the button's own
+  const mouseRow = h("div", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "3D mouse" }), mouseBtn);
+  const syncMouse = (): void => {
+    const name = mouse3dName();
+    mouseBtn.textContent = name ?? "Connect…";
+    // a device's own name isn't translated
+    if (name) mouseBtn.setAttribute("translate", "no");
+    mouseSpeedRow.hidden = mouseReversedRow.hidden = name === null;
+  };
+  mouseBtn.addEventListener("click", () => void connect3dMouse().then(syncMouse, syncMouse));
+  syncMouse();
   // Autosave
   const [autosave, autosaveRow] = check(p.autosave, "Keep a copy of a drawing with unsaved changes");
   const minutes = h("input", {
@@ -200,7 +216,9 @@ export async function preferencesDialog(): Promise<void> {
       "div",
       { cls: "prefs-pane" },
       field("3D conversion resolution", resolution),
+      ...(canUse3dMouse() ? [mouseRow, mouseSpeedRow] : []),
       remember3dRow,
+      ...(canUse3dMouse() ? [mouseReversedRow] : []),
     ),
     autosave: h(
       "div",
@@ -296,6 +314,8 @@ export async function preferencesDialog(): Promise<void> {
             animateViews: animate.checked,
             viewSeconds: Number(seconds.value),
             viewMotion: VIEW_MOTIONS.includes(motion.value as ViewMotion) ? (motion.value as ViewMotion) : p.viewMotion,
+            mouse3dSpeed: Number(mouseSpeed.value),
+            mouse3dReversed: mouseReversed.checked,
             selectionColor: selectionColour.value,
             preselectColor: preselectColour.value,
             snapColor: snapColour.value,
