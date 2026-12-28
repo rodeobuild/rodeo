@@ -11,7 +11,7 @@ import { hpgl } from "@rodeo.build/hpgl";
 
 if (hpgl.detect(bytes)) {
   const drawing = hpgl.read(bytes, { name: "plot.plt" });
-  console.log(drawing.shapes.length, drawing.layers.length);
+  console.log(drawing.entities.length, drawing.meshes.length);
 }
 ```
 

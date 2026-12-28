@@ -11,7 +11,7 @@ import { dxf } from "@rodeo.build/dxf";
 
 if (dxf.detect(bytes)) {
   const drawing = dxf.read(bytes, { name: "plan.dxf" });
-  console.log(drawing.shapes.length, drawing.layers.length);
+  console.log(drawing.entities.length, drawing.meshes.length);
 }
 const text = dxf.write(doc, { version: "2018" }); // the DXF bytes of a VwxDocument
 ```

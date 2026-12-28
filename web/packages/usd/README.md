@@ -11,7 +11,7 @@ import { usd } from "@rodeo.build/usd";
 
 if (usd.detect(bytes)) {
   const file = usd.read(bytes, { name: "scene.usdz" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = usd.write(doc, { title: "Site" }); // a .usdz package of the drawing's 3D (VwxDocument, every layer)
 ```

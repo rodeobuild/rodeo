@@ -11,7 +11,7 @@ import { dgn } from "@rodeo.build/dgn";
 
 if (dgn.detect(bytes)) {
   const drawing = await dgn.read(bytes, { name: "plan.dgn" });
-  console.log(drawing.shapes.length, drawing.layers.length);
+  console.log(drawing.entities.length, drawing.meshes.length);
 }
 ```
 

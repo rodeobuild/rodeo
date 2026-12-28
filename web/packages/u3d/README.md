@@ -11,7 +11,7 @@ import { u3d } from "@rodeo.build/u3d";
 
 if (u3d.detect(bytes)) {
   const model = u3d.read(bytes, { name });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

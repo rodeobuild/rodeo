@@ -11,7 +11,7 @@ import { ply } from "@rodeo.build/ply";
 
 if (ply.detect(bytes)) {
   const model = ply.read(bytes, { name: "scan.ply", files }); // files: a Map of the pictures picked with it, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const file = ply.write(scene, { version: "ascii" }); // Uint8Array: a PLY 1.0 file from a Model3D (binary when no version is given)
 ```

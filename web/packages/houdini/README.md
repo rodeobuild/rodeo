@@ -11,7 +11,7 @@ import { houdini } from "@rodeo.build/houdini";
 
 if (houdini.detect(bytes)) {
   const model = houdini.read(bytes, { name: "rock.bgeo" });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

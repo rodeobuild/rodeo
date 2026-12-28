@@ -11,7 +11,7 @@ import { vrml } from "@rodeo.build/vrml";
 
 if (vrml.detect(bytes)) {
   const model = vrml.read(bytes, { name: "scene.wrl", files }); // files: a Map of the textures and Inline files picked with it, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

@@ -11,7 +11,7 @@ import { gbxml } from "@rodeo.build/gbxml";
 
 if (gbxml.detect(bytes)) {
   const model = gbxml.read(bytes, { name: "building.xml" });
-  for (const part of model.parts) console.log(part.name, part.faces.length);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1);
 }
 ```
 

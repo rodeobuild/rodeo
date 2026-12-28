@@ -11,7 +11,7 @@ import { stl } from "@rodeo.build/stl";
 
 if (stl.detect(bytes)) {
   const model = stl.read(bytes, { name: "bracket" });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

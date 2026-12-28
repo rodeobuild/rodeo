@@ -11,7 +11,7 @@ import { maya } from "@rodeo.build/maya";
 
 if (maya.detect(bytes)) {
   const file = maya.read(bytes, { name: "scene.mb" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

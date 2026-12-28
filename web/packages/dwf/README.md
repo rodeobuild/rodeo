@@ -11,7 +11,7 @@ import { dwf } from "@rodeo.build/dwf";
 
 if (dwf.detect(bytes)) {
   const drawing = dwf.read(bytes, { name: "sheets.dwf" });
-  console.log(drawing.shapes.length, drawing.layouts.length);
+  console.log(drawing.entities.length, drawing.meshes.length);
 }
 ```
 

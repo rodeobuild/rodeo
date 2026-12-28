@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/geojson",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Read GeoJSON (RFC 7946 and the 2008 format with its crs member): every geometry as drawing shapes with its feature properties. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -25,8 +25,8 @@
   ],
   "dependencies": {
     "@rodeo.build/format": "0.2.1",
-    "@rodeo.build/shapefile": "0.1.2",
-    "@rodeo.build/vwx": "0.2.1"
+    "@rodeo.build/shapefile": "0.2.0",
+    "@rodeo.build/vwx": "0.3.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

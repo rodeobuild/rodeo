@@ -11,7 +11,7 @@ import { landxml } from "@rodeo.build/landxml";
 
 if (landxml.detect(bytes)) {
   const model = landxml.read(bytes, { name: "survey.xml" });
-  for (const part of model.parts) console.log(part.name, part.faces.length);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1);
 }
 ```
 

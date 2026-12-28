@@ -11,7 +11,7 @@ import { dwg } from "@rodeo.build/dwg";
 
 if (dwg.detect(bytes)) {
   const drawing = dwg.read(bytes, { name: "plan.dwg" });
-  console.log(drawing.shapes.length, drawing.layers.length);
+  console.log(drawing.entities.length, drawing.meshes.length);
 }
 ```
 

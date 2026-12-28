@@ -11,7 +11,7 @@ import { sh3d } from "@rodeo.build/sh3d";
 
 if (sh3d.detect(bytes)) {
   const home = sh3d.read(bytes, { name: "home.sh3d" });
-  for (const part of home.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of home.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

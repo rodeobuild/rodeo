@@ -13,7 +13,7 @@ import { sat } from "@rodeo.build/acis";
 
 if (sat.detect(bytes) || name.endsWith(".sat")) {
   const model = await sat.read(bytes, { name, occt: () => loadOcct() });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

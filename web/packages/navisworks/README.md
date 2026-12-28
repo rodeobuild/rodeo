@@ -11,7 +11,7 @@ import { navisworks } from "@rodeo.build/navisworks";
 
 if (navisworks.detect(bytes)) {
   const model = navisworks.read(bytes, { name });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

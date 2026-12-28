@@ -11,7 +11,7 @@ import { threemf } from "@rodeo.build/3mf";
 
 if (threemf.detect(bytes)) {
   const model = threemf.read(bytes);
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = threemf.write(scene); // a 3MF package from a Model3D
 ```

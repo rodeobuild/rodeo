@@ -11,7 +11,7 @@ import { cityjson } from "@rodeo.build/cityjson";
 
 if (cityjson.detect(bytes)) {
   const model = cityjson.read(bytes);
-  for (const part of model.parts) console.log(part.name, part.tag, part.faces.length);
+  for (const part of model.parts) console.log(part.name, part.tag, part.starts.length - 1);
 }
 ```
 

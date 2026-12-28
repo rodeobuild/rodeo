@@ -11,7 +11,7 @@ import { max } from "@rodeo.build/max";
 
 if (max.detect(bytes)) {
   const file = max.read(bytes, { name: "scene.max" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

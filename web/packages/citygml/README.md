@@ -11,7 +11,7 @@ import { citygml } from "@rodeo.build/citygml";
 
 if (citygml.detect(bytes)) {
   const model = citygml.read(bytes);
-  for (const part of model.parts) console.log(part.name, part.tag, part.faces.length);
+  for (const part of model.parts) console.log(part.name, part.tag, part.starts.length - 1);
 }
 ```
 

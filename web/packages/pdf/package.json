@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/pdf",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Read and write PDF: a reader that finds a file's pages and draws each into vector paths, text and pictures (with encryption, fonts, CMaps, colour spaces, shadings, JPEG 2000 and JBIG2), and a writer that makes PDF 1.4 to 1.7 from a drawing, one page per layer or view. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -29,15 +29,15 @@
     "NOTICES.md"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/codecs": "0.2.0",
     "@rodeo.build/format": "0.2.1",
-    "@rodeo.build/vwx": "0.2.1",
+    "@rodeo.build/vwx": "0.3.0",
     "bidi-js": "1.1.0",
     "polygon-clipping": "0.15.7"
   },
   "devDependencies": {
-    "@rodeo.build/eps": "0.1.2",
-    "@rodeo.build/emf": "0.1.2",
+    "@rodeo.build/eps": "0.2.0",
+    "@rodeo.build/emf": "0.2.0",
     "@fontsource/noto-emoji": "~5.3",
     "@fontsource/noto-sans-arabic": "~5.3",
     "@fontsource/noto-sans-devanagari": "~5.3",

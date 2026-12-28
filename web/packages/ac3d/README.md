@@ -11,7 +11,7 @@ import { ac3d } from "@rodeo.build/ac3d";
 
 if (ac3d.detect(bytes)) {
   const model = ac3d.read(bytes, { name: "plane.ac", files }); // files: a Map of the pictures picked with it, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

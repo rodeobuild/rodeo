@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/allplan",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Read Allplan drawing files (.ndw): the 3D bodies, macros, 2D lines, arcs and texts of one drawing, and the colour table of a project's animation.cfg. No DOM, no Node APIs.",
   "license": "LGPL-3.0-or-later",
   "type": "module",
@@ -30,7 +30,7 @@
   ],
   "dependencies": {
     "@rodeo.build/format": "0.2.1",
-    "@rodeo.build/vwx": "0.2.1",
+    "@rodeo.build/vwx": "0.3.0",
     "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",

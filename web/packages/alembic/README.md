@@ -11,7 +11,7 @@ import { alembic } from "@rodeo.build/alembic";
 
 if (alembic.detect(bytes)) {
   const model = alembic.read(bytes, { name: "shot.abc" });
-  for (const part of model.parts) console.log(part.name, part.faces.length);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1);
 }
 ```
 

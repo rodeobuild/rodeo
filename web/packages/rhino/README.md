@@ -13,7 +13,7 @@ import { rhino } from "@rodeo.build/rhino";
 const rhino3dm = await rhinoModule(); // rhino3dm, loaded by the program
 if (rhino.detect(bytes)) {
   const model = await rhino.read(bytes, { rhino: rhino3dm, name: "model.3dm" });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = rhino.write(scene, { rhino: rhino3dm, version: "8" }); // a .3dm from a Model3D
 ```

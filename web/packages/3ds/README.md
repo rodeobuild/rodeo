@@ -11,7 +11,7 @@ import { threeds } from "@rodeo.build/3ds";
 
 if (threeds.detect(bytes)) {
   const file = threeds.read(bytes, { name: "model.3ds" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = threeds.write(doc); // a 3DS file of the drawing's 3D (VwxDocument, every layer)
 ```

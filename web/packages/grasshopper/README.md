@@ -10,7 +10,7 @@ One of [Rodeo](https://rodeo.build)'s format packages. Plain ECMAScript with no 
 import { readGrasshopper } from "@rodeo.build/grasshopper";
 
 const def = readGrasshopper(bytes, "tower.gh"); // a .gh or .ghx; throws a GhFormatError when it is damaged
-for (const obj of def.objects) console.log(obj.kind, obj.nickName, obj.at);
+for (const obj of def.objects) console.log(obj.kind, obj.nickname, obj.at);
 ```
 
 `import { ghSpec } from "@rodeo.build/grasshopper/info"` gives what the format is (its extensions, versions and `detect`) without loading the reader. `detect` finds the `.ghx` XML by its root element; a `.gh` has no marker and is told by its extension.

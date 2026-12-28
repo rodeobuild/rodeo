@@ -11,7 +11,7 @@ import { ms3d } from "@rodeo.build/ms3d";
 
 if (ms3d.detect(bytes)) {
   const model = ms3d.read(bytes, { name: "knight.ms3d", files }); // files: a Map of the pictures picked with it, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

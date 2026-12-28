@@ -11,7 +11,7 @@ import { blend } from "@rodeo.build/blend";
 
 if (blend.detect(bytes)) {
   const file = blend.read(bytes, { name: "scene.blend" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

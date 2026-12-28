@@ -11,7 +11,7 @@ import { collada } from "@rodeo.build/collada";
 
 if (collada.detect(bytes)) {
   const file = collada.read(bytes, { name: "model.dae", files: pictures });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = collada.write(doc, { version: "1.5.0" }); // a Collada package of the drawing's 3D (VwxDocument, every layer)
 ```

@@ -11,7 +11,7 @@ import { jt } from "@rodeo.build/jt";
 
 if (jt.detect(bytes)) {
   const model = jt.read(bytes, { name });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

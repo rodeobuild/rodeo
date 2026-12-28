@@ -11,7 +11,7 @@ import { gltf } from "@rodeo.build/gltf";
 
 if (gltf.detect(bytes)) {
   const model = gltf.read(bytes, { files }); // files: the .bin and pictures a .gltf names, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

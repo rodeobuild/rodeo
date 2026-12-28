@@ -11,7 +11,7 @@ import { c4d } from "@rodeo.build/c4d";
 
 if (c4d.detect(bytes)) {
   const file = c4d.read(bytes, { name: "scene.c4d" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

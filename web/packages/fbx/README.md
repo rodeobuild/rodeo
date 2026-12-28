@@ -11,7 +11,7 @@ import { fbx } from "@rodeo.build/fbx";
 
 if (fbx.detect(bytes)) {
   const file = fbx.read(bytes, { name: "model.fbx" });
-  for (const part of file.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of file.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const out = fbx.write(doc, { version: "7.4" }); // a binary FBX of the drawing's 3D (VwxDocument, every layer)
 ```

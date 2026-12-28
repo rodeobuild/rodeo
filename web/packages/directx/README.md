@@ -11,7 +11,7 @@ import { directx } from "@rodeo.build/directx";
 
 if (directx.detect(bytes)) {
   const model = directx.read(bytes, { name: "tiger.x", files }); // files: a Map of the pictures picked with it, by baseKey(name)
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 ```
 

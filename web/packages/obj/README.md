@@ -10,7 +10,7 @@ One of [Rodeo](https://rodeo.build)'s format packages. Every one reads into the 
 import { obj } from "@rodeo.build/obj";
 
 const model = obj.read(bytes, { name: "chair.obj", files }); // files: a Map of the .mtl and pictures picked with it, by baseKey(name)
-for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 ```
 
 `import { objSpec } from "@rodeo.build/obj/info"` gives what the format is (its extensions, versions and `detect`) without loading the reader.

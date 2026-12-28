@@ -12,7 +12,7 @@ import { ifcReader } from "@rodeo.build/ifc/read";
 
 if (ifc.detect(bytes)) {
   const model = await ifc.read(bytes, { reader: () => ifcReader(() => wasmUrl) });
-  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+  for (const part of model.parts) console.log(part.name, part.starts.length - 1, part.color);
 }
 const text = ifc.write(drawing, { version: "4", name: "House.vwx" }); // IFC STEP text as bytes
 ```

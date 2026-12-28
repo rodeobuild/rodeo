@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/alembic",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Read Alembic (.abc) Ogawa archives: meshes and subdivision cages placed by their transforms. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
