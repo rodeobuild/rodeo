@@ -3426,7 +3426,8 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const hAlign = 1 + ((attach - 1) % 3);
   const vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
   const face = styleFace(w, e);
-  const own = mtextStyle(e, style);
+  // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90 (see mtextMask)
+  const own = style;
   const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
   // the text wraps at its width (41), as AutoCAD sets it, so a paragraph too long for it comes in as lines
   // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew: they tell how many lines it wrapped to
@@ -3481,16 +3482,6 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
     });
     up -= pitch(k);
   });
-}
-
-/**
- * An MTEXT's own colour: 421 (true colour) or 63 (index colour) replaces the colour the style gives it.
- * Colour changes inside the text (\C) are not split out, as one text object has one colour.
- */
-export function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
-  if (hasCode(e, 421)) return { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
-  const index = Math.round(numOf(e, 63, 0));
-  return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
 }
 
 /** Whether a pixel coordinate is within a thousandth of a pixel of 0. */
