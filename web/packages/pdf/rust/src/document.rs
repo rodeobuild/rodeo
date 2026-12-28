@@ -699,10 +699,15 @@ pub fn page_op(input: &V) -> Result<V, String> {
             }
         }
         clear_needs();
+        crate::painter_draw_text::READ_IN_TS.with(|c| c.set(false));
         let page = page_of(&mut e.opened, n, gradients, &e.texts);
         let needs = take_needs();
         if !needs.is_empty() {
             return Ok(V::Obj(VObj::new().set("needs", V::Arr(needs.into_iter().map(V::Str).collect())).0));
+        }
+        // a page with right-to-left text or an /ActualText is read by read.ts, which gives its reading order and text
+        if crate::painter_draw_text::READ_IN_TS.with(|c| c.replace(false)) {
+            return Err(to_typescript("right-to-left text or an ActualText: the TypeScript reads this page"));
         }
         page
     })

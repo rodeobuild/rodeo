@@ -2,6 +2,7 @@
 //! the text run that they make (merged with the run before it when they join), and the Type 3 glyphs a run paints.
 //! painter_draw.rs has the walk and the other operators.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rodeo_format::js;
@@ -26,6 +27,17 @@ pub enum Body {
 /// The characters read.ts's NONCHARACTERS removes (U+FDD0 to U+FDEF, U+FFFE and U+FFFF, as UTF-16 units).
 fn is_nonchar(u: u16) -> bool {
     (0xFDD0..=0xFDEF).contains(&u) || u == 0xFFFE || u == 0xFFFF
+}
+
+thread_local! {
+    /// Set when the page being read has a text with a right-to-left letter, or a marked content with an /ActualText: the
+    /// TypeScript reader (read.ts) reads such a page (its reading order and its ActualText), so page_op hands it over.
+    pub static READ_IN_TS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A UTF-16 unit of a right-to-left letter (Hebrew, Arabic, Syriac, Thaana, N'Ko, presentation forms): read.ts's RTL_LETTER.
+fn is_rtl_unit(u: u16) -> bool {
+    (0x0590..=0x08FF).contains(&u) || (0xFB1D..=0xFDFF).contains(&u) || (0xFE70..=0xFEFF).contains(&u)
 }
 
 /// JavaScript's whitespace for one UTF-16 unit (String.prototype.trim).
@@ -106,6 +118,9 @@ impl Walk {
         let painted = if glyphs.is_empty() { 0 } else { p.paint_type3(&glyphs, &self.st, res, depth, draw_hook)? };
         let mut units: Vec<u16> = out.concat();
         units.retain(|u| !(*u <= 0x1f || *u == 0x7f));
+        if units.iter().any(|u| is_rtl_unit(*u)) {
+            READ_IN_TS.with(|c| c.set(true));
+        }
         if units.iter().all(|u| is_js_space(*u)) {
             // characters with no text behind them (a font without a character map), unless their glyphs are painted
             if !out.is_empty() && out.iter().all(|c| c.is_empty()) && painted == 0 {

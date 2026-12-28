@@ -13,6 +13,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openPdf, readingOrder } from "./read.ts";
 import { type HarfBuzz, ScriptFonts } from "./pdfScripts.ts";
 import { exportPdfAllScripts } from "./write.ts";
+import { wasm } from "./wasm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -102,6 +103,18 @@ const tf = "BT /F1 20 Tf 1 0 0 1";
   // a named property list, through the resources' /Properties
   const named = await read(pageOf("/Span /MC0 BDC\n" + `${tf} 10 10 Tm <78> Tj ET\nEMC\n`, "/Properties << /MC0 << /ActualText <FEFF05D0> >> >>"));
   check(named.includes("א"), `an ActualText in a named property list is read (${JSON.stringify(named)})`);
+}
+
+// ---- the module (pdf.wasm) reads the same text: right-to-left and ActualText pages are handed to read.ts, the others it reads
+{
+  const lines = ["שלום עולם 12", "مرحبا بك 2026-12-28", "Hello world", "שלום 28/12/2026", "חדר 12.5 m²"];
+  const tsGot = await roundTrip(lines);
+  await wasm.use(await WebAssembly.compile(readFileSync(new URL("../pdf.wasm", import.meta.url))));
+  const modGot = await roundTrip(lines);
+  check(JSON.stringify(modGot) === JSON.stringify(tsGot), `the module's page texts equal read.ts's for a Hebrew, Arabic and Latin page (${JSON.stringify(modGot)})`);
+  const tsRtl = await read(pageOf("/Span << /ActualText <FEFF05D0> >> BDC\n" + `${tf} 10 10 Tm <78> Tj ET\nEMC\n`));
+  const modRtl = await read(pageOf("/Span << /ActualText <FEFF05D0> >> BDC\n" + `${tf} 10 10 Tm <78> Tj ET\nEMC\n`));
+  check(JSON.stringify(modRtl) === JSON.stringify(tsRtl) && modRtl.includes("א"), `the module hands an ActualText page to read.ts, which reads its text (${JSON.stringify(modRtl)})`);
 }
 
 console.log(failures === 0 ? "all ok" : `${failures} FAILED`);

@@ -526,6 +526,26 @@ impl Walk {
     fn begin_marked(&mut self, p: &mut Painter, res: Option<&Dict>) -> Result<(), String> {
         let tag = name_of(self.ops.first());
         let props = self.ops.get(1).cloned();
+        // a property list with an /ActualText is read by the TypeScript reader (read.ts), which takes its text (painter_draw_text)
+        let props_dict: Option<Obj> = match &props {
+            Some(o @ Obj::Dict(_)) => Some(o.clone()),
+            Some(Obj::Name(_)) => {
+                let pd = res_entry(p, res, "Properties")?;
+                match (&pd, &props) {
+                    (Obj::Dict(d), Some(Obj::Name(n))) => match d.get(n).cloned() {
+                        Some(r) => Some(p.r.get(&r)?),
+                        None => None,
+                    },
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(Obj::Dict(d)) = &props_dict {
+            if d.get("ActualText").is_some() {
+                crate::painter_draw_text::READ_IN_TS.with(|c| c.set(true));
+            }
+        }
         let target: Option<Obj> = if tag == Some("OC") && matches!(props, Some(Obj::Name(_))) {
             let pd = res_entry(p, res, "Properties")?;
             match (&pd, &props) {
