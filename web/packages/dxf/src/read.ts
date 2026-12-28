@@ -2736,7 +2736,7 @@ export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string
   const sz = numOf(e, 43, 1) * k;
   const baseZ = block?.baseZ ?? 0;
   const outer3 = compose3(place.m3, ocs3Of(e) ?? IDENTITY3);
-  // a clipped insert (XCLIP; never an array) keeps only what is inside its boundary, attributes too
+  // a clipped insert keeps only what is inside its boundary, attributes too; an arrayed one clips each copy to the boundary placed with it
   const clipFrom = e.clip && rows * cols === 1 ? w.entities.length : -1;
   let clipTo: Affine | null = null;
   for (let j = 0; j < rows; j++) {
@@ -2757,7 +2757,12 @@ export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string
       w.copies++;
       if (w.copies > MAX_COPIES) throw new Error(`the drawing has more than ${MAX_COPIES} block copies`);
       clipTo = compose(m, local);
+      const copyFrom = w.entities.length;
       readEntries(entries, w, { m: clipTo, m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, byBlock: style });
+      if (e.clip && rows * cols > 1) {
+        const to = clipTo;
+        clipEntities(w.entities, copyFrom, e.clip.map((p) => applyPt(to, p)));
+      }
     }
   }
   if (outer) leaveXref(w, outer);
