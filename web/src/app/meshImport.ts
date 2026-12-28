@@ -33,7 +33,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "@rodeo.bu
 import { carryProperties, carryPropertiesOf, treeParts } from "./meshProperties.ts";
 import { cloudNode, countOf, shapeOnLayer, toMap, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshTexture, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
+import { faceCount, type FlatFaces, letGoOfIdleMemory, type MeshPart, type MeshView, treeClouds, withoutClouds } from "@rodeo.build/format";
 import { treeFacesRouted, treeLinesRouted } from "@rodeo.build/sh3d/tree";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { readOcc } from "./occtRead.ts";
@@ -68,6 +68,7 @@ import { warmFormat } from "./formatWarm.ts";
 import { meshReader } from "./meshReaders.ts";
 import { readMeshAside } from "./meshRead.ts";
 import { classRefsOf } from "./classRefs.ts";
+import { textureMaker } from "../import/textureMaker.ts";
 import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
@@ -1192,35 +1193,6 @@ function treeNodes(tree: MeshTree): MeshTreeNode[] {
 export async function imageTextureSpec(image: Uint8Array, mime: "image/png" | "image/jpeg", mm: number): Promise<ImageTextureSpec | null> {
   const [spec] = await textureSpecs([{ name: "", image, mime, size: 1 }], mm);
   return spec;
-}
-
-/**
- * Each image as one of the drawing's textures, made the first time a part shows it and named after
- * the file's material ("Brick 2" where "Brick" is taken); undefined for one that couldn't be made,
- * whose parts keep their colour. `made()` counts those made.
- */
-function textureMaker(s: NonNullable<typeof store.session>, textures: readonly MeshTexture[], specs: readonly (ImageTextureSpec | null)[]): ((k: number) => number | undefined) & { made(): number } {
-  const done = new Map<number, number | undefined>();
-  const taken = new Set([...s.doc.layers().map((l) => l.name), ...classRefsOf(s.doc).map((c) => c.name), ...s.doc.resources().map((r) => r.name)]);
-  const of = (k: number): number | undefined => {
-    if (done.has(k)) return done.get(k);
-    const spec = specs[k];
-    let index: number | undefined;
-    if (spec) {
-      const base = textures[k].name.trim() || "Texture";
-      let name = base;
-      for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
-      taken.add(name);
-      try {
-        index = s.addImageTexture(name, spec);
-      } catch {
-        index = undefined;
-      }
-    }
-    done.set(k, index);
-    return index;
-  };
-  return Object.assign(of, { made: () => [...done.values()].filter((x) => x !== undefined).length });
 }
 
 /** A part's attributes: the drawing's own, filled with the part's colour (its index by `colorOf`) where it has one. */
