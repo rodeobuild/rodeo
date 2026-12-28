@@ -2,7 +2,7 @@
 
 Other open-source CAD, BIM and stage projects meet the same files and the same geometry as Rodeo, and their issues and commits say where it goes wrong. This folder is the record of reading them: [considered.tsv](considered.tsv) has a line for each issue or commit somebody looked into, so the next sweep starts where the last one stopped.
 
-First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 593 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
+First sweep: 2026-12-27, 42 repositories, about 26,500 issues, pull requests and commits sorted by area. 596 have been looked into; most have not. On 2026-12-28 the `open` lines were gone through again, about 1,000 of the projects' feature titles were compared with what Rodeo has, and what was missing and worth having was built (`added`).
 
 ## considered.tsv
 
@@ -29,20 +29,20 @@ The commit is the last one read; a later sweep starts there. "Items" counts the 
 
 | Repository | Licence | Read up to | Items | Fixed or added | Had | Open | No |
 |---|---|---|--:|--:|--:|--:|--:|
-| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 34 | 65 | 13 | 9 |
-| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 40 | 61 | 12 | 9 |
+| [HakanSeven12/OpenCADStudio](https://github.com/HakanSeven12/OpenCADStudio) | GPL-3.0 | 5c9d8d623 2026-12-27 | 8,754 | 35 | 68 | 9 | 9 |
+| [storytold/cadcraft](https://github.com/storytold/cadcraft) | Apache-2.0 | 67d9f8fe 2026-12-27 | 4,044 | 41 | 62 | 8 | 11 |
 | [mozman/ezdxf](https://github.com/mozman/ezdxf) | MIT | c58cb9df 2026-12-27 | 2,496 | 5 | 12 | 2 | 2 |
-| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 | 5 | 24 | 7 | 5 |
+| [IPedrax/BIMCraft](https://github.com/IPedrax/BIMCraft) | Apache-2.0 | e81377e0 2026-12-27 | 2,239 | 5 | 25 | 6 | 5 |
 | [pascalorg/editor](https://github.com/pascalorg/editor) | MIT | 565a9b13 2026-12-27 | 1,071 |  | 8 |  |  |
 | [jasonsutter87/sketchcraft](https://github.com/jasonsutter87/sketchcraft) | MIT | 325ad4d 2026-12-26 | 950 | 6 | 11 | 1 |  |
 | [mlightcad/mlightcad](https://github.com/mlightcad/mlightcad) | MIT | 43296f0c 2026-12-27 | 798 | 1 | 5 |  | 1 |
-| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 7 | 23 | 2 | 4 |
+| [DomCR/ACadSharp](https://github.com/DomCR/ACadSharp) | MIT | 695516a7 2026-12-27 | 747 | 7 | 25 |  | 4 |
 | [LTplus-AG/ifc-lite](https://github.com/LTplus-AG/ifc-lite) | MPL-2.0 | 7887af06f 2026-12-27 | 702 | 10 | 9 |  |  |
 | [iamahsanmehmood/openskp](https://github.com/iamahsanmehmood/openskp) | MIT | dbaf1b1 2026-12-26 | 573 | 1 | 10 | 1 | 4 |
 | [ingelibre/ingecad](https://github.com/ingelibre/ingecad) | GPL-3.0 | cc2d729 2026-12-27 | 560 | 3 |  |  |  |
 | [xiangechen/chili3d](https://github.com/xiangechen/chili3d) | AGPL-3.0 | 8719c3c6 2026-12-23 | 524 |  | 1 |  | 1 |
 | [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) | LGPL-3.0 | 198386d5 2026-12-27 | 516 | 2 | 4 | 3 |  |
-| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 | 2 | 10 | 2 | 3 |
+| [hew3d/hew](https://github.com/hew3d/hew) | AGPL-3.0 | a17738a 2026-12-26 | 377 | 3 | 10 | 1 | 3 |
 | [3dneweraai/3d-new-era-ai](https://github.com/3dneweraai/3d-new-era-ai) | Apache-2.0 | 3593d38 2026-12-23 | 337 | 6 | 5 | 2 | 3 |
 | [laanlabs/openPlan3D](https://github.com/laanlabs/openPlan3D) | MIT | afd4f46 2026-12-27 | 336 | 3 | 5 |  |  |
 | [mlightcad/realdwg-web](https://github.com/mlightcad/realdwg-web) | MIT | 3a0d309 2026-12-27 | 325 |  | 4 |  |  |
@@ -79,11 +79,11 @@ On 2026-12-28 the test files of seven more projects, 2,826 of them, were opened 
 | Repository | Licence | Read up to | Items | Fixed or added | Had | Open | No |
 |---|---|---|--:|--:|--:|--:|--:|
 | [assimp/assimp](https://github.com/assimp/assimp) | BSD-3-Clause | 443680bc3 2026-12-25 | 382 | 6 |  |  |  |
-| [ufbx/ufbx](https://github.com/ufbx/ufbx) | MIT or public domain | 29903ab59 2026-12-13 | 2,027 | 7 | 1 |  | 1 |
+| [ufbx/ufbx](https://github.com/ufbx/ufbx) | MIT or public domain | 29903ab59 2026-12-13 | 2,027 | 8 | 1 |  | 1 |
 | [PDAL/PDAL](https://github.com/PDAL/PDAL) | BSD-3-Clause | 0f3cc5d74 2026-12-18 | 137 | 2 |  |  |  |
-| [lighttransport/LightUSD](https://github.com/lighttransport/LightUSD) | Apache-2.0 | c092af0c9 2026-12-27 | 115 | 1 |  | 1 |  |
+| [lighttransport/LightUSD](https://github.com/lighttransport/LightUSD) | Apache-2.0 | c092af0c9 2026-12-27 | 115 | 2 |  | 1 |  |
 | [3MFConsortium/3mf-samples](https://github.com/3MFConsortium/3mf-samples) | BSD-2-Clause | 665e20d 2018-09-14 | 80 |  | 3 | 1 |  |
-| [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) | each model its own | 6927e3f72 |  | 3 |  |  |  |
+| [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) | each model its own | 6927e3f72 |  | 4 |  |  |  |
 | [tinyobjloader/tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | MIT | bafe58774 2026-12-21 | 55 |  |  |  |  |
 | [elalish/manifold](https://github.com/elalish/manifold) | Apache-2.0 | 00f2f9604 2026-12-27 | 30 |  |  |  |  |
 | [visgl/loaders.gl](https://github.com/visgl/loaders.gl) | MIT | 14b2914e9 |  | 1 |  |  |  |
