@@ -21,10 +21,10 @@ export interface UsdWriteOptions extends WriteOptions {
   readonly title?: string;
 }
 
-/** A .usd, .usda, .usdc or .usdz file's bytes as parts: read in usd.wasm when `wasm` has the module, else in TypeScript; the same either way. */
-export function parseUsd(bytes: Uint8Array): UsdFile {
-  const file = wasm.call(0, [bytes]);
-  return file === NO_WASM ? parseUsdTs(bytes) : (file as UsdFile);
+/** A .usd, .usda, .usdc or .usdz file's bytes as parts: read in usd.wasm when `wasm` has the module, else in TypeScript; the same either way. `files` are the other picked files a reference may name. */
+export function parseUsd(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): UsdFile {
+  const file = wasm.call(0, [bytes, files]);
+  return file === NO_WASM ? parseUsdTs(bytes, files) : (file as UsdFile);
 }
 
 /** A text layer as parts. A layer whose files come from `asset` is read in TypeScript, which is the only one that takes them. */

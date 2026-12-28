@@ -379,7 +379,7 @@ async function fromPage(page: PdfPage, name: string, from: string, scale: number
 async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   const base = name.replace(/\.[^.]+$/, "") || (formatById(id)?.name ?? id);
   progress("Reading the model");
-  const read = await readModel(id, name, base, bytes, progress);
+  const read = await readModel(id, name, base, bytes, progress, options);
   const settings = settingsOf(id, read, options);
   // one in a map's coordinates comes to the origin, as the editor brings it (meshImport.ts); a Rhino file goes back over itself
   const model = id === "3dm" ? read : toMap(read, read.tree ? { mm: read.frame?.mm ?? 1, yUp: false } : settings);
@@ -397,7 +397,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */
-async function readModel(id: string, name: string, base: string, bytes: Uint8Array, progress: Progress): Promise<MeshFile> {
+async function readModel(id: string, name: string, base: string, bytes: Uint8Array, progress: Progress, options: ReadOptions): Promise<MeshFile> {
   switch (id) {
     case "obj":
       return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes));
@@ -413,7 +413,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
       return parseAnyIfc(bytes, await libraries().ifc());
     case "usdz":
-      return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
+      return usdWithReferences(bytes, options);
     case "3dm": {
       progress("Loading the Rhino reader");
       const [{ read3dmAll }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), libraries().rhino(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
@@ -607,6 +607,19 @@ async function withPictures<D extends { readonly missingImages?: readonly string
     if (bytes) images.set(key, bytes);
   }
   return images.size > 0 ? read(images) : first;
+}
+
+/** A USD file read with the other files its references name that lie beside it (read again with them, as a drawing's pictures are). */
+async function usdWithReferences(bytes: Uint8Array, options: ReadOptions): Promise<MeshFile> {
+  const usd = await withWasm(import("@rodeo.build/usd"), "usd");
+  const first = usd.parseUsd(bytes);
+  if (!options.sibling || !first.missingReferences?.length) return first;
+  const files = new Map<string, Uint8Array>();
+  for (const ref of first.missingReferences) {
+    const found = await options.sibling(baseName(ref));
+    if (found) files.set(ref, found);
+  }
+  return files.size > 0 ? usd.parseUsd(bytes, files) : first;
 }
 
 /** A path's last part, by either kind of slash. */

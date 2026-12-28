@@ -370,6 +370,8 @@ pub struct Scene<'a> {
     skipped: OMap<f64>,
     counted: HashSet<String>,
     meters_per_unit: f64,
+    /// the other files a reference names that the file did not bring (read.ts's missingReferences)
+    missing: Vec<String>,
 }
 
 /// The properties of a layer value (read.ts's `propOf`): a number, a boolean, text, or a list or asset as text.
@@ -741,6 +743,7 @@ impl<'a> Scene<'a> {
             skipped: OMap::new(),
             counted: HashSet::new(),
             meters_per_unit,
+            missing: Vec::new(),
         }
     }
 
@@ -1297,6 +1300,9 @@ impl<'a> Scene<'a> {
                     Some(l) => l,
                     None => {
                         self.skip("reference to another file");
+                        if !self.missing.contains(&asset) {
+                            self.missing.push(asset.clone());
+                        }
                         continue;
                     }
                 };
@@ -1661,6 +1667,9 @@ pub fn scene_of(arena: Arena, meta: &OMap<LVal>, prims: &[usize], asset: Option<
     }
     if !layer_props.is_empty() {
         out.push(("layerSets".into(), Value::Obj(vec![("USD layer".into(), Value::Arr(layer_props))])));
+    }
+    if !scene.missing.is_empty() {
+        out.push(("missingReferences".into(), Value::Arr(scene.missing.iter().map(|m| Value::Str(m.clone())).collect())));
     }
     Ok(Value::Obj(out))
 }

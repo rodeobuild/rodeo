@@ -18,8 +18,9 @@ use lval::OMap;
 use rodeo_format::{Obj, Value};
 use scene::{scene_of, AssetFn, R};
 
-/// A .usd, .usda, .usdc or .usdz file's bytes as the TypeScript's UsdFile value.
-pub fn parse_usd(bytes: &[u8]) -> R<Value> {
+/// A .usd, .usda, .usdc or .usdz file's bytes as the TypeScript's UsdFile value, with the other picked files the references
+/// may name (read.ts's parseUsd(bytes, files): a reference is found by its name, else by its base name without case).
+pub fn parse_usd(bytes: &[u8], picked: &[(&str, &[u8])]) -> R<Value> {
     if bytes.len() >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4b {
         // a .usdz: its first USD file is the root layer, and the other files are the images it names
         let zip = rodeo_codecs::unzip::unzip(bytes)?;
@@ -39,7 +40,23 @@ pub fn parse_usd(bytes: &[u8]) -> R<Value> {
         let files: AssetFn<'_> = &asset;
         return layer_of(&root_bytes, Some(files));
     }
-    layer_of(bytes, None)
+    if picked.is_empty() {
+        return layer_of(bytes, None);
+    }
+    let asset = |name: &str| -> R<Option<Vec<u8>>> { Ok(file_named(picked, name).map(|b| b.to_vec())) };
+    let files: AssetFn<'_> = &asset;
+    layer_of(bytes, Some(files))
+}
+
+/// The picked file a reference names: by its name as given (a leading "./" dropped), else by its base name without case.
+fn file_named<'a>(picked: &[(&str, &'a [u8])], name: &str) -> Option<&'a [u8]> {
+    let key = name.strip_prefix("./").unwrap_or(name);
+    if let Some((_, b)) = picked.iter().find(|(k, _)| *k == key) {
+        return Some(b);
+    }
+    let base = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    let want = base(key);
+    picked.iter().find(|(k, _)| base(k) == want).map(|(_, b)| *b)
 }
 
 /// A text layer's text as the TypeScript's UsdFile value, with no files to read.
@@ -73,7 +90,19 @@ fn finish(arena: Arena, meta: &OMap<lval::LVal>, prims: &[usize], asset: Option<
 /// from usdPlan's data (write.rs), 3 packs a .usdz from [path, bytes] pairs.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
-        0 => parse_usd(input.at(0).as_bytes().unwrap_or(&[])),
+        0 => {
+            // [bytes, files]: the picked files the file's references may name (a Map of name to bytes, in its order)
+            let picked: Vec<(&str, &[u8])> = input
+                .at(1)
+                .entries()
+                .iter()
+                .filter_map(|(k, f)| match (k, f.as_bytes()) {
+                    (Value::Str(s), Some(b)) => Some((s.as_str(), b)),
+                    _ => None,
+                })
+                .collect();
+            parse_usd(input.at(0).as_bytes().unwrap_or(&[]), &picked)
+        }
         1 => parse_usda(input.at(0).as_str().unwrap_or("")),
         2 => write::scene(input.at(0)),
         3 => {

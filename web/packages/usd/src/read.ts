@@ -36,6 +36,8 @@ export interface UsdFile extends MeshFile {
    * "USD layer": the model group has no place for a set in MeshFile, so the importer does not show it yet
    */
   readonly layerSets?: PropertySets;
+  /** the other files a reference names and the picked files did not hold (given beside the file, they are read) */
+  readonly missingReferences?: readonly string[];
 }
 
 // ---- tokens -----------------------------------------------------------------------------------
@@ -962,6 +964,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
+  const missing: string[] = [];
   const counted = new Set<string>();
   const defaultPrim = typeof meta.get("defaultPrim") === "string" ? `/${meta.get("defaultPrim")}` : null;
   const mpu = meta.get("metersPerUnit");
@@ -1247,6 +1250,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         const layer = layerNamed(r.asset);
         if (!layer) {
           skip("reference to another file");
+          if (!missing.includes(r.asset)) missing.push(r.asset);
           continue;
         }
         const want = r.path ?? layer.defaultPrim;
@@ -1343,6 +1347,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     ...(lights.length > 0 ? { lights } : {}),
     ...(tagList.length > 0 ? { tags: tagList } : {}),
     ...(layerProperties.length > 0 ? { layerSets: { "USD layer": layerProperties } } : {}),
+    ...(missing.length > 0 ? { missingReferences: missing } : {}),
   };
   if (!hasTree) return { parts: top.parts, ...common };
   // curves, points and instances make a tree: the parts and instances at its top, its prototypes as symbols
@@ -1352,7 +1357,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
 }
 
 /** A .usd, .usda, .usdc or .usdz file's bytes as parts. */
-export function parseUsd(bytes: Uint8Array): UsdFile {
+export function parseUsd(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): UsdFile {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     // a .usdz: its first USD file is the root layer, and the other files are the images it names
     const files = unzip(bytes);
@@ -1360,7 +1365,18 @@ export function parseUsd(bytes: Uint8Array): UsdFile {
     if (!root) throw new Error("the package holds no USD layer");
     return layerOf(files.get(root)!(), (name) => files.get(name)?.());
   }
-  return layerOf(bytes, undefined);
+  // the other files the picks gave: a reference names one by its file name (or its path beside this file), found by name
+  return layerOf(bytes, files ? (name) => fileNamed(files, name) : undefined);
+}
+
+/** The picked file a reference names: by its name as given (a leading "./" dropped), else by its base name without case. */
+function fileNamed(files: ReadonlyMap<string, Uint8Array>, name: string): Uint8Array | undefined {
+  const key = name.replace(/^\.\//, "");
+  const exact = files.get(key);
+  if (exact) return exact;
+  const base = (key.split(/[\\/]/).pop() ?? "").toLowerCase();
+  for (const [k, v] of files) if ((k.split(/[\\/]/).pop() ?? "").toLowerCase() === base) return v;
+  return undefined;
 }
 
 /** One layer's bytes, binary or text, as parts; `asset` gives the bytes of the files it names. */
