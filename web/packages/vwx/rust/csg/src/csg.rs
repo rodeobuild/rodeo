@@ -289,8 +289,174 @@ impl Tree {
     }
 }
 
-/// outward: `tris` turned to face outward, points within `weld` one
+/// A part of a mesh joined across its sides (csg.ts's Piece): its triangles, whether it is a closed solid as given
+/// (`whole`), whether none of its triangles was turned, whether a side of it belongs to more than two triangles, and six
+/// times its volume.
+struct Piece {
+    tris: Vec<u32>,
+    whole: bool,
+    as_given: bool,
+    busy: bool,
+    volume: f64,
+}
+
+/// The most triangles gone through to tell which solids of a mesh are hollows in others (csg.ts's MAX_NEST).
+const MAX_NEST: i64 = 20_000_000;
+
+/// The welded corners of a mesh and the triangles on each of its sides, slivers (two corners one point) left out.
+struct Sides {
+    corners: Vec<u32>,
+    /// where each lower corner's sides start in `bucket`
+    first: Vec<u32>,
+    /// (higher corner, slot) by lower corner, slots in order: slot 3t + k is the side from corner k of triangle t to the next
+    bucket: Vec<(u32, u32)>,
+}
+
+impl Sides {
+    fn new(corners: Vec<u32>, points: usize) -> Sides {
+        let mut s = Sides { corners, first: vec![0; points + 1], bucket: Vec::new() };
+        let slots = s.corners.len();
+        for slot in 0..slots {
+            if !s.sliver(slot / 3) {
+                let lo = s.ends(slot).0 as usize;
+                s.first[lo + 1] += 1;
+            }
+        }
+        for v in 0..points {
+            s.first[v + 1] += s.first[v];
+        }
+        let mut fill = s.first.clone();
+        s.bucket = vec![(0, 0); s.first[points] as usize];
+        for slot in 0..slots {
+            if s.sliver(slot / 3) {
+                continue;
+            }
+            let (lo, hi) = s.ends(slot);
+            let at = &mut fill[lo as usize];
+            s.bucket[*at as usize] = (hi, slot as u32);
+            *at += 1;
+        }
+        s
+    }
+
+    fn sliver(&self, t: usize) -> bool {
+        let c = &self.corners[3 * t..3 * t + 3];
+        c[0] == c[1] || c[1] == c[2] || c[2] == c[0]
+    }
+
+    /// a slot's side as it came: from, to
+    fn run(&self, slot: usize) -> (u32, u32) {
+        (self.corners[slot], self.corners[3 * (slot / 3) + (slot % 3 + 1) % 3])
+    }
+
+    fn ends(&self, slot: usize) -> (u32, u32) {
+        let (a, b) = self.run(slot);
+        if a < b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+
+    /// the slots on a slot's side, itself among them, in order
+    fn on(&self, slot: usize) -> impl Iterator<Item = usize> + '_ {
+        let (lo, hi) = self.ends(slot);
+        self.bucket[self.first[lo as usize] as usize..self.first[lo as usize + 1] as usize].iter().filter(move |x| x.0 == hi).map(|x| x.1 as usize)
+    }
+
+    /// whether every side of the triangles runs as often one way as the other among those `among` takes
+    fn balanced(&self, tris: &[u32], among: impl Fn(usize) -> bool) -> bool {
+        tris.iter().all(|&t| {
+            (0..3).all(|k| {
+                let slot = 3 * t as usize + k;
+                let from = self.run(slot).0;
+                let mut net = 0i64;
+                for u in self.on(slot) {
+                    if among(u / 3) {
+                        net += if self.run(u).0 == from { 1 } else { -1 };
+                    }
+                }
+                net == 0
+            })
+        })
+    }
+}
+
+/// Six times the volume under triangles as they now run, measured from the first one's corner, where the numbers are small.
+fn volume_of(xyz: &[f64], tris: &[u32], turned: &[u8]) -> f64 {
+    let mut volume = 0.0;
+    let o = 9 * tris[0] as usize;
+    for &t in tris {
+        let i = 9 * t as usize;
+        let (j, k) = if turned[t as usize] != 0 { (i + 6, i + 3) } else { (i + 3, i + 6) };
+        let (ax, ay, az) = (xyz[i] - xyz[o], xyz[i + 1] - xyz[o + 1], xyz[i + 2] - xyz[o + 2]);
+        let (bx, by, bz) = (xyz[j] - xyz[o], xyz[j + 1] - xyz[o + 1], xyz[j + 2] - xyz[o + 2]);
+        let (cx, cy, cz) = (xyz[k] - xyz[o], xyz[k + 1] - xyz[o + 1], xyz[k + 2] - xyz[o + 2]);
+        volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+    }
+    volume
+}
+
+/// The box round some of a mesh's triangles: its low corner, then its high one.
+fn piece_box(xyz: &[f64], tris: &[u32]) -> [f64; 6] {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for &t in tris {
+        for i in 0..9 {
+            let v = xyz[9 * t as usize + i];
+            if v < b[i % 3] {
+                b[i % 3] = v;
+            }
+            if v > b[3 + i % 3] {
+                b[3 + i % 3] = v;
+            }
+        }
+    }
+    b
+}
+
+/// Whether the solid of triangles `outer` holds the one of `inner`, by the angle the outer one fills round a point of the inner.
+fn holds(xyz: &[f64], outer: &[u32], inner: &[u32]) -> bool {
+    // the middle of a triangle that lies on the outer solid says neither: the next one is asked
+    for &n in inner.iter().take(8) {
+        let o = 9 * n as usize;
+        let mid = |k: usize| (xyz[o + k] + xyz[o + 3 + k] + xyz[o + 6 + k]) / 3.0;
+        let (x, y, z) = (mid(0), mid(1), mid(2));
+        let mut angle = 0.0;
+        for &t in outer {
+            let i = 9 * t as usize;
+            let (ax, ay, az) = (xyz[i] - x, xyz[i + 1] - y, xyz[i + 2] - z);
+            let (bx, by, bz) = (xyz[i + 3] - x, xyz[i + 4] - y, xyz[i + 5] - z);
+            let (cx, cy, cz) = (xyz[i + 6] - x, xyz[i + 7] - y, xyz[i + 8] - z);
+            let (a, b, c) = ((ax * ax + ay * ay + az * az).sqrt(), (bx * bx + by * by + bz * bz).sqrt(), (cx * cx + cy * cy + cz * cz).sqrt());
+            let det = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+            angle += f64::atan2(det, a * b * c + (ax * bx + ay * by + az * bz) * c + (bx * cx + by * cy + bz * cz) * a + (cx * ax + cy * ay + cz * az) * b);
+        }
+        // the whole way round is 2 pi of these halves
+        let share = angle.abs() / (2.0 * std::f64::consts::PI);
+        if share > 0.75 {
+            return true;
+        }
+        if share < 0.25 {
+            return false;
+        }
+    }
+    false
+}
+
+fn root_of(root: &mut [u32], mut i: u32) -> u32 {
+    while root[i as usize] != i {
+        root[i as usize] = root[root[i as usize] as usize];
+        i = root[i as usize];
+    }
+    i
+}
+
+/// outward: `tris` turned to face outward, points within `weld` one. The two triangles on a side are made to run along it
+/// in opposite directions, and each piece joined so is turned round if it encloses a negative volume. A side more triangles
+/// share (solids that touch along it) joins nothing, and a closed solid wound inward inside another is a hollow in it and
+/// stays one.
 pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
+    const NONE: u32 = u32::MAX;
     let mut out = tris.to_vec();
     let count = out.len() / 9;
     let mut ids: Map<Key3, u32> = Map::default();
@@ -302,91 +468,176 @@ pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
             corners[3 * t + k] = *ids.entry(weld_key(out[i], out[i + 1], out[i + 2], weld)).or_insert(next);
         }
     }
-    // the triangles on each side, in the order they come: each corner slot (3t + k, the side from corner k to the next)
-    // in a bucket by the side's lower corner, slots in order (a counting sort), so a side's triangles are its bucket's
-    // slots with the same higher corner, in the order a map of lists pushed slot by slot would hold them
-    let ends = |s: usize| -> (u32, u32) {
-        let (a, b) = (corners[s], corners[3 * (s / 3) + (s % 3 + 1) % 3]);
-        if a < b {
-            (a, b)
-        } else {
-            (b, a)
-        }
-    };
-    let nv = ids.len();
-    let mut first = vec![0u32; nv + 1];
-    for s in 0..3 * count {
-        first[ends(s).0 as usize + 1] += 1;
-    }
-    for v in 0..nv {
-        first[v + 1] += first[v];
-    }
-    let mut fill = first.clone();
-    // (higher corner, slot) by lower corner
-    let mut bucket = vec![(0u32, 0u32); 3 * count];
-    for s in 0..3 * count {
-        let (lo, hi) = ends(s);
-        let at = &mut fill[lo as usize];
-        bucket[*at as usize] = (hi, s as u32);
-        *at += 1;
-    }
+    let points = ids.len();
+    drop(ids);
+    let sides = Sides::new(corners, points);
     let mut turned = vec![0u8; count];
-    let mut seen = vec![0u8; count];
-    // whether triangle t, as it now runs, goes from a to b
-    let runs = |turned: &[u8], t: usize, a: u32, b: u32| -> bool {
-        let c = if turned[t] != 0 {
-            [corners[3 * t], corners[3 * t + 2], corners[3 * t + 1]]
-        } else {
-            [corners[3 * t], corners[3 * t + 1], corners[3 * t + 2]]
-        };
-        (c[0] == a && c[1] == b) || (c[1] == a && c[2] == b) || (c[2] == a && c[0] == b)
-    };
-    let mut piece: Vec<usize> = Vec::new();
-    let mut queue: Vec<usize> = Vec::new();
+    let mut piece_of = vec![NONE; count];
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut queue: Vec<u32> = Vec::new();
     for start in 0..count {
-        if seen[start] != 0 {
+        if piece_of[start] != NONE || sides.sliver(start) {
             continue;
         }
-        piece.clear();
-        queue.clear();
-        queue.push(start);
-        seen[start] = 1;
+        let me = pieces.len() as u32;
+        let mut piece = Piece { tris: Vec::new(), whole: true, as_given: true, busy: false, volume: 0.0 };
+        queue.push(start as u32);
+        piece_of[start] = me;
         while let Some(t) = queue.pop() {
-            piece.push(t);
+            piece.tris.push(t);
+            let t = t as usize;
             for k in 0..3 {
-                let (a, b) = (corners[3 * t + k], corners[3 * t + (k + 1) % 3]);
-                let (from, to) = if runs(&turned, t, a, b) { (a, b) } else { (b, a) };
-                let (lo, hi) = ends(3 * t + k);
-                for &(h, slot) in &bucket[first[lo as usize] as usize..first[lo as usize + 1] as usize] {
-                    if h != hi {
-                        continue;
+                let slot = 3 * t + k;
+                let (mut n, mut other) = (0, slot);
+                for u in sides.on(slot) {
+                    n += 1;
+                    if u != slot {
+                        other = u;
                     }
-                    let u = slot as usize / 3;
-                    if seen[u] != 0 {
-                        continue;
+                }
+                if n > 2 {
+                    piece.busy = true;
+                } else if n < 2 {
+                    piece.whole = false;
+                }
+                if n != 2 {
+                    continue;
+                }
+                // two triangles run along their side in opposite directions, or one of them has to be turned
+                let same = sides.run(other).0 == sides.run(slot).0;
+                if same {
+                    piece.as_given = false;
+                }
+                let u = other / 3;
+                if piece_of[u] != NONE {
+                    continue;
+                }
+                piece_of[u] = me;
+                turned[u] = if same { turned[t] ^ 1 } else { turned[t] };
+                queue.push(u as u32);
+            }
+        }
+        piece.whole = piece.whole && piece.as_given;
+        piece.volume = volume_of(&out, &piece.tris, &turned);
+        pieces.push(piece);
+    }
+    // a busy side has to balance within the piece (solids that touch), or else within the pieces it joins (solids that
+    // share a face, each with its own copy of it)
+    let loose: Vec<u32> = (0..pieces.len() as u32)
+        .filter(|&i| {
+            let p = &pieces[i as usize];
+            p.busy && p.whole && !sides.balanced(&p.tris, |u| piece_of[u] == i)
+        })
+        .collect();
+    if !loose.is_empty() {
+        let mut is_loose = vec![false; pieces.len()];
+        for &i in &loose {
+            is_loose[i as usize] = true;
+        }
+        let mut root: Vec<u32> = (0..pieces.len() as u32).collect();
+        for &i in &loose {
+            for &t in &pieces[i as usize].tris {
+                for k in 0..3 {
+                    for u in sides.on(3 * t as usize + k) {
+                        let j = piece_of[u / 3];
+                        if !is_loose[j as usize] {
+                            continue;
+                        }
+                        let (x, y) = (root_of(&mut root, i), root_of(&mut root, j));
+                        if x != y {
+                            root[x.max(y) as usize] = x.min(y);
+                        }
                     }
-                    seen[u] = 1;
-                    if runs(&turned, u, from, to) {
-                        turned[u] = 1;
-                    }
-                    queue.push(u);
                 }
             }
         }
-        // measured from one of its points, where the numbers are small
-        let mut volume = 0.0;
-        let o = 9 * start;
-        for &t in &piece {
-            let i = 9 * t;
-            let (j, k) = if turned[t] != 0 { (i + 6, i + 3) } else { (i + 3, i + 6) };
-            let (ax, ay, az) = (out[i] - out[o], out[i + 1] - out[o + 1], out[i + 2] - out[o + 2]);
-            let (bx, by, bz) = (out[j] - out[o], out[j + 1] - out[o + 1], out[j + 2] - out[o + 2]);
-            let (cx, cy, cz) = (out[k] - out[o], out[k + 1] - out[o + 1], out[k + 2] - out[o + 2]);
-            volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+        // the groups in the order of their first members, which their roots are
+        for i in 0..root.len() as u32 {
+            let r = root_of(&mut root, i);
+            root[i as usize] = r;
         }
-        if volume < 0.0 {
-            for &t in &piece {
-                turned[t] ^= 1;
+        let mut members: Vec<Vec<u32>> = vec![Vec::new(); pieces.len()];
+        for &i in &loose {
+            members[root[i as usize] as usize].push(i);
+        }
+        for i in 0..members.len() {
+            if members[i].is_empty() {
+                continue;
+            }
+            let all: Vec<u32> = members[i].iter().flat_map(|&m| pieces[m as usize].tris.iter().copied()).collect();
+            let whole = sides.balanced(&all, |u| is_loose[piece_of[u] as usize] && root[piece_of[u] as usize] == i as u32);
+            for &m in &members[i] {
+                pieces[m as usize].whole = false;
+                if whole && m as usize != i {
+                    pieces[m as usize].tris.clear();
+                }
+            }
+            if whole {
+                // judged as one solid
+                let volume = volume_of(&out, &all, &turned);
+                pieces[i] = Piece { tris: all, whole: true, as_given: true, busy: true, volume };
+            }
+        }
+    }
+    let mut inward: Vec<bool> = pieces.iter().map(|p| p.volume < 0.0).collect();
+    let mut by_size: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].whole && !pieces[i].tris.is_empty()).collect();
+    if by_size.len() > 1 && by_size.iter().any(|&i| inward[i]) {
+        // a solid inside others is turned with the outermost of them: a hollow wound inward stays one
+        let size = |i: usize| pieces[i].volume.abs();
+        by_size.sort_by(|&x, &y| size(y).partial_cmp(&size(x)).unwrap_or(std::cmp::Ordering::Equal).then(x.cmp(&y)));
+        let boxes: Vec<[f64; 6]> = by_size.iter().map(|&i| piece_box(&out, &pieces[i].tris)).collect();
+        let mut left = MAX_NEST;
+        let mut decided: Vec<(usize, bool)> = Vec::new();
+        for n in 1..by_size.len() {
+            if left <= 0 {
+                break;
+            }
+            let (i, b) = (by_size[n], &boxes[n]);
+            for m in 0..n {
+                if left <= 0 {
+                    break;
+                }
+                let c = &boxes[m];
+                left -= 1;
+                if !(c[0] <= b[0] && c[1] <= b[1] && c[2] <= b[2] && c[3] >= b[3] && c[4] >= b[4] && c[5] >= b[5]) {
+                    continue;
+                }
+                let around = &pieces[by_size[m]];
+                left -= around.tris.len() as i64;
+                if !holds(&out, &around.tris, &pieces[i].tris) {
+                    continue;
+                }
+                decided.push((i, around.volume < 0.0));
+                break;
+            }
+        }
+        if left > 0 {
+            for (i, turn) in decided {
+                inward[i] = turn;
+            }
+        }
+    }
+    for (p, turn) in pieces.iter().zip(&inward) {
+        if *turn {
+            for &t in &p.tris {
+                turned[t as usize] ^= 1;
+            }
+        }
+    }
+    // a sliver runs both ways along its side: it turns with a neighbour
+    if (0..count).any(|t| sides.sliver(t)) {
+        let mut near = vec![NONE; points];
+        for i in (0..3 * count).rev() {
+            if !sides.sliver(i / 3) {
+                near[sides.corners[i] as usize] = (i / 3) as u32;
+            }
+        }
+        for t in 0..count {
+            if !sides.sliver(t) {
+                continue;
+            }
+            if let Some(by) = (0..3).map(|k| near[sides.corners[3 * t + k] as usize]).find(|&u| u != NONE) {
+                turned[t] = turned[by as usize];
             }
         }
     }

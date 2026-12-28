@@ -3,6 +3,8 @@
 // - csg.wasm is built from the Rust as it is now (../rust/csg/built.json, written by build.mjs);
 // - every operation (subtract, intersect, union, trim, clean, outward, crease edges), on tilted boxes, cylinders,
 //   spheres, an open wavy sheet and triangles wound the wrong way, gives the TypeScript's numbers to the bit;
+// - solids that touch, share a face or are hollow, and slivers, are turned outward and cut right: the volume and the
+//   closed sides expected;
 // - with it in use there is no limit: a million triangles are cut, and timed.
 // V8's Math.hypot is the Rust's; JavaScriptCore's rounds differently, so under Safari's engine the TypeScript's last
 // bits differ from both.
@@ -133,6 +135,58 @@ for (let round = 0; round < 12; round++) {
 }
 cases.push(["nothing", () => subtractMeshes([], [])]);
 
+// solids whose windings need care, each with the volume it should have
+/** a cube of side `s` from (x, y, z), or wound inside out */
+const cube = (x: number, y: number, z: number, s: number, inward = false): number[] => {
+  const t = box([s, s, s], 0, 0, [x + s / 2, y + s / 2, z + s / 2]);
+  if (inward) for (let i = 0; i < t.length; i += 9) for (let k = 0; k < 3; k++) [t[i + 3 + k], t[i + 6 + k]] = [t[i + 6 + k], t[i + 3 + k]];
+  return t;
+};
+const volume = (t: ArrayLike<number>): number => {
+  let v = 0;
+  for (let i = 0; i < t.length; i += 9) v += t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6]);
+  return v / 6;
+};
+/** how many sides don't run as often one way as the other */
+const openSides = (t: ArrayLike<number>): number => {
+  const net = new Map<string, number>();
+  const at = (i: number): string => `${t[i].toFixed(5)},${t[i + 1].toFixed(5)},${t[i + 2].toFixed(5)}`;
+  for (let i = 0; i < t.length; i += 9) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [at(i + 3 * k), at(i + 3 * ((k + 1) % 3))];
+      if (a === b) continue;
+      const [key, way] = a < b ? [`${a} ${b}`, 1] : [`${b} ${a}`, -1];
+      net.set(key, (net.get(key) ?? 0) + way);
+    }
+  }
+  return [...net.values()].filter((n) => n !== 0).length;
+};
+// a cube with one corner cut by a sliver: two of its points weld into one
+const slivered = (inward: boolean): number[] => {
+  const [a, b, c, d, e, f, g, h2]: V[] = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+  const m: V = [5, 0, 1e-9];
+  const m2: V = [5, 0, 0];
+  const faces: V[][] = [[a, d, c], [a, c, m2], [m2, c, b], [a, m2, m], [m2, b, m], [a, m, e], [m, b, f], [m, f, e], [e, f, g], [e, g, h2], [b, c, g], [b, g, f], [c, d, h2], [c, h2, g], [d, a, e], [d, e, h2]];
+  return faces.flatMap(([p, q, r]) => (inward ? [...p, ...r, ...q] : [...p, ...q, ...r]));
+};
+const solids: [string, number, () => Result][] = [
+  ["a cube inside out", 1000, () => ({ triangles: outward(cube(0, 0, 0, 10, true), 1e-6), edges: [] })],
+  ["cubes that share a side", 2000, () => ({ triangles: outward([...cube(0, 0, 0, 10), ...cube(10, 10, 0, 10)], 1e-6), edges: [] })],
+  ["cubes that share a side, one inside out", 2000, () => ({ triangles: outward([...cube(0, 0, 0, 10), ...cube(10, 10, 0, 10, true)], 1e-6), edges: [] })],
+  ["cubes that share a face, inside out", 2000, () => ({ triangles: outward([...cube(0, 0, 0, 10, true), ...cube(10, 0, 0, 10, true)], 1e-6), edges: [] })],
+  ["a cube beside one inside out", 1064, () => ({ triangles: outward([...cube(0, 0, 0, 10), ...cube(20, 3, 3, 4, true)], 1e-6), edges: [] })],
+  ["a hollow cube", 936, () => ({ triangles: outward([...cube(0, 0, 0, 10), ...cube(3, 3, 3, 4, true)], 1e-6), edges: [] })],
+  ["a hollow cube inside out", 936, () => ({ triangles: outward([...cube(0, 0, 0, 10, true), ...cube(3, 3, 3, 4)], 1e-6), edges: [] })],
+  ["a hollow cube with one in the hollow", 944, () => ({ triangles: outward([...cube(4, 4, 4, 2), ...cube(3, 3, 3, 4, true), ...cube(0, 0, 0, 10)], 1e-6), edges: [] })],
+  ["a cube with slivers", 1000, () => ({ triangles: outward(slivered(false), 1e-6), edges: [] })],
+  ["a cube with slivers, inside out", 1000, () => ({ triangles: outward(slivered(true), 1e-6), edges: [] })],
+  ["a hollow cube less one at its corner", 928, () => subtractMeshes(subtractMeshes(cube(0, 0, 0, 10), [cube(3, 3, 3, 4)])!.triangles, [cube(8, 8, 8, 4)])],
+  ["a hollow cube cut into its hollow", 819, () => subtractMeshes(subtractMeshes(cube(0, 0, 0, 10), [cube(3, 3, 3, 4)])!.triangles, [cube(5, 5, 5, 10)])],
+  ["cubes that share a side, cut across it", 1750, () => subtractMeshes([...cube(0, 0, 0, 10), ...cube(10, 10, 0, 10)], [cube(5, 5, 5, 10)])],
+  ["a hollow cube and one across its wall", 936 + 64 - 32, () => unionMeshes([subtractMeshes(cube(0, 0, 0, 10), [cube(3, 3, 3, 4)])!.triangles, cube(8, 3, 3, 4)])],
+];
+for (const [name, , run] of solids) cases.push([name, run]);
+
 /** whether two results have the same numbers, -0 apart from 0 */
 const sameBits = (a: Result, b: Result): boolean => {
   if (!a || !b) return a === b;
@@ -151,6 +205,10 @@ const time = (): [Result, number] => {
 check(!csgWasmInUse() && csgLimit() === MAX_CSG_TRIANGLES, `before it is given, the TypeScript does the work, up to ${MAX_CSG_TRIANGLES.toLocaleString("en")} triangles`);
 const inTs = cases.map(([, run]) => run());
 const [tsWall, tsMs] = time();
+for (const [name, want, run] of solids) {
+  const r = run()?.triangles ?? [];
+  check(Math.abs(volume(r) - want) < 1e-6 && openSides(r) === 0, `${name}: ${volume(r).toFixed(3)} (${want}), ${openSides(r)} open sides`);
+}
 await useCsgWasm(wasmBytes);
 check(csgWasmInUse() && csgLimit() === Infinity, "given it, the booleans run on the WebAssembly, with no limit");
 time(); // V8 runs a module's first call unoptimised

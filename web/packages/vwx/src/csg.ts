@@ -255,14 +255,33 @@ class Node {
   }
 }
 
+/** A part of a mesh joined across its sides: its triangles, the first of them the lowest, and six times its volume. */
+interface Piece {
+  readonly tris: number[];
+  /** every side of it runs as often one way as the other in the mesh as given: a closed solid, wound right or inside out */
+  whole: boolean;
+  /** its triangles run along their sides as they came, none turned */
+  asGiven: boolean;
+  /** a side of it belongs to more than two triangles */
+  busy: boolean;
+  volume: number;
+}
+
+/** The most triangles gone through to tell which solids of a mesh are hollows in others; past it none is. */
+const MAX_NEST = 20_000_000;
+
 /**
- * `tris` turned to face outward: the 3D view draws both sides, so meshes come wound either way.
- * Triangles sharing a side are made to run along it in opposite directions, and each connected
- * piece then turned round if it encloses a negative volume. Points within `weld` are one.
+ * `tris` turned to face outward: the 3D view draws both sides, so meshes come wound either way. The two triangles on a
+ * side are made to run along it in opposite directions, and each piece joined so is turned round if it encloses a negative
+ * volume. A side more triangles share (solids that touch along it) joins nothing, and a closed solid wound inward inside
+ * another is a hollow in it and stays one. Points within `weld` are one.
  */
 export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
-  const fast = viaWasm(OUTWARD, [tris], weld);
-  if (fast) return fast.triangles;
+  return viaWasm(OUTWARD, [tris], weld)?.triangles ?? outwardTs(tris, weld);
+}
+
+/** outward in TypeScript alone. */
+export function outwardTs(tris: ArrayLike<number>, weld: number): Float64Array {
   const out = Float64Array.from(tris);
   const count = Math.floor(out.length / 9);
   const ids = new Map<string, number>();
@@ -274,9 +293,12 @@ export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
   };
   const corners = new Int32Array(3 * count);
   for (let t = 0; t < count; t++) for (let k = 0; k < 3; k++) corners[3 * t + k] = point(9 * t + 3 * k);
+  // a sliver two of whose corners are one point runs both ways along its side: it turns with a neighbour, at the end
+  const sliver = (t: number): boolean => corners[3 * t] === corners[3 * t + 1] || corners[3 * t + 1] === corners[3 * t + 2] || corners[3 * t + 2] === corners[3 * t];
   const sideKey = (a: number, b: number): string => (a < b ? `${a},${b}` : `${b},${a}`);
   const bySide = new Map<string, number[]>();
   for (let t = 0; t < count; t++) {
+    if (sliver(t)) continue;
     for (let k = 0; k < 3; k++) {
       const key = sideKey(corners[3 * t + k], corners[3 * t + ((k + 1) % 3)]);
       const list = bySide.get(key);
@@ -285,35 +307,17 @@ export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
     }
   }
   const turned = new Uint8Array(count);
-  const seen = new Uint8Array(count);
-  // whether triangle t, as it now runs, goes from a to b
-  const runs = (t: number, a: number, b: number): boolean => {
-    const c = turned[t] ? [corners[3 * t], corners[3 * t + 2], corners[3 * t + 1]] : [corners[3 * t], corners[3 * t + 1], corners[3 * t + 2]];
-    return (c[0] === a && c[1] === b) || (c[1] === a && c[2] === b) || (c[2] === a && c[0] === b);
+  const pieceOf = new Int32Array(count).fill(-1);
+  // whether triangle t goes from a to b, as it came
+  const came = (t: number, a: number, b: number): boolean => {
+    const i = 3 * t;
+    return (corners[i] === a && corners[i + 1] === b) || (corners[i + 1] === a && corners[i + 2] === b) || (corners[i + 2] === a && corners[i] === b);
   };
-  for (let start = 0; start < count; start++) {
-    if (seen[start]) continue;
-    const piece: number[] = [];
-    const queue = [start];
-    seen[start] = 1;
-    while (queue.length) {
-      const t = queue.pop()!;
-      piece.push(t);
-      for (let k = 0; k < 3; k++) {
-        const [a, b] = [corners[3 * t + k], corners[3 * t + ((k + 1) % 3)]];
-        const [from, to] = runs(t, a, b) ? [a, b] : [b, a];
-        for (const u of bySide.get(sideKey(a, b)) ?? []) {
-          if (seen[u]) continue;
-          seen[u] = 1;
-          if (runs(u, from, to)) turned[u] = 1;
-          queue.push(u);
-        }
-      }
-    }
-    // measured from one of its points, where the numbers are small
+  // six times the volume under triangles as they now run, measured from the first one's corner, where the numbers are small
+  const volumeOf = (list: readonly number[]): number => {
     let volume = 0;
-    const o = 9 * start;
-    for (const t of piece) {
+    const o = 9 * list[0];
+    for (const t of list) {
       const i = 9 * t;
       const [j, k] = turned[t] ? [i + 6, i + 3] : [i + 3, i + 6];
       const [ax, ay, az] = [out[i] - out[o], out[i + 1] - out[o + 1], out[i + 2] - out[o + 2]];
@@ -321,7 +325,116 @@ export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
       const [cx, cy, cz] = [out[k] - out[o], out[k + 1] - out[o + 1], out[k + 2] - out[o + 2]];
       volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
     }
-    if (volume < 0) for (const t of piece) turned[t] ^= 1;
+    return volume;
+  };
+  const pieces: Piece[] = [];
+  for (let start = 0; start < count; start++) {
+    if (pieceOf[start] >= 0 || sliver(start)) continue;
+    const piece: Piece = { tris: [], whole: true, asGiven: true, busy: false, volume: 0 };
+    const queue = [start];
+    pieceOf[start] = pieces.length;
+    while (queue.length) {
+      const t = queue.pop()!;
+      piece.tris.push(t);
+      for (let k = 0; k < 3; k++) {
+        const [a, b] = [corners[3 * t + k], corners[3 * t + ((k + 1) % 3)]];
+        const on = bySide.get(sideKey(a, b))!;
+        if (on.length > 2) piece.busy = true;
+        else if (on.length < 2) piece.whole = false;
+        if (on.length !== 2) continue;
+        const u = on[0] === t ? on[1] : on[0];
+        // two triangles run along their side in opposite directions, or one of them has to be turned
+        const same = came(u, a, b);
+        if (same) piece.asGiven = false;
+        if (pieceOf[u] >= 0) continue;
+        pieceOf[u] = pieces.length;
+        turned[u] = same ? turned[t] ^ 1 : turned[t];
+        queue.push(u);
+      }
+    }
+    piece.whole &&= piece.asGiven;
+    piece.volume = volumeOf(piece.tris);
+    pieces.push(piece);
+  }
+  // a busy side has to balance within the piece (solids that touch), or else within the pieces it joins (solids that
+  // share a face, each with its own copy of it)
+  const balances = (t: number, k: number, among: (u: number) => boolean): boolean => {
+    const [a, b] = [corners[3 * t + k], corners[3 * t + ((k + 1) % 3)]];
+    let net = 0;
+    for (const u of bySide.get(sideKey(a, b))!) if (among(u)) net += came(u, a, b) ? 1 : -1;
+    return net === 0;
+  };
+  const everySide = (list: readonly number[], among: (u: number) => boolean): boolean => list.every((t) => balances(t, 0, among) && balances(t, 1, among) && balances(t, 2, among));
+  const busy = pieces.flatMap((p, i) => (p.busy && p.asGiven ? [i] : []));
+  const loose = busy.filter((i) => pieces[i].whole && !everySide(pieces[i].tris, (u) => pieceOf[u] === i));
+  const groups = new Map<number, number[]>();
+  if (loose.length) {
+    const root = Int32Array.from(pieces, (_, i) => i);
+    const find = (i: number): number => {
+      while (root[i] !== i) i = root[i] = root[root[i]];
+      return i;
+    };
+    const isLoose = new Set(loose);
+    for (const i of loose) {
+      for (const t of pieces[i].tris) {
+        for (let k = 0; k < 3; k++) {
+          for (const u of bySide.get(sideKey(corners[3 * t + k], corners[3 * t + ((k + 1) % 3)]))!) {
+            const j = pieceOf[u];
+            if (!isLoose.has(j)) continue;
+            const [x, y] = [find(i), find(j)];
+            if (x !== y) root[Math.max(x, y)] = Math.min(x, y);
+          }
+        }
+      }
+    }
+    for (const i of loose) {
+      const list = groups.get(find(i));
+      if (list) list.push(i);
+      else groups.set(find(i), [i]);
+    }
+    for (const [i, members] of groups) {
+      const all = members.flatMap((m) => pieces[m].tris);
+      const whole = everySide(all, (u) => isLoose.has(pieceOf[u]) && find(pieceOf[u]) === i);
+      for (const m of members) pieces[m].whole = false;
+      if (!whole) continue;
+      // judged as one solid
+      pieces[i] = { tris: all, whole: true, asGiven: true, busy: true, volume: volumeOf(all) };
+      for (const m of members) if (m !== i) pieces[m] = { ...pieces[m], tris: [] };
+    }
+  }
+  const inward = pieces.map((p) => p.volume < 0);
+  const solids = pieces.flatMap((p, i) => (p.whole && p.tris.length ? [i] : []));
+  if (solids.length > 1 && solids.some((i) => inward[i])) {
+    // a solid inside others is turned with the outermost of them: a hollow wound inward stays one
+    const boxes = new Map(solids.map((i) => [i, pieceBox(out, pieces[i].tris)]));
+    const size = (i: number): number => Math.abs(pieces[i].volume);
+    const bySize = [...solids].sort((x, y) => size(y) - size(x) || x - y);
+    let left = MAX_NEST;
+    const decided = new Map<number, boolean>();
+    for (let n = 1; n < bySize.length && left > 0; n++) {
+      const i = bySize[n];
+      const b = boxes.get(i)!;
+      for (let m = 0; m < n && left > 0; m++) {
+        const c = boxes.get(bySize[m])!;
+        left--;
+        if (!(c[0] <= b[0] && c[1] <= b[1] && c[2] <= b[2] && c[3] >= b[3] && c[4] >= b[4] && c[5] >= b[5])) continue;
+        left -= pieces[bySize[m]].tris.length;
+        if (!holds(out, pieces[bySize[m]].tris, pieces[i].tris)) continue;
+        decided.set(i, pieces[bySize[m]].volume < 0);
+        break;
+      }
+    }
+    if (left > 0) for (const [i, turn] of decided) inward[i] = turn;
+  }
+  pieces.forEach((p, i) => {
+    if (inward[i]) for (const t of p.tris) turned[t] ^= 1;
+  });
+  const near = new Int32Array(ids.size).fill(-1);
+  for (let i = corners.length - 1; i >= 0; i--) if (!sliver(Math.floor(i / 3))) near[corners[i]] = Math.floor(i / 3);
+  for (let t = 0; t < count; t++) {
+    if (!sliver(t)) continue;
+    const by = [0, 1, 2].map((k) => near[corners[3 * t + k]]).find((u) => u >= 0);
+    if (by !== undefined) turned[t] = turned[by];
   }
   for (let t = 0; t < count; t++) {
     if (!turned[t]) continue;
@@ -329,6 +442,43 @@ export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
     for (let k = 0; k < 3; k++) [out[i + 3 + k], out[i + 6 + k]] = [out[i + 6 + k], out[i + 3 + k]];
   }
   return out;
+}
+
+/** The box round some of a mesh's triangles: its low corner, then its high one. */
+function pieceBox(xyz: Float64Array, tris: readonly number[]): number[] {
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const t of tris) {
+    for (let i = 0; i < 9; i++) {
+      const v = xyz[9 * t + i];
+      if (v < box[i % 3]) box[i % 3] = v;
+      if (v > box[3 + (i % 3)]) box[3 + (i % 3)] = v;
+    }
+  }
+  return box;
+}
+
+/** Whether the solid of triangles `outer` holds the one of `inner`, by the angle the outer one fills round a point of the inner. */
+function holds(xyz: Float64Array, outer: readonly number[], inner: readonly number[]): boolean {
+  // the middle of a triangle that lies on the outer solid says neither: the next one is asked
+  for (let n = 0; n < inner.length && n < 8; n++) {
+    const o = 9 * inner[n];
+    const [x, y, z] = [0, 1, 2].map((k) => (xyz[o + k] + xyz[o + 3 + k] + xyz[o + 6 + k]) / 3);
+    let angle = 0;
+    for (const t of outer) {
+      const i = 9 * t;
+      const [ax, ay, az] = [xyz[i] - x, xyz[i + 1] - y, xyz[i + 2] - z];
+      const [bx, by, bz] = [xyz[i + 3] - x, xyz[i + 4] - y, xyz[i + 5] - z];
+      const [cx, cy, cz] = [xyz[i + 6] - x, xyz[i + 7] - y, xyz[i + 8] - z];
+      const [a, b, c] = [Math.sqrt(ax * ax + ay * ay + az * az), Math.sqrt(bx * bx + by * by + bz * bz), Math.sqrt(cx * cx + cy * cy + cz * cz)];
+      const det = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+      angle += Math.atan2(det, a * b * c + (ax * bx + ay * by + az * bz) * c + (bx * cx + by * cy + bz * cz) * a + (cx * ax + cy * ay + cz * az) * b);
+    }
+    // the whole way round is 2 pi of these halves
+    const share = Math.abs(angle) / (2 * Math.PI);
+    if (share > 0.75) return true;
+    if (share < 0.25) return false;
+  }
+  return false;
 }
 
 function polysOf(tris: ArrayLike<number>, cx: number, cy: number, cz: number): Poly[] {
