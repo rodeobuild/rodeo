@@ -964,6 +964,191 @@ function throughBend(a: Pt, b: Pt, c: Pt): Bend | null {
   return { points, lead };
 }
 
+/**
+ * The edges of a polygon that run along an edge in the opposite direction: the bridges Clip Surface
+ * and its kin join a hole to the outline by, walked there and back. They fill as nothing and must
+ * not be stroked as a line. Null when it has none.
+ */
+export function bridgeEdges(shape: Pick<Shape, "kind" | "points">): number[] | null {
+  const pts = shape.points;
+  const n = pts.length;
+  if (shape.kind !== "polygon" || n < 8 || n > 20000) return null;
+  const key = (a: Pt, b: Pt): string => `${a.x},${a.y}>${b.x},${b.y}`;
+  const seen = new Set<string>();
+  for (let i = 0; i < n; i++) seen.add(key(pts[i], pts[(i + 1) % n]));
+  let out: number[] | null = null;
+  for (let i = 0; i < n; i++) if (seen.has(key(pts[(i + 1) % n], pts[i]))) (out ??= []).push(i);
+  return out;
+}
+
+/** The points of a shape whose edge to the next one the pen leaves out: a polyline's hidden edges, a polygon's bridges. Null for none. */
+export function hiddenEdges(s: Pick<Shape, "kind" | "points" | "hidden">): readonly number[] | null {
+  return s.hidden ? (s.hidden.length > 0 ? s.hidden : null) : bridgeEdges(s);
+}
+
+/** An outline less its hidden edges, as the runs of edges that are left; one that comes back to its start is closed. */
+export function edgeRuns(points: readonly Pt[], hidden: readonly number[], closed: boolean): { points: Pt[]; closed: boolean }[] {
+  const n = points.length;
+  const count = closed ? n : n - 1;
+  const skip = new Set(hidden);
+  // a closed outline is walked from after a hidden edge, so no run is cut in two at its first point
+  let first = 0;
+  if (closed) while (first < n && !skip.has(first)) first++;
+  if (closed && first === n) return [{ points: [...points], closed: true }];
+  const runs: { points: Pt[]; closed: boolean }[] = [];
+  let run: Pt[] = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const [a, b] = [run[0], run[run.length - 1]];
+      const ring = run.length > 3 && a.x === b.x && a.y === b.y;
+      runs.push({ points: ring ? run.slice(0, -1) : run, closed: ring });
+    }
+    run = [];
+  };
+  for (let k = 0; k < count; k++) {
+    const i = closed ? (first + k) % n : k;
+    if (skip.has(i)) {
+      flush();
+      continue;
+    }
+    if (run.length === 0) run.push(points[i]);
+    run.push(points[(i + 1) % n]);
+  }
+  flush();
+  return runs;
+}
+
+/** One piece of an outline: straight to `to`, a quadratic pulled towards `quad`, or along `arc`. */
+export interface OutlinePiece {
+  to: Pt;
+  quad?: Pt;
+  arc?: CircleArc;
+}
+
+/** An outline with its curves as curves; a closed one's last straight edge, back to `from`, is left to the closing. */
+export interface OutlineCurves {
+  from: Pt;
+  pieces: OutlinePiece[];
+}
+
+/**
+ * A polyline's outline with its bends as curves rather than the short straight edges flattenPolyline samples them at, for
+ * what can draw a curve (the canvas, PDF, SVG) or say an arc (DXF). It is read back from the sampled points: each bend is
+ * a known run of them, checked against the curve it should lie on. Null, and the points are drawn as they are, for a
+ * polyline with no bends or with hidden edges, and for one whose points are not what its vertices draw (one scaled
+ * unevenly, whose arcs are no longer circles).
+ */
+export function outlineCurves(s: Pick<Shape, "kind" | "points" | "closed" | "vertices" | "hidden">): OutlineCurves | null {
+  const verts = s.vertices;
+  if (s.kind !== "polyline" || !verts || s.hidden) return null;
+  let bent = false;
+  let fillet = false;
+  for (const v of verts) {
+    if (v.kind !== "corner") bent = true;
+    if (v.kind === "arc") fillet = true;
+  }
+  if (!bent) return null;
+  const pts = s.points;
+  const n = verts.length;
+  const count = pts.length;
+  if (n < 2 || count < 2) return null;
+  const closed = s.closed;
+  let far = 0;
+  let [x0, y0, x1, y1] = [verts[0].p.x, verts[0].p.y, verts[0].p.x, verts[0].p.y];
+  for (const { p } of verts) {
+    far = Math.max(far, Math.abs(p.x), Math.abs(p.y));
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  const tol = 1e-9 * far + 1e-6 * Math.max(x1 - x0, y1 - y0);
+  const near = (a: Pt, b: Pt) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+  const fillets = fillet ? filletArcsTs(verts, closed) : [];
+  const first = verts[0].kind;
+  // a closed outline whose first vertex bends starts where its last one ends
+  const from = closed && (first === "bezier" || first === "cubic" || first === "through") ? pts[count - 1] : pts[0];
+  const pieces: OutlinePiece[] = [];
+  let at = from;
+  let i = 0;
+  const line = (to: Pt) => {
+    if (to.x !== at.x || to.y !== at.y) pieces.push({ to });
+    at = to;
+  };
+  /** how many steps the arc is sampled in, from the angle its first one (from a to b) turns through */
+  const stepsOf = (arc: { r: number; sweep: number }, a: Pt, b: Pt) => {
+    const turn = 2 * Math.asin(Math.min(1, Math.hypot(b.x - a.x, b.y - a.y) / (2 * arc.r)));
+    return turn > 0 ? Math.round(Math.abs(arc.sweep) / turn) : 0;
+  };
+  for (let k = 0; k < n; k++) {
+    const v = verts[k];
+    const kind = !closed && (k === 0 || k === n - 1) ? "corner" : v.kind;
+    if (kind === "bezier" || kind === "cubic") {
+      if (i + 8 > count) return null;
+      const [q2, q4, to] = [pts[i + 1], pts[i + 3], pts[i + 7]];
+      const quad = { x: 2 * q4.x - (at.x + to.x) / 2, y: 2 * q4.y - (at.y + to.y) / 2 };
+      if (!near(q2, { x: 0.5625 * at.x + 0.375 * quad.x + 0.0625 * to.x, y: 0.5625 * at.y + 0.375 * quad.y + 0.0625 * to.y })) return null;
+      pieces.push({ to, quad });
+      at = to;
+      i += 8;
+      continue;
+    }
+    const f = kind === "arc" ? fillets[k] : null;
+    if (f) {
+      if (i + 2 > count || !near(pts[i], f.from)) return null;
+      const steps = stepsOf(f, pts[i], pts[i + 1]);
+      if (steps < 1 || i + steps >= count || !near(pts[i + steps], f.to)) return null;
+      line(pts[i]);
+      at = pts[i + steps];
+      pieces.push({ to: at, arc: { centre: f.centre, r: f.r, a0: Math.atan2(f.from.y - f.centre.y, f.from.x - f.centre.x), sweep: f.sweep } });
+      i += steps + 1;
+      continue;
+    }
+    const next = verts[(k + 1) % n].p;
+    const arc = kind === "through" ? throughArc(verts[(k - 1 + n) % n].p, v.p, next) : null;
+    if (arc) {
+      if (i >= count || !near(at, verts[(k - 1 + n) % n].p)) return null;
+      const end = i + stepsOf(arc, at, pts[i]) - 1;
+      const to = end === count && closed ? pts[0] : pts[end];
+      if (end < i || !to || !near(to, next)) return null;
+      pieces.push({ to, arc });
+      at = to;
+      i = end;
+      continue;
+    }
+    if (i >= count || !near(pts[i], v.p)) return null;
+    line(pts[i++]);
+  }
+  if (i !== count) return null;
+  const last = pieces[pieces.length - 1];
+  if (closed && last && !last.quad && !last.arc && last.to.x === from.x && last.to.y === from.y) pieces.pop();
+  return pieces.length > 0 ? { from, pieces } : null;
+}
+
+/** A bent piece of an outline as cubic Béziers from `from`, each as its two handles and its end; an arc takes one a quarter turn. */
+export function pieceCubics(from: Pt, piece: OutlinePiece): [Pt, Pt, Pt][] {
+  const { to, quad: q, arc } = piece;
+  if (q) {
+    const c1 = { x: from.x + (2 * (q.x - from.x)) / 3, y: from.y + (2 * (q.y - from.y)) / 3 };
+    return [[c1, { x: to.x + (2 * (q.x - to.x)) / 3, y: to.y + (2 * (q.y - to.y)) / 3 }, to]];
+  }
+  if (!arc) return [];
+  const { centre: c, r, a0, sweep } = arc;
+  const parts = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+  const step = sweep / parts;
+  const h = (4 / 3) * Math.tan(step / 4) * r;
+  const out: [Pt, Pt, Pt][] = [];
+  let p = from;
+  for (let k = 1; k <= parts; k++) {
+    const a = a0 + step * (k - 1);
+    const b = a0 + step * k;
+    const e = k === parts ? to : { x: c.x + r * Math.cos(b), y: c.y + r * Math.sin(b) };
+    out.push([{ x: p.x - h * Math.sin(a), y: p.y + h * Math.cos(a) }, { x: e.x + h * Math.sin(b), y: e.y - h * Math.cos(b) }, e]);
+    p = e;
+  }
+  return out;
+}
+
 /** An image shape's picture: its bytes, or (for one left in its file as a big drawing opened) read back from there. */
 export async function imageBytes(shape: Shape): Promise<Uint8Array | null> {
   if (!shape.heldImage) return shape.image ?? null;

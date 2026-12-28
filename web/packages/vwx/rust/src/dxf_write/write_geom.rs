@@ -8,6 +8,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 use crate::attrs::{fill_pattern_bits, mix_by_bits};
 use crate::bounds::arc_point;
+use crate::geometry::{shape_curves, Along};
 use crate::hatch_lines::{mapping_fits, HatchFamily};
 use crate::types::{field, num, BBox, FillMapping, Pt, Shape};
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,8 @@ impl Loop {
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 const QUARTER_TURN_ANGLE: f64 = std::f64::consts::PI / 8.0;
+/// A smooth bend is written as this many arcs, end to end.
+const BEND_ARCS: usize = 8;
 const ELLIPSE_STEPS: usize = 64;
 
 thread_local! {
@@ -365,6 +368,11 @@ pub fn fill_loops(s: &Shape) -> Result<Option<Vec<Loop>>, String> {
         return Ok(None);
     }
     let rings = rings_of(points);
+    if rings.len() == 1 {
+        if let Some(l) = bent_loop(s) {
+            return Ok(Some(vec![l]));
+        }
+    }
     let areas: Vec<f64> = rings.iter().map(|r| area_of(r).abs()).collect();
     let max = js::max_of(&areas);
     let largest = areas.iter().position(|&a| a == max);
@@ -378,6 +386,52 @@ pub fn fill_loops(s: &Shape) -> Result<Option<Vec<Loop>>, String> {
             })
             .collect(),
     ))
+}
+
+/// bentLoop: a polyline that bends as vertices and bulges (shape_curves): an arc or a rounded corner is one bulge, and a
+/// smooth bend is eight arcs, each turning as far as the bend turns over its part. None for one of straight edges only.
+pub fn bent_loop(s: &Shape) -> Option<Loop> {
+    let curves = shape_curves(s)?;
+    let mut points = Vec::new();
+    let mut bulges = Vec::new();
+    let mut at = curves.from;
+    for (to, along) in &curves.pieces {
+        match along {
+            Along::Quad(q) => {
+                let a = at;
+                // the way the bend goes at t
+                let way = |t: f64| Pt { x: (1.0 - t) * (q.x - a.x) + t * (to.x - q.x), y: (1.0 - t) * (q.y - a.y) + t * (to.y - q.y) };
+                for i in 0..BEND_ARCS {
+                    let t = i as f64 / BEND_ARCS as f64;
+                    let (u, v) = (way(t), way((i + 1) as f64 / BEND_ARCS as f64));
+                    let turn = js::atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y);
+                    points.push(if i == 0 {
+                        a
+                    } else {
+                        Pt {
+                            x: (1.0 - t) * (1.0 - t) * a.x + 2.0 * t * (1.0 - t) * q.x + t * t * to.x,
+                            y: (1.0 - t) * (1.0 - t) * a.y + 2.0 * t * (1.0 - t) * q.y + t * t * to.y,
+                        }
+                    });
+                    bulges.push(js::tan(turn / 4.0));
+                }
+            }
+            Along::Arc(arc) => {
+                points.push(at);
+                bulges.push(js::tan(arc.sweep / 4.0));
+            }
+            Along::Line => {
+                points.push(at);
+                bulges.push(0.0);
+            }
+        }
+        at = *to;
+    }
+    if !s.closed || at.x != curves.from.x || at.y != curves.from.y {
+        points.push(at);
+        bulges.push(0.0);
+    }
+    Some(Loop { points, bulges, outer: true })
 }
 
 /// A smooth open polyline's control points and knots (dxfHatch.ts's smoothSpline), or None when it is not one.

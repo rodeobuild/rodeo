@@ -90,7 +90,7 @@ HakanSeven12/OpenCADStudio	#3047	open	IGES surface of revolution with huge angle
 HakanSeven12/OpenCADStudio	#3048	had	IGES plane 108 faces come in (Rodeo reads IGES through occt; plane108.igs gives a 2-triangle mesh)	rodeo.ts info plane108.igs --json: mesh 1, triangles 2
 HakanSeven12/OpenCADStudio	#3051	open	sphere STEP face: Rodeo reads STEP through occt; not checked (no sphere sample run yet)	not run
 HakanSeven12/OpenCADStudio	#3068	had	TrueType is not embedded: Rodeo writes standard Helvetica with real widths, so words extract	p1/t.dxf to PDF: pdftotext gives TYPICAL HOLDOWN DETAIL
-HakanSeven12/OpenCADStudio	#3076	open	Smooth polylines and splines are written as straight segments (a smooth 4-point polyline gives 17 l operators, no c); a Bezier per span needs the shape to keep its smooth control points down to the writer, a larger change	tmp smooth probe: 17 l, arc gives 1 c
+HakanSeven12/OpenCADStudio	#3076	fixed	A polyline's bends are drawn as curves on screen, in PDF and in SVG, and written as arcs in DXF; found with it and fixed: a DXF hatch's strokes were joined by lines in PDF and DXF, and a cut hole to its outline in PDF, SVG and DXF	pdfCurves.check.ts, svgCurves.check.ts, dxfCurves.check.ts, outlineCurves.check.ts
 HakanSeven12/OpenCADStudio	#3084	had	A PDF path segment with no current point is skipped, no crash	p1/nocur.pdf (hand-made, 'l' before any 'm'): converts, no crash, the two good strokes kept
 HakanSeven12/OpenCADStudio	#3093	open	DGN V8 level names: cadkit reads V8, no sample	dgn V8 open
 HakanSeven12/OpenCADStudio	#3127	had	DXF MINSERT written with the wrong subclass	Already done in tree: write.ts MINSERT marker (commit 8e698902 in log); not re-run

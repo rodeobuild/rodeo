@@ -7,7 +7,8 @@
 //! An unpaired surrogate in an input string can't be held in a Rust string: such an input is handed back to the TypeScript
 //! (`to_typescript`), as are the shapes whose TypeScript would throw (a missing points list).
 
-use crate::dxf_write::write_geom::{aci_of, ellipse_frame_of, poly_mesh, round_rect_loop, smooth_spline, weight_of, Loop, PolyMesh};
+use crate::geometry::{edge_runs, hidden_edges};
+use crate::dxf_write::write_geom::{aci_of, bent_loop, ellipse_frame_of, poly_mesh, round_rect_loop, smooth_spline, weight_of, Loop, PolyMesh};
 use crate::dxf_write::write_text::{dxf_string_units, fit_text, mtext_text, norm_deg, Handles};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -379,17 +380,10 @@ pub fn emit(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<bo
             if pts.len() < 2 {
                 return Ok(false);
             }
-            let (a, b) = (pts[0], pts[1]);
-            start(w, "LINE", layer, ltype, Some("AcDbLine"));
-            w.pair_num("10", a.x);
-            w.pair_num("20", a.y);
-            w.pair("30", "0");
-            w.pair_num("11", b.x);
-            w.pair_num("21", b.y);
-            w.pair("31", "0");
+            line(w, pts[0], pts[1], layer, ltype);
             Ok(true)
         }
-        "rect" => polyline(w, points_of(s)?, s.closed, layer, ltype, None),
+        "rect" => outline(w, s, layer, ltype),
         "polygon" => {
             // a rounded rectangle is its outline with a quarter-turn bulge at each corner, where its corners are round
             let rr = match &s.round_rect {
@@ -399,21 +393,52 @@ pub fn emit(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<bo
             if let Some(l) = rr {
                 return polyline(w, &l.points, true, layer, ltype, Some(&l.bulges));
             }
-            polyline(w, points_of(s)?, s.closed, layer, ltype, None)
+            outline(w, s, layer, ltype)
         }
         "polyline" => {
-            // a smooth open polyline is one spline from 2000 on; R12 and the curves a spline can't say stay their points
-            if w.ctx.is_some() {
+            // a smooth open polyline is one spline from 2000 on; R12 and the curves a spline can't say are bulges
+            if w.ctx.is_some() && s.hidden.is_none() {
                 if let Some((control, knots)) = smooth_spline(s) {
                     spline(w, &control, 2.0, &knots, layer, ltype);
                     return Ok(true);
                 }
             }
-            polyline(w, points_of(s)?, s.closed, layer, ltype, None)
+            outline(w, s, layer, ltype)
         }
         "arc" => arc(w, s, layer, ltype),
         "text" => text(w, s, layer),
         _ => Ok(false),
+    }
+}
+
+fn line(w: &mut Writer, a: Pt, b: Pt, layer: &str, ltype: Option<&str>) {
+    start(w, "LINE", layer, ltype, Some("AcDbLine"));
+    w.pair_num("10", a.x);
+    w.pair_num("20", a.y);
+    w.pair("30", "0");
+    w.pair_num("11", b.x);
+    w.pair_num("21", b.y);
+    w.pair("31", "0");
+}
+
+/// outline: an outline as the pen draws it, its bends as bulges. Where some edges are not drawn (the joins between a hatch's
+/// strokes, the edge that joins a hole to its outline), each run between them is an entity of its own; with none drawn there
+/// is nothing to write, which leaves nothing out.
+fn outline(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<bool> {
+    let pts = points_of(s)?;
+    if let Some(hidden) = hidden_edges(s) {
+        for (run, ring) in edge_runs(pts, &hidden, s.closed) {
+            if run.len() == 2 {
+                line(w, run[0], run[1], layer, ltype);
+            } else {
+                polyline(w, &run, ring, layer, ltype, None)?;
+            }
+        }
+        return Ok(true);
+    }
+    match if s.kind == "polyline" { bent_loop(s) } else { None } {
+        Some(l) => polyline(w, &l.points, s.closed, layer, ltype, Some(&l.bulges)),
+        None => polyline(w, pts, s.closed, layer, ltype, None),
     }
 }
 

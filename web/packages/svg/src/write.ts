@@ -9,7 +9,7 @@ import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs
 import { turnedCorners } from "@rodeo.build/vwx/placedPdf";
 import { cropFrames, graphicsOf, hasViewportGraphics, withGraphic } from "@rodeo.build/vwx/viewportGraphics";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
-import { textBaselines } from "@rodeo.build/vwx/geometry";
+import { bridgeEdges, type OutlineCurves, outlineCurves, textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { markerPaths } from "@rodeo.build/vwx/markers";
 import { placedPlanLines } from "@rodeo.build/vwx/planLines";
@@ -422,8 +422,8 @@ const BASE_KEYS = ["kind", "points", "closed", "bbox"];
 const ARC_KEYS = ["center", "rx", "ry", "startAngle", "sweepAngle"];
 const TEXT_KEYS = ["text", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline"];
 /**
- * Shape keys the writer never reads: a polyline's vertices (its points are its outline), a rounded rectangle's roundRect
- * (its points are the rounded outline), a text's lines (the writer lays text out from its text and anchor). An object
+ * Shape keys the flat wire leaves out: the vertices of a polyline whose are all corners (its points are its outline; one
+ * with a bend goes the generic way, vertices and all), a rounded rectangle's roundRect (its points are the rounded outline), a text's lines (the writer lays text out from its text and anchor). An object
  * carrying them is flat all the same, and the writer draws it as it draws the rest (checked on the drawings of
  * svgExportRoute.check.ts). Measured on made-up drawings: without them 43% of the objects went to the generic wire.
  */
@@ -463,6 +463,7 @@ function flatCode(s: unknown): number {
     if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
     if (!allowed.includes(k) && !IGNORED_KEYS.includes(k)) return -1;
   }
+  if (Array.isArray(o.vertices) && o.vertices.some((v) => (v as { kind?: unknown } | null)?.kind !== "corner")) return -1;
   if (!absent(o.bbox)) {
     const b = o.bbox as Record<string, unknown>;
     if (typeof b !== "object" || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) return -1;
@@ -911,7 +912,9 @@ function renderLayer(
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     // per entity: the TypeScript body (dashPattern's module op 43 is kept for its check; a call crosses for ~3 µs)
     const dash = dashPatternTs(e.lineStyle, cx.dashes, e.scale);
-    const drawn = shapeSvg(shape, look, dash, cx, paints);
+    // bends as curves; an outline with holes, a hole and a dashed line keep their points, so what meets them meets them
+    const curves = dash || e.hole || e.holes?.length ? null : outlineCurves(shape);
+    const drawn = shapeSvg(shape, look, dash, cx, paints, curves);
     if (drawn === null) continue;
     // a placed PDF page shows its object's opacity
     const outline = shape.page && e.attrs && e.attrs.fillOpacity < 100 ? `<g opacity="${num(Math.max(0, e.attrs.fillOpacity / 100))}">${drawn}</g>` : drawn;
@@ -1249,7 +1252,7 @@ function fillOf(fill: Fill): string {
   return `fill="${fill.paint ?? fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
 }
 
-function shapeSvg(s: Shape, look: Look, dash: number[] | null, cx: Ctx, paints: Paints | null): string | null {
+function shapeSvg(s: Shape, look: Look, dash: number[] | null, cx: Ctx, paints: Paints | null, curves: OutlineCurves | null): string | null {
   switch (s.kind) {
     case "line":
     case "rect":
@@ -1257,15 +1260,16 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, cx: Ctx, paints: 
     case "polyline": {
       // the fill under the outline, as the canvas paints them; a polyline with holes fills round them
       const fills = s.kind === "rect" || s.closed || (s.kind !== "line" && s.points.length > 2);
-      const filled = (look.fill && fills ? shapeFill(s.points, look.fill) : "") + (fills ? look.hatch : "");
+      const filled = (look.fill && fills ? (curves ? `<path d="${curveData(curves, true)}" ${fillOf(look.fill)}/>` : shapeFill(s.points, look.fill)) : "") + (fills ? look.hatch : "");
       let outline: string | null = null;
       if (look.pen) {
-        if (s.hidden) {
-          const d = visiblePathData(s.points, s.hidden, s.closed);
+        const hidden = s.hidden ?? bridgeEdges(s);
+        if (hidden) {
+          const d = visiblePathData(s.points, hidden, s.closed);
           outline = d === null ? null : `<path d="${d}" ${strokeOf(look.pen)}/>`;
         } else if (dash) outline = dashedSvg(s.points, s.closed, dash, look.pen);
         else {
-          const d = pathData(s.points, s.closed);
+          const d = curves ? curveData(curves, s.closed) : pathData(s.points, s.closed);
           outline = d === null ? null : `<path d="${d}" ${strokeOf(look.pen)}/>`;
         }
       }
@@ -1372,6 +1376,23 @@ export function pathData(points: Pt[], closed: boolean): string | null {
   if (deferred) return points.length < 2 ? null : deferPath({ closed, points, hidden: null });
   const got = wasm.call(41, [closed ? 1 : 0, points.flatMap((p) => [p.x, p.y])]);
   return got === NO_WASM ? pathDataTs(points, closed) : (got as string | null);
+}
+
+/** Path data for an outline with its bends as curves: Q for a quadratic, A for an arc, one of over half a turn as two. */
+function curveData(curves: OutlineCurves, closed: boolean): string {
+  const at = (p: Pt) => `${num(p.x)} ${num(-p.y)}`;
+  let d = `M${at(curves.from)}`;
+  for (const { to, quad, arc } of curves.pieces) {
+    if (quad) d += ` Q${at(quad)} ${at(to)}`;
+    else if (arc) {
+      // negating y mirrors the sense of rotation, as in arcSvg
+      const go = `A${num(arc.r)} ${num(arc.r)} 0 0 ${arc.sweep > 0 ? 0 : 1} `;
+      const mid = arc.a0 + arc.sweep / 2;
+      if (Math.abs(arc.sweep) > Math.PI) d += ` ${go}${at({ x: arc.centre.x + arc.r * Math.cos(mid), y: arc.centre.y + arc.r * Math.sin(mid) })}`;
+      d += ` ${go}${at(to)}`;
+    } else d += ` L${at(to)}`;
+  }
+  return closed ? `${d} Z` : d;
 }
 
 /** pathData in TypeScript (the module's operation 41 is the same steps, rust/src/path_text.rs). */

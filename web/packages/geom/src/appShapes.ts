@@ -1,11 +1,15 @@
 // Per-shape derived data that is plain maths: bounds, grip handles, snap points and vertex edits. No canvas here:
 // the Path2D outlines are in shapePaths.ts.
 
+import { bridgeEdges as bridgeEdgesTs } from "@rodeo.build/vwx/geometry";
 import { arcBounds, textCorners, TEXT_LINE_HEIGHT, type BBox, type NewShape, type Pt, type Shape, type TextFrame, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { FAST_PTS, flatPts, keptFlat, ptsOfFlat, ptsOfKept } from "./flatPoints.ts";
 import { wasm } from "./wasm.ts";
+
+/** bridgeEdges' TypeScript body. */
+export { bridgeEdgesTs };
 
 export function arcRadii(shape: Shape): { rx: number; ry: number } | null {
   if (shape.rx === undefined) return null;
@@ -80,23 +84,6 @@ export function bridgeEdges(shape: Shape): number[] | null {
   const out = wasm.call(1101, [flatPts(shape.points)]);
   if (out === NO_WASM) return bridgeEdgesTs(shape);
   return out as number[] | null;
-}
-
-/** bridgeEdges' TypeScript body. */
-export function bridgeEdgesTs(shape: Shape): number[] | null {
-  const pts = shape.points;
-  const n = pts.length;
-  if (shape.kind !== "polygon" || n < 8 || n > 20000) return null;
-  const key = (a: Pt, b: Pt): string => `${a.x},${a.y}>${b.x},${b.y}`;
-  const seen = new Map<string, number>();
-  for (let i = 0; i < n; i++) seen.set(key(pts[i], pts[(i + 1) % n]), i);
-  let out: number[] | null = null;
-  for (let i = 0; i < n; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % n];
-    if (seen.has(key(b, a))) (out ??= []).push(i);
-  }
-  return out;
 }
 
 interface ControlVertex {

@@ -9,6 +9,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Value};
 use crate::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
 use crate::bounds::{arc_point, shown_bounds, union_bounds};
+use crate::geometry::{bridge_edges, shape_curves, Along, OutlineCurves};
 use crate::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
 use crate::markers::{marker_paths, MarkerPath};
 use crate::shadow::shadow_offset;
@@ -718,6 +719,49 @@ fn push_path_data(out: &mut String, points: &[Pt], closed: bool) -> bool {
         push_num_text(out, p.x);
         out.push(' ');
         push_num_text(out, -p.y);
+    }
+    if closed {
+        out.push_str(" Z");
+    }
+    true
+}
+
+/// curveData, appended to `out`: an outline with its bends as curves (Q for a quadratic, A for an arc, one of over half a turn
+/// as two).
+fn push_curve_data(out: &mut String, curves: &OutlineCurves, closed: bool) -> bool {
+    fn at(out: &mut String, p: Pt) {
+        push_num_text(out, p.x);
+        out.push(' ');
+        push_num_text(out, -p.y);
+    }
+    out.push('M');
+    at(out, curves.from);
+    for (to, along) in &curves.pieces {
+        match along {
+            Along::Line => out.push_str(" L"),
+            Along::Quad(q) => {
+                out.push_str(" Q");
+                at(out, *q);
+                out.push(' ');
+            }
+            Along::Arc(a) => {
+                // negating y mirrors the sense of rotation, as in arcSvg
+                let go = |out: &mut String| {
+                    out.push_str(" A");
+                    push_num_text(out, a.r);
+                    out.push(' ');
+                    push_num_text(out, a.r);
+                    out.push_str(if a.sweep > 0.0 { " 0 0 0 " } else { " 0 0 1 " });
+                };
+                go(out);
+                if a.sweep.abs() > std::f64::consts::PI {
+                    let mid = a.a0 + a.sweep / 2.0;
+                    at(out, Pt { x: a.centre.x + a.r * js::cos(mid), y: a.centre.y + a.r * js::sin(mid) });
+                    go(out);
+                }
+            }
+        }
+        at(out, *to);
     }
     if closed {
         out.push_str(" Z");
@@ -1484,22 +1528,31 @@ fn look_of(e: &Entry, cx: &Ctx, mut paints: Option<&mut Paints>) -> Look {
 /// shapeSvg: one object's drawing (its fill, then its outline or its text or picture); None when it draws nothing.
 /// shapeSvg, appended to `out`: one object's drawing (its fill, then its outline or its text or picture). False, with
 /// nothing kept, when it draws nothing.
-fn push_shape(out: &mut String, s: &Shape, look: &Look, dash: Option<&[f64]>, cx: &Ctx, paints: &mut Paints) -> bool {
+fn push_shape(out: &mut String, s: &Shape, look: &Look, dash: Option<&[f64]>, cx: &Ctx, paints: &mut Paints, curves: Option<&OutlineCurves>) -> bool {
     let start = out.len();
     match s.kind.as_str() {
         "line" | "rect" | "polygon" | "polyline" => {
             let pts = s.points.as_deref().unwrap_or(&[]);
             let fills = s.kind == "rect" || s.closed || (s.kind != "line" && pts.len() > 2);
             if fills {
-                if let Some(f) = &look.fill {
-                    push_shape_fill(out, pts, f);
+                match (&look.fill, curves) {
+                    (Some(f), Some(c)) => {
+                        out.push_str("<path d=\"");
+                        push_curve_data(out, c, true);
+                        out.push_str("\" ");
+                        push_fill(out, f);
+                        out.push_str("/>");
+                    }
+                    (Some(f), None) => push_shape_fill(out, pts, f),
+                    _ => {}
                 }
                 out.push_str(&look.hatch);
             }
             if let Some(pen) = &look.pen {
                 let mark = out.len();
                 out.push_str("<path d=\"");
-                let drawn = if let Some(hidden) = &s.hidden {
+                let bridges = if s.hidden.is_none() && s.kind == "polygon" { bridge_edges(pts) } else { None };
+                let drawn = if let Some(hidden) = s.hidden.as_ref().or(bridges.as_ref()) {
                     if push_visible_path_data(out, pts, hidden, s.closed) {
                         out.push_str("\" ");
                         push_stroke(out, pen);
@@ -1512,7 +1565,7 @@ fn push_shape(out: &mut String, s: &Shape, look: &Look, dash: Option<&[f64]>, cx
                     // the dash's own path: its start is the mark
                     out.truncate(mark);
                     push_dashed(out, pts, s.closed, dash, pen)
-                } else if push_path_data(out, pts, s.closed) {
+                } else if curves.map(|c| push_curve_data(out, c, s.closed)).unwrap_or_else(|| push_path_data(out, pts, s.closed)) {
                     out.push_str("\" ");
                     push_stroke(out, pen);
                     out.push_str("/>");
@@ -1751,7 +1804,9 @@ fn render_layer(
         let dash = dash_pattern(e.line_style, &cx.dashes, e.scale);
         // the object's drawing goes at the end of the arena: its wrappers are put round it there, so no copy is made
         let start = arena.len();
-        if !push_shape(arena, shape, &look, dash.as_deref(), cx, paints) {
+        // bends as curves; an outline with holes, a hole and a dashed line keep their points, so what meets them meets them
+        let curves = if dash.is_some() || e.hole || !e.holes.is_empty() { None } else { shape_curves(shape) };
+        if !push_shape(arena, shape, &look, dash.as_deref(), cx, paints, curves.as_ref()) {
             arena.truncate(start);
             continue;
         }

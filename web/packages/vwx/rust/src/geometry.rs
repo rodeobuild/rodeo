@@ -10,6 +10,7 @@
 //! (dview.rs), the same message.
 
 use crate::bounds::{arc_bounds, bbox_of_points};
+use crate::fast_map::FxHashSet;
 use crate::dview::{f64 as rf64, i32 as ri32, u16 as ru16, u32 as ru32};
 use crate::held;
 use crate::text_lines::{text_corners, text_top, TextFrame, TextTopIn, TEXT_LINE_HEIGHT};
@@ -746,6 +747,15 @@ fn fillet_arc(prev: &Vert, v: &Vert, next: &Vert, prev_bends: bool, next_bends: 
     })
 }
 
+/// A stretch of a circle: its centre and radius, the angle it starts at and its signed sweep (radians, counterclockwise positive).
+#[derive(Clone, Copy, Debug)]
+pub struct CircleArc {
+    pub centre: Pt,
+    pub r: f64,
+    pub a0: f64,
+    pub sweep: f64,
+}
+
 /// A fillet's arc as drawn: from where it leaves the edge before its vertex to where it meets the edge after.
 #[derive(Clone, Copy, Debug)]
 pub struct FilletArc {
@@ -773,8 +783,18 @@ fn fillet_bend(prev: &Vert, v: &Vert, next: &Vert, prev_bends: bool, next_bends:
     Some(Bend { points, lead: (steps / 2.0).ceil() as usize })
 }
 
-/// throughBend: the arc from a through b to c, without its ends, or None when the three are in line.
-fn through_bend(a: Pt, b: Pt, c: Pt) -> Option<Bend> {
+/// The angle from `from` to `to` going `dir` (1 counterclockwise, -1 clockwise), 0 to a whole turn.
+fn around(from: f64, to: f64, dir: f64) -> f64 {
+    let s = js::rem((to - from) * dir, 2.0 * std::f64::consts::PI);
+    if s < 0.0 {
+        s + 2.0 * std::f64::consts::PI
+    } else {
+        s
+    }
+}
+
+/// throughArc: the circle through a, b and c, the arc from a through b to c, or None when the three are in line.
+fn through_arc(a: Pt, b: Pt, c: Pt) -> Option<CircleArc> {
     let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     let a2 = a.x * a.x + a.y * a.y;
     let b2 = b.x * b.x + b.y * b.y;
@@ -793,17 +813,16 @@ fn through_bend(a: Pt, b: Pt, c: Pt) -> Option<Bend> {
     let angle = |p: Pt| js::atan2(p.y - centre.y, p.x - centre.x);
     // counterclockwise when a, b, c turn left
     let dir = if cross > 0.0 { 1.0 } else { -1.0 };
-    let around = |from: f64, to: f64| {
-        let s = js::rem((to - from) * dir, 2.0 * std::f64::consts::PI);
-        if s < 0.0 {
-            s + 2.0 * std::f64::consts::PI
-        } else {
-            s
-        }
-    };
     let a0 = angle(a);
-    let total = around(a0, angle(c));
-    let at_b = around(a0, angle(b));
+    Some(CircleArc { centre, r, a0, sweep: dir * around(a0, angle(c), dir) })
+}
+
+/// throughBend: the arc from a through b to c, without its ends, or None when the three are in line.
+fn through_bend(a: Pt, b: Pt, c: Pt) -> Option<Bend> {
+    let CircleArc { centre, r, a0, sweep } = through_arc(a, b, c)?;
+    let dir = if sweep >= 0.0 { 1.0 } else { -1.0 };
+    let total = sweep.abs();
+    let at_b = around(a0, js::atan2(b.y - centre.y, b.x - centre.x), dir);
     let steps = js::max(2.0, (total * ARC_POINTS_PER_RADIAN).ceil());
     let mut lead = 0;
     let mut points = Vec::new();
@@ -975,6 +994,279 @@ pub fn fillet_arcs(vertices: &[(Pt, i32, f64)], closed: bool) -> Vec<Option<Fill
             }
         })
         .collect()
+}
+
+/// A number as a JavaScript string key tells it from another: -0 is 0, and every NaN the same.
+fn key_bits(v: f64) -> u64 {
+    if v == 0.0 {
+        0
+    } else if v.is_nan() {
+        u64::MAX
+    } else {
+        v.to_bits()
+    }
+}
+
+/// bridgeEdges: the edges of a polygon that run along an edge in the opposite direction (the bridges that join a hole to the
+/// outline, walked there and back), or None when it has none.
+pub fn bridge_edges(points: &[Pt]) -> Option<Vec<f64>> {
+    let n = points.len();
+    if !(8..=20000).contains(&n) {
+        return None;
+    }
+    let key = |a: Pt, b: Pt| [key_bits(a.x), key_bits(a.y), key_bits(b.x), key_bits(b.y)];
+    let mut seen: FxHashSet<[u64; 4]> = FxHashSet::default();
+    seen.reserve(n);
+    for i in 0..n {
+        seen.insert(key(points[i], points[(i + 1) % n]));
+    }
+    let out: Vec<f64> = (0..n).filter(|&i| seen.contains(&key(points[(i + 1) % n], points[i]))).map(|i| i as f64).collect();
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// hiddenEdges: the points of a shape whose edge to the next one the pen leaves out (a polyline's hidden edges, a polygon's
+/// bridges), or None.
+pub fn hidden_edges(s: &Shape) -> Option<Vec<f64>> {
+    match &s.hidden {
+        Some(h) if h.is_empty() => None,
+        Some(h) => Some(h.clone()),
+        None if s.kind == "polygon" => bridge_edges(s.points.as_deref()?),
+        None => None,
+    }
+}
+
+/// edgeRuns: an outline less its hidden edges, as the runs of edges that are left; one that comes back to its start is closed.
+pub fn edge_runs(points: &[Pt], hidden: &[f64], closed: bool) -> Vec<(Vec<Pt>, bool)> {
+    let n = points.len();
+    let count = if closed { n } else { n.saturating_sub(1) };
+    let mut skip = vec![false; n];
+    for &h in hidden {
+        if h >= 0.0 && h < n as f64 && h.fract() == 0.0 {
+            skip[h as usize] = true;
+        }
+    }
+    // a closed outline is walked from after a hidden edge, so no run is cut in two at its first point
+    let first = if closed { skip.iter().position(|&s| s).unwrap_or(n) } else { 0 };
+    if closed && first == n {
+        return vec![(points.to_vec(), true)];
+    }
+    let mut runs: Vec<(Vec<Pt>, bool)> = Vec::new();
+    let mut run: Vec<Pt> = Vec::new();
+    let mut flush = |run: &mut Vec<Pt>| {
+        let mut r = std::mem::take(run);
+        if r.len() > 1 {
+            let (a, b) = (r[0], r[r.len() - 1]);
+            let ring = r.len() > 3 && a.x == b.x && a.y == b.y;
+            if ring {
+                r.pop();
+            }
+            runs.push((r, ring));
+        }
+    };
+    for k in 0..count {
+        let i = if closed { (first + k) % n } else { k };
+        if skip[i] {
+            flush(&mut run);
+            continue;
+        }
+        if run.is_empty() {
+            run.push(points[i]);
+        }
+        run.push(points[(i + 1) % n]);
+    }
+    flush(&mut run);
+    runs
+}
+
+/// How one piece of an outline goes to its end (geometry.ts's OutlinePiece).
+#[derive(Clone, Copy, Debug)]
+pub enum Along {
+    Line,
+    Quad(Pt),
+    Arc(CircleArc),
+}
+
+/// OutlineCurves: an outline with its curves as curves, each piece's end and how it gets there.
+#[derive(Clone, Debug)]
+pub struct OutlineCurves {
+    pub from: Pt,
+    pub pieces: Vec<(Pt, Along)>,
+}
+
+/// outlineCurves: a polyline's outline with its bends as curves, read back from the points it is sampled at, or None for one
+/// with no bends or whose points are not what its vertices draw (the caller leaves out one with hidden edges).
+pub fn outline_curves(vertices: &[(Pt, i32, f64)], pts: &[Pt], closed: bool) -> Option<OutlineCurves> {
+    if vertices.iter().all(|v| v.1 == CORNER) {
+        return None;
+    }
+    let n = vertices.len();
+    let count = pts.len();
+    if n < 2 || count < 2 {
+        return None;
+    }
+    let p0 = vertices[0].0;
+    let mut far: f64 = 0.0;
+    let (mut x0, mut y0, mut x1, mut y1) = (p0.x, p0.y, p0.x, p0.y);
+    for (p, _, _) in vertices {
+        far = js::max(js::max(far, p.x.abs()), p.y.abs());
+        x0 = js::min(x0, p.x);
+        y0 = js::min(y0, p.y);
+        x1 = js::max(x1, p.x);
+        y1 = js::max(y1, p.y);
+    }
+    let tol = 1e-9 * far + 1e-6 * js::max(x1 - x0, y1 - y0);
+    let near = |a: Pt, b: Pt| (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol;
+    let same = |a: Pt, b: Pt| a.x == b.x && a.y == b.y;
+    let fillets = if vertices.iter().any(|v| v.1 == FILLET) { fillet_arcs(vertices, closed) } else { Vec::new() };
+    let first = vertices[0].1;
+    // a closed outline whose first vertex bends starts where its last one ends
+    let from = if closed && (first == BEZIER || first == CUBIC || first == THROUGH) { pts[count - 1] } else { pts[0] };
+    let mut pieces: Vec<(Pt, Along)> = Vec::with_capacity(n);
+    let mut at = from;
+    let mut i = 0usize;
+    // how many steps the arc is sampled in, from the angle its first one (from a to b) turns through
+    let steps_of = |r: f64, sweep: f64, a: Pt, b: Pt| {
+        let turn = 2.0 * js::asin(js::min(1.0, js::hypot2(b.x - a.x, b.y - a.y) / (2.0 * r)));
+        if turn > 0.0 {
+            js::round(sweep.abs() / turn)
+        } else {
+            0.0
+        }
+    };
+    for k in 0..n {
+        let (p, own, _) = vertices[k];
+        let kind = if vertex_end(closed, n, k) { CORNER } else { own };
+        if kind == BEZIER || kind == CUBIC {
+            if i + 8 > count {
+                return None;
+            }
+            let (q2, q4, to) = (pts[i + 1], pts[i + 3], pts[i + 7]);
+            let quad = Pt { x: 2.0 * q4.x - (at.x + to.x) / 2.0, y: 2.0 * q4.y - (at.y + to.y) / 2.0 };
+            let on = Pt { x: 0.5625 * at.x + 0.375 * quad.x + 0.0625 * to.x, y: 0.5625 * at.y + 0.375 * quad.y + 0.0625 * to.y };
+            if !near(q2, on) {
+                return None;
+            }
+            pieces.push((to, Along::Quad(quad)));
+            at = to;
+            i += 8;
+            continue;
+        }
+        let fillet = if kind == FILLET { fillets.get(k).copied().flatten() } else { None };
+        if let Some(f) = fillet {
+            if i + 2 > count || !near(pts[i], f.from) {
+                return None;
+            }
+            let steps = steps_of(f.r, f.sweep, pts[i], pts[i + 1]);
+            if !(steps >= 1.0 && steps < (count - i) as f64) || !near(pts[i + steps as usize], f.to) {
+                return None;
+            }
+            if !same(pts[i], at) {
+                pieces.push((pts[i], Along::Line));
+            }
+            at = pts[i + steps as usize];
+            let a0 = js::atan2(f.from.y - f.centre.y, f.from.x - f.centre.x);
+            pieces.push((at, Along::Arc(CircleArc { centre: f.centre, r: f.r, a0, sweep: f.sweep })));
+            i += steps as usize + 1;
+            continue;
+        }
+        let prev = vertices[(k + n - 1) % n].0;
+        let next = vertices[(k + 1) % n].0;
+        let through = if kind == THROUGH { through_arc(prev, p, next) } else { None };
+        if let Some(arc) = through {
+            if i >= count || !near(at, prev) {
+                return None;
+            }
+            let steps = steps_of(arc.r, arc.sweep, at, pts[i]);
+            if !(steps >= 1.0 && steps <= (count - i + 1) as f64) {
+                return None;
+            }
+            let end = i + steps as usize - 1;
+            let to = if end == count {
+                if !closed {
+                    return None;
+                }
+                pts[0]
+            } else {
+                pts[end]
+            };
+            if !near(to, next) {
+                return None;
+            }
+            pieces.push((to, Along::Arc(arc)));
+            at = to;
+            i = end;
+            continue;
+        }
+        if i >= count || !near(pts[i], p) {
+            return None;
+        }
+        if !same(pts[i], at) {
+            pieces.push((pts[i], Along::Line));
+        }
+        at = pts[i];
+        i += 1;
+    }
+    if i != count {
+        return None;
+    }
+    if closed && matches!(pieces.last(), Some((to, Along::Line)) if same(*to, from)) {
+        pieces.pop();
+    }
+    if pieces.is_empty() {
+        None
+    } else {
+        Some(OutlineCurves { from, pieces })
+    }
+}
+
+/// outlineCurves of a decoded shape: its own kinds and radii, None for one that is no polyline or hides an edge.
+pub fn shape_curves(s: &Shape) -> Option<OutlineCurves> {
+    if s.kind != "polyline" || s.hidden.is_some() {
+        return None;
+    }
+    let vertices = s.vertices.as_ref()?;
+    if vertices.iter().all(|v| v.kind == "corner") {
+        return None;
+    }
+    let rows: Vec<(Pt, i32, f64)> = vertices.iter().map(|v| (v.p, kind_code(&Value::from(v.kind.as_str())), v.radius)).collect();
+    outline_curves(&rows, s.points.as_deref()?, s.closed)
+}
+
+/// pieceCubics: a bent piece of an outline as cubic Béziers from `from`, each as its two handles and its end; an arc takes one
+/// a quarter turn.
+pub fn piece_cubics(from: Pt, to: Pt, along: &Along) -> Vec<[Pt; 3]> {
+    match *along {
+        Along::Line => Vec::new(),
+        Along::Quad(q) => {
+            let c1 = Pt { x: from.x + (2.0 * (q.x - from.x)) / 3.0, y: from.y + (2.0 * (q.y - from.y)) / 3.0 };
+            vec![[c1, Pt { x: to.x + (2.0 * (q.x - to.x)) / 3.0, y: to.y + (2.0 * (q.y - to.y)) / 3.0 }, to]]
+        }
+        Along::Arc(CircleArc { centre: c, r, a0, sweep }) => {
+            let parts = js::max(1.0, (sweep.abs() / (std::f64::consts::PI / 2.0) - 1e-9).ceil());
+            let step = sweep / parts;
+            let h = (4.0 / 3.0) * js::tan(step / 4.0) * r;
+            let mut out = Vec::with_capacity(parts as usize);
+            let mut p = from;
+            let mut k = 1.0;
+            while k <= parts {
+                let a = a0 + step * (k - 1.0);
+                let b = a0 + step * k;
+                let e = if k == parts { to } else { Pt { x: c.x + r * js::cos(b), y: c.y + r * js::sin(b) } };
+                out.push([
+                    Pt { x: p.x - h * js::sin(a), y: p.y + h * js::cos(a) },
+                    Pt { x: e.x + h * js::sin(b), y: e.y - h * js::cos(b) },
+                    e,
+                ]);
+                p = e;
+                k += 1.0;
+            }
+            out
+        }
+    }
 }
 
 /// A VertexKind's code for filletArcs (VERTEX_CODE[kind]): what the TypeScript reads as undefined matches no kind.

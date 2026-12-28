@@ -20,6 +20,7 @@ use rodeo_format::{js, Obj, Value};
 use crate::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
 use crate::bounds::arc_point;
 use crate::fonts::is_narrow_font;
+use crate::geometry::{edge_runs, piece_cubics, Along, CircleArc, OutlineCurves};
 use crate::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
 use crate::shadow::shadow_offset;
 use crate::types::{truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, Pt};
@@ -89,7 +90,9 @@ pub struct Clip {
 /// A reduced shape (write.ts's Geom).
 #[derive(Clone, Debug)]
 pub enum Geom {
-    Path { pts: Vec<Pt>, closed: bool, fills: bool },
+    /// `curves`: a polyline's bends as curves, drawn in place of its points; `hidden`: the points whose edge to the next one
+    /// the pen leaves out
+    Path { pts: Vec<Pt>, closed: bool, fills: bool, curves: Option<Box<OutlineCurves>>, hidden: Option<Vec<f64>> },
     Arc { c: Pt, rx: f64, ry: f64, a0: f64, sweep: f64, closed: bool },
     Text { lines: Vec<(f64, f64, String)>, size: f64, angle: f64, h_align: f64, font_index: Option<f64>, bold: bool, italic: bool, underline: bool },
     Image { b: BBox, bytes: Vec<u8>, r: u64 },
@@ -446,6 +449,32 @@ fn arc_into(l: &mut Lines, c: Pt, rx: f64, ry: f64, a0: f64, sweep: f64, closed:
 fn path_into(l: &mut Lines, g: &Geom, f: &Frame) {
     match g {
         Geom::Arc { c, rx, ry, a0, sweep, closed } => arc_into(l, *c, *rx, *ry, *a0, *sweep, *closed, f),
+        Geom::Path { curves: Some(c), closed, .. } => {
+            let mut at = c.from;
+            let s = l.start();
+            push_xy(s, f, at.x, at.y);
+            s.push_str(" m");
+            for (to, along) in &c.pieces {
+                if matches!(along, Along::Line) {
+                    let s = l.start();
+                    push_xy(s, f, to.x, to.y);
+                    s.push_str(" l");
+                }
+                for [a, b, e] in piece_cubics(at, *to, along) {
+                    let s = l.start();
+                    push_xy(s, f, a.x, a.y);
+                    s.push(' ');
+                    push_xy(s, f, b.x, b.y);
+                    s.push(' ');
+                    push_xy(s, f, e.x, e.y);
+                    s.push_str(" c");
+                }
+                at = *to;
+            }
+            if *closed {
+                l.push("h");
+            }
+        }
         Geom::Path { pts, closed, .. } => {
             for (i, p) in pts.iter().enumerate() {
                 let s = l.start();
@@ -457,6 +486,28 @@ fn path_into(l: &mut Lines, g: &Geom, f: &Frame) {
             }
         }
         _ => {}
+    }
+}
+
+/// edgeOps: the edges of an outline that are not hidden, each run of them a path of its own.
+fn edges_into(l: &mut Lines, pts: &[Pt], hidden: &[f64], closed: bool, f: &Frame) {
+    for (run, ring) in edge_runs(pts, hidden, closed) {
+        for (i, p) in run.iter().enumerate() {
+            let s = l.start();
+            push_xy(s, f, p.x, p.y);
+            s.push_str(if i == 0 { " m" } else { " l" });
+        }
+        if ring {
+            l.push("h");
+        }
+    }
+}
+
+/// An outline as the pen draws it: path_into, less its hidden edges.
+fn stroke_into(l: &mut Lines, g: &Geom, f: &Frame) {
+    match g {
+        Geom::Path { pts, closed, hidden: Some(h), .. } => edges_into(l, pts, h, *closed, f),
+        _ => path_into(l, g, f),
     }
 }
 
@@ -615,7 +666,7 @@ fn counter_clockwise(g: &Geom) -> Geom {
                 g.clone()
             }
         }
-        Geom::Path { pts, closed, fills } => {
+        Geom::Path { pts, closed, fills, .. } => {
             let mut area = 0.0;
             for i in 0..pts.len() {
                 let p = pts[i];
@@ -625,7 +676,7 @@ fn counter_clockwise(g: &Geom) -> Geom {
             if area < 0.0 {
                 let mut r = pts.clone();
                 r.reverse();
-                Geom::Path { pts: r, closed: *closed, fills: *fills }
+                Geom::Path { pts: r, closed: *closed, fills: *fills, curves: None, hidden: None }
             } else {
                 g.clone()
             }
@@ -640,6 +691,8 @@ fn box_outline(b: &BBox) -> Geom {
         pts: vec![Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y0 }, Pt { x: b.x1, y: b.y1 }, Pt { x: b.x0, y: b.y1 }],
         closed: true,
         fills: true,
+        curves: None,
+        hidden: None,
     }
 }
 
@@ -784,7 +837,7 @@ fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool, c
         let y = ly * f.k + f.oy - back * sin;
         let mut line_at = String::with_capacity(64);
         text_matrix_into(&mut line_at, cos, sin, x, y);
-        // a plain line a clip cuts is written a run at a time, the characters the clip leaves out dropped (textOps' visibleRuns)
+        // a plain line a clip cuts is written a run at a time, the characters the clip leaves out dropped (textOps' edgeRuns)
         let runs = match clip {
             Some(c) => visible_runs(text, x, y, cos, sin, font_pt, wide, face == "F2" || face == "F4", c, f),
             None => None,
@@ -905,7 +958,7 @@ fn shadow_ops(items: &[Item], i: usize, per_inch: f64, f: &Frame, ctx: &mut Ctx)
                 if fill_here {
                     path_into(&mut filled, &counter_clockwise(g), f);
                 } else if item.attrs.map_or(true, |a| draws_pen(Some(&attributes_of(&a)))) {
-                    path_into(&mut outlined, g, f);
+                    stroke_into(&mut outlined, g, f);
                 }
             }
         }
@@ -1331,7 +1384,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
             let o = l.start();
             o.push_str(&colour);
             o.push_str(" rg");
-            let frame_geom = Geom::Path { pts: fill.clone(), closed: true, fills: true };
+            let frame_geom = Geom::Path { pts: fill.clone(), closed: true, fills: true, curves: None, hidden: None };
             path_into(l, &frame_geom, f);
             l.push("f");
             l.push("Q");
@@ -1475,6 +1528,13 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
     }
     let mut outline = Lines::new();
     path_into(&mut outline, g, f);
+    // an outline with hidden edges fills whole and is stroked without them
+    let gaps = matches!(g, Geom::Path { hidden: Some(_), .. });
+    let mut visible = Lines::new();
+    if gaps {
+        stroke_into(&mut visible, g, f);
+    }
+    let edges = if gaps { &visible } else { &outline };
     if fill_colour.is_some() && item.holes.is_some() {
         l.append(&outline);
         for h in item.holes.iter().flatten() {
@@ -1482,7 +1542,16 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         }
         l.push("f*");
         if pen && !stroke_later {
+            l.append(edges);
+            l.push("S");
+        }
+    } else if gaps {
+        if fill_colour.is_some() {
             l.append(&outline);
+            l.push("f");
+        }
+        if pen && !stroke_later {
+            l.append(edges);
             l.push("S");
         }
     } else {
@@ -1499,7 +1568,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         if let Some(d) = &dash_op {
             l.push(d);
         }
-        l.append(&outline);
+        l.append(edges);
         l.push("S");
         l.push("Q");
     }
@@ -1844,9 +1913,41 @@ pub(crate) fn pts(v: &Value) -> Res<Vec<Pt>> {
     }
 }
 
+/// An OutlineCurves as the TypeScript hands it: {from, pieces: [{to, quad?, arc?}]}.
+fn curves(v: &Value) -> Res<Option<Box<OutlineCurves>>> {
+    if !truthy(v) {
+        return Ok(None);
+    }
+    let Value::Arr(list) = v.get("pieces") else { return Err(util::handed()) };
+    let pieces = list
+        .iter()
+        .map(|p| {
+            let (quad, arc) = (p.get("quad"), p.get("arc"));
+            let along = if truthy(quad) {
+                Along::Quad(pt(quad))
+            } else if truthy(arc) {
+                Along::Arc(CircleArc { centre: pt(arc.get("centre")), r: n(arc.get("r")), a0: n(arc.get("a0")), sweep: n(arc.get("sweep")) })
+            } else {
+                Along::Line
+            };
+            (pt(p.get("to")), along)
+        })
+        .collect();
+    Ok(Some(Box::new(OutlineCurves { from: pt(v.get("from")), pieces })))
+}
+
+fn hidden(v: &Value) -> Res<Option<Vec<f64>>> {
+    match v {
+        Value::Nums(a) => Ok(Some(a.clone())),
+        Value::Arr(a) => Ok(Some(a.iter().map(n).collect())),
+        Value::Undefined | Value::Null => Ok(None),
+        _ => Err(util::handed()),
+    }
+}
+
 fn geom(v: &Value) -> Res<Geom> {
     match v.get("kind") {
-        Value::Str(k) if k == "path" => Ok(Geom::Path { pts: pts(v.get("pts"))?, closed: truthy(v.get("closed")), fills: truthy(v.get("fills")) }),
+        Value::Str(k) if k == "path" => Ok(Geom::Path { pts: pts(v.get("pts"))?, closed: truthy(v.get("closed")), fills: truthy(v.get("fills")), curves: curves(v.get("curves"))?, hidden: hidden(v.get("hidden"))? }),
         Value::Str(k) if k == "arc" => Ok(Geom::Arc {
             c: pt(v.get("c")),
             rx: n(v.get("rx")),

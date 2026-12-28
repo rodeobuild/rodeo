@@ -28,14 +28,14 @@
 // R12 has no layouts: a sheet's objects go into model space as they always did.
 
 import { aciColor } from "./read.ts";
-import { textBaselines } from "@rodeo.build/vwx/geometry";
+import { edgeRuns, hiddenEdges, textBaselines } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 // insertOf runs its TypeScript body per instance (the module's op 152 is kept for its check; a call crosses for ~3 µs).
 // insertOf3d stays routed: its TypeScript measured no faster.
 import { type Insert3D, type InsertAt, insertOf3d, insertOfTs as insertOf, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
-import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
+import { type DxfGradient, type Loop, type PatternLineDxf, bentLoop, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
 import { hatchFamilies } from "@rodeo.build/vwx/hatchLines";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
@@ -1425,25 +1425,21 @@ export function emit(w: Writer, s: Shape, layer: string, ltype: string | null): 
     }
     case "line": {
       if (s.points.length < 2) return false;
-      const [a, b] = s.points;
-      start(w, "LINE", layer, ltype, "AcDbLine")
-        .pair(10, num(a.x)).pair(20, num(a.y)).pair(30, "0")
-        .pair(11, num(b.x)).pair(21, num(b.y)).pair(31, "0");
-      return true;
+      return line(w, s.points[0], s.points[1], layer, ltype);
     }
     case "rect":
-      return polyline(w, s.points, s.closed, layer, ltype);
+      return outline(w, s, layer, ltype);
     case "polygon": {
       // a rounded rectangle is its outline with a quarter-turn bulge at each corner, where its corners are round
       const rr = s.roundRect ? roundRectLoop(s.roundRect.corners, s.roundRect.rx, s.roundRect.ry) : null;
       if (rr) return polyline(w, rr.points, true, layer, ltype, rr.bulges);
-      return polyline(w, s.points, s.closed, layer, ltype);
+      return outline(w, s, layer, ltype);
     }
     case "polyline": {
-      // a smooth open polyline is one spline from 2000 on; R12 and the curves a spline can't say stay their points
-      const sp = w.ctx ? smoothSpline(s) : null;
+      // a smooth open polyline is one spline from 2000 on; R12 and the curves a spline can't say are bulges
+      const sp = w.ctx && !s.hidden ? smoothSpline(s) : null;
       if (sp) return spline(w, sp, layer, ltype);
-      return polyline(w, s.points, s.closed, layer, ltype);
+      return outline(w, s, layer, ltype);
     }
     case "arc":
       return arc(w, s, layer, ltype);
@@ -1452,6 +1448,31 @@ export function emit(w: Writer, s: Shape, layer: string, ltype: string | null): 
     default:
       return false;
   }
+}
+
+function line(w: Writer, a: Pt, b: Pt, layer: string, ltype: string | null): boolean {
+  start(w, "LINE", layer, ltype, "AcDbLine")
+    .pair(10, num(a.x)).pair(20, num(a.y)).pair(30, "0")
+    .pair(11, num(b.x)).pair(21, num(b.y)).pair(31, "0");
+  return true;
+}
+
+/**
+ * An outline as the pen draws it, its bends as bulges. Where some edges are not drawn (the joins between a hatch's strokes, the
+ * edge that joins a hole to its outline), each run between them is an entity of its own; with none drawn there is nothing to
+ * write, which leaves nothing out.
+ */
+function outline(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
+  const hidden = hiddenEdges(s);
+  if (hidden) {
+    for (const run of edgeRuns(s.points, hidden, s.closed)) {
+      if (run.points.length === 2) line(w, run.points[0], run.points[1], layer, ltype);
+      else polyline(w, run.points, run.closed, layer, ltype);
+    }
+    return true;
+  }
+  const bent = s.kind === "polyline" ? bentLoop(s) : null;
+  return bent ? polyline(w, bent.points, s.closed, layer, ltype, bent.bulges) : polyline(w, s.points, s.closed, layer, ltype);
 }
 
 /**

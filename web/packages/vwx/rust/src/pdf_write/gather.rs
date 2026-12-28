@@ -33,6 +33,7 @@ use super::write_draw::{self, blank_page, bbox, pts, Attrs, Clip, Data, DropShad
 use crate::affine::{apply_affine, compose_affine};
 use crate::bounds::{reached_bounds, union_bounds};
 use crate::dview;
+use crate::geometry::{hidden_edges, shape_curves};
 use crate::markers::{marker_paths, MarkerPath};
 use crate::held_doc::with_room_doc;
 use crate::model_doc::{with_doc, Doc};
@@ -356,10 +357,12 @@ fn geometry_of(s: &mut Shape) -> R<Option<Geom>> {
             if s.points.as_ref().map_or(0, |p| p.len()) < 2 {
                 return Ok(None);
             }
+            let curves = shape_curves(s).map(Box::new);
+            let hidden = hidden_edges(s);
             let points = s.points.take().unwrap_or_default();
             let rect = s.kind == "rect";
             let fills = rect || s.closed || (s.kind != "line" && points.len() > 2);
-            Ok(Some(Geom::Path { pts: points, closed: rect || s.closed, fills }))
+            Ok(Some(Geom::Path { pts: points, closed: rect || s.closed, fills, curves, hidden }))
         }
         "arc" => {
             let sweep = js::max(-360.0, js::min(360.0, s.sweep_angle.unwrap_or(0.0)));
@@ -629,7 +632,7 @@ fn plan_items(obj: Rec, m: Option<&Affine>, crop: &Option<Clip>, grayed: bool, l
             return;
         }
         items.push(Item {
-            geom: Geom::Path { pts: std::mem::take(pts), closed: false, fills: false },
+            geom: Geom::Path { pts: std::mem::take(pts), closed: false, fills: false, curves: None, hidden: None },
             attrs,
             grayed,
             layer: layer.to_string(),

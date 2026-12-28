@@ -3,6 +3,7 @@
 // Kept apart from shapes.ts, which has no canvas in it, so the maths can move into @rodeo.build/geom.
 
 import type { BBox, Pt, Shape } from "@rodeo.build/vwx";
+import { outlineCurves, pieceCubics } from "@rodeo.build/vwx/geometry";
 import { degToRad } from "@rodeo.build/geom/geom";
 import { arcRadii, bridgeEdges, edgesOf, handlesOf, isClosedShape, shapeBBox } from "@rodeo.build/geom/appShapes";
 
@@ -39,6 +40,19 @@ function buildPath(shape: Shape): Path2D | null {
     const pts = shape.points;
     if (pts.length < 2) return null;
     const path = new Path2D();
+    const curves = outlineCurves(shape);
+    if (curves) {
+      let at = curves.from;
+      path.moveTo(at.x, at.y);
+      for (const piece of curves.pieces) {
+        if (piece.quad) path.quadraticCurveTo(piece.quad.x, piece.quad.y, piece.to.x, piece.to.y);
+        else if (piece.arc) for (const [a, b, e] of pieceCubics(at, piece)) path.bezierCurveTo(a.x, a.y, b.x, b.y, e.x, e.y);
+        else path.lineTo(piece.to.x, piece.to.y);
+        at = piece.to;
+      }
+      if (isClosedShape(shape)) path.closePath();
+      return path;
+    }
     path.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
     if (isClosedShape(shape)) path.closePath();

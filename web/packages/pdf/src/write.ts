@@ -18,6 +18,7 @@ import { isNarrowFont } from "@rodeo.build/vwx/fonts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { type MarkerPath, markerPaths } from "@rodeo.build/vwx/markers";
 import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
+import { hiddenEdges, type OutlineCurves, outlineCurves, pieceCubics, edgeRuns } from "@rodeo.build/vwx/geometry";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
 import { callOnce } from "@rodeo.build/vwx/heldModel";
 import { placedPlanLines } from "@rodeo.build/vwx/planLines";
@@ -140,9 +141,13 @@ export interface PdfView {
   scale: number;
 }
 
-/** A shape reduced to what gets drawn, in world coordinates. `fills`: open polygons and polylines fill as if closed. */
+/**
+ * A shape reduced to what gets drawn, in world coordinates. `fills`: open polygons and polylines fill as if closed.
+ * `curves`: a polyline's bends as curves, drawn in place of its points; `hidden`: the points whose edge to the next one the
+ * pen leaves out (hiddenEdges).
+ */
 type Geom =
-  | { kind: "path"; pts: Pt[]; closed: boolean; fills: boolean }
+  | { kind: "path"; pts: Pt[]; closed: boolean; fills: boolean; curves?: OutlineCurves; hidden?: readonly number[] }
   | { kind: "arc"; c: Pt; rx: number; ry: number; a0: number; sweep: number; closed: boolean }
   | {
       kind: "text";
@@ -1114,14 +1119,19 @@ function geometryOf(s: Shape): Geom | null {
     case "line":
     case "rect":
     case "polygon":
-    case "polyline":
+    case "polyline": {
       if (s.points.length < 2) return null;
+      const curves = outlineCurves(s);
+      const hidden = hiddenEdges(s);
       return {
         kind: "path",
         pts: s.points,
         closed: s.kind === "rect" || s.closed,
         fills: s.kind === "rect" || s.closed || (s.kind !== "line" && s.points.length > 2),
+        ...(curves ? { curves } : {}),
+        ...(hidden ? { hidden } : {}),
       };
+    }
     case "arc": {
       const c = s.center;
       const sweep = Math.max(-360, Math.min(360, s.sweepAngle ?? 0));
@@ -1263,6 +1273,8 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   if (fillColour) ops.push(fillColour);
   if (dash) ops.push(`[${dash.map((d) => num(d)).join(" ")}] 0 d`);
   const outline = pathOps(g, f);
+  // an outline with hidden edges fills whole and is stroked without them
+  const edges = g.kind === "path" && g.hidden ? edgeOps(g.pts, g.hidden, g.closed, f) : outline;
   // a hatch's lines go between its ground and its outline, as the canvas draws them: the outline is then stroked after them
   const strokeLater = pen && over.length > 0;
   if (fillColour && item.holes) {
@@ -1271,7 +1283,16 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     pushAll(ops, item.holes.flatMap((h) => pathOps(h, f)));
     ops.push("f*");
     if (pen && !strokeLater) {
+      pushAll(ops, edges);
+      ops.push("S");
+    }
+  } else if (edges !== outline) {
+    if (fillColour) {
       pushAll(ops, outline);
+      ops.push("f");
+    }
+    if (pen && !strokeLater) {
+      pushAll(ops, edges);
       ops.push("S");
     }
   } else {
@@ -1280,7 +1301,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   }
   ops.push("Q");
   const stroke = strokeLater
-    ? ["q", ...clipOps(item.clip, f), ...(penAlpha < 1 || fillAlpha < 1 ? [`/${stateName(ctx, penAlpha, fillAlpha)} gs`] : []), `${num(width)} w`, `${penColour} RG`, ...(dash ? [`[${dash.map((d) => num(d)).join(" ")}] 0 d`] : []), ...outline, "S", "Q"].join("\n")
+    ? ["q", ...clipOps(item.clip, f), ...(penAlpha < 1 || fillAlpha < 1 ? [`/${stateName(ctx, penAlpha, fillAlpha)} gs`] : []), `${num(width)} w`, `${penColour} RG`, ...(dash ? [`[${dash.map((d) => num(d)).join(" ")}] 0 d`] : []), ...edges, "S", "Q"].join("\n")
     : null;
   const marks = pen && item.markers ? markerOps(item.markers, item.clip, f, ctx, penColour, width, penAlpha) : [];
   return [...under, ops.join("\n"), ...over, ...(stroke ? [stroke] : []), ...marks].join("\n");
@@ -1451,7 +1472,7 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
     if (g.kind === "text") pushAll(texts, textOps(g, f, ctx, false));
     else if (g.kind === "image") pushAll(filled, pathOps(boxOutline(g.box), f));
     else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) pushAll(filled, pathOps(counterClockwise(g), f));
-    else if (drawsPenTs(item.attrs)) pushAll(outlined, pathOps(g, f));
+    else if (drawsPenTs(item.attrs)) pushAll(outlined, g.kind === "path" && g.hidden ? edgeOps(g.pts, g.hidden, g.closed, f) : pathOps(g, f));
   }
   const ops = ["q", ...clipOps(items[i].clip, f)];
   ops.push(`1 0 0 1 ${num(v.x * f.k)} ${num(v.y * f.k)} cm`, `/${stateName(ctx, alpha, alpha)} gs`, `${colour} rg`, `${colour} RG`, "1 j", "1 J", "2 Tr");
@@ -1485,7 +1506,7 @@ function counterClockwise(g: Outline): Outline {
     const q = g.pts[(i + 1) % g.pts.length];
     area += p.x * q.y - q.x * p.y;
   }
-  return area < 0 ? { ...g, pts: [...g.pts].reverse() } : g;
+  return area < 0 ? { kind: "path", pts: [...g.pts].reverse(), closed: g.closed, fills: g.fills } : g;
 }
 
 /**
@@ -1677,8 +1698,33 @@ function pushAll(list: string[], items: readonly string[]): void {
 
 function pathOps(g: Outline, f: Frame): string[] {
   if (g.kind === "arc") return arcOps(g, f);
+  if (g.curves) return curveOps(g.curves, g.closed, f);
   const ops = g.pts.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`);
   if (g.closed) ops.push("h");
+  return ops;
+}
+
+/** An outline with its bends as Béziers. */
+function curveOps(curves: OutlineCurves, closed: boolean, f: Frame): string[] {
+  let at = curves.from;
+  const ops = [`${px(f, at.x)} ${py(f, at.y)} m`];
+  for (const piece of curves.pieces) {
+    if (piece.quad || piece.arc) {
+      for (const [a, b, e] of pieceCubics(at, piece)) ops.push(`${px(f, a.x)} ${py(f, a.y)} ${px(f, b.x)} ${py(f, b.y)} ${px(f, e.x)} ${py(f, e.y)} c`);
+    } else ops.push(`${px(f, piece.to.x)} ${py(f, piece.to.y)} l`);
+    at = piece.to;
+  }
+  if (closed) ops.push("h");
+  return ops;
+}
+
+/** The edges of an outline that are not hidden, each run of them a path of its own. */
+function edgeOps(pts: readonly Pt[], hidden: readonly number[], closed: boolean, f: Frame): string[] {
+  const ops: string[] = [];
+  for (const run of edgeRuns(pts, hidden, closed)) {
+    pushAll(ops, run.points.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`));
+    if (run.closed) ops.push("h");
+  }
   return ops;
 }
 

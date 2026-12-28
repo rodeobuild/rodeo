@@ -3,7 +3,7 @@
 // spline. Pure geometry, no file text, so the writer in dxf.ts can use them without a cycle.
 
 import { fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
-import { cubicControls } from "@rodeo.build/vwx/geometry";
+import { cubicControls, outlineCurves } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, FillMapping, GradientStop, Pt, Shape } from "@rodeo.build/vwx/types";
 import type { DxfSource } from "./dxfGather.ts";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
@@ -24,6 +24,8 @@ export interface Loop {
 const QUARTER_BULGE = Math.tan(Math.PI / 8);
 /** An ellipse's outline is sampled at this many points (DXF has no ellipse loop in a hatch boundary here). */
 const ELLIPSE_STEPS = 64;
+/** A smooth bend is written as this many arcs, end to end. */
+const BEND_ARCS = 8;
 
 /**
  * The solid colour an object's fill is drawn in, as CSS, or null when this writer can't make it solid. A
@@ -64,6 +66,8 @@ export function fillLoops(s: Shape): Loop[] | null {
   }
   if (s.kind !== "rect" && s.kind !== "polygon" && s.kind !== "polyline") return null;
   const rings = ringsOf(s.points);
+  const bent = rings.length === 1 ? bentLoop(s) : null;
+  if (bent) return [bent];
   const areas = rings.map((r) => Math.abs(areaOf(r)));
   const largest = areas.indexOf(Math.max(...areas));
   return rings.map((r, i) => ({ points: r, bulges: r.map(() => 0), outer: i === largest }));
@@ -84,6 +88,39 @@ export function roundRectLoop(corners: readonly Pt[], rx: number, ry: number): L
     points.push(along(c, corners[(k + 3) % 4], rx), along(c, corners[(k + 1) % 4], rx));
     bulges.push(QUARTER_BULGE, 0);
   }
+  return { points, bulges, outer: true };
+}
+
+/**
+ * A polyline that bends as vertices and bulges (outlineCurves): an arc or a rounded corner is one bulge, and a smooth bend is
+ * eight arcs, each turning as far as the bend turns over its part. Null for a polyline of straight edges only.
+ */
+export function bentLoop(s: Shape): Loop | null {
+  const curves = outlineCurves(s);
+  if (!curves) return null;
+  const points: Pt[] = [];
+  const bulges: number[] = [];
+  const add = (p: Pt, bulge: number): void => {
+    points.push(p);
+    bulges.push(bulge);
+  };
+  let at = curves.from;
+  for (const { to, quad, arc } of curves.pieces) {
+    if (quad) {
+      const [a, q] = [at, quad];
+      // the way the bend goes at t, and the point there
+      const way = (t: number): Pt => ({ x: (1 - t) * (q.x - a.x) + t * (to.x - q.x), y: (1 - t) * (q.y - a.y) + t * (to.y - q.y) });
+      for (let i = 0; i < BEND_ARCS; i++) {
+        const t = i / BEND_ARCS;
+        const [u, v] = [way(t), way((i + 1) / BEND_ARCS)];
+        const turn = Math.atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y);
+        const p = i === 0 ? a : { x: (1 - t) * (1 - t) * a.x + 2 * t * (1 - t) * q.x + t * t * to.x, y: (1 - t) * (1 - t) * a.y + 2 * t * (1 - t) * q.y + t * t * to.y };
+        add(p, Math.tan(turn / 4));
+      }
+    } else add(at, arc ? Math.tan(arc.sweep / 4) : 0);
+    at = to;
+  }
+  if (!s.closed || at.x !== curves.from.x || at.y !== curves.from.y) add(at, 0);
   return { points, bulges, outer: true };
 }
 
