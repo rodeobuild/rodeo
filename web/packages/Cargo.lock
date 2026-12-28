@@ -54,6 +54,7 @@ name = "rodeo-alembic"
 version = "0.1.0"
 dependencies = [
  "rodeo-format",
+ "rodeo-subdiv",
 ]
 
 [[package]]

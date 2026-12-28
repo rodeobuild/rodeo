@@ -1425,7 +1425,7 @@ impl<'a> Scene<'a> {
         for (f, &c) in counts.iter().enumerate() {
             let start = at;
             at += c;
-            if polys[f].is_empty() {
+            if polys[f].is_empty() || c.fract() != 0.0 {
                 continue;
             }
             let ring: Option<Vec<usize>> = (0..c as usize)

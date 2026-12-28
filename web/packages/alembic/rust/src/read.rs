@@ -5,6 +5,7 @@
 //! its text is decoded as TextDecoder does (rodeo_format::js::decode_utf8).
 
 use crate::flat::Faces;
+use rodeo_subdiv::{sharp_runs, smooth_levels, subdivide, Mesh, SMOOTH_MAX_FACES};
 use rodeo_format::js::{self, decode_utf8};
 use rodeo_format::{Obj, Value};
 use std::collections::HashMap;
@@ -229,7 +230,8 @@ struct Walk<'a> {
     objects: f64,
     schemas: Counts,
     animated: Vec<String>,
-    subds: u64,
+    /// the faces the file's smoothed SubDs may still have
+    room: f64,
 }
 
 /// `hinted` in read.ts: an unsigned value of the hint's size (0 a byte, 1 a short, 2 a long).
@@ -674,7 +676,80 @@ fn xform_of(w: &mut Walk, props: Option<&Compound>, name: &str) -> Result<(Mat, 
     Ok((local_matrix(w, op_bytes, &val_nums, name), inherits))
 }
 
-/// A PolyMesh or SubD object's cage, placed by `world` and fan-triangulated, as parts.
+/// read.ts's smoothed: a SubD's cage subdivided, as new points, face indices and face counts, with the cage's faces
+/// that were left out; None when the cage is to be drawn.
+#[allow(clippy::type_complexity)]
+fn smoothed(w: &mut Walk, geom: &Compound, placed: &[f64], np: usize, idx: &[f64], cnt: &[f64]) -> Result<Option<(Vec<f64>, usize, Vec<f64>, Vec<f64>, u64)>, String> {
+    let list = |w: &Walk, name: &str| -> Result<Vec<f64>, String> {
+        Ok(match prop(w, geom, name)? {
+            Some(p) if p.h.ptype == 2 => array_values(w, &p)?.unwrap_or_default(),
+            _ => Vec::new(),
+        })
+    };
+    let mut faces: Vec<Vec<usize>> = Vec::new();
+    let mut bad = 0u64;
+    let mut o = 0.0f64;
+    for &c in cnt {
+        if c < 0.0 || o + c > idx.len() as f64 {
+            bad += 1;
+            break;
+        }
+        let mut ring: Vec<usize> = Vec::new();
+        let mut k = 0.0f64;
+        while k < c {
+            if let Some(v) = at_index(idx, o + k).filter(|v| v.fract() == 0.0 && *v >= 0.0 && *v < np as f64) {
+                ring.push(v as usize);
+            }
+            k += 1.0;
+        }
+        if c >= 3.0 && ring.len() as f64 == c {
+            faces.push(ring);
+        } else {
+            bad += 1;
+        }
+        o += c;
+    }
+    let catmull = match prop(w, geom, ".scheme")? {
+        Some(p) if p.h.ptype == 1 => scalar_bytes(w, &p)?.is_none_or(|b| b == b"catmull-clark" || b == b"catmull-clark\0"),
+        _ => true,
+    };
+    let sides: usize = faces.iter().map(|f| f.len()).sum();
+    let levels = if catmull { smooth_levels(sides as f64, 2.0, w.room) } else { 0.0 };
+    if levels == 0.0 {
+        if sides > 0 {
+            w.skipped.inc("smooth mesh kept as its cage");
+        }
+        return Ok(None);
+    }
+    w.room -= sides as f64 * 4f64.powf(levels - 1.0);
+    let boundary = match prop(w, geom, ".interpolateBoundary")? {
+        Some(p) if p.h.ptype == 1 => scalar_bytes(w, &p)?.and_then(|b| b.first().copied()),
+        _ => None,
+    };
+    let (creases, corners) = sharp_runs(
+        &list(w, ".creaseIndices")?,
+        &list(w, ".creaseLengths")?,
+        &list(w, ".creaseSharpnesses")?,
+        &list(w, ".cornerIndices")?,
+        &list(w, ".cornerSharpnesses")?,
+    );
+    let mesh = Mesh {
+        points: (0..np).map(|i| [placed[3 * i], placed[3 * i + 1], placed[3 * i + 2]]).collect(),
+        faces,
+        creases,
+        corners,
+        keep_corners: boundary != Some(2),
+        uvs: None,
+        from: Vec::new(),
+    };
+    let fine = subdivide(&mesh, levels);
+    let out: Vec<f64> = fine.points.iter().flatten().copied().collect();
+    let new_idx = fine.faces.iter().flatten().map(|&v| v as f64).collect();
+    let new_cnt = fine.faces.iter().map(|f| f.len() as f64).collect();
+    Ok(Some((out, fine.points.len(), new_idx, new_cnt, bad)))
+}
+
+/// A PolyMesh or SubD object, placed by `world` and fan-triangulated, as parts.
 fn mesh_of(
     w: &mut Walk,
     props: Option<&Compound>,
@@ -682,6 +757,7 @@ fn mesh_of(
     world: Mat,
     top_name: &str,
     reverse: bool,
+    subd: bool,
 ) -> Result<(), String> {
     let g = match props {
         Some(p) => prop(w, p, ".geom")?,
@@ -711,14 +787,14 @@ fn mesh_of(
     let pts = array_values(w, &p_prop)?;
     let idx = array_values(w, &fi)?;
     let cnt = array_values(w, &fc)?;
-    let (pts, idx, cnt) = match (pts, idx, cnt) {
+    let (pts, mut idx, mut cnt) = match (pts, idx, cnt) {
         (Some(p), Some(i), Some(c)) => (p, i, c),
         _ => {
             w.warnings.push(format!("{name}: its geometry arrays are not readable"));
             return Ok(());
         }
     };
-    let np = pts.len() / 3;
+    let mut np = pts.len() / 3;
     let mut placed = vec![0.0f64; np * 3];
     for i in 0..np {
         let [x, y, z] = place(&world, pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
@@ -728,10 +804,15 @@ fn mesh_of(
     }
     // A mirrored placement turns the faces inside out, so its order is flipped back.
     let flip = reverse != (det3(&world) < 0.0);
-    let np_f = np as f64;
     let mut faces = Faces::new();
     let mut o = 0.0f64;
     let mut bad = 0u64;
+    if subd {
+        if let Some(fine) = smoothed(w, &geom, &placed, np, &idx, &cnt)? {
+            (placed, np, idx, cnt, bad) = fine;
+        }
+    }
+    let np_f = np as f64;
     for f in 0..cnt.len() {
         let c = cnt[f];
         if c < 0.0 || o + c > idx.len() as f64 {
@@ -862,10 +943,7 @@ fn act(
             if !visible_now {
                 w.skipped.inc("hidden mesh");
             } else {
-                if kind == Kind::SubD {
-                    w.subds += 1;
-                }
-                mesh_of(w, props, &h.name, parent_world, top_name, reverse)?;
+                mesh_of(w, props, &h.name, parent_world, top_name, reverse, kind == Kind::SubD)?;
             }
         }
         Kind::Skip => {
@@ -1037,7 +1115,7 @@ fn read_archive(bytes: &[u8]) -> Result<(Value, Value), String> {
         objects: 0.0,
         schemas: Counts::default(),
         animated: Vec::new(),
-        subds: 0,
+        room: SMOOTH_MAX_FACES,
     };
     if let Some(top) = o.group_of(root, 2.0)? {
         visit(&mut w, top, "", IDENTITY, None, 0, REVERSE_FACES, true)?;
@@ -1061,14 +1139,6 @@ fn read_archive(bytes: &[u8]) -> Result<(Value, Value), String> {
         );
         w.warnings.push(msg);
     }
-    if w.subds > 0 {
-        w.warnings.push(format!(
-            "{} SubD object{} read as their cage, not subdivided",
-            w.subds,
-            if w.subds == 1 { "" } else { "s" }
-        ));
-    }
-
     let Walk { parts, skipped, warnings, objects, schemas, .. } = w;
     let mut file = Obj::new().set("parts", Value::Arr(parts)).set("skipped", skipped.to_value());
     if !warnings.is_empty() {

@@ -373,11 +373,20 @@ function throwsWith(f: () => unknown, text: RegExp): boolean {
   check(shown.parts.length === 1, "visibility 1 under a hidden parent: shown");
 }
 
-// A SubD object is read as its cage, with a warning.
+// A SubD object is subdivided two levels: a cube's 6 faces become 96, its corner drawn in to 55/108 of where it was.
+// A crease of sharpness 10 round a face keeps it flat, and another scheme keeps the cage, counted.
 {
   const sub = cubeMesh("box", "AbcGeom_SubD_v1");
-  const f = readAbcInfo(archive(xform("sd_xf", [], [sub]))).file;
-  check(f.parts.length === 1 && (f.warnings ?? []).some((w) => /SubD/.test(w)), "SubD: read as its cage, warned");
+  const bytes = archive(xform("sd_xf", [], [sub]));
+  const f = readAbcInfo(bytes).file;
+  const cage = readAbcInfo(archive(xform("sd_xf", [], [cubeMesh("box")]))).file;
+  check(triCount(f.parts) === 192 && triCount(cage.parts) === 12, `SubD: 192 triangles (got ${triCount(f.parts)})`);
+  const reach = (p: typeof f.parts): number => Math.max(...p.flatMap((x) => Array.from(x.xyz, Math.abs)));
+  check(Math.abs(reach(cage.parts) - reach(f.parts)) > 1e-3, `SubD: drawn inside its cage (${reach(f.parts)} of ${reach(cage.parts)})`);
+  const loop = cubeMesh("box", "AbcGeom_SubD_v1");
+  (loop.props![0] as PropSpec).children!.push({ name: ".scheme", ptype: 1, pod: 12, extent: 1, samples: [{ data: new TextEncoder().encode("loop") }] });
+  const kept = readAbcInfo(archive(xform("sd_xf", [], [loop]))).file;
+  check(triCount(kept.parts) === 12 && kept.skipped["smooth mesh kept as its cage"] === 1, `SubD: another scheme stays its cage (${triCount(kept.parts)})`);
 }
 
 // Refusals: HDF5 (Alembic 1.0 to 1.1), an unfinished file, and a file that is not Alembic.
@@ -409,8 +418,8 @@ if (!existsSync(samples)) {
     "unity/twoTriangles_facesetOrder_1f_24fps.abc": { parts: 1, tris: 2, bounds: [0, 0, 0, 1, 1, 1] },
     "unity/tri_weirdnormals_1f.abc": { parts: 1, tris: 1 },
     "unity/triangleRigged_asymetricalVertexTransform_24fps_2f.abc": { parts: 1, tris: 1 },
-    "unity/staticSubdTest.abc": { parts: 1, tris: 192 },
-    "unity/deformingSubdTest.abc": { parts: 1, tris: 192 },
+    "unity/staticSubdTest.abc": { parts: 1, tris: 3072 },
+    "unity/deformingSubdTest.abc": { parts: 1, tris: 3072 },
     "unity/singleCurve.abc": { parts: 0 },
     "ofx/example-read-sample_ogawa.abc": { parts: 0 },
     "alembic-repo/bad_strings_ogawa.abc": { parts: 0 },

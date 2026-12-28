@@ -17,6 +17,7 @@
 //   (matrix order and rotation sense), IXform.cpp, IPolyMesh.cpp, ISubD.cpp (property names)
 // Read as the file itself gives it: Ogawa is little-endian, so a data block is read in place, never copied.
 
+import { SMOOTH_MAX_FACES, sharpRuns, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
 import { FacesBuilder } from "@rodeo.build/format";
 
@@ -195,7 +196,8 @@ interface Walk {
   objects: number;
   schemas: Record<string, number>;
   animated: string[];
-  subds: string[];
+  /** the faces the file's smoothed SubDs may still have */
+  room: number;
 }
 
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
@@ -498,8 +500,63 @@ function xformOf(w: Walk, props: Compound | undefined, name: string): { local: M
   return { local: localMatrix(w, opBytes, valNums, name), inherits };
 }
 
-/** A PolyMesh or SubD object's cage, placed by `world` and fan-triangulated, as parts. */
-function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, topName: string, reverse: boolean): void {
+/**
+ * A SubD's cage subdivided two levels (Alembic names none), as new points, face indices and face counts, with the
+ * cage's faces that were left out; null for another scheme than Catmull-Clark, or past the file's face budget, when the
+ * cage is drawn and counted.
+ */
+function smoothed(w: Walk, geom: Compound, placed: Float64Array, np: number, idx: ArrayLike<number>, cnt: ArrayLike<number>): { placed: Float64Array; np: number; idx: Float64Array; cnt: Float64Array; bad: number } | null {
+  const list = (name: string): ArrayLike<number> => {
+    const p = prop(w, geom, name);
+    return (p?.h.ptype === 2 ? arrayValues(w, p) : undefined) ?? [];
+  };
+  const one = (name: string): Uint8Array | undefined => {
+    const p = prop(w, geom, name);
+    return p?.h.ptype === 1 ? scalarBytes(w, p) : undefined;
+  };
+  const faces: number[][] = [];
+  let bad = 0;
+  let o = 0;
+  for (let f = 0; f < cnt.length; f++) {
+    const c = cnt[f];
+    if (c < 0 || o + c > idx.length) { bad++; break; }
+    const ring: number[] = [];
+    for (let k = 0; k < c; k++) if (Number.isInteger(idx[o + k]) && idx[o + k] >= 0 && idx[o + k] < np) ring.push(idx[o + k]);
+    if (c >= 3 && ring.length === c) faces.push(ring);
+    else bad++;
+    o += c;
+  }
+  const scheme = one(".scheme");
+  const sides = faces.reduce((n, f) => n + f.length, 0);
+  // a string is written with its closing zero
+  const catmull = !scheme || /^catmull-clark\0?$/.test(text(scheme));
+  const levels = catmull ? smoothLevels(sides, 2, w.room) : 0;
+  if (!levels) {
+    if (sides) w.skipped["smooth mesh kept as its cage"] = (w.skipped["smooth mesh kept as its cage"] ?? 0) + 1;
+    return null;
+  }
+  w.room -= sides * 4 ** (levels - 1);
+  const points: number[][] = [];
+  for (let i = 0; i < np; i++) points.push([placed[3 * i], placed[3 * i + 1], placed[3 * i + 2]]);
+  const boundary = one(".interpolateBoundary");
+  const fine = subdivideMesh(
+    {
+      points,
+      faces,
+      ...sharpRuns(list(".creaseIndices"), list(".creaseLengths"), list(".creaseSharpnesses"), list(".cornerIndices"), list(".cornerSharpnesses")),
+      // 2 is "edge only", which rounds the border's corners
+      keepCorners: !(boundary && boundary[0] === 2),
+      uvs: null,
+    },
+    levels,
+  );
+  const out = new Float64Array(fine.points.length * 3);
+  fine.points.forEach((p, i) => out.set(p, 3 * i));
+  return { placed: out, np: fine.points.length, idx: Float64Array.from(fine.faces.flat()), cnt: Float64Array.from(fine.faces, (f) => f.length), bad };
+}
+
+/** A PolyMesh or SubD object, placed by `world` and fan-triangulated, as parts. */
+function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, topName: string, reverse: boolean, subd: boolean): void {
   const g = props && prop(w, props, ".geom");
   if (!g || g.h.ptype !== 0) {
     w.warnings.push(`${name}: no geometry (.geom) to read`);
@@ -515,14 +572,14 @@ function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, 
   }
   if (P.h.next > 1) w.animated.push(name);
   const pts = arrayValues(w, P);
-  const idx = arrayValues(w, fi);
-  const cnt = arrayValues(w, fc);
+  let idx = arrayValues(w, fi);
+  let cnt = arrayValues(w, fc);
   if (!pts || !idx || !cnt) {
     w.warnings.push(`${name}: its geometry arrays are not readable`);
     return;
   }
-  const np = Math.floor(pts.length / 3);
-  const placed = new Float64Array(np * 3);
+  let np = Math.floor(pts.length / 3);
+  let placed = new Float64Array(np * 3);
   for (let i = 0; i < np; i++) {
     const [x, y, z] = place(world, pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
     placed[3 * i] = x; placed[3 * i + 1] = y; placed[3 * i + 2] = z;
@@ -530,8 +587,10 @@ function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, 
   // A mirrored placement turns the faces inside out, so its order is flipped back.
   const flip = reverse !== (det3(world) < 0);
   const faces = new FacesBuilder();
-  let o = 0;
   let bad = 0;
+  const fine = subd ? smoothed(w, geom, placed, np, idx, cnt) : null;
+  if (fine) ({ placed, np, idx, cnt, bad } = fine);
+  let o = 0;
   for (let f = 0; f < cnt.length; f++) {
     const c = cnt[f];
     if (c < 0 || o + c > idx.length) { bad++; break; }
@@ -607,8 +666,7 @@ function visit(w: Walk, group: number, parentPath: string, parentWorld: Mat, top
         if (!visibleNow) {
           w.skipped["hidden mesh"] = (w.skipped["hidden mesh"] ?? 0) + 1;
         } else {
-          if (kind === "subd") w.subds.push(path);
-          meshOf(w, props, h.name, parentWorld, topName, reverse);
+          meshOf(w, props, h.name, parentWorld, topName, reverse, kind === "subd");
         }
       } else if (kind === "skip") {
         const label = skipLabel(schema);
@@ -676,7 +734,7 @@ function readArchive(bytes: Uint8Array): AbcRead {
   }
 
   const w: Walk = {
-    o, meta, parts: [], skipped: Object.create(null) as Record<string, number>, warnings: [], objects: 0, schemas: Object.create(null) as Record<string, number>, animated: [], subds: [],
+    o, meta, parts: [], skipped: Object.create(null) as Record<string, number>, warnings: [], objects: 0, schemas: Object.create(null) as Record<string, number>, animated: [], room: SMOOTH_MAX_FACES,
   };
   const top = o.groupOf(root, 2);
   if (top !== undefined) visit(w, top, "", IDENTITY, undefined, 0, REVERSE_FACES, true);
@@ -685,7 +743,6 @@ function readArchive(bytes: Uint8Array): AbcRead {
     const names = [...new Set(w.animated)];
     w.warnings.push(`${names.length} animated object${names.length === 1 ? "" : "s"} read at their first frame: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", ..." : ""}`);
   }
-  if (w.subds.length) w.warnings.push(`${w.subds.length} SubD object${w.subds.length === 1 ? "" : "s"} read as their cage, not subdivided`);
 
   const file: MeshModel = { parts: w.parts, skipped: w.skipped };
   if (w.warnings.length) file.warnings = w.warnings;

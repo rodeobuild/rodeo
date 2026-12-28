@@ -1249,7 +1249,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     for (let f = 0; f < counts.length; f++) {
       const ring = polys[f].length ? idx.slice(at, at + counts[f]) : [];
       at += counts[f];
-      if (!ring.length || !ring.every((v) => Number.isInteger(v) && v >= 0)) continue;
+      if (!Number.isInteger(counts[f]) || !ring.length || !ring.every((v) => Number.isInteger(v) && v >= 0)) continue;
       of.push(f);
       faces.push(ring);
     }
