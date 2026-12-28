@@ -19,7 +19,7 @@ export const SEND_EXTENSIONS: readonly string[] = [
   "f3d", "fbx", "fcstd", "gbxml", "gdtf", "geo", "glb", "gltf", "gml", "hgl", "hpg", "hpgl", "i3dm", "ics", "ifc",
   "ifcjson", "ifcxml", "ifczip", "iges", "igs", "ipt", "jt", "kmz", "landxml", "las", "laz", "lwo", "ma", "max", "mb",
   "ms3d", "mvr", "ndw", "nwc", "nwd", "obj", "off", "par", "pla", "plasticity", "pln", "plt", "ply", "pnts", "prt", "psm",
-  "pvz", "rodeo", "rvm", "rvt", "sab", "sat", "sh3d", "shapr", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp",
+  "pvz", "rodeo", "rvm", "rvt", "sab", "sat", "scad", "sh3d", "shapr", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp",
   "stpz", "tpl", "u3d", "usd", "usda", "usdc", "usdz", "vox", "vwx", "wmf", "wrl", "wrz", "x", "x3d", "x3dv", "x3dz",
   "x_b", "x_t", "xmt_bin", "xmt_txt", "zae",
 ];

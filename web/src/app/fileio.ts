@@ -69,6 +69,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "AVEVA plant model", accept: { "application/octet-stream": [".rvm", ".att"] } },
   { description: "Cinema 4D scene", accept: { "application/octet-stream": [".c4d"] } },
   { description: "Alembic archive", accept: { "application/octet-stream": [".abc"] } },
+  { description: "OpenSCAD script", accept: { "text/plain": [".scad"] } },
   { description: "OFF mesh", accept: { "application/octet-stream": [".off"] } },
   { description: "AC3D model", accept: { "application/octet-stream": [".ac", ".acc"] } },
   { description: "DirectX mesh", accept: { "application/octet-stream": [".x"] } },

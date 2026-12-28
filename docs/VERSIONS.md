@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 343 versions of 80 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 344 versions of 81 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -87,6 +87,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [3MF](#3mf-3mf) | 1 | 1 ✅ | 1 ✅ |
 | [VRML and X3D](#vrml-and-x3d-wrl-wrz-x3d-x3dv-x3dz) | 4 | 4 🟡❔ | ⬜ |
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
+| [OpenSCAD](#openscad-scad) | 1 | 1 ✅ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | 1 🟡❔ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
 | [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | 1 ✅ |
@@ -827,6 +828,12 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | AMF 1.1 | <amf | 2013 | 🟡 | ⬜ |  | 11 assimp files and Slic3r's read, zipped or plain; textures and curved triangles left out |
+
+### OpenSCAD (.scad)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| OpenSCAD 2021.01 language | none: a text script, known by its name |  | ✅ | ⬜ |  | run by the package's own interpreter into one solid per top-level object; text(), import(), surface(), include and use are left out and counted; minkowski only of convex shapes |
 
 ### 3D PDF (.u3d, .prc)
 

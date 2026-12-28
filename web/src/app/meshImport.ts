@@ -73,7 +73,7 @@ import { placeCorners, type CornerPlacing } from "@rodeo.build/geom/meshPlace";
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf" | "mvr";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "scad" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf" | "mvr";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -149,6 +149,7 @@ const FORMAT_NAME: Record<Format, string> = {
   native: "CAD",
   wrl: "VRML or X3D",
   amf: "AMF",
+  scad: "OpenSCAD",
   landxml: "LandXML",
   citygml: "CityGML",
   cityjson: "CityJSON",
@@ -200,6 +201,7 @@ const A_FORMAT: Record<Format, string> = {
   native: "a CAD",
   wrl: "a VRML or X3D",
   amf: "an AMF",
+  scad: "an OpenSCAD",
   landxml: "a LandXML",
   citygml: "a CityGML",
   cityjson: "a CityJSON",
@@ -251,6 +253,7 @@ const ACCEPT: Record<Format, string> = {
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt,.par,.psm,.catpart,.ics,.ad_prt,.ad_smp,.eprt,.pvz,.x_t,.x_b,.xmt_txt,.xmt_bin,.shapr,.plasticity",
   wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,.tga,model/vrml,model/x3d+xml",
   amf: ".amf",
+  scad: ".scad",
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
   landxml: ".xml,.landxml",
   citygml: ".gml,.xml,.citygml",
@@ -309,6 +312,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   // an X3D binary file is refused by the reader, saying so
   ["wrl", /\.(wrl|wrz|x3d|x3dv|x3dz|x3db)$/i],
   ["amf", /\.amf$/i],
+  ["scad", /\.scad$/i],
   ["landxml", /\.landxml$/i],
   ["citygml", /\.(gml|citygml)$/i],
   // a CityJSON file named plain .json is known by its "type" (app.ts drop, read.ts sniff)

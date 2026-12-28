@@ -25,6 +25,7 @@ import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
 import { brepSpec, igesSpec, stepSpec } from "@rodeo.build/step/info";
 import { amfSpec } from "@rodeo.build/amf/info";
+import { scadSpec } from "@rodeo.build/scad/info";
 import { directxSpec } from "@rodeo.build/directx/info";
 import { dgnSpec } from "@rodeo.build/dgn/info";
 import { dwfSpec } from "@rodeo.build/dwf/info";
@@ -84,6 +85,7 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   alibre: alibreSpec,
   allplan: allplanSpec,
   amf: amfSpec,
+  scad: scadSpec,
   bcf: bcfSpec,
   blend: blendSpec,
   brep: brepSpec,

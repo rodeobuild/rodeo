@@ -57,6 +57,7 @@
       { "ext": ["rvt", "rfa", "rte", "rft"], "name": "Revit project or family", "description": "Revit project or family", "role": "Viewer", "rank": "Alternate" },
       { "ext": ["pln", "pla", "tpl"], "name": "Archicad project", "description": "Archicad project", "role": "Viewer", "rank": "Alternate" },
       { "ext": ["gltf", "kmz", "usd", "usda", "usdc", "3mf", "blend"], "name": "Other 3D model", "description": "Other 3D model", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["scad"], "name": "OpenSCAD script", "description": "OpenSCAD script", "role": "Viewer", "rank": "Alternate" },
       { "ext": ["sldprt", "ipt", "fcstd", "f3d", "prt"], "name": "CAD part", "description": "CAD part file", "role": "Viewer", "rank": "Alternate" },
       { "ext": ["csv", "tsv", "dif", "slk", "sylk", "xlsx", "xlsm"], "name": "Spreadsheet", "description": "Spreadsheet or worksheet", "role": "Viewer", "rank": "Alternate" },
       { "ext": ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif"], "name": "Picture", "description": "Picture", "role": "Viewer", "rank": "Alternate" }
