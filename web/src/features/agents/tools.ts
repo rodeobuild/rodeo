@@ -38,6 +38,7 @@ import { placeParts } from "@rodeo.build/agent/place";
 import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
 import { startAgentWasm } from "./agentWasm.ts";
 import { scriptFailure } from "./scriptFailure.ts";
+import { runEdits } from "./editBatch.ts";
 
 export interface OutFile {
   readonly name: string;
@@ -438,7 +439,7 @@ function callSession(s: EditSession, method: string, a: unknown[]): unknown {
   if (method === "edit.batch") {
     const steps = a[0];
     if (!Array.isArray(steps)) throw new TypeError("openvwx.edit.batch takes a list of [method, ...args] steps");
-    return plain(s.batch(() => (steps as unknown[][]).map((step) => callEdit(s, String(step[0]), step.slice(1)))));
+    return plain(s.batch(() => runEdits(steps as unknown[][], (step) => callEdit(s, String(step[0]), step.slice(1)))));
   }
   if (method.startsWith("edit.")) return plain(callEdit(s, method.slice(5), a));
   throw new Error(`openvwx.${method} isn't a read or an edit`);
@@ -906,7 +907,7 @@ const TOOLS: Tool[] = [
       if (!Array.isArray(steps) || !steps.every(Array.isArray)) throw new Error("steps is a list of [method, ...args] lists");
       const s = session(ctx);
       for (const step of steps as unknown[][]) if (!editMethods().includes(String(step[0]))) throw new Error(`edit.${String(step[0])} isn't an edit`);
-      const results = s.batch(() => (steps as unknown[][]).map((step) => callEdit(s, String(step[0]), step.slice(1))));
+      const results = s.batch(() => runEdits(steps as unknown[][], (step) => callEdit(s, String(step[0]), step.slice(1))));
       return { text: toText(results) };
     },
   },
