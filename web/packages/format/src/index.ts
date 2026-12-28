@@ -3,7 +3,7 @@
 // No dependencies but earcut, and no DOM: it runs the same in a browser, a worker, Node, Deno or Bun.
 
 export { head, versionRow, type FormatLib, type FormatSpec, type ReadOptions, type Support, type VersionRow, type WriteOptions } from "./contract.ts";
-export type { MeshCloud, MeshLight, MeshLine, MeshModel, MeshPart, MeshPartDraft, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
+export type { MeshCloud, MeshLight, MeshLine, MeshModel, MeshPart, MeshPartDraft, MeshSection, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
 export { CLOUD_POINTS_MAX, cloudStride } from "./mesh.ts";
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelPoints, ModelSymbol } from "./scene.ts";
 export { FacesBuilder, cornerCount, faceAt, faceCount, faceUvsAt, facesOf, facesOfMaybe, flatFaces, flatPart, flatUvs, uvsOf, uvsOfPart, type FlatFaces, type FlatUvs } from "./flatFaces.ts";

@@ -296,7 +296,7 @@ check(!!loose[1].color && near(loose[1].color.r, 1) && loose[1].name === "Red", 
 const sk = read.skipped;
 check(sk["hidden face"] === 6, `the hidden instance's faces left out (${sk["hidden face"]})`);
 check(
-  sk.text === undefined && sk["endless guide line"] === 1 && sk.dimension === undefined && sk["section plane not upright"] === 1 && sk["section plane"] === undefined && !sk.line && !sk.guide && !sk.image,
+  sk.text === undefined && sk["endless guide line"] === 1 && sk.dimension === undefined && sk["section plane not upright"] === undefined && read.sections?.length === 1 && sk["section plane"] === undefined && !sk.line && !sk.guide && !sk.image,
   `an endless guide line counted once, the plan dimension drawn, the upright-less section plane counted (${JSON.stringify(sk)})`,
 );
 // the plan dimension is drawn as its own group, in plan
@@ -394,7 +394,7 @@ sec.addSectionPlane([10, 0, 0], [1, 0, 0], { hidden: true });
 sec.addSectionPlane([0, 0, 5], [0, 0, 1]);
 const secRead = parseSkp(sec.toBytes());
 const marks = secRead.tree!.top.groups.filter((g) => g.name === "Section plane");
-check(marks.length === 1 && secRead.skipped["hidden section plane"] === 1 && secRead.skipped["section plane not upright"] === 1, `one upright section plane drawn, the hidden one and the level one counted (${JSON.stringify(secRead.skipped)})`);
+check(marks.length === 1 && secRead.skipped["hidden section plane"] === 1 && secRead.skipped["section plane not upright"] === undefined && secRead.sections?.length === 1, `one upright section plane drawn, the hidden one counted, the level one a section (${JSON.stringify(secRead.skipped)})`);
 const ms = marks[0]?.shapes ?? [];
 const cut = lineEnds(ms[0]?.shape);
 check(!!cut && near(cut[0], 1270) && near(cut[1], 0) && near(cut[2], 1270) && near(cut[3], 2032), `the plane is a line across the sheet at x 50 in, from y 0 to y 80 in (${cut})`);
@@ -874,6 +874,19 @@ const inParts = shellOf("In");
 check(inParts.reduce((n, p) => n + faceCount(p), 0) === 6 && inParts.length > 0 && inParts.every((p) => !!p.color && near(p.color.r, 1) && near(p.color.g, 0)), `a closed box backs out, back-only paint: its back is seen, so it takes the back paint (${inParts.map((p) => JSON.stringify(p.color))})`);
 const paintedParts = shellOf("Painted");
 check(paintedParts.reduce((n, p) => n + faceCount(p), 0) === 6 && paintedParts.length > 0 && paintedParts.every((p) => !!p.color && near(p.color.b, 1) && near(p.color.r, 0)), `a closed box fronts out inside a painted instance, back-only paint: it takes the instance's paint (${paintedParts.map((p) => JSON.stringify(p.color))})`);
+
+// flat section planes come in as horizontal sections, at their height in millimetres, looking the way their normal points:
+// down on a plane whose normal is up, up from below one whose normal is down; a hidden one is counted, not made
+const flat = create();
+flat.addGroup((d) => d.addFace([[0, 0, 0], [100, 0, 0], [100, 80, 0], [0, 80, 0]]));
+flat.addSectionPlane([0, 0, 10], [0, 0, 1]);
+flat.addSectionPlane([0, 0, 20], [0, 0, -1]);
+flat.addSectionPlane([0, 0, 30], [0, 0, 1], { hidden: true });
+const flatRead = parseSkp(flat.toBytes());
+const made = flatRead.sections ?? [];
+check(made.length === 2 && near(made[0].height, 254) && made[0].look === "down" && made[0].name === "Section plane", `a flat plane with its normal up is a section at 10 inches, looking down (${JSON.stringify(made)})`);
+check(made[1]?.height === 508 && made[1]?.look === "up" && made[1]?.name === "Section plane", `one whose normal points down is a section at 20 inches, looking up (${JSON.stringify(made[1])})`);
+check(flatRead.skipped["hidden section plane"] === 1 && flatRead.tree!.top.groups.every((g) => g.name !== "Section plane"), "the hidden one counted, and no flat plane left as a line on plan");
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
