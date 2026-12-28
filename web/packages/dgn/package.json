@@ -33,7 +33,7 @@
     "@rodeo.build/dxf": "0.1.2",
     "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1",
-    "cadkit-wasm": "0.5.6",
+    "cadkit-wasm": "0.5.8",
     "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",

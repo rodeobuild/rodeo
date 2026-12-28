@@ -193,7 +193,7 @@ function wgslPointers(): Plugin {
     enforce: "pre",
     transform(code, id) {
       if (process.env.RODEO_KEEP_WGSL_POINTERS) return null;
-      if (!/[\\/](three-gpu-pathtracer|three-mesh-bvh)[\\/]src[\\/].*\.js$/.test(id)) return null;
+      if (!/[\\/](three-gpu-pathtracer|three-gpu-pathtracer-webgl|three-mesh-bvh)[\\/]src[\\/].*\.js$/.test(id)) return null;
       const fixed = fixPointerIndexing(code);
       return fixed === code ? null : { code: fixed, map: null };
     },

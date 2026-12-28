@@ -26101,5 +26101,7 @@
   "Click anywhere on a thick line to pick it.": "Klik di mana saja pada garis tebal untuk memilihnya.",
   "In 3D, Fit to Objects frames 2D objects too.": "Di 3D, Sesuaikan ke objek juga membingkai objek 2D.",
   "A .zip with one drawing in it opens that drawing.": "File .zip yang berisi satu gambar membuka gambar itu.",
-  "A .ply scan without colours shows its intensity.": "Pindaian .ply tanpa warna menampilkan intensitasnya."
+  "A .ply scan without colours shows its intensity.": "Pindaian .ply tanpa warna menampilkan intensitasnya.",
+  "Cleaner Path Traced pictures": "Path tracing: gambar lebih bersih",
+  "Scenes lit by glowing objects come out without white specks.": "Adegan yang diterangi objek menyala tampil tanpa bintik putih."
 }

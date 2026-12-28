@@ -25953,5 +25953,7 @@
   "Click anywhere on a thick line to pick it.": "Клацніть товсту лінію будь-де, щоб вибрати її.",
   "In 3D, Fit to Objects frames 2D objects too.": "У 3D команда «Вписати об'єкти» показує й 2D-об'єкти.",
   "A .zip with one drawing in it opens that drawing.": "Архів .zip з одним кресленням відкриває це креслення.",
-  "A .ply scan without colours shows its intensity.": "Скан .ply без кольорів показує інтенсивність."
+  "A .ply scan without colours shows its intensity.": "Скан .ply без кольорів показує інтенсивність.",
+  "Cleaner Path Traced pictures": "Трасування шляхів: чистіші зображення",
+  "Scenes lit by glowing objects come out without white specks.": "У сценах, освітлених об'єктами, що світяться, більше немає білих цяток."
 }

@@ -21,11 +21,14 @@ export interface SerializedBvh {
   readonly indirectBuffer: Uint16Array | Uint32Array | null;
 }
 
-/** The options the module builds: exactly strategy, maxLeafTris and indirect (onProgress is the caller's, and is ignored). */
+/**
+ * The options the module builds: exactly strategy, targetLeafSize (maxLeafTris before three-mesh-bvh 0.10) and indirect
+ * (onProgress is the caller's, and is ignored).
+ */
 export function bvhBuildRoutes(options: object): boolean {
   const o = options as Record<string, unknown>;
   const set = Object.keys(o).filter((k) => o[k] !== undefined && k !== "onProgress");
-  return set.length === 3 && o.strategy === SAH && o.maxLeafTris === 1 && o.indirect === true;
+  return set.length === 3 && o.strategy === SAH && (o.targetLeafSize ?? o.maxLeafTris) === 1 && o.indirect === true;
 }
 
 /**

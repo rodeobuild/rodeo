@@ -4,7 +4,7 @@
 // orthographic camera.
 
 import * as THREE from "three";
-import { PhysicalCamera } from "three-gpu-pathtracer";
+import { PhysicalCamera } from "three-gpu-pathtracer-webgl";
 import type { CameraInfo, Vec3 } from "@rodeo.build/vwx";
 import type { RenderSettings } from "./settings.ts";
 import { MM, toRender } from "./space.ts";

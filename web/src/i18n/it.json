@@ -25925,5 +25925,7 @@
   "Click anywhere on a thick line to pick it.": "Fai clic in un punto qualsiasi di una linea spessa per selezionarla.",
   "In 3D, Fit to Objects frames 2D objects too.": "In 3D, Adatta agli oggetti inquadra anche gli oggetti 2D.",
   "A .zip with one drawing in it opens that drawing.": "Un .zip con un solo disegno apre quel disegno.",
-  "A .ply scan without colours shows its intensity.": "Una scansione .ply senza colori mostra la sua intensità."
+  "A .ply scan without colours shows its intensity.": "Una scansione .ply senza colori mostra la sua intensità.",
+  "Cleaner Path Traced pictures": "Path tracing: immagini più pulite",
+  "Scenes lit by glowing objects come out without white specks.": "Le scene illuminate da oggetti luminosi escono senza puntini bianchi."
 }

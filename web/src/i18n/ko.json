@@ -25940,5 +25940,7 @@
   "Click anywhere on a thick line to pick it.": "두꺼운 선은 어디를 클릭해도 선택됩니다.",
   "In 3D, Fit to Objects frames 2D objects too.": "3D에서 오브젝트에 맞춤은 2D 오브젝트도 화면에 맞춥니다.",
   "A .zip with one drawing in it opens that drawing.": "도면이 하나만 든 .zip은 그 도면을 엽니다.",
-  "A .ply scan without colours shows its intensity.": "색상이 없는 .ply 스캔은 강도를 표시합니다."
+  "A .ply scan without colours shows its intensity.": "색상이 없는 .ply 스캔은 강도를 표시합니다.",
+  "Cleaner Path Traced pictures": "패스 트레이싱 이미지가 더 깨끗해짐",
+  "Scenes lit by glowing objects come out without white specks.": "빛나는 객체로 밝힌 장면에 흰 점이 생기지 않습니다."
 }

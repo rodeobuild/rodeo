@@ -6,7 +6,7 @@
 // shares); the lens's depth of field is its own.
 
 import * as THREE from "three";
-import { DenoiseMaterial, WebGLPathTracer } from "three-gpu-pathtracer";
+import { DenoiseMaterial, WebGLPathTracer } from "three-gpu-pathtracer-webgl";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { BvhBuilder } from "./bvhBuilder.ts";
 import { DepthPrepass } from "./finish.ts";

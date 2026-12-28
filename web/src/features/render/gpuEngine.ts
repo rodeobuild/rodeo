@@ -7,7 +7,9 @@ import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { MeshBasicNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { int, ivec2, screenCoordinate, texture, uniform } from "three/tsl";
+import { PhysicalCamera as WebGPUCamera } from "three-gpu-pathtracer";
 import { OIDNDenoiser, TRANSMISSIVE_BACKGROUND_ENVIRONMENT, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
+import { PhysicalCamera } from "three-gpu-pathtracer-webgl";
 import { AtlasTexture } from "three-gpu-pathtracer/src/webgpu/AtlasTexture.js";
 import { initUNetFromURL } from "oidn-webgpu";
 import { type AtlasBlit, uprightAtlasBlit } from "./atlasUpload.ts";
@@ -50,6 +52,15 @@ function keepAtlasUpright(): void {
   proto._renderTextures = uprightAtlasBlit(proto._renderTextures);
 }
 
+/**
+ * Gives the render camera its depth of field here. The WebGPU tracer adds the rays of a lens to its own PhysicalCamera
+ * class, and the render camera is the WebGL tracer's (camera.ts), an older copy of the same class.
+ */
+function shareLens(): void {
+  const lens = WebGPUCamera.prototype as unknown as { getCameraRayFn?: unknown };
+  (PhysicalCamera.prototype as unknown as { getCameraRayFn?: unknown }).getCameraRayFn = lens.getCameraRayFn;
+}
+
 /** The sample counts a plan runs to: the denoiser's milestones below the preview's count, then the count itself. */
 function milestonesFor(preview: number, denoise: boolean): number[] {
   if (!denoise) return [preview];
@@ -63,11 +74,6 @@ function previewPixels(tracer: WebGPUPathTracer): number {
   const budget = inner?.getPreviewPixelBudget?.();
   if (budget !== undefined && budget > 0) return budget;
   return tracer.frameBudget / Math.max(1, Math.min(tracer.maxBounces, PREVIEW_STEPS));
-}
-
-/** How many textures the tracer's atlas places (its textureInfo, which the typings leave out). */
-function textureSlots(tracer: WebGPUPathTracer): number {
-  return (tracer.textureAtlas as unknown as { textureInfo: readonly unknown[] }).textureInfo.length;
 }
 
 /** The renderer's target, viewport, clear and tone state as they are now; the function it returns puts them back. */
@@ -196,6 +202,7 @@ export class GpuEngine implements TraceEngine {
   /** the weights would not load: pictures are denoised by the finish instead */
   private denoiserFailed = false;
   private readonly finisher = new TraceFinisher();
+  private readonly rawTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly restBlit = new Blit();
   private readonly motionBlit = new Blit();
   private scene: RenderScene | null = null;
@@ -304,7 +311,7 @@ export class GpuEngine implements TraceEngine {
     while (this.building) await this.building.catch(() => undefined);
     if (build !== this.builds || this.disposed) return;
     this.onBuild = onProgress;
-    const run = tracer.setSceneAsync(scene.scene, camera);
+    const run = tracer.setScene(scene.scene, camera);
     this.building = run;
     try {
       await run;
@@ -339,16 +346,7 @@ export class GpuEngine implements TraceEngine {
     }
     // a build still to come takes the scene as it is when it runs; each update below starts the picture over
     if (!this.built) return;
-    if (change.materials) {
-      const slots = textureSlots(tracer);
-      tracer.updateMaterials();
-      // the kernels size their table of textures when they compile, and updateMaterials does not
-      // recompile them: a texture past that table (a library material just loaded) needs a new build
-      if (textureSlots(tracer) > slots) {
-        this.setScene(scene, camera).catch((err: unknown) => console.error("openvwx: path tracer scene", err));
-        return;
-      }
-    }
+    if (change.materials) tracer.updateMaterials();
     if (change.lights || change.environment) {
       asTraced(scene, () => {
         if (change.lights) tracer.updateLights();
@@ -444,8 +442,8 @@ export class GpuEngine implements TraceEngine {
     const matrixWorld = camera.matrixWorld.clone();
     const projectionMatrix = camera.projectionMatrix.clone();
     tracer.renderSample();
-    const source = tracer.target;
-    if (source && !this.motionReading) {
+    if (!this.motionReading) {
+      const source = this.rawPicture(tracer);
       this.motionReading = true;
       this.motionBlit
         .read(renderer, source, w, h)
@@ -496,7 +494,7 @@ export class GpuEngine implements TraceEngine {
     if (this.disposed) return;
     const denoiser = this.denoiser;
     const denoised = denoiser !== null && denoiser.complete && denoiser.texture !== null;
-    const source = denoised ? denoiser.texture : tracer.target;
+    const source = denoised ? denoiser.texture : this.rawPicture(tracer);
     if (!source) return;
     const w = this.restW;
     const h = this.restH;
@@ -515,7 +513,7 @@ export class GpuEngine implements TraceEngine {
     this.disposed = true;
     if (this.pumping !== null) clearTimeout(this.pumping);
     this.pumping = null;
-    const { tracer, renderer, restBlit, motionBlit } = this;
+    const { tracer, denoiser, renderer, rawTarget, restBlit, motionBlit } = this;
     this.tracer = null;
     this.denoiser = null;
     this.renderer = null;
@@ -524,8 +522,9 @@ export class GpuEngine implements TraceEngine {
     // buffer mapped: freeing the renderer under it rejects the library's own promise, so the teardown waits for them
     const timing = [...this.libraryReads].map((p) => p.then(() => undefined, () => undefined));
     void Promise.all([restBlit.settled(), motionBlit.settled(), ...timing]).then(() => {
-      // the tracer frees an attached denoiser with itself
       tracer?.dispose();
+      denoiser?.dispose();
+      rawTarget.dispose();
       renderer?.dispose();
       restBlit.dispose();
       motionBlit.dispose();
@@ -566,11 +565,7 @@ export class GpuEngine implements TraceEngine {
     const adapter = await gpu?.requestAdapter({ featureLevel: "compatibility" }).catch(() => null);
     const limits = adapter ? { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } : undefined;
     const start = async (requiredLimits: typeof limits): Promise<WebGPURenderer> => {
-      const made = new WebGPURenderer({ canvas: document.createElement("canvas"), antialias: false, trackTimestamp: true, requiredLimits });
-      // the library reads its frame timings back through this call: each read is kept until it settles
-      const timed = made as unknown as { resolveTimestampsAsync(type: unknown): Promise<unknown> };
-      const resolve = timed.resolveTimestampsAsync.bind(made);
-      timed.resolveTimestampsAsync = (type) => this.keep(resolve(type));
+      const made = new WebGPURenderer({ canvas: document.createElement("canvas"), antialias: false, requiredLimits });
       try {
         await made.init();
       } catch (err) {
@@ -617,11 +612,18 @@ export class GpuEngine implements TraceEngine {
       console.warn(`openvwx: WebGPU refused the path tracer's work before its first picture: ${e.error.message}`);
     });
     keepAtlasUpright();
+    shareLens();
     const tracer = new WebGPUPathTracer(renderer);
     // the sample counts come back through getSampleCountsAsync, which the library does not always await: kept like the rest
     const counted = tracer as unknown as { getSampleCountsAsync(): Promise<unknown> };
     const counts = counted.getSampleCountsAsync.bind(tracer);
     counted.getSampleCountsAsync = () => this.keep(counts());
+    // and its frame timings, read back at the end of each timed frame
+    const timer = (tracer as unknown as { _pathTracer?: { gpuTimer?: { end(): Promise<unknown> } | null } })._pathTracer?.gpuTimer;
+    if (timer) {
+      const end = timer.end.bind(timer);
+      timer.end = () => this.keep(end());
+    }
     // pictures are read back and finished through finish.ts, not drawn to a canvas
     tracer.renderToCanvas = false;
     // sizes come from sample() and show(): the library would size them from the canvas
@@ -725,6 +727,12 @@ export class GpuEngine implements TraceEngine {
     if (tracer && this.built && this.targets.length > 0) tracer.maxSamples = this.targets[0];
   }
 
+  /** The samples so far, averaged, as a texture (the library keeps them in one of its own layout). */
+  private rawPicture(tracer: WebGPUPathTracer): THREE.Texture {
+    tracer.renderTo(this.rawTarget, { output: "accumulated" });
+    return this.rawTarget.texture;
+  }
+
   /** Moves on to the next milestone once its denoised picture is read back: the library keeps the samples and raises the count. */
   private nextStage(): void {
     const tracer = this.tracer;
@@ -768,7 +776,7 @@ export class GpuEngine implements TraceEngine {
     const avg = this.avg;
     if (avg === this.rawAvg && !tracer.complete) return;
     if (performance.now() - this.rawAt < RAW_EVERY && !tracer.complete) return;
-    if (tracer.target) this.readRest(tracer.target, false);
+    this.readRest(this.rawPicture(tracer), false);
   }
 
   /** Reads `source` back as the resting picture; a denoised one moves the milestone on. A read from an earlier run is dropped. */

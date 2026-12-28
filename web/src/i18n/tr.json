@@ -25946,5 +25946,7 @@
   "Click anywhere on a thick line to pick it.": "Kalın bir çizgiyi seçmek için herhangi bir yerine tıklayın.",
   "In 3D, Fit to Objects frames 2D objects too.": "3B'de Nesnelere sığdır, 2B nesneleri de çerçeveler.",
   "A .zip with one drawing in it opens that drawing.": "İçinde tek çizim olan bir .zip o çizimi açar.",
-  "A .ply scan without colours shows its intensity.": "Renksiz bir .ply taraması yoğunluğunu gösterir."
+  "A .ply scan without colours shows its intensity.": "Renksiz bir .ply taraması yoğunluğunu gösterir.",
+  "Cleaner Path Traced pictures": "Yol izleme: daha temiz görüntüler",
+  "Scenes lit by glowing objects come out without white specks.": "Işık saçan nesnelerle aydınlanan sahneler beyaz benekler olmadan çıkar."
 }

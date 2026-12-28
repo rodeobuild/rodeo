@@ -1,4 +1,4 @@
-cadkit (cadkit-wasm 0.5.6), which reads MicroStation V8 design files in Rodeo
+cadkit (cadkit-wasm 0.5.8), which reads MicroStation V8 design files in Rodeo
 https://github.com/TNYCL/cadkit
 Copyright 2026 TNYCL (https://tnycl.com)
 

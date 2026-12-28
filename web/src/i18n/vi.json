@@ -26095,5 +26095,7 @@
   "Click anywhere on a thick line to pick it.": "Nhấp vào bất kỳ đâu trên nét dày để chọn nó.",
   "In 3D, Fit to Objects frames 2D objects too.": "Trong 3D, Vừa đối tượng cũng đưa đối tượng 2D vào khung nhìn.",
   "A .zip with one drawing in it opens that drawing.": "Tệp .zip chỉ có một bản vẽ sẽ mở bản vẽ đó.",
-  "A .ply scan without colours shows its intensity.": "Bản quét .ply không có màu sẽ hiện cường độ."
+  "A .ply scan without colours shows its intensity.": "Bản quét .ply không có màu sẽ hiện cường độ.",
+  "Cleaner Path Traced pictures": "Path tracing: hình ảnh sạch hơn",
+  "Scenes lit by glowing objects come out without white specks.": "Cảnh được chiếu sáng bởi vật phát sáng không còn đốm trắng."
 }

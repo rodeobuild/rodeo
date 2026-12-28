@@ -25916,5 +25916,7 @@
   "Click anywhere on a thick line to pick it.": "按一下粗線的任何位置即可選取它。",
   "In 3D, Fit to Objects frames 2D objects too.": "在 3D 中，「符合物件」也會顯示 2D 物件。",
   "A .zip with one drawing in it opens that drawing.": "只含一個圖面的 .zip 會直接開啟該圖面。",
-  "A .ply scan without colours shows its intensity.": "沒有顏色的 .ply 掃描會顯示其強度。"
+  "A .ply scan without colours shows its intensity.": "沒有顏色的 .ply 掃描會顯示其強度。",
+  "Cleaner Path Traced pictures": "路徑追蹤圖像更乾淨",
+  "Scenes lit by glowing objects come out without white specks.": "由發光物件照亮的場景不再出現白色雜點。"
 }

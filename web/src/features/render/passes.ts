@@ -8,7 +8,7 @@
 // material's colour and texture unlit. Glass is a surface here, as the G-buffer has it.
 
 import * as THREE from "three";
-import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { GTAOPass } from "./gtao/GTAOPass.js";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { unpremultiply } from "@rodeo.build/raster/unpremultiply";
 import { EDGE_GLSL, OUTLINE_HEIGHT, depthNoise, edgeFar } from "./finish.ts";

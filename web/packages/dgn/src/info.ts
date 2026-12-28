@@ -7,7 +7,7 @@ import { versionRow, type FormatSpec, type VersionRow } from "@rodeo.build/forma
 /** The DGN versions, oldest first: the V7 file and the V8 family (read through cadkit-wasm, see dgnV8.ts). */
 const DGN_VERSIONS: VersionRow[] = [
   versionRow("v7", "MicroStation V7", 1987, undefined, "part", "no", "2D and 3D linework, shapes and text; GDAL's sample files and built files"),
-  versionRow("v8", "MicroStation V8 2004 Edition", 2004, "revision 5 (Dgn~H byte 280)", "part", "no", "read through cadkit-wasm 0.5.6 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; public files at revision 5 from MicroStation 8.1 and Teigha DGN, none checked against MicroStation"),
+  versionRow("v8", "MicroStation V8 2004 Edition", 2004, "revision 5 (Dgn~H byte 280)", "part", "no", "read through cadkit-wasm 0.5.8 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; public files at revision 5 from MicroStation 8.1 and Teigha DGN, none checked against MicroStation"),
   versionRow("v8xm", "MicroStation V8 XM Edition", 2006, "revision 9", "part", "no", "as V8 2004; one public file (MicroStation 8.9.3)"),
   versionRow("v8i", "MicroStation V8i", 2008, "revisions 102 to 104", "part", "no", "as V8 2004; five public files (MicroStation 8.11.5 to 8.11.9), sheets sized by their limits"),
   versionRow("connect", "MicroStation CONNECT Edition", 2015, "revision 202", "part", "no", "as V8 2004; four public files (MicroStation 10.17, OpenBridge and OpenRoads 10.12)"),

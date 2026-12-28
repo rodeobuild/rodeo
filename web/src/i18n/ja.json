@@ -25933,5 +25933,7 @@
   "Click anywhere on a thick line to pick it.": "太い線は、どこをクリックしても選択できます。",
   "In 3D, Fit to Objects frames 2D objects too.": "3Dの「オブジェクトに合わせる」は、2Dオブジェクトも画面に収めます。",
   "A .zip with one drawing in it opens that drawing.": "図面が1つだけ入った.zipは、その図面を開きます。",
-  "A .ply scan without colours shows its intensity.": "色のない.plyスキャンは、強度を表示します。"
+  "A .ply scan without colours shows its intensity.": "色のない.plyスキャンは、強度を表示します。",
+  "Cleaner Path Traced pictures": "パストレースの画像がよりきれいに",
+  "Scenes lit by glowing objects come out without white specks.": "発光するオブジェクトで照らしたシーンに白い点が出なくなりました。"
 }

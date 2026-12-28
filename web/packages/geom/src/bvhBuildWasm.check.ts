@@ -1,5 +1,5 @@
-// Checks geom.wasm's BVH build (../rust/src/bvh_build.rs, module 95, op 9500) against three-mesh-bvh 0.9.18's MeshBVH
-// as three-gpu-pathtracer calls it (SAH, maxLeafTris 1, indirect), byte for byte: the roots, the indirect buffer and the
+// Checks geom.wasm's BVH build (../rust/src/bvh_build.rs, module 95, op 9500) against three-mesh-bvh 0.10.1's MeshBVH
+// as three-gpu-pathtracer calls it (SAH, targetLeafSize 1, indirect), byte for byte: the roots, the indirect buffer and the
 // index. Made-up meshes only, seeded: 1 to 3,000 triangles (about 1,000 meshes), plus 10,000, 70,000 (identical
 // triangles, so a leaf holds more than 65,535), and 1,000,000 triangles, indexed with Uint16 and Uint32, with and
 // without groups (overlapping, beyond the end, zero length), flat planes, duplicated and degenerate triangles, all
@@ -13,13 +13,6 @@ import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { wasm } from "./wasm.ts";
 import { BVH_BUILD_OP, SAH, buildBvhSerialized, type SerializedBvh } from "./bvhBuild.ts";
-
-// the library's notice that maxLeafTris is deprecated: the pathtracer passes it, so the check does too, and the notice
-// is left out of the log
-const warn = console.warn;
-console.warn = (...args: unknown[]) => {
-  if (!String(args[0]).includes("deprecated")) warn(...args);
-};
 
 let failures = 0;
 let runs = 0;
@@ -53,7 +46,7 @@ interface Mesh {
   groups: Group[];
 }
 
-const OPTIONS = { strategy: SAH, maxLeafTris: 1, indirect: true } as const;
+const OPTIONS = { strategy: SAH, targetLeafSize: 1, indirect: true } as const;
 
 /** The library's build, as the worker runs it (the geometry from the arrays, the MeshBVH, serialize with no clone). */
 function libraryBuild(m: Mesh): SerializedBvh {

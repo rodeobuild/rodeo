@@ -11,7 +11,7 @@
 // three.js.
 
 import * as THREE from "three";
-import type { PhysicalCamera } from "three-gpu-pathtracer";
+import type { PhysicalCamera } from "three-gpu-pathtracer-webgl";
 import { store } from "../../app/state.ts";
 import type { RealisticMode, RenderHook, View3D } from "../../app/view3d.ts";
 import type { Light3D } from "@rodeo.build/vwx";

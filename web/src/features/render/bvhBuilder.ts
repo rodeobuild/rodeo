@@ -4,8 +4,8 @@
 // found once the bundler has pre-bundled the package.
 
 import * as THREE from "three";
-import { MeshBVH, type MeshBVHOptions } from "three-mesh-bvh";
-import type { BVHWorker } from "three-gpu-pathtracer";
+import { MeshBVH, type BVHOptions } from "three-mesh-bvh";
+import type { BVHWorker } from "three-gpu-pathtracer-webgl";
 import type { BuildReply, BuildRequest } from "./bvh.worker.ts";
 
 export class BvhBuilder implements BVHWorker {
@@ -13,12 +13,14 @@ export class BvhBuilder implements BVHWorker {
   private running = false;
 
   /** Builds `geometry`'s BVH. Its position and index arrays are lent to the worker until it is built. */
-  generate(geometry: THREE.BufferGeometry, options: MeshBVHOptions = {}): Promise<MeshBVH> {
+  generate(geometry: THREE.BufferGeometry, options: BVHOptions & { maxLeafTris?: number } = {}): Promise<MeshBVH> {
     const worker = this.worker;
     if (!worker) return Promise.reject(new Error("the BVH builder has been disposed"));
     if (this.running) return Promise.reject(new Error("a BVH is already building"));
     this.running = true;
-    const { onProgress, ...rest } = options;
+    // the WebGL tracer still asks by the name three-mesh-bvh 0.10 dropped, and would get its default leaf of 10 triangles
+    const { onProgress, maxLeafTris, ...others } = options;
+    const rest = maxLeafTris === undefined ? others : { ...others, targetLeafSize: maxLeafTris };
     const position = geometry.attributes.position.array as Float32Array;
     const index = geometry.index ? (geometry.index.array as Uint16Array | Uint32Array) : null;
     const built = new Promise<MeshBVH>((resolve, reject) => {

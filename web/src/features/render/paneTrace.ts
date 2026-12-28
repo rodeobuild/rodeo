@@ -6,7 +6,7 @@
 // size, scene or settings change starts over.
 
 import * as THREE from "three";
-import type { PhysicalCamera } from "three-gpu-pathtracer";
+import type { PhysicalCamera } from "three-gpu-pathtracer-webgl";
 import { PathEngine } from "./pathtrace.ts";
 import { RasterEngine } from "./raster.ts";
 import type { RenderScene, SceneChange } from "./sceneBuilder.ts";

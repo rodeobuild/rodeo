@@ -22,6 +22,13 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-28T12:08:00Z",
+    "path-traced-specks",
+    "Cleaner Path Traced pictures",
+    `Scenes lit by glowing objects come out without white specks.`,
+    "sphere",
+  ),
+  release(
     "2026-12-28T12:07:00Z",
     "rooms-lift-shafts",
     "Room areas leave out lift shafts",

@@ -5,7 +5,7 @@
 // three-mesh-bvh's MeshBVH otherwise.
 
 import * as THREE from "three";
-import { MeshBVH, type MeshBVHOptions } from "three-mesh-bvh";
+import { MeshBVH, type BVHOptions } from "three-mesh-bvh";
 import { buildBvhSerialized, type SerializedBvh } from "@rodeo.build/geom/bvhBuild";
 import { withWasm } from "../../app/formatWasm.ts";
 
@@ -14,7 +14,7 @@ export interface BuildRequest {
   readonly index: Uint16Array | Uint32Array | null;
   readonly groups: readonly { start: number; count: number; materialIndex?: number }[];
   /** with three-gpu-pathtracer's indirect, which the typings leave out */
-  readonly options: Omit<MeshBVHOptions, "onProgress">;
+  readonly options: Omit<BVHOptions, "onProgress">;
 }
 
 export type BuildReply =

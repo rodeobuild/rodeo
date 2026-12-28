@@ -5,7 +5,7 @@
 // settings change without new geometry and says what it touched, so a path tracer does no more.
 
 import * as THREE from "three";
-import { PhysicalSpotLight } from "three-gpu-pathtracer";
+import { PhysicalSpotLight } from "three-gpu-pathtracer-webgl";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "../../app/beams.ts";
 import { MAX_LAMPS, type Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace } from "../../app/view3d.ts";

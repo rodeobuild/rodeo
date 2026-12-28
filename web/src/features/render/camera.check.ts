@@ -5,7 +5,7 @@
 // reuse rules must hold. Nothing is drawn.
 
 import * as THREE from "three";
-import { PhysicalCamera } from "three-gpu-pathtracer";
+import { PhysicalCamera } from "three-gpu-pathtracer-webgl";
 import type { CameraInfo } from "@rodeo.build/vwx";
 import { renderCamera, shotOfCamera, shotOfView, type Shot, type ViewOffset } from "./camera.ts";
 import type { RenderSettings } from "./settings.ts";

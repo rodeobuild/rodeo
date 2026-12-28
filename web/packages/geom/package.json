@@ -31,8 +31,8 @@
     "polygon-clipping": "0.15.7"
   },
   "devDependencies": {
-    "three": "0.187.0",
-    "three-mesh-bvh": "0.9.18"
+    "three": "0.188.0",
+    "three-mesh-bvh": "0.10.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

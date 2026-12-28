@@ -25,7 +25,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
 | MicroStation V7 |  | partly | — | 2D and 3D linework, shapes and text; GDAL's sample files and built files |
-| MicroStation V8 2004 Edition | `revision 5 (Dgn~H byte 280)` | partly | — | read through cadkit-wasm 0.5.6 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; public files at revision 5 from MicroStation 8.1 and Teigha DGN, none checked against MicroStation |
+| MicroStation V8 2004 Edition | `revision 5 (Dgn~H byte 280)` | partly | — | read through cadkit-wasm 0.5.8 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; public files at revision 5 from MicroStation 8.1 and Teigha DGN, none checked against MicroStation |
 | MicroStation V8 XM Edition | `revision 9` | partly | — | as V8 2004; one public file (MicroStation 8.9.3) |
 | MicroStation V8i | `revisions 102 to 104` | partly | — | as V8 2004; five public files (MicroStation 8.11.5 to 8.11.9), sheets sized by their limits |
 | MicroStation CONNECT Edition | `revision 202` | partly | — | as V8 2004; four public files (MicroStation 10.17, OpenBridge and OpenRoads 10.12) |
