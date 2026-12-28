@@ -4,7 +4,7 @@
 // vertex list is not taken for a face list. Run from web/: npx tsx packages/ply/src/plyTolerant.check.ts
 
 import { readFileSync } from "node:fs";
-import { differ } from "@rodeo.build/format";
+import { differ, faceCount } from "@rodeo.build/format";
 import { parsePly } from "./read.ts";
 import { parsePly as parsePlyWasm } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -16,7 +16,7 @@ function check(ok: boolean, what: string): void {
 }
 const enc = (s: string) => new TextEncoder().encode(s);
 const cloudsOf = (m: ReturnType<typeof parsePly>) => m.tree?.top.clouds ?? [];
-const triangles = (m: ReturnType<typeof parsePly>) => m.parts.reduce((a, p) => a + (p.faces ? p.faces.starts.length - 1 : 0), 0);
+const triangles = (m: ReturnType<typeof parsePly>) => m.parts.reduce((a, p) => a + faceCount(p), 0);
 
 const trailing = parsePly(enc("ply \nformat ascii 1.0 \nelement vertex 3\nproperty float x\nproperty float y\nproperty float z \nend_header\n-1 0 0\n 0 1 0\n 1 0 0\n"), "t");
 check(cloudsOf(trailing).length === 1 && cloudsOf(trailing)[0]!.xyz.length === 9, "a magic line with trailing blanks reads");
