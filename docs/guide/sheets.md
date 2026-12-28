@@ -190,7 +190,7 @@ A worksheet has a Sheet No. and a Title column and opens in the worksheet editor
 
 ### Title Block Border
 
-With the **Title Block Border** tool (Dims/Notes), click to place an ISO, ARCH, ANSI or custom sheet's border at the layer's scale. Its zones are lettered and numbered in the margins, with grid extensions, crop marks and a title block (project, sheet title, drawn by, date, scale, sheet number). The border is plain objects, grouped.
+With the **Title Block Border** tool (Dims/Notes), click to place a sheet's border. On a sheet it takes the size of the sheet's page and lies on it; choose an ISO, ARCH, ANSI or custom size in the tool's Preferences instead to place one centred on the click, at the layer's scale. Its zones are lettered and numbered in the margins, with grid extensions, crop marks and a title block (project, sheet title, drawn by, date, scale, sheet number). The border is plain objects, grouped.
 
 ### Section-Elevation Line
 

@@ -1,7 +1,8 @@
 // Dims/Notes' Title Block Border (sheetBorderShapes.ts). Vectorworks makes a title block border
 // object of it, its title block a layout linked to the drawing's project and sheet data; this draws
 // what it shows, as plain 2D objects grouped in the active class, its sizes on paper times the
-// layer's scale. A click places the border centred on it; the pointer previews it. Esc cancels.
+// layer's scale. On a sheet it is the size of the sheet's page and lies on it; at another size, or on
+// a design layer (A1 at first), a click places it centred there. The pointer previews it. Esc cancels.
 
 import type { LayerInfo, Pt } from "@rodeo.build/vwx";
 import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "@rodeo.build/building/sheetBorderShapes";
@@ -36,7 +37,8 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 export class TitleBlockBorderTool extends BaseTool {
   readonly id = "tbborder";
   readonly cursor = "crosshair";
-  private size = "a1";
+  /** a SHEET_SIZES id, "custom", or "page": the active sheet's own page */
+  private size = "page";
   private custom = { width: 841, height: 594 };
   private portrait = false;
   private s: Omit<SheetBorder, "width" | "height" | "titleBlock"> = {
@@ -62,7 +64,7 @@ export class TitleBlockBorderTool extends BaseTool {
     const v = await toolPrefs(
       "Title Block Border Settings",
       [
-        { kind: "choice", key: "size", label: "Sheet Size", value: this.size, options: [...SHEET_SIZES.map((s) => ({ value: s.id, label: s.label })), { value: "custom", label: "Custom" }] },
+        { kind: "choice", key: "size", label: "Sheet Size", value: this.size, options: [{ value: "page", label: "Sheet's Page" }, ...SHEET_SIZES.map((s) => ({ value: s.id, label: s.label })), { value: "custom", label: "Custom" }] },
         { kind: "length", key: "width", label: "Custom Width", value: this.custom.width },
         { kind: "length", key: "height", label: "Custom Height", value: this.custom.height },
         { kind: "choice", key: "orientation", label: "Orientation", value: this.portrait ? "portrait" : "landscape", options: [{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }] },
@@ -91,10 +93,10 @@ export class TitleBlockBorderTool extends BaseTool {
         { kind: "text", key: "date", label: "Date", value: this.block.date },
         { kind: "text", key: "scale", label: "Scale (blank: the layer's)", value: this.block.scale },
       ],
-      "A click places the border centred on it, its sizes on paper times the layer's scale. The sheet is the margins' outside edge (Outer Border) or the frame inside them (Inner Border); the frame is drawn the Border Line Weight. Show grids letters the vertical zones (no I or O) and numbers the horizontal ones in the margins, with marker lines between them out from the frame; 0 zones gives one about every 50 mm. Grid line extensions run the frame's lines out through the margins; crop marks are crosses on the sheet's corners, the outline its edge. The title block sits in the frame's bottom right corner: project, sheet title, drawn by, date, scale and sheet number. Hide border leaves only the title block. Title block layouts and styles, project, sheet, revision and issue data shared with Title Block Manager, fold marks, countersignatures, locking to the page centre and fills aren't kept.",
+      "A click places the border centred on it, or on the sheet's page with Sheet's Page (A1 on a design layer), its sizes on paper times the layer's scale. The sheet is the margins' outside edge (Outer Border) or the frame inside them (Inner Border); the frame is drawn the Border Line Weight. Show grids letters the vertical zones (no I or O) and numbers the horizontal ones in the margins, with marker lines between them out from the frame; 0 zones gives one about every 50 mm. Grid line extensions run the frame's lines out through the margins; crop marks are crosses on the sheet's corners, the outline its edge. The title block sits in the frame's bottom right corner: project, sheet title, drawn by, date, scale and sheet number. Hide border leaves only the title block. Title block layouts and styles, project, sheet, revision and issue data shared with Title Block Manager, fold marks, countersignatures, locking to the page centre and fills aren't kept.",
     );
     if (!v) return;
-    this.size = v.choice("size") === "custom" ? "custom" : (SHEET_SIZES.find((s) => s.id === v.choice("size"))?.id ?? this.size);
+    this.size = ["custom", "page"].includes(v.choice("size")) ? v.choice("size") : (SHEET_SIZES.find((s) => s.id === v.choice("size"))?.id ?? this.size);
     this.custom = { width: v.num("width"), height: v.num("height") };
     this.portrait = v.choice("orientation") === "portrait";
     this.borderWeight = v.num("weight");
@@ -125,7 +127,17 @@ export class TitleBlockBorderTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click where the border's centre goes";
+    return this.page() ? "Click to place it on the page" : "Click where the border's centre goes";
+  }
+
+  /** The active sheet's page, when the border is to be that size. A page lies centred on the sheet's origin. */
+  private page(): { width: number; height: number } | null {
+    return this.size === "page" ? (activeSheet()?.page ?? null) : null;
+  }
+
+  /** Where the border's centre goes for a click at `p`. */
+  private centre(p: Pt): Pt {
+    return this.page() ? { x: 0, y: 0 } : p;
   }
 
   move(p: PointerInfo): void {
@@ -134,9 +146,10 @@ export class TitleBlockBorderTool extends BaseTool {
 
   down(p: PointerInfo): void {
     if (p.detail > 1) return;
-    const parts = this.parts(p.pos);
+    const at = this.centre(p.pos);
+    const parts = this.parts(at);
     if (typeof parts === "string") toast(parts, "info");
-    else this.place(p.pos);
+    else this.place(at);
   }
 
   /**
@@ -178,7 +191,7 @@ export class TitleBlockBorderTool extends BaseTool {
 
   overlay(g: Painter): void {
     if (!this.pointer) return;
-    const parts = this.parts(this.pointer);
+    const parts = this.parts(this.centre(this.pointer));
     if (typeof parts !== "string") preview(g, parts);
   }
 
@@ -195,8 +208,10 @@ export class TitleBlockBorderTool extends BaseTool {
     if (layerScaleNow === null) return "Make a layer active to place a title block border.";
     // the layout is drawn at paper size; a placed block at the layer's scale
     const scale = paper ? 1 : layerScaleNow;
-    const sheet = this.size === "custom" ? this.custom : SHEET_SIZES.find((s) => s.id === this.size)!;
-    const [w, h] = this.portrait ? [Math.min(sheet.width, sheet.height), Math.max(sheet.width, sheet.height)] : [Math.max(sheet.width, sheet.height), Math.min(sheet.width, sheet.height)];
+    const page = this.page();
+    const sheet = page ?? (this.size === "custom" ? this.custom : SHEET_SIZES.find((s) => s.id === (this.size === "page" ? "a1" : this.size))!);
+    // a page is the way up it is set
+    const [w, h] = page ? [page.width, page.height] : this.portrait ? [Math.min(sheet.width, sheet.height), Math.max(sheet.width, sheet.height)] : [Math.max(sheet.width, sheet.height), Math.min(sheet.width, sheet.height)];
     // on a sheet, the block shows the sheet's data as it resolves (textFields.ts), not the typed values
     const onSheet = activeSheet();
     const values = onSheet ? sheetValues(onSheet.id) : null;
