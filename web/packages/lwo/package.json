@@ -26,6 +26,7 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.1",
     "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/geom": "0.1.0",
     "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",

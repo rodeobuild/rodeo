@@ -18,3 +18,4 @@ module = []
 [dependencies]
 rodeo-codecs = { path = "../../codecs/rust", default-features = false }
 rodeo-format = { path = "../../format/rust" }
+rodeo-subdiv = { path = "../../geom/rust/subdiv" }

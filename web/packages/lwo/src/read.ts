@@ -19,6 +19,7 @@
 // them to z up, as a reader does for every y-up file, and the total is a change of axes with no mirror image. The layer
 // pivots are not applied: in the public hierarchy samples the same points sit under two different pivots (see docs/formats/lwo.md).
 
+import { SMOOTH_MAX_FACES, smoothLevels, subdivideMesh } from "@rodeo.build/geom/subdivide";
 import earcut from "earcut";
 import { baseKey, type MeshModel, type MeshTexture, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
@@ -136,6 +137,9 @@ interface Poly {
   verts: number[];
   /** LWOB: the signed surface index, 1-based; negative for a detail polygon */
   surface?: number;
+  /** a piece of a smoothed patch: the polygon it came from and its corners' (u, v) */
+  src?: number;
+  uv?: readonly number[];
 }
 
 interface Layer {
@@ -433,7 +437,63 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
   const parts: MeshPartDraft[] = [];
   const counts = { subdivision: 0, curve: 0, bone: 0, metaball: 0, detail: 0, degenerate: 0, badIndex: 0, missingUv: 0 };
 
-  layers.forEach((L) => {
+  // the faces the file's subdivision patches may still have
+  let room = SMOOTH_MAX_FACES;
+
+  const surfaceNameOf = (L: Layer, poly: Poly, pi: number): string => (lwob ? tags[Math.abs(poly.surface ?? 1) - 1] ?? "Default" : tags[L.polyTag.get(poly.src ?? pi) ?? -1] ?? "Default");
+  const uvOf = (L: Layer, uvMap: string, vert: number, pi: number): Uv | undefined => L.vmad.get(uvMap)?.get(`${vert}:${pi}`) ?? L.vmap.get(uvMap)?.get(vert);
+
+  /**
+   * A layer with its subdivision patches (PTCH and SUBD polygons, which the file says are smooth surfaces) subdivided
+   * two levels, as LightWave shows them by default, their other polygons as they are; creases' weight maps are not read.
+   * Past the file's face budget the patches stay their cage.
+   */
+  const smoothed = (L: Layer): Layer => {
+    const patch = (poly: Poly): boolean => (poly.type === "PTCH" || poly.type === "SUBD") && poly.verts.length >= 3 && poly.verts.every((v) => v < L.points.length);
+    const of: number[] = [];
+    L.polys.forEach((poly, pi) => {
+      if (patch(poly)) of.push(pi);
+    });
+    if (!of.length) return L;
+    const sides = of.reduce((n, pi) => n + L.polys[pi].verts.length, 0);
+    const levels = smoothLevels(sides, 2, room);
+    if (!levels) {
+      counts.subdivision += of.length;
+      return L;
+    }
+    room -= sides * 4 ** (levels - 1);
+    // each patch's corners' (u, v), in the map its surface's picture is projected by
+    let mapped = false;
+    const uvs = of.map((pi) => {
+      const block = surfaces.get(surfaceNameOf(L, L.polys[pi], pi))?.blocks.find((b) => b.channel === "COLR" && b.clip !== undefined);
+      const uvMap = block?.proj === 5 ? block.uvMap : undefined;
+      return L.polys[pi].verts.flatMap((v) => {
+        if (uvMap === undefined || !L.vmap.has(uvMap)) return [0, 0];
+        mapped = true;
+        const at = uvOf(L, uvMap, v, pi);
+        if (!at) counts.missingUv++;
+        return [at?.[0] ?? 0, at?.[1] ?? 0];
+      });
+    });
+    const fine = subdivideMesh({ points: L.points, faces: of.map((pi) => L.polys[pi].verts), creases: [], corners: [], keepCorners: true, uvs: mapped ? uvs : null }, levels);
+    const offset = L.points.length;
+    const pieces: Poly[][] = of.map(() => []);
+    fine.faces.forEach((f, k) => {
+      const from = fine.from[k];
+      pieces[from].push({ type: "FACE", verts: f.map((v) => offset + v), surface: L.polys[of[from]].surface, src: of[from], ...(fine.uvs ? { uv: fine.uvs[k] } : {}) });
+    });
+    let next = 0;
+    const polys: Poly[] = [];
+    L.polys.forEach((poly, pi) => {
+      if (of[next] === pi) for (const piece of pieces[next++]) polys.push(piece);
+      else polys.push({ ...poly, src: pi });
+    });
+    // the new points go after the layer's own, which its other polygons keep
+    return { ...L, points: L.points.concat(fine.points as Vec[]), polys };
+  };
+
+  layers.forEach((layer) => {
+    const L = smoothed(layer);
     const group = hasLayr ? L.name || String(L.num) : undefined;
     const placed = new Map<string, { texture: number; uvMap: string } | null>();
     const partOf = new Map<string, MeshPartDraft>();
@@ -444,12 +504,11 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
       if (lwob && (poly.surface ?? 1) < 0) return void counts.detail++;
       if (poly.verts.length < 3) return void counts.degenerate++;
       if (poly.verts.some((v) => v >= L.points.length)) return void counts.badIndex++;
-      if (poly.type === "PTCH" || poly.type === "SUBD") counts.subdivision++;
       const corners = poly.verts.map((v) => L.points[v] as Vec);
       const tris = triangulate(corners);
       if (tris.length === 0) return void counts.degenerate++;
 
-      const surfaceName = lwob ? tags[Math.abs(poly.surface ?? 1) - 1] ?? "Default" : tags[L.polyTag.get(pi) ?? -1] ?? "Default";
+      const surfaceName = surfaceNameOf(L, poly, pi);
       let part = partOf.get(surfaceName);
       if (!part) {
         const surf = surfaces.get(surfaceName);
@@ -472,7 +531,7 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
           const uv: number[] = [];
           for (const k of order) {
             const vert = poly.verts[k] as number;
-            const at = L.vmad.get(place.uvMap)?.get(`${vert}:${pi}`) ?? L.vmap.get(place.uvMap)?.get(vert);
+            const at: Uv | undefined = poly.uv ? [poly.uv[2 * k], poly.uv[2 * k + 1]] : uvOf(L, place.uvMap, vert, poly.src ?? pi);
             if (!at) counts.missingUv++;
             uv.push(at?.[0] ?? 0, at?.[1] ?? 0);
           }
@@ -508,7 +567,7 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
     return texture === null ? null : { texture, uvMap: block.uvMap };
   }
 
-  if (counts.subdivision) warn("subd", `${counts.subdivision} subdivision polygons (PTCH or SUBD) come in as their cage: the surfaces are not smoothed`);
+  if (counts.subdivision) skip("smooth mesh kept as its cage");
   if (counts.missingUv) warn("uv-missing", `${counts.missingUv} corners have no UV in their map, so they take (0, 0)`);
   if (counts.curve) skip("curve", counts.curve);
   if (counts.bone) skip("bone", counts.bone);

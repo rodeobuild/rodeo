@@ -10,6 +10,7 @@ use rodeo_format::js::{self, decode_utf8, hypot3, latin1};
 use rodeo_format::text::base_key;
 use rodeo_format::{Obj, Value};
 use std::collections::{HashMap, HashSet};
+use rodeo_subdiv::{smooth_levels, subdivide, Mesh, SMOOTH_MAX_FACES};
 
 type Vec3 = [f64; 3];
 
@@ -150,6 +151,9 @@ struct Poly {
     ty: [u8; 4],
     verts: Vec<u32>,
     surface: Option<i64>,
+    /// a piece of a smoothed patch: the polygon it came from and its corners' (u, v)
+    src: Option<u32>,
+    uv: Option<Vec<f64>>,
 }
 
 #[derive(Default)]
@@ -294,7 +298,7 @@ impl<'a> Reader<'a> {
                     for _ in 0..n {
                         verts.push(b.vx()?);
                     }
-                    self.layers[i].polys.push(Poly { ty, verts, surface: None });
+                    self.layers[i].polys.push(Poly { ty, verts, surface: None, src: None, uv: None });
                 }
             }
             b"PTAG" => {
@@ -408,7 +412,7 @@ impl<'a> Reader<'a> {
                         verts.push(b.u16()? as u32);
                     }
                     let surface = b.i16()? as i64;
-                    self.layers[i].polys.push(Poly { ty: *b"FACE", verts, surface: Some(surface) });
+                    self.layers[i].polys.push(Poly { ty: *b"FACE", verts, surface: Some(surface), src: None, uv: None });
                 }
             }
             b"SURF" => {
@@ -590,7 +594,11 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
     let layers = std::mem::take(&mut r.layers);
     let mut parts: Vec<Part> = Vec::new();
     let mut counts = Counts::default();
-    for layer in &layers {
+    // the faces the file's subdivision patches may still have
+    let mut room = SMOOTH_MAX_FACES;
+    for original in &layers {
+        let fine = r.smoothed(original, &mut room, &mut counts);
+        let layer = fine.as_ref().unwrap_or(original);
         let group = r.has_layr.then(|| if layer.name.is_empty() { layer.num.to_string() } else { layer.name.clone() });
         let mut placed: HashMap<String, Option<Placed>> = HashMap::new();
         let mut part_of: HashMap<String, usize> = HashMap::new();
@@ -620,9 +628,6 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
                 counts.bad_index += 1;
                 continue;
             }
-            if ty == *b"PTCH" || ty == *b"SUBD" {
-                counts.subdivision += 1;
-            }
             let corners: Vec<Vec3> = poly.verts.iter().map(|&v| layer.points[v as usize]).collect();
             let tris = triangulate(&corners);
             if tris.is_empty() {
@@ -630,17 +635,7 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
                 continue;
             }
 
-            let surface_name: String = if r.lwob {
-                let idx = poly.surface.unwrap_or(1).abs() - 1;
-                usize::try_from(idx).ok().and_then(|i| r.tags.get(i)).cloned().unwrap_or_else(|| "Default".to_string())
-            } else {
-                layer
-                    .poly_tag
-                    .get(&(pi as u32))
-                    .and_then(|&t| r.tags.get(t as usize))
-                    .cloned()
-                    .unwrap_or_else(|| "Default".to_string())
-            };
+            let surface_name = r.surface_name(layer, poly, pi);
             let idx = match part_of.get(&surface_name) {
                 Some(&i) => i,
                 None => {
@@ -677,15 +672,14 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
                     let mut uv = Vec::with_capacity(6);
                     for &k in &order {
                         let vert = poly.verts[k];
-                        let at = layer
-                            .vmad
-                            .get(&pl.uv_map)
-                            .and_then(|m| m.get(&(vert, pi as u32)))
-                            .or_else(|| layer.vmap.get(&pl.uv_map).and_then(|m| m.get(&vert)));
+                        let at = match &poly.uv {
+                            Some(t) => Some((t[2 * k], t[2 * k + 1])),
+                            None => uv_of(layer, &pl.uv_map, vert, poly.src.unwrap_or(pi as u32)),
+                        };
                         if at.is_none() {
                             counts.missing_uv += 1;
                         }
-                        let (u, v) = at.copied().unwrap_or((0.0, 0.0));
+                        let (u, v) = at.unwrap_or((0.0, 0.0));
                         uv.push(u);
                         uv.push(v);
                     }
@@ -697,10 +691,7 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
     }
 
     if counts.subdivision > 0 {
-        r.warn(
-            "subd".into(),
-            format!("{} subdivision polygons (PTCH or SUBD) come in as their cage: the surfaces are not smoothed", counts.subdivision),
-        );
+        r.skip("smooth mesh kept as its cage", 1);
     }
     if counts.missing_uv > 0 {
         r.warn("uv-missing".into(), format!("{} corners have no UV in their map, so they take (0, 0)", counts.missing_uv));
@@ -856,4 +847,106 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn uv_of(layer: &Layer, uv_map: &str, vert: u32, pi: u32) -> Option<(f64, f64)> {
+    layer.vmad.get(uv_map).and_then(|m| m.get(&(vert, pi))).or_else(|| layer.vmap.get(uv_map).and_then(|m| m.get(&vert))).copied()
+}
+
+impl Reader<'_> {
+    fn surface_name(&self, layer: &Layer, poly: &Poly, pi: usize) -> String {
+        let tag = if self.lwob {
+            let idx = poly.surface.unwrap_or(1).abs() - 1;
+            usize::try_from(idx).ok().and_then(|i| self.tags.get(i))
+        } else {
+            layer.poly_tag.get(&poly.src.unwrap_or(pi as u32)).and_then(|&t| self.tags.get(t as usize))
+        };
+        tag.cloned().unwrap_or_else(|| "Default".to_string())
+    }
+
+    /// read.ts's smoothed: the layer with its patches subdivided, or None to read it as it is.
+    fn smoothed(&self, layer: &Layer, room: &mut f64, counts: &mut Counts) -> Option<Layer> {
+        let patch = |poly: &Poly| (poly.ty == *b"PTCH" || poly.ty == *b"SUBD") && poly.verts.len() >= 3 && poly.verts.iter().all(|&v| (v as usize) < layer.points.len());
+        let of: Vec<usize> = layer.polys.iter().enumerate().filter(|(_, p)| patch(p)).map(|(i, _)| i).collect();
+        if of.is_empty() {
+            return None;
+        }
+        let sides: usize = of.iter().map(|&pi| layer.polys[pi].verts.len()).sum();
+        let levels = smooth_levels(sides as f64, 2.0, *room);
+        if levels == 0.0 {
+            counts.subdivision += of.len();
+            return None;
+        }
+        *room -= sides as f64 * 4f64.powf(levels - 1.0);
+        let mut mapped = false;
+        let uvs: Vec<Vec<f64>> = of
+            .iter()
+            .map(|&pi| {
+                let poly = &layer.polys[pi];
+                let block = self.surfaces.get(&self.surface_name(layer, poly, pi)).and_then(|s| s.blocks.iter().find(|b| b.channel == *b"COLR" && b.clip.is_some()));
+                let uv_map = block.filter(|b| b.proj == Some(5)).and_then(|b| b.uv_map.clone());
+                let mut out = Vec::new();
+                for &v in &poly.verts {
+                    match &uv_map {
+                        Some(m) if layer.vmap.contains_key(m) => {
+                            mapped = true;
+                            let at = uv_of(layer, m, v, pi as u32);
+                            if at.is_none() {
+                                counts.missing_uv += 1;
+                            }
+                            let (u, w) = at.unwrap_or((0.0, 0.0));
+                            out.push(u);
+                            out.push(w);
+                        }
+                        _ => out.extend([0.0, 0.0]),
+                    }
+                }
+                out
+            })
+            .collect();
+        let mesh = Mesh {
+            points: layer.points.clone(),
+            faces: of.iter().map(|&pi| layer.polys[pi].verts.iter().map(|&v| v as usize).collect()).collect(),
+            creases: Vec::new(),
+            corners: Vec::new(),
+            keep_corners: true,
+            uvs: if mapped { Some(uvs) } else { None },
+            from: Vec::new(),
+        };
+        let fine = subdivide(&mesh, levels);
+        let offset = layer.points.len() as u32;
+        let mut pieces: Vec<Vec<Poly>> = of.iter().map(|_| Vec::new()).collect();
+        for (k, f) in fine.faces.iter().enumerate() {
+            let from = fine.from[k];
+            pieces[from].push(Poly {
+                ty: *b"FACE",
+                verts: f.iter().map(|&v| offset + v as u32).collect(),
+                surface: layer.polys[of[from]].surface,
+                src: Some(of[from] as u32),
+                uv: fine.uvs.as_ref().map(|u| u[k].clone()),
+            });
+        }
+        let mut next = 0;
+        let mut polys = Vec::new();
+        let mut pieces = pieces.into_iter();
+        for (pi, poly) in layer.polys.iter().enumerate() {
+            if of.get(next) == Some(&pi) {
+                next += 1;
+                polys.extend(pieces.next().unwrap_or_default());
+            } else {
+                polys.push(Poly { ty: poly.ty, verts: poly.verts.clone(), surface: poly.surface, src: Some(pi as u32), uv: None });
+            }
+        }
+        let mut points = layer.points.clone();
+        points.extend(fine.points.iter().copied());
+        Some(Layer {
+            num: layer.num,
+            name: layer.name.clone(),
+            points,
+            polys,
+            poly_tag: layer.poly_tag.clone(),
+            vmap: layer.vmap.clone(),
+            vmad: layer.vmad.clone(),
+        })
+    }
 }

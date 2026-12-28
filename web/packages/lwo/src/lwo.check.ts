@@ -122,6 +122,17 @@ const modelFaces = (f: MeshModel): number => f.parts.reduce((n, p) => n + faceCo
   check(near(f.parts[0]!.color!.r, 1) && near(f.parts[0]!.opacity!, 0.5), "LWOB cube: colour 255 is 1, TRAN 128 is opacity 0.5");
 }
 
+// ---- subdivision patches --------------------------------------------------------------------------------------
+
+// A box of six SUBD (or PTCH) quads is a smooth surface: two levels make 96 quads (192 triangles), its corners drawn in.
+for (const kind of ["SUBD", "PTCH"]) {
+  const { poly, points } = boxQuads([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+  const pols = chunk("POLS", [...text(kind), ...poly.flatMap((_, i) => (i % 4 === 0 ? [...u16(4), ...poly.slice(i, i + 4).flatMap((k) => vx(k))] : []))]);
+  const f = readLwo(lwFile("LWO2", [chunk("LAYR", [...u16(0), ...u16(0), ...vec([0, 0, 0]), ...s0("Cube")]), chunk("PNTS", points.flatMap((p) => vec(p))), pols]), "smooth.lwo");
+  const v = volume(turnedFaces(f));
+  check(modelFaces(f) === 192 && v > 0.3 && v < 0.9 && !f.skipped["smooth mesh kept as its cage"], `${kind} box: 192 triangles, smoothed inside its cage, faces out (got ${modelFaces(f)}, volume ${v.toFixed(3)})`);
+}
+
 // ---- the 4-byte VX index --------------------------------------------------------------------------------------
 
 {
