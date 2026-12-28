@@ -168,7 +168,10 @@ pub fn push_encode_char(out: &mut String, ch: char, version: &str) -> usize {
         out.push(ch);
         return 1;
     }
-    let _ = std::fmt::Write::write_fmt(out, format_args!("\\U+{:04X}", cp));
+    // an escape is four digits, so a character above FFFF is its two UTF-16 units
+    for unit in ch.encode_utf16(&mut [0; 2]) {
+        let _ = std::fmt::Write::write_fmt(out, format_args!("\\U+{unit:04X}"));
+    }
     out.len() - start
 }
 

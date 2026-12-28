@@ -846,11 +846,17 @@ fn shx_char(n: u32) -> String {
     }
 }
 
-/// read.ts's codePointEscape: a 5 to 8 digit code above FFFF is that character; otherwise the first four digits are a
-/// character and the rest is kept as typed. A lone surrogate cannot be a Rust string: handed to the TypeScript.
+/// Whether a run of more than four digits after \U+ is one character above FFFF (read.ts's isWideEscape).
+fn is_wide_escape(hex: &str, value: u64) -> bool {
+    (0x1f000..=0x1faff).contains(&value) || (hex.len() == 8 && value > 0xffff && value <= 0x10ffff)
+}
+
+/// read.ts's codePointEscape: the first four digits are a character and the rest is text, but for the two longer forms
+/// is_wide_escape takes. A surrogate cannot be a Rust string: handed to the TypeScript, unless its pair is read first
+/// (surrogate_pair).
 pub fn code_point_escape(hex: &str) -> Result<String, String> {
     let value = u64::from_str_radix(hex, 16).unwrap_or(0);
-    if hex.len() > 4 && value > 0xffff && value <= 0x10ffff {
+    if hex.len() > 4 && is_wide_escape(hex, value) {
         return Ok(char::from_u32(value as u32).map(String::from).unwrap_or_default());
     }
     let head = u32::from_str_radix(&hex[..4], 16).unwrap_or(0);
@@ -860,6 +866,12 @@ pub fn code_point_escape(hex: &str) -> Result<String, String> {
     let mut s = char::from_u32(head).map(String::from).unwrap_or_default();
     s.push_str(&hex[4..]);
     Ok(s)
+}
+
+/// The character two \U+ escapes in a row name as a UTF-16 pair, `first` and `second` the four digits of each.
+fn surrogate_pair(first: &str, second: &str) -> Option<char> {
+    let unit = |s: &str| u16::from_str_radix(s, 16).ok();
+    char::decode_utf16([unit(first)?, unit(second)?]).next()?.ok().filter(|c| *c as u32 > 0xffff)
 }
 
 /// read.ts's multibyteChar: the character a \M+ escape names, None when it names none. Johab (page 4) is computed in
@@ -915,6 +927,15 @@ pub fn unicode_escapes(raw: &str) -> Result<String, String> {
         }
         if b.get(i + 1) == Some(&b'U') && b.get(i + 2) == Some(&b'+') {
             let n = hex_run(b, i + 3).min(8);
+            if n == 4 && b.get(i + 7..i + 10) == Some(b"\\U+") && hex_run(b, i + 10) >= 4 {
+                if let Some(ch) = surrogate_pair(&raw[i + 3..i + 7], &raw[i + 10..i + 14]) {
+                    out.push_str(&raw[from..i]);
+                    out.push(ch);
+                    i += 14;
+                    from = i;
+                    continue;
+                }
+            }
             if n >= 4 {
                 out.push_str(&raw[from..i]);
                 out.push_str(&code_point_escape(&raw[i + 3..i + 3 + n])?);
@@ -951,6 +972,8 @@ pub struct MFormat {
 enum EscapeAt {
     Multibyte(u8, String),
     Unicode(String),
+    /// two \U+ escapes that are one character above FFFF
+    Pair(char),
 }
 
 /// The escape that starts at chars[i] (the position after a backslash), with its length in characters.
@@ -963,6 +986,12 @@ fn escape_at(c: &[char], i: usize) -> Option<(usize, EscapeAt)> {
     }
     if at(0) == Some('U') && at(1) == Some('+') {
         let run = (2..10).take_while(|&k| at(k).is_some_and(|h| h.is_ascii_hexdigit())).count();
+        if run == 4 && at(6) == Some('\\') && at(7) == Some('U') && at(8) == Some('+') && (9..13).all(|k| at(k).is_some_and(|h| h.is_ascii_hexdigit())) {
+            let digits = |from: usize| c[i + from..i + from + 4].iter().collect::<String>();
+            if let Some(ch) = surrogate_pair(&digits(2), &digits(9)) {
+                return Some((13, EscapeAt::Pair(ch)));
+            }
+        }
         if run >= 4 {
             let n = run.min(8);
             let hex: String = c[i + 2..i + 2 + n].iter().collect();
@@ -1207,6 +1236,7 @@ pub fn mtext_paragraphs(raw: &str, base: MFormat) -> Result<(Vec<Vec<MRun>>, Vec
         if let Some((len, esc)) = escape_at(&c, i) {
             let chars = match esc {
                 EscapeAt::Unicode(hex) => Some(code_point_escape(&hex)?),
+                EscapeAt::Pair(ch) => Some(ch.to_string()),
                 EscapeAt::Multibyte(page, code4) => multibyte_char(page, &code4)?,
             };
             match chars {

@@ -300,7 +300,8 @@ fn encode_char(ch: char, escapes: bool) -> String {
     if cp < 128 {
         return ch.to_string();
     }
-    format!("\\U+{:04X}", cp)
+    // an escape is four digits, so a character above FFFF is its two UTF-16 units
+    ch.encode_utf16(&mut [0; 2]).iter().map(|unit| format!("\\U+{unit:04X}")).collect()
 }
 
 /// dxfModern.ts's escapesText.

@@ -3672,14 +3672,22 @@ const MULTIBYTE_PAGES: Readonly<Record<string, string>> = { "1": "shift_jis", "2
 const decoders = new Map<string, TextDecoder>();
 
 /**
- * The characters a \U+ escape's hex digits name. Four digits are a code point. Five to eight digits are one above FFFF when
- * their value is (ezdxf writes eight, with leading zeros; AutoCAD's five-digit form is not in a public file here); any
- * other run takes its first four digits as the character and keeps the rest as typed.
+ * The characters a \U+ escape's hex digits name. It is four digits (a UTF-16 unit, so a character above FFFF is two
+ * escapes), and what follows them is text: "\U+220545,6" is ∅45,6, "\U+00E7ade" is çade. Two longer forms are read as one
+ * character, where the four-digit reading makes nothing a drawing says: eight digits whose first four would name a control
+ * character (ezdxf writes 0001F600), and a whole run that is an emoji (1F000 to 1FAFF, as Rodeo wrote them until
+ * 2026-12-28: the first four digits would be ancient Greek).
  */
 export function codePointEscape(hex: string): string {
   const value = parseInt(hex, 16);
-  if (hex.length > 4 && value > 0xffff && value <= 0x10ffff) return String.fromCodePoint(value);
+  if (hex.length > 4 && isWideEscape(hex, value)) return String.fromCodePoint(value);
   return String.fromCharCode(parseInt(hex.slice(0, 4), 16)) + hex.slice(4);
+}
+
+/** Whether a run of more than four digits after \U+ is one character above FFFF (codePointEscape). */
+function isWideEscape(hex: string, value: number): boolean {
+  if (value >= 0x1f000 && value <= 0x1faff) return true;
+  return hex.length === 8 && value > 0xffff && value <= 0x10ffff;
 }
 
 /** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */

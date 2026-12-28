@@ -30,9 +30,11 @@ export function escapesText(version: DxfVersion): boolean {
 export function encodeChar(ch: string, version: DxfVersion): string {
   if (!escapesText(version)) return ch;
   if (ch === "\\") return "\\U+005C";
-  const cp = ch.codePointAt(0) ?? 0;
-  if (cp < 128) return ch;
-  return `\\U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+  if ((ch.codePointAt(0) ?? 0) < 128) return ch;
+  // an escape is four digits, so a character above FFFF is its two UTF-16 units
+  let out = "";
+  for (let i = 0; i < ch.length; i++) out += `\\U+${ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0")}`;
+  return out;
 }
 
 /** The longest prefix of s whose stored form is at most max characters long, never cut inside an escape. */
