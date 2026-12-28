@@ -77,7 +77,6 @@ export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | 
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
-/** a mesh's object type */
 /** faces and 2D objects from which placing a model shows the loading card, its bar running for as long as placing should take */
 const BIG_PLACE = 100_000;
 /** how long a reader's steps run between the frames that let the card show how far it has got (ms) */

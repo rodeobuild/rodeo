@@ -91,7 +91,6 @@ function attachSets(s: EditSession, meshes: readonly string[], sets: readonly (P
   records.attach();
 }
 
-
 /** A tree node's parts, depth first: its own, then each group's in order (the order addMeshModel places them). */
 export function treeParts(n: MeshTreeNode): MeshPart[] {
   return [...n.parts, ...n.groups.flatMap(treeParts)];
