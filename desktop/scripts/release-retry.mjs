@@ -1,6 +1,7 @@
 // Gets a desktop release out when its build failed for want of a machine. GitHub gives up on a job after
 // 15 minutes without a runner ("The job was not acquired by Runner of type hosted"), which has happened to the
-// Mac build on several releases, and nothing tried again. .github/workflows/desktop-release-retry.yml runs this
+// Mac build on several releases, and nothing tried again. A machine can also drop off the network part-way ("The
+// hosted runner lost communication with the server"). .github/workflows/desktop-release-retry.yml runs this
 // after every Desktop release run and every hour. Node's own modules and gh only.
 //
 //   node desktop/scripts/release-retry.mjs          runs the failed jobs of the newest release again when that can help
@@ -15,7 +16,7 @@ import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { lastTag } from "./release-version.mjs";
 
-/** Attempts in all when the only trouble is that no machine came: each asks another kind of Mac (desktop-release.yml). */
+/** Attempts in all when the only trouble is a machine that never came or was lost: each asks another kind of Mac (desktop-release.yml). */
 export const NO_RUNNER_ATTEMPTS = 8;
 /** Attempts in all when a step failed: one more, for a download that broke, then it is a person's to look at. */
 export const BUILD_ATTEMPTS = 2;
@@ -25,6 +26,9 @@ export const WAIT_MS = 3 * 60_000;
 
 /** True for a job GitHub never gave a machine to: it ended without a runner or a step. */
 export const neverStarted = (job) => job.status === "completed" && job.conclusion !== "skipped" && job.conclusion !== "success" && !job.runner_id && (job.steps?.length ?? 0) === 0;
+
+/** True for a job whose machine vanished part-way: it is over, yet GitHub still has one of its steps going. */
+export const lostMachine = (job) => job.status === "completed" && job.conclusion !== "success" && (job.steps ?? []).some((s) => s.status === "in_progress");
 
 /**
  * What to do about the newest release: "none", "rerun" or "give-up", and why.
@@ -37,10 +41,10 @@ export function decide({ tag, released, run, jobs }) {
   if (run.status !== "completed") return { action: "none", why: `${tag} is still building (attempt ${run.run_attempt})` };
   if (run.conclusion === "success") return { action: "give-up", why: `${tag}'s run went through but there is no release` };
   const failed = jobs.filter((j) => j.conclusion !== "success" && j.conclusion !== "skipped");
-  const waiting = failed.length > 0 && failed.every(neverStarted);
+  const waiting = failed.length > 0 && failed.every((j) => neverStarted(j) || lostMachine(j));
   const most = waiting ? NO_RUNNER_ATTEMPTS : BUILD_ATTEMPTS;
   const names = failed.map((j) => j.name.replace(/^build \((?:[^,]*, )?([^,)]*).*$/, "$1")).join(", ") || "a job";
-  const what = waiting ? `no machine for ${names}` : `${names} failed`;
+  const what = !waiting ? `${names} failed` : failed.some(lostMachine) ? `the machine was lost for ${names}` : `no machine for ${names}`;
   if (run.run_attempt >= most) return { action: "give-up", why: `${tag}: ${what} after ${run.run_attempt} attempts` };
   return { action: "rerun", why: `${tag}: ${what}, attempt ${run.run_attempt + 1} of ${most}` };
 }
