@@ -144,6 +144,8 @@ Saved views save the zoom, active layer and class, layer/class options and visib
 
 A view saved while the 3D view shows keeps its camera, and opens in 3D looking through it. The lists mark it **3D**. A view saved in 2D opens in 2D.
 
+A view saved while the clip cube is on, or in 3D, also keeps the cube: opening it sets the cube to the view's (on, or off). A view with no cube kept leaves the cube as it is.
+
 **Limits:** a 3D view doesn't keep its render mode or lighting.
 
 ## Class and Layer Mapping
