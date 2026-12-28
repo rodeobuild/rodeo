@@ -1,0 +1,32 @@
+// Checks an MTEXT's colours (DXF group 62 or 420, the text) against its background mask (90 with 63 or 421, the colour the
+// mask is filled with): a text with a mask keeps its own colour, not the mask's (sample_AC1024_ascii.dxf has 62 = 151 with
+// 63 = 97 and 421 = 0x36708 beside 90 = 1; the reader took the mask's colour for the text). Run from web/:
+//   node --import tsx packages/dxf/src/dxfMtextMask.check.ts </dev/null
+
+import { aciColor, parseDxf, type DxfEntity } from "./read.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const lines = (pairs: readonly (readonly [number, string | number])[]): string => pairs.map(([c, v]) => `${c}\n${v}`).join("\n");
+const mtext = (handle: string, extra: [number, string | number][]): string =>
+  lines([[0, "MTEXT"], [5, handle], [8, "0"], [10, 0], [20, 0], [40, 5], [41, 40], [1, "MASKED"], [90, 1], [45, 1.5], ...extra]);
+const dxf = [
+  lines([[0, "SECTION"], [2, "ENTITIES"]]),
+  mtext("1", [[62, 1], [63, 7], [421, 0x0000ff]]), // red text on a blue mask
+  mtext("2", [[421, 0x0000ff]]), // no colour of its own: the layer's, not the mask's
+  mtext("3", [[420, 0x00ff00], [63, 1]]), // a true colour of its own beside an index mask
+  lines([[0, "ENDSEC"], [0, "EOF"]]),
+].join("\n");
+
+const texts = parseDxf(dxf).entities.filter((e: DxfEntity) => e.shape.kind === "text");
+check(texts.length === 3, `three MTEXTs read (${texts.length})`);
+check(texts[0]?.style?.color === aciColor(1), "the text with 62 = 1 is red, not the blue of its mask");
+check(texts[1]?.style?.color !== 0x0000ff, "the text with only a mask colour is not drawn in the mask's colour");
+check(texts[2]?.style?.color === 0x00ff00, "a text with its own true colour (420) keeps it beside an index mask");
+
+console.log(failures === 0 ? "all checks pass" : `${failures} failed`);
+process.exitCode = failures === 0 ? 0 : 1;

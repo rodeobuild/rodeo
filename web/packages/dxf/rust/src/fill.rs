@@ -205,6 +205,43 @@ struct Sized<'a> {
     parent: Option<usize>,
 }
 
+/// Whether two loops of a group cross (an edge of one crosses an edge of the other, not at a corner): loopsCross in
+/// fillRings.ts, the same sweep over the edges' x ranges. Edges with a corner that is not finite are left out.
+fn loops_cross(rings: &[&[P]]) -> bool {
+    struct Edge {
+        ring: usize,
+        a: P,
+        b: P,
+        x0: f64,
+        x1: f64,
+    }
+    let finite = |p: P| p.0.is_finite() && p.1.is_finite();
+    let mut edges: Vec<Edge> = Vec::new();
+    for (ring, pts) in rings.iter().enumerate() {
+        let n = pts.len();
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            if finite(a) && finite(b) {
+                edges.push(Edge { ring, a, b, x0: js::min(a.0, b.0), x1: js::max(a.0, b.0) });
+            }
+        }
+    }
+    js::sort_by(&mut edges, |p: &Edge, q: &Edge| p.x0 - q.x0);
+    let mut active: Vec<usize> = Vec::new();
+    for e in 0..edges.len() {
+        active.retain(|&f| edges[f].x1 >= edges[e].x0);
+        let ee = &edges[e];
+        for &f in &active {
+            let fe = &edges[f];
+            if fe.ring != ee.ring && side_of(fe.a, fe.b, ee.a) * side_of(fe.a, fe.b, ee.b) < 0 && side_of(ee.a, ee.b, fe.a) * side_of(ee.a, ee.b, fe.b) < 0 {
+                return true;
+            }
+        }
+        active.push(e);
+    }
+    false
+}
+
 /// fillShapes of one group of rings. Fails with the TypeScript's hand-off when a ring is empty (its innerPoint is
 /// undefined in the TypeScript, which the module does not reproduce).
 pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
@@ -243,8 +280,9 @@ pub fn fill_shapes(rings: &[&[P]]) -> Result<Vec<Filled>, String> {
 }
 
 /// Every group's fills in one call: `xy` the points of every ring (x, y pairs), `counts` each ring's point count, and
-/// `groups` each group's ring count. Returns one list of fills per group, in order.
-pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Vec<Filled>>, String> {
+/// `groups` each group's ring count. Returns one list of fills per group, in order; None for a group whose loops cross
+/// (2 to 200 of them), which the TypeScript fills by the even-odd rule (fillShapesTs, polygon-clipping's xor).
+pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Option<Vec<Filled>>>, String> {
     let pts: Vec<P> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
     let mut rings: Vec<&[P]> = Vec::with_capacity(counts.len());
     let mut at = 0usize;
@@ -257,7 +295,9 @@ pub fn fill_groups(xy: &[f64], counts: &[u32], groups: &[u32]) -> Result<Vec<Vec
     let mut k = 0usize;
     for &g in groups {
         let g = g as usize;
-        out.push(fill_shapes(&rings[k..k + g])?);
+        let group = &rings[k..k + g];
+        let crossing = (2..=MAX_NESTED_SUBPATHS).contains(&g) && loops_cross(group);
+        out.push(if crossing { None } else { Some(fill_shapes(group)?) });
         k += g;
     }
     Ok(out)
