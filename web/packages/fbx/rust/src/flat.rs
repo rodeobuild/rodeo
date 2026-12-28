@@ -263,6 +263,11 @@ impl<'t> AsciiFlat<'t> {
         self.toks.get(i).map(|t| t.kind)
     }
 
+    /// Whether a record's name is at `i`, as records.rs's `named`.
+    fn named(&self, i: usize) -> bool {
+        matches!(self.kind_at(i), Some(b'w' | b's')) && self.kind_at(i + 1) == Some(b':')
+    }
+
     fn word(&self, t: Token) -> &'t str {
         &self.text[t.start as usize..t.end as usize]
     }
@@ -297,7 +302,7 @@ impl<'t> AsciiFlat<'t> {
         if depth > MAX_NEST {
             panic!("a record is nested more than 512 deep: the TypeScript reads it");
         }
-        if self.at >= self.toks.len() || self.toks[self.at].kind != b'w' || self.kind_at(self.at + 1) != Some(b':') {
+        if self.at >= self.toks.len() || !self.named(self.at) {
             return Err("a line is neither a property nor a block".into());
         }
         self.at += 2;
@@ -309,7 +314,7 @@ impl<'t> AsciiFlat<'t> {
                 self.at += 1;
                 return Ok((props, true));
             }
-            if kind == b'}' || (kind == b'w' && self.kind_at(self.at + 1) == Some(b':')) {
+            if kind == b'}' || self.named(self.at) {
                 break;
             }
             // an array's count (`*24`) is skipped; commas separate values and are dropped
@@ -382,7 +387,7 @@ impl<'t> AsciiFlat<'t> {
     /// they are read; an `a:` array, known only once the block is read, is put in before them (it rarely has any).
     fn record(&mut self, depth: usize, out: &mut Sec) -> Result<(), String> {
         let name = match self.toks.get(self.at) {
-            Some(&t) if t.kind == b'w' => self.word(t),
+            Some(&t) if matches!(t.kind, b'w' | b's') => self.word(t),
             _ => "",
         };
         let name_id = self.t.id(name);

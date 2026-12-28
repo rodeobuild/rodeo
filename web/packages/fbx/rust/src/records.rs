@@ -493,12 +493,20 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, String> {
             while end < n && !is_delimiter(b[end]) {
                 end += 1;
             }
-            let kind = if is_number(&text[i..end]) { b'n' } else { b'w' };
+            let kind = if is_number(&text[i..end]) || is_not_a_number(&text[i..end]) { b'n' } else { b'w' };
             out.push(Token { kind, start: i as u32, end: end as u32 });
             i = end;
         }
     }
     Ok(out)
+}
+
+/// NOT_A_NUMBER in read.ts: /^[+-]?1\.#(inf|ind|qnan|snan|nan)0*$/i
+fn is_not_a_number(w: &str) -> bool {
+    let w = w.strip_prefix(['+', '-']).unwrap_or(w);
+    let Some(rest) = w.strip_prefix("1.#") else { return false };
+    let rest = rest.trim_end_matches('0');
+    ["inf", "ind", "qnan", "snan", "nan"].iter().any(|k| rest.eq_ignore_ascii_case(k))
 }
 
 /// A word NUMBER matches, as Number reads it: a decimal literal, which Rust's parse rounds as JavaScript does.
@@ -523,6 +531,11 @@ struct Asc<'t> {
 impl<'t> Asc<'t> {
     fn kind_at(&self, i: usize) -> Option<u8> {
         self.toks.get(i).map(|t| t.kind)
+    }
+
+    /// Whether a record's name is at `i`: a word or a quoted text with a colon after it.
+    fn named(&self, i: usize) -> bool {
+        matches!(self.kind_at(i), Some(b'w' | b's')) && self.kind_at(i + 1) == Some(b':')
     }
 
     fn word(&self, t: Token) -> &'t str {
@@ -584,7 +597,7 @@ impl<'t> Asc<'t> {
         if depth > MAX_NEST {
             panic!("a record is nested more than 512 deep: the TypeScript reads it");
         }
-        if self.at >= self.toks.len() || self.toks[self.at].kind != b'w' || self.kind_at(self.at + 1) != Some(b':') {
+        if self.at >= self.toks.len() || !self.named(self.at) {
             return Err("a line is neither a property nor a block".into());
         }
         self.at += 2;
@@ -602,7 +615,7 @@ impl<'t> Asc<'t> {
                 self.at += 1;
                 break;
             }
-            if kind == b'}' || (kind == b'w' && self.kind_at(self.at + 1) == Some(b':')) {
+            if kind == b'}' || self.named(self.at) {
                 break;
             }
             // an array's count (`*24`) is skipped; commas separate values and are dropped
@@ -629,7 +642,7 @@ impl<'t> Asc<'t> {
 
     fn record(&mut self, depth: usize) -> Result<Node, String> {
         let name = match self.toks.get(self.at) {
-            Some(&t) if t.kind == b'w' => self.word(t).to_string(),
+            Some(&t) if matches!(t.kind, b'w' | b's') => self.word(t).to_string(),
             _ => String::new(),
         };
         // what this record's body pushes is above these marks: its properties and its completed children
@@ -668,13 +681,17 @@ fn parse_ascii(text: &str) -> Result<Vec<Node>, String> {
     Ok(top)
 }
 
-/// The head of an ASCII file: /^\s*;[^\n]*FBX/
+/// The head of an ASCII file: ASCII_HEAD in read.ts, /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/
 fn ascii_head(head: &str) -> bool {
-    let rest = head.trim_start_matches(js::is_space);
-    match rest.strip_prefix(';') {
-        Some(after) => after.split('\n').next().unwrap_or("").contains("FBX"),
-        None => false,
+    let mut rest = head.trim_start_matches(js::is_space);
+    if rest.strip_prefix(';').is_some_and(|after| after.split('\n').next().unwrap_or("").contains("FBX")) {
+        return true;
     }
+    while let Some(after) = rest.strip_prefix(';') {
+        let Some(end) = after.find('\n') else { return false };
+        rest = after[end + 1..].trim_start_matches(js::is_space);
+    }
+    rest.strip_prefix("FBXHeaderExtension").is_some_and(|r| r.trim_start_matches(js::is_space).starts_with(':'))
 }
 
 /// An ASCII file's text, or None when the bytes are not an ASCII FBX file: new TextDecoder().decode, the bytes

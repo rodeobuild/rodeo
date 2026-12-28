@@ -24,6 +24,7 @@ export const fbxSpec: FormatSpec = {
   mime: "application/octet-stream",
   writes: "7.4",
   versions: FBX,
-  // a binary file starts "Kaydara FBX Binary" and two spaces; an ASCII one has a "; FBX" comment near its start
-  detect: (bytes) => head(bytes, 20) === "Kaydara FBX Binary  " || /^\s*;[^\n]*FBX/.test(head(bytes, 512)),
+  // a binary file starts "Kaydara FBX Binary" and two spaces; an ASCII one has a "; FBX" comment near its start, or
+  // goes straight into its header record
+  detect: (bytes) => head(bytes, 20) === "Kaydara FBX Binary  " || /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/.test(head(bytes, 512)),
 };

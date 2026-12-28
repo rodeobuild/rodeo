@@ -904,7 +904,9 @@ impl<'a> Reader<'a> {
 
     /// The face of one polygon (read.ts's emit): its material's part, its corners placed and its texture coordinates.
     fn emit_face(&mut self, st: &mut GeoState<'_>, idx: &[f64], poly: f64, at: &[f64]) {
-        if idx.len() < 3 || idx.iter().any(|c| *c >= st.n) {
+        // (a corner that isn't a number, or is infinite, leaves no face to draw)
+        let lost = |c: f64| !(0..3).map(|k| js::at(&st.pos, 3.0 * c + k as f64).unwrap_or(f64::NAN)).sum::<f64>().is_finite();
+        if idx.len() < 3 || idx.iter().any(|c| *c >= st.n || lost(*c)) {
             self.skip("bad face");
             return;
         }

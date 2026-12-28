@@ -60,6 +60,10 @@ const ORDERS = ["XYZ", "XZY", "YZX", "YXZ", "ZXY", "ZYX"];
 const I4: M4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const UTF8 = new TextDecoder();
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+/** infinity and not-a-number as Microsoft's C runtime prints them, which some exporters wrote: NaN here */
+const NOT_A_NUMBER = /^[+-]?1\.#(inf|ind|qnan|snan|nan)0*$/i;
+/** an ASCII file starts with a "; FBX" comment, or (some exporters) straight into its header record */
+const ASCII_HEAD = /^\s*;[^\n]*FBX|^\s*(;[^\n]*\n\s*)*FBXHeaderExtension\s*:/;
 /** the characters that end a bare word in ASCII FBX */
 const DELIMITERS = new Set([" ", "\t", "\r", "\n", "{", "}", ":", ",", "*", '"', ";"]);
 
@@ -73,7 +77,7 @@ export function parseFbx(bytes: Uint8Array): MeshFile {
 export function fbxRecords(bytes: Uint8Array): Node[] {
   if (BINARY_START.split("").every((c, i) => bytes[i] === c.charCodeAt(0))) return readBinary(bytes);
   const head = new TextDecoder().decode(bytes.subarray(0, 512));
-  if (/^\s*;[^\n]*FBX/.test(head)) return parseAscii(new TextDecoder().decode(bytes));
+  if (ASCII_HEAD.test(head)) return parseAscii(new TextDecoder().decode(bytes));
   throw new Error("it isn't a binary or ASCII FBX file");
 }
 
@@ -251,7 +255,7 @@ function tokenize(text: string): Token[] {
       while (end < text.length && !DELIMITERS.has(text[end])) end++;
       const word = text.slice(i, end);
       i = end;
-      out.push(NUMBER.test(word) ? { kind: "n", value: numberOf(word) } : { kind: "w", value: word });
+      out.push(NUMBER.test(word) || NOT_A_NUMBER.test(word) ? { kind: "n", value: numberOf(word) } : { kind: "w", value: word });
     }
   }
   return out;
@@ -261,13 +265,15 @@ function tokenize(text: string): Token[] {
 function parseAscii(text: string): Node[] {
   const toks = tokenize(text);
   let at = 0;
+  // a record's name is a word, or a quoted text (MotionBuilder names its tool settings so), with a colon after it
+  const named = (i: number): boolean => (toks[i].kind === "w" || toks[i].kind === "s") && toks[i + 1]?.kind === ":";
   const records = (): Node[] => {
     const out: Node[] = [];
     while (at < toks.length && toks[at].kind !== "}") out.push(record());
     return out;
   };
   const record = (): Node => {
-    if (at >= toks.length || toks[at].kind !== "w" || toks[at + 1]?.kind !== ":") throw new Error("a line is neither a property nor a block");
+    if (at >= toks.length || !named(at)) throw new Error("a line is neither a property nor a block");
     const name = String(toks[at].value);
     at += 2;
     const props: Value[] = [];
@@ -281,7 +287,7 @@ function parseAscii(text: string): Node[] {
         at++;
         break;
       }
-      if (t.kind === "}" || (t.kind === "w" && toks[at + 1]?.kind === ":")) break;
+      if (t.kind === "}" || named(at)) break;
       // an array's count (`*24`) is skipped; commas separate values and are dropped
       if (t.kind === "*") {
         at++;
@@ -991,7 +997,8 @@ function meshesOf(top: Node[]): MeshFile {
       // polygon, one per corner (the first corner's entry), or one per vertex (the first corner's vertex's entry).
       // `at` holds each corner's place in the polygon list, which is also its place in a per-corner UV index
       const emit = (idx: number[], poly: number, at: number[]): void => {
-        if (idx.length < 3 || idx.some((c) => c >= n)) return skip("bad face");
+        // (a corner that isn't a number, or is infinite, leaves no face to draw)
+      if (idx.length < 3 || idx.some((c) => c >= n || !Number.isFinite(pos[3 * c] + pos[3 * c + 1] + pos[3 * c + 2]))) return skip("bad face");
         const slot = mapping === "AllSame" ? 0 : mapping === "ByPolygonVertex" ? at[0] : mapping === "ByVertice" || mapping === "ByVertex" ? idx[0] : poly;
         const key = !indexes || indexes.length === 0 ? -1 : Math.round(indexes[slot] ?? indexes[0]);
         let part = byMaterial.get(key);

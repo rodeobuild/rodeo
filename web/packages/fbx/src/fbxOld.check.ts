@@ -57,4 +57,21 @@ const file6 = (objects: string, connections = ""): Uint8Array =>
   if (m) check(m.frame.mm === 25.4 && !m.frame.yUp, `it is read in inches with z up (${JSON.stringify(m.frame)})`);
 }
 
+// ---- the text's grammar ----
+
+const mesh7 = (vertices: string, extra = ""): string =>
+  `${extra}Objects:  {\n\tGeometry: 1, "Geometry::T", "Mesh" {\n\t\tVertices: ${vertices}\n\t\tPolygonVertexIndex: 0,1,-3,0,3,-2\n\t}\n\tModel: 2, "Model::T", "Mesh" {\n\t}\n}\nConnections:  {\n\tC: "OO",1,2\n}\n`;
+const faces = (m: ReturnType<typeof parseFbxTs> | undefined): number => m?.parts.reduce((n, p) => n + p.starts.length - 1, 0) ?? -1;
+
+{
+  const bare = read(enc(mesh7("0,0,0,1,0,0,0,1,0,0,0,1", "FBXHeaderExtension:  {\n\tFBXVersion: 7400\n}\n")), "a text file with no comment at its head");
+  check(faces(bare) === 2, "its two faces are read");
+  const named = read(enc(mesh7("0,0,0,1,0,0,0,1,0,0,0,1", '; FBX 7.4.0 project file\n"Tool Settings":  {\n\t"Take 001":  {\n\t\tZoom: 1\n\t}\n}\n')), "a record named by a quoted text");
+  check(faces(named) === 2, "the mesh after it is read");
+  const nan = read(enc(mesh7("0,0,0,1,0,0,0,1,0,1.#QNAN,-1.#INF,0", "; FBX 7.4.0 project file\n")), "a corner written 1.#QNAN");
+  check(faces(nan) === 1 && nan?.skipped["bad face"] === 1, `the face on it is left out and counted (${faces(nan)}, ${JSON.stringify(nan?.skipped)})`);
+  const nan6 = read(file6(`\tModel: "Model::N", "Mesh" {\n\t\tVertices: 0,0,0,1,0,0,0,1,0,1.#NAN,0,0\n\t\tPolygonVertexIndex: 0,1,-3,0,3,-2\n\t}\n`), "the same in an FBX 6 list");
+  check(faces(nan6) === 1, "the mesh's other face is read");
+}
+
 process.exitCode = failures ? 1 : 0;
