@@ -27,6 +27,7 @@ import { store } from "./state.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
 import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import type { Geom } from "./shapePaths.ts";
+import { withOpening } from "./pickOrder.ts";
 
 /** How near the pointer (CSS px) an object must be to be clicked: half the selection box (Preferences > Interactive). */
 export function pickPx(): number {
@@ -196,12 +197,8 @@ export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: r
     // a click picks the door or window in its gap before the floor and wall under it (pickInLayer), so the
     // list offers it there too: above the first floor or wall, below anything that stands over it
     const opening = ownLayout() ? openingAt(scene, layerId, p, tol, accept, false) : null;
-    if (opening && !found.includes(opening)) {
-      const at = found.findIndex((o) => isFloor(scene, o) || scene.document?.object(scene.pickedUnitOf(o, null) ?? "")?.type === WALL_TYPE);
-      if (at < 0) found.push(opening);
-      else found.splice(at, 0, opening);
-    }
-    out.push(...found);
+    const isGround = (o: ObjectInfo): boolean => isFloor(scene, o) || scene.document?.object(scene.pickedUnitOf(o, null) ?? "")?.type === WALL_TYPE;
+    out.push(...withOpening(found, opening, isGround));
   }
   return out;
 }
