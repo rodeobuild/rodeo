@@ -1,6 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
+import { openingAt3d } from "./openingIn3d.ts";
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type PlacedCloud, type VwxDocument, type Vec3 } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell, inWebKitShell, type ShellFile } from "../platform/shell.ts";
@@ -3597,6 +3598,7 @@ export class App {
     if (!this.view3d) {
       const { View3D } = await import("./view3d.ts");
       this.view3d = new View3D(byId("view3d-host"));
+      this.view3d.openingOf = openingAt3d;
       this.view3d.setInsets(this.view.insets);
       this.view3d.setMode(this.renderMode3d);
       this.view3d.setViz(store.viz3d);

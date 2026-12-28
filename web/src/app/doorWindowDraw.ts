@@ -1,3 +1,4 @@
+import type { BBox, Pt } from "@rodeo.build/vwx";
 // Doors and windows drawn from their record's parameters, as plain data: the plan shapes (NewShape, for addObjects), the
 // prism faces (flat corner lists, for addMeshes) and the hole each one needs in its wall. No session in here, so the
 // check runs under Node; doorWindow.ts sends the result to the drawing. Lengths are mm, in the object's own frame
@@ -427,4 +428,48 @@ export function tagShapesOf(kind: Kind, drawn: Drawn, n: Numbering, scale: numbe
     shape: { kind: "text", at: { x: cx, y: cy }, text, height: TAG_TEXT_MM * k, hAlign: 2, vAlign: 3, angle: tagAngleOf(turned) },
   };
   return [outline, label];
+}
+
+/** The height range, mm, a door or window's opening holds, from its parameters (null when it has none). */
+export function openingHeights(params: Readonly<Record<string, unknown>>, kind: Kind): { sill: number; head: number } | null {
+  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  if (kind === "Door") {
+    const h = num(params.DoorHeight);
+    return h === null ? null : { sill: 0, head: h };
+  }
+  const height = num(params.Height);
+  const elevation = num(params.Elevation);
+  if (height === null || elevation === null) return null;
+  return params.ElevationSetAt === "Head of Window" ? { sill: elevation - height, head: elevation } : { sill: elevation, head: elevation + height };
+}
+
+/** a click this far (mm) outside an opening still counts, as the 2D pick allows */
+const TOL_MM = 2;
+
+/** A point in 3D world mm (z up). */
+export interface Point3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * Whether `p` lies in an opening's gap in its wall: within the band across the wall (the wall's thickness, plus TOL_MM),
+ * within the opening's plan extent `bbox` (grown by TOL_MM), and, when its heights are known, between its sill and head,
+ * which are from the wall's base (its layer's `elevation`, mm). `heights` null: any height.
+ */
+export function inOpeningGap(
+  p: Point3,
+  w: { readonly start: Pt; readonly end: Pt; readonly thickness: number },
+  bbox: BBox,
+  heights: { readonly sill: number; readonly head: number } | null,
+  elevation: number,
+): boolean {
+  if (p.x < bbox.x0 - TOL_MM || p.x > bbox.x1 + TOL_MM || p.y < bbox.y0 - TOL_MM || p.y > bbox.y1 + TOL_MM) return false;
+  const dx = w.end.x - w.start.x;
+  const dy = w.end.y - w.start.y;
+  const across = Math.abs((p.x - w.start.x) * dy - (p.y - w.start.y) * dx) / (Math.hypot(dx, dy) || 1);
+  if (across > w.thickness / 2 + TOL_MM) return false;
+  if (heights && (p.z < elevation + heights.sill - TOL_MM || p.z > elevation + heights.head + TOL_MM)) return false;
+  return true;
 }

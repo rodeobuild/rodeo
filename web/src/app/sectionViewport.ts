@@ -9,12 +9,13 @@
 // ends, and only across its length. View > Create Horizontal Section Viewport… is here too, and Create
 // Interior Elevation Viewport (interiorElevation.ts) places its viewports with addSectionViewport.
 
-import type { Attributes, BBox, EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { defaultSheetPage, type Attributes, type BBox, type EditSession, type NewShape, type Pt, type VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
+import { firstFreeSpot } from "./sheetFit.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { drawingLabel } from "@rodeo.build/stage/markerShapes";
@@ -128,7 +129,16 @@ export function sectionHalves(box: BBox, scale: number): { halfW: number; halfH:
 /** Where a new viewport goes on a sheet: right of what it holds already, tops level; at its origin when it's empty (or new). */
 export function nextSpot(sheetId: string | null, halfW: number, halfH: number): Pt {
   const busy = sheetId === null ? null : sheetBox(sheetId);
-  return busy ? { x: busy.x1 + GAP_MM + halfW, y: busy.y1 - halfH } : { x: 0, y: 0 };
+  if (!busy || sheetId === null) return { x: 0, y: 0 };
+  const right = { x: busy.x1 + GAP_MM + halfW, y: busy.y1 - halfH };
+  // off the page: the first free spot on it (sheetFit.ts), else the spot right of the busy box, as before
+  const session = store.session;
+  const layer = session?.doc.layers().find((l) => l.id === sheetId);
+  const paper = layer?.page ?? (session ? defaultSheetPage(session.doc.info.units) : null);
+  if (!paper) return right;
+  const occupied: BBox[] = [];
+  for (const e of appContext()?.scene.topLevelEntries(sheetId, null) ?? []) if (e.bbox) occupied.push(e.bbox);
+  return firstFreeSpot(paper, occupied, halfW, halfH, GAP_MM, right) ?? right;
 }
 
 /** What a section viewport is: its drawing, scale, middle on the sheet, the plan point it's of, its name, and the drawing label under it if any. */
