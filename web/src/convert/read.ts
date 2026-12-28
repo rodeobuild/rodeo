@@ -522,6 +522,14 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([withWasm(import("@rodeo.build/e57"), "e57"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
+    // text clouds: PTX (scans through their matrices), PTS and XYZ, metres
+    case "ptx":
+    case "pts":
+    case "xyz": {
+      const [ptx, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/ptx"), import("@rodeo.build/vwx/pointcloud")]);
+      const cloud = id === "ptx" ? ptx.parsePtx(bytes) : id === "pts" ? ptx.parsePts(bytes) : ptx.parseXyz(bytes);
+      return nearOrigin(cloudToMeshFile(cloud));
+    }
     case "cad": {
       progress("Loading the CAD reader");
       const [{ readNative }, { meshJobs }] = await Promise.all([import("@rodeo.build/mcad/read"), import("@rodeo.build/vwx/parasolid"), withWasm(import("@rodeo.build/mcad"), "mcad")]);

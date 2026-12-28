@@ -19,6 +19,7 @@ import { allplanSpec } from "@rodeo.build/allplan/info";
 import { teklaSpec } from "@rodeo.build/tekla/info";
 import { tiles3dSpec } from "@rodeo.build/3dtiles/info";
 import { e57Spec } from "@rodeo.build/e57/info";
+import { ptsSpec, ptxSpec, xyzSpec } from "@rodeo.build/ptx/info";
 import { i3sSpec } from "@rodeo.build/i3s/info";
 import { lasSpec } from "@rodeo.build/las/info";
 import { fbxSpec } from "@rodeo.build/fbx/info";
@@ -130,6 +131,9 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(cityjsonSpec, "3d"),
   fromSpec(lasSpec, "3d"),
   fromSpec(e57Spec, "3d"),
+  fromSpec(ptxSpec, "3d"),
+  fromSpec(ptsSpec, "3d"),
+  fromSpec(xyzSpec, "3d"),
   fromSpec(gbxmlSpec, "3d"),
   { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings, Creo View, Parasolid, Shapr3D or Plasticity)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz", "x_t", "x_b", "xmt_txt", "xmt_bin", "shapr", "plasticity"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];

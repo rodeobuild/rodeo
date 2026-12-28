@@ -18,6 +18,7 @@ import { cityjsonSpec } from "@rodeo.build/cityjson/info";
 import { houdiniSpec } from "@rodeo.build/houdini/info";
 import { tiles3dSpec } from "@rodeo.build/3dtiles/info";
 import { e57Spec } from "@rodeo.build/e57/info";
+import { ptsSpec, ptxSpec, xyzSpec } from "@rodeo.build/ptx/info";
 import { i3sSpec } from "@rodeo.build/i3s/info";
 import { lasSpec } from "@rodeo.build/las/info";
 import { ifcSpec } from "@rodeo.build/ifc/info";
@@ -100,6 +101,9 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   dwg: dwgSpec,
   dxf: dxfSpec,
   e57: e57Spec,
+  ptx: ptxSpec,
+  pts: ptsSpec,
+  xyz: xyzSpec,
   edrawings: edrawingsSpec,
   emf: emfSpec,
   eps: epsSpec,
