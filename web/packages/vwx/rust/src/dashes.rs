@@ -4,7 +4,7 @@
 //!   1400 paperDashes(pattern, k) -> number[] | null
 //!   1429 paperDashesMany(patterns, k) -> (number[] | null)[]   (the batch: the same as 1400 for each pattern, in order)
 //!
-//! Runs of dashes and gaps are merged as they come, a dot is DOT inches long, the list starts on a dash, a dash at both ends
+//! Runs of dashes and gaps are merged as they come, a dot is DOT inches long (less where the gaps are small, dotOf), the list starts on a dash, a dash at both ends
 //! is one dash across the repeat, and each length is rounded to nine significant digits (`+x.toPrecision(9)`, the DXF
 //! reader's to_precision). A pattern entry that is not a number, or a count that is not a list, goes to the TypeScript.
 
@@ -26,12 +26,25 @@ struct Run {
     len: f64,
 }
 
+/// dotOf: how long a pattern's dots are drawn, DOT or a quarter of its shortest gap when that is less.
+fn dot_of(pattern: &[f64], k: f64) -> f64 {
+    let mut dot = DOT;
+    for &d in pattern {
+        let most = if d < 0.0 { (-d * k) / 4.0 } else { DOT };
+        if most < dot {
+            dot = most;
+        }
+    }
+    dot
+}
+
 /// paperDashes(pattern, k): the alternating dash and gap lengths in paper inches, or None when there is no gap or no length.
 fn paper_dashes(pattern: &[f64], k: f64) -> Option<Vec<f64>> {
+    let dot = dot_of(pattern, k);
     let mut runs: Vec<Run> = Vec::new();
     for &d in pattern {
         let dash = d >= 0.0;
-        let len = if d == 0.0 { DOT } else { d.abs() * k };
+        let len = if d == 0.0 { dot } else { d.abs() * k };
         match runs.last_mut() {
             Some(last) if last.dash == dash => last.len += len,
             _ => runs.push(Run { dash, len }),

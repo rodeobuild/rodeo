@@ -6,7 +6,7 @@ import { NO_WASM } from "@rodeo.build/format";
 import type { EditSession } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
-/** A dot in a line type, in paper inches, when it becomes a Rodeo line type. */
+/** A dot in a line type, in paper inches, when it becomes a Rodeo line type; less where the gaps are small (dotOf). */
 const DOT = 0.01;
 /** Most dash and gap pairs a Rodeo line type holds (see writeLineType). */
 const MAX_PAIRS = 5;
@@ -14,7 +14,7 @@ const MAX_PAIRS = 5;
 /**
  * A line type's pattern, as DXF writes one (dashes positive, gaps negative, dots 0) as a Rodeo line type's:
  * alternating dash and gap lengths in paper inches (`k` per file unit), from a dash, neighbours of
- * one kind run together and a dot a short dash; at most MAX_PAIRS pairs. Null when it has no gap.
+ * one kind run together and a dot a short dash (dotOf); at most MAX_PAIRS pairs. Null when it has no gap.
  * Runs in Rust (dashes.rs, op 1400) once the module is in use.
  */
 export function paperDashes(pattern: readonly number[], k: number): number[] | null {
@@ -64,11 +64,25 @@ export interface StyleMaker<T> {
   prime(items: readonly T[]): void;
 }
 
+/**
+ * How long a pattern's dots are drawn: DOT, or a quarter of its shortest gap when that is less, so the dots of a small
+ * scale don't run together and look like dashes (a dot type at LTSCALE 1 on a 1:100 layer).
+ */
+function dotOf(pattern: readonly number[], k: number): number {
+  let dot = DOT;
+  for (const d of pattern) {
+    const most = d < 0 ? (-d * k) / 4 : DOT;
+    if (most < dot) dot = most;
+  }
+  return dot;
+}
+
 export function paperDashesTs(pattern: readonly number[], k: number): number[] | null {
+  const dot = dotOf(pattern, k);
   const runs: { dash: boolean; len: number }[] = [];
   for (const d of pattern) {
     const dash = d >= 0;
-    const len = d === 0 ? DOT : Math.abs(d) * k;
+    const len = d === 0 ? dot : Math.abs(d) * k;
     const last = runs[runs.length - 1];
     if (last && last.dash === dash) last.len += len;
     else runs.push({ dash, len });

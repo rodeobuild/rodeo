@@ -818,6 +818,7 @@ check(
   check([...d.hiddenLayers].sort().join() === "FROZEN,OFF" && d.entities.length === 5, "layers that are off or frozen are hidden, and what is on them still read");
 }
 check(JSON.stringify(paperDashes([0.5, -0.25, 0, -0.25], 1)) === "[0.5,0.25,0.01,0.25]", "a dash, gap, dot, gap line type in paper inches");
+check(JSON.stringify(paperDashes([0, -0.02], 1)) === "[0.005,0.02]", "a dot is shorter than the gaps of a small scale");
 check(JSON.stringify(paperDashes([-0.2, 0.6], 2)) === "[1.2,0.4]", "a pattern that starts on a gap starts on its dash");
 check(JSON.stringify(paperDashes([0.3, -0.2, 0.1], 1)) === "[0.4,0.2]", "a dash at both ends is one dash");
 check(paperDashes([1], 1) === null && paperDashes([], 1) === null, "a pattern with no gap is solid");
@@ -3573,8 +3574,8 @@ if (samples) {
   const rec = (type: number, data: Uint8Array): Uint8Array => concat(le(8 + data.length, 4), le(type, 4), data);
   const utf16 = (t: string): Uint8Array => new Uint8Array(new Uint16Array([...t].map((c) => c.charCodeAt(0))).buffer);
   const records = concat(
-    // a shell of 5 vertices: a triangle (3 edges) and a quad (4 edges, the last index negative-counted as an invisible edge)
-    rec(9, concat(le(5, 4), dbls(0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 5, 5, 3), le(9, 4), le(3, 4), le(0, 4), le(1, 4), le(4, 4), new Uint8Array(new Int32Array([-4]).buffer), le(0, 4), le(1, 4), le(2, 4), le(3, 4))),
+    // a shell of 5 vertices: a triangle (3 edges) and a quad (4 edges); a negative count would be a hole (dxfProxyShellHole.check.ts)
+    rec(9, concat(le(5, 4), dbls(0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 5, 5, 3), le(9, 4), le(3, 4), le(0, 4), le(1, 4), le(4, 4), le(4, 4), le(0, 4), le(1, 4), le(2, 4), le(3, 4))),
     rec(20, le(1, 4)), // fill on: the next polygon is a solid hatch
     rec(7, concat(le(3, 4), dbls(0, 0, 0, 4, 0, 0, 4, 3, 0))),
     rec(7, concat(le(3, 4), dbls(0, 0, 0, 2, 0, 0, 2, 1, 0))), // the fill has reset: an outline

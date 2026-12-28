@@ -459,6 +459,18 @@ pub fn ray_lines<'a>(shapes: impl IntoIterator<Item = &'a DxfShape>, rays: &[Ray
     rays.iter().map(|r| bx.and_then(|b| clip_line(r.a, r.d, &b, r.is_ray))).collect()
 }
 
+/// vwx/src/dashes.ts's dotOf: how long a pattern's dots are drawn, DOT or a quarter of its shortest gap when that is less.
+fn dot_of(pattern: &[f64], k: f64) -> f64 {
+    let mut dot = DOT;
+    for &d in pattern {
+        let most = if d < 0.0 { (-d * k) / 4.0 } else { DOT };
+        if most < dot {
+            dot = most;
+        }
+    }
+    dot
+}
+
 /// vwx/src/dashes.ts's paperDashes: a line type's pattern (dashes positive, gaps negative, dots 0) as a Rodeo line type's,
 /// alternating dash and gap lengths in paper inches (`k` per file unit), each rounded to 9 significant digits. None when
 /// it has no gap or no dash.
@@ -467,10 +479,11 @@ pub fn paper_dashes(pattern: &[f64], k: f64) -> Option<Vec<f64>> {
         dash: bool,
         len: f64,
     }
+    let dot = dot_of(pattern, k);
     let mut runs: Vec<Run> = Vec::new();
     for &d in pattern {
         let dash = d >= 0.0;
-        let len = if d == 0.0 { DOT } else { d.abs() * k };
+        let len = if d == 0.0 { dot } else { d.abs() * k };
         match runs.last_mut() {
             Some(last) if last.dash == dash => last.len += len,
             _ => runs.push(Run { dash, len }),
