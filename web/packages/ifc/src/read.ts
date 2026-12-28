@@ -1302,6 +1302,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // the products web-ifc streamed, so a terrain of one of them isn't read twice
     const streamed = new Set<number>();
     api.StreamAllMeshes(model, (mesh) => {
+      // a record number written twice is streamed once for each copy: its part comes in once
+      if (streamed.has(mesh.expressID)) return;
       const type = api.GetNameFromTypeCode(api.GetLineType(model, mesh.expressID));
       // an opening is a void cut from what it opens, and a space comes in below from its flat mesh
       if (/^IfcOpening/.test(type) || type === "IfcSpace") return;

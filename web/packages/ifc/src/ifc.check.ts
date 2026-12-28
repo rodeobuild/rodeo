@@ -407,6 +407,16 @@ END-ISO-10303-21;
     }
   }
 
+  // ---- a record number used twice (a file that breaks the rule): one wall, the last record ----------------------
+  // web-ifc gives the last record with the number (ifc-lite's ordinary loading does too); the wall must come in once, not twice
+  const wallLine = "#34=IFCWALL('GW',$,'Wall A',$,$,#33,#32,$,$);";
+  const twice = wallFile({ units: "milli", box: [3000, 300, 2000], thickness: 300, length: 3000, area: 6 }).replace(
+    wallLine,
+    `${wallLine}\n#34=IFCWALL('GW',$,'Wall B',$,$,#33,#32,$,$);`,
+  );
+  const dup = parseIfc(enc(twice), reader);
+  check(dup.parts.length === 1 && dup.parts[0]?.name === "Wall B", `a record number used twice reads as one wall, the last record (${dup.parts.map((p) => p.name).join(", ")})`);
+
   // ---- the inch wall: a conversion-based unit -------------------------------
   const inch = enc(wallFile({ units: "inch", box: [120, 8, 96], thickness: 2, length: 120, area: 6 }));
   const lu = ifcUnit(reader, api.OpenModel(inch, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT");
