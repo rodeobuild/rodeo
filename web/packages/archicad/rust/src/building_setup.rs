@@ -324,6 +324,10 @@ pub struct Setup {
     /// how many working layer combinations show each layer (layers_shown_in), for the notes
     pub shown_in: Option<Vec<f64>>,
     by_layer: Vec<(Value, Value)>,
+    /// what the project's renovation filter hides, for the reads made after the setup (the chain sets it), and the categories
+    /// its elements are on
+    pub renovation: Option<std::rc::Rc<crate::renovation::Renovation>>,
+    renovated: Vec<f64>,
     pub materials: Vec<Value>,
     by_surface: Vec<(Value, Value)>,
     pub building_materials: Vec<(Value, Value)>,
@@ -448,6 +452,8 @@ impl Setup {
             categories,
             shown_in,
             by_layer,
+            renovation: None,
+            renovated: layers.iter().enumerate().filter(|(_, l)| truthy(l.get("renovation"))).map(|(i, _)| i as f64).collect(),
             materials,
             by_surface,
             building_materials,
@@ -521,6 +527,16 @@ impl Setup {
             Value::Num(i) if i.fract() == 0.0 && *i >= 0.0 && (*i as usize) < self.storeys.len() => Ok(self.storeys[*i as usize].get("elevation").clone()),
             _ => Err(rodeo_format::wasm::to_typescript("a storey that is not one of the storeys")),
         }
+    }
+
+    /// renovated.has(category): whether a category holds what the project's renovation filter hides.
+    pub fn renovated(&self, category: &Value) -> bool {
+        matches!(category, Value::Num(i) if self.renovated.contains(i))
+    }
+
+    /// filteredOut(layer): whether an element's layer is one of those.
+    pub fn filtered_out(&self, layer: &Value) -> bool {
+        !self.renovated.is_empty() && entries_get(&self.by_layer, layer).is_some_and(|c| self.renovated(c))
     }
 
     /// categoryOf(layer): the category of a layer; a layer the file does not list gets one of its own, named for it.
@@ -890,7 +906,7 @@ const WORKING_COMBINATIONS: usize = 5;
 /// the project was saved with every layer showing, as one of its combinations has it, and WORKING_COMBINATIONS others hide some.
 fn layers_shown_in(a: &Value) -> Option<Vec<f64>> {
     let layers = arr(a.get("layers"));
-    if layers.iter().any(|l| truthy(l.get("hidden"))) {
+    if layers.iter().any(|l| truthy(l.get("hidden")) && !truthy(l.get("renovation"))) {
         return None;
     }
     let combinations = arr(a.get("layerCombinations"));

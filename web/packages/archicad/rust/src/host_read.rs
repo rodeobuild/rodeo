@@ -12,6 +12,7 @@ use crate::gdl_host::{frame_setting, run_each, Library};
 use crate::libparts::{guid_hex, owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, PartTable};
 use crate::model_view_options::read_model_view_options_value;
+use crate::renovation::{add_layers, put_on_layers, read_renovation};
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::structure_read::read_structure;
 use crate::structure_railings::{place_attached_nodes, with_railing_node_points};
@@ -39,10 +40,15 @@ pub struct ArchRead {
 /// readArchicad's read of the gathered objects (read.ts's decodeArchicad, with the post-processing of openingsAboveTheirStory,
 /// railingPartsOnTheirLine and the structure's flights, walks, railing nodes and attached nodes, in the TypeScript's order).
 pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead> {
-    let attributes = read_attributes(objects)?;
-    let construction = construction_value(&read_construction(objects));
-    let structure_raw = read_structure(objects)?;
-    let (lp, table) = read_lib_parts_indexed(objects)?;
+    let mut attributes = read_attributes(objects)?;
+    let renovation = read_renovation(objects, &attributes);
+    add_layers(&mut attributes, renovation.as_ref());
+    let mut construction = construction_value(&read_construction(objects));
+    let mut structure_raw = read_structure(objects)?;
+    let (mut lp, table) = read_lib_parts_indexed(objects)?;
+    for read in [&mut construction, &mut structure_raw, &mut lp] {
+        put_on_layers(read, renovation.as_ref());
+    }
     let library = owned_library(objects);
     arch_read_of(objects, attributes, construction, structure_raw, lp, table, library)
 }

@@ -178,6 +178,8 @@ export interface ArchicadLayer extends ArchicadAttribute {
   readonly wireframe: boolean;
   /** elements on layers of the same group intersect */
   readonly intersectionGroup: number;
+  /** not a layer of the file: it holds the elements its renovation filter hides (renovation.ts) */
+  readonly renovation?: boolean;
 }
 
 export interface ArchicadLayerState {

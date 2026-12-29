@@ -15,6 +15,7 @@ use crate::objects::{objects_in_file, objects_in_file_streamed, wanted_of as obj
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
+use crate::renovation::{add_layers, put_on_layers, read_renovation};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
 use crate::solid_operations::{read_solid_operations, SolidOperations};
 use crate::wall_joints::{ends_fit, wall_joints, Joint, JointCut, JointWall};
@@ -960,6 +961,9 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
             *entries = o.0;
         }
     }
+    // what the project's renovation filter hides goes on a hidden layer of its own (renovation.ts), in each read below
+    let renovation = read_renovation(&objects, &attributes).map(std::rc::Rc::new);
+    add_layers(&mut attributes, renovation.as_deref());
     if stop == 2 {
         return Ok(Value::Num(nodes(&attributes)));
     }
@@ -1039,7 +1043,8 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         let n = c.walls.len() + c.slabs.len() + c.roofs.len() + c.meshes.len() + c.morphs.len() + c.shells.len() + c.openings.len();
         return Ok(Value::Num(n as f64));
     }
-    let construction = construction_value(&construction);
+    let mut construction = construction_value(&construction);
+    put_on_layers(&mut construction, renovation.as_deref());
     if stop == 5 {
         return Ok(Value::Num(nodes(&construction)));
     }
@@ -1053,6 +1058,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
             .0,
     );
     let mut setup = Setup::new(&setup_input)?;
+    setup.renovation = renovation.clone();
     if stop == 6 {
         return Ok(Value::Num(nodes(&setup.state())));
     }
@@ -1062,15 +1068,16 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         return Ok(Value::Num((stage.walls.len() + objects_out.len() + stage.hosts.len()) as f64));
     }
     // a hotlinked module's openings are left out, by the databases the drafting read gives (archicadOpenings)
-    let pre_drafting = drafting_for_openings(&objects, &construction);
+    let pre_drafting = drafting_for_openings(&objects, &construction, renovation.as_deref());
     let mut after = stages_after_walls(&mut setup, &construction, &databases_of(pre_drafting.as_ref()), &mut stage.walls, &stage.hosts, &mut objects_out)?;
     if stop == 17 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
-    let structure = read_structure(&objects)?;
+    let mut structure = read_structure(&objects)?;
+    put_on_layers(&mut structure, renovation.as_deref());
     // the packed library: read here, unless the picture call read it (then the content class is already released). The content
     // class is not read again: its library copies (`owned`) and the links the library read takes are all the later stages have
-    let (packed, lib_parts, table) = match early_lib {
+    let (packed, mut lib_parts, table) = match early_lib {
         Some(read) => read,
         None => {
             let p = packed.expect("a picture run keeps its packed library");
@@ -1078,6 +1085,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
             (p, lib_parts, table)
         }
     };
+    put_on_layers(&mut lib_parts, renovation.as_deref());
     // the embedded library's items are read by the library read alone (read_lib_parts_with and read_library_files): released here
     drop(objects);
     gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));

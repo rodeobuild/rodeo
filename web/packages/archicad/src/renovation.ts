@@ -1,17 +1,27 @@
-// Renovation filters of an Archicad 25-29 project ("00 Show All Elements", "01 Existing Plan", "02 Demolition
-// Plan", "03 After Demolition", "04 Change Plan", "05 New Construction", "06 Planned Status" and "All Relevant
-// Filters"). Each filter is one object of FILTER_CLASS: its name is a u32 count of characters and UTF-16
-// characters, after a block of flags. The MEP Designer sample and Hillside House (AC29) keep all eight; Stacked
-// Tower (AC29) keeps seven and Villa Patio (AC29) six (see docs/formats/pln.md for the names per file). The set
-// object (SET_CLASS) names the eight by their GUIDs in the MEP Designer sample.
+// Renovation in an Archicad 23-30 project: its filters, the status of each element and the filter the project is shown with.
 //
-// What is not read here: which status an element has. In the MEP Designer sample no wall or other element
-// links to a filter's GUID (only the set, the view settings and the filter instances name them), so the
-// element-level status is not found yet (see docs/formats/pln.md). The filters' own settings (which statuses
-// each shows and hides) are in the object's bytes after the name and are not decoded.
+// A filter ("00 Show All Elements", "01 Existing Plan", "02 Demolition Plan", "03 After Demolition", "04 Change Plan", "05 New
+// Construction", "06 Planned Status" and "All Relevant Filters", which stands for an element tied to no filter of its own) is one
+// object of FILTER_CLASS: its name (01 00, a u32 count, UTF-16) 23 bytes into its data, then a u32 3 and a byte for each status, in the
+// order Existing, New, To be demolished: 0 shows its elements, 1 shows them in the filter's own way, 2 hides them. The
+// set object (SET_CLASS) names the filters by their GUIDs.
+//
+// An element's status: one object of STATUS_CLASS for each, its key 20 bytes into its data (STATUS_KEYS), links the elements that
+// have it (K_MEMBER, a list). An Existing element is in none: the project's default isn't stored. A fourth key holds the
+// elements that have no status (grid lines, markers).
+//
+// The filter in use: each item of the navigator's project map has the settings it was last shown with, an object its node owns
+// (K_NODE_SETTINGS) and that a FILTER_USE_CLASS object, linking a filter too, belongs to. All of a project's stories name one filter.
+//
+// Checked on the drawings Archicad keeps of each element in each section, elevation and 3D document (geometry.ts), which say
+// when the view doesn't show it: in Jooste House and a course's Archicad 25 project all 86 drawings of elements to be demolished are
+// hidden, as their views' filters have it, and the two views of Jooste House last drawn with "01 Existing Plan" hide each of
+// their 1,801 new elements and show the existing ones; no view shows an element its filter hides.
 
 import { NO_WASM } from "@rodeo.build/format";
-import { type ArchicadObject, type ObjectsByClass, u32, hex } from "./objects.ts";
+import type { ArchicadLayer } from "./attributes.ts";
+import { linksOf } from "./construction.ts";
+import { type ArchicadObject, type ObjectsByClass, OBJECT_DATA, u32, hex, utf16At } from "./objects.ts";
 import { objectsFor, wasm } from "./wasm.ts";
 
 /** A renovation filter: its object's GUID (hex as stored) and its name. */
@@ -83,4 +93,115 @@ export function setMembersTs(objects: ObjectsByClass): string[] {
     }
   }
   return out;
+}
+
+// ---- what the filter in use hides ----------------------------------------------------------------
+
+/** One object for each status, linking the elements that have it. */
+export const STATUS_CLASS = "bc5a56da9f4c044bac591c7ebac80cc9";
+/** The filter that a view's settings use. */
+export const FILTER_USE_CLASS = "d929163d0460a243ac6f13fc633bd933";
+const STORY_ITEM_CLASS = "e49c0035c5183347a0163315aaa3ea70";
+const NAVIGATOR_NODE_CLASS = "918a8d050b97e54eb8082c7aaae75328";
+
+/** The classes readRenovation reads. */
+export const RENOVATION_USE_CLASSES: readonly string[] = [FILTER_CLASS, STATUS_CLASS, FILTER_USE_CLASS, STORY_ITEM_CLASS, NAVIGATOR_NODE_CLASS];
+
+const K_MEMBER = "afa867f322cd41499dc271def6f2d0a9";
+const K_ITEM_NODE = "b49a2580d8ba1e468ade1da4d0109d58";
+const K_NODE_SETTINGS = "23e52b0ea0d0b64a8ff40a6ba7f0a15b";
+const K_USE_SETTINGS = "b10b3ace4812124b99f4e78c83913fef";
+const K_USE_FILTER = "2affd886e577284ea86aecf47f325bdd";
+
+/** The statuses in a filter's order, by the key of the object that lists their elements (Existing's stays empty), and their names. */
+const STATUS_KEYS: readonly string[] = ["c44660b10acfaf4cadfc5735dc11300b", "83fa8b04bab36b4fa6fbe61fea6b4fd8", "0216b41a8ab4134cada588efe20187e2"];
+const NO_STATUS_KEY = "7365d4657e20c148a6bd9150f5a3302a";
+const STATUS_NAMES: readonly string[] = ["Existing", "New", "To Be Demolished"];
+const EXISTING = 0;
+const HIDES = 2;
+
+/** What the project's renovation filter hides. */
+export interface Renovation {
+  /** the statuses it hides (0 Existing, 1 New, 2 To be demolished) */
+  readonly hides: readonly number[];
+  /** each element's status, -1 for one that has none; an Existing element isn't listed */
+  readonly statuses: ReadonlyMap<string, number>;
+}
+
+const linked = (d: Uint8Array, type: string): string | undefined => linksOf(d).find((l) => l.type === type)?.targets[0];
+
+/** The renovation filter the project's stories are shown with, when it hides elements the project has; none otherwise. */
+export function readRenovation(objects: ObjectsByClass): Renovation | undefined {
+  const nodes = new Map((objects.get(NAVIGATOR_NODE_CLASS) ?? []).map((o) => [o.guid, o.data]));
+  const filters = new Map((objects.get(FILTER_CLASS) ?? []).map((o) => [o.guid, o.data]));
+  const uses = new Map<string, string>();
+  for (const o of objects.get(FILTER_USE_CLASS) ?? []) {
+    const settings = linked(o.data, K_USE_SETTINGS);
+    const filter = linked(o.data, K_USE_FILTER);
+    if (settings && filter) uses.set(settings, filter);
+  }
+  let filter: Uint8Array | undefined;
+  for (const item of objects.get(STORY_ITEM_CLASS) ?? []) {
+    const node = nodes.get(linked(item.data, K_ITEM_NODE) ?? "");
+    filter = node && filters.get(uses.get(linked(node, K_NODE_SETTINGS) ?? "") ?? "");
+    if (filter) break;
+  }
+  const name = filter && utf16At(filter, OBJECT_DATA + 23);
+  if (!filter || !name || name.end + 7 > filter.length || u32(filter, name.end) !== STATUS_KEYS.length) return undefined;
+  const hidden = STATUS_KEYS.flatMap((_, i) => (filter[name.end + 4 + i] === HIDES ? [i] : []));
+  if (!hidden.length) return undefined;
+  const statuses = new Map<string, number>();
+  for (const o of objects.get(STATUS_CLASS) ?? []) {
+    if (o.data.length < OBJECT_DATA + 36) continue;
+    const key = hex(o.data, OBJECT_DATA + 20, 16);
+    const status = STATUS_KEYS.indexOf(key);
+    if (status < 0 && key !== NO_STATUS_KEY) continue;
+    for (const l of linksOf(o.data)) if (l.type === K_MEMBER) for (const guid of l.targets) statuses.set(guid, status);
+  }
+  const has = new Set(statuses.values());
+  const hides = hidden.filter((s) => s === EXISTING || has.has(s));
+  return hides.length ? { hides, statuses } : undefined;
+}
+
+type Layers = { readonly layers: readonly ArchicadLayer[] };
+
+/** The first index past the file's layers: the layers of what the filter hides follow it. */
+const layersFrom = (a: Layers): number => a.layers.reduce((n, l) => Math.max(n, l.index), 0) + 1;
+
+/** The attributes with a hidden layer more for each status the filter hides, which its elements are put on (onRenovationLayers). */
+export function withRenovationLayers<T extends Layers>(a: T, renovation: Renovation | undefined): T {
+  if (!renovation) return a;
+  const from = layersFrom(a);
+  const added = renovation.hides.map((s, i) => ({ guid: "", index: from + i, name: `Renovation-${STATUS_NAMES[s]}`, hidden: true, locked: false, wireframe: false, intersectionGroup: 0, renovation: true }));
+  return { ...a, layers: [...a.layers, ...added] };
+}
+
+/** The layer of an element the filter hides, by its GUID; undefined for one it shows. `a` is the file's attributes, before withRenovationLayers. */
+export function renovationLayerOf(a: Layers, renovation: Renovation | undefined): ((guid: string) => number | undefined) | undefined {
+  if (!renovation) return undefined;
+  const from = layersFrom(a);
+  return (guid) => {
+    const at = renovation.hides.indexOf(renovation.statuses.get(guid) ?? EXISTING);
+    return at < 0 ? undefined : from + at;
+  };
+}
+
+/** A decoder's reading with the elements the filter hides on their status's layer, in each of its lists whose items have a layer. */
+export function onRenovationLayers<T extends object>(read: T, layerOf: ((guid: string) => number | undefined) | undefined): T {
+  if (!layerOf) return read;
+  const out = { ...read } as Record<string, unknown>;
+  for (const [key, list] of Object.entries(read)) {
+    if (!Array.isArray(list)) continue;
+    out[key] = list.map((e: { guid?: unknown; layer?: unknown }) => {
+      const layer = typeof e?.guid === "string" && "layer" in e ? layerOf(e.guid) : undefined;
+      return layer === undefined ? e : { ...e, layer };
+    });
+  }
+  return out as T;
+}
+
+/** The three steps on their own, for the module's check (operation 43): what a file's records leave of its layers and of one decoder's reading. */
+export function renovationStepsTs<T extends Layers, U extends object>(objects: ObjectsByClass, attributes: T, read: U): { attributes: T; read: U } {
+  const renovation = readRenovation(objects);
+  return { attributes: withRenovationLayers(attributes, renovation), read: onRenovationLayers(read, renovationLayerOf(attributes, renovation)) };
 }

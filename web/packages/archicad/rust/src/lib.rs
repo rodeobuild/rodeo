@@ -220,6 +220,7 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         40 => geometry::read_geometry_value(&Objects::from_value(&input)?),
         41 => geometry::read_drawing_value(&input),
         42 => geometry::fill_contours_value(&input),
+        43 => renovation::probe(&input),
         100..=107 => objects::probe(op, &input),
         10..=16 | 20 | 22..=28 => container(op, &input),
         120..=125 => mesh_cache::probe(op, &input),

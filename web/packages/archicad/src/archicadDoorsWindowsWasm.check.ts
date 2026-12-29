@@ -39,6 +39,8 @@ const projects = (() => {
     }
   };
   for (const d of [join(root, "pln"), join(root, "plan")]) if (existsSync(d)) walk(d);
+  // a project whose renovation filter hides something, for the openings it hides
+  if (process.env.ARCHICAD_RENOVATION_SAMPLE) found.push(process.env.ARCHICAD_RENOVATION_SAMPLE);
   return found.sort();
 })();
 
@@ -69,15 +71,17 @@ function tsDoors(arch: ArchicadRead, made?: { doors?: any[]; windows?: any[]; sk
   splitMeshSurfaces(objects, meshSurfaces);
   const doors = archicadDoorsStage(r, setup, objects, draw, stage.hosts, stage.moduleCopyWalls);
   const openings = skylights ? [...doors.openings, ...archicadSkylightsStage(r, setup, objects)] : doors.openings;
-  return { objects, drawing, openings, boxed: doors.boxed, setup, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls };
+  return { objects, drawing, openings, boxed: doors.boxed, setup, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls, panels: r.libparts.objects.some((o) => o.owner?.kind === "curtain wall panel") };
 }
 
 /** The first difference between the module's answer and the TypeScript's, or "" when none. */
 function firstDifference(mod: any, ts: ReturnType<typeof tsDoors>): string {
+  // the TypeScript's chain here draws no curtain wall panel by its library part, which the module's does: in a project with such
+  // panels only what the doors stage gives is compared (archicadBuildingFileWasm.check.ts compares the whole model)
+  const panels = mod.objects.length !== ts.objects.length && ts.panels;
   const parts: [string, unknown, unknown][] = [
     ["openings", mod.openings, ts.openings],
-    ["objects", mod.objects, ts.objects],
-    ["drawing", mod.drawing, ts.drawing],
+    ...(panels ? [] : ([["objects", mod.objects, ts.objects], ["drawing", mod.drawing, ts.drawing]] as [string, unknown, unknown][])),
     ["boxed", mod.boxed, ts.boxed],
     ["skipped", mod.state.skipped, ts.setup.skipped],
     ["approximated", [...mod.state.approximated], [...ts.setup.approximated]],
@@ -134,7 +138,12 @@ for (const path of projects) {
   const doors0 = arch.libparts.doors as any[];
   const windows0 = arch.libparts.windows as any[];
   const caseNames: string[] = [];
-  for (const [label, change] of cases) {
+  const hiddenLayer = arch.attributes.layers.find((l) => l.renovation)?.index;
+  const hiddenWall = arch.construction.walls.find((w) => w.layer === hiddenLayer && ts.hosts.has(w.guid))?.guid;
+  const renovated: typeof cases = [];
+  if (hiddenLayer !== undefined) renovated.push(["an opening the renovation filter hides", (o) => ({ ...o, layer: hiddenLayer })]);
+  if (hiddenWall !== undefined) renovated.push(["an opening in a wall the renovation filter hides", (o) => ({ ...o, wall: hiddenWall })]);
+  for (const [label, change] of [...cases, ...renovated]) {
     const made = {
       doors: doors0.map((o, i) => (i < 3 ? change(o, "door") : o)),
       windows: windows0.map((o, i) => (i < 3 ? change(o, "window") : o)),
@@ -192,6 +201,7 @@ for (const path of projects) {
     ["a skylight with a NaN level", (s) => ({ ...s, level: Number.NaN })],
     ["a skylight in a roof that isn't there", (s) => ({ ...s, roof: "no-such-roof" })],
   ];
+  if (hiddenLayer !== undefined) skyCases.push(["a skylight the renovation filter hides", (s) => ({ ...s, layer: hiddenLayer })]);
   // in the project's first roof, at the middle of its pivot line, its hole's edges each way its part can set them
   const roof = arch.construction.roofs[0];
   if (roof) {

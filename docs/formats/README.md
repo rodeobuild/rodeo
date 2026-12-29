@@ -46,14 +46,14 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4805 parts: 750 ✅, 2943 🟡, 431 🟠, 681 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4805 parts: 750 ✅, 2946 🟡, 429 🟠, 680 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 282 | 3 | 242 | 23 | 14 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
-| [Archicad (.pln, .pla, .tpl)](pln.md) | 259 | 4 | 188 | 35 | 32 | 2% | 74% | 2026-12-29 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 259 | 4 | 191 | 33 | 31 | 2% | 75% | 2026-12-29 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 248 | 39 | 143 | 44 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 203 | 11 | 155 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 115 | 0 | 94 | 8 | 13 | 0% | 82% | 2026-12-27 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |

@@ -315,6 +315,10 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     byLayer.set(key, i);
     return i;
   };
+  // the categories of the elements the project's renovation filter hides (renovation.ts)
+  const renovated: ReadonlySet<number> = new Set(a.layers.flatMap((l, i) => (l.renovation ? [i] : [])));
+  /** whether an element's layer is one of those */
+  const filteredOut = (layer: number): boolean => renovated.has(byLayer.get(layer) ?? -1);
 
   // materials: the surfaces; a building material or composite skin is drawn in its surface
   const materials: Material[] = a.surfaces.map((s) => ({ name: s.name.trim() || `Surface ${s.index}`, color: unitRgb(s.color), transparency: s.transparency / 100 || undefined }));
@@ -464,6 +468,8 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     categories,
     shownIn,
     categoryOf,
+    renovated,
+    filteredOut,
     materials,
     buildingMaterials,
     composites,
@@ -498,7 +504,7 @@ const WORKING_COMBINATIONS = 5;
  * saved with every layer showing, as one of its combinations has it, and WORKING_COMBINATIONS others hide some.
  */
 function layersShownIn(a: ArchicadAttributes): number[] | undefined {
-  if (a.layers.some((l) => l.hidden)) return undefined;
+  if (a.layers.some((l) => l.hidden && !l.renovation)) return undefined;
   const off = a.layerCombinations.map((c) => new Set(c.layers.filter((l) => l.hidden).map((l) => l.layer)));
   const working = off.filter((s) => s.size);
   if (working.length < WORKING_COMBINATIONS || working.length === off.length) return undefined;
@@ -1503,7 +1509,7 @@ export function archicadDoorsWindows(
   gdlSet: GdlSetOf,
   openings: Opening[]
 ): number {
-  const { skip, approx, classified, byFloor, elevation, categoryOf, paintOf } = setup;
+  const { skip, approx, classified, byFloor, elevation, categoryOf, renovated, filteredOut, paintOf } = setup;
   const lp = r.libparts;
   let boxed = 0;
   /** the colour and material of a surface the part's parameter names, or the fallback colour when the project has no such surface */
@@ -1529,6 +1535,12 @@ export function archicadDoorsWindows(
         skip(`${kind}s of no size`);
         continue;
       }
+      // hidden by the renovation filter in a wall it shows: Archicad closes the wall; in a wall it hides, it goes with the wall
+      const gone = renovated.has(host.category);
+      if (!gone && filteredOut(o.layer)) {
+        skip(`${kind}s the renovation filter hides`);
+        continue;
+      }
       const { p, dir } = host.along(openingCentre(o) * M);
       const n = { x: -dir.y, y: dir.x };
       const at = { x: p.x + n.x * host.centre, y: p.y + n.y * host.centre };
@@ -1541,7 +1553,7 @@ export function archicadDoorsWindows(
       }
       const t = Math.max(host.thickness, 1);
       const corner: Vec = [at.x - (dir.x * width) / 2 - (n.x * t) / 2, at.y - (dir.y * width) / 2 - (n.y * t) / 2, sill];
-      const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
+      const category = o.layer > 0 && !gone ? categoryOf(o.layer) : host.category;
       // its scripts' frame (openingStand): x along the wall (reversed when mirrored), y across it, z up, the origin its reveal's
       // depth inside the face that is measured from, at the middle of its foot
       const run = runOf(o, openingRunKeyTs(o, t, width, height));
@@ -1733,12 +1745,12 @@ export function skylightCutter(s: Skylight, z: number, thickness: number): numbe
  * each roof's body loses the solid of each skylight in it (skylightCutter). A skylight in a shell cuts nothing yet, and is counted.
  */
 export function cutSkylightRoofs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
-  const { skip, storeyOf, elevation, made } = setup;
+  const { skip, storeyOf, elevation, filteredOut, made } = setup;
   const roofs = new Map(r.construction.roofs.map((x) => [x.guid, x]));
   const cuts = new Map<string, number[][]>();
   for (const s of r.libparts.skylights) {
     const storey = storeyOf(s.floor);
-    if (storey === null || !s.roof || !(s.width > 0) || !(s.height > 0)) continue;
+    if (storey === null || !s.roof || !(s.width > 0) || !(s.height > 0) || filteredOut(s.layer)) continue;
     const roof = roofs.get(s.roof);
     const solid = roof ? skylightCutter(s, elevation(storey) + s.level * M, Math.max(roof.thickness * M, 1)) : null;
     if (solid) (cuts.get(s.roof) ?? cuts.set(s.roof, []).get(s.roof)!).push(solid);
@@ -1772,7 +1784,7 @@ export function skylightOpenings(
   look: SurfaceLook,
   parts: readonly PlacedObject[] = skylights.map(skylightPart)
 ): void {
-  const { skip, classified, storeyOf, elevation, categoryOf } = setup;
+  const { skip, classified, storeyOf, elevation, categoryOf, filteredOut } = setup;
   for (const [i, s] of skylights.entries()) {
     const storey = storeyOf(s.floor);
     if (storey === null) continue;
@@ -1780,6 +1792,10 @@ export function skylightOpenings(
     const height = s.height * M;
     if (width <= 0 || height <= 0) {
       skip("skylights of no size");
+      continue;
+    }
+    if (filteredOut(s.layer)) {
+      skip("skylights the renovation filter hides");
       continue;
     }
     const z = elevation(storey) + s.level * M;

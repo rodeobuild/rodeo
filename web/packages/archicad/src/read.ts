@@ -22,11 +22,12 @@ import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { PICTURE_CLASSES, readPictures, type Pictures } from "./pictures.ts";
 import { readDrawingPictures, type DrawnPictures } from "./drawingPictures.ts";
 import { PLACED_DRAWING_CLASSES, readPlacedDrawings, type PlacedDrawings } from "./placedDrawings.ts";
+import { onRenovationLayers, readRenovation, renovationLayerOf, RENOVATION_USE_CLASSES, withRenovationLayers } from "./renovation.ts";
 import { ROOF_TRIM_CLASS, SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS, ...PICTURE_CLASSES, ...PLACED_DRAWING_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS, ...PICTURE_CLASSES, ...PLACED_DRAWING_CLASSES, ...RENOVATION_USE_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -60,23 +61,27 @@ export interface ArchicadRead {
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
 export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) => void): ArchicadRead {
   step?.("Reading the stories and attributes");
-  const attributes = readAttributes(objects);
+  const fileAttributes = readAttributes(objects);
+  // what the project's renovation filter hides goes on a hidden layer of its own (renovation.ts)
+  const renovation = readRenovation(objects);
+  const attributes = withRenovationLayers(fileAttributes, renovation);
+  const layerOf = renovationLayerOf(fileAttributes, renovation);
   step?.("Reading the walls, slabs and roofs");
-  const construction = readConstruction(objects);
+  const construction = onRenovationLayers(readConstruction(objects), layerOf);
   step?.("Reading the beams, columns and curtain walls");
-  const placed = placeAttachedNodes(readStructure(objects), construction.slabs, construction.walls);
+  const placed = placeAttachedNodes(onRenovationLayers(readStructure(objects), layerOf), construction.slabs, construction.walls);
   step?.("Reading the doors, windows and objects");
-  const libparts = openingsAboveTheirStory(railingPartsOnTheirLine(readLibParts(objects)), construction, attributes);
+  const libparts = openingsAboveTheirStory(railingPartsOnTheirLine(onRenovationLayers(readLibParts(objects), layerOf)), construction, attributes);
   const structure = withRailingNodePoints(withWalkSteps(withFlightSteps(placed, libparts.objects), libparts.objects), libparts.objects);
   step?.("Reading the drafting");
-  const drafting = readDrafting(objects);
+  const drafting = onRenovationLayers(readDrafting(objects), layerOf);
   const geometry = readGeometry(objects);
   const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;
   const modelViewOptions = readModelViewOptions(objects);
   const classifications = readClassifications(objects);
   const properties = readProperties(objects);
   const solidOperations = readSolidOperations(objects);
-  const pictures = readPictures(objects);
+  const pictures = onRenovationLayers(readPictures(objects), layerOf);
   const placedDrawings = readPlacedDrawings(objects);
   const drawingPictures = readDrawingPictures(objects, placedDrawings.placed);
   const planInfo = planAutotextSource(objects.get(PLAN_META_CLASS)?.map((o) => o.data) ?? [], objects.get(PROJECT_INFO_CLASS)?.map((o) => o.data) ?? []);

@@ -13,7 +13,6 @@ use crate::building_geom::{arc_drawn, arc_shape, field, fnum, nums_of, pts_value
 use crate::building_hatch::{hatch_strokes, symbol_strokes};
 use crate::building_setup::{arr, key_eq, nullish, Setup, MILS};
 use crate::building_walls::{nearest_rgb, walls_from_file_chain};
-use crate::drafting::read_drafting;
 use crate::geometry::{fill_contours, read_drawing_in, Fills, BACK_OWN, BACK_WINDOW, FONT_SIZE, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, VIRTSY_CLASS};
 use crate::image_colors::image_file_key;
 use crate::objects::{guid_text, hex_of, parse_guid, Guid, Objects};
@@ -2031,7 +2030,7 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let d: &Value = match (input.get("drafting"), read) {
         (Value::Undefined, Some(r)) => r,
         (Value::Undefined, None) => {
-            owned = read_drafting(objects);
+            owned = crate::building_doors::drafting_of(objects, setup.renovation.as_deref());
             &owned
         }
         (sent, _) => sent,
@@ -2052,7 +2051,9 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     }
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
-    draft_pictures(setup, &mut sinks, &crate::pictures::read_pictures(objects))?;
+    let mut pictures = crate::pictures::read_pictures(objects);
+    crate::renovation::put_on_layers(&mut pictures, setup.renovation.as_deref());
+    draft_pictures(setup, &mut sinks, &pictures)?;
     setup.skip("schedules", d.get("databases").entries().iter().filter(|(_, kind)| kind.as_str() == Some("iesCommon")).count() as f64 - read_count);
     // archicadViewDrawings (building.ts), after the marks: its items go first in each view, under the drafting's, with no drawing
     // order, so they stay first when the view is sorted

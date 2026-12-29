@@ -7,6 +7,7 @@ use crate::attributes::read_attributes;
 use crate::building_drafting::{after_objects, DraftParts};
 use crate::building_placed::{out_value, placed_stage, placed_tail, ObjectSink, PlacedOut, Sources, Streamed};
 use crate::drafting::read_drafting;
+use crate::renovation::{add_layers, put_on_layers, read_renovation, Renovation};
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
 use crate::building_draft::cut_prisms;
@@ -247,6 +248,12 @@ pub fn doors_windows(
                 setup.skip(&format!("{kind}s of no size"), 1.0);
                 continue;
             }
+            // hidden by the renovation filter in a wall it shows: Archicad closes the wall; in a wall it hides, it goes with the wall
+            let gone = setup.renovated(host.get("category"));
+            if !gone && setup.filtered_out(o.get("layer")) {
+                setup.skip(&format!("{kind}s the renovation filter hides"), 1.0);
+                continue;
+            }
             let Some(wall) = walls.iter().find(|w| text_eq(w.get("guid"), o.get("wall"))) else {
                 return Err(to_typescript("a host's wall is not among the construction's walls"));
             };
@@ -280,7 +287,7 @@ pub fn doors_windows(
             }
             let t = js::max(fnum(host.get("thickness")), 1.0);
             let corner: V3 = [at.x - (dir.x * width) / 2.0 - (n.x * t) / 2.0, at.y - (dir.y * width) / 2.0 - (n.y * t) / 2.0, sill];
-            let category = if fnum(o.get("layer")) > 0.0 { setup.category_of(o.get("layer"))? } else { host.get("category").clone() };
+            let category = if fnum(o.get("layer")) > 0.0 && !gone { setup.category_of(o.get("layer"))? } else { host.get("category").clone() };
             // its scripts' frame (opening_stand): x along the wall (reversed when mirrored), y across it, z up, the origin its
             // reveal's depth inside the face that is measured from, at the middle of its foot
             // no library, no run (run_of gives None): the key and the part are built only where a library can run them
@@ -487,7 +494,7 @@ pub(crate) fn cut_skylight_roofs(setup: &mut Setup, skylights: &[Value], roofs: 
     for s in skylights {
         let storey = setup.story_of(s.get("floor"), &Value::Undefined);
         let positive = |k: &str| fnum(s.get(k)) > 0.0;
-        if matches!(storey, Value::Null) || !truthy(s.get("roof")) || !positive("width") || !positive("height") {
+        if matches!(storey, Value::Null) || !truthy(s.get("roof")) || !positive("width") || !positive("height") || setup.filtered_out(s.get("layer")) {
             continue;
         }
         let guid = s.get("roof");
@@ -556,6 +563,10 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
         // NaN is neither, as in the TypeScript: a NaN size goes on
         if width <= 0.0 || height <= 0.0 {
             setup.skip("skylights of no size", 1.0);
+            continue;
+        }
+        if setup.filtered_out(s.get("layer")) {
+            setup.skip("skylights the renovation filter hides", 1.0);
             continue;
         }
         let z = fnum(&setup.elevation(&storey)?) + fnum(s.get("level")) * MM;
@@ -657,7 +668,9 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     let wanted = wanted_of(input.get("wanted"));
     let gathered = objects_in_file(file, wanted.as_ref())?;
     let objects_read = Objects::from_gathered(&gathered);
-    let attributes = read_attributes(&objects_read)?;
+    let mut attributes = read_attributes(&objects_read)?;
+    let renovation = read_renovation(&objects_read, &attributes).map(std::rc::Rc::new);
+    add_layers(&mut attributes, renovation.as_deref());
     // the pens' colours: the caller's palette when it sends them, else the check palette (the TypeScript's SETUP_PALETTE)
     let pen_colours = match input.get("penColours") {
         Value::Undefined => Value::Nums(
@@ -673,7 +686,8 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     };
     let classifications = read_classifications_value(&objects_read)?;
     let properties = read_properties_value(&objects_read)?;
-    let construction = construction_value(&read_construction(&objects_read));
+    let mut construction = construction_value(&read_construction(&objects_read));
+    put_on_layers(&mut construction, renovation.as_deref());
     let setup_input = Value::Obj(
         Obj::new()
             .set("attributes", attributes.clone())
@@ -684,12 +698,15 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
             .0,
     );
     let mut setup = Setup::new(&setup_input)?;
+    setup.renovation = renovation.clone();
     let (mut stage, mut objects) = walls_stage_of(&mut setup, &attributes, arr(construction.get("walls")))?;
     // a hotlinked module's openings are left out, by the databases the drafting read gives (archicadOpenings)
-    let pre_drafting = drafting_for_openings(&objects_read, &construction);
+    let pre_drafting = drafting_for_openings(&objects_read, &construction, renovation.as_deref());
     let mut after = stages_after_walls(&mut setup, &construction, &databases_of(pre_drafting.as_ref()), &mut stage.walls, &stage.hosts, &mut objects)?;
-    let structure = read_structure(&objects_read)?;
-    let (lib_parts, table) = read_lib_parts_indexed(&objects_read)?;
+    let mut structure = read_structure(&objects_read)?;
+    put_on_layers(&mut structure, renovation.as_deref());
+    let (mut lib_parts, table) = read_lib_parts_indexed(&objects_read)?;
+    put_on_layers(&mut lib_parts, renovation.as_deref());
     // the frame stages read the structure as readArchicad post-processes it (see host_read::post_structure)
     let frame_structure = crate::host_read::frame_structure_of(&attributes, &construction, &structure, &lib_parts);
     let stairs_drawn = frame_stages(&mut setup, &frame_structure, attributes.get("profiles"), &mut objects, &mut after.drawing)?;
@@ -748,8 +765,15 @@ pub(crate) struct ObjectsFlags {
 
 /// The file's drafting read, when an opening names an owner database: a hotlinked module's openings are left out (archicadOpenings),
 /// which the openings stage can only tell from the databases. None when no opening names one (no read is made).
-pub(crate) fn drafting_for_openings(file: &Objects, construction: &Value) -> Option<Value> {
-    arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))).then(|| read_drafting(file))
+pub(crate) fn drafting_for_openings(file: &Objects, construction: &Value, renovation: Option<&Renovation>) -> Option<Value> {
+    arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))).then(|| drafting_of(file, renovation))
+}
+
+/// The file's drafting read, what the project's renovation filter hides on its own layers (read.ts's onRenovationLayers).
+pub(crate) fn drafting_of(file: &Objects, renovation: Option<&Renovation>) -> Value {
+    let mut read = read_drafting(file);
+    put_on_layers(&mut read, renovation);
+    read
 }
 
 /// The owner databases (a Map of guid to kind) of a drafting read, as the openings stage takes them (none when there is no read).
@@ -877,7 +901,7 @@ pub(crate) fn objects_stages(
     if flags.placed {
         let drafting = match flags.drafting {
             Some(read) => read,
-            None => read_drafting(file),
+            None => drafting_of(file, setup.renovation.as_deref()),
         };
         if cut == 16 {
             return Ok(ObjectsOut::cut());
