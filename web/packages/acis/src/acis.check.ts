@@ -416,7 +416,7 @@ for (const version of [400, 700]) {
   const curve = `forward { exactcur full nurbs 2 closed 5 ${knots} ${ring.map(([x, y, w]) => `${x} ${y} 2 ${w}`).join(" ")} } I I`;
   const text = cylinderText(700).replace(/ellipse-curve (\S+ \S+ \S+) 0 0 2 0 0 1 1 0 0 1 I I/, `intcurve-curve $1 ${curve}`);
   const cyl = parseAcisReport(new TextEncoder().encode(text)).bodies[0];
-  const kinds = cyl ? cyl.shells[0].faces.flatMap((f) => f.loops.flatMap((l) => l.coedges.map((c) => c.edge.curve.kind))) : [];
+  const kinds = cyl ? cyl.shells[0].faces.flatMap((f) => f.loops.flatMap((l) => l.coedges.map((c) => c.edge.curve?.kind))) : [];
   check(kinds.includes("nurbs") && !kinds.includes("unknown"), `a closed intersection curve is read from its B-spline (${[...new Set(kinds)].join(", ")})`);
 }
 
