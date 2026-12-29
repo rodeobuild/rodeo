@@ -11,14 +11,14 @@ use std::rc::Rc;
 
 use crate::bodies::{box_faces, P, V3};
 use crate::building_doors::{draw_row, gdl_set, lib_name, look_of, plan_fill};
-use crate::building_geom::{fnum, panel_part_bodies, pts_value, truthy};
+use crate::building_geom::{fnum, panel_part_bodies, panel_part_lines, pts_value, truthy};
 use crate::building_objects::{grid_marker, section_marks};
 use crate::building_setup::{arr, entries_get, key_eq, strict_eq, text_row, Setup};
 use crate::building_walls::{footprint, length_row};
 use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
 use crate::geometry::FONT_SIZE;
-use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
+use crate::gdl_parts::{part_key, part_lines, part_plan, Frame, PlanLook};
 use crate::host_read::record_of;
 use crate::libparts_read::{materialized_record, units_of, PartTable};
 use crate::railing_globals::{self, on_upright_segment, railing_line, railing_line_at, stale_rail_profile};
@@ -77,18 +77,20 @@ pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own:
     if bodies.is_empty() {
         return Ok(None);
     }
+    let lines = panel_part_lines(&run.wires, corners, from, along, &|p| setup.pen_of(&Value::Num(p)))?;
     let category = setup.category_of(own.get("layer"))?;
     let props = properties_of(setup, own, table)?;
-    Ok(Some(Value::Obj(
-        Obj::new()
-            .set("storey", storey.clone())
-            .set("category", category)
-            .set("name", own.get("id").clone())
-            .set("type", lib_name(own, table))
-            .set("properties", Value::Obj(props.0))
-            .set("bodies", Value::Arr(bodies))
-            .0,
-    )))
+    let mut object = Obj::new()
+        .set("storey", storey.clone())
+        .set("category", category)
+        .set("name", own.get("id").clone())
+        .set("type", lib_name(own, table))
+        .set("properties", Value::Obj(props.0))
+        .set("bodies", Value::Arr(bodies));
+    if !lines.is_empty() {
+        object = object.set("lines", Value::Arr(lines));
+    }
+    Ok(Some(Value::Obj(object.0)))
 }
 
 /// The stage's answer: the owned parts that drew nothing (by owner kind), the markers of each section or elevation (by the
@@ -692,6 +694,11 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             Some(r) => bodies_of_run(setup, r, &frame),
             None => Vec::new(),
         };
+        // the lines it draws in 3D: some parts are nothing else (a person's contour)
+        let lines: Vec<Value> = match run.as_deref() {
+            Some(r) => part_lines(&r.wires, &frame, &|p| setup.pen_of(&Value::Num(p))),
+            None => Vec::new(),
+        };
         // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan symbol, with nothing in 3D
         let subtype = subtype_of(o, src.table);
         let model_part = match &subtype {
@@ -699,7 +706,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             Some(s) => s.is_empty() || s == SUBTYPE_GENERAL_OBJECT || s == SUBTYPE_MODEL_ELEMENT || s == SUBTYPE_LAMP,
         };
         let plan_len = run.as_ref().map_or(0, |r| r.plan.len());
-        if !sized && bodies.is_empty() && plan_len == 0 {
+        if !sized && bodies.is_empty() && lines.is_empty() && plan_len == 0 {
             // a part of no size that draws nothing: a section's story marker, an opening's plan marker, else an object of no size
             // (a lamp of no size is a light all the same, made above, so it is not counted as left out)
             if !has_key(o, "on") {
@@ -713,7 +720,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             continue;
         }
         if let Some(r) = run.as_deref() {
-            if bodies.is_empty() && plan_len > 0 && (!r.has3d || !model_part || ran_clean(r) || !sized) {
+            if bodies.is_empty() && plan_len > 0 && (!r.has3d || !model_part || (lines.is_empty() && (ran_clean(r) || !sized))) {
                 for it in plan_items(setup, &fill_kinds, r, &frame) {
                     drawing.push(draw_take(&storey, &category, it));
                 }
@@ -731,7 +738,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             setup.skip("objects whose library part is missing from the archive", 1.0);
             continue;
         }
-        if bodies.is_empty() {
+        if bodies.is_empty() && lines.is_empty() {
             boxed += 1.0;
         }
         let kind_key = if has_key(o, "on") { "Archicad Lamp" } else { "Archicad Object" };
@@ -753,7 +760,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
                 props = props.set(k, val);
             }
         }
-        let box_bodies = if bodies.is_empty() {
+        let box_bodies = if bodies.is_empty() && lines.is_empty() {
             let faces = box_faces(corner, u, v, [0.0, 0.0, js::max(h, 10.0)]);
             vec![Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).0)]
         } else {
@@ -766,6 +773,9 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             .set("type", lib_name(o, src.table))
             .set("properties", Value::Obj(props.0))
             .set("bodies", Value::Arr(box_bodies));
+        if !lines.is_empty() {
+            placed_part = placed_part.set("lines", Value::Arr(lines));
+        }
         if !bodies.is_empty() && truthy(src.table.lib_part(o)) {
             let file = units_of(src.table.lib_part(o).get("fileName"));
             let params: Vec<(Vec<u16>, Value)> = arr(&src.table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();

@@ -8,7 +8,8 @@
 // A wall a window fills whole stands uncut, with its records, rather than be lost.
 // Three chairs of one type, one turned and one mirrored though their file says neither, their faces
 // cut into triangles each its own way and one's origin a little out, as one symbol placed three
-// times where each stood, with its own records; a lone one of another type as a mesh.
+// times where each stood, with its own records; a lone one of another type as a mesh. Lines drawn with an element's
+// bodies in one object with them, telling a left-hand door from a right-hand one of its type.
 // Revit's own import is checked by import/rvtBuilding.check.ts.
 
 import { flatFaces, facesOf } from "@rodeo.build/format";
@@ -230,6 +231,41 @@ const tri = (id: string) => doc.model3d().filter((m) => m.objectId === id).flatM
 check(instances.every((o) => near(chairArea(tri(o.id)), chairArea(facesOf(chairs[0].bodies[0])), 1)), "each whole");
 const lone = tops(ground?.id).find((o) => o.typeName === "mesh" && shown(o.id).every((v, i) => near(v, boxOf(facesOf(model.objects[5].bodies[0]).flat())[i], 1)));
 check(!!lone, "the lone one a mesh where it stood");
+
+// lines drawn with an element's bodies (a glazing bar, the triangle that says which way a door opens): in one object with them.
+// Doors of one type whose leaf looks the same either way round: the lines tell a left one from a right one
+{
+  /** a leaf 900 wide standing at `at`, turned, and the two lines from its hinge side's corners to the middle of its other side */
+  const swing = (at: { x: number; y: number; z: number }, turn: number, hingeRight: boolean) => {
+    const place = (p: number[]): number[] => p.flatMap((_, k) => (k % 3 ? [] : [at.x + p[k] * Math.cos(turn) - p[k + 1] * Math.sin(turn), at.y + p[k] * Math.sin(turn) + p[k + 1] * Math.cos(turn), at.z + p[k + 2]]));
+    const [hinge, latch] = hingeRight ? [450, -450] : [-450, 450];
+    return { bodies: [{ ...flatFaces(box(-450, -20, 0, 450, 20, 2100).map(place)), color: oak }], lines: [{ points: place([hinge, 0, 0, latch, 0, 1050, hinge, 0, 2100]), closed: false, attrs: { penFore: 3, fillPattern: 0 } }] };
+  };
+  const stands: [{ x: number; y: number; z: number }, number, boolean][] = [[{ x: 0, y: 0, z: 0 }, 0, false], [{ x: 3000, y: 0, z: 0 }, Math.PI / 2, false], [{ x: 6000, y: 0, z: 3000 }, 0, true], [{ x: 9000, y: 0, z: 0 }, 0, false]];
+  const leaves = stands.map(([at, turn, right]): BuildingModel["openings"][number] => ({ ...base, storey: at.z ? 1 : 0, category: 0, kind: "door", at, width: 900, height: 2100, sill: at.z, typeKey: "Leaf", placement: { at, turn }, ...swing(at, turn, right) }));
+  const pane: BuildingModel["openings"][number] = { ...base, storey: 1, category: 0, kind: "window", at: { x: 0, y: 5000 }, width: 1000, height: 1000, sill: 3000, bodies: [{ ...flatFaces(box(0, 5000, 3000, 1000, 5010, 4000)), opacity: 30 }], lines: [{ points: [500, 5005, 3000, 500, 5005, 4000], closed: false }] };
+  const bars: BuildingModel["objects"][number] = { ...base, storey: 1, category: 2, bodies: [], lines: [{ points: [0, 7000, 3500, 1000, 7000, 3500], closed: false }, { points: [0, 7000, 3600, 1000, 7000, 3600], closed: false }] };
+  const only: BuildingModel["openings"][number] = { ...base, storey: 0, category: 0, kind: "window", at: { x: 0, y: 9000 }, width: 1000, height: 1000, sill: 0, bodies: [], lines: [{ points: [0, 9000, 0, 1000, 9000, 1000], closed: false }] };
+  const ls = openVwx(blankDrawing("mm"));
+  const made = writeBuilding(ls, { ...model, walls: [], slabs: [], drawing: [], openings: [...leaves, pane, only], objects: [bars] });
+  const ldoc = openVwx(ls.doc.toBytes()).doc;
+  check(made.openings === 6 && made.objects === 1 && made.symbols === 1 && !Object.keys(made.failed).length, `elements with lines are made, four doors one symbol (${made.openings}, ${made.objects}, ${made.symbols}, ${JSON.stringify(made.failed)})`);
+  /** every 3D line's ends, as text, by the top-level object that draws it */
+  const drawn = new Map<string, Set<string>>();
+  for (const m of ldoc.model3d()) for (let k = 0; !m.triangles.length && k < m.edges.length; k += 3) (drawn.get(m.objectId) ?? drawn.set(m.objectId, new Set()).get(m.objectId)!).add([...m.edges.slice(k, k + 3)].map((v) => Math.round(v)).join());
+  const holds = (l: { points: number[] }): string | undefined => {
+    const want = l.points.flatMap((_, k) => (k % 3 ? [] : [l.points.slice(k, k + 3).map((v) => Math.round(v)).join()]));
+    return [...drawn].find(([, ends]) => ends.size && want.every((p) => ends.has(p)))?.[0];
+  };
+  const at = leaves.map((o) => holds(o.lines![0]));
+  check(at.every((id) => id) && new Set(at).size === 4, `each door's lines are where its own leaf opens, the right-hand one's mirrored (${at.map((id) => (id ? "drawn" : "missing")).join(", ")})`);
+  const all = ldoc.layers().flatMap((l) => ldoc.objects(l.id));
+  check(at.every((id) => all.find((o) => o.id === id)?.typeName === "symbol"), "in the same object as the leaf");
+  const paneId = holds(pane.lines![0]);
+  check(!!paneId && all.find((o) => o.id === paneId)?.typeName === "group" && all.filter((o) => o.parentId === paneId).length === 2, `a pane and its bar are one group (${all.filter((o) => o.parentId === paneId).map((o) => o.typeName).join(", ")})`);
+  check(!!holds(bars.lines![0]) && holds(bars.lines![0]) === holds(bars.lines![1]), "an element of lines alone is one object, up on its storey");
+  check(!!holds(only.lines![0]), "an opening of lines alone is drawn");
+}
 
 const line = tops(ground?.id).find((o) => o.typeName === "line");
 check(!!line && line.attrs?.lineWeight === 35 && line.className === "Annotation", `2D keeps its own pen in its class (${line?.attrs?.lineWeight}, ${line?.className})`);

@@ -117,6 +117,18 @@ const CUBE = "PRISM_ 5, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,-1";
   check(warnCount(warnings) === 0, "placing a group raises no warnings");
 }
 {
+  // A line in 3D (LIN_) keeps to the cuts as a body does: above z 0.5 cut away, the middle of one through a square hole gone.
+  const runs = (src: string): string => JSON.stringify(runGdl(src).model.wires.map((w) => w.pts));
+  const plane = runs("ADDZ 0.5\nCUTPLANE\nDEL 1\nLIN_ 0,0,0, 0,0,2\nLIN_ 0,0,1, 1,0,1\nLIN_ 0,3,0.5, 1,3,0.5\nCUTEND\nLIN_ 9,0,0, 9,0,2\n");
+  check(plane === "[[[0,0,0],[0,0,0.5]],[[0,3,0.5],[1,3,0.5]],[[9,0,0],[9,0,2]]]", `a plane keeps its side of a line, one on it, and after CUTEND the whole (${plane})`);
+  const hole = runs("CUTPOLYA 4, 1, 0, 1,1,15, 3,1,15, 3,3,15, 1,3,15\nLIN_ 0,2,0, 4,2,0\nLIN_ 0,0,0, 4,0,0\nCUTEND\n");
+  check(hole === "[[[0,2,0],[1,2,0]],[[3,2,0],[4,2,0]],[[0,0,0],[4,0,0]]]", `a hole takes the middle of a line through it, and leaves one beside it (${hole})`);
+  const joined = runGdl("LIN_ 0,0,0, 1,0,0\nLIN_ 1,0,0, 1,1,0\nPEN 5\nLIN_ 1,1,0, 2,2,0\nMULX -1\nLIN_ 1,0,0, 2,0,0\nDEL 1\n").model.wires;
+  check(JSON.stringify(joined) === '[{"pts":[[0,0,0],[1,0,0],[1,1,0]],"pen":1},{"pts":[[1,1,0],[2,2,0]],"pen":5},{"pts":[[-1,0,0],[-2,0,0]],"pen":5}]', `lines that go on from each other are one, each pen its own, moved by the coordinate stack (${JSON.stringify(joined)})`);
+  const { model, warnings } = runGdl(`GROUP "g"\nLIN_ 0,0,0, 1,0,0\n${CUBE}\nENDGROUP\nPLACEGROUP "g"\n`);
+  check(model.wires.length === 0 && model.out.length === 1 && warnCount(warnings) === 0, "a group is its bodies: a line in one is left out");
+}
+{
   // A definition that leaves its transformations on the stack (no DEL before ENDGROUP, as Urinal_macro's
   // cutting cylinder does) doesn't move what the script draws or places after it: ADDZ 1 before the group
   // stays, the group's ADDX 5 and ROTY 90 go at ENDGROUP.

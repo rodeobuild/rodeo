@@ -5,13 +5,19 @@
 // a mirrored frame turns arcs the other way and its faces' winding over, which is undone here.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import type { Body, Rgb } from "@rodeo.build/vwx/building";
+import type { Body, BodyLine, Rgb } from "@rodeo.build/vwx/building";
 import { flatFaces } from "@rodeo.build/format";
 import type { PartRun } from "./gdl/host.ts";
-import type { DefinedMaterial } from "./gdl/runtime.ts";
+import type { DefinedMaterial, Wire } from "./gdl/runtime.ts";
 import { keyhole } from "./bodies.ts";
 
 const M = 1000;
+
+// A part's 3D bodies that reach more than a kilometre from the part's own place are dropped. A part whose parameter
+// list reads out of step (some Archicad 21 lists) runs its scripts on wrong values and can draw a body of 1e220 mm; it
+// is then drawn as its plan symbol and nothing else, instead of stretching the model to the stars. Measured from the
+// part's frame, not the origin, so a project drawn far from its origin keeps its parts.
+export const SANE_MM = 1e6;
 
 /** Where a part stands: its origin in mm (z absolute) and its x and y axes in plan, each of length 1. */
 export interface PartFrame {
@@ -91,6 +97,15 @@ export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun[
     const l = own ? ownLook(own) : look(material);
     const m = "material" in l ? l.material : undefined;
     return { ...flatFaces(faces), ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}), ...(own?.picture ? { picture: { ...own.picture, width: own.picture.width * M, height: own.picture.height * M, cutOut: own.cutOut } } : {}) };
+  });
+}
+
+/** The lines the part drew in 3D (LIN_, ARC, CIRCLE), in the project: each open, in its pen, with no fill. One with a point that is no number, or reaching over a kilometre from the part, is left out. */
+export function partLines(run: Pick<PartRun, "wires">, f: PartFrame, pen: (pen: number) => Partial<Attributes>): BodyLine[] {
+  return (run.wires ?? []).flatMap((w: Wire): BodyLine[] => {
+    const points: number[] = [];
+    for (const [x, y, z] of w.pts) points.push(...at3(f, x, y, z));
+    return points.every((v, k) => Math.abs(v - f.o[k % 3]) < SANE_MM) ? [{ points, closed: false, attrs: { ...pen(w.pen), fillPattern: 0 } }] : [];
   });
 }
 

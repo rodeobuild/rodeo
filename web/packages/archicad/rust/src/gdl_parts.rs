@@ -5,7 +5,7 @@
 //! (gdl_host.rs, 482) gives them as tables. Each function gives the TypeScript's values to the bit.
 
 use crate::bodies::{keyhole, P};
-use crate::gdl::runtime::{Body, DefinedMaterial, PartMaterials, PlanItem};
+use crate::gdl::runtime::{Body, DefinedMaterial, PartMaterials, PlanItem, Wire};
 use crate::gdl::runtime::Units;
 use crate::jsx;
 use rodeo_format::{js, Obj, Value as Tree};
@@ -189,6 +189,23 @@ pub struct PlanLook<'l> {
     pub pen: &'l dyn Fn(f64) -> Tree,
     pub fill: &'l dyn Fn(f64, f64, f64) -> Option<Tree>,
     pub text_height: f64,
+}
+
+/// partLines: the lines the part drew in 3D (LIN_, ARC, CIRCLE), in the project: each open, in its pen, with no fill. One with a
+/// point that is no number, or reaching over a kilometre from the part, is left out (gdlParts.ts's partLines).
+pub fn part_lines(wires: &[Wire], f: &Frame, pen: &dyn Fn(f64) -> Tree) -> Vec<Tree> {
+    let mut out = Vec::new();
+    for w in wires {
+        let mut points: Vec<f64> = Vec::with_capacity(w.pts.len() * 3);
+        for p in &w.pts {
+            points.extend_from_slice(&at3(f, p[0], p[1], p[2]));
+        }
+        if points.iter().enumerate().all(|(k, v)| (v - f.o[k % 3]).abs() < crate::run_of::SANE_MM) {
+            let attrs: Tree = spread(&pen(w.pen), &[("fillPattern", Tree::Num(0.0))]).into();
+            out.push(Obj::new().set("points", Tree::Nums(points)).set("closed", false).set("attrs", attrs).into());
+        }
+    }
+    out
 }
 
 /// partPlan: the part's plan symbol in the project, as { shape, attrs } objects (gdlParts.ts's partPlan).

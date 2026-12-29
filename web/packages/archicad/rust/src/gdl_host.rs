@@ -22,7 +22,7 @@ use crate::gdl::interp::{run_host_project, Hand, MacroSrc, OrdMap};
 use crate::gdl::parser::{parse, Fail};
 use crate::gdl::runtime::{
     mul, rotation_z, scaling, text, translation, AttrKind, Body, Face, GdlArray, Mat, PartMaterials, PlanItem,
-    Runtime, ScriptKind, Units, Value, Vec3, IDENTITY,
+    Runtime, ScriptKind, Units, Value, Vec3, IDENTITY, Wire,
 };
 use crate::gdl::runtime_probes::from_tree;
 use crate::gdl::interp::VarMap;
@@ -302,6 +302,8 @@ pub struct PartRun {
     pub random: Option<bool>,
     /// where the 3D script's first LIGHT stood, in the part's frame (metres); None when it ran none, and for a built-in part
     pub light: Option<Vec3>,
+    /// the lines its 3D script drew (LIN_, ARC, CIRCLE) in the part's frame, metres
+    pub wires: Vec<Wire>,
 }
 
 /// The state of one part's file the run looks things up in.
@@ -851,6 +853,7 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
             materials: PartMaterials::new(),
             random: None,
             light: None,
+            wires: Vec::new(),
         }));
     }
     let found = found.expect("found above");
@@ -906,6 +909,7 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
         materials: three.materials,
         random: Some(random),
         light: three.lights.first().copied(),
+        wires: three.wires,
     }))
 }
 
@@ -919,6 +923,7 @@ struct Drawn {
     plan: Vec<PlanItem>,
     materials: PartMaterials,
     lights: Vec<Vec3>,
+    wires: Vec<Wire>,
 }
 
 /// host.ts's drawing: the part's 3D (context 3) or 2D (context 2) script with its master in front, run from the variables the
@@ -941,7 +946,7 @@ fn drawing(
     let kind_3d = context == 3;
     let kind_name = if kind_3d { "3d" } else { "2d" };
     let prog: Option<&Program> = if kind_3d { scripts.script3d.as_ref() } else { scripts.script2d.as_ref() }.or(scripts.master.as_ref());
-    let mut out = Drawn { bodies: Vec::new(), plan: Vec::new(), materials: PartMaterials::new(), lights: Vec::new() };
+    let mut out = Drawn { bodies: Vec::new(), plan: Vec::new(), materials: PartMaterials::new(), lights: Vec::new(), wires: Vec::new() };
     seed_random(&units_of(&Tree::Str(format!("{} {}", part.guid, kind_name))));
     let Some(prog) = prog else { return Ok(out) };
     let script = if kind_3d { ScriptKind::ThreeD } else { ScriptKind::TwoD };
@@ -964,6 +969,14 @@ fn drawing(
     out.plan = std::mem::take(&mut rt.plan.out);
     out.materials = std::mem::replace(&mut rt.materials, PartMaterials::new());
     out.lights = std::mem::take(&mut rt.model.lights);
+    out.wires = std::mem::take(&mut rt.model.wires);
+    if kind_3d && part.opening {
+        for w in &mut out.wires {
+            for p in &mut w.pts {
+                *p = [p[0], -p[2], p[1]];
+            }
+        }
+    }
     let _ = file;
     Ok(out)
 }
@@ -1065,6 +1078,9 @@ pub fn part_run_tree(run: &PartRun) -> Tree {
         Some(p) => Tree::Nums(p.to_vec()),
         None => Tree::Null,
     });
+    if !run.wires.is_empty() {
+        o = o.set("wires", crate::gdl::interp::wires_tree(&run.wires));
+    }
     o.into()
 }
 

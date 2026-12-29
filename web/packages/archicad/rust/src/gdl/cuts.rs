@@ -203,6 +203,77 @@ impl Cutting {
     }
 }
 
+impl Cutting {
+    /// What the cuts leave of a line from a to b, its pieces in order: a plane's kept side, and what lies outside each convex
+    /// piece. A pyramid (CUTFORM to a point) is a solid's cut and leaves a line whole.
+    pub fn cut_line(&self, a: Vec3, b: Vec3) -> Vec<(Vec3, Vec3)> {
+        let mut spans: Vec<(f64, f64)> = vec![(0.0, 1.0)];
+        for c in self.stack.iter().flatten() {
+            match c {
+                Cut::Pyramid(_) => continue,
+                Cut::Plane(p) => {
+                    spans = match held_span(&[HalfSpace { n: p.n, k: p.k }], &a, &b, true) {
+                        Some((lo, hi)) => spans.iter().map(|&(s, e)| (js::max(s, lo), js::min(e, hi))).collect(),
+                        None => Vec::new(),
+                    };
+                }
+                Cut::Convex(pieces) => {
+                    for piece in pieces {
+                        if let Some((lo, hi)) = held_span(piece, &a, &b, false) {
+                            spans = spans.iter().flat_map(|&(s, e)| [(s, js::min(e, lo)), (js::max(s, hi), e)]).collect();
+                        }
+                    }
+                }
+            }
+            spans.retain(|&(s, e)| e - s > EPS);
+        }
+        let at = |t: f64| -> Vec3 {
+            if t == 0.0 {
+                a
+            } else if t == 1.0 {
+                b
+            } else {
+                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+            }
+        };
+        spans.into_iter().map(|(s, e)| (at(s), at(e))).collect()
+    }
+}
+
+/// Where along a line from a (0) to b (1) all of the half-spaces hold it, or None where none of it is held; one the line lies on
+/// holds it when `on` (cuts.ts heldSpan).
+fn held_span(hs: &[HalfSpace], a: &Vec3, b: &Vec3, on: bool) -> Option<(f64, f64)> {
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for h in hs {
+        let fa = dot(&h.n, a) - h.k;
+        let fb = dot(&h.n, b) - h.k;
+        if fa.abs() <= EPS && fb.abs() <= EPS {
+            if !on {
+                return None;
+            }
+            continue;
+        }
+        let d = fb - fa;
+        if d == 0.0 {
+            if fa > 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let t = -fa / d;
+        if d > 0.0 {
+            hi = js::min(hi, t);
+        } else {
+            lo = js::max(lo, t);
+        }
+    }
+    if hi > lo {
+        Some((lo, hi))
+    } else {
+        None
+    }
+}
+
 fn local_hook(inv: &Mat, flip: bool, body: Body) -> Body {
     Body {
         closed: body.closed,

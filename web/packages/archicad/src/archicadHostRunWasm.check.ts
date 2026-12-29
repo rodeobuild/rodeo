@@ -167,6 +167,7 @@ function normRun(run: PartRun): unknown {
     materials,
     ...(run.random !== undefined ? { random: run.random } : {}),
     light: run.light ? [...run.light] : null,
+    ...(run.wires ? { wires: run.wires } : {}),
   };
 }
 

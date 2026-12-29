@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import { faceMaterial, type Body, type BuildingLight, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
+import { faceMaterial, type Body, type BodyLine, type BuildingLight, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Rgb, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadAttributes, ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -52,7 +52,7 @@ import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rod
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
-import { at3, partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
+import { at3, partBodies, partKey, partLines, partPlan, SANE_MM, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
 import { openingStand, SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { AutotextSource } from "./pln.ts";
@@ -65,11 +65,7 @@ import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobal
 import { flightStringerBodies, stairPartAngle, stairPartBodies } from "./stairParts.ts";
 import { unusedStairSlot } from "./componentGlobals.ts";
 
-// A part's 3D bodies that reach more than a kilometre from the part's own place are dropped. A part whose parameter
-// list reads out of step (some Archicad 21 lists) runs its scripts on wrong values and can draw a body of 1e220 mm; it
-// is then drawn as its plan symbol and nothing else, instead of stretching the model to the stars. Measured from the
-// part's frame, not the origin, so a project drawn far from its origin keeps its parts.
-const SANE_MM = 1e6;
+/** partBodies, without a body that reaches more than a kilometre from the part (SANE_MM). */
 export function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
   const o = a[1].o;
   return partBodies(...a).filter((b) => b.xyz.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM));
@@ -1562,8 +1558,9 @@ export function archicadDoorsWindows(
       const across = way.y * (o.mirrored ? -1 : 1);
       const frame: PartFrame = { o: [at.x + n.x * off, at.y + n.y * off, sill], x: [dir.x * across, dir.y * across], y: [n.x * way.y, n.y * way.y] };
       const bodies = run ? partBodiesOf(run, frame, look) : [];
+      const lines = run ? partLines(run, frame, planLook.pen) : [];
       // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
-      const empty = !!run && !bodies.length && ranClean(run);
+      const empty = !!run && !bodies.length && (lines.length > 0 || ranClean(run));
       if (!bodies.length && !empty) boxed++;
       // a door or window with no drawn body (its part isn't in the project) is a plain stand-in, unless it is wider than three
       // times its height or under 300 mm either way: then it stays a box of its size
@@ -1587,6 +1584,7 @@ export function archicadDoorsWindows(
         height: round(height),
         sill: round(sill),
         bodies: bodies.length || empty ? bodies : stand ? stand.bodies : [{ ...flatFaces(boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height])), box: true }],
+        ...(lines.length ? { lines } : {}),
         ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
       });
       // its plan symbol, or its stand-in's, or its footprint across the wall
@@ -1641,7 +1639,7 @@ export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | nul
         run = null;
       }
     }
-    if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
+    if (run && !run.bodies.length && !run.wires?.length && !run.plan.length && !ranClean(run)) run = null;
     if (key !== null && run?.random) randomKeys.add(key);
     else if (key !== null) runs.set(key, run);
     return run;
@@ -1803,8 +1801,10 @@ export function skylightOpenings(
     const run = runOf(part, () => objectRunKeyTs(part));
     const x: [number, number] = [Math.cos(s.azimuth), Math.sin(s.azimuth)];
     const across = s.mirrored ? -1 : 1;
-    const bodies = run ? partBodiesOf(run, { o: [s.position.x * M, s.position.y * M, z], x: [x[0] * across, x[1] * across], y: [-x[1], x[0]] }, look) : [];
-    const empty = !!run && !bodies.length && ranClean(run);
+    const frame: PartFrame = { o: [s.position.x * M, s.position.y * M, z], x: [x[0] * across, x[1] * across], y: [-x[1], x[0]] };
+    const bodies = run ? partBodiesOf(run, frame, look) : [];
+    const lines = run ? partLines(run, frame, setup.penOf) : [];
+    const empty = !!run && !bodies.length && (lines.length > 0 || ranClean(run));
     // a pane across the roof's pitch, rising along its azimuth
     const u: Vec = [x[0] * width, x[1] * width, 0];
     const v: Vec = [-Math.sin(s.azimuth) * Math.cos(s.pitch) * height, Math.cos(s.azimuth) * Math.cos(s.pitch) * height, Math.sin(s.pitch) * height];
@@ -1821,6 +1821,7 @@ export function skylightOpenings(
       height: round(height),
       sill: round(z),
       bodies: bodies.length || empty ? bodies : [{ ...flatFaces(boxFaces(o, u, v, [0, 0, 50])), box: true }],
+      ...(lines.length ? { lines } : {}),
     });
   }
 }
@@ -2071,17 +2072,19 @@ export function archicadPlacedObjects(
       else lampPlaces.origin++;
     }
     const bodies = run ? partBodiesOf(run, frame, look) : [];
+    // the lines it draws in 3D: some parts are nothing else (a person's contour)
+    const lines = run ? partLines(run, frame, planLook.pen) : [];
     // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
     // symbol, with nothing in 3D (a part of no size, a lamp say, that draws in plan only, too)
     const subtype = o.libPart?.subtype?.toUpperCase();
     const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
-    if (!sized && !bodies.length && !run?.plan.length) {
+    if (!sized && !bodies.length && !lines.length && !run?.plan.length) {
       // a part of no size that draws nothing: a section's story marker, an opening's plan marker… (a lamp of no size is a
       // light all the same, made above, so it is not counted as left out)
       if (!("on" in o)) skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : subtype?.startsWith(OPENING_SYMBOL) ? "openings' plan symbols (the openings are cut)" : "objects of no size");
       continue;
     }
-    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
+    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || (!lines.length && (ranClean(run) || !sized)))) {
       for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
       continue;
     }
@@ -2091,14 +2094,15 @@ export function archicadPlacedObjects(
       skip("objects whose library part is missing from the archive");
       continue;
     }
-    if (!bodies.length) boxed++;
+    if (!bodies.length && !lines.length) boxed++;
     objects.push({
       storey,
       category,
       name: o.id,
       type: o.libPart?.name ?? "",
       properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
-      bodies: bodies.length ? bodies : [{ ...flatFaces(boxFaces(corner, u, v, [0, 0, Math.max(h, 10)])), box: true }],
+      bodies: bodies.length || lines.length ? bodies : [{ ...flatFaces(boxFaces(corner, u, v, [0, 0, Math.max(h, 10)])), box: true }],
+      ...(lines.length ? { lines } : {}),
       ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
     setup.madeAs(o.guid, objects.length - 1);
@@ -2171,8 +2175,9 @@ export function archicadObjects(
   const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, curtainParts, (own, corners, seg, storey) => {
     const ownRun = corners ? runOf(own, () => objectRunKeyTs(own)) : null;
     const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
-    if (!ownBodies.length) return null;
-    return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies };
+    if (!ownRun || !corners || !seg || !ownBodies.length) return null;
+    const lines = panelPartLines(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, penOf);
+    return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies, ...(lines.length ? { lines } : {}) };
   });
 
   // the doors and windows in walls that are bodies, cut out of them once all are known (archicadDoorsWindows)
@@ -3767,30 +3772,44 @@ export function centroid(ring: readonly Pt[]): Pt {
  * isn't upright or has no bottom edge.
  */
 export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, look: SurfaceLook): Body[] {
+  const frame = panelFrame(polygon, from, along);
+  if (!frame) return [];
+  const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
+  return partBodies({ bodies, materials: run.materials }, frame, look);
+}
+
+/** The lines a curtain wall panel's part drew in 3D, turned as its bodies are (panelPartBodies). */
+export function panelPartLines(run: Pick<PartRun, "wires">, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, pen: PlanLook["pen"]): BodyLine[] {
+  if (!run.wires?.length) return [];
+  const frame = panelFrame(polygon, from, along);
+  return frame ? partLines({ wires: run.wires.map((w) => ({ pen: w.pen, pts: w.pts.map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }, frame, pen) : [];
+}
+
+/** The frame panelPartBodies stands a panel's part in: x along the panel's bottom edge, y square to it; null for a panel that isn't upright or has no bottom edge. */
+function panelFrame(polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }): PartFrame | null {
   const zs = polygon.map((p) => p.z);
   const low = Math.min(...zs);
   const bottom = polygon.filter((p) => p.z - low < 1e-3);
-  if (bottom.length < 2 || Math.max(...zs) - low < 1e-3) return [];
+  if (bottom.length < 2 || Math.max(...zs) - low < 1e-3) return null;
   // its bottom edge, run the way the curtain wall runs
   const al = Math.hypot(along.x, along.y);
-  if (!al) return [];
+  if (!al) return null;
   const u = { x: along.x / al, y: along.y / al };
   const t = bottom.map((p) => p.x * u.x + p.y * u.y);
   const a = bottom[t.indexOf(Math.min(...t))];
   const b = bottom[t.indexOf(Math.max(...t))];
   const len = Math.hypot(b.x - a.x, b.y - a.y);
-  if (len < 1e-3) return [];
+  if (len < 1e-3) return null;
   const x: [number, number] = [(b.x - a.x) / len, (b.y - a.y) / len];
   // upright: every corner on the vertical plane through its bottom edge
-  if (polygon.some((p) => Math.abs((p.x - a.x) * x[1] - (p.y - a.y) * x[0]) > 0.01)) return [];
+  if (polygon.some((p) => Math.abs((p.x - a.x) * x[1] - (p.y - a.y) * x[0]) > 0.01)) return null;
   // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the
   // segment's reference line to the panel (the left of x when the panel is on the line); the faces are turned
   // back to front for the swap
   const left: [number, number] = [-x[1], x[0]];
   const off = (a.x - from.x) * left[0] + (a.y - from.y) * left[1];
   const y: [number, number] = off < -1e-3 ? [-left[0], -left[1]] : left;
-  const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
-  return partBodies({ bodies, materials: run.materials }, { o: [a.x * M, a.y * M, a.z * M], x, y }, look);
+  return { o: [a.x * M, a.y * M, a.z * M], x, y };
 }
 
 /** A parameter that holds a list of points (a GDL array of pairs), when it is one. */

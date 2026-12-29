@@ -24,6 +24,7 @@ interface RunWire {
   materials: [number, DefinedMaterial][];
   random?: boolean;
   light?: [number, number, number] | null;
+  wires?: PartRun["wires"];
 }
 
 /** The read's fields the library reads (host.ts makeLibrary): attributes, walls, library parts, Model View Options, objects, stairs, railings, curtain walls, materials. */
@@ -166,6 +167,7 @@ function runOfWire(v: RunWire): PartRun {
     materials: PartMaterials.fromDefined(v.materials.map(([, m]) => m)),
     ...(v.random !== undefined ? { random: v.random } : {}),
     ...(v.light !== undefined ? { light: v.light } : {}),
+    ...(v.wires ? { wires: v.wires } : {}),
   };
 }
 

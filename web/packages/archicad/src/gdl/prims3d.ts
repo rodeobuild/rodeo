@@ -152,7 +152,54 @@ function guarded(rt: Runtime, name: string, body: () => void): void {
   }
 }
 
-/** A command that draws no body here: a wire, a line, or a text or picture the host has no use for yet. */
+/** Draws a line through points in local coordinates in the pen in effect; one with a coordinate that is not a finite number is counted and not drawn. */
+function drawWire(rt: Runtime, name: string, pts: readonly Vec3[]): void {
+  if (!pts.every((p) => p.every((c) => Number.isFinite(c)))) {
+    rt.warn(`${name}: a coordinate is not a finite number, nothing drawn`);
+    return;
+  }
+  rt.model.wire(pts, rt.state.pen);
+}
+
+/** An arc's points about the local z axis in the x-y plane, anticlockwise from `from` degrees through `sweep`, divided as RESOL, TOLER or RADIUS say. */
+function arcPoints(rt: Runtime, r: number, from: number, sweep: number): Vec3[] {
+  const n = fitCount(rt.room(), arcSegments(rt.state, r, sweep));
+  rt.spend(n);
+  const out: Vec3[] = [];
+  for (let k = 0; k <= n; k++) {
+    const a = ((from + (sweep * k) / n) * Math.PI) / 180;
+    out.push([r * Math.cos(a), r * Math.sin(a), 0]);
+  }
+  return out;
+}
+
+/** LIN_ x1, y1, z1, x2, y2, z2: a line in space. */
+const lin: Command = (rt, args) => {
+  const v = rt.numbers(args);
+  if (v.length < 6) return rt.warn("LIN_ needs six numbers");
+  if (v[0] === v[3] && v[1] === v[4] && v[2] === v[5]) return;
+  drawWire(rt, "LIN_", [[v[0], v[1], v[2]], [v[3], v[4], v[5]]]);
+};
+
+/** CIRCLE r: a circle in the x-y plane about the origin, as a line. */
+const circle: Command = (rt, args) => {
+  const v = rt.numbers(args);
+  if (!(v[0] > 0)) return;
+  drawWire(rt, "CIRCLE", arcPoints(rt, v[0], 0, 360));
+};
+
+/** ARC r, alpha, beta: an arc in the x-y plane about the origin, anticlockwise from alpha to beta degrees (as ARC2), as a line. */
+const arc: Command = (rt, args) => {
+  const v = rt.numbers(args);
+  if (v.length < 3) return rt.warn("ARC needs three numbers");
+  if (!(v[0] > 0)) return;
+  let sweep = (((v[2] - v[1]) % 360) + 360) % 360;
+  if (sweep === 0 && v[1] !== v[2]) sweep = 360;
+  if (sweep === 0) return;
+  drawWire(rt, "ARC", arcPoints(rt, v[0], v[1], sweep));
+};
+
+/** A command that draws no body here: a text or picture the host has no use for yet. */
 const noBody: Command = () => {};
 
 const notDrawn = (name: string): Command => (rt) => rt.warn(`${name} is not drawn yet`);
@@ -461,9 +508,9 @@ registerCommands({
   POLY_: polyS,
   PLANE: plane,
   PLANE_: planeS,
-  CIRCLE: noBody,
-  ARC: noBody,
-  LIN_: noBody,
+  CIRCLE: circle,
+  ARC: arc,
+  LIN_: lin,
   TEXT: noBody,
   PICTURE: noBody,
   LIGHT: light,

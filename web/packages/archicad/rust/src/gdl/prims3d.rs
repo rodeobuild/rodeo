@@ -1,6 +1,6 @@
 //! prims3d.ts in Rust (slice F3b of the GDL port): the solid primitives of GDL: the bodies turned about the z axis (CYLIND,
 //! CONE, SPHERE, ELLIPS), the bent tube (ELBOW), boxes (BLOCK, BRICK), a pyramid, flat faces in the x-y plane (RECT, POLY,
-//! POLY_) and on any plane (PLANE, PLANE_), and the commands that draw no body here (CIRCLE, ARC, LIN_, TEXT, PICTURE, LIGHT).
+//! POLY_) and on any plane (PLANE, PLANE_), and lines (LIN_, ARC, CIRCLE), and the commands that draw nothing here (TEXT, PICTURE, LIGHT).
 //! Each body is built in local coordinates and handed to the model, which applies the coordinate stack. Step for step as
 //! prims3d.ts; the arc segments made are charged to the budget (Rt::spend), as the TypeScript charges them.
 
@@ -522,6 +522,75 @@ fn armc(rt: &mut dyn Rt, _args: &[Expr]) {
 fn arme(rt: &mut dyn Rt, _args: &[Expr]) {
     not_drawn_cmd(rt, "ARME")
 }
+/// Draws a line through points in local coordinates in the pen in effect; one with a coordinate that is not a finite number is
+/// counted and not drawn.
+fn draw_wire(rt: &mut dyn Rt, name: &str, pts: &[Vec3]) {
+    if !pts.iter().all(|p| p.iter().all(|c| c.is_finite())) {
+        warn(rt, &format!("{name}: a coordinate is not a finite number, nothing drawn"));
+        return;
+    }
+    let r = rt.rt();
+    r.model.wire(&r.space, pts, r.state.pen);
+}
+
+/// An arc's points about the local z axis in the x-y plane, anticlockwise from `from` degrees through `sweep`, divided as RESOL,
+/// TOLER or RADIUS say.
+fn arc_points(rt: &mut dyn Rt, r: f64, from: f64, sweep: f64) -> Vec<Vec3> {
+    let room = rt.room();
+    let n = fit_count(room, arc_segments(&rt.rt().state, r, sweep), 1.0);
+    rt.spend(n);
+    let mut out = Vec::new();
+    let mut k = 0.0;
+    while k <= n {
+        let a = ((from + (sweep * k) / n) * std::f64::consts::PI) / 180.0;
+        out.push([r * js::cos(a), r * js::sin(a), 0.0]);
+        k += 1.0;
+    }
+    out
+}
+
+/// LIN_ x1, y1, z1, x2, y2, z2: a line in space.
+fn lin(rt: &mut dyn Rt, args: &[Expr]) {
+    let v = rt.numbers(args, 0);
+    if v.len() < 6 {
+        warn(rt, "LIN_ needs six numbers");
+        return;
+    }
+    if v[0] == v[3] && v[1] == v[4] && v[2] == v[5] {
+        return;
+    }
+    draw_wire(rt, "LIN_", &[[v[0], v[1], v[2]], [v[3], v[4], v[5]]]);
+}
+
+/// CIRCLE r: a circle in the x-y plane about the origin, as a line.
+fn circle(rt: &mut dyn Rt, args: &[Expr]) {
+    let v = rt.numbers(args, 0);
+    let Some(&r) = v.first().filter(|&&r| r > 0.0) else { return };
+    let pts = arc_points(rt, r, 0.0, 360.0);
+    draw_wire(rt, "CIRCLE", &pts);
+}
+
+/// ARC r, alpha, beta: an arc in the x-y plane about the origin, anticlockwise from alpha to beta degrees (as ARC2), as a line.
+fn arc(rt: &mut dyn Rt, args: &[Expr]) {
+    let v = rt.numbers(args, 0);
+    if v.len() < 3 {
+        warn(rt, "ARC needs three numbers");
+        return;
+    }
+    if !(v[0] > 0.0) {
+        return;
+    }
+    let mut sweep = js::rem(js::rem(v[2] - v[1], 360.0) + 360.0, 360.0);
+    if sweep == 0.0 && v[1] != v[2] {
+        sweep = 360.0;
+    }
+    if sweep == 0.0 {
+        return;
+    }
+    let pts = arc_points(rt, v[0], v[1], sweep);
+    draw_wire(rt, "ARC", &pts);
+}
+
 fn no_body(_rt: &mut dyn Rt, _args: &[Expr]) {}
 
 /// LIGHT: a light source at the origin of the coordinate stack, which draws no body; its place is kept (Model3.lights).
@@ -549,7 +618,10 @@ pub fn command_of(name: &str) -> Option<Command> {
         "POLY_" => poly_s,
         "PLANE" => plane,
         "PLANE_" => plane_s,
-        "CIRCLE" | "ARC" | "LIN_" | "TEXT" | "PICTURE" => no_body,
+        "CIRCLE" => circle,
+        "ARC" => arc,
+        "LIN_" => lin,
+        "TEXT" | "PICTURE" => no_body,
         "LIGHT" => light,
         _ => return None,
     })

@@ -163,6 +163,13 @@ export interface Placement {
   turn: number;
 }
 
+/** A line of an element in 3D, drawn as a 3D polygon: its points (x, y, z triples, mm, absolute z), closed or open, with its own pen when given. */
+export interface BodyLine {
+  points: number[];
+  closed: boolean;
+  attrs?: Partial<Attributes>;
+}
+
 /**
  * An element that may be one of many of its type (a Revit family's type): those sharing `typeKey`,
  * each with its `placement`, whose bodies are alike in their own frames are made one symbol, named
@@ -185,12 +192,14 @@ export interface Opening extends Element, Typed {
   sill: number;
   /** its own body: frame, leaf, glass */
   bodies: Body[];
+  /** the lines drawn with it (glazing bars drawn as lines, the way it opens) */
+  lines?: BodyLine[];
 }
 
 export interface BuildingObject extends Element, Typed {
   bodies: Body[];
-  /** 3D polygons (x, y, z triples, mm, absolute z), for an element drawn only by its edges (a morph with no faces) */
-  lines?: { points: number[]; closed: boolean }[];
+  /** its lines: an element drawn only by its edges (a morph with no faces), or what a library part draws besides its bodies */
+  lines?: BodyLine[];
 }
 
 /**

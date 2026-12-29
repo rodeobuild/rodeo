@@ -634,36 +634,7 @@ pub fn panel_part_bodies(
     along: [f64; 2],
     look: &dyn Fn(f64) -> rodeo_format::Value,
 ) -> Result<Vec<rodeo_format::Value>, String> {
-    let zs: Vec<f64> = polygon.iter().map(|p| p[2]).collect();
-    let low = js_min(&zs);
-    let bottom: Vec<[f64; 3]> = polygon.iter().copied().filter(|p| p[2] - low < 1e-3).collect();
-    if bottom.len() < 2 || js_max(&zs) - low < 1e-3 {
-        return Ok(Vec::new());
-    }
-    // its bottom edge, run the way the curtain wall runs
-    let al = js::hypot(&[along[0], along[1]]);
-    if al == 0.0 || al.is_nan() {
-        return Ok(Vec::new());
-    }
-    let u = [along[0] / al, along[1] / al];
-    let t: Vec<f64> = bottom.iter().map(|p| p[0] * u[0] + p[1] * u[1]).collect();
-    let (Some(a), Some(b)) = (index_of_min(&t, &bottom), index_of_max(&t, &bottom)) else {
-        return Err(rodeo_format::wasm::to_typescript("a panel's bottom edge has a NaN corner"));
-    };
-    let len = js::hypot(&[b[0] - a[0], b[1] - a[1]]);
-    if len < 1e-3 {
-        return Ok(Vec::new());
-    }
-    let x = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    // upright: every corner on the vertical plane through its bottom edge
-    if polygon.iter().any(|p| ((p[0] - a[0]) * x[1] - (p[1] - a[1]) * x[0]).abs() > 0.01) {
-        return Ok(Vec::new());
-    }
-    // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the segment's
-    // reference line to the panel; the faces are turned back to front for the swap
-    let left = [-x[1], x[0]];
-    let off = (a[0] - from[0]) * left[0] + (a[1] - from[1]) * left[1];
-    let y = if off < -1e-3 { [-left[0], -left[1]] } else { left };
+    let Some(frame) = panel_frame(polygon, from, along)? else { return Ok(Vec::new()) };
     let swapped: Vec<crate::gdl::runtime::Body> = bodies
         .iter()
         .map(|body| crate::gdl::runtime::Body {
@@ -675,8 +646,53 @@ pub fn panel_part_bodies(
                 .collect(),
         })
         .collect();
-    let frame = crate::gdl_parts::Frame { o: [a[0] * 1000.0, a[1] * 1000.0, a[2] * 1000.0], x, y };
     Ok(crate::gdl_parts::part_bodies(&swapped, materials, &frame, look))
+}
+
+/// panelPartLines (building.ts): the lines a curtain wall panel's part drew in 3D, turned as its bodies are.
+pub fn panel_part_lines(wires: &[crate::gdl::runtime::Wire], polygon: &[[f64; 3]], from: [f64; 2], along: [f64; 2], pen: &dyn Fn(f64) -> rodeo_format::Value) -> Result<Vec<rodeo_format::Value>, String> {
+    if wires.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(frame) = panel_frame(polygon, from, along)? else { return Ok(Vec::new()) };
+    let swapped: Vec<crate::gdl::runtime::Wire> = wires.iter().map(|w| crate::gdl::runtime::Wire { pen: w.pen, pts: w.pts.iter().map(|p| [p[0], p[2], p[1]]).collect() }).collect();
+    Ok(crate::gdl_parts::part_lines(&swapped, &frame, pen))
+}
+
+/// The frame panel_part_bodies stands a panel's part in (building.ts panelFrame); None for a panel that isn't upright or has no
+/// bottom edge.
+fn panel_frame(polygon: &[[f64; 3]], from: [f64; 2], along: [f64; 2]) -> Result<Option<crate::gdl_parts::Frame>, String> {
+    let zs: Vec<f64> = polygon.iter().map(|p| p[2]).collect();
+    let low = js_min(&zs);
+    let bottom: Vec<[f64; 3]> = polygon.iter().copied().filter(|p| p[2] - low < 1e-3).collect();
+    if bottom.len() < 2 || js_max(&zs) - low < 1e-3 {
+        return Ok(None);
+    }
+    // its bottom edge, run the way the curtain wall runs
+    let al = js::hypot(&[along[0], along[1]]);
+    if al == 0.0 || al.is_nan() {
+        return Ok(None);
+    }
+    let u = [along[0] / al, along[1] / al];
+    let t: Vec<f64> = bottom.iter().map(|p| p[0] * u[0] + p[1] * u[1]).collect();
+    let (Some(a), Some(b)) = (index_of_min(&t, &bottom), index_of_max(&t, &bottom)) else {
+        return Err(rodeo_format::wasm::to_typescript("a panel's bottom edge has a NaN corner"));
+    };
+    let len = js::hypot(&[b[0] - a[0], b[1] - a[1]]);
+    if len < 1e-3 {
+        return Ok(None);
+    }
+    let x = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    // upright: every corner on the vertical plane through its bottom edge
+    if polygon.iter().any(|p| ((p[0] - a[0]) * x[1] - (p[1] - a[1]) * x[0]).abs() > 0.01) {
+        return Ok(None);
+    }
+    // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the segment's
+    // reference line to the panel; the faces are turned back to front for the swap
+    let left = [-x[1], x[0]];
+    let off = (a[0] - from[0]) * left[0] + (a[1] - from[1]) * left[1];
+    let y = if off < -1e-3 { [-left[0], -left[1]] } else { left };
+    Ok(Some(crate::gdl_parts::Frame { o: [a[0] * 1000.0, a[1] * 1000.0, a[2] * 1000.0], x, y }))
 }
 
 /// Math.min over numbers (NaN when any is NaN; +Infinity when there are none).

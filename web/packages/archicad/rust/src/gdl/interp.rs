@@ -1589,6 +1589,11 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
     Ok(output(&returned, &vars, rt, warnings))
 }
 
+/// The lines drawn in 3D as the TypeScript's: { pts, pen } each.
+pub fn wires_tree(wires: &[super::runtime::Wire]) -> Tree {
+    Tree::Arr(wires.iter().map(|w| Tree::Obj(vec![("pts".into(), Tree::Arr(w.pts.iter().map(|p| Tree::Nums(p.to_vec())).collect())), ("pen".into(), Tree::Num(w.pen))])).collect())
+}
+
 /// The model's bodies as the TypeScript's Model3.out has them: { faces: [{ pts: [[x, y, z]…], material }…], closed }, in
 /// the order the TypeScript's body() sets its keys.
 fn bodies_tree(bodies: &[super::runtime::Body]) -> Tree {
@@ -1752,6 +1757,7 @@ fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, 
         ("materials".into(), materials),
         ("warnings".into(), Tree::Map(warnings)),
         ("bodies".into(), bodies_tree(&rt.model.out)),
+        ("wires".into(), wires_tree(&rt.model.wires)),
         ("plan".into(), plan_tree(&rt.plan.out)),
     ])
 }

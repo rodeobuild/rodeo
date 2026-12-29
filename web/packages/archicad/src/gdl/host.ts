@@ -27,7 +27,7 @@ import { run, type MacroPart, type RunOptions } from "./interp.ts";
 import { readBinary3d, type Binary3d } from "./binary.ts";
 import { parse } from "./parser.ts";
 import { setProjectSource } from "./prims2d.ts";
-import { Model3, PartMaterials, Plan2, Space, defaultState, mul, rotationZ, scaling, translation, type Body, type GdlArray, type Mat, type PlanItem, type Value, type Vec3 } from "./runtime.ts";
+import { Model3, PartMaterials, Plan2, Space, defaultState, mul, rotationZ, scaling, translation, type Body, type GdlArray, type Mat, type PlanItem, type Value, type Vec3, type Wire } from "./runtime.ts";
 
 /** A body a part draws: the same faces and closed flag Model3 gives (metres, the part's own frame). */
 export type Body3 = Body;
@@ -43,6 +43,9 @@ function toPlanFrame(b: Body3): Body3 {
     faces: b.faces.map((f) => ({ material: f.material, pts: f.pts.map(([x, y, z]): Vec3 => [x, -z, y]) })),
   };
 }
+
+/** A door's or window's line in the plan frame (as toPlanFrame turns its bodies). */
+const wireToPlanFrame = (w: Wire): Wire => ({ pen: w.pen, pts: w.pts.map(([x, y, z]): Vec3 => [x, -z, y]) });
 
 /** The result of running one part. */
 export interface PartRun {
@@ -70,6 +73,8 @@ export interface PartRun {
   readonly random?: boolean;
   /** where the 3D script's first LIGHT command stood, in the part's frame (metres); null when it ran none (absent for a built-in part) */
   readonly light?: Vec3 | null;
+  /** the lines its 3D script drew (LIN_, ARC, CIRCLE) in the part's frame, metres; left out when it drew none */
+  readonly wires?: Wire[];
 }
 
 /** The parsed scripts of one library part; a script that doesn't parse is null and its error is kept. */
@@ -527,11 +532,12 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
 
   // One drawing: the part's script for the drawing with its master in front (see scriptsOf), run as that
   // drawing, so the macros it calls run their script of the same kind.
-  const drawing = (context: 2 | 3, kind: "3d" | "2d", stateVars: Map<string, Value>): { bodies: Body3[]; plan: PlanItem[]; materials: PartMaterials; lights: Vec3[] } => {
+  const drawing = (context: 2 | 3, kind: "3d" | "2d", stateVars: Map<string, Value>): { bodies: Body3[]; plan: PlanItem[]; materials: PartMaterials; lights: Vec3[]; wires: Wire[] } => {
     const bodies: Body3[] = [];
     const materials = new PartMaterials(file.fileName);
     const plan: PlanItem[] = [];
     const lights: Vec3[] = [];
+    const wires: Wire[] = [];
     const budget = { left: PART_BUDGET };
     seedRandom(`${part.guid} ${kind}`);
     // PROJECT2 in a plan draws the part's 3D; it runs the 3D again from the variables the part started with.
@@ -565,8 +571,9 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
       bodies.push(...(kind === "3d" && isOpening ? model.out.map(toPlanFrame) : model.out));
       plan.push(...planOut.out);
       lights.push(...model.lights);
+      for (const w of model.wires) wires.push(kind === "3d" && isOpening ? wireToPlanFrame(w) : w);
     }
-    return { bodies, plan, materials, lights };
+    return { bodies, plan, materials, lights, wires };
   };
 
   // Each drawing starts from the parameters, not from what the other one left in the variables.
@@ -596,6 +603,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
     materials: three.materials,
     random,
     light: three.lights[0] ?? null,
+    ...(three.wires.length ? { wires: three.wires } : {}),
   };
 }
 

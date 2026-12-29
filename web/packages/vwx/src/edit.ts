@@ -230,6 +230,7 @@ import type {
   LightChange,
   LineMarker,
   MeshElement,
+  MeshLine,
   MeshCloudNode,
   MeshModel,
   GivenFaces,
@@ -8863,10 +8864,8 @@ export class Session implements EditSession {
         box = growBoxPartsTs(box, n.parts);
       }
       for (const q of n.lines ?? []) {
-        if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
-        const c = q.classIndex ?? cls;
-        const d = this.instantiate({ recs: [poly3dRecord(polyHead, q.points.map((v, i) => (i % 3 === 2 ? v + elevation : v)), { classIndex: c, data: polyHead }, q.closed)], parent: [-1] }, owner)[0];
-        if (q.attrs) writeAttrs(d, q.attrs);
+        const d = this.meshLineRecord(polyHead, q, cls, owner, elevation);
+        if (!d) continue;
         recs.push(d);
         roots.push(d);
         lines++;
@@ -9096,12 +9095,22 @@ export class Session implements EditSession {
     return this.addMeshModel(layerId, { symbols: [], top: { clouds: [cloud] } }, classIndex, { loose: true }).id;
   }
 
+  /** A 3D polygon of a model import as its record, owned by `owner`, raised to a layer at `elevation`; null for one of fewer than two points or with one that is no number. */
+  private meshLineRecord(head: Uint8Array, q: MeshLine, cls: number, owner: bigint, elevation: number): Uint8Array | null {
+    if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) return null;
+    const points = q.points.map((v, i) => (i % 3 === 2 ? v + elevation : v));
+    const d = this.instantiate({ recs: [poly3dRecord(head, points, { classIndex: q.classIndex ?? cls, data: head }, q.closed)], parent: [-1] }, owner)[0];
+    if (q.attrs) writeAttrs(d, q.attrs);
+    return d;
+  }
+
   addMeshElements(layerId: string, elements: readonly MeshElement[]): string[] {
     const layer = this.container(layerId);
     const none = this.noneClass();
     const shell = this.meshShell();
     // the group shell found once: finding it walks the whole drawing
-    const groupTpl = elements.some((e) => "parts" in e && e.parts.length > 1) ? this.groupShell() : null;
+    const groupTpl = elements.some((e) => "parts" in e && e.parts.length + (e.lines?.length ?? 0) > 1) ? this.groupShell() : null;
+    const polyHead = elements.some((e) => "parts" in e && e.lines?.length) ? this.poly3dHead() : null;
     const instTpl = elements.some((e) => "symbol" in e) ? this.template(SYMBOL_INSTANCE) : null;
     // each symbol's 3D box, in its own frame, which its instances' plan boxes are placed from
     const symbolBoxes = new Map<number, Box3 | null>();
@@ -9143,13 +9152,20 @@ export class Session implements EditSession {
         tops.push(d);
         return recOfData(d).guid;
       }
-      const g = e.parts.length > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
+      const g = e.parts.length + (e.lines?.length ?? 0) > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
       const term = g?.[g.length - 1];
-      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, flat.get(e)!, e.attrs, elevation, e, undefined, plain?.get(e));
+      const holder = term ? u64(term, 0x26) : owner;
+      const made = this.meshBlock(shell, cls, holder, flat.get(e)!, e.attrs, elevation, e, undefined, plain?.get(e));
+      for (const q of e.lines ?? []) {
+        const d = this.meshLineRecord(polyHead!, q, cls, holder, elevation);
+        if (!d) continue;
+        made.block.push(d);
+        made.roots.push(d);
+      }
       if (!made.roots.length) return "";
       let top: Uint8Array;
       if (!g || !term || made.roots.length === 1) {
-        // one mesh: itself, on the layer
+        // one mesh or line: itself, on the layer
         top = made.roots[0];
         setOwner(top, owner);
         for (const d of made.block) block.push(d);
@@ -9168,7 +9184,7 @@ export class Session implements EditSession {
       tops.push(top);
       return recOfData(top).guid;
     });
-    if (!tops.length) throw new Error("none of the elements has a face");
+    if (!tops.length) throw new Error("none of the elements has a face or line");
     const p = this.plan();
     p.insert(at, block);
     this.refitGroups(p, [], new Map([[layer, tops]]));
@@ -9204,8 +9220,15 @@ export class Session implements EditSession {
       let name = base;
       for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
       const around = this.instantiate(defShell, sibling.owner);
-      const made = this.meshBlock(shell, cls, u64(around[around.length - 1], 0x26), def.parts, def.attrs, 0, def);
+      const holder = u64(around[around.length - 1], 0x26);
+      const made = this.meshBlock(shell, cls, holder, def.parts, def.attrs, 0, def);
       if (!made.roots.length) throw new Error(`symbol ${name} has no face`);
+      for (const q of def.lines ?? []) {
+        const d = this.meshLineRecord(this.poly3dHead(), q, cls, holder, 0);
+        if (!d) continue;
+        made.block.push(d);
+        made.roots.push(d);
+      }
       taken.add(name);
       const index = this.freshName();
       names.set(index, name);

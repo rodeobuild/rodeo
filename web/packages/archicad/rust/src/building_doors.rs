@@ -24,7 +24,7 @@ use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{frame_setting, opening_stand, part_in, Library};
 use crate::geometry::FONT_SIZE;
-use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
+use crate::gdl_parts::{part_key, part_lines, part_plan, Frame, PlanLook};
 use crate::host_read::{arch_read_of, files_of, host_read_of, host_read_without_objects, record_of};
 use crate::libparts::{owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
@@ -309,8 +309,12 @@ pub fn doors_windows(
                 Some(r) => part_bodies_of(&r.bodies, Some(&r.materials), &frame, &look),
                 None => Vec::new(),
             };
+            let lines: Vec<Value> = match &run {
+                Some(r) => part_lines(&r.wires, &frame, &|p| s.pen_of(&Value::Num(p))),
+                None => Vec::new(),
+            };
             // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
-            let empty = run.as_ref().is_some_and(|r| bodies.is_empty() && ran_clean(r));
+            let empty = run.as_ref().is_some_and(|r| bodies.is_empty() && (!lines.is_empty() || ran_clean(r)));
             if bodies.is_empty() && !empty {
                 boxed += 1.0;
             }
@@ -366,6 +370,9 @@ pub fn doors_windows(
                 .set("height", round3(height))
                 .set("sill", round3(sill))
                 .set("bodies", Value::Arr(box_bodies));
+            if !lines.is_empty() {
+                opening = opening.set("lines", Value::Arr(lines));
+            }
             if !bodies.is_empty() && truthy(table.lib_part(o)) {
                 let file = units_of(table.lib_part(o).get("fileName"));
                 let params: Vec<(Vec<u16>, Value)> = arr(&table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
@@ -581,15 +588,19 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
         let x = [js::cos(az), js::sin(az)];
         let across = if truthy(s.get("mirrored")) { -1.0 } else { 1.0 };
         let frame = Frame { o: [fnum(pos.get("x")) * MM, fnum(pos.get("y")) * MM, z], x: [x[0] * across, x[1] * across], y: [-x[1], x[0]] };
-        let (bodies, empty) = {
+        let (bodies, lines, empty) = {
             let held: &Setup = setup;
             let look = |m: f64| look_of(held, m);
             let bodies: Vec<Value> = match &run {
                 Some(r) => part_bodies_of(&r.bodies, Some(&r.materials), &frame, &look),
                 None => Vec::new(),
             };
-            let empty = run.as_ref().is_some_and(|r| bodies.is_empty() && ran_clean(r));
-            (bodies, empty)
+            let lines: Vec<Value> = match &run {
+                Some(r) => part_lines(&r.wires, &frame, &|p| held.pen_of(&Value::Num(p))),
+                None => Vec::new(),
+            };
+            let empty = run.as_ref().is_some_and(|r| bodies.is_empty() && (!lines.is_empty() || ran_clean(r)));
+            (bodies, lines, empty)
         };
         // a pane across the roof's pitch, rising along its azimuth
         let u: V3 = [x[0] * width, x[1] * width, 0.0];
@@ -620,21 +631,22 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
         } else {
             bodies
         };
-        openings.push(Value::Obj(
-            Obj::new()
-                .set("kind", "window")
-                .set("storey", storey.clone())
-                .set("category", category)
-                .set("name", s.get("id").clone())
-                .set("type", lname)
-                .set("properties", Value::Obj(props.0))
-                .set("at", Value::Obj(Obj::new().set("x", fnum(pos.get("x")) * MM).set("y", fnum(pos.get("y")) * MM).0))
-                .set("width", round3(width))
-                .set("height", round3(height))
-                .set("sill", round3(z))
-                .set("bodies", Value::Arr(bodies))
-                .0,
-        ));
+        let mut opening = Obj::new()
+            .set("kind", "window")
+            .set("storey", storey.clone())
+            .set("category", category)
+            .set("name", s.get("id").clone())
+            .set("type", lname)
+            .set("properties", Value::Obj(props.0))
+            .set("at", Value::Obj(Obj::new().set("x", fnum(pos.get("x")) * MM).set("y", fnum(pos.get("y")) * MM).0))
+            .set("width", round3(width))
+            .set("height", round3(height))
+            .set("sill", round3(z))
+            .set("bodies", Value::Arr(bodies));
+        if !lines.is_empty() {
+            opening = opening.set("lines", Value::Arr(lines));
+        }
+        openings.push(Value::Obj(opening.0));
     }
     Ok(())
 }

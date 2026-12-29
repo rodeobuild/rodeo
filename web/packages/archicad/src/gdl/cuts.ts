@@ -159,6 +159,7 @@ function stateOf(rt: Runtime): State {
     st = made;
     states.set(rt.model, made);
     rt.model.cut = made.hook;
+    rt.model.cutLine = (a, b) => cutLine(made.cuts, a, b);
   }
   st.warn = (w) => rt.warn(w);
   st.spend = (n) => rt.spend(n);
@@ -174,6 +175,51 @@ function applyCuts(st: State, body: Body): Body[] {
     if (!bodies.length) break;
   }
   return bodies;
+}
+
+/** Where along a line from a (0) to b (1) all of the half-spaces hold it, or null where none of it is held; one the line lies on holds it when `on`. */
+function heldSpan(hs: readonly HalfSpace[], a: Vec3, b: Vec3, on: boolean): [number, number] | null {
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const h of hs) {
+    const fa = dot(h.n, a) - h.k;
+    const fb = dot(h.n, b) - h.k;
+    if (Math.abs(fa) <= EPS && Math.abs(fb) <= EPS) {
+      if (!on) return null;
+      continue;
+    }
+    const d = fb - fa;
+    if (d === 0) {
+      if (fa > 0) return null;
+      continue;
+    }
+    const t = -fa / d;
+    if (d > 0) hi = Math.min(hi, t);
+    else lo = Math.max(lo, t);
+  }
+  return hi > lo ? [lo, hi] : null;
+}
+
+/**
+ * What the cuts leave of a line from a to b, its pieces in order: a plane's kept side, and what lies outside each convex piece.
+ * A pyramid (CUTFORM to a point) is a solid's cut and leaves a line whole.
+ */
+function cutLine(cuts: readonly (Cut | null)[], a: Vec3, b: Vec3): [Vec3, Vec3][] {
+  let spans: [number, number][] = [[0, 1]];
+  for (const c of cuts) {
+    if (!c || c.kind === "pyramid") continue;
+    if (c.kind === "plane") {
+      const held = heldSpan([c], a, b, true);
+      spans = held ? spans.map(([s, e]): [number, number] => [Math.max(s, held[0]), Math.min(e, held[1])]) : [];
+    } else
+      for (const piece of c.pieces) {
+        const held = heldSpan(piece, a, b, false);
+        if (held) spans = spans.flatMap(([s, e]): [number, number][] => [[s, Math.min(e, held[0])], [Math.max(s, held[1]), e]]);
+      }
+    spans = spans.filter(([s, e]) => e - s > EPS);
+  }
+  const at = (t: number): Vec3 => (t === 0 ? a : t === 1 ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+  return spans.map(([s, e]) => [at(s), at(e)]);
 }
 
 function cutOne(st: State, c: Cut, b: Body): Body[] {

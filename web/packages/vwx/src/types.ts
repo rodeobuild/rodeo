@@ -1231,8 +1231,8 @@ export interface MeshNode {
   readonly groups?: readonly MeshGroupNode[];
   /** symbols it places */
   readonly instances?: readonly MeshInstance[];
-  /** 3D polygons, each through its points (x, y, z triples in mm), closed or open, in a class of its own when given, with its own attributes when given */
-  readonly lines?: readonly { readonly points: readonly number[]; readonly closed: boolean; readonly classIndex?: number; readonly attrs?: Partial<Attributes> }[];
+  /** 3D polygons */
+  readonly lines?: readonly MeshLine[];
   /** 3D loci, each at x, y, z in mm, in a class of its own when given, with its own attributes when given */
   readonly loci?: readonly { readonly at: readonly number[]; readonly classIndex?: number; readonly attrs?: Partial<Attributes> }[];
   /** 2D objects, as addObject makes them, in plan (mm), each with its attributes and in a class of its own when given */
@@ -1289,6 +1289,14 @@ export interface MeshGroupNode extends MeshNode {
   readonly classIndex?: number;
 }
 
+/** A 3D polygon of a model import: through its points (x, y, z triples in mm), closed or open, in a class of its own when given, with its own attributes when given. */
+export interface MeshLine {
+  readonly points: readonly number[];
+  readonly closed: boolean;
+  readonly classIndex?: number;
+  readonly attrs?: Partial<Attributes>;
+}
+
 /** A symbol an import makes of meshes (EditSession.addMeshSymbols). */
 export interface MeshSymbolSpec {
   name: string;
@@ -1301,6 +1309,8 @@ export interface MeshSymbolSpec {
   /** each part's texture where it shows one by `uvs`, as MeshNode's */
   textures?: MeshNode["textures"];
   uvs?: MeshNode["uvs"];
+  /** 3D polygons drawn with its meshes, in the symbol's own frame */
+  lines?: readonly MeshLine[];
 }
 
 /** An element of a model import (EditSession.addMeshElements): its own meshes, or a symbol placed. */
@@ -1313,6 +1323,8 @@ export type MeshElement =
       /** each part's texture where it shows one by `uvs`, as MeshNode's */
       textures?: MeshNode["textures"];
       uvs?: MeshNode["uvs"];
+      /** 3D polygons drawn with its meshes (or alone), z above the layer */
+      lines?: readonly MeshLine[];
     }
   | {
       /** the symbol's index (addMeshSymbols) */

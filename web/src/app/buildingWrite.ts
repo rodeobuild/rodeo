@@ -11,7 +11,7 @@
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { faceCount } from "@rodeo.build/format";
-import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
+import { faceMaterial, type Body, type BodyLine, type BuildingModel, type DrawnGradient, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
 import { cornersInBatches, cornersOfBatch, type CornerOut } from "@rodeo.build/vwx/buildingCorners";
 import { areasOf, boxUvsOf, firstAlike, framesOf, openingHoles, ownBodies, slabRing, ALIKE } from "@rodeo.build/building/writeShapes";
 import { addSpace } from "./space/make.ts";
@@ -248,8 +248,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
 
     progress?.("Making the other elements");
     type Item = (BuildingModel["openings"][number] | BuildingModel["objects"][number]) & { opening: boolean };
-    // an opening with no body (an empty one) is only its hole in the wall
-    const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => faceCount(b) > 0)).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
+    // an opening with no body or line (an empty one) is only its hole in the wall
+    const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => faceCount(b) > 0) || o.lines?.length).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
     const partsOf = (bodies: readonly Body[]) => {
       // a body in a material with a picture shows it, laid on each face from the plane it faces most
       const textures = bodies.map((b) => (b.box ? undefined : textureOf(b.material)));
@@ -266,7 +266,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     // square to its wall, and mirrored.
     const placed = new Map<Item, { symbol: number; frame: Frame }>();
     let symbols = 0;
-    type Variant = { bodies: Body[]; shape: string; areas: number[]; corners: ArrayLike<number>[]; members: { item: Item; frame: Frame }[] };
+    type Variant = { bodies: Body[]; lines: BodyLine[]; shape: string; areas: number[]; corners: ArrayLike<number>[]; members: { item: Item; frame: Frame }[] };
     const kinds = new Map<string, Variant[]>();
     // the elements that are compared: each one's own frame's corners are worked out for them in runs (the module's
     // batch, buildingCorners.ts), in this order, one answer taken per element
@@ -278,7 +278,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     let areaAt = 0;
     for (const item of ready) {
       const variants = kinds.get(item.typeKey) ?? kinds.set(item.typeKey, []).get(item.typeKey)!;
-      const shape = shapeOf(item.bodies);
+      const lines = item.lines ?? [];
+      const shape = `${shapeOf(item.bodies)}/${lines.length}`;
       const areas = allAreas.slice(areaAt, areaAt + item.bodies.length);
       areaAt += item.bodies.length;
       const own: Frame = { ...item.placement, mirror: false };
@@ -293,22 +294,25 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           const turned: Frame = { at: own.at, turn: t.turn, mirror: t.mirror };
           const got = !turned.mirror && turned.turn === own.turn ? ownOut : cornersOfBatch([{ bodies: item.bodies, frame: turned }])[0];
           const { frame, corners } = got;
-          const index = firstAlike(corners, like.map((v) => v.corners));
+          // alike in its lines too: a door's leaf looks the same mirrored, the lines saying which way it opens don't
+          const drawn = lines.length ? ownLines(lines, frame) : [];
+          const same = lines.length ? like.filter((v) => linesAlike(v.lines, drawn)) : like;
+          const index = same.length ? firstAlike(corners, same.map((v) => v.corners)) : -1;
           if (index >= 0) {
-            like[index].members.push({ item, frame });
+            same[index].members.push({ item, frame });
             found = true;
             break;
           }
         }
       if (!found) {
         const { frame, corners } = ownOut;
-        variants.push({ bodies: ownBodies(item.bodies, frame), shape, areas, corners, members: [{ item, frame }] });
+        variants.push({ bodies: ownBodies(item.bodies, frame), lines: ownLines(lines, frame), shape, areas, corners, members: [{ item, frame }] });
       }
     }
     const repeated = [...kinds].flatMap(([key, variants]) => variants.filter((v) => v.members.length > 1).map((v) => ({ key, ...v })));
     if (repeated.length) {
       try {
-        const indexes = s.addMeshSymbols(repeated.map((v) => ({ name: v.key, ...partsOf(v.bodies), classIndex: classOf(v.members[0].item.category) })));
+        const indexes = s.addMeshSymbols(repeated.map((v) => ({ name: v.key, ...partsOf(v.bodies), ...(v.lines.length ? { lines: v.lines } : {}), classIndex: classOf(v.members[0].item.category) })));
         repeated.forEach((v, k) => v.members.forEach(({ item, frame }) => placed.set(item, { symbol: indexes[k], frame })));
         symbols = indexes.length;
       } catch {
@@ -319,20 +323,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     const byStorey = new Map<number, Item[]>();
     let openings = 0;
     let objects = 0;
-    // an element drawn only by its edges: its 3D polygons, each element in one group
-    const wire = new Set(items.filter((item) => !item.opening && !item.bodies.some((b) => faceCount(b)) && "lines" in item && item.lines?.length));
-    for (const item of wire) {
-      const dz = elevation(item.storey);
-      try {
-        const lines = ("lines" in item && item.lines) || [];
-        const made = s.addMeshModel(layerOf(item.storey), { symbols: [], top: { lines: lines.map((l) => ({ points: l.points.map((v, i) => (i % 3 === 2 ? v - dz : v)), closed: l.closed })) } }, classOf(item.category));
-        carry(made.id, item.properties);
-        objects++;
-      } catch {
-        fail("other elements");
-      }
-    }
-    for (const item of items) if (!wire.has(item)) (byStorey.get(item.storey) ?? byStorey.set(item.storey, []).get(item.storey)!).push(item);
+    for (const item of items) (byStorey.get(item.storey) ?? byStorey.set(item.storey, []).get(item.storey)!).push(item);
     for (const [storey, list] of byStorey) {
       const dz = elevation(storey);
       const elements = list.map((item): MeshElement => {
@@ -348,7 +339,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         const { parts, ...rest } = partsOf(bodies);
         // a storey at zero leaves every height as it is (v - 0 is v to the bit), so its faces are used as they are, not copied
         // (each face's corners are whole triples, so a number's place in its triple is its index mod 3 in the part's xyz too)
-        return { parts: dz === 0 ? parts : parts.map((p) => ({ xyz: p.xyz.map((v, i) => (i % 3 === 2 ? v - dz : v)), starts: p.starts })), ...rest, classIndex };
+        return { parts: dz === 0 ? parts : parts.map((p) => ({ xyz: p.xyz.map((v, i) => (i % 3 === 2 ? v - dz : v)), starts: p.starts })), ...rest, ...(item.lines?.length ? { lines: item.lines.map((l) => ({ ...l, points: l.points.map((v, i) => (i % 3 === 2 ? v - dz : v)) })) } : {}), classIndex };
       });
       let ids: string[];
       try {
@@ -499,6 +490,16 @@ type Frame = Placement & { mirror: boolean };
 /** Bodies' faces counted, and their colours and materials: those alike share it. */
 function shapeOf(bodies: readonly Body[]): string {
   return bodies.map((b) => `${faceCount(b)}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}${b.material !== undefined ? `~${b.material}` : ""}`).join("|");
+}
+
+/** An element's lines in a frame of its own, as ownBodies gives its bodies. */
+function ownLines(lines: readonly BodyLine[], frame: Frame): BodyLine[] {
+  return ownBodies(lines.map((l) => ({ xyz: Float64Array.from(l.points), starts: Uint32Array.of(0, l.points.length) })), frame).map((b, k) => ({ ...lines[k], points: Array.from(b.xyz) }));
+}
+
+/** Whether two elements of one type draw the same lines in their frames: line by line in the order their part draws them, each point within ALIKE. */
+function linesAlike(a: readonly BodyLine[], b: readonly BodyLine[]): boolean {
+  return a.length === b.length && a.every((l, k) => l.points.length === b[k].points.length && l.points.every((v, i) => Math.abs(v - b[k].points[i]) <= ALIKE));
 }
 
 /** whole-object texture part (setObjectTexture) */

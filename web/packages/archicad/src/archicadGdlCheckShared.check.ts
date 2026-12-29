@@ -158,6 +158,7 @@ export function tsRun(c: Case, parts: Map<string, MacroPart>, bodies?: unknown):
     },
     warnings,
     bodies: model.out,
+    wires: model.wires,
     plan: plan.out,
   };
 }

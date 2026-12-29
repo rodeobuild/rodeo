@@ -431,6 +431,13 @@ pub struct Defining {
     pub bodies: Vec<Body>,
 }
 
+/// A line a 3D command drew (LIN_, ARC, CIRCLE): its points in the part's coordinates (metres), one after another, and its pen.
+#[derive(Clone)]
+pub struct Wire {
+    pub pts: Vec<Vec3>,
+    pub pen: f64,
+}
+
 /// Where 3D commands put their bodies. A command builds its body in local coordinates and calls `body`, which applies the
 /// coordinate stack (turning the faces round when it mirrors), then the cuts in effect (`cut`, identity until cuts.ts is
 /// ported), then puts it in the group being defined (GROUP … ENDGROUP) or in the output.
@@ -446,15 +453,35 @@ pub struct Model3 {
     pub brep: super::primitives::Brep,
     /// where each LIGHT command stood: the origin under the coordinate stack, in the part's frame (metres); a light draws no body
     pub lights: Vec<Vec3>,
+    /// the lines drawn in 3D, which bound no body: apart from the bodies, so no cut's solid work or boolean meets them
+    pub wires: Vec<Wire>,
 }
 
 impl Default for Model3 {
     fn default() -> Self {
-        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cutting: Default::default(), brep: Default::default(), lights: Vec::new() }
+        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cutting: Default::default(), brep: Default::default(), lights: Vec::new(), wires: Vec::new() }
     }
 }
 
 impl Model3 {
+    /// Adds a line through points given in local coordinates, with the coordinate stack `space`, going on from the last one where
+    /// it starts at its end in the same pen. One drawn while a group is being defined is left out: a group is its bodies here.
+    pub fn wire(&mut self, space: &Space, points: &[Vec3], pen: f64) {
+        if !self.defining.is_empty() {
+            return;
+        }
+        let m = space.current();
+        let pts: Vec<Vec3> = points.iter().map(|p| apply(&m, p)).collect();
+        for ends in pts.windows(2) {
+            for (a, b) in self.cutting.cut_line(ends[0], ends[1]) {
+                match self.wires.last_mut() {
+                    Some(w) if w.pen == pen && w.pts.last().is_some_and(|e| e[0] == a[0] && e[1] == a[1] && e[2] == a[2]) => w.pts.push(b),
+                    _ => self.wires.push(Wire { pts: vec![a, b], pen }),
+                }
+            }
+        }
+    }
+
     /// Adds a body given in local coordinates, with the coordinate stack `space`.
     pub fn body(&mut self, space: &Space, faces: &[LocalFace], closed: bool) {
         let m = space.current();

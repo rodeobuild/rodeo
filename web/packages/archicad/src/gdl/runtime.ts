@@ -259,6 +259,12 @@ export interface Body {
   readonly closed: boolean;
 }
 
+/** A line a 3D command drew (LIN_, ARC, CIRCLE): its points in the part's coordinates (metres), one after another, and its pen. */
+export interface Wire {
+  readonly pts: Vec3[];
+  readonly pen: number;
+}
+
 /**
  * Where 3D commands put their bodies. A command builds its body in local coordinates and calls
  * `body`; this applies the coordinate stack (turning the faces round when it mirrors), then the cuts
@@ -275,8 +281,30 @@ export class Model3 {
   cut: (body: Body) => Body[] = (b) => [b];
   /** where each LIGHT command stood: the origin under the coordinate stack, in the part's frame (metres). A light draws no body. */
   readonly lights: Vec3[] = [];
+  /** the lines drawn in 3D, which bound no body: apart from the bodies, so no cut's solid work or boolean meets them */
+  readonly wires: Wire[] = [];
+  /** set by cuts.ts: what the cuts in effect leave of a line from a to b, its pieces in order along it */
+  cutLine: (a: Vec3, b: Vec3) => [Vec3, Vec3][] = (a, b) => [[a, b]];
 
   constructor(readonly space: Space) {}
+
+  /**
+   * Adds a line through points given in local coordinates, going on from the last one where it starts at its end in the same
+   * pen. One drawn while a group is being defined is left out: a group is its bodies here.
+   */
+  wire(points: readonly (readonly number[])[], pen: number): void {
+    if (this.defining.length) return;
+    const m = this.space.current;
+    const pts = points.map((p) => apply(m, p));
+    for (let i = 0; i + 1 < pts.length; i++) {
+      for (const [a, b] of this.cutLine(pts[i], pts[i + 1])) {
+        const last = this.wires[this.wires.length - 1];
+        const end = last?.pts[last.pts.length - 1];
+        if (last && end && last.pen === pen && end[0] === a[0] && end[1] === a[1] && end[2] === a[2]) last.pts.push(b);
+        else this.wires.push({ pts: [a, b], pen });
+      }
+    }
+  }
 
   /** Adds a body given in local coordinates. */
   body(faces: readonly { pts: readonly (readonly number[])[]; material: number }[], closed: boolean): void {

@@ -29,7 +29,7 @@ type R<T> = Result<T, String>;
 
 /// building.ts's M (millimetres in a metre) and SANE_MM (a body farther than this from its part's origin is dropped).
 const M: f64 = 1000.0;
-const SANE_MM: f64 = 1e6;
+pub(crate) const SANE_MM: f64 = 1e6;
 
 /// building.ts's round: to three decimals, as Math.round(v * 1000) / 1000.
 fn round3(v: f64) -> f64 {
@@ -299,7 +299,7 @@ impl<'l, 'a> RunOf<'l, 'a> {
         }
         let mut run = make(lib)?.map(Rc::new);
         if let Some(r) = &run {
-            if r.bodies.is_empty() && r.plan.is_empty() && !ran_clean(r) {
+            if r.bodies.is_empty() && r.wires.is_empty() && r.plan.is_empty() && !ran_clean(r) {
                 run = None;
             }
         }

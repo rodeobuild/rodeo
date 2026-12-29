@@ -2,7 +2,7 @@
 // means outward): a unit BLOCK has volume 6 and a zero side a rectangle, a CYLIND has the volume of
 // its polygon, a CONE with a point is a pyramid and a frustum has its polygon-frustum volume, a
 // SPHERE is close to 4/3 pi r³, an ELBOW has its path length times its tube's area (Pappus), PYRAMID
-// and the flat faces have their areas, the wire commands draw nothing, RESOL and TOLER change the
+// and the flat faces have their areas, LIN_, ARC and CIRCLE draw lines and no body, RESOL and TOLER change the
 // number of segments, and a non-finite argument is counted, not drawn. Then every 3D script of the
 // corpus (the sample projects' library parts, read through parse and run) runs with these commands
 // and its warnings from them are counted, with the non-finite coordinates it makes (must be 0).
@@ -88,12 +88,12 @@ const num_ = (v: number): Expr => ({ k: "num", v });
 const rowsOf = (...r: number[][]): Expr[] => r.flat().map(num_);
 
 /** Runs a command on the arguments; returns the bodies it made and its warnings. */
-function run3(name: string, args: Expr[], state?: DrawState): { bodies: Body[]; warnings: string[] } {
+function run3(name: string, args: Expr[], state?: DrawState): { bodies: Body[]; wires: Model3["wires"]; warnings: string[] } {
   const { rt, model, warnings } = makeRuntime(state);
   const c = commandOf(name);
-  if (!c) return { bodies: [], warnings: [`no command ${name}`] };
+  if (!c) return { bodies: [], wires: [], warnings: [`no command ${name}`] };
   c(rt, args);
-  return { bodies: model.out, warnings };
+  return { bodies: model.out, wires: model.wires, warnings };
 }
 
 const volumeOf = (b: Body | undefined): number => (b ? signedVolume(b.faces.map((f) => ({ pts: f.pts }))) : NaN);
@@ -238,8 +238,22 @@ const finite = (b: Body): boolean => b.faces.every((f) => f.pts.every((p) => p.e
   check(r.bodies.length === 1 && near(areaOf(r.bodies[0]), Math.SQRT2, 1e-9), `PLANE_ of a square on z = x has area sqrt 2 (got ${r.bodies.length ? areaOf(r.bodies[0]).toFixed(6) : "none"})`);
 }
 {
-  const outs = ["CIRCLE", "ARC", "LIN_", "TEXT", "PICTURE", "LIGHT"].map((n) => run3(n, [num_(1), num_(0), num_(90)]));
-  check(outs.every((r) => r.bodies.length === 0 && r.warnings.length === 0), "the wire, text, picture and light commands draw nothing and warn nothing");
+  const outs = ["TEXT", "PICTURE", "LIGHT"].map((n) => run3(n, [num_(1), num_(0), num_(90)]));
+  check(outs.every((r) => r.bodies.length === 0 && r.wires.length === 0 && r.warnings.length === 0), "the text, picture and light commands draw nothing and warn nothing");
+}
+{
+  // LIN_: its two ends, in the pen in effect; ARC and CIRCLE: points on the circle, from and to the angles given
+  const lin = run3("LIN_", [1, 2, 3, 4, 5, 6].map(num_), { ...defaultState(), pen: 7 });
+  check(lin.bodies.length === 0 && JSON.stringify(lin.wires) === '[{"pts":[[1,2,3],[4,5,6]],"pen":7}]', `LIN_ is a line in its pen, no body (${JSON.stringify(lin.wires)})`);
+  const none = run3("LIN_", [1, 2, 3, 1, 2, 3].map(num_));
+  check(none.wires.length === 0 && none.warnings.length === 0, "a LIN_ of no length draws nothing");
+  const bad = run3("LIN_", [num_(1), num_(2), num_(3), num_(NaN), num_(5), num_(6)]);
+  check(bad.wires.length === 0 && bad.warnings.length === 1, "a LIN_ to a point that is no number is counted, not drawn");
+  const arc = run3("ARC", [2, 270, 90].map(num_));
+  const [a, b] = [arc.wires[0]?.pts[0], arc.wires[0]?.pts[arc.wires[0].pts.length - 1]];
+  check(arc.wires.length === 1 && arc.wires[0].pts.length === 19 && near(a[1], -2, 1e-9) && near(b[1], 2, 1e-9) && arc.wires[0].pts.every((p) => near(Math.hypot(p[0], p[1]), 2, 1e-9) && p[0] > -1e-9 && p[2] === 0), "ARC 2, 270, 90 runs anticlockwise through 0 degrees, 18 of RESOL 36's segments");
+  const round = run3("CIRCLE", [num_(3)]);
+  check(round.wires.length === 1 && round.wires[0].pts.length === 37 && round.wires[0].pts.every((p) => near(Math.hypot(p[0], p[1]), 3, 1e-9)) && near(round.wires[0].pts[36][0], 3, 1e-9), "CIRCLE 3 is one line all the way round");
 }
 {
   const armc = run3("ARMC", [num_(1), num_(1), num_(1), num_(1), num_(1), num_(90)]);
