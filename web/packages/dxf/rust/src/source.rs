@@ -411,29 +411,15 @@ pub fn paper_source_of(objects: &Ordered<Entry>, tables: &[Entry], entities: &[E
         // 73 odd is a plot turned a quarter: the sheet lies across the paper, so its width and height swap
         let turned = num_of(o, 73.0, 0.0).abs() % 2.0 == 1.0;
         let limits = layout_limits_of(o);
-        let span = limits.map(|(min, max)| ((max.x - min.x) * paper_mm, (max.y - min.y) * paper_mm));
-        let mut w = num_of(o, 44.0, 297.0);
-        let mut h = num_of(o, 45.0, 210.0);
-        let mut lies = turned;
-        if !(w > 0.0 && h > 0.0) {
-            match span {
-                Some((sx, sy)) if sx > 0.0 && sy > 0.0 => {
-                    w = sx;
-                    h = sy;
-                    lies = false;
-                }
-                _ => {
-                    w = 297.0;
-                    h = 210.0;
-                }
-            }
-        }
+        // a paper size left at 0 is sorted out where the sheet is made (walk.rs paged_sheet)
+        let w = num_of(o, 44.0, 297.0);
+        let h = num_of(o, 45.0, 210.0);
         sheets.push(LayoutSource {
             name,
             tab: num_of(o, 71.0, 0.0),
             paper_mm,
-            width: if lies { h } else { w },
-            height: if lies { w } else { h },
+            width: if turned { h } else { w },
+            height: if turned { w } else { h },
             entries,
             viewports,
             layer_names: layer_names.clone(),

@@ -173,7 +173,7 @@ fn op41(input: &Value) -> Result<Value, String> {
                     .set("color", color.unwrap_or(own))
                     .set_opt("gradient", gradient.as_ref().map(gradient_value)),
             ),
-            HatchOut::Pattern { shape: None } => Value::from(Obj::new().set("kind", "skip")),
+            HatchOut::Pattern { shape: None } | HatchOut::Nothing => Value::from(Obj::new().set("kind", "skip")),
             HatchOut::Pattern { shape: Some(s) } => Value::from(Obj::new().set("kind", "pattern").set("shape", shape_value(&s))),
         };
         out.push(v);

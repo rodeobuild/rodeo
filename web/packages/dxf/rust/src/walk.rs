@@ -750,6 +750,11 @@ fn sweep_rad(start_deg: f64, end_deg: f64) -> f64 {
     }
 }
 
+/// read.ts's drawsNothing: a polyline's vertices all at one point.
+fn draws_nothing(verts: &[Vertex]) -> bool {
+    !verts.is_empty() && verts.iter().all(|v| same(v.p, verts[0].p))
+}
+
 fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place) -> Result<(), String> {
     let flags = int(num_of(e, 70.0, 0.0));
     let ocs = if in_ocs(&e.kind) && !(e.kind == "POLYLINE" && flags & 8 != 0) { ocs_of(e) } else { None };
@@ -769,6 +774,13 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
         "LINE" | "3DLINE" => {
             let a = pt_of(e, 10.0);
             let b = pt_of(e, 11.0);
+            // a line of no length draws nothing, so it is not counted as left out (read.ts)
+            if let (Some(a), Some(b)) = (a, b) {
+                let (p, q) = (point3_of(e, 10.0), point3_of(e, 11.0));
+                if same(a, b) && same3(p, q) && num_of(e, 39.0, 0.0) == 0.0 {
+                    return Ok(());
+                }
+            }
             let shape = match (a, b) {
                 (Some(a), Some(b)) => line_shape(&m, a, b),
                 _ => None,
@@ -783,6 +795,9 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             let closed = flags & 1 == 1;
             let width = num_of(e, 43.0, 0.0);
             let verts = lw_vertices(e, true);
+            if draws_nothing(&verts) {
+                return Ok(());
+            }
             let constant = width > 0.0 && !verts.iter().any(|v| v.start.unwrap_or(0.0) > 0.0 || v.end.unwrap_or(0.0) > 0.0);
             let widened: Vec<Vertex> = if constant { verts.iter().map(|v| Vertex { start: Some(width), end: Some(width), ..v.clone() }).collect() } else { verts.clone() };
             let n370 = num_of(e, 370.0, -1.0);
@@ -819,6 +834,10 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 let end = if has_code(v, 41.0) { num_of(v, 41.0, 0.0) } else { num_of(e, 41.0, 0.0) };
                 verts.push(Vertex { p, bulge: num_of(v, 42.0, 0.0), start: Some(start), end: Some(end) });
                 heights.push(z_in(&place.m3, point3_of(v, 10.0)));
+            }
+            // vertices all at one point draw nothing (read.ts)
+            if draws_nothing(&verts) && heights.iter().all(|z| *z == heights[0]) {
+                return Ok(());
             }
             if flags & 8 != 0 {
                 let shape = polyline_shape_of(&m, &trace_points(&verts, closed), closed);
@@ -1005,6 +1024,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 }
                 w.push(kind, &layer, Some(DxfShape::Fill { rings }), s)
             }
+            HatchOut::Nothing => Ok(()),
             HatchOut::Pattern { shape } => {
                 let s = with(&style, "lineType", Value::Null);
                 w.push(kind, &layer, shape, s)
@@ -1617,6 +1637,54 @@ fn clip_outline(entries: &[Entry], handle: &str) -> Option<Vec<Pt>> {
     (ring.len() >= 3 && ring.iter().all(|p| p.x.is_finite() && p.y.is_finite())).then_some(ring)
 }
 
+/// The longest side a sheet takes: 10,000 inches, in millimetres.
+const MAX_SHEET_MM: f64 = 254000.0;
+
+/// read.ts's pagedSheet: a layout with a page it can have, from its limits, else what is drawn on it, else A4.
+fn paged_sheet(ls: &LayoutSource) -> LayoutSource {
+    let fits = |w: f64, h: f64| w > 0.0 && h > 0.0 && w <= MAX_SHEET_MM && h <= MAX_SHEET_MM;
+    if fits(ls.width, ls.height) {
+        return ls.clone();
+    }
+    let drawn = drawn_on(ls);
+    let lim = ls.limits;
+    let inside = matches!((lim, drawn), (Some((a, b)), Some((c, d))) if c.x >= a.x - 1.0 && c.y >= a.y - 1.0 && d.x <= b.x + 1.0 && d.y <= b.y + 1.0);
+    let order = if inside || drawn.is_none() { [lim, drawn] } else { [drawn, lim] };
+    for (min, max) in order.into_iter().flatten() {
+        let x = max.x - min.x;
+        let y = max.y - min.y;
+        let paper_mm = if ls.paper_mm != 1.0 && js::max(x, y) < 60.0 { 25.4 } else { 1.0 };
+        if fits(x * paper_mm, y * paper_mm) {
+            return LayoutSource { paper_mm, width: x * paper_mm, height: y * paper_mm, limits: Some((min, max)), ..ls.clone() };
+        }
+    }
+    LayoutSource { paper_mm: 1.0, width: 297.0, height: 210.0, ..ls.clone() }
+}
+
+/// read.ts's drawnOn: the box of a layout's viewports and of its entities' points (10 and 20).
+fn drawn_on(ls: &LayoutSource) -> Option<(Pt, Pt)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut add = |x: f64, y: f64| {
+        if x.is_finite() && y.is_finite() {
+            x0 = js::min(x0, x);
+            y0 = js::min(y0, y);
+            x1 = js::max(x1, x);
+            y1 = js::max(y1, y);
+        }
+    };
+    for v in &ls.viewports {
+        let (w, h) = (num_of(v, 40.0, 0.0) / 2.0, num_of(v, 41.0, 0.0) / 2.0);
+        add(num_of(v, 10.0, 0.0) - w, num_of(v, 20.0, 0.0) - h);
+        add(num_of(v, 10.0, 0.0) + w, num_of(v, 20.0, 0.0) + h);
+    }
+    for e in &ls.entries {
+        for p in crate::curves::repeated_points(e, 10.0) {
+            add(p.x, p.y);
+        }
+    }
+    (x1 > x0 && y1 > y0).then_some((Pt { x: x0, y: y0 }, Pt { x: x1, y: y1 }))
+}
+
 /// read.ts's sheetOf.
 fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, mm_model: f64, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &[], sources, images, None);
@@ -1700,7 +1768,7 @@ fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bo
     if paper.sheets.is_empty() {
         return Ok(drawing);
     }
-    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(ls, s, sources, images, mm_per_unit, flat)).collect();
+    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(&paged_sheet(ls), s, sources, images, mm_per_unit, flat)).collect();
     let mut d = drawing;
     geom::put(&mut d, "layouts", Value::Arr(layouts?));
     Ok(d)

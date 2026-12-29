@@ -685,7 +685,7 @@ for (const [label, release, bytes] of [
   const wide = find("Wide text");
   check(wide?.kind === "text" && near(wide.widthFactor ?? NaN, 0.75) && near(wide.oblique ?? NaN, 0.5 * 180 / Math.PI, 1e-9) && wide.font === "txt", `a TEXT in a style with width 0.75 and oblique 0.5 radians takes both, and its font "txt" (${JSON.stringify(wide)})`);
   const fixed = find("Fixed text");
-  check(fixed?.kind === "text" && near(fixed.height, 3) && fixed.font === "arial.ttf", "a TEXT in a style with a fixed height of 3 is drawn at 3, whatever its own height (2)");
+  check(fixed?.kind === "text" && near(fixed.height, 2) && fixed.font === "arial.ttf", "a TEXT is drawn at its own height (2), though its style has a fixed height of 3");
   const plain = find("Plain text");
   check(plain?.kind === "text" && plain.widthFactor === 1 && plain.oblique === 0 && plain.font === undefined && near(plain.height, 2.5), "a TEXT with no style is drawn at normal width, upright, with no font named");
   check(d.skipped.TEXT === undefined && d.unreadable.TEXT === undefined, "the styled texts are read, none skipped");

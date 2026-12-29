@@ -209,6 +209,12 @@ pub fn own_of(e: &Entry) -> Entry {
     }
 }
 
+/// read.ts's ownHeight: a text's height is its own (40), else its style's fixed height.
+fn own_height(e: &Entry, face: Option<&TextStyle>) -> f64 {
+    let own = num_of(e, 40.0, 0.0);
+    if own > 0.0 { own } else { face.map_or(0.0, |f| f.height) }
+}
+
 /// read.ts's addText: a TEXT, ATTRIB or ATTDEF as one text object (an MTEXT goes to mtext_entity). `attribute` is the
 /// facts of the ATTRIB or ATTDEF the text belongs to.
 pub fn add_text<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer: &str, style: &S, attribute: Option<&Attribute>) -> Result<(), String> {
@@ -230,10 +236,11 @@ pub fn add_text<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer
     let h_align = h_align_of(h);
     let v_align = v_align_of(v);
     let face = style_face(w, e);
-    let size = match face {
-        Some(f) if f.height > 0.0 => f.height,
-        _ => num_of(e, 40.0, 0.0),
-    };
+    let size = own_height(e, face);
+    // a TEXT or attribute with no words (an empty field) draws nothing
+    if at.is_some() && js::trim_end(&text).is_empty() {
+        return Ok(());
+    }
     let shape = at.and_then(|at| text_shape(m, at, &js::trim_end(&text), size, rotation, h_align, v_align, face));
     let ids = attribute.map(|_| ids_of(Some(e)));
     push(w, &e.kind, layer, shape, style, attribute, ids.as_ref());
@@ -497,10 +504,7 @@ pub fn mtext_entity<S: Colour>(
     // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90
     let (own_color, own_index) = style.colour();
     let base = MFormat { height: num_of(e, 40.0, 0.0), color: own_color, index: own_index };
-    let size_of = |r: &MRun| match face {
-        Some(f) if f.height > 0.0 => f.height,
-        _ => r.height,
-    };
+    let size_of = |r: &MRun| if r.height > 0.0 { r.height } else { face.map_or(0.0, |f| f.height) };
     // the text wraps at its width (41), as AutoCAD sets it
     // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew (read.ts): they tell how many lines it wrapped to
     // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
@@ -536,15 +540,15 @@ pub fn mtext_entity<S: Colour>(
         if let Some((ring, mask_style)) = mtext_mask(e, style, m, at, rotation, h_align, v_align, &lines, &size_of, factor) {
             push(w, &e.kind, layer, Some(DxfShape::Fill { rings: vec![ring] }), &mask_style, None, None);
         }
+        if text.is_empty() {
+            return Ok(());
+        }
         let shape = text_shape(m, at, &text, size, rotation, h_align, v_align, face);
         push(w, &e.kind, layer, shape, &shape_style, attribute, ids);
         return Ok(());
     }
     // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
-    let own_size = match face {
-        Some(f) if f.height > 0.0 => f.height,
-        _ => num_of(e, 40.0, 0.0),
-    };
+    let own_size = own_height(e, face);
     let line_sizes: Vec<f64> = lines
         .iter()
         .map(|line| {

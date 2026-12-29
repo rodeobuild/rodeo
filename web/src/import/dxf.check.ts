@@ -502,7 +502,7 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   const wide = shape("Wide DXF");
   check(wide?.kind === "text" && near(wide.widthFactor ?? NaN, 0.75) && near(wide.oblique ?? NaN, 30) && wide.font === "txt" && near(wide.height, 2), "a TEXT in a STYLE of width 0.75 and oblique 30 degrees takes both and its font");
   const fixed = shape("Fixed DXF");
-  check(fixed?.kind === "text" && near(fixed.height, 3) && fixed.font === "arial.ttf", "a TEXT in a STYLE with a fixed height is drawn at that height, whatever its own (2)");
+  check(fixed?.kind === "text" && near(fixed.height, 2) && fixed.font === "arial.ttf", "a TEXT is drawn at its own height (2), though its STYLE has a fixed height");
   const missing = shape("Missing style");
   check(missing?.kind === "text" && missing.widthFactor === 1 && missing.oblique === 0 && missing.font === undefined && near(missing.height, 2), "a TEXT whose style is not in the table is drawn at normal width, upright, with no font named");
 }
@@ -1219,6 +1219,48 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
   ]);
   const sheet = parseDxf(text).layouts?.[0];
   check(sheet !== undefined && sheet.width === 420 && sheet.height === 297, `a layout with a 0 by 0 paper takes its limits' size, not turned: ${sheet?.width} by ${sheet?.height} mm`);
+}
+
+{
+  // a layout never set up: a 0 by 0 paper in "inches", limits left where nothing is drawn. The sheet is the size of what
+  // is drawn on it, in millimetres (60 units or more across is no inch sheet), with the drawing on the page
+  const layout = (w: string, h: string, limits: [number, string][]): [number, string][] => [
+    [0, "LAYOUT"], [5, "21"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, w], [45, h], [72, "0"], [73, "0"],
+    [100, "AcDbLayout"], [1, "Sheet"], [71, "1"], ...limits, [330, "1B"],
+  ];
+  const file = (objects: [number, string][]) => parseDxf(dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "BLOCK_RECORD"], [0, "BLOCK_RECORD"], [5, "1B"], [2, "*Paper_Space"], [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "31"], [67, "1"], [330, "1B"], [8, "0"], [10, "100"], [20, "-300"], [11, "500"], [21, "-100"],
+    [0, "LWPOLYLINE"], [5, "32"], [67, "1"], [330, "1B"], [8, "0"], [90, "2"], [70, "0"], [10, "100"], [20, "-300"], [10, "500"], [20, "-100"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"], ...objects, [0, "ENDSEC"],
+    [0, "EOF"],
+  ]));
+  const away = file(layout("0.0", "0.0", [[10, "500"], [20, "0"], [11, "920"], [21, "297"]])).layouts?.[0];
+  const ln = away?.paper.entities[0]?.shape;
+  check(away?.width === 400 && away.height === 200 && away.paper.mmPerUnit === 1 && ln?.kind === "line" && ln.a.x === -200 && ln.a.y === -100,
+    `a layout with no paper set up takes the size of what is on it, in millimetres, centred (${away?.width} by ${away?.height}, ${away?.paper.mmPerUnit} mm a unit)`);
+  const huge = file(layout("900000", "900000", [])).layouts?.[0];
+  check(huge?.width === 400 && huge.height === 200, `a paper no sheet can be takes the size of what is on it too (${huge?.width} by ${huge?.height})`);
+}
+
+{
+  // entities with nothing to draw are left out without being counted as skipped: a line of no length, a polyline whose
+  // vertices are all one point, a text with no words and a pattern hatch none of whose lines cross its loop
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "0"], [10, "3"], [20, "4"], [11, "3"], [21, "4"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [10, "5"], [20, "5"], [10, "5"], [20, "5"],
+    [0, "TEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2"], [1, ""],
+    [0, "HATCH"], [8, "0"], [10, "0"], [20, "0"], [2, "USER"], [70, "0"], [91, "1"], [92, "3"], [72, "0"], [73, "1"], [93, "4"],
+    [10, "0"], [20, "1"], [10, "5"], [20, "1"], [10, "5"], [20, "2"], [10, "0"], [20, "2"], [97, "0"],
+    [75, "0"], [76, "1"], [52, "0"], [41, "1"], [78, "1"], [53, "0"], [43, "0"], [44, "0"], [45, "0"], [46, "10"], [79, "0"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  check(d.entities.length === 1 && Object.keys(d.skipped).length === 0, `nothing to draw is not counted as skipped (${d.entities.length} entities, ${JSON.stringify(d.skipped)})`);
 }
 
 {

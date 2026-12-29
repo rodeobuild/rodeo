@@ -607,6 +607,8 @@ pub enum HatchOut {
     Skip,
     Fill { rings: Vec<Vec<Pt>>, color: Option<f64>, gradient: Option<Gradient> },
     Pattern { shape: Option<DxfShape> },
+    /// a pattern whose lines all miss its loops: drawn as nothing and not counted
+    Nothing,
 }
 
 /// read.ts's hatch, without the walk: a HATCH is filled in its colour when it is solid, or in a gradient when it is one (its
@@ -630,7 +632,8 @@ pub fn hatch_out(m: &Affine, e: &Entry, own: f64) -> Result<HatchOut, String> {
         return Ok(HatchOut::Fill { rings: mapped, color, gradient: laid });
     }
     let shape = match pattern_strokes(&rings, &read.lines) {
-        Some(segments) if !segments.is_empty() => {
+        Some(segments) if segments.is_empty() => return Ok(HatchOut::Nothing),
+        Some(segments) => {
             Some(DxfShape::Strokes { segments: segments.iter().map(|[a, b]| [apply_pt(m, *a), apply_pt(m, *b)]).collect() })
         }
         _ => None,

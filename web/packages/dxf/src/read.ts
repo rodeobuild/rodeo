@@ -866,7 +866,7 @@ export function drawingOf(
   }
   const drawing = finishOf(w, mmPerUnit, tables, xrefs, sources, objects);
   if (!paper || paper.sheets.length === 0) return drawing;
-  const layouts = paper.sheets.map((ls) => sheetOf(ls, blocks, tables, insunits, sources, images, mmPerUnit));
+  const layouts = paper.sheets.map((ls) => sheetOf(pagedSheet(ls), blocks, tables, insunits, sources, images, mmPerUnit));
   return { ...drawing, layouts };
 }
 
@@ -937,6 +937,54 @@ function finishOf(
  * One layout's paper as a drawing in millimetres: its entities read as the model's are, with the sheet's centre at 0, 0
  * (the paper's own origin is its lower-left corner), and its viewports. Its solids are not meshed here, so they are counted.
  */
+/** The longest side a sheet takes: 10,000 inches, in millimetres. */
+const MAX_SHEET_MM = 254000;
+
+/**
+ * A layout with a page it can have. One whose plot settings give no paper (44 and 45 left 0, as a layout never plotted
+ * has them), or one too big to be a sheet, is the size of its limits when what is drawn on it lies inside them, else of
+ * what is drawn (limits are often left where they were), else of its limits, else A4. Its plot unit means nothing then either: limits of 60 units or more across are millimetres, whatever 72 says (420 by 297 is an A3
+ * sheet, not 35 feet of paper).
+ */
+export function pagedSheet(ls: LayoutSource): LayoutSource {
+  const fits = (w: number, h: number) => w > 0 && h > 0 && w <= MAX_SHEET_MM && h <= MAX_SHEET_MM;
+  if (fits(ls.width, ls.height)) return ls;
+  const drawn = drawnOn(ls);
+  const lim = ls.limits;
+  const inside = !!lim && !!drawn && drawn.min.x >= lim.min.x - 1 && drawn.min.y >= lim.min.y - 1 && drawn.max.x <= lim.max.x + 1 && drawn.max.y <= lim.max.y + 1;
+  for (const box of inside || !drawn ? [lim, drawn] : [drawn, lim]) {
+    if (!box) continue;
+    const x = box.max.x - box.min.x;
+    const y = box.max.y - box.min.y;
+    const paperMm = ls.paperMm !== 1 && Math.max(x, y) < 60 ? 25.4 : 1;
+    if (fits(x * paperMm, y * paperMm)) return { ...ls, paperMm, width: x * paperMm, height: y * paperMm, limits: box };
+  }
+  return { ...ls, paperMm: 1, width: 297, height: 210 };
+}
+
+/** The box of a layout's viewports and of its entities' points (10 and 20), or null when it holds none. */
+function drawnOn(ls: LayoutSource): { min: Pt; max: Pt } | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const add = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  };
+  for (const v of ls.viewports) {
+    const w = numOf(v, 40) / 2;
+    const h = numOf(v, 41) / 2;
+    add(numOf(v, 10) - w, numOf(v, 20) - h);
+    add(numOf(v, 10) + w, numOf(v, 20) + h);
+  }
+  for (const e of ls.entries) for (const at of repeatedPoints(e, 10)) add(at.x, at.y);
+  return x1 > x0 && y1 > y0 ? { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } : null;
+}
+
 function sheetOf(
   ls: LayoutSource,
   blocks: ReadonlyMap<string, Block>,
@@ -1199,17 +1247,10 @@ export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: reado
     // 73 odd is a plot turned a quarter: the sheet lies across the paper, so its width and height swap
     const turned = Math.abs(numOf(o, 73)) % 2 === 1;
     const limits = layoutLimitsOf(o);
-    // Some writers (cadkit's DGN to DXF among them) leave 44 and 45 at 0: the sheet is then its limits' size, in millimetres,
-    // already as the sheet lies (the limits are in paper space, so no quarter turn applies to them)
-    const span = limits ? { x: (limits.max.x - limits.min.x) * paperMm, y: (limits.max.y - limits.min.y) * paperMm } : null;
-    let w = numOf(o, 44, 297);
-    let h = numOf(o, 45, 210);
-    let lies = turned;
-    if (!(w > 0 && h > 0)) {
-      if (span && span.x > 0 && span.y > 0) [w, h, lies] = [span.x, span.y, false];
-      else [w, h] = [297, 210];
-    }
-    sheets.push({ name, tab: numOf(o, 71, 0), paperMm, width: lies ? h : w, height: lies ? w : h, entries, viewports, layerNames, ...(limits ? { limits } : {}) });
+    // a paper size left at 0 (some writers, and layouts never plotted) is sorted out where the sheet is made (pagedSheet)
+    const w = numOf(o, 44, 297);
+    const h = numOf(o, 45, 210);
+    sheets.push({ name, tab: numOf(o, 71, 0), paperMm, width: turned ? h : w, height: turned ? w : h, entries, viewports, layerNames, ...(limits ? { limits } : {}) });
   }
   sheets.sort((a, b) => a.tab - b.tab);
   // paper entities whose owner is no layout's paper (or the MODEL layout's, which has none) are left out and counted
@@ -2222,6 +2263,11 @@ function light(w: Walk, place: Place, e: Entry, layer: string): void {
   });
 }
 
+/** Whether a polyline's vertices are all at one point (one vertex, or repeats of it), so it draws nothing. */
+function drawsNothing(verts: readonly Vertex[]): boolean {
+  return verts.length > 0 && verts.every((v) => same(v.p, verts[0].p));
+}
+
 function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void {
   // a 3D polyline (flag 8) is in world coordinates, like LINE and the rest
   const ocs = IN_OCS.has(e.type) && !(e.type === "POLYLINE" && (numOf(e, 70) & 8) !== 0) ? ocsOf(e) : null;
@@ -2239,6 +2285,8 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "3DLINE": {
       const a = pointOf(e, 10);
       const b = pointOf(e, 11);
+      // a line of no length draws nothing, so it is not counted as left out (a 3D one upright in the plan is kept below)
+      if (a && b && same(a, b) && same3(point3Of(e, 10), point3Of(e, 11)) && numOf(e, 39) === 0) return;
       push(w, e.type, layer, withZ(a && b ? lineShape(m, a, b) : null, [zIn(place.m3, point3Of(e, 10)), zIn(place.m3, point3Of(e, 11))]), style);
       // a line's ends are in world coordinates; its thickness runs along its extrusion
       if (e.type === "LINE" && a && b) thicken(w, place, e, layer, style, [point3Of(e, 10), point3Of(e, 11)], false, null, ocs3Of(e));
@@ -2249,6 +2297,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       // a constant width (43) is every vertex's width when the vertices give none of their own (their widths win)
       const width = numOf(e, 43, 0);
       const verts = lwVertices(e, true);
+      if (drawsNothing(verts)) return;
       const constant = width > 0 && !verts.some((v) => (v.start ?? 0) > 0 || (v.end ?? 0) > 0);
       const widened = constant ? verts.map((v) => ({ ...v, start: width, end: width })) : verts;
       // a file whose vertices give their own widths keeps the constant width (43) as the pen weight of its plain segments
@@ -2289,6 +2338,8 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         verts.push({ p, bulge: numOf(v, 42), start: hasCode(v, 40) ? numOf(v, 40) : numOf(e, 40), end: hasCode(v, 41) ? numOf(v, 41) : numOf(e, 41) });
         heights.push(zIn(place.m3, point3Of(v, 10)));
       }
+      // vertices all at one point draw nothing
+      if (drawsNothing(verts) && heights.every((z) => z === heights[0])) return;
       // only a 3D polyline (flag 8) keeps its heights; a 2D one's vertices are in its plane, and its widths are drawn
       if ((numOf(e, 70) & 8) !== 0) {
         push(w, e.type, layer, withZ(polylineShape(m, tracePoints(verts, closed), closed), heights), style);
@@ -2972,6 +3023,8 @@ export function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfSty
     return;
   }
   const segments = patternStrokes(rings, read.lines);
+  // a pattern whose lines all miss its loops draws nothing, so it is not counted as left out
+  if (segments && segments.length === 0) return;
   const shape: DxfShape | null =
     segments && segments.length > 0 ? { kind: "strokes", segments: segments.map(([a, b]): [Pt, Pt] => [applyPt(m, a), applyPt(m, b)]) } : null;
   push(w, e.type, layer, shape, { ...style, lineType: null });
@@ -3415,10 +3468,19 @@ export function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfS
   const rotation = numOf(e, 50);
   const hAlign = H_ALIGN[h] ?? 1;
   const vAlign = V_ALIGN[v] ?? 2;
-  // the text's style (group 7, "STANDARD" when none): a fixed height in the style replaces the text's own height, as AutoCAD draws it
+  // the height is the text's own (40), as AutoCAD draws it: a style's fixed height is what new text takes and changing it
+  // leaves the text already there alone, so it is used only when the text has none
   const face = styleFace(w, e);
-  const size = face && face.height > 0 ? face.height : numOf(e, 40);
+  const size = ownHeight(e, face);
+  // a TEXT or attribute with no words (an empty field) draws nothing
+  if (at && text.replace(/\s+$/, "") === "") return;
   push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style, attribute, attribute ? idsOf(e) : undefined);
+}
+
+/** A text's height: its own (40), else its style's fixed height. */
+function ownHeight(e: Entry, face: DxfTextStyle | null): number {
+  const own = numOf(e, 40);
+  return own > 0 ? own : (face?.height ?? 0);
 }
 
 /** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */
@@ -3513,7 +3575,7 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
   const vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
   const face = styleFace(w, e);
   // the text takes its colour from 62 or 420 (or its layer): 63 and 421 are the background mask's colour, with 90
-  const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
+  const sizeOf = (r: MRun): number => (r.height > 0 ? r.height : (face?.height ?? 0));
   // the text wraps at its width (41), as AutoCAD sets it, so a paragraph too long for it comes in as lines
   // group 43 is the height AutoCAD drew the text at and 42 the widest line it drew: they tell how many lines it wrapped to
   // (a column MTEXT, group 75, is drawn as columns, so its heights do not count lines)
@@ -3531,11 +3593,12 @@ export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: 
     const shapeStyle = first ? { ...style, color: first.color, index: first.index } : style;
     const mask = mtextMask(e, style, m, at, rotation, hAlign, vAlign, lines, sizeOf, factor);
     if (mask) push(w, e.type, layer, { kind: "fill", rings: [mask.ring] }, mask.style);
+    if (text === "") return;
     push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
     return;
   }
   // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
-  const ownSize = face && face.height > 0 ? face.height : numOf(e, 40);
+  const ownSize = ownHeight(e, face);
   const lineSizes = lines.map((line) => (line.length > 0 ? line.reduce((top, r) => Math.max(top, sizeOf(r)), Number.NEGATIVE_INFINITY) : ownSize));
   // line pitch: group 44's factor of AutoCAD's 3-on-5 spacing, 5/3 of the cap height (ezdxf's leading()). Group 73 is 2 for
   // exact spacing (the pitch is the MTEXT's own height's, taller runs do not open it) and 1 for at least (a taller run on a

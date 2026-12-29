@@ -59,7 +59,11 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
         const name = taken.has(layout.name) ? firstFree(layout.name, taken) : layout.name;
         taken.add(name);
         const sheet = s.createLayer(name, "sheet", 1);
-        s.setSheetPage(sheet, { width: layout.width, height: layout.height });
+        try {
+          s.setSheetPage(sheet, { width: layout.width, height: layout.height });
+        } catch {
+          // a page the drawing can't take keeps the sheet's own, and the other layouts still come in
+        }
         for (const vp of layout.viewports) {
           const box = boxOf(vp, layout);
           const hidden = hiddenClasses(allClasses, vp.frozen);
