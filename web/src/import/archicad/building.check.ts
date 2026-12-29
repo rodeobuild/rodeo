@@ -1043,10 +1043,11 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
     partOf("curtain wall panel", "p1", glass),
     partOf("curtain wall panel", "p3", { ...glass, AC_PanelCoords: [0, 0] }),
   ];
-  const build = (withParts: boolean, wallOf = curtain) =>
+  const build = (withParts: boolean, wallOf = curtain, library?: []) =>
     archicadBuilding(
       {
         ...read,
+        library,
         attributes: painted,
         construction: { ...construction, walls: [], slabs: [], openings: [], roofs: [roofOf("bare", false), roofOf("clad", true), roofOf("layered", false, { structure: "composite", composite: 4 } as Partial<Roof>)], meshes: [meshOf("ground", [true, false]), meshOf("lawn", [false, false])], morphs: [morph], shells: [shellOf("dome", false), shellOf("cap", true)] },
         structure: { ...structure, beams: [beamOf("timber", null), beamOf("boxed", 1)], columns: [], curtainWalls: [wallOf] },
@@ -1077,6 +1078,9 @@ check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JS
   const counts = wallBodies(m).map((b) => facesOf(b).length).join();
   check(counts === "6,6,6", `a frame with no part and no body, a panel with no part and one its frames leave no room aren't drawn (${counts} faces)`);
   check(spans(wallBodies(m)[2]) === "50..1950 -10..10 50..2950", `a panel is its part's outline, half its thickness either side of its frames' axes (${spans(wallBodies(m)[2])})`);
+  // in an archive, which packs its libraries, the placed parts are drawn too: not these, their curtain wall has drawn them
+  const packed = build(true, curtain, []);
+  check(wallBodies(packed).length === 3 && packed.objects.length === m.objects.length, `a panel its curtain wall draws isn't drawn again as a placed part (${packed.objects.length} objects, ${m.objects.length} without a library)`);
   // Archicad 21, whose frames all have bodies and whose parts aren't read: every panel as it was
   const old = build(false, { ...curtain, frames: curtain.frames.map((f) => ({ ...f, boundsOfBody: true })) });
   const drawn = wallBodies(old).map((b) => `${b.material ?? "plain"}:${facesOf(b).length}`).join();

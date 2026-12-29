@@ -1312,7 +1312,7 @@ type CurtainSegment = ArchicadRead["structure"]["curtainWalls"][number]["segment
  * part of each frame and panel. A frame with no part and no body is an invisible one and a panel with no part an empty one:
  * Archicad draws neither (no stored view that is up to date shows any of the 4,800 in six public projects), and such a frame's
  * stored section is only a default. An Archicad 21 file's parts aren't read, so its panels stay.
- * A panel its own library part makes is `ownPanel`'s (the caller runs that part); the panels so made are returned (`panelPartsDrawn`).
+ * A panel its own library part makes is `ownPanel`'s (the caller runs that part); the parts of the panels drawn either way are returned (`panelPartsDrawn`).
  */
 export function archicadCurtainWalls(
   r: ArchicadRead,
@@ -1395,6 +1395,8 @@ export function archicadCurtainWalls(
       }
       const slab = own && seg ? panelSlab(own.params, corners, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }) : null;
       paintIn(panels, paintOfPart(own, "bOverrideOutSurf", "outsideSurface", "panelBMat", GLASS)).push(...(slab ?? sheetFaces(corners.map(at))));
+      // drawn here, so the placed part isn't drawn again (a plain sheet from axis to axis, standing in its frames)
+      if (own) panelPartsDrawn.add(own.guid);
       if (!slab && corners !== p.polygon) approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
     }
     if (open) approx("some curtain wall panels couldn't be placed");

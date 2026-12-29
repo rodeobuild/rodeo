@@ -699,6 +699,10 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &Key
             let plain = slab.is_none();
             let faces = slab.unwrap_or_else(|| sheet_faces(&corners.iter().map(|q| [q[0] * M, q[1] * M, q[2] * M]).collect::<Vec<V3>>()));
             panels.of(paint_of_part(setup, own, table, ["bOverrideOutSurf", "outsideSurface", "panelBMat"], rgb(0.72, 0.84, 0.9))?).extend(faces);
+            // drawn here, so the placed part isn't drawn again
+            if let Some(own) = own {
+                drawn.push(own.get("guid").clone());
+            }
             if plain && polygon.is_none() {
                 setup.approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
             }
