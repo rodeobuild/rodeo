@@ -4870,7 +4870,12 @@ export class App {
     const year = ask ? await askVwxYear(own, "Export Vectorworks") : version !== undefined ? Number(version) : own;
     if (year === "cancel") return false;
     if (year === null || year === own) {
-      await out(nameIn(store.fileName, format), await documentBlob(session));
+      const overlay = slowLoading(`Saving ${baseName(store.fileName)}…`);
+      try {
+        await out(nameIn(store.fileName, format), await documentBlob(session, (f) => overlay.progress(f)));
+      } finally {
+        overlay.done();
+      }
       return true;
     }
     const older = exportForAnyYear(await withHeldImages(session.doc, () => vectorworksBytes(session)), year);
@@ -4975,7 +4980,7 @@ export class App {
       await nextPaint();
       if (year === null || year === own) {
         // the drawing as it is: its own year, or one not known (then the name says no year)
-        downloadBlob(year === null ? `${baseName(store.fileName)}.vwx` : `${baseName(store.fileName)} v${year}.vwx`, await documentBlob(session));
+        downloadBlob(year === null ? `${baseName(store.fileName)}.vwx` : `${baseName(store.fileName)} v${year}.vwx`, await documentBlob(session, (f) => done.progress(f)));
         return;
       }
       const out = exportForAnyYear(await withHeldImages(session.doc, () => vectorworksBytes(session)), year);

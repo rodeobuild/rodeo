@@ -133,25 +133,32 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
   for (const [entry, at] of written.placed) entry.moveTo(stream, at);
 }
 
-/** The drawing written out, in parts (each a slice of the file, the header patched once its size is known). */
-async function writtenParts(session: EditSession, vectorworks: boolean, onProgress?: (fraction: number) => void): Promise<Uint8Array<ArrayBuffer>[]> {
-  const parts: Uint8Array<ArrayBuffer>[] = [];
+/** The drawing written out, in parts, each a slice of the file as `keep` keeps it; the first stays as it is, as its header is patched once the size is known. */
+async function writtenParts<T>(session: EditSession, vectorworks: boolean, keep: (slice: Uint8Array<ArrayBuffer>) => T, onProgress?: (fraction: number) => void): Promise<[Uint8Array<ArrayBuffer>, ...T[]]> {
+  let first: Uint8Array<ArrayBuffer> | null = null;
+  const rest: T[] = [];
   const { deflate: send, ahead } = deflater();
   // a worker is given a copy: should it stop, the run is compressed here and the drawing is written all the same
   const deflate = (raw: Uint8Array): Promise<Uint8Array> => send(raw.slice()).catch(() => deflateChunks(raw));
   await session.doc.write(
     {
-      write: async (bytes) => void parts.push(bytes as Uint8Array<ArrayBuffer>),
-      patch: async (at, bytes) => parts[0].set(bytes, at),
+      write: async (bytes) => {
+        if (first) rest.push(keep(bytes as Uint8Array<ArrayBuffer>));
+        else first = bytes as Uint8Array<ArrayBuffer>;
+      },
+      patch: async (at, bytes) => first!.set(bytes, at),
     },
     { deflate, ahead, onProgress, vectorworks, activeLayer: activeLayerOf(session) },
   );
-  return parts;
+  return [first!, ...rest];
 }
 
-/** The drawing as a .vwx file to download or send, in Vectorworks' own form, without its bytes in one piece. */
+/**
+ * The drawing as a .vwx file to download or send, in Vectorworks' own form, without its bytes in one piece: the browser
+ * takes each slice as it is written, so a drawing of several GB isn't in the page's memory whole, and then again as a file.
+ */
 export async function documentBlob(session: EditSession, onProgress?: (fraction: number) => void): Promise<Blob> {
-  return new Blob(await writtenParts(session, true, onProgress), { type: "application/octet-stream" });
+  return new Blob(await writtenParts(session, true, (slice) => new Blob([slice]), onProgress), { type: "application/octet-stream" });
 }
 
 /** a drawing whose records come to less is written on the page at once: it takes a few milliseconds */
@@ -173,7 +180,7 @@ function isSmall(session: EditSession): boolean {
 export async function documentBytes(session: EditSession, { vectorworks = false }: { readonly vectorworks?: boolean } = {}): Promise<Uint8Array> {
   const holds = session.doc.holdsParts();
   if (!holds && isSmall(session)) return vectorworks ? vectorworksBytes(session) : session.doc.toBytes();
-  const parts = await writtenParts(session, vectorworks);
+  const parts = await writtenParts(session, vectorworks, (slice) => slice);
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
