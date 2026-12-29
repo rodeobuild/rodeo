@@ -408,6 +408,18 @@ for (const version of [400, 700]) {
   }
 }
 
+{
+  // an intersection curve is read from the B-spline it carries, a closed one too: the cylinder's top circle written as one
+  const half = Math.SQRT1_2;
+  const ring = [[1, 0, 1], [1, 1, half], [0, 1, 1], [-1, 1, half], [-1, 0, 1], [-1, -1, half], [0, -1, 1], [1, -1, half], [1, 0, 1]];
+  const knots = [0, 1, 2, 3, 4].map((k) => `${(k * Math.PI) / 2} 2`).join(" ");
+  const curve = `forward { exactcur full nurbs 2 closed 5 ${knots} ${ring.map(([x, y, w]) => `${x} ${y} 2 ${w}`).join(" ")} } I I`;
+  const text = cylinderText(700).replace(/ellipse-curve (\S+ \S+ \S+) 0 0 2 0 0 1 1 0 0 1 I I/, `intcurve-curve $1 ${curve}`);
+  const cyl = parseAcisReport(new TextEncoder().encode(text)).bodies[0];
+  const kinds = cyl ? cyl.shells[0].faces.flatMap((f) => f.loops.flatMap((l) => l.coedges.map((c) => c.edge.curve.kind))) : [];
+  check(kinds.includes("nurbs") && !kinds.includes("unknown"), `a closed intersection curve is read from its B-spline (${[...new Set(kinds)].join(", ")})`);
+}
+
 for (const version of [400, 700]) {
   const bodies = parseAcisReport(new TextEncoder().encode(cylinderText(version)));
   check(bodies.failed.length === 0 && bodies.bodies.length === 1, `cylinder, version ${version}: one body reads (${bodies.failed.map((f) => f.reason).join("; ")})`);

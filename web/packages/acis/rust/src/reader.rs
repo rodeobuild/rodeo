@@ -553,18 +553,25 @@ fn read_surface_approx(f: &mut Fields) -> Result<Option<SurfApprox>, String> {
     }))
 }
 
-/// readCurveApproximation: an exact B-spline in full, open only.
+/// readCurveApproximation: an exact B-spline in full; a closed one too when clamped.
 fn read_curve_approx(f: &mut Fields) -> Result<Option<CurveApprox>, String> {
     let rational = match approximation_head(f) {
         None => return Ok(None),
         Some(r) => r,
     };
     let degree = f.int()?;
-    if f.word_or_enum("open").as_deref() != Some("open") {
-        return Ok(None);
-    }
+    let form = match f.word_or_enum("open") {
+        None => return Ok(None),
+        Some(form) => form,
+    };
     let distinct = f.int()?;
     let k = read_knot_vector(f, distinct, degree)?;
+    // a closed or periodic curve is read when its knots are clamped at both ends, as an open one's are
+    let last = k.knots.len() - 1;
+    let d = degree as usize;
+    if form != "open" && (k.knots[0] != k.knots[d] || k.knots[last] != k.knots[last - d]) {
+        return Ok(None);
+    }
     let mut points: Vec<V3> = Vec::new();
     let mut weights: Option<Vec<f64>> = if rational { Some(Vec::new()) } else { None };
     let mut i = 0.0;

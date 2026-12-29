@@ -699,14 +699,18 @@ function readSurfaceApproximation(f: Fields): SurfaceApproximation | null {
   return { degreeU, degreeV, knotsU: u.knots, knotsV: v.knots, countU: u.count, countV: v.count, points, weights };
 }
 
-/** A curve's exact B-spline in full, written `{ exactcur full nubs 3 open 13` then the knot pairs and the points; an open one only. */
+/** A curve's exact B-spline in full, written `{ exactcur full nubs 3 open 13` then the knot pairs and the points; a closed one too when clamped. */
 function readCurveApproximation(f: Fields): CurveApproximation | null {
   const rational = approximationHead(f);
   if (rational === null) return null;
   const degree = f.int();
-  if (f.wordOrEnum("open") !== "open") return null;
+  const form = f.wordOrEnum("open");
+  if (form === undefined) return null;
   const distinct = f.int();
   const k = readKnotVector(f, distinct, degree);
+  // a closed or periodic curve is read when its knots are clamped at both ends, as an open one's are
+  const last = k.knots.length - 1;
+  if (form !== "open" && (k.knots[0] !== k.knots[degree] || k.knots[last] !== k.knots[last - degree])) return null;
   const points: V3[] = [];
   const weights: number[] | null = rational ? [] : null;
   for (let i = 0; i < k.count; i++) {

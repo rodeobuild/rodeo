@@ -6,7 +6,8 @@
 // copy for each), meshed by meshSolids and placed in a blank drawing by the converter's placeDxf, which places
 // symbols through dxfSolidSymbols.ts as the editor's import does. The box is one symbol with seven instances, the
 // cylinder a symbol on A with two and a mesh on B and on its own layer, each solid meshed once; in 3D every box is
-// where its insert puts it, holding 8 facing out (the mirrored one too); the two budgets skip what goes over them.
+// where its insert puts it, holding 8 facing out (the mirrored one too); the two budgets simplify what goes over them, and
+// skip what can't be made small enough.
 
 import { readFileSync } from "node:fs";
 import { boxText, cylinderText, placed as satPlaced } from "@rodeo.build/acis/acis.fixture";
@@ -171,7 +172,9 @@ for (const [route, read] of readers) {
   const cylinderTriangles = ((await meshSolids(parseDxf(dxf(0, "SECTION", 2, "ENTITIES", ...solid("3A", "X", cylinder), 0, "ENDSEC", 0, "EOF")), () => Promise.resolve(occt))).meshes[0]?.faces.length ?? 0);
   // the box (12, held once for its 7 inserts) and the cylinders: a budget that holds the box and not a cylinder
   const held = await meshSolids(d, () => Promise.resolve(occt), undefined, 12 + cylinderTriangles - 1);
-  check((held.solidSymbols ?? []).length === 1 && held.solidSymbols?.[0].places.length === 7 && held.skipped["3DSOLID"] === 4, `a budget of ${12 + cylinderTriangles - 1} held keeps the box's seven, the cylinders' four are skipped (${JSON.stringify(held.skipped)})`);
+  const heldCylinder = (held.solidSymbols ?? []).find((s) => s.places.length === 2)?.triangles.length ?? 0;
+  check((held.solidSymbols ?? []).length === 2 && held.skipped["3DSOLID"] === undefined && heldCylinder > 0 && heldCylinder / 9 < cylinderTriangles,
+    `a budget of ${12 + cylinderTriangles - 1} held simplifies the cylinders and leaves nothing out (${heldCylinder / 9} of ${cylinderTriangles}, ${JSON.stringify(held.skipped)})`);
   const drawn = await meshSolids(d, () => Promise.resolve(occt), undefined, undefined, 80);
   const boxesKept = (drawn.solidSymbols ?? []).some((x) => x.places.length === 7);
   check(!boxesKept && (drawn.skipped["3DSOLID"] ?? 0) >= 7, `a 3D budget of 80 skips the seven boxes, 84 drawn (${JSON.stringify(drawn.skipped)}, ${drawn.meshes.length} meshes)`);

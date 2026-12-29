@@ -10,7 +10,8 @@
 import { parseAcis } from "./route.ts";
 import { meshBreps } from "@rodeo.build/brep";
 import { placeFlat, surfaceFill, type DxfDrawing, type DxfMesh, type DxfSolid, type DxfSolidSymbol } from "@rodeo.build/dxf/read";
-import { repeatTriangles } from "@rodeo.build/vwx/repeat";
+import { REPEAT_FLOOR, repeatTriangles } from "@rodeo.build/vwx/repeat";
+import { simplifyMesh } from "@rodeo.build/vwx/decimate";
 import type { Occt } from "@rodeo.build/brep";
 
 /** How long meshing runs before it lets the page draw (and a progress bar move), in milliseconds. */
@@ -19,8 +20,7 @@ const SLICE_MS = 50;
 /**
  * Most triangles the meshed solids of one drawing hold, each solid counted once however many inserts place it: a
  * block's solid in a MINSERT array of 1,200 is one symbol, its triangles held once, and the array 1,200 instances of it.
- * Past this, the solids that would go over are counted as skipped (their type, once for each insert), and not meshed;
- * the first ones in the file are kept. Measured in Node on made-up drawings of different solids, read, meshed, placed in
+ * Past this, the solids with the most triangles are simplified until all fit (meshSolids). Measured in Node on made-up drawings of different solids, read, meshed, placed in
  * a drawing and built in 3D: 1 million triangles peaked at 1.6 GB (0.8 GB of it JavaScript heap), 2 million at 3.0 GB
  * (1.7 GB heap, placed in 6.5 s), 3 million at 3.6 GB (2.6 GB heap, 25 s as the collector struggles) and 4 million at
  * 5.7 GB (3.4 GB heap, near the 4 GB a browser tab's heap may grow to). Before solids became symbols every copy counted,
@@ -43,8 +43,9 @@ const runtime = globalThis as unknown as { performance: { now(): number }; setTi
  * The drawing with its solids, regions and bodies as meshes and symbols, and none left in `solids`. `occt` loads
  * OpenCascade, and is called only when there are solids; `progress` hears the share done, 0 to 1. The meshed solids hold
  * at most `maxTriangles` triangles (MAX_SOLID_TRIANGLES by default), each solid's counted once, and take at most
- * `maxDrawn` in 3D (MAX_DRAWN_SOLID_TRIANGLES): a solid that would go over either, and each after it once one is full,
- * is counted as skipped (for each of its inserts) and is not meshed.
+ * `maxDrawn` in 3D (MAX_DRAWN_SOLID_TRIANGLES). Over either, the solids with the most triangles are simplified until all
+ * fit (shares, REPEAT_FLOOR at the fewest); only what can't be made small enough is counted as skipped (for each of its
+ * inserts).
  */
 export async function meshSolids<T extends DxfDrawing>(
   d: T,
@@ -62,45 +63,109 @@ export async function meshSolids<T extends DxfDrawing>(
     skipped[type] = (skipped[type] ?? 0) + n;
   };
   let slice = runtime.performance.now();
-  const breathe = async (done: number): Promise<void> => {
+  const breathe = async (share: number): Promise<void> => {
     if (runtime.performance.now() - slice <= SLICE_MS) return;
-    progress(done / d.solids.length);
+    progress(share);
     await new Promise((resolve) => runtime.setTimeout(resolve));
     slice = runtime.performance.now();
   };
+  const sets = alikeSets(d.solids);
   const meshed = new Map<number, Float32Array | null>();
+  let raw = 0;
+  let done = 0;
+  for (const set of sets) {
+    done += set.solids.length;
+    // a drawing with more than this to mesh stops here, before its triangles fill the memory
+    if (!meshed.has(set.data) && raw < MAX_MESHED * maxTriangles) {
+      const triangles = meshOne(lib, set.solids[0].data);
+      meshed.set(set.data, triangles);
+      raw += triangles ? triangles.length / 9 : 0;
+    }
+    await breathe((0.8 * done) / d.solids.length);
+  }
+
+  // how many triangles each solid's data may keep, so that all of them fit: held once each, and drawn where placed. A
+  // simplification can stop short of what is asked, so what is still over is asked of the shares again, less
+  const size = (data: number): number => (meshed.get(data)?.length ?? 0) / 9;
+  const whole = new Map(meshed);
+  const given = new Map([...meshed.keys()].map((data) => [data, size(data)] as const));
+  const placedSize = (of: (data: number) => number): number => sets.reduce((sum, set) => sum + repeatTriangles(of(set.data), set.solids.length), 0);
+  let ask = 1;
+  for (let round = 0; round < ROUNDS; round++) {
+    const of = (data: number): number => given.get(data)!;
+    const drawCap = shareCap(sets.map((set) => repeatTriangles(of(set.data), set.solids.length)), maxDrawn * ask);
+    const holdCap = shareCap([...given.values()], maxTriangles * ask);
+    const keep = new Map<number, number>();
+    for (const set of sets) {
+      const n = of(set.data);
+      const want = Math.min(n, holdCap, repeatTriangles(n, set.solids.length) > drawCap ? Math.floor(drawCap / set.solids.length) : n);
+      keep.set(set.data, Math.min(keep.get(set.data) ?? n, Math.max(Math.min(n, REPEAT_FLOOR), want)));
+    }
+    let worked = 0;
+    for (const [data, target] of keep) {
+      const triangles = whole.get(data);
+      if (triangles) meshed.set(data, target < triangles.length / 9 ? fewer(triangles, target) : triangles);
+      await breathe(0.8 + (0.2 * ++worked) / keep.size);
+    }
+    const total = placedSize(size);
+    const stored = [...meshed.keys()].reduce((sum, data) => sum + size(data), 0);
+    if (total <= maxDrawn && stored <= maxTriangles) break;
+    ask *= 0.97 * Math.min(maxDrawn / total, maxTriangles / stored, 1);
+  }
+
   let held = 0;
   let drawn = 0;
-  let done = 0;
-  for (const set of alikeSets(d.solids)) {
+  const counted = new Set<number>();
+  for (const set of sets) {
     const first = set.solids[0];
     const times = set.solids.length;
-    done += times;
-    // past either budget nothing more is meshed or placed: the rest of the solids are counted as skipped
-    if (held >= maxTriangles || drawn >= maxDrawn) {
-      skip(first.type, times);
-      await breathe(done);
-      continue;
-    }
-    let triangles = meshed.get(set.data);
-    if (triangles === undefined) {
-      triangles = meshOne(lib, first.data);
-      meshed.set(set.data, triangles);
-    }
+    const triangles = meshed.get(set.data);
     const count = triangles ? triangles.length / 9 : 0;
     const draws = repeatTriangles(count, times);
-    if (!triangles || count === 0 || held + count > maxTriangles || drawn + draws > maxDrawn) {
+    const adds = counted.has(set.data) ? 0 : count;
+    if (!triangles || count === 0 || held + adds > maxTriangles || drawn + draws > maxDrawn) {
       skip(first.type, times);
-    } else {
-      held += count;
-      drawn += draws;
-      const fill = surfaceFill(first.style);
-      if (times === 1) meshes.push({ type: first.type, layer: first.layer, style: first.style, faces: placed(triangles, first.m3), fill });
-      else symbols.push({ type: first.type, layer: first.layer, style: first.style, ...(fill !== undefined ? { fill } : {}), triangles, places: set.solids.map((s) => s.m3) });
+      continue;
     }
-    await breathe(done);
+    counted.add(set.data);
+    held += adds;
+    drawn += draws;
+    const fill = surfaceFill(first.style);
+    if (times === 1) meshes.push({ type: first.type, layer: first.layer, style: first.style, faces: placed(triangles, first.m3), fill });
+    else symbols.push({ type: first.type, layer: first.layer, style: first.style, ...(fill !== undefined ? { fill } : {}), triangles, places: set.solids.map((s) => s.m3) });
   }
   return { ...d, meshes, skipped, solids: [], solidSymbols: symbols };
+}
+
+/** The most times the solids are simplified to fit the budgets. */
+const ROUNDS = 4;
+
+/** How many times maxTriangles may be meshed before the rest of the solids are left alone. */
+const MAX_MESHED = 4;
+
+/** The most any one of `sizes` may keep for them all to add up to `budget` at the most: Infinity when they already do. */
+function shareCap(sizes: readonly number[], budget: number): number {
+  const sorted = [...sizes].sort((a, b) => a - b);
+  let left = budget;
+  for (let i = 0; i < sorted.length; i++) {
+    const share = left / (sorted.length - i);
+    // a simplification may keep a few more than asked: a little room is left for that
+    if (sorted[i] > share) return Math.floor(share * 0.97);
+    left -= sorted[i];
+  }
+  return Infinity;
+}
+
+/** The triangles (9 numbers each) as about `target` of them. */
+function fewer(triangles: Float32Array, target: number): Float32Array {
+  const corners = triangles.length / 3;
+  const s = simplifyMesh(
+    { points: triangles, triangles: Array.from({ length: corners }, (_, i) => i), parts: new Uint8Array(corners / 3) },
+    target / (corners / 3),
+  );
+  const out = new Float32Array(s.triangles.length * 3);
+  for (let i = 0; i < s.triangles.length; i++) for (let k = 0; k < 3; k++) out[3 * i + k] = s.points[3 * s.triangles[i] + k];
+  return out;
 }
 
 /** Solids that are one thing placed again: the same data (`data` numbers it), type, layer and look; in the file's order of each set's first. */
