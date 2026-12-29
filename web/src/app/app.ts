@@ -73,7 +73,7 @@ import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
 import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
 import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
-import { bytesRefusal, extensionName, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
+import { bytesRefusal, extensionName, factsLine, headerFactsOf, headerRefusal, isUnreadableFileError, misnamedToast, readableFile, renamedWith, u32beAt, unreadableMessage } from "./openFailures.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
 import { exportMap } from "./mapOrigin.ts";
@@ -2926,15 +2926,18 @@ export class App {
       // the file the user chose: a template or a Revit model is read under another name
       const internal = errorMessage(err);
       const plain = source0 ? await headerSentence(internal, source0, name, size) : null;
+      // in the trail too, which goes with a "didn't open" report the person sends
+      const facts = source0 ? await headerFactsOf(source0) : {};
+      if (facts.bytes !== undefined) note(`the file's header: ${factsLine(facts)}`);
       if (plain) {
         // the sentence for the person; the reader's own words stay in the report's details
         toast(plain);
         const refusal = Object.assign(new Error(plain), { details: { said: internal } });
-        reportFailure("open", refusal, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file" });
+        reportFailure("open", refusal, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file", ...facts });
         return { error: plain };
       }
       toast(`Could not open ${label}: ${internal}`);
-      reportFailure("open", err, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file" });
+      reportFailure("open", err, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file", ...facts });
       return { error: internal };
     } finally {
       done();

@@ -4,6 +4,9 @@
 import {
   bytesRefusal,
   extensionName,
+  factsLine,
+  headerFacts,
+  headerFactsOf,
   headerRefusal,
   isUnreadableFileError,
   misnamedToast,
@@ -71,6 +74,29 @@ const none = await readableFile(new Gone(), null, 1);
 check(none === null, "an unreadable file with no handle is refused after the retry");
 const readable = new Blob([new Uint8Array(8)]);
 check((await readableFile(readable, null, 1)) === readable, "a readable file is used as it is");
+
+// the numbers a failed open's report has of a Vectorworks file's header, and nothing else of the file
+{
+  const head = new Uint8Array(0x94 + 40).fill(0x41);
+  const text = (at: number, t: string): void => head.set(new TextEncoder().encode(t), at);
+  const at = new DataView(head.buffer);
+  text(0x0e, "VW28.0.3 VW30.0.1\0".padEnd(0x20, "\0"));
+  text(0x3a, "VectorWorks\0");
+  at.setUint32(0, 2176);
+  at.setUint16(0x36, 0);
+  at.setUint32(0x50, 802_123);
+  at.setUint32(0x54, 0);
+  const facts = headerFacts(head, 3_399_462_912);
+  check(JSON.stringify(facts) === JSON.stringify({ bytes: 3_399_462_912, declared: 0, made: 28, saved: 30, format: 0, build: 802_123, settings: 2176 }), `a header's numbers: ${factsLine(facts)}`);
+  check(Object.values(facts).every((v) => typeof v === "number"), "are numbers, every one");
+  text(0x0e, "\0".repeat(0x20));
+  check(!("saved" in headerFacts(head, 5)), "a header that names no version has none");
+  check(JSON.stringify(await headerFactsOf(new Blob([head]))) === JSON.stringify(headerFacts(head, head.length)), "the same from a file on disk");
+  text(0x3a, "Something");
+  check(Object.keys(headerFacts(head, 5)).length === 0 && Object.keys(headerFacts(head.subarray(0, 60), 5)).length === 0, "another kind of file, or a few bytes of one, has none");
+  const gone = { size: 9, slice: () => ({ arrayBuffer: () => Promise.reject(named("NotReadableError", "gone")) }) } as unknown as Blob;
+  check(Object.keys(await headerFactsOf(gone)).length === 0, "nor has a file that can't be read again");
+}
 
 console.log(failures ? `${failures} failures` : "all checks ok");
 if (failures) process.exit(1);

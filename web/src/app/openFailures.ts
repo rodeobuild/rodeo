@@ -33,6 +33,46 @@ export function u32beAt(bytes: Uint8Array, at: number): number | null {
   return ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
 }
 
+/** how much of a Vectorworks file headerFacts looks at: its fixed header */
+const HEADER_BYTES = 0x94;
+
+/**
+ * What a Vectorworks file's header says of it, for the report of one that didn't open, which often can't have the file (it is
+ * too big to send): its size and the size the header names, in bytes, the versions that made and last saved it, its format
+ * and build numbers, and how long its settings are. Numbers only, and nothing of the drawing. Empty for any other file.
+ */
+export function headerFacts(head: Uint8Array, size: number): Record<string, number> {
+  const text = (at: number, length: number): string => String.fromCharCode(...head.subarray(at, at + length));
+  if (head.length < HEADER_BYTES || text(0x3a, 11) !== "VectorWorks") return {};
+  const [made, saved] = [...text(0x0e, 0x20).matchAll(/VW(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));
+  return {
+    bytes: size,
+    declared: u32beAt(head, 0x54)!,
+    ...(made === undefined ? {} : { made }),
+    ...(saved === undefined ? {} : { saved }),
+    format: (head[0x36] << 8) | head[0x37],
+    build: u32beAt(head, 0x50)!,
+    settings: u32beAt(head, 0)!,
+  };
+}
+
+/** headerFacts of a file as it was given; empty when it can't be read. */
+export async function headerFactsOf(file: Uint8Array | Blob): Promise<Record<string, number>> {
+  if (file instanceof Uint8Array) return headerFacts(file, file.length);
+  try {
+    return headerFacts(new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer()), file.size);
+  } catch {
+    return {};
+  }
+}
+
+/** Facts as a line of the trail: "declared 0, bytes 3399462912". */
+export function factsLine(facts: Readonly<Record<string, number>>): string {
+  return Object.entries(facts)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ");
+}
+
 /**
  * The sentence for a reader's message about a Vectorworks header that doesn't describe a whole drawing, or null
  * when the message is not one of those. `declared` is the file size its header names (u32be at 0x54), when read.
