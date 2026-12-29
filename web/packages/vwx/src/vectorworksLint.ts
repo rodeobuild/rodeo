@@ -7,6 +7,9 @@ import { missingRecords } from "./formSkeleton.ts";
 import { isActive } from "./activeLayer.ts";
 import { u16, u32, u64 } from "./bytes.ts";
 import { directoryFaults } from "./formDirectory.ts";
+import { extentHolds } from "./formObjects.ts";
+import { planeFaults } from "./formPlanes.ts";
+import { textFaults } from "./formTexts.ts";
 import { viewFaults } from "./formViews.ts";
 import { hasPart } from "./xtBody.ts";
 import { fileYear, wallOfLaterYear } from "./yearExport.ts";
@@ -107,6 +110,8 @@ function objectFaults(n: FormNode, under: number, year: number): string[] {
   for (const need of ATTACHED[type] ?? []) if (!need.split("|").some((k) => has.has(k))) out.push(`a record of type ${type} has no ${need.replaceAll("|", " or ")} attached`);
   if (type === 11 && n.aux.every((a) => typeOf(a.data) === 48)) out.push("a group has nothing attached");
   if (type === 68) out.push(...wallFaults(n, year));
+  if (type === 10) out.push(...textFaults(n.data, year));
+  if ((type === 24 || type === 38) && !extentHolds(n.data)) out.push("an extrude's height isn't its 3D box's");
   // the ones of a dictionary and of a NURBS curve are drawn lines alone
   if (type === 114 && under !== DICTIONARY && under !== 111 && !hasPart(n.data)) out.push("a body has no Parasolid part");
   return out;
@@ -153,6 +158,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   const active = form.layers.filter((l) => typeOf(l.data) === 31 && isActive(l.data)).length;
   if (active !== 1) say(`${active} layers are flagged as the active one, not 1`);
   for (const what of viewFaults(form, year)) say(what);
+  for (const what of planeFaults(form)) say(what);
   const directory = form.document.find((n) => typeOf(n.data) === 33);
   if (directory) for (const what of directoryFaults(directory.data, named)) say(what);
   return out;

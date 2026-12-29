@@ -6,7 +6,7 @@
 // has"). An object that has any of them is Vectorworks' own, or a copy of one of its, and is left as it is.
 // Walls have a file of their own (formWalls.ts), and so has the layout of each record (formLayouts.ts).
 
-import { f64, setF64, setU16, u16 } from "./bytes.ts";
+import { f64, i32, setF64, setI32, setU16, setU32, u16, u32 } from "./bytes.ts";
 import {
   attached,
   boxOf,
@@ -19,6 +19,7 @@ import {
   groupRecord,
   HEAD,
   LIGHT,
+  maker,
   NO_BOX,
   NO_RECT,
   real,
@@ -33,6 +34,7 @@ import { completeWall } from "./formWalls.ts";
 import { type Form, type FormNode, tagOf, terminator, typeOf } from "./formTree.ts";
 import { bodyGeometry } from "./model3d.ts";
 import { Rec, setNewGuidBytes } from "./records.ts";
+import { readTextureParts } from "./texmap.ts";
 import { flatBodyRecord, flatFacesOf, partFits, partLength, sheetOf, straightEdged } from "./xtBody.ts";
 
 const PROFILES = 42;
@@ -79,6 +81,50 @@ function symbolGroup(like: Uint8Array): FormNode {
   return { data: d, aux: [...groupBounds(d), constant(Uint8Array.from("paws", (c) => c.charCodeAt(0)))], members: [], end: terminator() };
 }
 
+/**
+ * Where an extrude's record says how far it goes: from +0x130 to +0x138, in its own frame, as its 3D box does (all 2,455
+ * extrudes and multiple extrudes of the files here). A sweep and an addition or subtraction, laid out alike, have 0 at both.
+ */
+const FROM = 0x130;
+const TO = 0x138;
+/** and its texture, an extrude's at +0x140 and a sweep's at +0x160: what its texture record says of its part 3 */
+const TEXTURE_OF: Readonly<Record<number, number>> = { 24: 0x140, 38: 0x140, 34: 0x160 };
+const OVERALL = 3;
+/** what the extrude Rodeo's were copied from has there, until December 2026 in all of them: an eighth of an inch, and that drawing's texture */
+const COPIED_TO = 3.175;
+const COPIED_TEXTURE = 0x44;
+
+/** Rodeo gave an extrude its 3D box alone: how far it goes was that of the one it copied. */
+function settleExtent(n: FormNode): void {
+  const type = typeOf(n.data);
+  if (n.data.length < 0x144) return;
+  const extruded = type === 24 || type === 38;
+  if (extruded && !extentHolds(n.data)) {
+    const [, , , , high, low] = boxOf(n.data);
+    n.data = n.data.slice();
+    setF64(n.data, FROM, low);
+    setF64(n.data, TO, high);
+  } else if (!extruded && f64(n.data, TO) === COPIED_TO && f64(n.data, FROM) === 0 && maker(n.data) !== "vectorworks") {
+    n.data = n.data.slice();
+    setF64(n.data, TO, 0);
+    if (type === SOLID && u32(n.data, TEXTURE_OF[24]) === COPIED_TEXTURE) setU32(n.data, TEXTURE_OF[24], 0);
+  }
+  const at = TEXTURE_OF[type];
+  const textures = at === undefined ? undefined : n.aux.find((a) => tagOf(a.data) === "ttwr");
+  const overall = textures && readTextureParts(textures.data, type).find((p) => p.part === OVERALL);
+  if (!overall || n.data.length < at + 4 || i32(n.data, at) === overall.texture) return;
+  // Vectorworks' own say one texture in both places, or none here
+  if (i32(n.data, at) === 0 && maker(n.data) !== "rodeo") return;
+  n.data = n.data.slice();
+  setI32(n.data, at, overall.texture);
+}
+
+/** Whether an extrude says it goes as far as its 3D box does. */
+export function extentHolds(d: Uint8Array): boolean {
+  const [, , , , high, low] = boxOf(d);
+  return !real(high) || Math.abs(Math.abs(f64(d, TO) - f64(d, FROM)) - (high - low)) <= 1e-6 * (1 + high - low);
+}
+
 /** What each type of object Rodeo makes is completed with. */
 const COMPLETE: Readonly<Record<number, (n: FormNode, year: number, scale: number) => void>> = {
   // polygons and polylines
@@ -99,8 +145,13 @@ const COMPLETE: Readonly<Record<number, (n: FormNode, year: number, scale: numbe
     const bounds = [dictionary("ldom", [[2, rectOf(n.data)], [15, NO_RECT]]), dictionary("ccDT", [[2, boxOf(n.data)]]), constant(SCDT)];
     n.aux = [dictionary("lacs", [[0, [scale]]]), ...group, ...bounds, ...n.aux];
   },
+  // extrudes, sweeps, and solids added and subtracted
+  24: (n) => settleExtent(n),
+  34: (n) => settleExtent(n),
+  84: (n) => settleExtent(n),
   // multiple extrudes
   38: (n) => {
+    settleExtent(n);
     if (n.aux.some((a) => typeOf(a.data) === PROFILES)) return;
     const cache = profileCache(n);
     if (cache) n.aux = [cache, ...n.aux];

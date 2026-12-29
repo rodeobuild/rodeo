@@ -7,6 +7,8 @@
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
 //   formLayouts.ts   records an older file had, laid out as the drawing's year lays them out
+//   formTexts.ts     texts laid out as Vectorworks lays them out
+//   formPlanes.ts    the plane each 2D object lies in, and what a plug-in object, symbol or group says it holds
 //   formViews.ts     what the drawing says of its layers and classes: which is active, how each shows
 //   formDirectory.ts  the directory that leads from a name index to its record
 //   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts)
@@ -21,6 +23,8 @@ import { nameOf, writeDirectory } from "./formDirectory.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
+import { settlePlanes } from "./formPlanes.ts";
+import { completeTexts } from "./formTexts.ts";
 import { settleViews } from "./formViews.ts";
 import { LAYER_SCALE, layerKindAt } from "./model.ts";
 import { fileYear } from "./yearExport.ts";
@@ -93,11 +97,16 @@ function placeAnnotationSettings(nodes: readonly FormNode[]): void {
   }
 }
 
-/** The scale of the drawing's first design layer, 1 where none says. */
+/** A layer's scale, 1 where it says none. */
+function scaleOf(layer: Uint8Array): number {
+  const scale = f64(layer, LAYER_SCALE);
+  return scale > 0 && scale < 1e9 ? scale : 1;
+}
+
+/** The scale of the drawing's first design layer, 1 where there is none. */
 function drawingScale(form: Form): number {
   const layer = form.layers.find((n) => typeOf(n.data) === LAYER && n.data[layerKindAt(n.data)] === 1);
-  const scale = layer ? f64(layer.data, LAYER_SCALE) : 1;
-  return scale > 0 && scale < 1e9 ? scale : 1;
+  return layer ? scaleOf(layer.data) : 1;
 }
 
 /** One layer is the active one: `told` (a layer's record) when given, else as settledLayer says. */
@@ -128,7 +137,9 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   placeResources(form);
   placeAnnotationSettings(form.layers);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
+  completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
+  settlePlanes(form);
   settleViews(form, year, () => blankView(year));
   names.finish();
   const named = new Map<number, { type: number; address: bigint }>();

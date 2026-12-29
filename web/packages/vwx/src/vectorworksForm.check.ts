@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { whitePng } from "./builtins.ts";
-import { f64, setF64, setU16, setU64, u16, u32, u64 } from "./bytes.ts";
+import { f64, i32, setF64, setI32, setU16, setU64, u16, u32, u64 } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { toYear } from "./formLayouts.ts";
@@ -418,6 +418,119 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
     check(linted(doc.toBytes()).length > 5 && wrong.length === 0, `${what}, opened and saved, keeps to the rules${wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""}`);
     check(styles === "102:749, 107:749, 127:837", `  its styles at 2026's length (${styles})`);
   }
+}
+
+// ---- planes, texts and extrudes ----------------------------------------------------------------------------------
+
+{
+  const PLANE = 0x32;
+  const SCREEN = 0;
+  const own = (layer: FormNode): number => u16(layer.data, 0x1a);
+  /** every object on the drawing's layers, with the layer it is on and what holds it */
+  const objectsOf = (bytes: Uint8Array): { n: FormNode; layer: FormNode; under: number }[] => {
+    const out: { n: FormNode; layer: FormNode; under: number }[] = [];
+    const look = (nodes: readonly FormNode[], layer: FormNode, under: number): void => {
+      for (const n of nodes) {
+        out.push({ n, layer, under });
+        look(n.members, layer, typeOf(n.data));
+      }
+    };
+    for (const l of readForm(recordsOf(bytes))!.layers) look(l.members, l, 31);
+    return out;
+  };
+  const planeOf = (n: FormNode): number => i32(n.data, PLANE);
+
+  const s = newDrawing();
+  const first = designLayer(s);
+  const upper = s.createLayer("Upper", "design", 100);
+  const sheet = s.createLayer("S-1", "sheet");
+  KINDS.find(([k]) => k === "shapes")![1](s, first);
+  s.addObject(upper, { kind: "line", a: P(0, 0), b: P(1000, 500) });
+  s.addObject(sheet, { kind: "line", a: P(0, 0), b: P(1000, 500) });
+  s.groupObjects([rect(s, upper), s.addObject(upper, { kind: "line", a: P(0, 0), b: P(1000, 500) })]);
+  s.extrudeObjects([rect(s, upper)], 300);
+  const bare = lintVectorworks(readContainer(s.doc.toVectorworksBytes()).header, recordsOf(s.doc.toBytes()));
+  check(bare.some((w) => w.includes("Screen Plane")), "as Rodeo keeps them, 2D objects lie on the Screen Plane, and that is found");
+  const out = s.doc.toVectorworksBytes();
+  const flat = objectsOf(out).filter(({ n, under }) => [2, 3, 5, 6, 10, 13, 17, 21].includes(typeOf(n.data)) && (under === 31 || under === 11));
+  const design = flat.filter(({ layer }) => own(layer) !== own(readForm(recordsOf(out))!.layers[2]));
+  check(design.length === 9 && design.every(({ n, layer }) => planeOf(n) === own(layer)), `saved, each of the ${design.length} on a design layer lies in its own layer's plane`);
+  check(flat.length === 10 && flat.filter((f) => !design.includes(f)).every(({ n }) => planeOf(n) === SCREEN), "and the one on a sheet on the screen's");
+  check(objectsOf(out).filter(({ under }) => under === 24).every(({ n }) => planeOf(n) === -1), "an extrude's profile lies on the extrude's ground");
+
+  // an object moved to another layer, and one Vectorworks left on the Screen Plane
+  const saved = openVwx(out, "check.vwx");
+  saved.setObjectLayer(saved.doc.objects(first).map((o) => o.id), upper);
+  const moved = objectsOf(saved.doc.toVectorworksBytes()).filter(({ n, under }) => under === 31 && [2, 3, 5, 6, 10, 13, 17, 21].includes(typeOf(n.data)) && own(readForm(recordsOf(out))!.layers[1]) === planeOf(n));
+  check(moved.length === 7, `moved to another layer, they lie in that one's (${moved.length})`);
+  const theirs = recordsOf(out).map((d) => d.slice());
+  const line = theirs.find((d) => d[0x19] === 2)!;
+  setI32(line, PLANE, SCREEN);
+  line[0x3e] = 0x4a;
+  line[0x3f] = 0x1b;
+  const c = readContainer(out);
+  const again = recordsOf(openVwx(writeContainer(c.header, joinRecordBytes(theirs)), "theirs.vwx").doc.toVectorworksBytes());
+  check(i32(again.find((d) => d[0x19] === 2)!, PLANE) === SCREEN, "one Vectorworks put on the Screen Plane stays there");
+
+  // what a plug-in object says it holds
+  const t = newDrawing();
+  const holder = t.addPluginObject(designLayer(t), "Check Box", [{ name: "Width", type: 7, value: 900 }], {}, P(0, 0), 0);
+  t.setPluginDrawing(holder, [rect(t, designLayer(t)), t.extrudeObjects([rect(t, designLayer(t))], 300)[0]]);
+  const boxed = objectsOf(t.doc.toVectorworksBytes()).find(({ n }) => typeOf(n.data) === 86);
+  check(boxed !== undefined && boxed.n.data[0x155] === 2 && planeOf(boxed.n) === SCREEN, "a plug-in object of 2D and 3D objects says it holds both");
+  check(boxed !== undefined && [0, 1, 2, 3, 4, 5].map((i) => f64(boxed.n.data, 0x9c + 8 * i)).join() === "1000,500,300,0,0,0", "  and where in 3D they are");
+}
+
+{
+  // each text as Vectorworks lays it out, and as Rodeo drew it
+  const s = newDrawing();
+  const l = designLayer(s);
+  const scale = s.doc.layers()[0].scale;
+  const TEXTS: readonly (readonly [string, Parameters<EditSession["setTextStyle"]>[1]])[] = [
+    ["One line", {}],
+    ["Two\nlines", { hAlign: 2, vAlign: 3 }],
+    ["Bold and turned", { bold: true, angle: 30, hAlign: 3, vAlign: 5 }],
+    ["A", { size: 80 }],
+  ];
+  TEXTS.forEach(([text, style], i) => {
+    const id = s.addObject(l, { kind: "text", at: P(0, 1000 * i), text, height: 200 });
+    if (Object.keys(style).length) s.setTextStyle([id], style);
+  });
+  // `lines` is as the file has them, where it has more than one: the ones typed
+  const drawn = (doc: EditSession["doc"]): string =>
+    JSON.stringify(doc.objects(doc.layers()[0].id).map((o) => ({ shape: { ...o.shape, lines: o.shape?.lines ?? (o.shape?.text?.includes("\r") ? o.shape.text.split("\r") : undefined) }, attrs: o.attrs })));
+  const out = s.doc.toVectorworksBytes();
+  check(linted(s.doc.toBytes()).some((w) => w.includes("tab stops")), "as Rodeo keeps a text, its counts don't add up to its length, and that is found");
+  const texts = recordsOf(out).filter((d) => d[0x19] === 10);
+  check(texts.length === TEXTS.length && texts.every((d) => u16(d, 0xa4) === 1 && u16(d, 0xa6) === u16(d, 0xf6) && u16(d, 0xea) === 1 && u16(d, 0x102) === 1 && u16(d, 0x104) === 1), "saved, each has one style, one run and one tab stop, and says how many characters it has");
+  check(texts.map((d) => u16(d, 0x100)).join() === "1,2,1,1" && u16(texts[1], 0x108) === 4, "  and a line for each it was typed with");
+  const size = (d: Uint8Array): number => 0x11e + 2 * (u16(d, 0x100) - 1);
+  check(texts.every((d) => Math.abs(f64(d, size(d) - 22) * (25.4 / 72) * scale - f64(d, size(d))) < 1e-9), "  its size in points on paper as in the model");
+  const box = (d: Uint8Array): number[] => [0, 1, 2, 3].map((i) => f64(d, 0xc8 + 8 * i));
+  const [top, left, bottom, right] = box(texts[1]);
+  check(top === -bottom && left === -right && top > 200 && right > 200, "  and its box about its origin as it is justified");
+  check(drawn(openVwx(out, "t.vwx").doc) === drawn(s.doc), "  and is drawn here as it was");
+
+  // changed after it was saved
+  const saved = openVwx(out, "t.vwx");
+  const ids = saved.doc.objects(saved.doc.layers()[0].id).map((o) => o.id);
+  saved.setText(ids[0], "Other words\nand lines\nof them");
+  saved.setTextStyle([ids[1]], { size: 400 });
+  const after = saved.doc.toVectorworksBytes();
+  const changed = recordsOf(after).filter((d) => d[0x19] === 10);
+  check(linted(after).length === 0 && u16(changed[0], 0x100) === 3 && u16(changed[0], 0xa6) === u16(changed[0], 0xf6), "a saved one given other words is laid out anew");
+  check(Math.abs((box(changed[1])[0] - box(changed[1])[2]) / (top - bottom) - 2) < 1e-9, "  and one made twice as large has a box twice as high");
+}
+
+{
+  const s = newDrawing();
+  s.extrudeObjects([rect(s, designLayer(s))], 3000);
+  s.sweepObjects([s.addObject(designLayer(s), { kind: "rect", x0: 500, y0: 0, x1: 1000, y1: 500 })], 360, 10);
+  check(linted(s.doc.toBytes()).some((w) => w.includes("an extrude's height")), "as Rodeo keeps an extrude, it says another height than its box, and that is found");
+  const out = recordsOf(s.doc.toVectorworksBytes());
+  const [e, w] = [24, 34].map((t) => out.find((d) => d[0x19] === t)!);
+  check(f64(e, 0x130) === 0 && f64(e, 0x138) === 3000, "saved, an extrude goes as far as it is drawn");
+  check(f64(w, 0x130) === 0 && f64(w, 0x138) === 0, "and a sweep says nothing there");
 }
 
 // ---- the lists themselves --------------------------------------------------------------------------------------

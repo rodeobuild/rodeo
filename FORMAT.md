@@ -768,7 +768,8 @@ The stream is a flat sequence of records, laid end to end with no gaps
 | +0x24 | u16 | **by-class flags** of drawables: which attributes come from the class (§6) | confirmed (2023 and 2026) |
 | +0x26 | u64 | **owner pointer**: heap address of the parent at save time | confirmed |
 | +0x2e | u8 | first of the ten bytes between the owner pointer and the GUID. 0x20 on 3D bodies (solids 84, extrudes 24, meshes 40, and 5 and 71 in a few files), zero on every other type; the same in a source and its saves | 0x20 measured, meaning not known |
-| +0x38 | 16 B | object GUID (UUID, little-endian fields) | confirmed |
+| +0x32 | i32 | **the plane** a 2D object lies in: 0 the Screen Plane, a layer's own name index (+0x1a of its 31) that layer's Layer Plane, −1 the ground of the extrude or sweep it is the profile of, −2147483648 + n another plane (see "Planes" below) | confirmed (389 files, 2020 to 2027; a user's Vectorworks 2026 shows 0 as Screen Plane) |
+| +0x38 | 16 B | object GUID (UUID, little-endian fields). Vectorworks' own have the version digit (4) in the byte at +0x3e, Mac and Windows alike; Rodeo's have it at +0x3f, which tells the two apart in all but one record in 16. Files from before 2018 have GUIDs of no version | confirmed |
 | +0x48 | 8 bytes | a saved memory address where the saver wrote one: in the same heap range as the owner and aux pointers of the same file, and different in each record. Set in some files of 2021, 2022, 2024 and 2026 and in every 2027 file, zero in every 2023 and 2025 file. Not object state: on a 2026 Vectorworks save the hidden-layer records have it as often as the visible ones | likely a pointer |
 | +0x50 | … | type-specific body | |
 
@@ -949,6 +950,23 @@ Vectorworks is known to need.
   42, SCDT and ttwr; 40 ttwr, or ccDT and ldom; 68 a group, nbSO, ccDT, ldom and ttwr;
   81 svwr; 84 SCDT, a body (114) and ttwr; 86 a 48, ldom, ccDT and ttwr; 116 ldom;
   122 ndpv.
+* **Planes** (+0x32). A line, rectangle, oval, polygon, arc, text, rounded rectangle,
+  image, locus, polyline or dimension on a design layer names that layer, in a group or a
+  dimension too; the exceptions are what a drawing from an old version kept on the Screen
+  Plane (0). On a sheet layer, in a symbol definition and in a plug-in object it is 0. The
+  profile in a 24, 34 or 38 has −1 (0 in one inside a plug-in object). A wall, a 3D object
+  and a viewport have 0. A symbol instance names its layer when its definition is 2D alone,
+  and a plug-in object when it is (+0x155 below). A group has either.
+* **What is in it.** u8 +0x155 of a plug-in object (86) and u8 +0xcd of a symbol
+  definition (16): 0 2D objects alone, 1 3D alone, 2 both. With 0 the 3D box at +0x9c is
+  (−MAX × 3, MAX × 3), and none of the 712 plug-in objects that hold a 3D object has that
+  or a 0. An 86's 3D box is in its own coordinates, its plan box (+0x68) in the layer's.
+  Lights don't count as 3D for the box.
+* **Texts (10)** add up: see §4.1.
+* **An extrude (24) or multiple extrude (38)** says how far it goes twice: from f64 +0x130
+  to f64 +0x138 (either way round) and by its 3D box's z, in its own frame (all 2,455).
+  i32 +0x140 is its texture, the one part 3 of its `ttwr` names (−1 its class's, or 0). A
+  sweep (34) and a solid (84) have 0 at +0x130 and +0x138; the sweep's texture is at +0x160.
 * **A body (114)** has a Parasolid part (section 19), but for those of a dictionary
   (76) and of a NURBS curve (111). Bit 0x08 at +0x51 says it is closed, not a sheet.
   Its lengths are in units of 10 m (1 mm is 1e-4).
@@ -1229,21 +1247,33 @@ layer prints as an outline).
 | Offset | Meaning | |
 |---|---|---|
 | +0x68 | bbox; height = lines × 1.14 × text size, width = sum of advances | confirmed |
+| +0xa4 | u16 number of tab stops t (1 in most) | confirmed |
+| +0xa6 | u16 character count n, again | confirmed |
 | +0xa8 | origin `(y, x)`, placed by the justification (top-left in about a third of the sample) | confirmed |
 | +0xb8 / +0xc0 | f64 baseline direction `(sin, cos)`; 138 of 320 sample texts are turned (7 at 90°, several at ±84–88° and 1–4°) | confirmed |
 | +0xe8 | u8 vertical alignment: 1 top, 3 centre, 5 bottom (2 / 4 top / bottom baseline, by Vectorworks' menu order; not in the sample) | confirmed |
 | +0xe9 | u8 horizontal justification: 1 left, 2 centre, 3 right | confirmed |
 | +0xf6 | u16 character count n | confirmed |
-| +0xea, +0x102, +0x104 | often repeat n (style-run lengths?); openvwx updates them when they equal the old n. +0x100 is the line count below, which equals n only by chance (a two-character text on two lines); updating it as a count moved the size's place, and new texts in blank drawings of other than two characters lost their size until 2026-10-31 | likely |
+| +0xc8 | the box of the writing in the text's own frame, from its origin: f64 top, left, bottom, right. Turned by +0xb8 and moved to +0xa8 it is the bbox (all 2,780 but 16 in symbols) | confirmed |
+| +0xea | u16 1 (4 in 90 texts of one file) | not understood |
+| +0xed | u8 flags: 0x08 in nearly all, 0x20 in about half, 0x02 where the text wraps at its width | 0x02 likely |
 | +0x100 | u16 number of laid-out lines (wrapped paragraphs count every line) | confirmed |
+| +0x102 | u16 number of styles s | confirmed |
+| +0x104 | u16 number of runs r (the same as s but for one text of 3 styles and 5 runs) | confirmed |
 | +0x108 | (lines − 1) × u16: the character index each line after the first starts at | confirmed |
-| +0x108 + 2·(lines − 1) | two f64 point sizes, size ÷ (0.3528 mm × layer scale), mostly the same twice; both 0 in some texts. openvwx scales them with the size | confirmed (the ratio, in all four files) |
+| +0x108 + 2·(lines − 1) | s styles of 38 bytes, the first of which the next five rows and an f32 1.0 make up (at +0x11c + 2·(lines − 1), two u8s, 1 and 1 in nearly all). Until 2021 a style is 26 bytes: its two point sizes are u16s | confirmed (2,807 texts of 2022 to 2027; 602 of two 2021 files) |
+| | two f64 point sizes, size ÷ (0.3528 mm × layer scale), mostly the same twice; both 0 in some texts. openvwx scales them with the size | confirmed (the ratio, in all four files) |
 | +0x118 + 2·(lines − 1) | u16 font: its place in the font list (type 74), from 0 | confirmed (each text's advances fit Arial or Arial Narrow as this says, for all but a few bold ones in four files: 2 fonts in the demos, 3 in the sample) |
 | +0x11a + 2·(lines − 1) | u16 style bits: 1 bold, 2 italic, 4 underline (worksheet cells' bits, §8) | confirmed for bold (wider advances); 3 is on the narrow texts the 2023 demo's PDF sets in Arial Narrow Bold Italic; 4 is on one text, with plain advances |
 | +0x11e + 2·(lines − 1) | f64 text size in world units = point size × 0.3528 mm × layer scale (moves with the line table) | confirmed (every text in the 2023 and 2026 demos and a private sample) |
 | +0x126 + 2·(lines − 1) | i32 text style: the name index of a text style (type 109), 0 for none, −2 likely its class's text style (the class record's +0xb8) | confirmed (502 texts in the 2026 demo name one, 3 hold −2) |
-| +0x132 … | 10-byte entries (f64, u16): tab stops or style data; often stale heap bytes | |
+| after the styles | r × (u16 first character, u16 style), then t × (f64 where the tab stop is, 12.5 mm × layer scale until someone sets it; u8 1; u8 spare). A few texts count one tab stop and have none | confirmed |
 | end − 10n | n × f64 per-character advance (world units), then n × UTF-16LE characters; newlines are `\r` | confirmed |
+
+So a text is 0x108 + 2·(lines − 1) + 38·s + 4·r + 10·t + 10·n bytes. Rodeo wrote n for s
+and r, and left +0xa4, +0xa6 and the box 0, until December 2026: it read them back by the
+end of the record, and Vectorworks 2026 took the advances for styles and drew every letter
+over the last. `formTexts.ts` lays them out as this says when a drawing is saved.
 
 The bbox is the axis-aligned bounds of the turned text box: width along the
 baseline, height lines × 1.14 × size, placed about the origin by the two
