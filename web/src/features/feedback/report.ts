@@ -3,12 +3,12 @@
 // reproduce a bug, with what Rodeo said and logged just before (app/reports.ts) and the shape of
 // the drawing on screen (no names), all shown in the dialog before they go. A bug report also
 // offers a screenshot of the window (capture.ts) and the file it is about: the one the user
-// opened or imported into the front drawing (brought.ts), else the drawing as it is now. Both
-// start ticked for a bug and unticked for anything else, and the sender sees what goes, the
-// screenshot as a picture. They follow the report once it is saved: the screenshot at once, then
-// the form closes and the file goes on in parts, showing itself go at the foot of the window until
-// it is in (sending.ts), so closing the form no longer stops it. The email field starts with the
-// account's address and can be cleared.
+// opened or imported into the front drawing (brought.ts), else the drawing as it is now (as for a
+// Rodeo file with changes not saved yet). Both start ticked for a bug and unticked for anything
+// else, and the sender sees what goes, the screenshot as a picture. They follow the report once it
+// is saved: the screenshot at once, then the form closes and the file goes on in parts, showing
+// itself go at the foot of the window until it is in (sending.ts), so closing the form no longer
+// stops it. The email field starts with the account's address and can be cleared.
 
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
@@ -292,16 +292,19 @@ export function contextText(context: FeedbackContext): string {
     .join(" · ");
 }
 
-/** The file a report can bring: `about`'s, or with none the front drawing as it is now. */
+/**
+ * The file a report can bring: `about`'s, or with none the front drawing as it is now. A Rodeo file edited since it was
+ * opened goes as the drawing is now too: what is wrong is on the screen, and the file may not have it yet. Any other
+ * format goes as it was brought, since how it was read is what the report is about.
+ */
 function attachable(about: Brought | null): Attachable | null {
-  if (about) {
-    const size = about.size;
-    return { name: about.name, size, bytes: async () => (size > 0 ? readableNow(about) : null) };
-  }
   const ctx = appContext();
-  if (!store.session || !ctx) return null;
-  const name = /\.(vwx|sta)$/i.test(store.fileName) ? store.fileName : `${store.fileName || "Drawing"}.vwx`;
-  return { name, size: 0, bytes: () => ctx.documentBytes() };
+  const now = (name: string): Attachable | null =>
+    store.session && ctx ? { name: /\.(vwx|sta)$/i.test(name) ? name : `${name.replace(/\.rodeo$/i, "") || "Drawing"}.vwx`, size: 0, bytes: () => ctx.documentBytes() } : null;
+  if (!about) return now(store.fileName);
+  const { size, name, session, error } = about;
+  if (/\.rodeo$/i.test(name) && !error && session !== null && session === store.session && session.dirty) return now(name);
+  return { name, size, bytes: async () => (size > 0 ? readableNow(about) : null) };
 }
 
 /** What helps reproduce a bug: the app, browser and window, whether a drawing is open, and the file. */
