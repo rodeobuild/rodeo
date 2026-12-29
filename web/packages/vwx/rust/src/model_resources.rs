@@ -47,12 +47,15 @@ const RECORD_FORMAT: usize = 0x50;
 const TEXTURE_SIZE: usize = 0x5a;
 const MM_PER_INCH: f64 = 25.4;
 /// The shader families read: colour (1) and transparency (3); their layouts (the field types of a Plain colour, an
-/// image colour and a Plain transparency, textureShaders.ts)
+/// image colour, a Plain transparency and a Glass one, textureShaders.ts)
 const FAMILY_COLOR: f64 = 1.0;
 const FAMILY_TRANSPARENCY: f64 = 3.0;
 const PLAIN_COLOR_LAYOUT: [u32; 7] = [1, 1, 1, 1, 1, 1, 3];
 const IMAGE_COLOR_LAYOUT: [u32; 9] = [1, 1, 1, 1, 1, 1, 1, 1, 2];
 const PLAIN_TRANSPARENCY_LAYOUT: [u32; 4] = [1, 1, 1, 3];
+pub(crate) const GLASS_TRANSPARENCY_LAYOUT: [u32; 13] = [1, 1, 1, 3, 3, 1, 1, 1, 3, 1, 1, 1, 7];
+/// CLEAREST_GLASS (textureShaders.ts): how solid the clearest glass shows.
+const CLEAREST_GLASS: f64 = 0.05;
 
 /// A fill a face can show by its pattern: a hatch (its background colour index) or a gradient (its stops' colours).
 #[derive(Clone, Debug, PartialEq)]
@@ -144,6 +147,15 @@ fn shades_of(tree: &Tree, i: usize, formats: &HashMap<u32, FormatDef>, has_image
                 if o.is_finite() {
                     // the percent is opacity * 100; the walk reads it back as percent / 100
                     opacity = Some((o * 100.0) / 100.0);
+                }
+            }
+        }
+        let absorbs = !matches!(values.get(12).map(|f| &f.value), Some(RecVal::Num(n)) if *n == 0.0);
+        if family == FAMILY_TRANSPARENCY && prototype == 13.0 && layout == GLASS_TRANSPARENCY_LAYOUT && !absorbs {
+            if let Some(RecVal::Num(o)) = values.get(3).map(|f| &f.value) {
+                if o.is_finite() {
+                    // the same through textureShaders' percent: 100 less what the glass lets through
+                    opacity = Some(js::max(CLEAREST_GLASS, (100.0 - o * 100.0) / 100.0));
                 }
             }
         }

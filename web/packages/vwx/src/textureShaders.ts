@@ -124,6 +124,10 @@ export const IMAGE_FILTER = 4;
 export const FILTER_NONE = 1;
 export const FILTER_COLOR = 3;
 export const PLAIN_TRANSPARENCY_LAYOUT = [1, 1, 1, 3]; // opacity at 3
+/** Glass: transmission at 3, index of refraction at 4, its colour R, G, B at 5 to 7, blurriness at 8, absorption colour at 9 to 11 and distance at 12. */
+export const GLASS_TRANSPARENCY_LAYOUT = [1, 1, 1, 3, 3, 1, 1, 1, 3, 1, 1, 1, 7];
+/** How solid the clearest glass shows in the 3D view, so a pane that lets everything through can still be seen. */
+export const CLEAREST_GLASS = 0.05;
 
 export function sameLayout(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((t, i) => t === b[i]);
@@ -158,6 +162,10 @@ export function textureShaders(list: readonly ShaderRecord[]): TextureShaders {
       const opacity = s.values[3]?.value;
       if (s.prototype === 10 && sameLayout(s.layout, PLAIN_TRANSPARENCY_LAYOUT) && typeof opacity === "number" && Number.isFinite(opacity)) {
         out.transparency = { kind, percent: opacity * 100 };
+      } else if (s.prototype === 13 && sameLayout(s.layout, GLASS_TRANSPARENCY_LAYOUT) && typeof opacity === "number" && Number.isFinite(opacity)) {
+        // a glass holds what it lets through, a fraction; one with an absorption distance (water) takes on colour with its
+        // depth, which no one amount says
+        out.transparency = s.values[12]?.value === 0 ? { kind, percent: 100 - opacity * 100 } : { kind };
       } else out.transparency = { kind };
     } else if (s.family === FAMILY_BUMP) {
       out.bump = { kind };

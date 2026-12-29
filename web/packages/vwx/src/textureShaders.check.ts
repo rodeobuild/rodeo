@@ -22,9 +22,9 @@ function check(ok: boolean, what: string): void {
 const TEXTURE_NAME = 5;
 const FORMAT_BASE = 20;
 
-/** A format record with fields of these type codes (integers 1, booleans 2, numbers 3). */
+/** A format record with fields of these type codes (integers 1, booleans 2, numbers 3, dimensions 7). */
 function formatData(types: readonly number[]): Uint8Array {
-  const sizes: Record<number, number> = { 1: 4, 2: 2, 3: 10 };
+  const sizes: Record<number, number> = { 1: 4, 2: 2, 3: 10, 7: 10 };
   const d = new Uint8Array(0x60 + 136 * types.length);
   setU16(d, 0x50, types.length);
   let off = 0;
@@ -39,7 +39,7 @@ function formatData(types: readonly number[]): Uint8Array {
 
 /** A data record holding `values` for a format of `types` (its name index is set by the caller). */
 function valueData(types: readonly number[], values: readonly number[]): Uint8Array {
-  const sizes: Record<number, number> = { 1: 4, 2: 2, 3: 10 };
+  const sizes: Record<number, number> = { 1: 4, 2: 2, 3: 10, 7: 10 };
   const size = types.reduce((n, t) => n + sizes[t], 0);
   const d = new Uint8Array(0x56 + size);
   let off = 0;
@@ -184,6 +184,21 @@ check(shaderKind(4, 40) === "#40", "bump has no prototype 40: #40");
   const { tex, formats } = plainTexture([{ format: FORMAT_BASE, types: [1, 1, 1, 3], values: [3, 10, 1, 0.25] }]);
   const t = fullCheck(tex, formats).shaders?.transparency;
   check(t?.kind === "Plain" && t.percent === 25, `transparency Plain 0.25 reads 25 percent (got ${t?.percent})`);
+}
+
+// transparency: Glass holds what it lets through, so it is as solid as the rest
+{
+  const types = [1, 1, 1, 3, 3, 1, 1, 1, 3, 1, 1, 1, 7];
+  const glass = (transmission: number, absorption = 0) => {
+    const { tex, formats } = plainTexture([{ format: FORMAT_BASE, types, values: [3, 13, 1, transmission, 1.5, 255, 255, 255, 0, 174, 215, 217, absorption] }]);
+    return fullCheck(tex, formats).shaders?.transparency;
+  };
+  check(glass(0.75)?.kind === "Glass" && glass(0.75)?.percent === 25, `a Glass letting 0.75 through is 25 percent solid (got ${glass(0.75)?.percent})`);
+  check(glass(0)?.percent === 100, `a Glass letting nothing through is solid (got ${glass(0)?.percent})`);
+  check(glass(0.95, 609.6)?.kind === "Glass" && glass(0.95, 609.6)?.percent === undefined, "water, which takes on colour with its depth: kind only");
+  const { tex, formats } = plainTexture([{ format: FORMAT_BASE, types: [1, 1, 1, 3], values: [3, 13, 1, 0.75] }]);
+  const other = fullCheck(tex, formats).shaders?.transparency;
+  check(other?.kind === "Glass" && other.percent === undefined, "a Glass format with another layout: kind only");
 }
 
 // a reflectivity and a bump record are read by kind alone; the first shader of a family wins

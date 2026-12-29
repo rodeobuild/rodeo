@@ -35,7 +35,7 @@ use rodeo_format::{js, Obj, Value};
 
 use crate::dview;
 use crate::model_doc::{with_doc, Doc};
-use crate::model_resources::{folder_of, images_at, rgb_at, tile_present, Found};
+use crate::model_resources::{folder_of, images_at, rgb_at, tile_present, Found, GLASS_TRANSPARENCY_LAYOUT};
 use crate::params::{read_values, record_format, FormatDef, Kind, RecVal, RecordField};
 use crate::resources::{embedded_image, image_pixels, preview_size, read_gradient, read_hatch, read_text_style, Hatch, Stop, TextStyle};
 
@@ -250,6 +250,8 @@ fn texture_shaders(doc: &Doc, formats: &std::collections::HashMap<u32, FormatDef
             };
             let v = match opacity {
                 Some(o) if prototype == 10.0 && layout_is(fmt, &PLAIN_TRANSPARENCY_LAYOUT) => kind_only(&kind).set("percent", o * 100.0),
+                // a glass holds what it lets through, a fraction; one with an absorption distance takes on colour with its depth
+                Some(o) if prototype == 13.0 && layout_is(fmt, &GLASS_TRANSPARENCY_LAYOUT) && matches!(values.get(12).map(|f| &f.value), Some(RecVal::Num(n)) if *n == 0.0) => kind_only(&kind).set("percent", 100.0 - o * 100.0),
                 _ => kind_only(&kind),
             };
             out = out.set("transparency", v);

@@ -123,6 +123,7 @@ import { REPEAT_BUDGET, REPEAT_FLOOR } from "./repeat.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
 import { FONT_LIST } from "./fonts.ts";
 import { TEXT_STYLE_TYPE } from "./resources.ts";
+import { CLEAREST_GLASS } from "./textureShaders.ts";
 import { WORKSHEET } from "./worksheet.ts";
 import { OVERALL, readTextureParts, TEXTURE_BY_CLASS, TEXTURE_NONE, textureDict } from "./texmap.ts";
 import type { Attributes, Light3D, LightChange, Mesh3D, ModelTree, ModelTreeGroup, ModelTreeNode, ModelTreePiece, ResourceInfo, SymbolPlacement, TexturePart, Vec3 } from "./types.ts";
@@ -3425,7 +3426,7 @@ function deviceLights(doc: Model, device: Rec, parent: Xf, frame: Xf, lights: re
 /**
  * The resources the walk colours and maps by: hatch, tile and gradient fills, textures with an image,
  * and each texture's plain colour (when it has no image) and transparency: a Plain transparency's
- * opacity is its percent over 100.
+ * opacity is its percent over 100, and a Glass one's too, though never below CLEAREST_GLASS.
  */
 export function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
   const fills = new Map<number, ResourceInfo>();
@@ -3438,7 +3439,7 @@ export function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "sha
     const s = r.shaders;
     const color = s?.color?.kind === "Plain" && !r.image && s.color.rgb ? s.color.rgb : undefined;
     const t = s?.transparency;
-    const opacity = t?.kind === "Plain" && typeof t.percent === "number" ? t.percent / 100 : undefined;
+    const opacity = typeof t?.percent !== "number" ? undefined : t.kind === "Plain" ? t.percent / 100 : t.kind === "Glass" ? Math.max(CLEAREST_GLASS, t.percent / 100) : undefined;
     if (color !== undefined || opacity !== undefined) shades.set(r.index, { color, opacity });
   }
   return { fills, textures, shades };

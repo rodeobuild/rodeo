@@ -991,7 +991,7 @@ export interface ResourceInfo {
     /** "Plain", "Image", "Fresnel", "Noise", "Tiles", "Bricks", "Pavement"; absent when the texture has no colour shader */
     color?: { kind: string; /** #rrggbb: a plain colour, or an image's filter colour */ rgb?: string; /** the image is multiplied by its filter colour (it keeps one it doesn't use) */ filtered?: true };
     reflectivity?: { kind: string };
-    transparency?: { kind: string; /** 0–100, for "Plain" when the amount reads */ percent?: number };
+    transparency?: { kind: string; /** 0–100, how solid it is, for "Plain" and "Glass" (100 less its transmission, when it takes no colour with depth) when the amount reads */ percent?: number };
     bump?: { kind: string };
   };
   /** hatches: their line families and colours */

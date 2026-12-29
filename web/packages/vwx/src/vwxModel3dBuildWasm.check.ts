@@ -253,21 +253,12 @@ function compareModelReads(path: string, doc: Model, id: number): void {
   })));
   compare(`attrsOf ${path}`, outcome(ATTRS_OF, [id]), tsOutcome(() => doc.recs.map((r) => doc.attrsOf(r))));
   compare(`pluginName ${path}`, outcome(PLUGIN_NAME, [id]), tsOutcome(() => doc.recs.map((r) => doc.pluginName(r))));
-  // walkResources' maps (model_resources.rs, op 961), from the Model's resources() as walkResources reads them, by name index
+  // walkResources' maps (model_resources.rs, op 961), by name index
   {
-    const fillsMap = new Map<number, unknown[]>();
-    const texturesMap = new Map<number, unknown[]>();
-    const shadesMap = new Map<number, unknown[]>();
-    for (const r of doc.resources()) {
-      if (r.hatch || r.tile || r.gradient) fillsMap.set(r.index, [r.index, r.hatch?.background ?? null, r.gradient ? r.gradient.map((g) => g.color) : null]);
-      if (r.kind !== "texture") continue;
-      if (r.image) texturesMap.set(r.index, [r.index, r.imageSize, r.imagePixels ? [r.imagePixels.width, r.imagePixels.height] : null, r.mask !== undefined]);
-      const s = r.shaders;
-      const color = s?.color?.kind === "Plain" && !r.image && s.color.rgb ? s.color.rgb : undefined;
-      const t = s?.transparency;
-      const opacity = t?.kind === "Plain" && typeof t.percent === "number" ? t.percent / 100 : undefined;
-      if (color !== undefined || opacity !== undefined) shadesMap.set(r.index, [r.index, color ?? null, opacity ?? null]);
-    }
+    const walked = walkResources(doc);
+    const fillsMap = new Map([...walked.fills.values()].map((r) => [r.index, [r.index, r.hatch?.background ?? null, r.gradient ? r.gradient.map((g) => g.color) : null]]));
+    const texturesMap = new Map([...walked.textures.values()].map((r) => [r.index, [r.index, r.imageSize, r.imagePixels ? [r.imagePixels.width, r.imagePixels.height] : null, r.mask !== undefined]]));
+    const shadesMap = new Map([...walked.shades].map(([index, s]) => [index, [index, s.color ?? null, s.opacity ?? null]]));
     const byKey = (xs: unknown[][]) => [...xs].sort((a, b) => (a[0] as number) - (b[0] as number));
     const got = outcome(WALK_RESOURCES, [id]);
     if ("value" in got) {
