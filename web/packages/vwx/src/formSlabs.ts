@@ -321,6 +321,8 @@ function polyline(like: Uint8Array, ring: Ring, aux: FormNode[] = []): FormNode 
   d[0x1f] = 0x41;
   const rect = rectAround(ring);
   setRect(d, rect);
+  // its GUID says it is Rodeo's, so its last side alone doesn't say it is closed (polylineClosed)
+  d[0x8d] = 1;
   setU16(d, 0x8e, ring.length);
   ring.forEach((p, i) => {
     setF64(d, 0x90 + 36 * i, p.y);

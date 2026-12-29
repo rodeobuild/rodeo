@@ -19,6 +19,7 @@ import { textFaults } from "./formTexts.ts";
 import { viewFaults } from "./formViews.ts";
 import { hasPart } from "./xtBody.ts";
 import { fileYear, wallOfLaterYear } from "./yearExport.ts";
+import { polylineClosed } from "./records.ts";
 
 const NAME = 0x1a;
 const DICTIONARY = 76;
@@ -124,10 +125,17 @@ function objectFaults(n: FormNode, under: number, year: number): string[] {
   if (type === 11 && n.aux.every((a) => typeOf(a.data) === 48)) out.push("a group has nothing attached");
   if (type === 68) out.push(...wallFaults(n, year));
   if (type === 10) out.push(...textFaults(n.data, year));
+  if (type === 21 && lastSideDrawn(n.data) && !polylineClosed(n.data)) out.push("a polyline drawn back to its start would be read as an open one");
   if ((type === 24 || type === 38) && !extentHolds(n.data)) out.push("an extrude's height isn't its 3D box's");
   // the ones of a dictionary and of a NURBS curve are drawn lines alone
   if (type === 114 && under !== DICTIONARY && under !== 111 && !hasPart(n.data)) out.push("a body has no Parasolid part");
   return out;
+}
+
+/** Whether a polyline's last vertex draws the side back to its first. */
+function lastSideDrawn(d: Uint8Array): boolean {
+  const word = 0xa0 + 36 * (u16(d, 0x8e) - 1);
+  return u16(d, 0x8e) > 2 && word < d.length && (d[word] & 0x80) !== 0;
 }
 
 /** Everything about a drawing's records that no file Vectorworks saved shows, as plain sentences. */
