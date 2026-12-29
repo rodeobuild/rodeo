@@ -22,6 +22,34 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-29T12:02:00Z",
+    "vectorworks-over-2-gb",
+    "Vectorworks files over 2 GB open",
+    `Vectorworks drawings of 2 GB and more open, and say so when one was cut short in a download.
+- Textures laid on a plane sit where Vectorworks puts them, and images wrapped round a wall line up with its top.
+- Glass is as see-through as its texture says.
+- Two solids in the same place no longer flicker through each other.`,
+    "filecheck",
+  ),
+  release(
+    "2026-12-29T12:01:00Z",
+    "dwg-every-layout",
+    "Every layout in a DWG",
+    `DWG layouts that never had a page size set come in as sheets, with their viewports.
+- Text keeps its own height when its style sets another.
+- A very big 3D model keeps every solid, with the heaviest ones simplified.
+- Text in a Rhino model comes in at its real size.`,
+    "sheet",
+  ),
+  release(
+    "2026-12-29T12:00:00Z",
+    "shortcuts-any-keyboard",
+    "Shortcuts for every keyboard",
+    `Shortcuts follow the letters on your keys, so they work on AZERTY, QWERTZ and other layouts.
+- Characters typed with AltGr no longer set off a shortcut.`,
+    "workspace",
+  ),
+  release(
     "2026-12-28T12:20:00Z",
     "dwg-text-and-sheets",
     "AutoCAD sheets and notes as drawn",
