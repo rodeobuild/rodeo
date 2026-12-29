@@ -192,8 +192,8 @@ function askForCopy(b: Brought): void {
   );
 }
 
-/** Why a file didn't open, in a line, from what the reader said; the toast has the whole of it. */
-export function shortReason(error: string): string {
+/** Why a file didn't open, in a line, from what the reader said; the toast has the whole of it. `sent`: whether the file can go with the report. */
+export function shortReason(error: string, sent = true): string {
   // a project can hold only levels, and only its owner knows which this is
   if (isOpenedEmpty(error)) return "If there should be more, send it and we'll find out why.";
   const year = /saved by Vectorworks (\d{4}), which Rodeo can't read yet/.exec(error)?.[1];
@@ -203,7 +203,10 @@ export function shortReason(error: string): string {
   if (/trial copy of Archicad/i.test(error)) return "A trial copy of Archicad saved it, and only that copy can open it.";
   if (/isn't an Archicad 17 or later file|saved by Archicad \d/i.test(error)) return "Rodeo can't read files from before Archicad 17 yet.";
   if (/^Rodeo can't open /.test(error)) return "Rodeo can't open this kind of file yet.";
-  return "Send it and we'll find out why.";
+  if (/ (is|looks) cut short: /.test(error)) return "It's cut short. Copy or download it again.";
+  if (/ is longer than it should be: /.test(error)) return "It's longer than it should be. Copy or download it again.";
+  if (/^this browser hasn't the memory for /.test(error)) return "This browser hasn't the memory for it.";
+  return sent ? "Send it and we'll find out why." : "We'll find out why.";
 }
 
 /** True while the start page is in front: a file that fails there leaves it up. */
@@ -234,7 +237,7 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
   const body = h(
     "div",
     { cls: "fb-check-body" },
-    h("p", { cls: "fb-check-text", text: shortReason(error) }),
+    h("p", { cls: "fb-check-text", text: shortReason(error, withFile) }),
     h("label", { cls: "fb-check-label" }, h("span", { text: empty ? "Email me when it's fixed" : "Email me when it opens" }), email),
     note,
     h("div", { cls: "fb-check-actions" }, send, later),
