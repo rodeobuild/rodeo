@@ -1843,9 +1843,42 @@ layer more), nbSO, ccDT, ldom, ttwr and a group of the layers' solids; its membe
 (a polygon a layer, without a pen, then a line a side) and a solid (84) a layer with its
 body. A layer (69) of 296 bytes has its two edges at +0xec and +0xf4 of the record for the
 first, measured from the line. A door or window's break holds the wall's settings again.
-Which walls join which (110, 116) isn't written, so Vectorworks may square a mitre
-when it next draws the wall. A 2022 file's walls (1,728 bytes) are not worked out; saved for
+Which walls join which follows ("Wall joins"). A 2022 file's walls (1,728 bytes) are not worked out; saved for
 2022 or before, a wall stays Rodeo's plain one.
+
+**Wall joins** (confirmed on 112 joins of five files of 2026 and 2027, three of them public
+drawings; `formJoins.ts` writes them from 2026 on, and gives the corpus's three walls that
+meet the records Vectorworks gave them). A join is in both walls, as an aux record 110 of
+120 bytes each, with no GUID. Its body: `u16` the wall's own number for the join (from 1,
+never two alike in a wall), `u16` its kind (14 a corner, 15 a tee; 16 and 17 are seen too:
+17 two walls end to end in one line, 16 not worked out, its other wall not naming it back),
+`u32` the other wall's name index, `u32` the other's number for the join, six zeros, `u16` 1
+in the first wall of the two and 2 in the second (a tee's first is the wall that ends), `i16`
+where it is in this wall: 1 its start, 2 its end, −2 along its side; zeros. Attached to it is
+an `ndoc`: which layers meet which, 12 bytes a pair (at +3 `u8` 0 in the first wall and 1 in
+the second, then `u16` the kind, `u16` and `u16` the two layers), the core's pair first.
+
+The wall's break there (below) holds at +12 the name index of its cut and at +16 the join's
+number. A joined end has flags 0 and its last 16 bytes say how far the wall's right face and
+then its left run past the end of its line; an end with a cap has flags 0x20 and zeros, one
+with none has 0 and zeros. A wall met along its side has a break of kind 2 where the other's
+line meets its own, flags 0x80 when that is on its right side, its last 8 bytes how wide the
+other is there. A wall that ends on another's side has its line run on to the other's line
+(every one of 60), its drawing and solids stopping at the face.
+
+The cut (116) is a polyline of points as a 21 holds them, x along the wall from its end or
+the break and y across it: for an end, (far, width), a point at each layer's edge from the
+left, the last twice (0x80 at +16 of the first of the two), (far, −width), `far` being the
+furthest any face of the wall reaches past the end against the other's; for a side, the two
+sides of the other wall where they meet the face, the first twice and the second three
+times. It has an empty `ldom`, and in a tee an `ndle` in both walls: the edge the walls
+share, at the foot and the top of the wall that ends, twice over, and 1e100, 1e100 turned as
+the wall is. A cut is made when Vectorworks draws the wall: two files brought from an older
+year have joins with neither cut nor `ndoc` (+12 is 0), so Rodeo writes a join so where no
+file shows what its cut would hold: walls of unlike thickness, a line not in the middle of
+the wall, a slanted tee, a tee of walls with more layers than one, and one wall's end meeting
+another's end with layers in other order. Walls on different layers may be joined; which
+walls three or more at one point join, and crossing walls, are not worked out.
 
 **Walls in 3D** (confirmed, 2023 and 2026). A wall (68) holds its 3D twice:
 a group child (11) of bodies, per component one solid plus zero-thickness
@@ -1919,7 +1952,7 @@ most any of a wall's points lies across its line (the bisector of the turn
 when the lines lie alike in both), or both square in a straight run. 72 of
 the 2023 demo's corners are, and 92 of the 2026 demo's; three or more
 walls meet at 14 and 5 points, and the rest are tees, butts or cut
-otherwise (Vectorworks' join records aren't read). A wall lying on another
+otherwise (the editor reads no join records; "Wall joins"). A wall lying on another
 with the same ends, top and bottom (a copy made in place) can't be told from
 it, so it takes no wall along; the demos' 29 walls sharing a line with
 another are stacked at other heights, none alike. When a wall's end moves
@@ -2000,8 +2033,7 @@ blocks, running exactly to the record's end. All numbers little-endian. A block
 starts `f64 off` (mm along the wall's line from its start), `u16 flags`,
 `u8 kind` at +10 (1 symbol, 2 half, 3 peak, 4 cap, Vectorworks' own wall-break
 kinds), a byte of no meaning at +11, `u32` at +12 and +16 (0 in symbol breaks;
-in caps and half breaks small numbers that grow through a drawing, likely the
-joins' ids), and at +20 a `u32` length of what follows it before the block's
+in caps and half breaks a cut's name index and a join's number: "Wall joins"), and at +20 a `u32` length of what follows it before the block's
 fixed part: 1 in every 2022 and 2023 block, and in 2024 to 2026 a UTF-16 name
 (a cap's wall closure, 28 bytes; a symbol break's, 28, 42 or 46). The first
 block is always a cap at -1 and the last a cap past 1e90; those between are in
@@ -2133,9 +2165,8 @@ times −(n·f)/(u·f), u its direction, n its left normal, f the face's normal.
 The wall met is left as it is (its face line still crosses the joint), and
 a tee is refused when the walls cross at under 15°. The drawing's points and the bodies' points move alike; the group's
 and solid additions' boxes are fitted to their bodies and the wall's own box
-grows to hold the cut. How Vectorworks records a join between two walls
-isn't known, so none is written: Vectorworks may square the ends again when
-it rebuilds them.
+grows to hold the cut. A .vwx says they are joined ("Wall joins"), and there
+the line of a wall that ends on another's side runs on to the other's line.
 Its aux records stay as they are: its `TDMD` ones (its texture parts) hold
 numbers near the line in about a quarter of the 2023 walls, not explained yet.
 Untextured faces

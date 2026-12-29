@@ -15,11 +15,12 @@ import { readContainer, writeContainer } from "./container.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, kindOf } from "./formSkeleton.ts";
+import { completeJoins } from "./formJoins.ts";
 import { completeWall } from "./formWalls.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
 import { objectTriangles } from "./model3d.ts";
-import { joinRecordBytes, type Rec, splitRecords } from "./records.ts";
+import { joinRecordBytes, type Rec, setNewGuidBytes, splitRecords } from "./records.ts";
 import type { EditSession, NewViewport, Pt } from "./types.ts";
 import { plainWallTemplate } from "./wallLayers.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
@@ -533,6 +534,77 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(f64(w, 0x130) === 0 && f64(w, 0x138) === 0, "and a sweep says nothing there");
 }
 
+// ---- walls that meet ---------------------------------------------------------------------------------------------
+
+{
+  const wallsOf = (bytes: Uint8Array): FormNode[] => readForm(recordsOf(bytes))!.layers.flatMap((l) => l.members).filter((n) => typeOf(n.data) === 68);
+  /** what a wall says of each of its joins: 14 a corner or 15 a tee, at its start (1), end (2) or side (-2), and the other wall */
+  const joinsOf = (n: FormNode, walls: readonly FormNode[]): string[] =>
+    n.aux.filter((a) => typeOf(a.data) === 110).map(({ data: d }) => `${u16(d, 0x52)} at ${(u16(d, 0x64) << 16) >> 16} to ${walls.findIndex((w) => u16(w.data, 0x1a) === u32(d, 0x54))}`).sort();
+  /** the flags of the breaks at its two ends */
+  const capsOf = (n: FormNode): string => {
+    const CAP = 611;
+    const at = n.data.length - CAP;
+    let first = at;
+    for (let p = 0x200; p < at; p++) if (f64(n.data, p) === -1 && n.data[p + 10] === 4) first = Math.min(first, p);
+    return `${u16(n.data, first + 8)} ${u16(n.data, at + 8)}`;
+  };
+  const say = (bytes: Uint8Array): string => {
+    const walls = wallsOf(bytes);
+    return walls.map((w) => `${joinsOf(w, walls).join(", ") || "none"} (${capsOf(w)})`).join(" | ");
+  };
+  const lineOf = (n: FormNode): string => [0xa6, 0x9e, 0xb6, 0xae].map((p) => Math.round(f64(n.data, p))).join(",");
+  const expect = (bytes: Uint8Array, want: string, what: string): void => check(say(bytes) === want && linted(bytes).length === 0, `${what}${say(bytes) === want ? "" : ` (${say(bytes)})`}`);
+
+  const two = (at: (s: EditSession, l: string, a: string) => void): EditSession => {
+    const s = newDrawing();
+    const l = designLayer(s);
+    at(s, l, s.addWall(l, P(0, 0), P(4000, 0), PLAIN));
+    return s;
+  };
+  const cornered = two((s, l, a) => void s.addWall(l, P(4000, 0), P(4000, 3000), PLAIN, undefined, { before: a }));
+  const corner = cornered.doc.toVectorworksBytes();
+  expect(corner, "14 at 2 to 1 (32 0) | 14 at 1 to 0 (0 32)", "two walls drawn to a corner are joined there, and capped at their other ends alone");
+  const teed = two((s, l) => {
+    const at = s.wallJoinAt(l, P(1750, 100), 200)!;
+    s.addWall(l, P(1750, 3000), at.at, PLAIN, undefined, { after: at.id });
+  });
+  const tee = teed.doc.toVectorworksBytes();
+  expect(tee, "15 at -2 to 1 (32 32) | 15 at 2 to 0 (32 0)", "a wall drawn to another's side is joined to it");
+  check(wallsOf(tee).map(lineOf).join(" | ") === "0,0,4000,0 | 1750,3000,1750,0", "  and its line runs on to the other's, as Vectorworks' does");
+  check(shapesOf(openVwx(tee, "check.vwx")) === shapesOf(teed), "  while what is drawn of it stops at the face");
+  const slanted = two((s, l) => {
+    const at = s.wallJoinAt(l, P(1750, -100), 200)!;
+    s.addWall(l, at.at, P(3000, -3000), PLAIN, undefined, { before: at.id });
+  });
+  expect(slanted.doc.toVectorworksBytes(), "15 at -2 to 1 (32 32) | 15 at 1 to 0 (0 32)", "so is one that comes at a slant");
+  const unlike = two((s, l, a) => void s.addWall(l, P(4000, 0), P(5000, 3000), "plain-wall:100:2700", undefined, { before: a }));
+  expect(unlike.doc.toVectorworksBytes(), "14 at 2 to 1 (32 0) | 14 at 1 to 0 (0 32)", "and two of unlike thickness");
+  expect(two((s, l) => void s.addWall(l, P(4000, 0), P(4000, 3000), PLAIN)).doc.toVectorworksBytes(), "none (32 32) | none (32 32)", "two that only end at one point, square, are not");
+  expect(two((s, l) => void s.addWall(l, P(2000, 2000), P(2000, -2000), PLAIN)).doc.toVectorworksBytes(), "none (32 32) | none (32 32)", "nor two that cross");
+
+  const again = openVwx(corner, "check.vwx");
+  const [a, b] = recsOf(again, 68).map((r) => r.guid);
+  again.addWall(designLayer(again), P(4000, 3000), P(0, 3000), PLAIN, undefined, { before: b });
+  expect(again.doc.toVectorworksBytes(), "14 at 2 to 1 (32 0) | 14 at 1 to 0, 14 at 2 to 2 (0 0) | 14 at 1 to 1 (0 32)", "a third wall drawn on in the file saved is joined to the second, which keeps the join it had");
+  again.deleteObjects([b]);
+  expect(again.doc.toVectorworksBytes(), "none (32 32) | none (32 32)", "with the middle one deleted the other two are joined to none, and capped");
+  again.undo();
+  again.deleteObjects([a]);
+  expect(again.doc.toVectorworksBytes(), "14 at 2 to 1 (32 0) | 14 at 1 to 0 (0 32)", "with the first deleted the rest keep theirs");
+
+  // as if Vectorworks had saved the file since: what it made of the joins is its own
+  const c = readContainer(corner);
+  const form = readForm(recordsOf(corner))!;
+  const cut = form.layers.flatMap((l) => l.members).flatMap((w) => w.aux).find((x) => typeOf(x.data) === 116)!;
+  cut.data[0x3e] = (cut.data[0x3e] & 15) | 0x40;
+  cut.data[0x3f] &= 15;
+  const theirs = openVwx(writeContainer(c.header, joinRecordBytes(writeForm(form))), "check.vwx");
+  theirs.deleteObjects([recsOf(theirs, 68)[1].guid]);
+  const kept = wallsOf(theirs.doc.toVectorworksBytes())[0];
+  check(kept.aux.filter((x) => typeOf(x.data) === 110 || typeOf(x.data) === 116).length === 2, "a wall Vectorworks has cut keeps what it says");
+}
+
 // ---- the lists themselves --------------------------------------------------------------------------------------
 
 {
@@ -647,6 +719,38 @@ else {
     check(ours.data.length === theirs.data.length, "  its wall's record as long");
     const differ = [...theirs.data].flatMap((v, i) => (i >= 0x9e && v !== ours.data[i] ? [i] : []));
     check(differ.length === 0, "  and the same from its line on");
+  }
+
+  // its three walls that meet, cut down so with the one that ends on another's side drawn to its face, and joined again
+  const joined = join(rosetta, "sources/building.wall.joined_l_t.vwx");
+  if (!existsSync(joined)) console.log("skip the walls that meet: not in this checkout");
+  else {
+    const c = readContainer(new Uint8Array(readFileSync(joined)));
+    const theirs = readForm(splitRecords(c.raw).map((r) => r.data))!.layers.flatMap((l) => l.members).filter((n) => typeOf(n.data) === 68);
+    const ours = theirs.map(asRodeoKeeps);
+    // a wall holding records of Vectorworks' is left to it
+    const made = (n: FormNode): void => {
+      n.data = n.data.slice();
+      setNewGuidBytes(n.data);
+      for (const m of [...n.aux, ...n.members]) made(m);
+    };
+    ours.forEach(made);
+    setF64(ours[2].data, 0xae, 75);
+    for (const n of ours) completeWall(n, 2027, () => 999);
+    // the names of their cuts, in the order they are asked for
+    const names = [13, 16, 14, 15];
+    completeJoins({ document: [], layers: [{ data: new Uint8Array(0x50), aux: [], members: ours, end: null }] }, 2027, () => names.shift()!);
+    const like = (x: number, y: number, d: Uint8Array, e: Uint8Array, at: number): boolean => {
+      if (x === y) return true;
+      // a number that differs in its last places alone
+      for (let p = Math.max(0, at - 7); p <= at && p + 8 <= d.length; p++) if (Math.abs(f64(d, p) - f64(e, p)) < 1e-9 && (Math.abs(f64(d, p)) > 1 || Math.abs(f64(e, p)) < 1e-9)) return true;
+      return false;
+    };
+    const same = (d: Uint8Array, e: Uint8Array, from: number): boolean => d.length === e.length && d.every((v, i) => i < from || like(v, e[i], d, e, i));
+    check(theirs.every((n, i) => same(n.data, ours[i].data, 0x9e)), "three walls that meet: their records, their breaks among them, as Vectorworks'");
+    const joins = (n: FormNode): FormNode[] => n.aux.filter((a) => typeOf(a.data) === 110 || typeOf(a.data) === 116).sort((a, b) => a.data.length - b.data.length || u16(a.data, 0x50) - u16(b.data, 0x50) || u16(a.data, 0x1a) - u16(b.data, 0x1a));
+    const flat = (n: FormNode): Uint8Array[] => joins(n).flatMap((x) => [x, ...x.aux]).map((x) => x.data);
+    check(theirs.every((n, i) => flat(n).length === flat(ours[i]).length && flat(n).every((d, k) => same(d, flat(ours[i])[k], 0x50))), "  and what they say of their joins, and each cut");
   }
 }
 

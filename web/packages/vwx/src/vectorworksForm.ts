@@ -7,6 +7,7 @@
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
 //   formLayouts.ts   records an older file had, laid out as the drawing's year lays them out
+//   formJoins.ts     walls that meet, joined as Vectorworks joins them
 //   formTexts.ts     texts laid out as Vectorworks lays them out
 //   formPlanes.ts    the plane each 2D object lies in, and what a plug-in object, symbol or group says it holds
 //   formViews.ts     what the drawing says of its layers and classes: which is active, how each shows
@@ -20,6 +21,7 @@
 import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { nameOf, writeDirectory } from "./formDirectory.ts";
+import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
@@ -137,6 +139,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   placeResources(form);
   placeAnnotationSettings(form.layers);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
+  completeJoins(form, year, () => names.fresh());
   completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
   settlePlanes(form);
