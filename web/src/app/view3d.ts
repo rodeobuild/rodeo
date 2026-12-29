@@ -43,7 +43,7 @@ import { ACCENT } from "./renderer.ts";
 import { dropMeshEdgesRoom, meshEdges, type MeshEdges } from "./meshEdges.ts";
 import { capturePointer } from "./pointerCapture.ts";
 import { behindGroups } from "./sameSpot.ts";
-import { textureBitmap, tintOf } from "./textureTint.ts";
+import { colourFromPreview, textureBitmap, tintOf } from "./textureTint.ts";
 
 /**
  * Hidden Line: white faces hide the edges behind them; Dashed Hidden Line also dashes those edges.
@@ -4128,8 +4128,8 @@ export class View3D {
   /**
    * Decodes the images of the textured groups (in Textured, and Shaded with textures; else in Shaded,
    * the cut-out ones'), each
-   * with its mask; each map appears once its image is ready. A texture without an image (a
-   * procedural shader such as a metal) shows the average colour of its preview instead.
+   * with its mask; each map appears once its image is ready. A texture without an image shows its plain
+   * colour, or the average colour of its preview where its colour is a pattern (colourFromPreview).
    */
   private loadTextures(all = false): void {
     if (!all && this.mode !== "textured" && this.mode !== "shaded") return;
@@ -4142,7 +4142,7 @@ export class View3D {
       const res = this.resourceByIndex.get(idx);
       if (!res) continue;
       if (!res.image?.length) {
-        if (res.preview?.length) this.loadPreviewColour(idx, res.preview, res.previewMime);
+        if (res.preview?.length && colourFromPreview(res)) this.loadPreviewColour(idx, res.preview, res.previewMime);
         continue;
       }
       this.loading.add(idx);

@@ -9,6 +9,17 @@ export function tintOf(res: Pick<ResourceInfo, "shaders">): string | null {
   return c?.filtered && c.rgb && c.rgb.toLowerCase() !== "#ffffff" ? c.rgb.toLowerCase() : null;
 }
 
+/**
+ * Whether a texture without an image takes its colour from its preview picture: its colour shader is a pattern (Noise,
+ * Bricks, …) or none of its shaders read. A preview is a lit, shiny swatch, always paler than the texture, so a Plain
+ * colour shows as it is written, and a texture with shaders but none for its colour shows the object's own colour.
+ */
+export function colourFromPreview(res: Pick<ResourceInfo, "shaders">): boolean {
+  const s = res.shaders;
+  if (!s || !Object.keys(s).length) return true;
+  return !!s.color && !(s.color.kind === "Plain" && s.color.rgb);
+}
+
 /** `img` multiplied by `rgb`, its transparency kept. */
 export function tinted(img: ImageBitmap, rgb: string): OffscreenCanvas {
   const out = new OffscreenCanvas(img.width, img.height);
