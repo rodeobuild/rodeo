@@ -25,6 +25,7 @@ import { setLookMenus } from "../menuLayout.ts";
 import { setPaper } from "../renderer.ts";
 import { setGrid, store, type ToolId } from "../state.ts";
 import { setLookMenuKeys } from "../menuKeys.ts";
+import { keyLetter } from "../keyName.ts";
 import { setLookToolKeys } from "../toolKeys.ts";
 import { setModeKeys, type ToolModes } from "../tools.ts";
 import { setTheme, theme, type Theme } from "../theme.ts";
@@ -181,7 +182,7 @@ export function flipLook(): void {
 
 /** ⌥⌘G (Ctrl+Alt+G on Windows and Linux) over the window: back to the previous look, from any look; true when it was that key. */
 export function flipLookKey(e: KeyboardEvent): boolean {
-  if (e.code !== "KeyG" || e.shiftKey || !e.altKey || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return false;
+  if (keyLetter(e) !== "g" || e.shiftKey || !e.altKey || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return false;
   // a phone keeps Rodeo's layout, whatever the look
   if (document.documentElement.classList.contains("lk-phone")) return false;
   flipLook();
@@ -731,13 +732,15 @@ function toolKeyLabels(look: LookSpec): Partial<Record<ToolId, string>> {
 
 /**
  * The name a key held with Ctrl (or ⌘ on a Mac), Alt or both goes by in a look's `keys`, as the
- * applications write them on Windows: "Ctrl+L", "Ctrl+Shift+G", "Ctrl+Alt+H", "Alt+F2". The key is
- * read from where it sits (e.code), so Alt's or Shift's other characters on a Mac don't change it.
+ * applications write them on Windows: "Ctrl+L", "Ctrl+Shift+G", "Ctrl+Alt+H", "Alt+F2". A letter is the
+ * one on the keycap in the layout (keyLetter, so AZERTY's W is "W" for Ctrl+W), a digit or punctuation
+ * key is read from where it sits, so Alt's or Shift's other characters on a Mac don't change it.
  */
 function modifiedName(e: KeyboardEvent, byPlace = false): string {
   const code = e.code;
   const place = byPlace ? placeChar(code) : null;
-  const key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(e.key) ? e.key : place !== null ? place : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const letter = keyLetter(e);
+  const key = letter !== null ? letter.toUpperCase() : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(e.key) ? e.key : place !== null ? place : e.key.length === 1 ? e.key.toUpperCase() : e.key;
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
   if (e.altKey) parts.push("Alt");

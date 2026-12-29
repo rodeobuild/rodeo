@@ -18,6 +18,7 @@ import { toast } from "./toast.ts";
 import { runMenuCommand } from "./menubar.ts";
 import { padCommand, padView } from "./padView.ts";
 import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
+import { keyDigit, keyLetter, keyName, loadLayoutMap, observeKey } from "./keyName.ts";
 
 export interface ShortcutActions {
   fit(): void;
@@ -70,25 +71,21 @@ const UNDO_KEYS = new Set(["z", "y"]);
 
 const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-/** Keys that have no letter in e.key but are named by their physical position. */
-const CODE_SYMBOLS = new Map<string, string>([
-  ["Equal", "="],
-  ["Minus", "-"],
-  ["Quote", "'"],
-]);
-
 /**
- * The pressed key, lower-cased. With Option held macOS replaces e.key (Option+V
- * gives "√"), so the physical key is used then.
+ * The pressed key, lower-cased, as the layout types it (keyName.ts): a letter on the keycap, not the position
+ * (AZERTY's W types "z"). With Option held macOS replaces e.key (Option+V gives "√"), so the layout's letter is used then.
  */
 function keyOf(e: KeyboardEvent): string {
-  if (e.altKey) {
-    if (e.code.startsWith("Key")) return e.code.slice(3).toLowerCase();
-    if (e.code.startsWith("Digit")) return e.code.slice(5);
-    const symbol = CODE_SYMBOLS.get(e.code);
-    if (symbol !== undefined) return symbol;
-  }
-  return e.key.toLowerCase();
+  return keyName(e) ?? e.key.toLowerCase();
+}
+
+/**
+ * A digit typed by the number row, by its physical key (AZERTY types "&" there, unshifted). Shift takes it to
+ * the symbol QWERTY has there (Shift+7 types "/" on QWERTZ), so a shifted key counts only if it types a digit.
+ */
+function typedDigit(e: KeyboardEvent): string | null {
+  if (e.shiftKey && !/^[0-9]$/.test(e.key)) return null;
+  return keyDigit(e);
 }
 
 /*
@@ -127,19 +124,20 @@ function flushNudge(): void {
  */
 function handleModified(e: KeyboardEvent, deps: ShortcutDeps): boolean {
   if (deps.menuShortcut(e)) return true;
-  switch (keyOf(e)) {
-    case "y":
-      redo();
-      return true;
-    case "+":
-      zoomStep(deps.view, ZOOM_STEP);
-      return true;
-    case "_":
-      zoomStep(deps.view, 1 / ZOOM_STEP);
-      return true;
-    default:
-      return false;
+  // the zoom aliases go by the character typed (⌘+ and ⌘_, with Shift), as keyOf takes Shift away from symbols
+  if (e.key === "+") {
+    zoomStep(deps.view, ZOOM_STEP);
+    return true;
   }
+  if (e.key === "_") {
+    zoomStep(deps.view, 1 / ZOOM_STEP);
+    return true;
+  }
+  if (keyOf(e) === "y") {
+    redo();
+    return true;
+  }
+  return false;
 }
 
 /** Buttons and similar controls, which Space activates. */
@@ -159,8 +157,8 @@ function fieldCombination(e: KeyboardEvent, deps: ShortcutDeps): void {
   // area (a chat box, a note) keep every combination, as before
   if (e.defaultPrevented || target.isContentEditable || target.tagName === "TEXTAREA") return;
   if (target.closest("[role=dialog], [aria-modal=true]")) return;
-  // the physical key, so a Cyrillic or Greek layout's Ctrl+Z is still Z
-  const key = e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : keyOf(e);
+  // the letter on the keycap; a Cyrillic or Greek layout's Ctrl+Z is still Z (keyName.ts)
+  const key = keyOf(e);
   const text = isTextField(target);
   // the data bar's field keeps the focus between corners: ⌘Z there takes the last one back, unless a size is being typed
   if (key === "z" && !e.shiftKey && !e.altKey && target.matches(".databar-input:not(.is-locked)") && deps.controller.takeBack()) {
@@ -176,6 +174,9 @@ function fieldCombination(e: KeyboardEvent, deps: ShortcutDeps): void {
 }
 
 export function installShortcuts(deps: ShortcutDeps): void {
+  // what the layout types, learned from every press (keyName.ts): Option's symbols are read through it
+  window.addEventListener("keydown", observeKey, true);
+  void loadLayoutMap();
   // a field's edit is the change from the text it held when it got focus or was last committed
   window.addEventListener("focusin", (e) => {
     if (isTextField(e.target)) committedText.set(e.target, textOf(e.target));
@@ -251,7 +252,7 @@ export function installShortcuts(deps: ShortcutDeps): void {
         if (!e.repeat) runMenuCommand(below);
         return;
       }
-      const undoes = e.code === "KeyZ" && !e.shiftKey && !e.altKey;
+      const undoes = keyLetter(e) === "z" && !e.shiftKey && !e.altKey;
       if ((undoes && deps.controller.takeBack()) || handleModified(e, deps)) e.preventDefault();
       return;
     }
@@ -297,7 +298,7 @@ export function installShortcuts(deps: ShortcutDeps): void {
       return;
     }
 
-    switch (e.key) {
+    switch (typedDigit(e) ?? e.key) {
       case "Delete":
       case "Backspace":
         e.preventDefault();

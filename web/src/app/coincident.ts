@@ -7,6 +7,7 @@
 
 import { h } from "./dom.ts";
 import { pickAllObjects } from "./hittest.ts";
+import { keyLetter } from "./keyName.ts";
 import { showDialog } from "./menubar.ts";
 import { setActiveLayer, setSelection } from "./commands.ts";
 import type { Scene } from "./scene.ts";
@@ -93,10 +94,10 @@ function typing(target: EventTarget | null): boolean {
  */
 export function installCoincidentKey(canvas: HTMLCanvasElement, scene: Scene, view: View): void {
   window.addEventListener("keydown", (e) => {
-    if (e.code === "KeyJ" && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) held = true;
+    if (keyLetter(e) === "j" && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) held = true;
   });
   window.addEventListener("keyup", (e) => {
-    if (e.code === "KeyJ") held = false;
+    if (keyLetter(e) === "j") held = false;
   });
   window.addEventListener("blur", () => (held = false));
   // on the canvas's parent, as it captures, so the tool never sees the click

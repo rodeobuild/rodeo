@@ -551,7 +551,7 @@ A layout that Menus… has arranged shows the menus as they are built, without t
 
 **Window › Workspaces › Tool Shortcuts…** sets the key of every tool (a letter, or Shift and a letter).
 
-**Menu Shortcuts…** sets the combination of every menu command, pressed with ⌘, and ⇧ or ⌥ if wanted. The menus, tooltips and **Help › Keyboard Shortcuts** follow it. In a Work Like layout the layout's own keys come first: a combination it uses runs its command, and shows there.
+**Menu Shortcuts…** sets the combination of every menu command, pressed with ⌘, and ⇧ or ⌥ if wanted. The menus, tooltips and **Help › Keyboard Shortcuts** follow it. Shortcuts follow the letters on your keyboard, so ⌘Z is undo on AZERTY and QWERTZ too; the arrows and the number pad stay where they are. In a Work Like layout the layout's own keys come first: a combination it uses runs its command, and shows there.
 
 ## Work Like
 

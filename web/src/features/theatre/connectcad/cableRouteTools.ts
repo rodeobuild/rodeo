@@ -11,6 +11,7 @@ import { ACCENT } from "../../../app/renderer.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
+import { keyDigit } from "../../../app/keyName.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { cablePathsIn, DROP_CATEGORIES, dropSettings, placeCableRoute, placeDropPoint, routeSettings, routeTarget } from "./cableRoute.ts";
@@ -154,7 +155,7 @@ export class CableRouteTool extends BaseTool {
   }
 
   key(e: KeyboardEvent): boolean {
-    if (e.code === "Digit3" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (keyDigit(e) === "3" && !e.metaKey && !e.ctrlKey && !e.altKey) {
       // steps through the heights, Shift backwards
       const list = routeSettings.heights;
       const k = list.indexOf(routeSettings.height);

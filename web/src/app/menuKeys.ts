@@ -10,27 +10,13 @@ import { shortcutText, type Item, type Row } from "./menu.ts";
 import { showDialog } from "./menubar.ts";
 import { onLanguage, t } from "./i18n.ts";
 import { shownPaths } from "./menuLayout.ts";
+import { keyName } from "./keyName.ts";
 
 const STORAGE_KEY = "openvwx.menukeys.v1";
 const SEP = " › ";
 
 /** Combinations the browser keeps for itself: a page never sees them. */
 const BROWSER_KEYS = new Set(["⌘W", "⌘T", "⌘N", "⌘Q", "⇧⌘W", "⇧⌘T", "⇧⌘N"]);
-
-/** Keys named by their physical position, so ⇧ and ⌥ do not change them. */
-const CODE_KEYS = new Map<string, string>([
-  ["Equal", "="],
-  ["Minus", "-"],
-  ["Quote", "'"],
-  ["Comma", ","],
-  ["Period", "."],
-  ["Slash", "/"],
-  ["Semicolon", ";"],
-  ["Backslash", "\\"],
-  ["BracketLeft", "["],
-  ["BracketRight", "]"],
-  ["Backquote", "`"],
-]);
 
 /** A menu command that a shortcut can run. */
 export interface MenuCommand {
@@ -209,17 +195,16 @@ export function setLookMenuKeys(keys: Readonly<Record<string, string>>, taken: R
   for (const fn of listeners) fn();
 }
 
-/** The combination a key press makes, in menu notation ("⇧⌘Z"); null without ⌘ or Ctrl, or for a lone modifier. */
+/**
+ * The combination a key press makes, in menu notation ("⇧⌘Z"); null without ⌘ or Ctrl, or for a key that is no
+ * letter, digit or symbol. The letter is the one on the keycap in the person's layout (keyName.ts), so ⌘Z is
+ * ⌘Z on AZERTY and QWERTZ too.
+ */
 export function combinationOf(e: KeyboardEvent): string | null {
   if (!e.metaKey && !e.ctrlKey) return null;
-  let key: string | undefined;
-  if (e.code.startsWith("Key")) key = e.code.slice(3);
-  else if (e.code.startsWith("Digit")) key = e.code.slice(5);
-  else key = CODE_KEYS.get(e.code);
-  // a layout without the code: the typed character, when it is one
-  if (key === undefined && e.key.length === 1) key = e.key.toUpperCase();
-  if (key === undefined) return null;
-  return `${e.altKey ? "⌥" : ""}${e.shiftKey ? "⇧" : ""}⌘${key}`;
+  const key = keyName(e);
+  if (key === null || key.length !== 1) return null;
+  return `${e.altKey ? "⌥" : ""}${e.shiftKey ? "⇧" : ""}⌘${key.toUpperCase()}`;
 }
 
 /** The row in `rows` (submenus included) whose key is `keys`. */
