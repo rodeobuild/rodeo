@@ -14,14 +14,14 @@ export const NOT_SENT: readonly string[] = ["pdf", "svg", "svgz"];
  * because the server can't load the converter's table (its readers are browser packages).
  */
 export const SEND_EXTENSIONS: readonly string[] = [
-  "3dm", "3ds", "3mf", "abc", "ac", "acc", "ad_prt", "ad_smp", "amf", "b3dm", "bgeo", "blend", "brep", "brp", "c4d",
+  "3dm", "3ds", "3mf", "abc", "ac", "acc", "ad_prt", "ad_smp", "amf", "asc", "b3dm", "bgeo", "blend", "brep", "brp", "c4d",
   "catpart", "citygml", "cityjson", "cmpt", "dae", "db1", "dgn", "dwf", "dwfx", "dwg", "dxf", "e57", "emf", "eprt",
   "f3d", "fbx", "fcstd", "gbxml", "gdtf", "geo", "glb", "gltf", "gml", "hgl", "hpg", "hpgl", "i3dm", "ics", "ifc",
   "ifcjson", "ifcxml", "ifczip", "iges", "igs", "ipt", "jt", "kmz", "landxml", "las", "laz", "lwo", "ma", "max", "mb",
-  "ms3d", "mvr", "ndw", "nwc", "nwd", "obj", "off", "par", "pla", "plasticity", "pln", "plt", "ply", "pnts", "prt", "psm",
-  "pvz", "rodeo", "rvm", "rvt", "sab", "sat", "scad", "sh3d", "shapr", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp",
+  "ms3d", "mvr", "ndw", "nwc", "nwd", "obj", "off", "par", "pla", "plasticity", "pln", "plt", "ply", "pnts", "prt", "psm", "pts",
+  "ptx", "pvz", "rodeo", "rvm", "rvt", "sab", "sat", "scad", "sh3d", "shapr", "skp", "sldprt", "slpk", "sta", "step", "stl", "stp",
   "stpz", "tpl", "u3d", "usd", "usda", "usdc", "usdz", "vox", "vwx", "wmf", "wrl", "wrz", "x", "x3d", "x3dv", "x3dz",
-  "x_b", "x_t", "xmt_bin", "xmt_txt", "zae",
+  "x_b", "x_t", "xmt_bin", "xmt_txt", "xyz", "zae",
 ];
 
 /** The Work Like looks a link page offers as "Open as" chips, in View › Work Like's order (web/src/app/looks/looks.ts). */
