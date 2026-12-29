@@ -591,6 +591,34 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(same(back.doc.toVectorworksBytes(), out), "  and saves them as they are");
 }
 
+// ---- open and closed polylines -----------------------------------------------------------------------------------------
+
+{
+  const s = newDrawing();
+  const l = designLayer(s);
+  const points = [P(0, 0), P(1000, 0), P(1000, 800), P(0, 800)];
+  s.addObject(l, { kind: "polyline", points, closed: false });
+  s.addObject(l, { kind: "polyline", points, closed: true });
+  s.addObject(l, { kind: "polyline", points, closed: true, hidden: [3] });
+  const sides = (bytes: Uint8Array): string => recordsOf(bytes).filter((d) => d[0x19] === 21).map((d) => [0, 1, 2, 3].map((i) => (d[0xa0 + 36 * i] & 0x80 ? "-" : "x")).join("")).join();
+  const out = s.doc.toVectorworksBytes();
+  check(sides(out) === "---x,----,---x", `an open polyline has no side back to its start, which Vectorworks would close it by (${sides(out)})`);
+  const back = openVwx(out, "t.vwx");
+  const drawn = back.doc.objects(back.doc.layers()[0].id).map(({ shape: q }) => `${q!.closed} ${q!.points.length}`).join();
+  check(drawn === "false 4,true 4,true 4", `  and each is as open here as it was (${drawn})`);
+  check(same(back.doc.toVectorworksBytes(), out), "  and saved as it is");
+  // one of Vectorworks' own that is closed so stays so
+  const theirs = recordsOf(out).map((d) => {
+    if (d[0x19] !== 21) return d;
+    const e = d.slice();
+    e[0x8d] = 0;
+    e[0xa0 + 36 * 3] |= 0x80;
+    return e;
+  });
+  const c = readContainer(out);
+  check(sides(openVwx(writeContainer(c.header, joinRecordBytes(theirs)), "t.vwx").doc.toVectorworksBytes()) === "----,----,----", "one in a file from Vectorworks that is closed by that side keeps it");
+}
+
 // ---- doors and windows -------------------------------------------------------------------------------------------
 
 {

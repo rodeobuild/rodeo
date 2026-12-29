@@ -129,7 +129,10 @@ export function extentHolds(d: Uint8Array): boolean {
 const COMPLETE: Readonly<Record<number, (n: FormNode, year: number, scale: number) => void>> = {
   // polygons and polylines
   5: (n) => bounded(n),
-  21: (n) => bounded(n),
+  21: (n) => {
+    openEnd(n);
+    bounded(n);
+  },
   // groups; a 2021 file has a genuine one with nothing attached
   11: (n, year) => {
     if (year >= 2022 && (n.aux.length === 0 || n.aux.every((a) => typeOf(a.data) === 48))) n.aux = [...groupBounds(n.data), ...n.aux];
@@ -177,6 +180,26 @@ const COMPLETE: Readonly<Record<number, (n: FormNode, year: number, scale: numbe
     if (year >= 2026) n.aux = [...n.aux, constant(VIEWPORT_SETTINGS)];
   },
 };
+
+const POLY_CLOSED = 0x8d;
+const POLY_COUNT = 0x8e;
+/** The byte of a polyline's first vertex that says its side to the next is drawn, and the bytes a vertex takes. */
+const POLY_SIDE = 0xa0;
+const POLY_VERTEX = 36;
+const SIDE_DRAWN = 0x80;
+
+/**
+ * Vectorworks takes a polyline as closed when the side from its last vertex back to its first is drawn (all that its own
+ * DWG exports close are, and none they leave open), whatever +0x8d says. An open one Rodeo has just drawn says it is.
+ */
+function openEnd(n: FormNode): void {
+  const last = POLY_SIDE + POLY_VERTEX * (u16(n.data, POLY_COUNT) - 1);
+  if (n.data[POLY_CLOSED] !== 0 || last < POLY_SIDE || last >= n.data.length || (n.data[last] & SIDE_DRAWN) === 0) return;
+  // every one Vectorworks saved has its bounds with it, and there Rodeo can't tell a closed one from an open one
+  if (has(n, "ldom") || maker(n.data) === "vectorworks") return;
+  n.data = n.data.slice();
+  n.data[last] &= ~SIDE_DRAWN;
+}
 
 function bounded(n: FormNode): void {
   if (!has(n, "ldom", "IhPO")) n.aux = [dictionary("ldom", [[0, rectOf(n.data)]]), ...n.aux];
