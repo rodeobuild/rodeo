@@ -177,7 +177,7 @@ export function readHead(data: Uint8Array, size: number): Head {
 function notWhole(size: number, end: number | null): Error {
   return new Error(
     end !== null && end < size
-      ? `this file is longer than it should be: the drawing in it ends at ${mb(end)} MB but it has ${mb(size)} MB. Copy or download it again.`
+      ? `this file is longer than it should be: it has ${size - end < 1 << 20 ? `${size - end} bytes` : `${mb(size - end)} MB`} after the end of the drawing. Copy or download it again.`
       : `this file is cut short: it has ${mb(size)} MB and stops partway through the drawing. Copy or download it again.`,
   );
 }
@@ -309,7 +309,7 @@ function olderRecords(layout: LegacyLayout | null, body: Uint8Array, savedWith: 
   try {
     return legacyRead(layout, body, savedYear(savedWith));
   } catch (err) {
-    const room = outOfRoom(err, body.length, savedWith);
+    const room = outOfRoom(err, body.length, true);
     throw room === err ? unconverted(err, savedWith) : room;
   }
 }
@@ -467,17 +467,20 @@ export async function readContainerStream(src: ByteSource, options: StreamOption
   }
 }
 
+/** What the engines say when there is no room for a buffer (Chrome and Node; Safari; Firefox), which comes from a worker as a plain Error. */
+const NO_ROOM = /^(array buffer allocation failed|invalid (typed )?array length|out of memory|allocation size overflow)/i;
+/** a file smaller than this is never too big for a browser: one that asks for that much memory has a spoilt length in it */
+const MAY_NOT_FIT = 256 << 20;
+
 /**
- * The error when the browser hasn't the memory for the drawing (a RangeError of its own, which names no file): what is too
- * big, and what to do, as it is no fault of the file's. `older` is the saved-with version of a file of older records, which
- * can only be read whole. Any other error is passed on.
+ * The error when the browser hasn't the memory for the drawing (its own names no file): what is too
+ * big, and what to do, as it is no fault of the file's. `older`: it is a file of older records, which can only be read whole
+ * (a newer Vectorworks saves one that isn't). Any other error is passed on.
  */
-function outOfRoom(err: unknown, size: number, older: string | null = null): unknown {
-  if (!(err instanceof RangeError) || !/alloc|memory|array length/i.test(err.message)) return err;
-  if (older === null) return new Error(`this browser hasn't the memory for a drawing this big (${mb(size)} MB). Close other drawings and tabs, then open it again.`);
-  return new Error(
-    `this browser hasn't the memory for this file (${mb(size)} MB): one from Vectorworks ${savedYear(older) ?? "2019 or before"} is read whole. Save it from Vectorworks 2021 or later, then open that.`,
-  );
+function outOfRoom(err: unknown, size: number, older = false): unknown {
+  if (size < MAY_NOT_FIT || !(err instanceof Error) || !NO_ROOM.test(err.message)) return err;
+  const why = `this browser hasn't the memory for this file (${mb(size)} MB).`;
+  return new Error(!older ? `${why} Close other drawings and tabs, then open it again.` : `${why} Save it from Vectorworks 2021 or later, then open that.`);
 }
 
 /** a body of older records longer than this is read a piece at a time: browsers don't read a file of several GB in one go */
@@ -494,7 +497,7 @@ async function readBody(src: ByteSource, head: Head): Promise<Uint8Array> {
   try {
     body = new Uint8Array(length);
   } catch (err) {
-    throw outOfRoom(err, src.size, head.savedWith);
+    throw outOfRoom(err, src.size, true);
   }
   for (let at = 0; at < length; at += BODY_PIECE) {
     body.set(await src.read(head.body + at, Math.min(src.size, head.body + at + BODY_PIECE)), at);

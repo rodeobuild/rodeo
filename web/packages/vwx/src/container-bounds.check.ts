@@ -133,7 +133,7 @@ for (const added of [new Uint8Array(512), new TextEncoder().encode("<html>added 
   const tail = new Uint8Array(last.length + added.length);
   tail.set(last);
   tail.set(added, last.length);
-  assert.match(await failure(bigFile(0, PICTURES * 2, tail)), /^this file is longer than it should be: the drawing in it ends at 3\d{3}\.\d MB but it has 3\d{3}\.\d MB\. Copy or download it again\.$/, `${added.length} bytes added`);
+  assert.match(await failure(bigFile(0, PICTURES * 2, tail)), new RegExp(`^this file is longer than it should be: it has ${added.length} bytes after the end of the drawing\\. Copy or download it again\\.$`), `${added.length} bytes added`);
 }
 
 // the same rule in the header alone, and in its Rust twin when the module is in use (vwxContainerWasm.check.ts compares them)
@@ -157,6 +157,12 @@ const spoilt = older.slice();
 setU32(spoilt, 204, 9);
 assert.equal(stopOf(spoilt), false, "older records spoilt");
 
+// a browser with no room for a big drawing says so, however it words it, also from a worker; a small file is never too big for one
+for (const said of ["Array buffer allocation failed", "Invalid typed array length: 4294967296", "Out of memory"]) {
+  const full = { ...hold, inflate: () => Promise.reject(new Error(said)) };
+  await assert.rejects(readContainerStream(big, full), /^Error: this browser hasn't the memory for this file \(3\d{3}\.\d MB\)\. Close other drawings and tabs, then open it again\.$/, said);
+  await assert.rejects(readContainerStream(bytesSource(blank), full), { message: said });
+}
 // a spoilt record size is said to be one, not a drawing too big for the browser
 const wrong = raw.slice();
 new DataView(wrong.buffer).setBigUint64(0, 2n ** 45n, true);
