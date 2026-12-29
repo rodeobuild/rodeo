@@ -84,15 +84,16 @@
 // it uses as templates. A CWSegment's header (no strings) is followed by a byte, the segment's own ID
 // (01 00, a u32 length and UTF-16, empty in all but one public segment), 7 bytes and its reference
 // line as 3D begin and end points, z story-relative. A CWFrame's first section ends with: four f64
-// of section (the two halves of the width, the depth from and to), f64, u32, u32 kind, 6 bytes, six
+// of section (the two halves of the width, how far it reaches behind and in front of the reference
+// line), f64, u32, u32 kind, 6 bytes, six
 // f64 (a box: minX, minY, maxX, maxY, minZ, maxZ) and a 01 byte. With kind 3 the box is the frame
 // body's; with kind 0 it is its axis line's alone (no extent across the frame). Frame boxes are in
 // absolute z (their minimum sits at the story's level plus the segment's z in every sample), unlike
 // the segments. Archicad 21 (2026-12-08) keeps no class GUID repeat and frames the objects by their
 // first section's length at byte 35 (construction.ts, frameCurtain21): a wall's header is at 52 (its ID
 // at 75), a segment's reference line at bytes 90 to 129 with no z, and a frame's box at the same tail
-// with its kind word 1 (every frame; read as a body); its section is set from the box and its axis
-// (section21), and a panel lists its frames and segment the same way.
+// with its kind word 1 (every frame; read as a body), and a panel lists its frames and segment the same way.
+// Every version's section is set about its axis from its box (sectionAbout).
 // A placed frame links back (506d5caa…) to the default frame it was made from. A
 // CWPanel stores no geometry (its look is a library part: see libparts.ts): its first section lists
 // (06 00 + GUID) the frames that bound it and its segment(s), so its outline is rebuilt here: each
@@ -395,7 +396,7 @@ export interface CWFrame {
   readonly boundsOfBody: boolean;
   /** the frame's axis, rebuilt from the box and its segment's direction, on the segment's vertical plane (vertical or horizontal only) */
   readonly axis: { readonly begin: Point3; readonly end: Point3 };
-  /** section: width across the face, and the depth range from the reference plane; null when the frame has none */
+  /** section: width across the face, and the depth range from the axis, along the normal to the left of the segment; null when the frame has none */
   readonly section: { readonly width: number; readonly depthFrom: number; readonly depthTo: number } | null;
 }
 
@@ -411,6 +412,8 @@ export interface CWPanel {
 }
 
 export interface CurtainWall extends ElementBase {
+  /** its front is on the right of its segments' direction, not the left (false in Archicad 21, where it isn't read) */
+  readonly flipped: boolean;
   readonly segments: readonly CWSegment[];
   readonly frames: readonly CWFrame[];
   readonly panels: readonly CWPanel[];
@@ -1094,8 +1097,8 @@ function readCWSegment(o: ArchicadObject): CWSegment | null {
 interface FrameBox {
   readonly bounds: Box3;
   readonly body: boolean;
+  /** as stored, its front to the left: how far behind the axis (below 0) and in front of it; sectionAbout sets it on its own side */
   readonly section: CWFrame["section"];
-  /** read from an Archicad 21 frame: its section is redone from the box once the segment is known (section21) */
   readonly curtain21: boolean;
 }
 
@@ -1103,9 +1106,8 @@ interface FrameBox {
  * The tail of a frame's first section: section block, u32 kind, the box, 01 (see the header comment). In
  * Archicad 21 (2026-12-08) the same offsets hold for the section and the box, but the kind word is 1 on
  * every frame of the archive (0 never seen), so a frame counts as a body (each one has an extent across).
- * Its two depths are the distances from the reference line to each face (0.035 and 0.065 m), with the
- * side not stored, so the section is set from the box and the axis (section21) and the raw one only
- * sizes the frame for its axis.
+ * The two depths are the distances from the reference line to the back and the front face (0.015 and
+ * 0.115 m in a Villa Patio louvre, whose box is 0.13 m deep; 0.285 and 0.115 in its last one, 0.4 m).
  */
 function frameBox(d: Uint8Array): FrameBox | null {
   const f = frameOfCurtain(d);
@@ -1118,29 +1120,9 @@ function frameBox(d: Uint8Array): FrameBox | null {
   return {
     bounds: { min: { x: b[0], y: b[1], z: b[4] }, max: { x: b[2], y: b[3], z: b[5] } },
     body: curtain21 ? u32(d, f.end - 59) !== 0 : u32(d, f.end - 59) === 3,
-    section: ok ? (curtain21 ? { width: s[0] + s[1], depthFrom: -s[3], depthTo: s[2] } : { width: s[0] + s[1], depthFrom: s[2], depthTo: s[3] }) : null,
+    section: ok ? { width: s[0] + s[1], depthFrom: -s[2], depthTo: s[3] } : null,
     curtain21,
   };
-}
-
-/**
- * An Archicad 21 frame's section (2026-12-08), from its box and its axis: the box's two faces across the
- * segment's normal (the normal building.ts uses), as distances from the axis. The box is the frame's body,
- * so this puts the body where the file's box is, whichever side the reference line is on (the side is not
- * stored: the walls on y = 0 and y = 9 have their boxes on opposite sides of their lines).
- */
-function section21(b: FrameBox, seg: CWSegment | undefined, axis: Line3): CWFrame["section"] {
-  if (!b.section || !seg) return null;
-  const dx = seg.end.x - seg.begin.x;
-  const dy = seg.end.y - seg.begin.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-9) return null;
-  const n = { x: -dy / len, y: dx / len };
-  const { min, max } = b.bounds;
-  const lo = Math.min(n.x * min.x, n.x * max.x) + Math.min(n.y * min.y, n.y * max.y);
-  const hi = Math.max(n.x * min.x, n.x * max.x) + Math.max(n.y * min.y, n.y * max.y);
-  const a = n.x * axis.begin.x + n.y * axis.begin.y;
-  return { width: b.section.width, depthFrom: lo - a, depthTo: hi - a };
 }
 
 type Line3 = { readonly begin: Point3; readonly end: Point3 };
@@ -1185,10 +1167,10 @@ interface Plane {
  * which the frames' box centres spread most (vertical for an upright curtain wall, sloped or flat
  * for a slanted one; vertical when they don't spread or lean less than 2°), at the centres' mean
  * depth, taken from the axis-line boxes when there are any (a body box's centre sits off the
- * plane by the frame's depth); with `onLine` (Archicad 21, whose frames are all bodies) the plane
- * goes through the segment's reference line instead.
+ * plane by the frame's depth). An upright segment whose frames are all bodies has its plane on its
+ * reference line, where the axis lines of every other one are.
  */
-function framePlane(seg: CWSegment | null, frames: readonly FrameBox[], onLine = false): Plane {
+function framePlane(seg: CWSegment | null, frames: readonly FrameBox[]): Plane {
   const u = (seg && unit(sub(seg.end, seg.begin))) ?? { x: 1, y: 0, z: 0 };
   const e1 = unit({ x: -u.x * u.z, y: -u.y * u.z, z: 1 - u.z * u.z }) ?? { x: 0, y: 1, z: 0 };
   const e2 = cross(u, e1);
@@ -1214,8 +1196,7 @@ function framePlane(seg: CWSegment | null, frames: readonly FrameBox[], onLine =
   }
   const n = cross(u, v);
   const lines = frames.filter((f) => !f.body).map((f) => centre(f.bounds));
-  // an Archicad 21 wall's frames have no axis-line boxes and their reference line is stored: the plane goes through it
-  if (onLine && seg) return { u, v, n, at: dot(seg.begin, n) };
+  if (!lines.length && seg && n.z === 0) return { u, v, n, at: dot(seg.begin, n) };
   const depth = lines.length ? lines : pts;
   const at = depth.length ? depth.reduce((s, p) => s + dot(p, n), 0) / depth.length : 0;
   return { u, v, n, at };
@@ -1243,7 +1224,14 @@ function frameAxes(b: FrameBox, p: Plane): Line3[] {
   const best = fu.miss <= fv.miss ? fu : fv;
   const slack = (b.section ? b.section.width + Math.abs(b.section.depthTo - b.section.depthFrom) : 0) * 1.5 + 0.02;
   const line = (dir: Point3, length: number): Line3 => ({ begin: onPlane(along3(c, dir, -length / 2)), end: onPlane(along3(c, dir, length / 2)) });
-  if (best.miss <= slack) return [line(best.dir, best.length)];
+  if (b.body && b.section && p.n.z === 0 && p.u.z === 0) {
+    // a body on an upright segment: its box's height is its own width when it is level, its run along the segment when it
+    // is upright; its depth, which can be many times the width, has no say in either
+    const { run } = acrossAndAlong(b, p.n);
+    const level = Math.abs(e.z - b.section.width);
+    const upright = Math.abs(run - b.section.width);
+    if (Math.min(level, upright) <= b.section.width / 2 + 0.02) return [level <= upright ? line(p.u, run) : line({ x: 0, y: 0, z: 1 }, e.z)];
+  } else if (best.miss <= slack) return [line(best.dir, best.length)];
   // a body box is the axis's box grown by the section across it (in the plane) and through the depth
   const width = b.section?.width ?? 0;
   const depth = b.section ? Math.abs(b.section.depthTo - b.section.depthFrom) : 0;
@@ -1261,6 +1249,41 @@ function frameAxes(b: FrameBox, p: Plane): Line3[] {
   diagonals.sort((q, r) => q.off - r.off);
   const keep = diagonals.filter((q) => q.off <= diagonals[0].off + 0.05).slice(0, 2);
   return keep.map((q) => ({ begin: onPlane(along3(c, q.d, -0.5)), end: onPlane(along3(c, q.d, 0.5)) }));
+}
+
+/**
+ * A body box's depth across an upright segment and its run along it, `n` the segment's normal. A box is square to the
+ * world, so on a segment turned in plan its two sides mix the two: they are told apart, but for a segment within 3
+ * degrees of 45, whose depth is taken from the frame's section.
+ */
+function acrossAndAlong(b: FrameBox, n: Point2): { depth: number; run: number } {
+  const x = b.bounds.max.x - b.bounds.min.x;
+  const y = b.bounds.max.y - b.bounds.min.y;
+  const nx = Math.abs(n.x);
+  const ny = Math.abs(n.y);
+  const turn = nx * nx - ny * ny;
+  if (Math.abs(turn) >= 0.1) return { depth: (x * nx - y * ny) / turn, run: (y * nx - x * ny) / turn };
+  const depth = b.section ? b.section.depthTo - b.section.depthFrom : 0;
+  return { depth, run: Math.max(0, x - nx * depth) * ny + Math.max(0, y - ny * depth) * nx };
+}
+
+/**
+ * A frame's section where its body stands: the box's depth across its segment's upright plane, as distances from the axis
+ * along the normal to the segment's left (the one building.ts uses). The box is the frame's body, so this is right whichever
+ * side the front is on, and for a frame whose part is deeper than its section (a glazing bar with its clamps). An axis
+ * line's box has no depth and a leaning or level plane mixes it with the height: there the section stays as stored, on the
+ * side `flipped` says. An Archicad 21 frame with no segment has none.
+ */
+function sectionAbout(b: FrameBox, p: Plane, axis: Line3, seg: CWSegment | undefined, flipped: boolean): CWFrame["section"] {
+  if (!b.section || (b.curtain21 && !seg)) return null;
+  const { width, depthFrom, depthTo } = b.section;
+  if (!b.body || !seg || p.n.z !== 0) return flipped ? { width, depthFrom: -depthTo, depthTo: -depthFrom } : b.section;
+  // the plane's normal is to the segment's right
+  const n = { x: -p.n.x, y: -p.n.y };
+  const { depth } = acrossAndAlong(b, n);
+  const c = centre(b.bounds);
+  const middle = n.x * (c.x - axis.begin.x) + n.y * (c.y - axis.begin.y);
+  return { width, depthFrom: middle - depth / 2, depthTo: middle + depth / 2 };
 }
 
 /** Distance from a point to a line segment. */
@@ -1398,13 +1421,15 @@ function readCurtainWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
   const f = frameOfCurtain(d);
   if (!f) return null;
   // Archicad 21's header is read where its chain ends (construction.ts, curtainHeader21); the others' follows an element block
-  let h: { layer: number; story: number; id: string } | null;
+  let h: { layer: number; story: number; id: string; end: number } | null;
   if (f.version === 21) h = construction.curtainHeader21(d, f.at);
   else {
     const start = elementStart(d, f, false);
     h = start ? headerAt(d, start.header, f.end, f.version, 1) : null;
   }
   if (!h) return null;
+  // after the ID: a u32, an f64 and which side of its reference line its front is on
+  const flipped = f.version !== 21 && h.end + 12 < f.end && d[h.end + 12] === 1;
   const links = linksOf(d);
   const segments: CWSegment[] = [];
   for (const g of linked(links, LINK.cwSegments)) {
@@ -1447,7 +1472,7 @@ function readCurtainWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
     let p = planes.get(key);
     if (!p) {
       const own = [...boxes].filter(([g]) => (frameSegment.get(g)?.guid ?? null) === key).map(([, b]) => b.box);
-      planes.set(key, (p = framePlane(s ?? null, own, f.version === 21)));
+      planes.set(key, (p = framePlane(s ?? null, own)));
     }
     return p;
   };
@@ -1489,9 +1514,8 @@ function readCurtainWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
       bounds: box.bounds,
       boundsOfBody: box.body,
       axis: axes.get(g)!,
-      // an Archicad 21 frame's section is its box about its axis (section21); with no segment it is left out and
-      // building.ts draws the box itself
-      section: box.curtain21 ? section21(box, frameSegment.get(g), axes.get(g)!) : box.section,
+      // (an Archicad 21 frame with no segment has none, and building.ts draws its box itself)
+      section: sectionAbout(box, planeOf(frameSegment.get(g)), axes.get(g)!, frameSegment.get(g), flipped),
     });
   const panels: CWPanel[] = panelLists.map(({ g, o: po, listed }) => {
     const around = listed.filter((x) => axes.has(x));
@@ -1506,7 +1530,7 @@ function readCurtainWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
       ),
     };
   });
-  return { guid: o.guid, story: h.story, layer: h.layer, id: h.id, floor: floorOf(links), segments, frames, panels };
+  return { guid: o.guid, story: h.story, layer: h.layer, id: h.id, floor: floorOf(links), flipped, segments, frames, panels };
 }
 
 // ---- stairs and railings -----------------------------------------------------------------------

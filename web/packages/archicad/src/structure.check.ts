@@ -252,7 +252,7 @@ const CW_NAMED = g();
     CW_NAMED,
     payload(CLASS.cwSegment, 27, (o) => element(o, 27, null, [], 5, -42, new Out().u8(0).str("CWS-1").zeros(7).f64(4, 0, 0, 4, 3, 0).zeros(8)), [[0x12, LINK.cwSegments, [CW]]]),
   );
-  // the frames' tail: section (halves of the width, depth from/to), a f64, u32, u32 kind, 6 bytes, the box, 01
+  // the frames' tail: section (halves of the width, depth behind and in front), a f64, u32, u32 kind, 6 bytes, the box, 01
   const boxes: [number[], number][] = [
     [[0, 0, 0, 0, 0, 3], 0],
     [[2, 0, 2, 0, 0, 3], 0],
@@ -263,7 +263,7 @@ const CW_NAMED = g();
     add(
       CLASS.cwFrame,
       frames[i],
-      payload(CLASS.cwFrame, 27, (o) => o.zeros(24).f64(0.025, 0.025, 0, 0.1, 12.5).u32(0).u32(kind).zeros(6).f64(b[0], b[1], b[2], b[3], b[4], b[5]).u8(1), [[0x12, LINK.frameTemplate, [CW]]]),
+      payload(CLASS.cwFrame, 27, (o) => o.zeros(24).f64(0.025, 0.025, 0.1, 0, 12.5).u32(0).u32(kind).zeros(6).f64(b[0], b[1], b[2], b[3], b[4], b[5]).u8(1), [[0x12, LINK.frameTemplate, [CW]]]),
     ),
   );
   add(
@@ -275,6 +275,47 @@ const CW_NAMED = g();
       o.zeros(4);
     }),
   );
+}
+
+// ---- curtain walls whose frames are all bodies: the front on either side, and a line turned in plan --------
+
+const sided: { cw: string; frame: string; turn: number; flipped: boolean }[] = [];
+for (const [turn, flipped] of [[0, false], [0, true], [0.5, false], [0.5, true]] as const) {
+  const cw = g();
+  const seg = g();
+  const frame = g();
+  sided.push({ cw, frame, turn, flipped });
+  // after the ID: a u32, an f64 and whether the front is to the right of the reference line
+  add(CLASS.curtainWall, cw, payload(CLASS.curtainWall, 27, (o) => element(o, 27, null, ["CW-2"], 5, 1, new Out().u32(0).f64(0.2).u8(flipped ? 1 : 0).zeros(8)), [
+    [0x01, LINK.cwSegments, [seg]],
+    [0x01, LINK.cwFrames, [frame]],
+  ]));
+  const u = { x: Math.cos(turn), y: Math.sin(turn) };
+  const start = { x: 5, y: 7 };
+  add(CLASS.cwSegment, seg, payload(CLASS.cwSegment, 27, (o) => element(o, 27, null, [], 5, -42, new Out().zeros(14).f64(start.x, start.y, 0, start.x + 4 * u.x, start.y + 4 * u.y, 0).zeros(8)), [[0x12, LINK.cwSegments, [cw]]]));
+  // a level frame 2 m long from the start, 0.05 across its face, 0.285 behind the line and 0.115 in front of it
+  const side = flipped ? -1 : 1;
+  const corners = [0, 2].flatMap((t) => [-0.285, 0.115].map((q) => ({ x: start.x + t * u.x - q * side * u.y, y: start.y + t * u.y + q * side * u.x })));
+  const [x, y] = [corners.map((c) => c.x), corners.map((c) => c.y)];
+  add(CLASS.cwFrame, frame, payload(CLASS.cwFrame, 27, (o) => o.zeros(24).f64(0.025, 0.025, 0.285, 0.115, 12.5).u32(0).u32(3).zeros(6).f64(Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y), 0.975, 1.025).u8(1)));
+}
+
+// ---- a curtain wall with a rail that slopes: 0.14 m up over 0.945 m, 0.05 wide and 0.19 deep ----------------
+
+const SLOPED = g();
+const slopedFrames = [g(), g(), g(), g()];
+{
+  const seg = g();
+  add(CLASS.curtainWall, SLOPED, payload(CLASS.curtainWall, 27, (o) => element(o, 27, null, ["CW-3"], 5, 1, new Out().u32(0).f64(0.2).u8(0).zeros(8)), [
+    [0x01, LINK.cwSegments, [seg]],
+    [0x01, LINK.cwFrames, slopedFrames],
+  ]));
+  add(CLASS.cwSegment, seg, payload(CLASS.cwSegment, 27, (o) => element(o, 27, null, [], 5, -42, new Out().zeros(14).f64(0, 0, 0, 4, 0, 0).zeros(8)), [[0x12, LINK.cwSegments, [SLOPED]]]));
+  // x0, x1, z0, z1 of a rail that rises to the right, two mullions from the ground to its ends, and a short level one
+  const rise = Math.atan2(0.14, 0.945);
+  const [ex, ez] = [0.025 * Math.sin(rise), 0.025 * Math.cos(rise)];
+  const boxes = [[1 - ex, 1.945 + ex, 2 - ez, 2.14 + ez], [0.975, 1.025, 0, 2], [1.92, 1.97, 0, 2.14], [1, 1.945, -0.025, 0.025]];
+  boxes.forEach(([x0, x1, z0, z1], i) => add(CLASS.cwFrame, slopedFrames[i], payload(CLASS.cwFrame, 27, (o) => o.zeros(24).f64(0.025, 0.025, 0.16, 0.03, 12.5).u32(0).u32(3).zeros(6).f64(x0, -0.16, x1, 0.03, z0, z1).u8(1))));
 }
 
 // ---- a curtain wall as Archicad 21 writes it (no class GUID repeated; the first section's length at byte 35; the
@@ -643,6 +684,24 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
   check(
     w?.panels.length === 1 && w.panels[0].frames.length === 4 && w.panels[0].segments[0] === CW_SEGMENT && poly.length === 4 && has(0, 0) && has(2, 0) && has(2, 3) && has(0, 3),
     "curtain wall panel: its frames and segment, and its outline from the frames' axes (a body box moved onto the frame plane)",
+  );
+  for (const s of sided) {
+    const wall = r.curtainWalls.find((x) => x.guid === s.cw);
+    const f = wall?.frames.find((x) => x.guid === s.frame);
+    const [behind, front] = s.flipped ? [-0.115, 0.285] : [-0.285, 0.115];
+    const length = f ? Math.hypot(f.axis.end.x - f.axis.begin.x, f.axis.end.y - f.axis.begin.y) : NaN;
+    // the axis is on the reference line through (5, 7)
+    const off = f ? (f.axis.begin.x - 5) * -Math.sin(s.turn) + (f.axis.begin.y - 7) * Math.cos(s.turn) : NaN;
+    check(
+      wall?.flipped === s.flipped && !!f?.section && near(off, 0, 1e-6) && near(length, 2, 1e-6) && near(f.section.depthFrom, behind, 1e-6) && near(f.section.depthTo, front, 1e-6),
+      `curtain wall with its front to the ${s.flipped ? "right" : "left"}, turned ${s.turn}: a frame's axis on the reference line and its depth on both sides of it (${f?.section?.depthFrom.toFixed(3)}..${f?.section?.depthTo.toFixed(3)}, ${off.toFixed(3)} off, ${length.toFixed(3)} long)`,
+    );
+  }
+  const rail = r.curtainWalls.find((x) => x.guid === SLOPED)?.frames.find((x) => x.guid === slopedFrames[0])?.axis;
+  const [low, high] = rail && rail.begin.x > rail.end.x ? [rail.end, rail.begin] : [rail?.begin, rail?.end];
+  check(
+    !!low && !!high && near(low.x, 1, 2e-3) && near(low.z, 2, 2e-3) && near(high.x, 1.945, 2e-3) && near(high.z, 2.14, 2e-3) && near(low.y, 0, 1e-9),
+    `curtain wall rail that slopes less than its depth: its axis runs from mullion to mullion (${low?.z.toFixed(3)} to ${high?.z.toFixed(3)})`,
   );
   // the Archicad 21 wall built above
   const w21 = r.curtainWalls.find((x) => x.guid === CW21);

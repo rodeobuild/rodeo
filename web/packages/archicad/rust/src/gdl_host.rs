@@ -1165,7 +1165,7 @@ fn same_key(a: f64, b: f64) -> bool {
 /// The operations of this file (see the module comment): 480 runParts(input); 481 partKey([file, [[name, value]…]]);
 /// 482 partsOut(input): per part, its bodies and plan symbol through the given looks ({ read, files, parts: [{ part, frame:
 /// {o, x, y}, looks: [[material, look]…], pens: [[pen, attrs]…], fills: [[pattern, pen, background, attrs or null]…],
-/// textHeight }] }); 483 panelParts(input): per part, its panel's bodies ({ read, files, parts: [{ part, polygon, from, along,
+/// textHeight }] }); 483 panelParts(input): per part, its panel's bodies ({ read, files, parts: [{ part, polygon, flipped, along,
 /// looks }] }). A part the TypeScript must run gives { handedOver: true }; one runPart gives null for gives null.
 pub fn call(op: u32, input: &Tree) -> Result<Tree, String> {
     match op {
@@ -1263,11 +1263,11 @@ fn panel_out(input: &Tree) -> Result<Tree, String> {
             let v = p.nums().unwrap_or_default();
             [v.first().copied().unwrap_or(f64::NAN), v.get(1).copied().unwrap_or(f64::NAN), v.get(2).copied().unwrap_or(f64::NAN)]
         }).collect();
-        let from = entry.get("from").nums().unwrap_or_default();
+        let flipped = entry.get("flipped").as_bool().unwrap_or(false);
         let along = entry.get("along").nums().unwrap_or_default();
         let looks = entry.get("looks");
         let look = |m: f64| table_look(looks, m);
-        let bodies = crate::building_geom::panel_part_bodies(&run.bodies, Some(&run.materials), &polygon, [from.first().copied().unwrap_or(f64::NAN), from.get(1).copied().unwrap_or(f64::NAN)], [along.first().copied().unwrap_or(f64::NAN), along.get(1).copied().unwrap_or(f64::NAN)], &look)?;
+        let bodies = crate::building_geom::panel_part_bodies(&run.bodies, Some(&run.materials), &polygon, [along.first().copied().unwrap_or(f64::NAN), along.get(1).copied().unwrap_or(f64::NAN)], flipped, &look)?;
         out.push(Tree::Arr(bodies));
     }
     Ok(Tree::Arr(out))

@@ -359,14 +359,14 @@ if (firstProject) {
       { x: bx, y: by, z: z0 + height },
       { x: ax, y: ay, z: z0 + height },
     ];
-    const from = { x: ax + (rnd() - 0.5) * 3, y: ay + (rnd() - 0.5) * 3 };
+    const flipped = rnd() < 0.5;
     const along = { x: Math.cos(t) * (rnd() < 0.5 ? 1 : -1), y: Math.sin(t) * (rnd() < 0.5 ? 1 : -1) };
     const look: SurfaceLook = () => ({});
-    const want = panelPartBodies(run, polygon, from, along, look);
+    const want = panelPartBodies(run, polygon, along, flipped, look);
     const got = wasm.strict(483, {
       read: readInput(firstProject.arch),
       files: firstProject.files.map((f) => ({ fileName: f.fileName, guid: f.guid, library: f.library ?? null, bytes: f.bytes })),
-      parts: [{ part: firstProject.records[i], polygon: polygon.map((p) => [p.x, p.y, p.z]), from: [from.x, from.y], along: [along.x, along.y], looks: [] }],
+      parts: [{ part: firstProject.records[i], polygon: polygon.map((p) => [p.x, p.y, p.z]), flipped, along: [along.x, along.y], looks: [] }],
     }) as unknown[];
     const g = got[0];
     if (g && typeof g === "object" && !Array.isArray(g) && "handedOver" in g) continue;

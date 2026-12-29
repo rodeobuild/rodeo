@@ -630,11 +630,11 @@ pub fn panel_part_bodies(
     bodies: &[crate::gdl::runtime::Body],
     materials: Option<&crate::gdl::runtime::PartMaterials>,
     polygon: &[[f64; 3]],
-    from: [f64; 2],
     along: [f64; 2],
+    flipped: bool,
     look: &dyn Fn(f64) -> rodeo_format::Value,
 ) -> Result<Vec<rodeo_format::Value>, String> {
-    let Some(frame) = panel_frame(polygon, from, along)? else { return Ok(Vec::new()) };
+    let Some(frame) = panel_frame(polygon, along, flipped)? else { return Ok(Vec::new()) };
     let swapped: Vec<crate::gdl::runtime::Body> = bodies
         .iter()
         .map(|body| crate::gdl::runtime::Body {
@@ -650,18 +650,18 @@ pub fn panel_part_bodies(
 }
 
 /// panelPartLines (building.ts): the lines a curtain wall panel's part drew in 3D, turned as its bodies are.
-pub fn panel_part_lines(wires: &[crate::gdl::runtime::Wire], polygon: &[[f64; 3]], from: [f64; 2], along: [f64; 2], pen: &dyn Fn(f64) -> rodeo_format::Value) -> Result<Vec<rodeo_format::Value>, String> {
+pub fn panel_part_lines(wires: &[crate::gdl::runtime::Wire], polygon: &[[f64; 3]], along: [f64; 2], flipped: bool, pen: &dyn Fn(f64) -> rodeo_format::Value) -> Result<Vec<rodeo_format::Value>, String> {
     if wires.is_empty() {
         return Ok(Vec::new());
     }
-    let Some(frame) = panel_frame(polygon, from, along)? else { return Ok(Vec::new()) };
+    let Some(frame) = panel_frame(polygon, along, flipped)? else { return Ok(Vec::new()) };
     let swapped: Vec<crate::gdl::runtime::Wire> = wires.iter().map(|w| crate::gdl::runtime::Wire { pen: w.pen, pts: w.pts.iter().map(|p| [p[0], p[2], p[1]]).collect() }).collect();
     Ok(crate::gdl_parts::part_lines(&swapped, &frame, pen))
 }
 
 /// The frame panel_part_bodies stands a panel's part in (building.ts panelFrame); None for a panel that isn't upright or has no
 /// bottom edge.
-fn panel_frame(polygon: &[[f64; 3]], from: [f64; 2], along: [f64; 2]) -> Result<Option<crate::gdl_parts::Frame>, String> {
+fn panel_frame(polygon: &[[f64; 3]], along: [f64; 2], flipped: bool) -> Result<Option<crate::gdl_parts::Frame>, String> {
     let zs: Vec<f64> = polygon.iter().map(|p| p[2]).collect();
     let low = js_min(&zs);
     let bottom: Vec<[f64; 3]> = polygon.iter().copied().filter(|p| p[2] - low < 1e-3).collect();
@@ -687,11 +687,9 @@ fn panel_frame(polygon: &[[f64; 3]], from: [f64; 2], along: [f64; 2]) -> Result<
     if polygon.iter().any(|p| ((p[0] - a[0]) * x[1] - (p[1] - a[1]) * x[0]).abs() > 0.01) {
         return Ok(None);
     }
-    // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the segment's
-    // reference line to the panel; the faces are turned back to front for the swap
-    let left = [-x[1], x[0]];
-    let off = (a[0] - from[0]) * left[0] + (a[1] - from[1]) * left[1];
-    let y = if off < -1e-3 { [-left[0], -left[1]] } else { left };
+    // the part's y (up) becomes the frame's z and its z (square to the panel, to the back) the frame's y; the faces are turned
+    // back to front for the swap
+    let y = if flipped { [-x[1], x[0]] } else { [x[1], -x[0]] };
     Ok(Some(crate::gdl_parts::Frame { o: [a[0] * 1000.0, a[1] * 1000.0, a[2] * 1000.0], x, y }))
 }
 

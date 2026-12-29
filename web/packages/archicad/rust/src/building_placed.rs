@@ -61,9 +61,9 @@ pub struct Sources<'a> {
 }
 
 /// archicadCurtainWalls' ownPanel (building.ts): a panel its own library part makes, run on the panel where it stands (the
-/// part's corners `corners` in file units, or None when the panel has none; `seg` its segment). The part's object, or None when
+/// part's corners `corners` in file units, or None when the panel has none; `seg` its segment, `flipped` the curtain wall's side). The part's object, or None when
 /// it draws no bodies (the panel is then drawn plainly).
-pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, storey: &Value, table: &PartTable) -> R<Option<Value>> {
+pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, flipped: bool, storey: &Value, table: &PartTable) -> R<Option<Value>> {
     let Some(corners) = corners else { return Ok(None) };
     let run = runs.run_of_with(object_key(own, table), || part_in(&record_of(own, false, table))).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
     let Some(run) = run else { return Ok(None) };
@@ -73,11 +73,11 @@ pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own:
     let from = [fnum(seg.get("begin").get("x")), fnum(seg.get("begin").get("y"))];
     let along = [fnum(seg.get("end").get("x")) - from[0], fnum(seg.get("end").get("y")) - from[1]];
     let look = |m: f64| look_of(setup, m);
-    let bodies = panel_part_bodies(&run.bodies, Some(&run.materials), corners, from, along, &look)?;
+    let bodies = panel_part_bodies(&run.bodies, Some(&run.materials), corners, along, flipped, &look)?;
     if bodies.is_empty() {
         return Ok(None);
     }
-    let lines = panel_part_lines(&run.wires, corners, from, along, &|p| setup.pen_of(&Value::Num(p)))?;
+    let lines = panel_part_lines(&run.wires, corners, along, flipped, &|p| setup.pen_of(&Value::Num(p)))?;
     let category = setup.category_of(own.get("layer"))?;
     let props = properties_of(setup, own, table)?;
     let mut object = Obj::new()

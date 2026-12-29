@@ -1319,7 +1319,7 @@ export function archicadCurtainWalls(
   setup: ArchicadSetup,
   objects: BuildingObject[],
   ownParts: ReadonlyMap<string, PlacedObject>,
-  ownPanel: (own: PlacedObject, corners: readonly { x: number; y: number; z: number }[] | null, seg: CurtainSegment | undefined, storey: number) => BuildingObject | null,
+  ownPanel: (own: PlacedObject, corners: readonly { x: number; y: number; z: number }[] | null, seg: CurtainSegment | undefined, flipped: boolean, storey: number) => BuildingObject | null,
 ): Set<string> {
   const { skip, approx, storeyOf, categoryOf, classified, paintOf, surfaceOfBuilding } = setup;
   const st = r.structure;
@@ -1383,7 +1383,7 @@ export function archicadCurtainWalls(
       const corners = p.polygon && p.polygon.length >= 3 ? p.polygon : panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
       const seg = segments.get(p.segments[0]) ?? cw.segments[0];
       // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
-      const made = own ? ownPanel(own, corners, seg, storey) : null;
+      const made = own ? ownPanel(own, corners, seg, cw.flipped, storey) : null;
       if (own && made) {
         objects.push(made);
         panelPartsDrawn.add(own.guid);
@@ -2172,11 +2172,11 @@ export function archicadObjects(
   };
   // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
   const curtainParts = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel" || o.owner?.kind === "curtain wall frame").map((o) => [o.owner!.guid, o]));
-  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, curtainParts, (own, corners, seg, storey) => {
+  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, curtainParts, (own, corners, seg, flipped, storey) => {
     const ownRun = corners ? runOf(own, () => objectRunKeyTs(own)) : null;
-    const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
+    const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, flipped, look) : [];
     if (!ownRun || !corners || !seg || !ownBodies.length) return null;
-    const lines = panelPartLines(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, penOf);
+    const lines = panelPartLines(ownRun, corners, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, flipped, penOf);
     return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies, ...(lines.length ? { lines } : {}) };
   });
 
@@ -3765,28 +3765,28 @@ export function centroid(ring: readonly Pt[]): Pt {
 /** The plan rectangle from `corner` along `dir` for `a` and across it (along `n`) for `b`. */
 /**
  * A curtain wall panel made by its own library part (a CW Window), in the project, mm: the part draws in its
- * panel's plane, x along the panel from its lower corner the curtain wall runs from, y up, z square to it,
- * from the curtain wall's reference line toward the panel (Jooste's windows then reach from the panel's own
- * point, 39 mm behind its plane, to 15 mm in front, on walls drawn either way). Its panel's corners are
- * absolute metres; `from` and `along` are the segment's start and direction in plan. Empty for a panel that
- * isn't upright or has no bottom edge.
+ * panel's plane, x along the panel from its lower corner the curtain wall runs from, y up, z square to it, toward
+ * the back of the curtain wall (Jooste's windows then stand as Archicad's sections draw them: their glass from 10 mm
+ * behind the reference line to 6 in front, their sashes from 20 behind to 40 in front). Its panel's corners are
+ * absolute metres; `along` is the segment's direction in plan, and its front is to the left of that, or to the right
+ * where the curtain wall is `flipped`. Empty for a panel that isn't upright or has no bottom edge.
  */
-export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, look: SurfaceLook): Body[] {
-  const frame = panelFrame(polygon, from, along);
+export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, polygon: readonly { x: number; y: number; z: number }[], along: { x: number; y: number }, flipped: boolean, look: SurfaceLook): Body[] {
+  const frame = panelFrame(polygon, along, flipped);
   if (!frame) return [];
   const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
   return partBodies({ bodies, materials: run.materials }, frame, look);
 }
 
 /** The lines a curtain wall panel's part drew in 3D, turned as its bodies are (panelPartBodies). */
-export function panelPartLines(run: Pick<PartRun, "wires">, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, pen: PlanLook["pen"]): BodyLine[] {
+export function panelPartLines(run: Pick<PartRun, "wires">, polygon: readonly { x: number; y: number; z: number }[], along: { x: number; y: number }, flipped: boolean, pen: PlanLook["pen"]): BodyLine[] {
   if (!run.wires?.length) return [];
-  const frame = panelFrame(polygon, from, along);
+  const frame = panelFrame(polygon, along, flipped);
   return frame ? partLines({ wires: run.wires.map((w) => ({ pen: w.pen, pts: w.pts.map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }, frame, pen) : [];
 }
 
 /** The frame panelPartBodies stands a panel's part in: x along the panel's bottom edge, y square to it; null for a panel that isn't upright or has no bottom edge. */
-function panelFrame(polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }): PartFrame | null {
+function panelFrame(polygon: readonly { x: number; y: number; z: number }[], along: { x: number; y: number }, flipped: boolean): PartFrame | null {
   const zs = polygon.map((p) => p.z);
   const low = Math.min(...zs);
   const bottom = polygon.filter((p) => p.z - low < 1e-3);
@@ -3803,12 +3803,9 @@ function panelFrame(polygon: readonly { x: number; y: number; z: number }[], fro
   const x: [number, number] = [(b.x - a.x) / len, (b.y - a.y) / len];
   // upright: every corner on the vertical plane through its bottom edge
   if (polygon.some((p) => Math.abs((p.x - a.x) * x[1] - (p.y - a.y) * x[0]) > 0.01)) return null;
-  // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the
-  // segment's reference line to the panel (the left of x when the panel is on the line); the faces are turned
-  // back to front for the swap
-  const left: [number, number] = [-x[1], x[0]];
-  const off = (a.x - from.x) * left[0] + (a.y - from.y) * left[1];
-  const y: [number, number] = off < -1e-3 ? [-left[0], -left[1]] : left;
+  // the part's y (up) becomes the frame's z and its z (square to the panel, to the back) the frame's y; the faces are
+  // turned back to front for the swap
+  const y: [number, number] = flipped ? [-x[1], x[0]] : [x[1], -x[0]];
   return { o: [a.x * M, a.y * M, a.z * M], x, y };
 }
 

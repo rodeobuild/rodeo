@@ -884,18 +884,19 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   check(extent(bay) === "-0.03,0.05,0,0.3" && bay!.every((p) => near(p.y, 0)) && !!flat && flat.every((p) => near(p.z, 2)) && bent === null, `a panel whose frames don't close is the rectangle they span, in their plane (${extent(bay)}; level ${!!flat}; bent ${bent})`);
 }
 {
-  // a CW Window's leaf, drawn in its panel's plane (x along, y up, its back 40 mm behind): on a panel 35 mm to the
-  // left of a segment running +x, and the same panel on a segment drawn the other way
+  // a CW Window's leaf, drawn in its panel's plane (x along, y up, z to the back: its face 40 mm in front): on a curtain
+  // wall running +x with its front to the left, one with its front to the right, and one drawn the other way
   const run = { bodies: [{ closed: false, faces: [{ material: 1, pts: [[0, 0, -0.04], [0.6, 0, -0.04], [0.6, 1.45, -0.04], [0, 1.45, -0.04]] as [number, number, number][] }] }] };
   const panel = [{ x: 0.6, y: 0.035, z: 1 }, { x: 0, y: 0.035, z: 1 }, { x: 0, y: 0.035, z: 2.45 }, { x: 0.6, y: 0.035, z: 2.45 }];
   const span = (b: ReturnType<typeof panelPartBodies>) => {
     const v = b.flatMap((x) => facesOf(x).flat());
     return [0, 1, 2].map((k) => v.filter((_, i) => i % 3 === k)).map((a) => `${Math.round(Math.min(...a))}..${Math.round(Math.max(...a))}`).join(" ");
   };
-  const ahead = span(panelPartBodies(run, panel, { x: 0, y: 0 }, { x: 1, y: 0 }, () => ({})));
-  const back = span(panelPartBodies(run, panel, { x: 1, y: 0 }, { x: -1, y: 0 }, () => ({})));
-  const sloped = panelPartBodies(run, [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }, { x: 0, y: 1, z: 1 }], { x: 0, y: 0 }, { x: 1, y: 0 }, () => ({}));
-  check(ahead === "0..600 -5..-5 1000..2450" && back === ahead && !sloped.length, `a curtain wall panel's own part stands in its panel, its depth from the wall's line toward the panel, whichever way the wall runs; a sloped panel is left plain (${ahead}; ${back})`);
+  const ahead = span(panelPartBodies(run, panel, { x: 1, y: 0 }, false, () => ({})));
+  const flipped = span(panelPartBodies(run, panel, { x: 1, y: 0 }, true, () => ({})));
+  const back = span(panelPartBodies(run, panel, { x: -1, y: 0 }, false, () => ({})));
+  const sloped = panelPartBodies(run, [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }, { x: 0, y: 1, z: 1 }], { x: 1, y: 0 }, false, () => ({}));
+  check(ahead === "0..600 75..75 1000..2450" && flipped === "0..600 -5..-5 1000..2450" && back === flipped && !sloped.length, `a curtain wall panel's own part stands in its panel facing the wall's front, whichever way the wall runs; a sloped panel is left plain (${ahead}; ${flipped}; ${back})`);
 }
 {
   // a window cut through a leaning wall: 4 m long, 200 thick, 3 m high, leaning 600 over its height; a 1 × 1.2 m hole

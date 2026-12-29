@@ -1,5 +1,5 @@
 //! structure.ts's curtain walls (../../src/structure.ts, readCurtainWall and its helpers: readCWSegment, readCWSegment21,
-//! frameBox, section21, nearestSegment, framePlane, frameAxes, toSegment, listedGuids, meet, joinCollinear, panelPolygon),
+//! frameBox, acrossAndAlong, sectionAbout, nearestSegment, framePlane, frameAxes, toSegment, listedGuids, meet, joinCollinear, panelPolygon),
 //! step for step, on structure.rs's framework. A curtain wall's axis the TypeScript would leave undefined (a frame with no
 //! axis candidates) is handed to the TypeScript (`to_typescript`), so the module never guesses a value there.
 
@@ -38,7 +38,7 @@ pub struct CwSegment {
     pub end: P3,
 }
 
-/// A frame's section: width across the face and the depth range.
+/// A frame's section: width across the face and the depth range from its axis (in a FrameBox as stored, its front to the left).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSection {
     pub width: f64,
@@ -127,11 +127,7 @@ pub fn frame_box(d: &[u8]) -> R<Option<FrameBox>> {
     let curtain21 = f.version == 21;
     let body = if curtain21 { u32(d, f.end - 59) != 0 } else { u32(d, f.end - 59) == 3 };
     let section = if ok {
-        Some(if curtain21 {
-            FrameSection { width: s[0] + s[1], depth_from: -s[3], depth_to: s[2] }
-        } else {
-            FrameSection { width: s[0] + s[1], depth_from: s[2], depth_to: s[3] }
-        })
+        Some(FrameSection { width: s[0] + s[1], depth_from: -s[2], depth_to: s[3] })
     } else {
         None
     };
@@ -143,22 +139,35 @@ pub fn frame_box(d: &[u8]) -> R<Option<FrameBox>> {
     }))
 }
 
-/// section21: an Archicad 21 frame's section from its box and its axis, across the segment's normal.
-fn section_21(b: &FrameBox, seg: Option<&CwSegment>, axis: &Line3) -> Option<FrameSection> {
-    let b_section = b.section?;
-    let seg = seg?;
-    let dx = seg.end.x - seg.begin.x;
-    let dy = seg.end.y - seg.begin.y;
-    let len = js::hypot2(dx, dy);
-    if len < 1e-9 {
+/// acrossAndAlong: a body box's depth across an upright segment and its run along it, (nx, ny) the segment's normal.
+fn across_and_along(b: &FrameBox, n_x: f64, n_y: f64) -> (f64, f64) {
+    let x = b.bounds.max.x - b.bounds.min.x;
+    let y = b.bounds.max.y - b.bounds.min.y;
+    let nx = n_x.abs();
+    let ny = n_y.abs();
+    let turn = nx * nx - ny * ny;
+    if turn.abs() >= 0.1 {
+        return ((x * nx - y * ny) / turn, (y * nx - x * ny) / turn);
+    }
+    let depth = b.section.map_or(0.0, |s| s.depth_to - s.depth_from);
+    (depth, js::max(0.0, x - nx * depth) * ny + js::max(0.0, y - ny * depth) * nx)
+}
+
+/// sectionAbout: a frame's section where its body stands, along the normal to its segment's left.
+fn section_about(b: &FrameBox, p: &Plane, axis: &Line3, seg: Option<&CwSegment>, flipped: bool) -> Option<FrameSection> {
+    let section = b.section?;
+    if b.curtain21 && seg.is_none() {
         return None;
     }
-    let n = P3 { x: -dy / len, y: dx / len, z: 0.0 };
-    let (min, max) = (b.bounds.min, b.bounds.max);
-    let lo = js::min(n.x * min.x, n.x * max.x) + js::min(n.y * min.y, n.y * max.y);
-    let hi = js::max(n.x * min.x, n.x * max.x) + js::max(n.y * min.y, n.y * max.y);
-    let a = n.x * axis.begin.x + n.y * axis.begin.y;
-    Some(FrameSection { width: b_section.width, depth_from: lo - a, depth_to: hi - a })
+    if !b.body || seg.is_none() || p.n.z != 0.0 {
+        return Some(if flipped { FrameSection { width: section.width, depth_from: -section.depth_to, depth_to: -section.depth_from } } else { section });
+    }
+    // the plane's normal is to the segment's right
+    let (nx, ny) = (-p.n.x, -p.n.y);
+    let (depth, _) = across_and_along(b, nx, ny);
+    let c = centre(&b.bounds);
+    let middle = nx * (c.x - axis.begin.x) + ny * (c.y - axis.begin.y);
+    Some(FrameSection { width: section.width, depth_from: middle - depth / 2.0, depth_to: middle + depth / 2.0 })
 }
 
 /// nearestSegment: the segment whose plan line is nearest to a point in plan (the first one of the least distance).
@@ -187,7 +196,7 @@ fn nearest_segment(segments: &[CwSegment], c: (f64, f64)) -> Option<usize> {
 }
 
 /// framePlane: the plane a segment's frames lie in (u along the segment, v across it, n the normal, at the frames' mean depth).
-fn frame_plane(seg: Option<&CwSegment>, frames: &[FrameBox], on_line: bool) -> Plane {
+fn frame_plane(seg: Option<&CwSegment>, frames: &[FrameBox]) -> Plane {
     let u = seg.and_then(|s| unit(sub(s.end, s.begin))).unwrap_or(P3 { x: 1.0, y: 0.0, z: 0.0 });
     let e1 = unit(P3 { x: -u.x * u.z, y: -u.y * u.z, z: 1.0 - u.z * u.z }).unwrap_or(P3 { x: 0.0, y: 1.0, z: 0.0 });
     let e2 = cross(u, e1);
@@ -216,10 +225,9 @@ fn frame_plane(seg: Option<&CwSegment>, frames: &[FrameBox], on_line: bool) -> P
     }
     let n = cross(u, v);
     let lines: Vec<P3> = frames.iter().filter(|f| !f.body).map(|f| centre(&f.bounds)).collect();
-    if on_line {
-        if let Some(s) = seg {
-            return Plane { u, v, n, at: dot(s.begin, n) };
-        }
+    // an upright segment whose frames are all bodies: its plane is on its reference line
+    if let (true, Some(s)) = (lines.is_empty() && n.z == 0.0, seg) {
+        return Plane { u, v, n, at: dot(s.begin, n) };
     }
     let depth: &[P3] = if !lines.is_empty() { &lines } else { &pts };
     let at = if depth.is_empty() { 0.0 } else { depth.iter().fold(0.0, |s, p| s + dot(*p, n)) / depth.len() as f64 };
@@ -243,8 +251,22 @@ fn frame_axes(b: &FrameBox, p: &Plane) -> Vec<Line3> {
     let line = |dir: P3, length: f64| -> Line3 {
         Line3 { begin: on_plane(along3(c, dir, -length / 2.0)), end: on_plane(along3(c, dir, length / 2.0)) }
     };
-    if best.2 <= slack {
-        return vec![line(best.0, best.1)];
+    match (b.section, b.body && p.n.z == 0.0 && p.u.z == 0.0) {
+        (Some(s), true) => {
+            // a body on an upright segment: its box's height is its own width when it is level, its run along the segment when
+            // it is upright; its depth, which can be many times the width, has no say in either
+            let (_, run) = across_and_along(b, p.n.x, p.n.y);
+            let level = (e.z - s.width).abs();
+            let upright = (run - s.width).abs();
+            if js::min(level, upright) <= s.width / 2.0 + 0.02 {
+                return vec![if level <= upright { line(p.u, run) } else { line(P3 { x: 0.0, y: 0.0, z: 1.0 }, e.z) }];
+            }
+        }
+        _ => {
+            if best.2 <= slack {
+                return vec![line(best.0, best.1)];
+            }
+        }
     }
     // a body box is the axis's box grown by the section across it (in the plane) and through the depth
     let width = b.section.map_or(0.0, |s| s.width);
@@ -509,13 +531,15 @@ fn axis_value(l: &Line3) -> Value {
 pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Problems) -> R<Option<Value>> {
     let Some(f) = frame_of_curtain(d) else { return Ok(None) };
     // Archicad 21's header is read where its chain ends (curtainHeader21); the others' follows an element block
-    let (layer, story, id) = if f.version == 21 {
+    let (layer, story, id, flipped) = if f.version == 21 {
         let h = construction::curtain_header_21(d, f.at)?;
-        (h.layer, h.story, h.id)
+        (h.layer, h.story, h.id, false)
     } else {
         let Some((start, _)) = element_start(d, &f, false) else { return Ok(None) };
         let Some(h) = header_at(d, start, f.end, f.version, 1) else { return Ok(None) };
-        (h.layer, h.story, h.id)
+        // after the ID: a u32, an f64 and which side of its reference line its front is on
+        let flipped = h.end + 12 < f.end && byte(d, h.end + 12) == 1;
+        (h.layer, h.story, h.id, flipped)
     };
     let links = links_of(d);
     let mut segments: Vec<CwSegment> = Vec::new();
@@ -594,7 +618,7 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
     }
     let plane_by_seg: HashMap<Option<Guid>, Plane> = own_by_seg
         .iter()
-        .map(|(key, own)| (*key, frame_plane(key.and_then(|k| segment_of(&k)), own, f.version == 21)))
+        .map(|(key, own)| (*key, frame_plane(key.and_then(|k| segment_of(&k)), own)))
         .collect();
     // every key is the segment of a box (the candidates below ask for those only)
     let plane_of = |key: Option<Guid>| -> Plane { plane_by_seg[&key] };
@@ -658,16 +682,9 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
         let template = linked_first(&links_of(fo), &LINK_FRAME_TEMPLATE, true);
         let seg = seg_guid_of(g).and_then(|s| segment_of(&s));
         let Some(axis) = axis_of(g) else { return Err(to_typescript("a curtain wall frame with no axis")) };
-        let section = if b.curtain21 {
-            match section_21(b, seg, &axis) {
-                Some(s) => Obj::new().set("width", s.width).set("depthFrom", s.depth_from).set("depthTo", s.depth_to).into(),
-                None => Value::Null,
-            }
-        } else {
-            match b.section {
-                Some(s) => Obj::new().set("width", s.width).set("depthFrom", s.depth_from).set("depthTo", s.depth_to).into(),
-                None => Value::Null,
-            }
+        let section = match section_about(b, &plane_of(seg_guid_of(g)), &axis, seg, flipped) {
+            Some(s) => Obj::new().set("width", s.width).set("depthFrom", s.depth_from).set("depthTo", s.depth_to).into(),
+            None => Value::Null,
         };
         frames_out.push(
             Obj::new()
@@ -707,6 +724,7 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
             .set("layer", layer as f64)
             .set("id", text_value(&id))
             .set("floor", text_or_null(floor_of(&links)))
+            .set("flipped", flipped)
             .set("segments", Value::Arr(segments.iter().map(cw_segment_value).collect()))
             .set("frames", Value::Arr(frames_out))
             .set("panels", Value::Arr(panels_out))

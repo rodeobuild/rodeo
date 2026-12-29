@@ -424,8 +424,8 @@ fn polygon(points: Value, closed: bool) -> Value {
 }
 
 /// archicadCurtainWalls' ownPanel (building_placed.rs's own_panel_object): the setup, the library part, its panel's corners (file
-/// units; None when none), the panel's segment and the storey. Its object, or None to draw the panel plainly.
-pub(crate) type OwnPanel<'f> = dyn FnMut(&mut Setup, &Value, Option<&[[f64; 3]]>, &Value, &Value) -> R<Option<Value>> + 'f;
+/// units; None when none), the panel's segment, whether the curtain wall is flipped, and the storey. Its object, or None to draw the panel plainly.
+pub(crate) type OwnPanel<'f> = dyn FnMut(&mut Setup, &Value, Option<&[[f64; 3]]>, &Value, bool, &Value) -> R<Option<Value>> + 'f;
 
 /// A part's parameter of a name (the first one's value), undefined for none: read from the part's own list, not the whole of it.
 fn part_param(part: &Value, table: &PartTable, name: &str) -> Value {
@@ -679,7 +679,7 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &Key
             let seg: &Value = segments.get(&seg_guid).filter(|s| truthy(s)).unwrap_or(first_segment);
             // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
             if let Some(own) = own {
-                if let Some(made) = own_panel(setup, own, corners.as_deref(), seg, &storey)? {
+                if let Some(made) = own_panel(setup, own, corners.as_deref(), seg, truthy(cw.get("flipped")), &storey)? {
                     objects.push(made);
                     drawn.push(own.get("guid").clone());
                     continue;
@@ -753,7 +753,7 @@ pub fn frame_stages(setup: &mut Setup, structure: &Value, profiles: &Value, obje
 /// The curtain walls stage for the probes (operations 337 and 470): `own_parts` are the library parts of the frames and panels
 /// (an input's records, each with its `owner` and `params`), and none of the panels' parts makes its own (`ownPanel` answers null).
 pub(crate) fn curtain_walls_probe(setup: &mut Setup, st: &Value, own_parts: &[Value], objects: &mut Vec<Value>) -> R<()> {
-    let mut none = |_: &mut Setup, _: &Value, _: Option<&[[f64; 3]]>, _: &Value, _: &Value| -> R<Option<Value>> { Ok(None) };
+    let mut none = |_: &mut Setup, _: &Value, _: Option<&[[f64; 3]]>, _: &Value, _: bool, _: &Value| -> R<Option<Value>> { Ok(None) };
     curtain_walls_stage(setup, st, &curtain_parts(own_parts), &PartTable::default(), &mut none, objects)?;
     Ok(())
 }

@@ -723,7 +723,7 @@ function matrixProject(v: number, rep: number): Map<string, ArchicadObject[]> {
   put(structure.CLASS.columnSegment, colSeg, madeObject(structure.CLASS.columnSegment, v, body(), [[0x12, structure.LINK.columnSegment, [col]]]));
   const cw = mg();
   const cwSeg = mg();
-  put(structure.CLASS.curtainWall, cw, madeObject(structure.CLASS.curtainWall, v, dress(zeroes(16), ["CW-1"], 5, 1), [[0x12, structure.LINK.floor, [floor]], [0x01, structure.LINK.cwSegments, [cwSeg]]]));
+  put(structure.CLASS.curtainWall, cw, madeObject(structure.CLASS.curtainWall, v, dress([...zeroes(12), rep % 2, 0, 0, 0], ["CW-1"], 5, 1), [[0x12, structure.LINK.floor, [floor]], [0x01, structure.LINK.cwSegments, [cwSeg]]]));
   put(structure.CLASS.cwSegment, cwSeg, madeObject(structure.CLASS.cwSegment, v, body(), [[0x12, structure.LINK.cwSegments, [cw]]]));
   const stair = mg();
   const treads = [mg(), mg()];
