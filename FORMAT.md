@@ -2395,9 +2395,12 @@ axes, which agrees only for an unturned polygon with no offset: floors came
 out as streaks.
 
 How openvwx draws each kind is its own reading (the sources name the kinds
-and their settings, not the arithmetic): see `texcoords.ts`. Two things in it
-are measured from real drawings. A plane on a 3D polygon is laid in the
-polygon's own frame (below). And Surface UV on a level face runs from the far
+and their settings, not the arithmetic): see `texcoords.ts`. Three things in it
+are measured from real drawings. A plane follows key 7 (above). A Perimeter's
+heights are measured from the object's top: an image taller than its wall
+lines up with the wall's top and runs out at the bottom in Vectorworks' own
+render (one private sample; a wall with surface UV starts at the bottom in
+the same render). And Surface UV on a level face runs from the far
 side of the object's box: eight thin panel extrudes of one drawing each hold
 an image as wide as the panel, flipped, with an offset of the image's width,
 which reads the right way round only if the unflipped coordinate runs from

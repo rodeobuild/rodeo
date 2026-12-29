@@ -622,10 +622,10 @@ function sideTris(tris: Float64Array): number[] {
   for (let t = 0; t < P.length / 9; t++) {
     if (isCap(P, t)) continue;
     for (let k = 0; k < 3; k++) {
-      if (!near(uvO[6 * t + 2 * k] + perimUv[6 * t + 2 * k], round, 1e-9) || uvO[6 * t + 2 * k + 1] !== perimUv[6 * t + 2 * k + 1]) sidesOk = false;
+      if (!near(uvO[6 * t + 2 * k] + perimUv[6 * t + 2 * k], round, 1e-9) || !near(uvO[6 * t + 2 * k + 1], perimUv[6 * t + 2 * k + 1] + H / 500, 1e-9)) sidesOk = false;
     }
   }
-  check(sidesOk, "surfaceUV outline on a 64-sided prism: the sides run round the whole loop as perimeter's do, the other way");
+  check(sidesOk, "surfaceUV outline on a 64-sided prism: the sides run round the whole loop as perimeter's do, the other way, with heights from the bottom where perimeter's are from the top");
   const pAll = seamFree(P, uvO, sideSet, lowestXY(pts));
   check(pAll.continuous && near(pAll.spanAtSeam, (N * 2 * R * Math.sin(Math.PI / N)) / 1000, 1e-9),
     "surfaceUV outline on a 64-sided prism: u is continuous at every shared vertical edge, and the seam runs to the outline's whole length");
@@ -746,9 +746,18 @@ function sideTris(tris: Float64Array): number[] {
   let vOk = true;
   for (const t of sides) for (let k = 0; k < 3; k++) {
     const z = P[9 * t + 3 * k + 2];
-    if (!near(uv[6 * t + 2 * k + 1], z / 500, 1e-9)) vOk = false;
+    if (!near(uv[6 * t + 2 * k + 1], (z - Hh) / 500, 1e-9)) vOk = false;
   }
-  check(vOk, "perimeter: v = z / height runs 0..h on the sides");
+  check(vOk, "perimeter: v = (z − top) / height on the sides, 0 at the object's top");
+  // a graphic a little taller than its wall lines up with the wall's top, and runs out at the bottom
+  const tall = mapUvs(P, spec({ mapType: "perimeter", imageSize: 2050, aspect: 1 }));
+  let topOk = true;
+  for (const t of sides) for (let k = 0; k < 3; k++) {
+    const z = P[9 * t + 3 * k + 2];
+    const shown = z === Hh ? 1 : 50 / 2050;
+    if (!near(tall[6 * t + 2 * k + 1] + 1, shown, 1e-9)) topOk = false;
+  }
+  check(topOk, "perimeter: an image 50 mm taller than the object shows its top edge at the object's top and loses 50 mm at the bottom");
   let capsOk = true;
   let caps = 0;
   for (let t = 0; t < P.length / 9; t++) {

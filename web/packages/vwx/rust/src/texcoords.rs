@@ -124,14 +124,14 @@ pub fn map_uvs(tris: &[f64], spec: &MapSpec) -> Vec<f64> {
         "autoPlane" => auto_plane_into(&src, n, spec.longest_edge, lo, &pl, &mut out, None),
         "surfaceUV" => {
             if spec.outline {
-                perimeter_into(&src, n, false, lo, &pl, &mut out, Some(hi), true);
+                perimeter_into(&src, n, false, lo, lo[2], &pl, &mut out, Some(hi), true);
             } else {
                 auto_plane_into(&src, n, false, lo, &pl, &mut out, Some(hi));
             }
         }
         "cylinder" => radial_into(&src, n, &frame_of(spec), spec.radius, false, &pl, &mut out),
         "sphere" => radial_into(&src, n, &frame_of(spec), spec.radius, true, &pl, &mut out),
-        "perimeter" => perimeter_into(&src, n, spec.longest_edge, lo, &pl, &mut out, None, false),
+        "perimeter" => perimeter_into(&src, n, spec.longest_edge, lo, hi[2], &pl, &mut out, None, false),
         _ => {}
     }
     for v in out.iter_mut() {
@@ -610,19 +610,18 @@ fn auto_plane_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Plac
     }
 }
 
-/// Perimeter: sides take their arc length along the outline across and z above the lower corner up; caps and any other
-/// triangle take autoPlane's coordinates.
+/// Perimeter: sides take their arc length along the outline across and z above `base` up (the object's top for perimeter,
+/// its bottom for surface UV's sides); caps and any other triangle take autoPlane's coordinates.
 #[allow(clippy::too_many_arguments)]
-fn perimeter_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], pl: &Placement, out: &mut [f64], hi: Option<[f64; 3]>, smooth_only: bool) {
+fn perimeter_into(src: &[f64], n: usize, longest: bool, lo: [f64; 3], base: f64, pl: &Placement, out: &mut [f64], hi: Option<[f64; 3]>, smooth_only: bool) {
     auto_plane_into(src, n, longest, lo, pl, out, hi);
     let dist = perimeter_distances(src, smooth_only);
-    let lz = lo[2];
     for t in 0..n {
         if !dist[3 * t].is_finite() || !dist[3 * t + 1].is_finite() || !dist[3 * t + 2].is_finite() {
             continue;
         }
         for k in 0..3 {
-            put(out, 6 * t + 2 * k, dist[3 * t + k], src[9 * t + 3 * k + 2] - lz, pl);
+            put(out, 6 * t + 2 * k, dist[3 * t + k], src[9 * t + 3 * k + 2] - base, pl);
         }
     }
 }

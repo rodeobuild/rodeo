@@ -36,7 +36,7 @@ export interface MapSpec {
   aspect: number;
   /** the lower corner autoPlane, surfaceUV and perimeter measure from (their z origin and caps too); when absent, the least x, y and z of the triangles */
   boxMin?: readonly [number, number, number];
-  /** the upper corner of the object's box (greatest x, y and z), used by surfaceUV on level faces; when absent, the greatest of `tris` */
+  /** the upper corner of the object's box (greatest x, y and z), used by surfaceUV on level faces and by perimeter, which measures heights from the top; when absent, the greatest of `tris` */
   boxMax?: readonly [number, number, number];
   /** surfaceUV only: faces standing on the object's outline (an extrude's sides) take their distance along the outline across and their height up, as perimeter's sides do; level faces and other faces keep surfaceUV's own rules */
   outline?: boolean;
@@ -103,7 +103,7 @@ export function mapUvsTs(tris: Float64Array, spec: MapSpec): Float64Array {
       autoPlaneInto(src, n, spec.longestEdge, lo, pl, out);
       break;
     case "surfaceUV":
-      if (spec.outline) perimeterInto(src, n, false, lo, pl, out, hi, true);
+      if (spec.outline) perimeterInto(src, n, false, lo, lo[2], pl, out, hi, true);
       else autoPlaneInto(src, n, false, lo, pl, out, hi);
       break;
     case "cylinder":
@@ -113,7 +113,7 @@ export function mapUvsTs(tris: Float64Array, spec: MapSpec): Float64Array {
       radialInto(src, n, frameOf(spec), spec.radius, true, pl, out);
       break;
     case "perimeter":
-      perimeterInto(src, n, spec.longestEdge, lo, pl, out);
+      perimeterInto(src, n, spec.longestEdge, lo, hi[2], pl, out);
       break;
   }
   for (let j = 0; j < out.length; j++) if (!Number.isFinite(out[j])) out[j] = 0;
@@ -539,17 +539,18 @@ function autoPlaneInto(src: Float64Array, n: number, longest: boolean, lo: [numb
 }
 
 /**
- * Perimeter: sides take their arc length along the outline (perimeterDistances) across and z above
- * the lower corner up; caps and any other triangle take autoPlane's coordinates.
+ * Perimeter: sides take their arc length along the outline (perimeterDistances) across and z above `base`
+ * up; caps and any other triangle take autoPlane's coordinates. A perimeter mapping's base is the object's top, so an
+ * image taller than the object lines up with its top and runs out at the bottom (measured on a wall graphic in
+ * Vectorworks' own render); surface UV's sides start at the bottom.
  */
-function perimeterInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], pl: Placement, out: Float64Array, hi?: [number, number, number], smoothOnly = false): void {
+function perimeterInto(src: Float64Array, n: number, longest: boolean, lo: [number, number, number], base: number, pl: Placement, out: Float64Array, hi?: [number, number, number], smoothOnly = false): void {
   autoPlaneInto(src, n, longest, lo, pl, out, hi);
   const dist = perimeterDistancesTs(src, smoothOnly);
-  const lz = lo[2];
   for (let t = 0; t < n; t++) {
     if (!Number.isFinite(dist[3 * t]) || !Number.isFinite(dist[3 * t + 1]) || !Number.isFinite(dist[3 * t + 2])) continue;
     for (let k = 0; k < 3; k++) {
-      put(out, 6 * t + 2 * k, dist[3 * t + k], src[9 * t + 3 * k + 2] - lz, pl);
+      put(out, 6 * t + 2 * k, dist[3 * t + k], src[9 * t + 3 * k + 2] - base, pl);
     }
   }
 }
