@@ -664,9 +664,12 @@ function isUsed(form: Form, f: Format): boolean {
   return look(form.document) || look(form.layers);
 }
 
+/** Whether a record may be a slab of Rodeo's saved as Vectorworks' own: a quick look, before the drawing is read for them. */
+export const isSavedSlab = (d: Uint8Array): boolean => d[0x19] === PLUGIN && d.length >= PLUGIN_MATRIX + 0x80 && u16(d, NUMBER) === SLAB_NUMBER && maker(d) !== "vectorworks";
+
 /** The records of a drawing with the slabs saved from Rodeo as Rodeo's own again; null when it has none. */
 export function restoreSlabs(header: Uint8Array, records: readonly Uint8Array[]): Uint8Array[] | null {
-  if (!records.some((d) => d[0x19] === PLUGIN && d.length >= PLUGIN_MATRIX + 0x80 && u16(d, NUMBER) === SLAB_NUMBER && maker(d) !== "vectorworks")) return null;
+  if (!records.some(isSavedSlab)) return null;
   const year = fileYear(header);
   if (year === null || year < OLDEST) return null;
   // a drawing without Rodeo's data record has none of its slabs

@@ -11,8 +11,8 @@ import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { settleOnOpen } from "./activeLayer.ts";
-import { restoreCameras } from "./formCameras.ts";
-import { restoreSlabs } from "./formSlabs.ts";
+import { isSavedCamera, restoreCameras } from "./formCameras.ts";
+import { isSavedSlab, restoreSlabs } from "./formSlabs.ts";
 import { vectorworksForm } from "./vectorworksForm.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
@@ -1567,12 +1567,15 @@ export class Model implements VwxDocument {
       if (c.runs) noteRuns(this.dataList.chunkArrays(), c.runs);
     }
     settleOnOpen(this.dataList);
-    // the slabs and cameras a save made Vectorworks' own (vectorworksForm) are Rodeo's again
-    for (const restore of [() => restoreSlabs(this.header, this.datas), () => restoreCameras(this.datas)]) {
-      const restored = restore();
-      if (!restored) continue;
-      this.firstRecs = null;
-      this.datas = restored;
+    // the slabs and cameras a save made Vectorworks' own (vectorworksForm) are Rodeo's again. A big drawing's records are
+    // looked at where they are, and listed in one piece only when it has one
+    if (this.dataList.chunkArrays().some((c) => c.some((d) => isSavedSlab(d) || isSavedCamera(d)))) {
+      for (const restore of [() => restoreSlabs(this.header, this.datas), () => restoreCameras(this.datas)]) {
+        const restored = restore();
+        if (!restored) continue;
+        this.firstRecs = null;
+        this.datas = restored;
+      }
     }
     this.rebuild();
   }

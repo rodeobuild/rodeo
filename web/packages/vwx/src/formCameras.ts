@@ -150,15 +150,17 @@ function complete(object: FormNode, name: string, at: number, scale: number): vo
   object.members = [...object.members, ...made];
 }
 
+/** Whether a record may be a camera of Rodeo's saved with its locus and name: a quick look, before the drawing is read for them. */
+export const isSavedCamera = (d: Uint8Array): boolean => d[0x19] === PLUGIN && d.length > PLACED && u16(d, NUMBER) === CAMERA_NUMBER && maker(d) !== "vectorworks";
+
 /** The records of a drawing with what `complete` put in its cameras taken off; null when there is none. */
 export function restoreCameras(records: readonly Uint8Array[]): Uint8Array[] | null {
-  const isOurs = (d: Uint8Array): boolean => d[0x19] === PLUGIN && d.length > PLACED && u16(d, NUMBER) === CAMERA_NUMBER && maker(d) !== "vectorworks";
-  if (!records.some(isOurs)) return null;
+  if (!records.some(isSavedCamera)) return null;
   const form = readForm(records);
   if (!form) return null;
   let some = false;
   all(form, (n) => {
-    if (!isOurs(n.data)) return;
+    if (!isSavedCamera(n.data)) return;
     const put = [LOCUS_OF, NAME_OF].map((k) => {
       const d = new Uint8Array(GUID + 16);
       guidFrom(d, n.data, k);
