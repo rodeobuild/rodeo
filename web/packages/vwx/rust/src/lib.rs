@@ -592,6 +592,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
                 .set("createdWith", head.created_with)
                 .set("savedWith", head.saved_with)
                 .set("build", head.build as f64)
+                .set("sized", head.sized)
                 .into()
         }
         47 => Value::Bool(container::has_signature(bytes_arg(&input, 0)?)),

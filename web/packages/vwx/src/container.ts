@@ -7,14 +7,15 @@
 //   0x000c  u16be  length of the version field, then ASCII "VW<created> VW<saved>"
 //   0x003a  ASCII  "VectorWorks"
 //   0x0050  u32be  build number
-//   0x0054  u32be  total file size (rewritten on save)
-//   0x0058  u32be  unknown (preserved)
-//   0x005c  u32be  unknown (preserved)
+//   0x0054  u32be  total file size (rewritten on save; a file of 2 GB or more may not have it: SIZE_KEPT_BELOW)
+//   0x0058  u32be  where the preview picture is: the header's length + its offset in the record stream (preserved)
+//   0x005c  u32be  the preview picture's length (preserved)
 //   0x0060  ASCII  "BUILD: <n>"
 //   0x0094  ...    settings block (little-endian; starts with its own length)
 //   0x0094+len     body: repeated [u32le compressed size][raw Snappy block]
-//                  each block decompresses to <= 1 MiB; concatenated they form
-//                  the record stream (see records.ts)
+//                  each block decompresses to 1 MiB, or more for one long write of
+//                  Vectorworks' (24 MB seen), and the last to what is left; concatenated
+//                  they form the record stream (see records.ts)
 //
 // A body that is not Snappy chunks (the uncompressed records Vectorworks wrote before 2018: 2013's
 // narrow ones, 2016's and 2017's with 64-bit sizes) is read by legacy.ts, which also gives the
@@ -30,6 +31,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import { concat, readAscii, setU32, setU32be, setU64, u32, u32be, u64 } from "./bytes.ts";
+import { SIZE_KEPT_BELOW, sizeField } from "./fileSize.ts";
 import { CHECK_SPAN, ChunkTable, chunkSum, FileStream, HOLD_HEAD, HeldEntry, type HeldTable, type HoldPlan, Holder, TOKEN, expansion, heldPart } from "./held.ts";
 import { legacyHeader, type LegacyKind, type LegacyLayout, type LegacyRead, legacyRead, legacyStart, legacyStop, savedYear, slabs, unreadableMessage } from "./legacy.ts";
 import { header2020, is2020, record2020, stream2020 } from "./legacy2020.ts";
@@ -118,6 +120,8 @@ export interface Head {
   readonly createdWith: string;
   readonly savedWith: string;
   readonly build: number;
+  /** whether it names the file's size; one of 2 GB or more may not (fileSize.ts), and is then whole only if its chunks end where it does and its records where they do */
+  readonly sized: boolean;
 }
 
 /** A size in MB with one decimal, as the messages about a file's size show it. */
@@ -153,12 +157,47 @@ export function readHead(data: Uint8Array, size: number): Head {
   const versions = readAscii(data, 0x0e, 0x20).split(/\s+/).filter((s) => s.length > 0);
   const declared = u32be(data, FILE_SIZE_OFFSET);
   // a u32: a file of 4 GB or more can only keep the low 32 bits of its size there
-  if (declared !== size % 2 ** 32) {
+  const sized = declared === size % 2 ** 32;
+  if (!sized && size < SIZE_KEPT_BELOW) {
+    // too small to be any file's size, as only a file of 2 GB or more has been seen to have
+    if (declared < settingsOff + settingsLen) {
+      throw new Error(`this file looks cut short: it starts as one of over 2 GB does, but has ${mb(size)} MB. Copy or download it again.`);
+    }
     const sizes = `it should be ${mb(declared)} MB but has ${mb(size)} MB. Copy or download it again.`;
     // fewer bytes than the header says: cut off by a download or email limit; more: something was added to it
     throw new Error(declared > size ? `this file is cut short: ${sizes}` : `this file is longer than it should be: ${sizes}`);
   }
-  return { body: settingsOff + settingsLen, createdWith: versions[0] ?? "", savedWith: versions[1] ?? "", build: u32be(data, 0x50) };
+  return { body: settingsOff + settingsLen, createdWith: versions[0] ?? "", savedWith: versions[1] ?? "", build: u32be(data, 0x50), sized };
+}
+
+/**
+ * The error for a file that ends before its drawing does, or goes on after it, when its header couldn't say so (Head.sized):
+ * `end` is where the drawing in it ends, when that is known (ChunkWalk.last).
+ */
+function notWhole(size: number, end: number | null): Error {
+  return new Error(
+    end !== null && end < size
+      ? `this file is longer than it should be: the drawing in it ends at ${mb(end)} MB but it has ${mb(size)} MB. Copy or download it again.`
+      : `this file is cut short: it has ${mb(size)} MB and stops partway through the drawing. Copy or download it again.`,
+  );
+}
+
+/**
+ * Where the chunk that ends the stream ends: the first one that decodes to less than CHUNK_SIZE, as only the last does in
+ * all 364 public files of chunks. It isn't held to that; it tells bytes added after a drawing from one cut short.
+ */
+class ChunkWalk {
+  last: number | null = null;
+
+  /** Takes the chunk at `p` in `chunks`, which `at` is the file offset of. */
+  see(chunks: Uint8Array, p: number, at: number): void {
+    if (this.last !== null) return;
+    try {
+      if (blockLength(chunks, p + 4).size < CHUNK_SIZE) this.last = at + p + 4 + u32(chunks, p);
+    } catch {
+      // no size to read: decoding it says why
+    }
+  }
 }
 
 /** readContainerTs on a whole file: the module's when it is in use (container.rs), else this. */
@@ -168,21 +207,24 @@ export function readContainer(data: Uint8Array): Container {
 }
 
 export function readContainerTs(data: Uint8Array): Container {
-  const { body, createdWith, savedWith, build } = readHead(data, data.length);
+  const { body, createdWith, savedWith, build, sized } = readHead(data, data.length);
   const layout = legacyStart(data.subarray(body, body + 16));
   const older = olderRecords(layout, data.subarray(body), savedWith);
   if (older) {
     const { header, units } = legacyHeader(data.subarray(0, body));
     return { header, createdWith, savedWith, build, raw: concat(older.records), chunkCount: 0, units, converted: older.kind };
   }
+  const walk = new ChunkWalk();
   try {
     const parts: Uint8Array[] = [];
     let pos = body;
     let chunks = 0;
     while (pos < data.length) {
       const where = `${chunks} at ${hex(pos)}`;
+      if (!sized && pos + 4 + (pos + 4 > data.length ? 0 : u32(data, pos)) > data.length) throw notWhole(data.length, walk.last);
       if (pos + 4 > data.length) throw new Error(`bad chunk ${where}: truncated size prefix`);
       const csize = u32(data, pos);
+      if (!sized) walk.see(data, pos, 0);
       const res = safeDecompress(data, pos + 4, where);
       if (res.end !== pos + 4 + csize) throw new Error(`bad chunk ${where}: size mismatch`);
       parts.push(res.data);
@@ -206,7 +248,9 @@ export function readContainerTs(data: Uint8Array): Container {
       converted: null,
     };
   } catch (err) {
-    throw unreadable(err, savedWith, olderStop(layout, data.subarray(body)));
+    const stop = olderStop(layout, data.subarray(body));
+    if (!sized) throw unsized(err, data.length, walk, savedWith, stop);
+    throw unreadable(err, savedWith, stop?.why ?? null);
   }
 }
 
@@ -235,13 +279,25 @@ function unconverted(err: unknown, savedWith: string): unknown {
 }
 
 /**
+ * unreadable for a file whose header doesn't say its size (Head.sized): records that run past the end of the file, or a chunk
+ * that fails after the one that ends the stream (ChunkWalk), say that the file isn't whole. Anything else is as it was.
+ */
+function unsized(err: unknown, size: number, walk: ChunkWalk, savedWith: string, stop: OlderStop | null = null): unknown {
+  if (stop?.cut) return notWhole(size, null);
+  if (stop === null && walk.last !== null && walk.last < size && err instanceof Error && err.message.startsWith("bad chunk")) return notWhole(size, walk.last);
+  return unreadable(err, savedWith, stop?.why ?? null);
+}
+
+type OlderStop = NonNullable<ReturnType<typeof legacyStop>>;
+
+/**
  * Where a body that is older records (legacy.ts) stops reading as them: null when it doesn't start
  * as them, or not even its first record reads whole (a Snappy body can pass legacyStart's look at
  * its first bytes), so that the Snappy error stands.
  */
-function olderStop(layout: LegacyLayout | null, body: Uint8Array): string | null {
+function olderStop(layout: LegacyLayout | null, body: Uint8Array): OlderStop | null {
   const stop = layout ? legacyStop(layout, body) : null;
-  return stop && stop.read > 0 ? stop.why : null;
+  return stop && stop.read > 0 ? stop : null;
 }
 
 /**
@@ -253,7 +309,8 @@ function olderRecords(layout: LegacyLayout | null, body: Uint8Array, savedWith: 
   try {
     return legacyRead(layout, body, savedYear(savedWith));
   } catch (err) {
-    throw unconverted(err, savedWith);
+    const room = outOfRoom(err, body.length, savedWith);
+    throw room === err ? unconverted(err, savedWith) : room;
   }
 }
 
@@ -311,6 +368,9 @@ export interface StreamOptions {
   /** `src` again, after a read of it failed (a browser's file once it has changed on disk), for held parts */
   readonly refresh?: () => Promise<ByteSource | null>;
 }
+
+/** the most a Snappy block grows: three bytes that copy 64 */
+const SNAPPY_MOST = 22;
 
 /** how much of the file is read at once (whole chunks of it are decoded together) */
 const SLICE = 8 << 20;
@@ -391,21 +451,62 @@ export async function readContainerStream(src: ByteSource, options: StreamOption
   const head = readHead(start, size);
   if (head.body > start.length) start = await src.read(0, Math.min(size, head.body));
   const layout = legacyStart(await src.read(head.body, Math.min(size, head.body + 16)));
-  const older = layout ? await src.read(head.body, size) : null;
+  const older = layout ? await readBody(src, head) : null;
   const read = older ? olderRecords(layout, older, head.savedWith) : null;
   if (read) {
     const { header, units } = legacyHeader(start.subarray(0, head.body));
     return { header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records: read.records, runs: read.runs, chunkCount: 0, units, converted: read.kind, held: null };
   }
+  const walk = new ChunkWalk();
   try {
-    return await readChunks(src, options, start, head);
+    return await readChunks(src, options, start, head, walk);
   } catch (err) {
-    throw unreadable(err, head.savedWith, older ? olderStop(layout, older) : null);
+    const stop = older ? olderStop(layout, older) : null;
+    if (!head.sized) throw outOfRoom(unsized(err, size, walk, head.savedWith, stop), size);
+    throw outOfRoom(unreadable(err, head.savedWith, stop?.why ?? null), size);
   }
 }
 
-/** readContainerStream for a body of Snappy chunks: `start` is the file's first bytes, `head` its header. */
-async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8Array, head: Head): Promise<OpenedContainer> {
+/**
+ * The error when the browser hasn't the memory for the drawing (a RangeError of its own, which names no file): what is too
+ * big, and what to do, as it is no fault of the file's. `older` is the saved-with version of a file of older records, which
+ * can only be read whole. Any other error is passed on.
+ */
+function outOfRoom(err: unknown, size: number, older: string | null = null): unknown {
+  if (!(err instanceof RangeError) || !/alloc|memory|array length/i.test(err.message)) return err;
+  if (older === null) return new Error(`this browser hasn't the memory for a drawing this big (${mb(size)} MB). Close other drawings and tabs, then open it again.`);
+  return new Error(
+    `this browser hasn't the memory for this file (${mb(size)} MB): one from Vectorworks ${savedYear(older) ?? "2019 or before"} is read whole. Save it from Vectorworks 2021 or later, then open that.`,
+  );
+}
+
+/** a body of older records longer than this is read a piece at a time: browsers don't read a file of several GB in one go */
+const BODY_AT_ONCE = 1 << 30;
+const BODY_PIECE = 64 << 20;
+
+/**
+ * The whole body of a file of older records (legacy.ts), which are converted all together.
+ */
+async function readBody(src: ByteSource, head: Head): Promise<Uint8Array> {
+  const length = src.size - head.body;
+  if (length <= BODY_AT_ONCE) return src.read(head.body, src.size);
+  let body: Uint8Array;
+  try {
+    body = new Uint8Array(length);
+  } catch (err) {
+    throw outOfRoom(err, src.size, head.savedWith);
+  }
+  for (let at = 0; at < length; at += BODY_PIECE) {
+    body.set(await src.read(head.body + at, Math.min(src.size, head.body + at + BODY_PIECE)), at);
+  }
+  return body;
+}
+
+/**
+ * readContainerStream for a body of Snappy chunks: `start` is the file's first bytes, `head` its header. `walk` is told of
+ * each chunk of a file whose header doesn't say its size.
+ */
+async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8Array, head: Head, walk: ChunkWalk): Promise<OpenedContainer> {
   const { signal, onProgress } = options;
   const inflate: Inflate = options.inflate ?? (async (chunks, first, at) => inflateChunks(chunks, first, at));
   const ahead = Math.max(1, options.ahead ?? 1);
@@ -419,7 +520,7 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
   const table = options.hold && !older ? new ChunkTable() : null;
   const stream = table ? new FileStream(src, table, inflate, options.refresh ?? null) : null;
   const holder = stream ? new Holder(stream, options.holdMin) : null;
-  const carver = new RecordCarver(holder);
+  const carver = new RecordCarver(holder, size * SNAPPY_MOST);
   /** the slices decoding, in file order, each with where it ends */
   const decoding: { readonly stream: Promise<Uint8Array>; readonly end: number }[] = [];
   let pos = head.body;
@@ -432,6 +533,7 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
       if (whole.count === 0) {
         // a chunk longer than a slice, or the file ends inside one
         const where = `${chunks} at ${hex(pos)}`;
+        if (!head.sized && (slice.length < 4 || pos + 4 + u32(slice, 0) > size)) throw notWhole(size, walk.last);
         if (slice.length < 4) throw new Error(`bad chunk ${where}: truncated size prefix`);
         const need = 4 + u32(slice, 0);
         if (pos + need > size) throw new Error(`bad chunk ${where}: truncated`);
@@ -439,6 +541,7 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
         whole = { bytes: need, count: 1 };
       }
       const run = slice.subarray(0, whole.bytes);
+      if (!head.sized) for (let p = 0; p < run.length; p += 4 + u32(run, p)) walk.see(run, p, pos);
       if (table) addChunks(table, run, pos);
       const decoded = inflate(run, chunks, pos);
       // a failure is seen when its turn comes, not unhandled meanwhile
@@ -452,24 +555,34 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
     carver.push(await next.stream);
     onProgress?.((next.end - head.body) / Math.max(1, size - head.body));
   }
+  const records = finished(carver, head, size);
   if (older) {
     const made = header2020(header);
     const room = slabs();
-    const records = carver.finish().map((r) => record2020(r, room.alloc));
-    return { header: made.header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records, runs: room.runs, chunkCount: chunks, units: made.units, converted: "2020", held: null };
+    const converted = records.map((r) => record2020(r, room.alloc));
+    return { header: made.header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records: converted, runs: room.runs, chunkCount: chunks, units: made.units, converted: "2020", held: null };
   }
   return {
     header,
     createdWith: head.createdWith,
     savedWith: head.savedWith,
     build: head.build,
-    records: carver.finish(),
+    records,
     runs: carver.runs,
     chunkCount: chunks,
     units: findUnits(header),
     converted: null,
     held: holder && stream && holder.table.entries.length ? { table: holder.table, stream } : null,
   };
+}
+
+/** The records `carver` cut, once the file has ended: in one whose header doesn't say its size, a last record that isn't whole says the file is cut short. */
+function finished(carver: RecordCarver, head: Head, size: number): Uint8Array[] {
+  try {
+    return carver.finish();
+  } catch (err) {
+    throw head.sized ? err : notWhole(size, null);
+  }
 }
 
 /** records up to this long share a SLAB-sized buffer with their neighbours; longer ones have their own */
@@ -512,7 +625,11 @@ export class RecordCarver {
   private recordAt = 0;
   private at = 0;
 
-  constructor(private readonly holder: Holder | null = null) {}
+  /** `most` is the longest record the file can hold: a longer size is a spoilt one, not a record to make room for */
+  constructor(
+    private readonly holder: Holder | null = null,
+    private readonly most = Infinity,
+  ) {}
 
   push(piece: Uint8Array): void {
     let p = 0;
@@ -554,7 +671,7 @@ export class RecordCarver {
 
   /** Starts a record `size` bytes long. */
   private begin(size: number): void {
-    if (size < 0x50) throw new Error(`bad record size ${size} at stream offset ${hex(this.at)}`);
+    if (size < 0x50 || size > this.most) throw new Error(`bad record size ${size} at stream offset ${hex(this.at)}`);
     this.size = size;
     this.filled = 0;
     this.recordAt = this.at;
@@ -672,7 +789,7 @@ export function writeContainerTs(header: Uint8Array, raw: Uint8Array): Uint8Arra
     parts.push(prefix, block);
   }
   const out = concat(parts);
-  setU32be(out, FILE_SIZE_OFFSET, out.length);
+  setU32be(out, FILE_SIZE_OFFSET, sizeField(out.length));
   return out;
 }
 
@@ -816,7 +933,7 @@ export async function writeVwx(header: Uint8Array, records: readonly Uint8Array[
   await emit();
   while (compressing.length) await flushOne();
   const field = new Uint8Array(4);
-  setU32be(field, 0, fileAt);
+  setU32be(field, 0, sizeField(fileAt));
   await sink.patch(FILE_SIZE_OFFSET, field);
   return { size: fileAt, chunks, placed };
 }

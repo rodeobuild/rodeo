@@ -20,8 +20,9 @@ All multi-byte values are little-endian unless stated otherwise.
 | 0x20 | ASCII | serial / licence string | likely |
 | 0x3a | ASCII | `VectorWorks` signature | confirmed |
 | 0x50 | u32 **BE** | build number (636848) | confirmed |
-| 0x54 | u32 **BE** | **total file size**, must be updated on save | confirmed |
-| 0x58, 0x5c | u32 **BE** | unknown; preserved as-is | |
+| 0x54 | u32 **BE** | the file's size, in each of 387 public files and a private sample of 1.7 GB. **Not in a file of 2 GB or more**: one of 3.2 GB (known only from the reader's refusal) had under 0.05 MB here, so most likely 0; no other header field nor any in the settings block holds the size in a smaller file. Such a file is whole when its chunks end where it does and its records where they do | confirmed below 2 GB |
+| 0x58 | u32 **BE** | where the preview picture is: the header's length (0x94 + the settings block's) + its offset in the decoded record stream. It is 114 bytes into an aux record of type 76 (`TDMD`, tag `rvpd`), at u32 1 and `gepj` ("jpeg" backwards), then a JPEG and six zero bytes. openvwx preserves it as it is, so it is out of date once records before the preview change length | confirmed (359 of 359 public files) |
+| 0x5c | u32 **BE** | the length of that block: the record's length − 120 | confirmed (the same files) |
 | 0x60 | u16 | zero | confirmed |
 | 0x62 | ASCII | `BUILD: 636848`, zero-padded to 0x8e; the same offset in every save from 2008 to 2027 (blank.ts writes it there too); the byte at 0x8f differs between files | confirmed |
 | 0x94 | bytes | settings block (units "Millimeters", area/volume units, display prefs); first u32 is its own length | confirmed |
@@ -51,7 +52,9 @@ header patch beside the record splice (`WireOp.header`); two header changes
 made at the same time clash.
 
 **Body**: repeated `[u32 compressed_size][raw Snappy block]` until end of file.
-Each Snappy block decompresses to 1 MiB (the last one is shorter).
+Each Snappy block decompresses to 1 MiB or more: one long write (a picture, a
+mesh) gets a block of its own, up to 23.6 MiB in the 364 public files read. The
+last one is shorter.
 Concatenated, they form the **record stream** (9.2 MB for a 3.5 MB file).
 Chunk boundaries do not line up with records. Any valid Snappy encoding is
 accepted when reading; openvwx re-encodes with its own compressor and the
@@ -606,8 +609,8 @@ The format number is what tells a file's year: 175 (2013), 186 (2016), 191
 saved by Vectorworks carries it too (service packs keep it: 31.1.0 and 31.5.0
 are both 228), so `fileYear` reads a file's layout from it, and from the
 saved-with version where it is 0 (a drawing Rodeo started). 0x50 (the build)
-stays the exporting Vectorworks' own; 0x58 and 0x5c differ in every file and
-are kept as they are (not understood).
+stays the exporting Vectorworks' own; 0x58 and 0x5c (where the preview picture
+is, §1) are kept as they are.
 
 **What changes, by year.** Body offsets (record offset − 0x50). "→ 2025" is
 the step from the 2026 layout to 2025's. Proof columns: pairs whose bytes come
@@ -2906,7 +2909,9 @@ Other type-49 layout (not read as script text): 89 bytes (body 9 bytes, first by
   that plane, so openvwx can tell such objects apart (Top/Plan) but not
   draw them in 3D or in elevations.
 
-* Header u32s at 0x58 / 0x5c, and the settings block beyond its page and units
+* What the header has at 0x54 in a file of 2 GB or more (§1), and what
+  Vectorworks makes of 0 there; no such file is at hand.
+* The settings block beyond its page and units
   (the rounding fields at 0x264 – 0x276 and the display preferences).
 * Terminator payload (u64 at +0x50, close to but not equal to stream offsets).
 * Viewports name their layers and classes by name index (§7), and

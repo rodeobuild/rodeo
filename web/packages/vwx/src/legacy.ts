@@ -157,10 +157,14 @@ export function legacyRead(layout: LegacyLayout, body: Uint8Array, year: number 
   if (layout === "narrow" && year === 2010) return legacy2010(body);
   if (layout === "narrow" && year === 2008) return legacy2008(body);
   if (layout === "narrow" && year !== null && UNMEASURED_NARROW.has(year)) return unmeasuredNarrow(year, body);
-  const out = wasm.call(1423, [layout, body]);
+  // the module holds the body, its records and what it makes of them in one memory of 4 GB: a longer body would fill it and be read again here
+  const out = body.length > MODULE_BODY_MOST ? NO_WASM : wasm.call(1423, [layout, body]);
   if (out === NO_WASM) return legacyReadTs(layout, body);
   return legacyReadOf(out, body);
 }
+
+/** the longest body the module is given: about a third of its memory */
+const MODULE_BODY_MOST = 1.25 * 2 ** 30;
 
 /** legacyRead's records built from op 1423's answer (null, or the kind, runs, lengths and, converted, one blob). */
 export function legacyReadOf(out: unknown, body: Uint8Array): LegacyRead | null {
@@ -306,21 +310,22 @@ function smallest(layout: LegacyLayout): number {
 /**
  * Where a body of `layout` records stops reading, or null when it reads to its end: its records'
  * sizes must land exactly on the end, but for zeros after the last one, too few to start another.
- * `read` is how many whole records came before the stop.
+ * `read` is how many whole records came before the stop, and `cut` whether the record there is one the body ends partway
+ * through (nothing else is wrong with it).
  */
-export function legacyStop(layout: LegacyLayout, body: Uint8Array): { readonly read: number; readonly why: string } | null {
+export function legacyStop(layout: LegacyLayout, body: Uint8Array): { readonly read: number; readonly why: string; readonly cut: boolean } | null {
   const head = smallest(layout);
   let n = 0;
   for (let p = 0; p < body.length; n++) {
     const left = body.length - p;
     if (left < head && body.subarray(p).every((b) => b === 0)) return null;
-    if (left < 16) return { read: n, why: `record ${n} at +0x${p.toString(16)}: ${left} bytes left` };
+    if (left < 16) return { read: n, why: `record ${n} at +0x${p.toString(16)}: ${left} bytes left`, cut: true };
     const size = u32(body, p);
     // a long record's u32 at +0x04 is its size's high half, and its mark is the u64 at +0x08
     const mark = layout === "narrow" ? u32(body, p + 4) : u32(body, p + 8);
     const markFits = layout === "narrow" ? markOk(mark) : u32(body, p + 4) === 0 && markOk(mark) && u32(body, p + 12) === 0;
     if (size < head || p + size > body.length || !markFits) {
-      return { read: n, why: `record ${n} at +0x${p.toString(16)}: size 0x${size.toString(16)}, next 0x${mark.toString(16)}, 0x${left.toString(16)} bytes left` };
+      return { read: n, why: `record ${n} at +0x${p.toString(16)}: size 0x${size.toString(16)}, next 0x${mark.toString(16)}, 0x${left.toString(16)} bytes left`, cut: size >= head && markFits };
     }
     p += size;
   }

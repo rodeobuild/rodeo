@@ -270,9 +270,10 @@ fn smallest(layout: Layout) -> usize {
     }
 }
 
-/// legacyStop: where a body of `layout` records stops reading, or None when it reads to its end (`read` is how many
-/// whole records came before the stop).
-pub fn legacy_stop(layout: Layout, body: &[u8]) -> R<Option<(usize, String)>> {
+/// legacyStop: where a body of `layout` records stops reading, or None when it reads to its end: how many whole records
+/// came before the stop, why it stops, and whether the record there is one the body ends partway through (nothing else is
+/// wrong with it).
+pub fn legacy_stop(layout: Layout, body: &[u8]) -> R<Option<(usize, String, bool)>> {
     let head = smallest(layout);
     let mut n = 0usize;
     let mut p = 0usize;
@@ -282,7 +283,7 @@ pub fn legacy_stop(layout: Layout, body: &[u8]) -> R<Option<(usize, String)>> {
             return Ok(None);
         }
         if left < 16 {
-            return Ok(Some((n, format!("record {n} at +0x{p:x}: {left} bytes left"))));
+            return Ok(Some((n, format!("record {n} at +0x{p:x}: {left} bytes left"), true)));
         }
         let size = u32_at(body, p)? as usize;
         let mark = match layout {
@@ -294,7 +295,7 @@ pub fn legacy_stop(layout: Layout, body: &[u8]) -> R<Option<(usize, String)>> {
             Layout::Long => u32_at(body, p + 4)? == 0 && mark_ok(mark) && u32_at(body, p + 12)? == 0,
         };
         if size < head || p + size > body.len() || !mark_fits {
-            return Ok(Some((n, format!("record {n} at +0x{p:x}: size 0x{size:x}, next 0x{mark:x}, 0x{left:x} bytes left"))));
+            return Ok(Some((n, format!("record {n} at +0x{p:x}: size 0x{size:x}, next 0x{mark:x}, 0x{left:x} bytes left"), size >= head && mark_fits)));
         }
         p += size;
         n += 1;

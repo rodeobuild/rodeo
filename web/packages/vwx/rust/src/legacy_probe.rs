@@ -96,7 +96,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         },
         61 => converted_value(lg::legacy_records(layout_of(arg(input, 0))?, bytes(arg(input, 1))?)?),
         62 => match lg::legacy_stop(layout_of(arg(input, 0))?, bytes(arg(input, 1))?)? {
-            Some((read, why)) => Obj::new().set("read", read as f64).set("why", why).into(),
+            Some((read, why, cut)) => Obj::new().set("read", read as f64).set("why", why).set("cut", cut).into(),
             None => Value::Null,
         },
         63 => match lg::cut_records(layout_of(arg(input, 0))?, bytes(arg(input, 1))?)? {

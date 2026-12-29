@@ -14,6 +14,17 @@ use rodeo_format::{Obj, Value};
 
 pub const CHUNK_SIZE: usize = 1 << 20;
 const FILE_SIZE_OFFSET: usize = 0x54;
+/// a header is held to its file size below this; a file this big or bigger may not have its size there (fileSize.ts)
+const SIZE_KEPT_BELOW: f64 = 2147483648.0;
+
+/// sizeField: what the header of a file `size` bytes long has at 0x54: its size, or 0 for one of SIZE_KEPT_BELOW or more.
+fn size_field(size: usize) -> u32 {
+    if (size as f64) < SIZE_KEPT_BELOW {
+        size as u32
+    } else {
+        0
+    }
+}
 /// the header's fixed part, before the settings block
 const FIXED_HEAD: usize = 0x94;
 /// the most a stream's chunks may decode to (the TypeScript allocates the total first)
@@ -68,6 +79,8 @@ pub struct Head {
     pub created_with: String,
     pub saved_with: String,
     pub build: u32,
+    /// whether it names the file's size (one of 2 GB or more may not)
+    pub sized: bool,
 }
 
 /// A size in MB with one decimal, as the messages about a file's size show it.
@@ -97,7 +110,11 @@ pub fn read_head(data: &[u8], size: f64) -> Result<Head, String> {
     let text: String = field.iter().map(|&c| c as char).collect();
     let versions: Vec<&str> = js::split_ws(&text).into_iter().filter(|s| !s.is_empty()).collect();
     let declared = u32be(data, FILE_SIZE_OFFSET) as f64;
-    if declared != js::rem(size, 4294967296.0) {
+    let sized = declared == js::rem(size, 4294967296.0);
+    if !sized && size < SIZE_KEPT_BELOW {
+        if declared < settings_off + settings_len {
+            return Err(format!("this file looks cut short: it starts as one of over 2 GB does, but has {} MB. Copy or download it again.", mb(size)));
+        }
         let sizes = format!("it should be {} MB but has {} MB. Copy or download it again.", mb(declared), mb(size));
         return Err(if declared > size { format!("this file is cut short: {sizes}") } else { format!("this file is longer than it should be: {sizes}") });
     }
@@ -106,6 +123,7 @@ pub fn read_head(data: &[u8], size: f64) -> Result<Head, String> {
         created_with: versions.first().copied().unwrap_or("").to_string(),
         saved_with: versions.get(1).copied().unwrap_or("").to_string(),
         build: u32be(data, 0x50),
+        sized,
     })
 }
 
@@ -226,7 +244,7 @@ pub fn write_container_with(header: &[u8], total: usize, feed: impl FnOnce(&mut 
         feed(&mut put);
     }
     gather.finish(&mut out);
-    let size = out.len() as u32;
+    let size = size_field(out.len());
     out[FILE_SIZE_OFFSET..FILE_SIZE_OFFSET + 4].copy_from_slice(&size.to_be_bytes());
     Ok(out)
 }

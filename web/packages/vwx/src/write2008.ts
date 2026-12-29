@@ -18,6 +18,7 @@
 // Not checked: whether Vectorworks 2008 reads these files. The notes say so, as the 2010 writer's do.
 
 import { concat, setU32, setU32be } from "./bytes.ts";
+import { sizeField } from "./fileSize.ts";
 import { readContainer } from "./container.ts";
 import { body13, cutRecords18, dropNotes, groupNotes, putUnits, unitsOf } from "./write2016.ts";
 import { type Layout10, recordsForLayout, type Written2010 } from "./write2010.ts";
@@ -143,6 +144,6 @@ export function writeFor2008(bytes: Uint8Array): { bytes: Uint8Array; notes: str
   const recs = from > 2021 ? recordsForYear(cutRecords18(c.raw), from, 2021) : cutRecords18(c.raw);
   const done = recordsFor2008(recs);
   const out = concat([header08(c.units), ...done.records]);
-  setU32be(out, 0x54, out.length);
+  setU32be(out, 0x54, sizeField(out.length));
   return { bytes: out, notes: notesFor2008(done) };
 }

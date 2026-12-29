@@ -24,6 +24,7 @@
 // A type the reader doesn't convert is kept when it holds other records and left out otherwise.
 import { concat, encodeUtf16, f64, readUtf16, setU16, setU32, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
 import { readContainer } from "./container.ts";
+import { sizeField } from "./fileSize.ts";
 import { guidOf } from "./legacy.ts";
 import { headerForYear } from "./yearExport.ts";
 
@@ -429,7 +430,7 @@ export function headerFor2018or2019(header: Uint8Array, year: 2018 | 2019, bodyL
   setU32be(out, 0, len);
   const stamped = headerForYear(out, year);
   const size = out.length + bodyLen;
-  setU32be(stamped, 0x54, size);
+  setU32be(stamped, 0x54, sizeField(size));
   return stamped;
 }
 

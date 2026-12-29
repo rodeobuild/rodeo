@@ -23,6 +23,7 @@
 // layout, with the build number and the units' place not measured here, so Vectorworks 2010 may not read it.
 
 import { concat, i16, setI16, setU16, setU32, setU32be, setU64, u16, u32, u64 } from "./bytes.ts";
+import { sizeField } from "./fileSize.ts";
 import { readContainer } from "./container.ts";
 import { composeAffine, readInstancePlacement, readPluginMatrix, transformRecord } from "./encode.ts";
 import type { Affine } from "./types.ts";
@@ -453,6 +454,6 @@ export function writeFor2010(bytes: Uint8Array): { bytes: Uint8Array; notes: str
   const recs = from > 2021 ? recordsForYear(cutRecords18(c.raw), from, 2021) : cutRecords18(c.raw);
   const done = recordsFor2010(recs);
   const out = concat([header10(c.units), ...done.records]);
-  setU32be(out, 0x54, out.length);
+  setU32be(out, 0x54, sizeField(out.length));
   return { bytes: out, notes: notesFor2010(done), grouped: done.grouped };
 }

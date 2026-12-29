@@ -9,6 +9,7 @@
 
 import { readContainer } from "./container.ts";
 import { setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
+import { sizeField } from "./fileSize.ts";
 import { macRoman, macRomanBytes } from "./legacyDoc.ts";
 import { guidOf } from "./legacy.ts";
 
@@ -540,7 +541,7 @@ export function writeFor2017(bytes: Uint8Array): { bytes: Uint8Array; notes: str
     at += r.length;
   }
   // the file's size (u32 BE at +0x54) and the settings block's length (u32 BE at +0x00 is set in the header)
-  new DataView(out.buffer).setUint32(0x54, total >>> 0);
+  new DataView(out.buffer).setUint32(0x54, sizeField(total));
   const notes = [...report.notes];
   for (const [type, n] of report.dropped) notes.push(`${n} record${n === 1 ? "" : "s"} of type ${type} ${n === 1 ? "was" : "were"} left out`);
   for (const [type, n] of report.kept) {

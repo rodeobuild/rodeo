@@ -201,6 +201,16 @@ function bodyOf(bytes: Uint8Array): number | null {
 async function checkFile(name: string, bytes: Uint8Array): Promise<void> {
   const body = bodyOf(bytes);
   await same(`${name} readHead`, 46, [bytes, bytes.length], () => readHead(bytes, bytes.length));
+  // the same header on a file of about 2 GB and more, whose size it may not hold (fileSize.ts), and with a size field too small to be one
+  if (body !== null) {
+    const h = bytes.slice(0, body);
+    for (const declared of [0, 5000, 2 ** 31 - 1, 3_000_000_000]) {
+      new DataView(h.buffer).setUint32(0x54, declared);
+      for (const size of [body, 900 << 20, 2 ** 31 - 1, 2 ** 31, 3_000_000_000, 2 ** 32 + 5000, 2 ** 33]) {
+        await same(`${name} readHead, ${declared} of ${size} bytes`, 46, [h, size], () => readHead(h, size));
+      }
+    }
+  }
   await same(`${name} hasSignature`, 47, [bytes], () => hasSignature(bytes));
   await same(`${name} readContainer`, 49, [bytes], () => readContainerTs(bytes));
   if (body === null) return;

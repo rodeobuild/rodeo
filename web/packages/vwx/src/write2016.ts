@@ -17,6 +17,7 @@
 // units moved to 2013's place: a 2013 header is not checked against a 2013 save.
 
 import { concat, f64, i16, setF64, setI16, setU16, setU32, setU32be, setU64, u16, u32, u64 } from "./bytes.ts";
+import { sizeField } from "./fileSize.ts";
 import { readContainer } from "./container.ts";
 import { macRoman } from "./legacyDoc.ts";
 import { LENGTH_UNITS, unitSizes } from "./settings.ts";
@@ -597,7 +598,7 @@ export function writeFor(bytes: Uint8Array, year: OldYear): { bytes: Uint8Array;
   const { records, dropped, grouped } = year === 2016 ? recordsFor2016(recs) : recordsFor2013(recs);
   const head = year === 2016 ? header16(c.units) : header13(c.units);
   const out = concat([head, ...records]);
-  setU32be(out, 0x54, out.length);
+  setU32be(out, 0x54, sizeField(out.length));
   return { bytes: out, notes: [...groupNotes(grouped), ...dropNotes(dropped, year)] };
 }
 
