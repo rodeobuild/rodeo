@@ -9,6 +9,7 @@ import { u16, u32, u64 } from "./bytes.ts";
 import { directoryFaults } from "./formDirectory.ts";
 import { arcFaults } from "./formArcs.ts";
 import { joinFaults } from "./formJoins.ts";
+import { wallLookFaults } from "./formWallLooks.ts";
 import { extentHolds } from "./formObjects.ts";
 import { parameterFaults } from "./formOpenings.ts";
 import { planeFaults } from "./formPlanes.ts";
@@ -162,6 +163,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   if (active !== 1) say(`${active} layers are flagged as the active one, not 1`);
   for (const what of viewFaults(form, year)) say(what);
   for (const what of planeFaults(form)) say(what);
+  for (const what of wallLookFaults(form)) say(what);
   for (const what of joinFaults(form, year)) say(what);
   for (const what of arcFaults(form)) say(what);
   for (const what of parameterFaults(form, new Names(form).names, year)) say(what);

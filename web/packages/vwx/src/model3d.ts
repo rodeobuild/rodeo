@@ -184,7 +184,7 @@ export const NOT_GEOMETRY = new Set([0, 48, 76, 91, 93, 101, 119, 121, 124, 125]
 /** 2D-only containers whose children are drawn in plan, not built in 3D. */
 export const PLAN_ONLY = new Set([63, 122]);
 
-const DEFAULT_COLOR = "#d8d4cc";
+export const DEFAULT_COLOR = "#d8d4cc";
 const MAX_SYMBOL_DEPTH = 12;
 
 // ---- 3D affine transforms ------------------------------------------------------

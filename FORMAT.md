@@ -1843,8 +1843,31 @@ layer more), nbSO, ccDT, ldom, ttwr and a group of the layers' solids; its membe
 (a polygon a layer, without a pen, then a line a side) and a solid (84) a layer with its
 body. A layer (69) of 296 bytes has its two edges at +0xec and +0xf4 of the record for the
 first, measured from the line. A door or window's break holds the wall's settings again.
-Which walls join which follows ("Wall joins"). A 2022 file's walls (1,728 bytes) are not worked out; saved for
+How it is filled and textured, and which walls join which, follow ("A wall's fill, layers and
+textures", "Wall joins"). A 2022 file's walls (1,728 bytes) are not worked out; saved for
 2022 or before, a wall stays Rodeo's plain one.
+
+**A wall's fill, layers and textures** (confirmed, 2023 to 2027, on every wall of the 405
+public files; `formWallLooks.ts` writes them round the walls Rodeo made, `wallLookFaults`
+checks them). A wall whose layers aren't filled by class has a fill in its own record too
+(+0x64), and the outline of its plan (the polygon with 6 at +0x63) carries the wall's own
+look, not a layer's; each layer's polygon (1 there) and solid (84) carry the layer's. The
+wall's `ttwr` has parts 3, 7 and 8 (the whole, the left and the right side), then 14, 15, …,
+one a layer from the wall's left: its texture, or 0 for a layer with none. A layer's solid
+has the same parts. Its 3, 7 and 8 are −5, −4 and −3, which are the wall's own whole, left
+and right, unless the layer has a texture: then all three name it; its parts from 14 list
+every layer's again. A wall of one layer may hold part 3 alone (one public drawing's), its
+solid still holding 3 and 14. In a new wall of one layer or two the dictionaries Rodeo writes
+are Vectorworks' byte for byte, but for the spare entry and the last six bytes, which hold
+whatever was in memory. A user's Vectorworks 2026 showed walls without this as having no fill,
+and a layered one textured as a whole; that it now shows each layer's is not confirmed.
+
+In 2026 and 2027 a layer's block (296 bytes, the first at +0x52 of the 69) starts with its
+name (UTF-16, up to 63 letters and a zero), then `u16` its number +0x80, `u8` whether it is
+the core +0x82, `u16` what it is for +0x90 (0 other, 1 load-bearing, 2 insulation, 3 inner
+finish, 4 outer finish, 5 air gap; from layers named so, likely), `u32` class +0x92,
+`u32` material +0x96 and, its last four bytes, `u32` texture +0x124. A layer's bottom offset
+is measured from the wall's foot, down being negative.
 
 **Wall joins** (confirmed on 112 joins of five files of 2026 and 2027, three of them public
 drawings; `formJoins.ts` writes them from 2026 on, and gives the corpus's three walls that
@@ -2368,7 +2391,7 @@ key, the parts in the same order under every key:
 |---|---|---|---|
 | 1 | i32 | the part's id (table below) | confirmed |
 | 2 | i32 | the texture layer: 0 the part's base texture. The scripting reference gives decals layers above 0; every one of the 227,583 parts in the corpus holds 0, so how a decal is stored isn't known | likely |
-| 3 | i32 | the texture: a texture's name index, 0 none, −1 the class's (the class record's +0x9e). −3, −4 and −5 occur on 6 parts: not known | confirmed |
+| 3 | i32 | the texture: a texture's name index, 0 none, −1 the class's (the class record's +0x9e). −5, −4 and −3 in a wall's layer: the wall's own, of the whole, its left and its right side | confirmed |
 | 4 | byte | flags (below) | likely |
 | 5 | i32 | the mapping kind (below) | confirmed |
 | 6 | 6 × f64 | offset across and up (mm), the scale, the scale again (the two are equal in every part), the rotation (radians), a radius (mm) | confirmed |

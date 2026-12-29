@@ -22,10 +22,11 @@ import { type FieldDefault, openingChanges, type OpeningKind } from "./openings.
 import { readFormat } from "./params.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
-import { objectTriangles } from "./model3d.ts";
+import { buildModel3d, objectTriangles } from "./model3d.ts";
 import { joinRecordBytes, Rec, setNewGuidBytes, splitRecords } from "./records.ts";
 import type { EditSession, NewViewport, Pt, RecordValue } from "./types.ts";
 import { plainWallTemplate } from "./wallLayers.ts";
+import { readTextureParts } from "./texmap.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
 import { partFits } from "./xtBody.ts";
 import { fileYear, madeHeader, recordsForYear } from "./yearExport.ts";
@@ -658,6 +659,52 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(openingChanges("Door", { Config: "Swing Simple", Configuration: "Double Egress", SwingOperation: "Single" }).Configuration === undefined, "a configuration Rodeo doesn't know is left");
 }
 
+// ---- how walls look ----------------------------------------------------------------------------------------------
+
+{
+  const s = newDrawing();
+  const l = designLayer(s);
+  s.addWall(l, P(0, 0), P(4000, 0), PLAIN);
+  const layered = s.addWall(l, P(0, 3000), P(4000, 3000), LAYERED);
+  const format = s.createRecordFormat("Rodeo Wall", ["Type", "Layers", "Side"].map((name) => ({ name, kind: "text" as const, value: name === "Side" ? "Left" : "" })));
+  // drawn with its first layer on the right
+  s.attachRecords([{ id: layered, format, fields: { Type: "Check", Layers: "Blockwork | Block | 150 | 0 | -150; Cavity | Air | 50 | 40; | Brick Red | 100", Side: "Right" } }]);
+  const brick = s.createColorTexture("Brick", "#a05030", 200, { large: whitePng(256, 256), small: whitePng(64, 64) });
+  s.setObjectTexture(s.doc.objects(l).filter((o) => o.parentId === layered && o.type === 11)[0].id, 3, { texture: brick });
+  /** each wall's meshes: their colour, texture and box */
+  const shown = (d: EditSession): string =>
+    buildModel3d(d.doc as unknown as Parameters<typeof buildModel3d>[0])
+      .map((m) => {
+        const box = [0, 1, 2].map((k) => m.triangles.filter((_, i) => i % 3 === k)).map((v) => `${Math.round(Math.min(...v))}..${Math.round(Math.max(...v))}`);
+        return `${m.color} ${m.texture === undefined ? "" : "brick "}${box.join(" ")}`;
+      })
+      .sort()
+      .join("; ");
+
+  const out = s.doc.toVectorworksBytes();
+  const form = readForm(recordsOf(out))!;
+  const [one, three] = form.layers.flatMap((n) => n.members).filter((n) => typeOf(n.data) === 68);
+  const fills = (n: FormNode): string => [n, ...n.members.filter((m) => typeOf(m.data) === 84)].map((m) => u16(m.data, 0x64)).join();
+  check(fills(one) === "1,1" && fills(three) === "1,1,1,1", `a wall drawn filled is filled, and its layers' solids (${fills(one)}; ${fills(three)})`);
+  const textures = (n: FormNode): string => {
+    const dict = n.aux.find((a) => tagOf(a.data) === "ttwr")!;
+    return readTextureParts(dict.data, typeOf(n.data)).map((t) => `${t.part}:${t.texture === brick ? "brick" : t.texture}`).join(" ");
+  };
+  check(textures(one) === "3:-1 7:-1 8:-1 14:0" && textures(one.members.find((m) => typeOf(m.data) === 84)!) === "3:-5 7:-4 8:-3 14:0", `its textures: the whole's, its sides' and its layer's (${textures(one)})`);
+  check(textures(three) === "3:-1 7:-1 8:-1 14:brick 15:0 16:0", `  one for each of three layers, one of them brick (${textures(three)})`);
+  const solids = three.members.filter((m) => typeOf(m.data) === 84).map(textures).sort();
+  check(solids.join(" | ") === ["3:-5 7:-4 8:-3 14:brick 15:0 16:0", "3:-5 7:-4 8:-3 14:brick 15:0 16:0", "3:brick 7:brick 8:brick 14:brick 15:0 16:0"].join(" | "), `  which its solid shows (${solids.join(" | ")})`);
+  const blocks = three.aux.find((a) => typeOf(a.data) === 69)!.data;
+  const named = [0, 1, 2].map((i) => new TextDecoder("utf-16le").decode(blocks.slice(0x52 + 296 * i, 0x52 + 296 * i + 64)).split("\0")[0]);
+  check(named.join() === "Brick Red,Cavity,Blockwork", `  each layer has its name, from the wall's left (${named.join()})`);
+  check(u32(blocks, 0x52 + 0x124) === brick && u32(blocks, 0x52 + 296 + 0x124) === 0, "  and its texture");
+  check(linted(out).length === 0, "nothing is wrong with them");
+  const back = openVwx(out, "t.vwx");
+  check(shown(back) === shown(s) && shown(s).split("; ").length === 4, `Rodeo shows them as it did (${shown(back)})`);
+  check(back.doc.records(recsOf(back, 68)[1].guid).some((r) => r.name === "Rodeo Wall"), "  and still knows what they are made of");
+  check(same(back.doc.toVectorworksBytes(), out), "  and saves them as they are");
+}
+
 // ---- walls that meet ---------------------------------------------------------------------------------------------
 
 {
@@ -914,6 +961,23 @@ else {
     check(ours.data.length === theirs.data.length, "  its wall's record as long");
     const differ = [...theirs.data].flatMap((v, i) => (i >= 0x9e && v !== ours.data[i] ? [i] : []));
     check(differ.length === 0, "  and the same from its line on");
+  }
+
+  // the textures of a new wall are what Vectorworks gave the same: of one layer, and of two
+  for (const [f, layers] of [["building.wall.straight", 1], ["resource.wall_style.named", 2]] as const) {
+    const at = join(rosetta, "sources", `${f}.vwx`);
+    if (!existsSync(at)) {
+      console.log(`skip ${f}: not in this checkout`);
+      continue;
+    }
+    const s = newDrawing();
+    s.addWall(designLayer(s), P(0, 0), P(4000, 0), layers === 1 ? PLAIN : plainWallTemplate(2700, [{ color: "#b06040", thickness: 60 }, { color: "#e0d080", thickness: 140 }]));
+    const wallIn = (bytes: Uint8Array): FormNode => readForm(recordsOf(bytes))!.layers.flatMap((n) => n.members).find((n) => typeOf(n.data) === 68)!;
+    const told = (n: FormNode): Uint8Array[] => [n, ...n.members.filter((m) => typeOf(m.data) === 84)].map((m) => m.aux.find((a) => tagOf(a.data) === "ttwr")!.data.subarray(0x50));
+    const [ours, theirs] = [told(wallIn(s.doc.toVectorworksBytes())), told(wallIn(new Uint8Array(readFileSync(at))))];
+    // the directory's spare entry and the last 6 bytes are whatever was in memory
+    const alike = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i] || (i >= 0x40 && i < 0x46) || i >= a.length - 6);
+    check(ours.length === theirs.length && ours.every((d, i) => alike(d, theirs[i])), `${f}: a new wall's textures, and its layers', are byte for byte as Vectorworks'`);
   }
 
   // its three walls that meet, cut down so with the one that ends on another's side drawn to its face, and joined again

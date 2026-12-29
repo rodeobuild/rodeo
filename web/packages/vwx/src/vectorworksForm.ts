@@ -32,6 +32,7 @@ import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.t
 import { settlePlanes } from "./formPlanes.ts";
 import { completeTexts } from "./formTexts.ts";
 import { settleViews } from "./formViews.ts";
+import { settleWallLooks } from "./formWallLooks.ts";
 import { LAYER_SCALE, layerKindAt } from "./model.ts";
 import { fileYear } from "./yearExport.ts";
 import { f64, u16 } from "./bytes.ts";
@@ -145,6 +146,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   settleParameters(form, names.names, year);
   settleArcs(form);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
+  settleWallLooks(form, names.names, year);
   completeJoins(form, year, () => names.fresh());
   completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
