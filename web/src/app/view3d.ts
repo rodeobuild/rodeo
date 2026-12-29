@@ -42,6 +42,7 @@ import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from
 import { ACCENT } from "./renderer.ts";
 import { dropMeshEdgesRoom, meshEdges, type MeshEdges } from "./meshEdges.ts";
 import { capturePointer } from "./pointerCapture.ts";
+import { behindGroups } from "./sameSpot.ts";
 import { textureBitmap, tintOf } from "./textureTint.ts";
 
 /**
@@ -439,6 +440,8 @@ interface PickBoxes {
   readonly obj: Uint32Array;
   /** each chunk's box: its least x, y, z, then its greatest */
   readonly box: Float32Array;
+  /** each run's box, laid out the same */
+  readonly whole: ArrayLike<number>;
 }
 
 /** What a merged geometry was made of and what was worked out from it: carried over to the next model when its meshes are the very same ones (build). */
@@ -463,7 +466,8 @@ interface FaceGroup {
   /** the group's runs and positions as the module keeps them under its key (meshPick.ts's keyed calls); dropped with the group */
   readonly held: KeyedRunSet;
   readonly texture: number;
-  readonly recessed: boolean;
+  /** drawn a little further back: a wall's faces, and a solid that a later one takes the place of (sameSpot.ts) */
+  recessed: boolean;
   /** the directions the texture does not repeat in ("u", "v", "uv"), or "" when it repeats both ways: see faceKey */
   readonly clamp: string;
   /** its texture is cut out by a mask (plants, image props): drawn textured in Shaded too, as a card it would be wrong */
@@ -513,6 +517,8 @@ interface FaceBuild {
   readonly texture: number;
   readonly clamp: string;
   readonly imageSize: number;
+  /** each mesh's place among the model's */
+  readonly order: number[];
   /** any of its objects has edges of its own */
   edged: boolean;
   tris: number;
@@ -3618,7 +3624,7 @@ export class View3D {
     const faceBuilds = new Map<string, FaceBuild>();
     const edgeBuilds = new Map<string, EdgeBuild>();
     // pass 1: count what each merged array needs, so each is allocated once
-    for (const m of meshes) {
+    meshes.forEach((m, at) => {
       const tris = Math.floor(m.triangles.length / 9);
       if (tris > 0) {
         const { key, opacity, texture, clamp } = this.faceKey(m);
@@ -3631,6 +3637,7 @@ export class View3D {
             texture,
             clamp,
             meshes: [],
+            order: [],
             kept: null,
             imageSize: this.imageSizeOf(texture) ?? DEFAULT_IMAGE_MM,
             edged: false,
@@ -3644,6 +3651,7 @@ export class View3D {
         }
         fb.tris += tris;
         fb.meshes.push(m);
+        fb.order.push(at);
         if (m.edges.length > 0) fb.edged = true;
       }
       const segs = Math.floor(m.edges.length / 6);
@@ -3656,7 +3664,7 @@ export class View3D {
         eb.segs += segs;
         eb.meshes.push(m);
       }
-    }
+    });
     for (const [key, fb] of faceBuilds) {
       const last = this.lastFaces.get(key);
       if (!last || last.merged.imageSize !== this.imageSizeOf(fb.texture) || !sameMeshes(last.merged.meshes, fb.meshes)) continue;
@@ -3722,6 +3730,7 @@ export class View3D {
 
     this.objectVisible = new Uint8Array(this.objectIds.length);
     for (const [key, fb] of faceBuilds) this.addFaces(key, fb);
+    this.setBehind([...faceBuilds.values()].map((fb) => fb.order));
     for (const [key, eb] of edgeBuilds) this.addEdges(key, eb);
     for (const { merged } of [...this.faces, ...this.edges]) for (const [layer, b] of merged.boxes) this.growLayerBox(layer, b);
     for (const box of this.layerBoxes.values()) this.modelBox.union(box);
@@ -3763,12 +3772,23 @@ export class View3D {
     this.faceByMesh.set(mesh, group);
   }
 
+  /** Sets back the opaque groups that a later solid in the same place hides (sameSpot.ts); `order` is each group's meshes' places in the model. */
+  private setBehind(order: readonly (readonly number[])[]): void {
+    const at = this.faces.flatMap((g, i) => (g.shaded.opacity >= 1 && !g.cutout ? [i] : []));
+    for (const k of behindGroups(at.map((i) => ({ obj: (r) => this.faces[i]!.runs[r]!.obj, order: order[i]!, boxes: this.faces[i]!.pick.whole })))) {
+      const g = this.faces[at[k]!]!;
+      g.recessed = true;
+      setBack(g.shaded, true);
+      if (g.textured) setBack(g.textured, true);
+    }
+  }
+
   /** The boxes rays are cast against (PickBoxes) for a face group being built, and the box it has on each layer. */
   private pickBoxes(fb: FaceBuild): { pick: PickBoxes; boxes: Map<string, number[]> } {
     const chunks = pickChunks(fb.positions, fb.runs, PICK_CHUNK);
     const boxes = new Map<string, number[]>();
     fb.runs.forEach((run, r) => growBox(boxes, this.objectLayer[run.obj]!, chunks.whole.subarray(6 * r, 6 * r + 6)));
-    return { pick: { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box }, boxes };
+    return { pick: { start: chunks.start, end: chunks.end, obj: chunks.obj, box: chunks.box, whole: chunks.whole }, boxes };
   }
 
   /** Normals for shadows, made the first time a sun casts them on these faces. */
@@ -4470,27 +4490,23 @@ function lampShadow(light: THREE.SpotLight | THREE.PointLight | THREE.Directiona
 }
 
 function faceMaterial(color: string, opacity: number, recessed: boolean): THREE.MeshLambertMaterial {
-  return new THREE.MeshLambertMaterial({
-    color,
-    opacity,
-    transparent: opacity < 1,
-    side: THREE.DoubleSide,
-    flatShading: true,
-    polygonOffset: true,
-    polygonOffsetFactor: recessed ? 2 : 1,
-    polygonOffsetUnits: recessed ? 4 : 1,
-  });
+  const m = new THREE.MeshLambertMaterial({ color, opacity, transparent: opacity < 1, side: THREE.DoubleSide, flatShading: true });
+  setBack(m, recessed);
+  return m;
+}
+
+/** Draws a material's faces behind the lines on them, recessed ones a little further back. */
+function setBack(m: THREE.Material, recessed: boolean): void {
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = recessed ? 2 : 1;
+  m.polygonOffsetUnits = recessed ? 4 : 1;
 }
 
 /** An unlit white (or `color`) face for the hidden-line modes, set back as faceMaterial sets its faces. */
 function hiddenMaterial(recessed: boolean, color = 0xffffff): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: recessed ? 2 : 1,
-    polygonOffsetUnits: recessed ? 4 : 1,
-  });
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  setBack(m, recessed);
+  return m;
 }
 
 /**

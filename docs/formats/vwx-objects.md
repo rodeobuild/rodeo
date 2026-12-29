@@ -474,6 +474,8 @@ Code: `web/packages/vwx/src/parasolid.ts`, `web/src/app/parasolid.worker.ts`, `w
 
 ## Open questions
 
+- Two solids of one object in the very same place, in two materials: Vectorworks' render shows the later one (one private sample, 2026-12-29), so the 3D view draws the earlier a little behind (`web/src/app/sameSpot.ts`). Whether it goes by order or by material is not known. The path-traced renders don't choose.
+
 - Crop group (`porc`): only one rosetta crop exists (ix.mech), so the meaning of flags 0x1f, 0x54 and 0x62 in the rectangle record is not known (0x54 also differs between Rodeo's layer rectangles, so it may not be crop-specific). Vectorworks' own crop for a polygon or a rounded rectangle is not checked against a byte record yet.
 - Plan census (2026-12-07): a 3D object's plan outline is counted by Rodeo's plan but is held in the DWG's solids section, not as entities (`spatial.extrude.asym`: one solid and no entity), so the census leaves 3D objects out; whether Vectorworks' plan shows them is not checked by it.
 - Plan census: ix.planar.76a55dfa0e99's polygon is drawn mirrored by the DWG and unmirrored by Rodeo (bounds off by 41 mm). Its vertices are those of planar.polygon.asym, unmirrored, but its stored bbox (+0x68) is the mirrored polygon's, and the DWG draws it reflected by the matrix [[-0.9692, 0.2462], [0.2462, 0.9692]] moved by (-8.862, 1.107). It is the only polygon of the corpus's 626 with +0x35 = 0x80 (and +0x32 = 0); where the reflection is stored is not found in the record (2026-12-07). The bbox is the only sign of it Rodeo reads.
