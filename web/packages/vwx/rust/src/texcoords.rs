@@ -423,23 +423,24 @@ fn frame_of(spec: &MapSpec) -> Frame {
     Frame { rows, origin }
 }
 
-/// texture-space point of (x, y, z): rows · p + origin.
+/// texture-space point of (x, y, z): x·r0 + y·r1 + z·r2 + origin.
 fn tex_point(f: &Frame, x: f64, y: f64, z: f64) -> [f64; 3] {
     let r = &f.rows;
     let o = &f.origin;
     [
-        r[0] * x + r[1] * y + r[2] * z + o[0],
-        r[3] * x + r[4] * y + r[5] * z + o[1],
-        r[6] * x + r[7] * y + r[8] * z + o[2],
+        r[0] * x + r[3] * y + r[6] * z + o[0],
+        r[1] * x + r[4] * y + r[7] * z + o[1],
+        r[2] * x + r[5] * y + r[8] * z + o[2],
     ]
 }
 
+/// Plane: every corner seen along the texture space's y: x across the image, z up it.
 fn plane_into(src: &[f64], n: usize, f: &Frame, pl: &Placement, out: &mut [f64]) {
     for t in 0..n {
         for k in 0..3 {
             let i = 9 * t + 3 * k;
             let tp = tex_point(f, src[i], src[i + 1], src[i + 2]);
-            put(out, 6 * t + 2 * k, tp[0], tp[1], pl);
+            put(out, 6 * t + 2 * k, tp[0], tp[2], pl);
         }
     }
 }

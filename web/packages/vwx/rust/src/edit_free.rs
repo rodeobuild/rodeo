@@ -1,4 +1,4 @@
-//! edit.ts's last free functions (slice 12c), step for step: radialMappingOf (defaultRadialMapping's rule, its box taken as
+//! edit.ts's last free functions (slice 12c), step for step: defaultMappingOf (defaultMapping's rule, its box taken as
 //! data), stretchableWallOf and stretchableSlabOf (the record tree and each owner's triangles taken as data, in the order
 //! objectTriangles gives them), sheetHeld and linearDimension (over the record tree: Tree in model_tree.rs), and recOfData's
 //! reads. Operations 910 to 916; a tree operation's input is [records, holders, index, ...args] as model_probe reads it.
@@ -81,14 +81,15 @@ fn walk_objects(t: &Tree, i: usize, out: &mut Vec<usize>) {
     }
 }
 
-// ---- defaultRadialMapping -----------------------------------------------------------------------------------------------
+// ---- defaultMapping -----------------------------------------------------------------------------------------------------
 
-/// radialMappingOf(change, current, box): the change with its axes, origin and radius for a sphere or cylinder mapping.
+/// defaultMappingOf(change, current, box): the change with its axes, origin and radius for a sphere or cylinder mapping, and
+/// the axes that look straight down for a plane.
 /// `current` is the part's mapType now (undefined: none), `box` the object's mapping box as {min, max}, null when it shows
 /// no faces.
-pub fn radial_mapping(change: &Value, current: &Value, box_: &Value) -> Result<Value, String> {
+pub fn default_mapping(change: &Value, current: &Value, box_: &Value) -> Result<Value, String> {
     let map_type = field(change, "mapType").as_str();
-    if !matches!(map_type, Some("cylinder") | Some("sphere")) {
+    if !matches!(map_type, Some("cylinder") | Some("sphere") | Some("plane")) {
         return Ok(change.clone());
     }
     if current.as_str().is_some() && current.as_str() == map_type {
@@ -96,6 +97,15 @@ pub fn radial_mapping(change: &Value, current: &Value, box_: &Value) -> Result<V
     }
     if !field(change, "axes").is_undefined() || !field(change, "origin").is_undefined() || !field(change, "radius").is_undefined() {
         return Ok(change.clone());
+    }
+    let mut out = Obj(match change {
+        Value::Obj(entries) => entries.clone(),
+        _ => Vec::new(),
+    });
+    if map_type == Some("plane") {
+        out.put("axes", Value::Nums(vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0]));
+        out.put("origin", Value::Nums(vec![0.0, 0.0, 0.0]));
+        return Ok(out.into());
     }
     if matches!(box_, Value::Null | Value::Undefined) {
         return Ok(change.clone());
@@ -109,10 +119,6 @@ pub fn radial_mapping(change: &Value, current: &Value, box_: &Value) -> Result<V
     let cylinder = map_type == Some("cylinder");
     let cz = if cylinder { z0 } else { (z0 + z1) / 2.0 };
     let extent = js::max(x1 - x0, y1 - y0);
-    let mut out = Obj(match change {
-        Value::Obj(entries) => entries.clone(),
-        _ => Vec::new(),
-    });
     out.put("axes", Value::Nums(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
     out.put("origin", Value::Nums(vec![-cx, -cy, -cz]));
     if extent > 0.0 {
@@ -395,7 +401,7 @@ pub fn camera_record_through(d: &[u8], fmt: &FormatDef, m: &Affine) -> Result<Ve
 
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     match op {
-        910 => radial_mapping(input.at(0), input.at(1), input.at(2)),
+        910 => default_mapping(input.at(0), input.at(1), input.at(2)),
         // cameraRecordThrough(d, fmt, m): fmt is the format's FormatDef as params.rs reads it
         919 => {
             let d = input.at(0).as_bytes().ok_or_else(|| "a record is not bytes".to_string())?;

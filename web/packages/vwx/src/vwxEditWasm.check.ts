@@ -90,7 +90,7 @@ import { buildTree, splitRecords, Rec } from "./records.ts";
 import { Model } from "./model.ts";
 import { mappingBox, objectTriangles } from "./model3d.ts";
 import type { FormatDef } from "./params.ts";
-import { cameraRecordThrough, keptPart, linearDimension, radialMappingOf, sheetHeld, stretchableSlab, stretchableSlabOf, stretchableWall, stretchableWallOf } from "./edit.ts";
+import { cameraRecordThrough, keptPart, linearDimension, defaultMappingOf, sheetHeld, stretchableSlab, stretchableSlabOf, stretchableWall, stretchableWallOf } from "./edit.ts";
 import { meshRecords, readClipboard, readTexture, Session, standExtrude, standSweep } from "./edit.ts";
 import { extrudeShell, meshShell } from "./builtins.ts";
 import { decodeShape, readRectFrame, rectCorners } from "./geometry.ts";
@@ -1152,8 +1152,8 @@ for (let i = 0; i < 500 * ROUNDS; i++) {
 }
 
 
-// radialMappingOf: made-up changes, current types and boxes (none, and ones with NaN and infinities)
-const RADIAL_TYPES = ["cylinder", "sphere", "planar", "uv", undefined] as const;
+// defaultMappingOf: made-up changes, current types and boxes (none, and ones with NaN and infinities)
+const RADIAL_TYPES = ["cylinder", "sphere", "plane", "autoPlane", "uv", undefined] as const;
 for (let i = 0; i < 1500 * ROUNDS; i++) {
   const change: Record<string, unknown> = { mapType: pick(RADIAL_TYPES) };
   if (rnd() < 0.3) change.axes = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -1161,10 +1161,10 @@ for (let i = 0; i < 1500 * ROUNDS; i++) {
   if (rnd() < 0.2) change.radius = num();
   if (rnd() < 0.2) change.scale = 2;
   if (rnd() < 0.1) change.mapType = undefined;
-  const cur = pick([undefined, "cylinder", "sphere", "planar"]);
+  const cur = pick([undefined, "cylinder", "sphere", "plane"]);
   const box = rnd() < 0.15 ? null : { min: [num(), num(), num()], max: [num(), num(), num()] };
   const boxFn = () => box as { min: [number, number, number]; max: [number, number, number] } | null;
-  check("radialMappingOf", 910, [change, cur, box], () => radialMappingOf(structuredClone(change) as never, cur, boxFn));
+  check("defaultMappingOf", 910, [change, cur, box], () => defaultMappingOf(structuredClone(change) as never, cur, boxFn));
 }
 
 // made-up records: random bytes with the type set, children that hang on them (the aux flag is the next flag of a record)
@@ -1274,7 +1274,7 @@ for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
       checkFree("stretchableSlab", 912, treeArgs(flat, r, doc.pluginName(r), ownersNow), () => stretchableSlab(doc, r));
       if (quiet(() => stretchableSlab(doc, r))) freeHits.slab++;
       const box = quiet(() => mappingBox(doc, r)) ?? null;
-      check("radialMappingOf", 910, [{ mapType: "cylinder" }, undefined, box], () => radialMappingOf({ mapType: "cylinder" }, undefined, () => box));
+      check("defaultMappingOf", 910, [{ mapType: "cylinder" }, undefined, box], () => defaultMappingOf({ mapType: "cylinder" }, undefined, () => box));
     }
     if (r.type === 122 || r.children.some((c) => c.type === 122)) {
       const flat = flatTree(r);

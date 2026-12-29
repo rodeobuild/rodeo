@@ -176,7 +176,7 @@ import { facesOf } from "./faces3d.ts";
 import { wallCrossing, wallTeeAt } from "./wallJoin.ts";
 import { turnedBox3D } from "./turn3d.ts";
 import { deviceLightValues, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
-import { isPathGroup, isProfileGroup, mappingBox, objectTriangles, writeLight } from "./model3d.ts";
+import { isPathGroup, isProfileGroup, mappingBox, objectTriangles, polyFrame, writeLight } from "./model3d.ts";
 import { meshTriangleCount, simplifiedMesh } from "./meshSimplify.ts";
 import { cross3, dot3, helixPoints, pathFrames, sub3, sweepFaces, unit3 } from "./sweep.ts";
 export { helixPoints, mitreOf, pathFrames, sweepFaces } from "./sweep.ts";
@@ -959,22 +959,33 @@ export function readableAngle(u: Pt): number {
 /**
  * The placement Vectorworks gives a sphere or cylinder mapping when it is chosen: the origin at the
  * middle of the object's box (its bottom middle for a cylinder), identity axes, and the radius half
- * the larger of its x and y extents. Written only when the mapping changes to one of those kinds and
+ * the larger of its x and y extents. A plane looks straight down on the object from above, its image
+ * along x and y (a 3D polygon's along its first edge and up its face). Written only when the mapping changes to one of those kinds and
  * the change gives none of axes, origin and radius; `current` is the part's mapping now, if it has one.
  */
-function defaultRadialMapping(doc: Model, r: Rec, current: TexturePart | undefined, change: TexturePartChange): TexturePartChange {
-  return radialMappingOf(change, current?.mapType, () => mappingBox(doc, r));
+function defaultMapping(doc: Model, r: Rec, current: TexturePart | undefined, change: TexturePartChange): TexturePartChange {
+  const own = defaultMappingOf(change, current?.mapType, () => mappingBox(doc, r));
+  if (own === change || own.mapType === "plane" || r.type !== POLY3D) return own;
+  // a 3D polygon's mapping is measured in its own frame, so a round one takes that frame to the object's upright axes first
+  const f = polyFrame(r);
+  if (!f) return own;
+  const o = own.origin!;
+  return { ...own, axes: [...f.x, ...f.z, -f.y[0], -f.y[1], -f.y[2]], origin: [f.o[0] + o[0], f.o[1] + o[1], f.o[2] + o[2]] };
 }
 
-/** defaultRadialMapping with the part's mapping now (`currentType`) and the object's mapping box (`box`, read once it is needed) as data. */
-export function radialMappingOf(
+/** A plane mapping's axes looking straight down: the object's x along the image and its y up it. */
+const FROM_ABOVE = [1, 0, 0, 0, 0, 1, 0, -1, 0];
+
+/** defaultMapping with the part's mapping now (`currentType`) and the object's mapping box (`box`, read once it is needed) as data. */
+export function defaultMappingOf(
   change: TexturePartChange,
   currentType: string | undefined,
   box: () => { min: [number, number, number]; max: [number, number, number] } | null,
 ): TexturePartChange {
-  if (change.mapType !== "cylinder" && change.mapType !== "sphere") return change;
+  if (change.mapType !== "cylinder" && change.mapType !== "sphere" && change.mapType !== "plane") return change;
   if (currentType === change.mapType) return change;
   if (change.axes !== undefined || change.origin !== undefined || change.radius !== undefined) return change;
+  if (change.mapType === "plane") return { ...change, axes: [...FROM_ABOVE], origin: [0, 0, 0] };
   const b = box();
   if (!b) return change;
   const { min: [x0, y0, z0], max: [x1, y1, z1] } = b;
@@ -2429,7 +2440,7 @@ export class Session implements EditSession {
       const r = this.object(id);
       const dict = textureDict(r);
       const current = dict && holdsParts(dict.data) ? readTextureParts(dict.data, r.type).find((x) => x.part === part) : undefined;
-      const own = defaultRadialMapping(this.doc, r, current, change);
+      const own = defaultMapping(this.doc, r, current, change);
       if (dict && holdsParts(dict.data)) {
         if (!writeTexturePart(p.mut(dict.index), part, own)) throw new Error(`this object has no texture part ${part}`);
       } else {

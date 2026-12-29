@@ -24,7 +24,11 @@ export interface MapSpec {
   longestEdge: boolean;
   /** accepted for the flag; the mapping rules do not use it */
   worldZ: boolean;
-  /** the u, v and w rows (9 numbers) and the offset after them (3): texture-space point t = rows · p + origin */
+  /**
+   * the object's own space to the texture's, as the format holds every matrix: the images of the object's x, y and z
+   * axes (9 numbers), then the offset (3), so t = x·r0 + y·r1 + z·r2 + origin. In the texture's space the image runs
+   * along x and up z; y is the depth a plane mapping looks along, and a cylinder stands on z.
+   */
   axes: readonly number[];
   origin: readonly number[];
   /** the image's size at scale 1, in mm across, and its height over its width */
@@ -59,7 +63,7 @@ interface Frame {
   origin: Float64Array;
 }
 
-/** Scratch for one texture-space point (rows · p + origin). */
+/** Scratch for one texture-space point (texPoint). */
 const tp = new Float64Array(3);
 
 /**
@@ -372,21 +376,22 @@ function frameOf(spec: MapSpec): Frame {
   return { rows, origin };
 }
 
-/** texture-space point of (x, y, z) into tp: rows · p + origin */
+/** texture-space point of (x, y, z) into tp: x·r0 + y·r1 + z·r2 + origin */
 function texPoint(f: Frame, x: number, y: number, z: number): void {
   const r = f.rows;
   const o = f.origin;
-  tp[0] = r[0] * x + r[1] * y + r[2] * z + o[0];
-  tp[1] = r[3] * x + r[4] * y + r[5] * z + o[1];
-  tp[2] = r[6] * x + r[7] * y + r[8] * z + o[2];
+  tp[0] = r[0] * x + r[3] * y + r[6] * z + o[0];
+  tp[1] = r[1] * x + r[4] * y + r[7] * z + o[1];
+  tp[2] = r[2] * x + r[5] * y + r[8] * z + o[2];
 }
 
+/** Plane: every corner seen along the texture space's y: x across the image, z up it. */
 function planeInto(src: Float64Array, n: number, f: Frame, pl: Placement, out: Float64Array): void {
   for (let t = 0; t < n; t++) {
     for (let k = 0; k < 3; k++) {
       const i = 9 * t + 3 * k;
       texPoint(f, src[i], src[i + 1], src[i + 2]);
-      put(out, 6 * t + 2 * k, tp[0], tp[1], pl);
+      put(out, 6 * t + 2 * k, tp[0], tp[2], pl);
     }
   }
 }

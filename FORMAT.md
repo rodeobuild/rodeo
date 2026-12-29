@@ -2310,7 +2310,7 @@ key, the parts in the same order under every key:
 | 4 | byte | flags (below) | likely |
 | 5 | i32 | the mapping kind (below) | confirmed |
 | 6 | 6 × f64 | offset across and up (mm), the scale, the scale again (the two are equal in every part), the rotation (radians), a radius (mm) | confirmed |
-| 7 | 12 × f64 | three axis rows and an offset: the object's space to the texture's | likely |
+| 7 | 12 × f64 | the object's space to the texture's, as every matrix here is held: the images of the object's x, y and z axes, then an offset (below) | confirmed |
 | 8 | i32s | one 0 in most; some dictionaries lack it. 20 plug-in objects of the Dover Dam demos hold `0, 3000` or `0, 3000, 3001` and then a second (and third) group of parts under keys 9–15 (17–23), laid out as keys 1–7 are: what the groups are isn't known, and openvwx leaves them as they are | |
 
 Which value means none and which the class's was settled two ways: the
@@ -2376,6 +2376,24 @@ with the whole object's part for a 3D object that has none or an empty one,
 mapped as most objects of its type in the drawing are. None of what it
 writes has been opened in Vectorworks.
 
+Key 7 takes a point p of the object to the texture's space: t = p.x·r0 +
+p.y·r1 + p.z·r2 + offset. There the image runs along t.x and up t.z, and t.y
+is the depth a plane mapping looks along; a plane shows (t.x − offset across,
+t.z − offset up). So identity axes face the front, and the axes (1,0,0),
+(0,0,1), (0,−1,0) with an offset whose middle number is the face's height lie
+on a floor. p is in the object's own frame for an extrude, solid or plug-in;
+for a 3D polygon in its own (its first vertex, x along its first edge, y up
+its face, z along its normal), and for a mesh in that of its first face, made
+the same way. Four things say so. In the 2026 JohnMosbyHwy demo 98 % of the
+35,085 corners the leaves' triangles share get one (u, v) from every triangle
+(11 % when the rows are read as the texture's axes). The 2023 Dover Dam
+demo's eight plane-mapped ground meshes, turned and tilted, come out as plain
+plan coordinates, their first faces' frames undone exactly. Its rug, laid
+flat, shows its image once, edge to edge. And a repeating image on the floor
+of a private sample matches Vectorworks' own render of it to a pixel. Until 2026-12-29 openvwx read the rows as the texture's
+axes, which agrees only for an unturned polygon with no offset: floors came
+out as streaks.
+
 How openvwx draws each kind is its own reading (the sources name the kinds
 and their settings, not the arithmetic): see `texcoords.ts`. Two things in it
 are measured from real drawings. A plane on a 3D polygon is laid in the
@@ -2406,9 +2424,8 @@ texture in part 4, a vertex for each distinct corner, (u, v) and face normal,
 0 for key 6's unknowns, and the map before the ttwr among the aux records, as
 the plants have them; read back, simplified and drawn by openvwx, not yet
 opened in Vectorworks. Mapping 0 on a
-3D polygon is a plane in the polygon's own frame: origin its first vertex,
-x along its first edge, y against its normal, z up its face; key 7's axes
-and origin are given in that frame, and the image spans the texture's size
+3D polygon is a plane measured in the polygon's own frame (key 7, above),
+and the image spans the texture's size
 × scale across and that × the image's height over width up. Every image prop's panel in a private sample (about
 5,000) comes out exactly 0..1 across and up so.
 Objects without their own texture show their container's. An image prop is

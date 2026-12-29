@@ -34,6 +34,8 @@ const BASE: MapSpec = {
   imageSize: 1000,
   aspect: 0.5,
 };
+/** a plane seen from above: x along the image, y up it */
+const ABOVE = [1, 0, 0, 0, 0, 1, 0, -1, 0];
 const spec = (p: Partial<MapSpec>): MapSpec => ({ ...BASE, ...p });
 
 type Pt = [number, number, number];
@@ -204,56 +206,65 @@ function sideTris(tris: Float64Array): number[] {
   const B = box(100, 200, 50, 300, 400, 500);
   const uv = mapUvs(B, spec({ mapType: "plane" }));
   check(
-    uv.length === (B.length / 9) * 6 && allFinite(uv) && everyCorner(B, uv, (x, y) => [x / 1000, y / 500]),
-    "plane, identity axes: every corner of a box gets u = x / imageSize, v = y / (imageSize · aspect)",
+    uv.length === (B.length / 9) * 6 && allFinite(uv) && everyCorner(B, uv, (x, _y, z) => [x / 1000, z / 500]),
+    "plane, identity axes: every corner of a box gets u = x / imageSize, v = z / (imageSize · aspect)",
   );
-  // the smear: a side face parallel to z has the same (u, v) at its top and bottom corners
+  // the smear: a face parallel to y has the same (u, v) at its near and far corners
   let smear = true;
   for (const c of corners(B, uv)) {
-    if (c.y !== 200) continue;
+    if (c.z !== 550) continue;
     for (const d of corners(B, uv)) {
-      if (d.y === 200 && d.x === c.x && Math.abs(d.z - c.z) > 1) {
+      if (d.z === 550 && d.x === c.x && Math.abs(d.y - c.y) > 1) {
         if (!near(d.u, c.u, 1e-9) || !near(d.v, c.v, 1e-9)) smear = false;
       }
     }
   }
-  check(smear, "plane: the front face (parallel to z) has the same (u, v) at its top and bottom corners");
+  check(smear, "plane: the top face (parallel to y) has the same (u, v) at its near and far corners");
 }
 
-// --- 2. plane origin and a vertical plane -------------------------------------------------------------
+// --- 2. plane origin and turned planes ------------------------------------------------------------------
 {
   const B = box(100, 200, 50, 300, 400, 500);
-  const shifted = mapUvs(B, spec({ mapType: "plane", origin: [10, 20, 0] }));
+  const shifted = mapUvs(B, spec({ mapType: "plane", origin: [10, 20, 30] }));
   check(
-    everyCorner(B, shifted, (x, y) => [(x + 10) / 1000, (y + 20) / 500]),
-    "plane with origin (10, 20, 0): the surface shifts by exactly that",
+    everyCorner(B, shifted, (x, _y, z) => [(x + 10) / 1000, (z + 30) / 500]),
+    "plane with origin (10, 20, 30): the surface shifts by the first and the last",
   );
-  const vertical = mapUvs(B, spec({ mapType: "plane", axes: [1, 0, 0, 0, 0, 1, 0, 1, 0] }));
+  // the axes Vectorworks gives a plane laid on a floor: the origin holds the floor's height in the middle
+  const above = mapUvs(B, spec({ mapType: "plane", axes: ABOVE, origin: [10, 550, 20] }));
   check(
-    everyCorner(B, vertical, (x, _y, z) => [x / 1000, z / 500]),
-    "plane with axes u = x̂, v = ẑ (a vertical plane): u = x, v = z",
+    everyCorner(B, above, (x, y) => [(x + 10) / 1000, (y + 20) / 500]),
+    "plane from above: u = x, v = y, shifted by the origin's first and last",
+  );
+  // rows are where the object's axes go, not the texture's: a turn of 30 degrees tells the two apart
+  const c = Math.cos(Math.PI / 6);
+  const sn = Math.sin(Math.PI / 6);
+  const turned = mapUvs(B, spec({ mapType: "plane", axes: [c, 0, sn, -sn, 0, c, 0, -1, 0] }));
+  check(
+    everyCorner(B, turned, (x, y) => [(x * c - y * sn) / 1000, (x * sn + y * c) / 500]),
+    "plane from above, turned by 30 degrees: x goes to (cos, sin) on the image and y to (-sin, cos)",
   );
 }
 
 // --- 3. placement: offset, scale, rotation, flip, all four ---------------------------------------------
 {
   const B = box(100, 200, 50, 300, 400, 500);
-  check(everyCorner(B, mapUvs(B, spec({ offsetU: 250 })), (x, y) => [(x - 250) / 1000, y / 500]),
+  check(everyCorner(B, mapUvs(B, spec({ axes: ABOVE, offsetU: 250 })), (x, y) => [(x - 250) / 1000, y / 500]),
     "placement: offsetU 250 shifts u by −250 / width");
-  check(everyCorner(B, mapUvs(B, spec({ scale: 2 })), (x, y) => [x / 2000, y / 1000]),
+  check(everyCorner(B, mapUvs(B, spec({ axes: ABOVE, scale: 2 })), (x, y) => [x / 2000, y / 1000]),
     "placement: scale 2 halves u and v");
-  check(everyCorner(B, mapUvs(B, spec({ rotation: Math.PI / 2 })), (x, y) => [y / 1000, -x / 500]),
+  check(everyCorner(B, mapUvs(B, spec({ axes: ABOVE, rotation: Math.PI / 2 })), (x, y) => [y / 1000, -x / 500]),
     "placement: rotation 90° maps (su, sv) to u = sv / width, v = −su / height");
-  check(everyCorner(B, mapUvs(B, spec({ flip: true })), (x, y) => [-x / 1000, y / 500]),
+  check(everyCorner(B, mapUvs(B, spec({ axes: ABOVE, flip: true })), (x, y) => [-x / 1000, y / 500]),
     "placement: flip negates u only");
   check(
-    everyCorner(B, mapUvs(B, spec({ offsetU: 250, offsetV: 100, scale: 2, rotation: Math.PI / 2, flip: true })),
+    everyCorner(B, mapUvs(B, spec({ axes: ABOVE, offsetU: 250, offsetV: 100, scale: 2, rotation: Math.PI / 2, flip: true })),
       (x, y) => [-((y - 100) / 2000), -((x - 250) / 1000)]),
     "placement: offset, scale, quarter turn and flip together match the formula by hand",
   );
   const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
   check(
-    everyCorner(B, mapUvs(B, spec({ offsetU: 250, offsetV: 100, scale: 2, rotation: Math.PI / 6, flip: true })),
+    everyCorner(B, mapUvs(B, spec({ axes: ABOVE, offsetU: 250, offsetV: 100, scale: 2, rotation: Math.PI / 6, flip: true })),
       (x, y) => {
         const a = x - 250, b = y - 100;
         return [-((a * c + b * s) / 2000), (b * c - a * s) / 1000];

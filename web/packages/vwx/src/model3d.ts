@@ -62,9 +62,10 @@
 // of its own with mapping 5 (its whole-object part has none), and keeps the map
 // in a TDMD of kind "TeMe" (its 4CC reads "eMeT"): key 1 a normal per vertex
 // (3 f64), key 2 (u, v) per vertex (2 f64, v up). A 3D polygon mapped by plane
-// (0: image props) places the image in the polygon's own frame: from its first
-// vertex, x along its first edge, z up its face and y against its normal; key 7
-// gives the image's u and v axes and its origin there, and the image spans the
+// (0: image props) is measured in the polygon's own frame: from its first vertex,
+// x along its first edge, y up its face, z along its normal; key 7 takes that
+// frame to the texture's space (the images of the three axes, then an offset),
+// where the image runs along x and up z, spanning the
 // texture's size x the part's scale across, in proportion up (key 6). An image
 // prop is mapped 6, and a panel of it with no texture of its own shows its
 // image once across and up the panel, in that same frame (not one tile of the
@@ -1866,10 +1867,9 @@ export function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | n
   const sin = Math.sin(rotation);
   const out = new Float64Array((tris.length / 3) * 2);
   for (let i = 0, j = 0; i + 2 < tris.length; i += 3, j += 2) {
-    const q = sub([tris[i], tris[i + 1], tris[i + 2]], f.o);
-    const local: Vec3 = [dot(q, f.x) - axes[9], dot(q, f.y) - axes[10], dot(q, f.z) - axes[11]];
-    const su = dot(local, [axes[0], axes[1], axes[2]]) - offsetU;
-    const sv = dot(local, [axes[3], axes[4], axes[5]]) - offsetV;
+    const q = inPolyFrame(f, tris[i], tris[i + 1], tris[i + 2]);
+    const su = axes[0] * q[0] + axes[3] * q[1] + axes[6] * q[2] + axes[9] - offsetU;
+    const sv = axes[2] * q[0] + axes[5] * q[1] + axes[8] * q[2] + axes[11] - offsetV;
     out[j] = (su * cos + sv * sin) / width;
     out[j + 1] = (sv * cos - su * sin) / height;
   }
@@ -2187,7 +2187,19 @@ export function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array 
   if (!dict) return null;
   const overall = readTextureParts(dict.data, look.type).find((p) => p.part === OVERALL);
   if (!overall || overall.mapType === "plane") return null;
-  return partUvs(ctx, overall, textureOf(ctx.doc, look, ctx.texture), tris, lowerCornerOf(tris), upperCornerOf(tris));
+  const texture = textureOf(ctx.doc, look, ctx.texture);
+  // a sphere or cylinder is measured in the polygon's own frame, as a plane is
+  const f = look === c && (overall.mapType === "sphere" || overall.mapType === "cylinder") ? polyFrame(c) : null;
+  if (!f) return partUvs(ctx, overall, texture, tris, lowerCornerOf(tris), upperCornerOf(tris));
+  const own = new Float64Array(tris.length);
+  for (let i = 0; i + 2 < tris.length; i += 3) own.set(inPolyFrame(f, tris[i], tris[i + 1], tris[i + 2]), i);
+  return partUvs(ctx, overall, texture, own, lowerCornerOf(own), upperCornerOf(own));
+}
+
+/** A point in the frame a 3D polygon's texture mapping is measured in: along its first edge, up its face, along its normal. */
+function inPolyFrame(f: { o: Vec3; x: Vec3; y: Vec3; z: Vec3 }, x: number, y: number, z: number): Vec3 {
+  const q = sub([x, y, z], f.o);
+  return [dot(q, f.x), dot(q, f.z), -dot(q, f.y)];
 }
 
 /** A 3D polygon's own frame: its first vertex, x along its first edge, y against its normal, z up its face; null when it has none. */

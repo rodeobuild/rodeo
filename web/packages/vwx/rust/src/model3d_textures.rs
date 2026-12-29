@@ -602,6 +602,13 @@ fn poly_frame(r: &SRec) -> Result<Option<Frame>, String> {
     }
 }
 
+/// inPolyFrame: a point in the frame a 3D polygon's texture mapping is measured in: along its first edge, up its face,
+/// along its normal.
+fn in_poly_frame(f: &Frame, p: V3) -> V3 {
+    let q = sub(p, f.o);
+    [dot(q, f.x), dot(q, f.z), -dot(q, f.y)]
+}
+
 /// A frame's values, as the probe gives them: o, x, y, z.
 fn frame_value(f: &Option<Frame>) -> Value {
     match f {
@@ -646,10 +653,9 @@ fn plane_uvs(ctx: &Ctx, r: &SRec, tris: &[f64]) -> Result<Option<Vec<f64>>, Stri
     let mut out = vec![0.0; f64_len(tris.len() as f64 / 3.0 * 2.0)];
     let (mut i, mut j) = (0, 0);
     while i + 2 < tris.len() {
-        let q = sub([tris[i], tris[i + 1], tris[i + 2]], f.o);
-        let local: V3 = [dot(q, f.x) - axes[9], dot(q, f.y) - axes[10], dot(q, f.z) - axes[11]];
-        let su = dot(local, [axes[0], axes[1], axes[2]]) - offset_u;
-        let sv = dot(local, [axes[3], axes[4], axes[5]]) - offset_v;
+        let q = in_poly_frame(&f, [tris[i], tris[i + 1], tris[i + 2]]);
+        let su = axes[0] * q[0] + axes[3] * q[1] + axes[6] * q[2] + axes[9] - offset_u;
+        let sv = axes[2] * q[0] + axes[5] * q[1] + axes[8] * q[2] + axes[11] - offset_v;
         out[j] = (su * cos + sv * sin) / width;
         out[j + 1] = (sv * cos - su * sin) / height;
         i += 3;
@@ -1044,8 +1050,18 @@ fn poly_part_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<Option<Vec<f64
         return Ok(None);
     }
     let texture = texture_of(&ctx.doc, look, ctx.texture)?;
-    let (lo, hi) = corners(tris);
-    Ok(part_uvs(ctx, &overall, texture, tris, lo, hi, false))
+    // a sphere or cylinder is measured in the polygon's own frame, as a plane is
+    let f = if std::ptr::eq(look, c) && (overall.map_type == "sphere" || overall.map_type == "cylinder") { poly_frame(c)? } else { None };
+    let Some(f) = f else {
+        let (lo, hi) = corners(tris);
+        return Ok(part_uvs(ctx, &overall, texture, tris, lo, hi, false));
+    };
+    let mut own = vec![0.0; tris.len()];
+    for (i, p) in tris.chunks_exact(3).enumerate() {
+        own[3 * i..3 * i + 3].copy_from_slice(&in_poly_frame(&f, [p[0], p[1], p[2]]));
+    }
+    let (lo, hi) = corners(&own);
+    Ok(part_uvs(ctx, &overall, texture, &own, lo, hi, false))
 }
 
 /// componentTexture: the texture of the component slab inside `slab` whose index is the body's, when it has an image; -1 when none.
