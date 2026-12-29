@@ -401,6 +401,8 @@ export interface DxfDrawing {
   readonly solidSymbols?: readonly DxfSolidSymbol[];
   /** objects left out, counted by DXF type ("HATCH", "DIMENSION", ...) */
   readonly skipped: Readonly<Record<string, number>>;
+  /** how many solids meshSolids drew with fewer triangles than they have, so that all of them fit (each insert of one counted); absent when none */
+  readonly simplified?: number;
   /** millimetres per file unit, from $INSUNITS */
   readonly mmPerUnit: number;
   /** the layers that are off or frozen, by upper-case name: what is on them is not shown */

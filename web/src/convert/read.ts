@@ -328,6 +328,8 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");
     drawing = await meshSolids(drawing, () => libraries().occt());
+    const simpler = drawing.simplified ?? 0;
+    if (simpler > 0) notes.push(`${simpler} ${simpler === 1 ? "solid" : "solids"} simplified to keep the model light`);
   }
   notes.push(id === "dgn" ? "each MicroStation level is a class" : id === "svg" ? "each SVG layer is a class" : id === "hpgl" ? "each pen is a class" : id === "dwf" ? "each DWF layer is a class" : "each AutoCAD layer is a class");
   // the converter is given no external reference files, so those a drawing needs are left out and named

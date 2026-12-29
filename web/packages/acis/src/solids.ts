@@ -115,6 +115,7 @@ export async function meshSolids<T extends DxfDrawing>(
 
   let held = 0;
   let drawn = 0;
+  let simplified = 0;
   const counted = new Set<number>();
   for (const set of sets) {
     const first = set.solids[0];
@@ -130,11 +131,12 @@ export async function meshSolids<T extends DxfDrawing>(
     counted.add(set.data);
     held += adds;
     drawn += draws;
+    if (count < given.get(set.data)!) simplified += times;
     const fill = surfaceFill(first.style);
     if (times === 1) meshes.push({ type: first.type, layer: first.layer, style: first.style, faces: placed(triangles, first.m3), fill });
     else symbols.push({ type: first.type, layer: first.layer, style: first.style, ...(fill !== undefined ? { fill } : {}), triangles, places: set.solids.map((s) => s.m3) });
   }
-  return { ...d, meshes, skipped, solids: [], solidSymbols: symbols };
+  return { ...d, meshes, skipped, solids: [], solidSymbols: symbols, ...(simplified > 0 ? { simplified } : {}) };
 }
 
 /** The most times the solids are simplified to fit the budgets. */

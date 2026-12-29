@@ -175,6 +175,12 @@ for (const [route, read] of readers) {
   const heldCylinder = (held.solidSymbols ?? []).find((s) => s.places.length === 2)?.triangles.length ?? 0;
   check((held.solidSymbols ?? []).length === 2 && held.skipped["3DSOLID"] === undefined && heldCylinder > 0 && heldCylinder / 9 < cylinderTriangles,
     `a budget of ${12 + cylinderTriangles - 1} held simplifies the cylinders and leaves nothing out (${heldCylinder / 9} of ${cylinderTriangles}, ${JSON.stringify(held.skipped)})`);
+  const roomy = await meshSolids(d, () => Promise.resolve(occt));
+  const simpler =
+    held.meshes.filter((m, i) => m.faces.length < roomy.meshes[i].faces.length).length +
+    (held.solidSymbols ?? []).reduce((n, s, i) => n + (s.triangles.length < roomy.solidSymbols![i].triangles.length ? s.places.length : 0), 0);
+  check(simpler > 0 && held.simplified === simpler, `and says how many solids it drew simpler (${held.simplified} of ${simpler})`);
+  check(roomy.simplified === undefined, `with room for all, none is (${roomy.simplified})`);
   const drawn = await meshSolids(d, () => Promise.resolve(occt), undefined, undefined, 80);
   const boxesKept = (drawn.solidSymbols ?? []).some((x) => x.places.length === 7);
   check(!boxesKept && (drawn.skipped["3DSOLID"] ?? 0) >= 7, `a 3D budget of 80 skips the seven boxes, 84 drawn (${JSON.stringify(drawn.skipped)}, ${drawn.meshes.length} meshes)`);

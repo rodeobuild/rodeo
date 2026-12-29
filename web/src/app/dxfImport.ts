@@ -935,6 +935,8 @@ function placeDrawing(
   const sheetsOnly = count === 0 && (drawing.layouts?.length ?? 0) > 0;
   const head = sheetsOnly ? `Imported ${name}${from} as sheets` : count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
   toast(`${left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head}${place}`, "info");
+  const simpler = drawing.simplified ?? 0;
+  if (simpler > 0) toast(simpler === 1 ? "1 solid simplified to keep the model light" : `${simpler} solids simplified to keep the model light`, "info");
   if (missing.length > 0) toast(`${missing.length === 1 ? "External reference" : "External references"} not found: ${missing.join(", ")}`, "info");
   // the drawing's layouts (paper spaces) become sheets, each with its paper and viewports on the model placed here
   if (drawing.layouts?.length) {
