@@ -533,20 +533,44 @@ function slantedWallSection(w: ArchicadWall, height: number): Pt[] | null {
   ];
 }
 
+/** A profile's part's contour as a ring, its arcs drawn, mm: x from the wall's outside face, y up from its foot. */
+const profileRing = (c: NonNullable<ArchicadWall["profileParts"]>[number]["contours"][number]): Pt[] =>
+  contourWithArcs(c.points.map((q) => ({ x: q.x * M, y: q.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle])));
+
+/**
+ * The room a complex-profile wall's profile takes, metres: up from the wall's foot, and to the left of its reference line. It is
+ * often not the wall's own height and thickness (a footing hangs below its wall's foot). null for any other wall.
+ */
+function profileRoom(w: ArchicadWall): { bottom: number; top: number; left: number; right: number } | null {
+  if (w.structure !== "profile" || w.polygon) return null;
+  const room = { bottom: Infinity, top: -Infinity, left: -Infinity, right: Infinity };
+  for (const p of w.profileParts ?? [])
+    for (const q of p.contours.length ? profileRing(p.contours[0]) : []) {
+      const across = w.faces.outside + ((w.flipped ? -1 : 1) * q.x) / M;
+      room.bottom = Math.min(room.bottom, q.y / M);
+      room.top = Math.max(room.top, q.y / M);
+      room.left = Math.max(room.left, across);
+      room.right = Math.min(room.right, across);
+    }
+  return room.top > room.bottom && room.left > room.right ? room : null;
+}
+
 /**
  * The walls as their joints see them (wallJoints), in their order, metres. `foot` is how high a wall stands, null for one on
- * no story. A wall that takes no part is of group 0: a curved or free-form one, one of two thicknesses, a module's own copy.
+ * no story; a complex-profile wall joins others as its profile stands (profileRoom). A wall that takes no part is of group 0: a curved
+ * or free-form one, one of two thicknesses, a module's own copy.
  */
 export function jointWalls(walls: readonly ArchicadWall[], layers: readonly { index: number; intersectionGroup: number }[], levelOf: (floor: string) => number | undefined, foot: (w: ArchicadWall) => number | null): JointWall[] {
   const groups = new Map(layers.map((l) => [l.index, l.intersectionGroup]));
   return walls.map((w) => {
     const stands = foot(w);
-    const bottom = stands ?? 0;
-    const top = bottom + wallTop(w, levelOf) - w.bottomOffset;
+    const profile = profileRoom(w);
+    const bottom = (stands ?? 0) + (profile ? profile.bottom : 0);
+    const top = (stands ?? 0) + (profile ? profile.top : wallTop(w, levelOf) - w.bottomOffset);
     // a leaning wall stands in the way of others by the furthest it reaches over its height, as Archicad has it (Jooste's front corner)
     const leaning = leans(w) ? slantedWallSection(w, (top - bottom) * M) : null;
     const joins = stands !== null && !w.polygon && !w.arcAngle && (!leans(w) || leaning !== null) && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6;
-    const across = leaning ? leaning.map((p) => p.x / M) : [w.faces.outside, w.faces.insideBegin];
+    const across = leaning ? leaning.map((p) => p.x / M) : profile ? [profile.left, profile.right] : [w.faces.outside, w.faces.insideBegin];
     return {
       begin: w.begin,
       end: w.end,
@@ -684,12 +708,15 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
 
   /**
    * Cuts the ends of a wall swept from `from` to `to` where other walls meet it: each corner of its faces at an end slides
-   * along the wall, by how far across it stands. An end cut differently at different heights takes the tallest of its cuts.
+   * along the wall, by how far across it stands between its profile's two sides. An end cut differently at different heights
+   * takes the tallest of its cuts.
    */
   function cutSweep(faces: number[][], from: Vec, to: Vec, w: ArchicadWall, ends: [WallEndCut[], WallEndCut[]]): void {
     const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
     const u = { x: (to[0] - from[0]) / len, y: (to[1] - from[1]) / len };
-    const [l, r] = [Math.max(w.faces.outside, w.faces.insideBegin) * M, Math.min(w.faces.outside, w.faces.insideBegin) * M];
+    const room = profileRoom(w);
+    if (!room) return;
+    const [l, r] = [room.left * M, room.right * M];
     const tallest = (list: WallEndCut[]): WallEndCut | undefined => list.reduce<WallEndCut | undefined>((most, c) => (!most || c.top - c.bottom > most.top - most.bottom ? c : most), undefined);
     const [begin, end] = [tallest(ends[0]), tallest(ends[1])];
     for (const f of faces)
@@ -720,7 +747,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     const bodies: Body[] = [];
     for (const part of parts) {
       const rings = part.contours.map((c) =>
-        cleanRing(contourWithArcs(c.points.map((q) => ({ x: q.x * M, y: q.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))).map((q) => ({ x: outside + sign * q.x, y: q.y }))),
+        cleanRing(profileRing(c).map((q) => ({ x: outside + sign * q.x, y: q.y }))),
       );
       if (!rings[0] || rings[0].length < 3) continue;
       const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));

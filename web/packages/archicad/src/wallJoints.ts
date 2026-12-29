@@ -72,6 +72,12 @@ const armOf = (w: JointWall, wall: number, atEnd: boolean, through: boolean, p: 
     : { wall, through, px: at.x, py: at.y, ax: ux, ay: uy, l: w.left, r: w.right, tl: 0, tr: 0, state: "free" };
 };
 
+/** how a wall stands at a joint: by its begin (0), by its end (1), or running on through it (2) */
+type Place = 0 | 1 | 2;
+
+/** the arms of wall `i` at the joint at `p`: one, or one each way when it runs on through it */
+const armsAt = (w: JointWall, i: number, at: Place, p: JointPoint): Arm[] => (at === 2 ? [armOf(w, i, false, true, p), armOf(w, i, true, true, p)] : [armOf(w, i, at === 1, false, p)]);
+
 const cross = (a: Arm, b: Arm): number => a.ax * b.ay - a.ay * b.ax;
 const dot = (a: Arm, b: Arm): number => a.ax * b.ax + a.ay * b.ay;
 const along = (a: Arm, b: Arm): boolean => Math.abs(cross(a, b)) < PARALLEL;
@@ -111,13 +117,19 @@ function corner(a: Arm, b: Arm): boolean {
   return true;
 }
 
+/** Which of two ends joins first: the thicker, to a tenth of a millimetre, and then the older. */
+function first(a: Arm, b: Arm, walls: readonly JointWall[]): number {
+  const thickness = (x: Arm): number => Math.round((x.l - x.r) * 1e4);
+  return thickness(b) - thickness(a) || walls[a.wall].serial - walls[b.wall].serial || a.wall - b.wall;
+}
+
 /**
  * Joins the arms of one joint, those of the walls standing there at one height. Walls that run on through it are there
  * first; then each end joins in turn, the thicker first and then the older. The first two make the corner, or one
- * straight run; each after them stops at the face it comes to. A wall laid along one that is there already joins the
- * other wall laid so, if there is one, as if the first two weren't there.
+ * straight run; each after them stops at the face it comes to. A wall laid along one that joins before it (`laid`) joins the
+ * other wall laid so, if there is one, as if the first two weren't there: also at heights only one of those stands at.
  */
-function join(arms: Arm[], walls: readonly JointWall[]): void {
+function join(arms: Arm[], walls: readonly JointWall[], laid: ReadonlySet<number>): void {
   const there: Arm[] = [];
   const ends: Arm[] = [];
   for (const a of arms) {
@@ -126,9 +138,7 @@ function join(arms: Arm[], walls: readonly JointWall[]): void {
       there.push(a);
     } else ends.push(a);
   }
-  // as thick to a tenth of a millimetre
-  const thickness = (a: Arm): number => Math.round((a.l - a.r) * 1e4);
-  ends.sort((a, b) => thickness(b) - thickness(a) || walls[a.wall].serial - walls[b.wall].serial || a.wall - b.wall);
+  ends.sort((a, b) => first(a, b, walls));
   for (const a of ends) {
     const doubled = there.some((b) => sameWay(a, b));
     const crossing = there.filter((b) => !along(a, b));
@@ -140,9 +150,8 @@ function join(arms: Arm[], walls: readonly JointWall[]): void {
     }
     // the corner: with the one wall there that is still uncut, or for a wall laid along another, with its like
     const free = crossing.filter((b) => b.state === "free");
-    const open = doubled
-      ? ends.find((b) => b !== a && b.state === "free" && !there.includes(b) && !along(a, b) && there.some((c) => sameWay(b, c)))
-      : crossing.length === 1 && free.length === 1 ? free[0] : undefined;
+    const like = laid.has(a.wall) ? ends.find((b) => b !== a && b.state === "free" && !there.includes(b) && !along(a, b) && laid.has(b.wall)) : undefined;
+    const open = like ?? (!doubled && crossing.length === 1 && free.length === 1 ? free[0] : undefined);
     if (a.state === "free" && open && corner(a, open)) {
       there.push(a);
       continue;
@@ -183,14 +192,13 @@ export function wallJoints(walls: readonly JointWall[]): [JointCut[], JointCut[]
       if (walls[i].leans) continue;
       for (const e of [0, 1] as const) {
         const w = walls[i], p = e ? w.end : w.begin;
-        // the walls that stand at this end (0 by their begin, 1 by their end, 2 running through), with it
-        const near: { i: number; at: 0 | 1 | 2 }[] = [];
+        // the walls that meet at this end, at any height, with it
+        const near: { i: number; at: Place }[] = [];
         const close = (q: JointPoint): boolean => (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) < MEET * MEET;
         for (const b of box) {
           if (b.x0 > p.x) break;
           if (b.i === i || b.x1 < p.x || b.y0 > p.y || b.y1 < p.y) continue;
           const o = walls[b.i];
-          if (o.top <= w.bottom + EPS || o.bottom >= w.top - EPS) continue;
           if (close(o.begin) || close(o.end)) {
             if (!o.leans) near.push({ i: b.i, at: close(o.begin) ? 0 : 1 });
           } else {
@@ -202,6 +210,10 @@ export function wallJoints(walls: readonly JointWall[]): [JointCut[], JointCut[]
         if (!near.length) continue;
         near.push({ i, at: e });
         near.sort((a, b) => a.i - b.i);
+        // the ends laid along a wall that joins before them, at some height they share
+        const all = near.flatMap((n) => armsAt(walls[n.i], n.i, n.at, p));
+        const meet = (a: Arm, b: Arm): boolean => walls[a.wall].bottom < walls[b.wall].top - EPS && walls[b.wall].bottom < walls[a.wall].top - EPS;
+        const laid = new Set(all.filter((a) => !a.through && all.some((b) => b.wall !== a.wall && sameWay(a, b) && meet(a, b) && (b.through || first(b, a, walls) < 0))).map((a) => a.wall));
         // the heights its neighbours start and stop at, but for a sliver
         const levels = [w.bottom, w.top];
         for (const n of near) for (const z of [walls[n.i].bottom, walls[n.i].top]) if (z - w.bottom > SLIVER && w.top - z > SLIVER) levels.push(z);
@@ -211,14 +223,8 @@ export function wallJoints(walls: readonly JointWall[]): [JointCut[], JointCut[]
         for (const to of levels) {
           if (to === from || (to - from < SLIVER && to !== w.top)) continue;
           const mid = (from + to) / 2;
-          const arms: Arm[] = [];
-          for (const n of near) {
-            const o = walls[n.i];
-            if (o.bottom >= mid || o.top <= mid) continue;
-            if (n.at === 2) arms.push(armOf(o, n.i, false, true, p), armOf(o, n.i, true, true, p));
-            else arms.push(armOf(o, n.i, n.at === 1, false, p));
-          }
-          join(arms, walls);
+          const arms = near.filter((n) => walls[n.i].bottom < mid && walls[n.i].top > mid).flatMap((n) => armsAt(walls[n.i], n.i, n.at, p));
+          join(arms, walls, laid);
           const me = arms.find((a) => a.wall === i && !a.through)!;
           // at its end the arm's left is the wall's right
           const left = e ? me.tr : me.tl, right = e ? me.tl : me.tr, last = cuts[cuts.length - 1];

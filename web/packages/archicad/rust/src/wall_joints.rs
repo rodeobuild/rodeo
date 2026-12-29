@@ -1,6 +1,8 @@
 //! wallJoints.ts (../../src/wallJoints.ts): how the walls that stand together cut each other where they meet, step for step.
 //! The rules and what they were measured against are told there and in docs/formats/pln.md (Wall joins).
 
+use std::cmp::Ordering;
+
 use rodeo_format::js;
 
 /// A straight wall, as its joints see it (JointWall).
@@ -140,8 +142,15 @@ fn corner(arms: &mut [Arm], i: usize, j: usize) -> bool {
     true
 }
 
-/// Joins the arms of one joint, those of the walls standing there at one height (join).
-fn join(arms: &mut [Arm], walls: &[JointWall]) {
+/// Which of two ends joins first: the thicker, to a tenth of a millimetre, and then the older (first).
+fn first(a: &Arm, b: &Arm, walls: &[JointWall]) -> Ordering {
+    let thickness = |x: &Arm| js::round((x.l - x.r) * 1e4);
+    thickness(b).total_cmp(&thickness(a)).then(walls[a.wall].serial.total_cmp(&walls[b.wall].serial)).then(a.wall.cmp(&b.wall))
+}
+
+/// Joins the arms of one joint, those of the walls standing there at one height (join); `laid`, the walls laid along one that
+/// joins before them, at any height.
+fn join(arms: &mut [Arm], walls: &[JointWall], laid: &[usize]) {
     let mut there: Vec<usize> = Vec::new();
     let mut ends: Vec<usize> = Vec::new();
     for (i, a) in arms.iter_mut().enumerate() {
@@ -152,11 +161,7 @@ fn join(arms: &mut [Arm], walls: &[JointWall]) {
             ends.push(i);
         }
     }
-    let thickness = |a: &Arm| js::round((a.l - a.r) * 1e4);
-    ends.sort_by(|&i, &j| {
-        let (a, b) = (&arms[i], &arms[j]);
-        thickness(b).total_cmp(&thickness(a)).then(walls[a.wall].serial.total_cmp(&walls[b.wall].serial)).then(a.wall.cmp(&b.wall))
-    });
+    ends.sort_by(|&i, &j| first(&arms[i], &arms[j], walls));
     for &i in &ends {
         let a = arms[i];
         let doubled = there.iter().any(|&j| same_way(&a, &arms[j]));
@@ -168,13 +173,12 @@ fn join(arms: &mut [Arm], walls: &[JointWall]) {
             there.push(i);
             continue;
         }
-        let open = if doubled {
-            ends.iter().copied().find(|&j| j != i && arms[j].state == State::Free && !there.contains(&j) && !along(&a, &arms[j]) && there.iter().any(|&k| same_way(&arms[j], &arms[k])))
-        } else if crossing.len() == 1 && arms[crossing[0]].state == State::Free {
-            Some(crossing[0])
+        let like = if laid.contains(&a.wall) {
+            ends.iter().copied().find(|&j| j != i && arms[j].state == State::Free && !there.contains(&j) && !along(&a, &arms[j]) && laid.contains(&arms[j].wall))
         } else {
             None
         };
+        let open = like.or(if !doubled && crossing.len() == 1 && arms[crossing[0]].state == State::Free { Some(crossing[0]) } else { None });
         if let Some(j) = open {
             if a.state == State::Free && corner(arms, i, j) {
                 there.push(i);
@@ -223,6 +227,15 @@ enum At {
     Through,
 }
 
+/// The arms of wall `k` at the joint at `p`: one, or one each way when it runs on through it (armsAt).
+fn arms_at(w: &JointWall, k: usize, at: At, p: (f64, f64)) -> Vec<Arm> {
+    if at == At::Through {
+        vec![arm_of(w, k, false, true, p), arm_of(w, k, true, true, p)]
+    } else {
+        vec![arm_of(w, k, at == At::End, false, p)]
+    }
+}
+
 /// Each wall's two ends as its neighbours cut them, lowest first (wallJoints); an end no other wall cuts has none.
 pub fn wall_joints(walls: &[JointWall]) -> Vec<Joint> {
     let mut out: Vec<Joint> = walls.iter().map(|_| [Vec::new(), Vec::new()]).collect();
@@ -262,9 +275,6 @@ pub fn wall_joints(walls: &[JointWall]) -> Vec<Joint> {
                         continue;
                     }
                     let o = &walls[b.i];
-                    if o.top <= w.bottom + EPS || o.bottom >= w.top - EPS {
-                        continue;
-                    }
                     if close(o.begin) || close(o.end) {
                         if !o.leans {
                             near.push((b.i, if close(o.begin) { At::Begin } else { At::End }));
@@ -284,6 +294,17 @@ pub fn wall_joints(walls: &[JointWall]) -> Vec<Joint> {
                 }
                 near.push((i, if e == 1 { At::End } else { At::Begin }));
                 near.sort_by_key(|n| n.0);
+                // the ends laid along a wall that joins before them, at some height they share
+                let mut all: Vec<Arm> = Vec::new();
+                for &(k, at) in &near {
+                    all.extend(arms_at(&walls[k], k, at, p));
+                }
+                let meet = |a: &Arm, b: &Arm| walls[a.wall].bottom < walls[b.wall].top - EPS && walls[b.wall].bottom < walls[a.wall].top - EPS;
+                let laid: Vec<usize> = all
+                    .iter()
+                    .filter(|a| !a.through && all.iter().any(|b| b.wall != a.wall && same_way(a, b) && meet(a, b) && (b.through || first(b, a, walls) == Ordering::Less)))
+                    .map(|a| a.wall)
+                    .collect();
                 // the heights its neighbours start and stop at, but for a sliver
                 let mut levels = vec![w.bottom, w.top];
                 for n in &near {
@@ -307,14 +328,9 @@ pub fn wall_joints(walls: &[JointWall]) -> Vec<Joint> {
                         if o.bottom >= mid || o.top <= mid {
                             continue;
                         }
-                        if at == At::Through {
-                            arms.push(arm_of(o, k, false, true, p));
-                            arms.push(arm_of(o, k, true, true, p));
-                        } else {
-                            arms.push(arm_of(o, k, at == At::End, false, p));
-                        }
+                        arms.extend(arms_at(o, k, at, p));
                     }
-                    join(&mut arms, walls);
+                    join(&mut arms, walls, &laid);
                     let Some(me) = arms.iter().find(|a| a.wall == i && !a.through) else { continue };
                     // at its end the arm's left is the wall's right
                     let (left, right) = if e == 1 { (me.tr, me.tl) } else { (me.tl, me.tr) };

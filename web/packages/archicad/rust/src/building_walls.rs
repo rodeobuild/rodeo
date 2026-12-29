@@ -417,6 +417,43 @@ fn leans(w: &Value) -> bool {
     !is_num(w.get("profileType"), 0.0) && (!upright(field(w, "slantAlpha")) || (is_num(w.get("profileType"), 2.0) && !upright(field(w, "slantBeta"))))
 }
 
+/// profileRing: a profile's part's contour as a ring, its arcs drawn, mm: x from the wall's outside face, y up from its foot.
+fn profile_ring(c: &Value) -> Vec<P> {
+    let points: Vec<P> = arr(c.get("points")).iter().map(|q| P { x: field(q, "x") * M, y: field(q, "y") * M }).collect();
+    let arcs: Vec<(f64, f64)> = arr(c.get("arcs")).iter().map(|a| (fnum(a.get("from")), fnum(a.get("angle")))).collect();
+    contour_with_arcs(&points, &arcs)
+}
+
+/// The room a complex-profile wall's profile takes, metres: up from the wall's foot, and to the left of its reference line.
+struct Room {
+    bottom: f64,
+    top: f64,
+    left: f64,
+    right: f64,
+}
+
+/// profileRoom: often not the wall's own height and thickness (a footing hangs below its wall's foot); None for any other wall.
+fn profile_room(w: &Value) -> Option<Room> {
+    if w.get("structure").as_str() != Some("profile") || truthy(w.get("polygon")) {
+        return None;
+    }
+    let sign = if truthy(w.get("flipped")) { -1.0 } else { 1.0 };
+    let outside = field(w.get("faces"), "outside");
+    let mut room = Room { bottom: f64::INFINITY, top: f64::NEG_INFINITY, left: f64::NEG_INFINITY, right: f64::INFINITY };
+    for q in arr(w.get("profileParts")).iter().filter_map(|p| arr(p.get("contours")).first()).flat_map(profile_ring) {
+        let across = outside + (sign * q.x) / M;
+        room.bottom = js::min(room.bottom, q.y / M);
+        room.top = js::max(room.top, q.y / M);
+        room.left = js::max(room.left, across);
+        room.right = js::min(room.right, across);
+    }
+    if room.top > room.bottom && room.left > room.right {
+        Some(room)
+    } else {
+        None
+    }
+}
+
 /// wallJoints(jointWalls(…)): how the walls that stand on a story cut each other where they meet, by their place in the walls read (metres).
 fn joints_of(setup: &Setup, walls: &[Value], levels: &[(Value, Value)], layers: &[Value]) -> Result<Vec<Joint>, String> {
     let mut groups: Vec<(Value, Value)> = Vec::new();
@@ -427,15 +464,18 @@ fn joints_of(setup: &Setup, walls: &[Value], levels: &[(Value, Value)], layers: 
     for w in walls {
         let storey = setup.story_of(w.get("floor"), w.get("story"));
         let stands = !matches!(storey, Value::Null);
-        let bottom = if stands { fnum(&setup.elevation(&storey)?) / M + field(w, "bottomOffset") } else { 0.0 };
+        let foot = if stands { fnum(&setup.elevation(&storey)?) / M + field(w, "bottomOffset") } else { 0.0 };
         let faces = w.get("faces");
         let (outside, inside) = (field(faces, "outside"), field(faces, "insideBegin"));
-        let top = bottom + wall_top(w, levels) - field(w, "bottomOffset");
+        // a complex-profile wall joins others as its profile stands
+        let profile = profile_room(w);
+        let bottom = foot + profile.as_ref().map_or(0.0, |p| p.bottom);
+        let top = foot + profile.as_ref().map_or_else(|| wall_top(w, levels) - field(w, "bottomOffset"), |p| p.top);
         // a curved or free-form wall, one of two thicknesses and a module's own copy take no part; a leaning one stands in
         // the way of others by the furthest it reaches over its height
         let leaning = if leans(w) { slanted_wall_section(w, (top - bottom) * M) } else { None };
         let joins = stands && !truthy(w.get("polygon")) && !truthy(w.get("arcAngle")) && (!leans(w) || leaning.is_some()) && (inside - field(faces, "insideEnd")).abs() < 1e-6;
-        let across: Vec<f64> = leaning.as_ref().map_or_else(|| vec![outside, inside], |s| s.iter().map(|p| p.x / M).collect());
+        let across: Vec<f64> = leaning.as_ref().map_or_else(|| profile.as_ref().map_or_else(|| vec![outside, inside], |p| vec![p.left, p.right]), |s| s.iter().map(|p| p.x / M).collect());
         list.push(JointWall {
             begin: (field(w.get("begin"), "x"), field(w.get("begin"), "y")),
             end: (field(w.get("end"), "x"), field(w.get("end"), "y")),
@@ -473,12 +513,13 @@ fn ends_value(ends: &Joint) -> Value {
 }
 
 /// cutSweep: the ends of a wall swept from `from` to `to` cut where other walls meet it, each corner of its faces at an end
-/// slid along the wall by how far across it stands; an end cut differently at different heights takes the tallest cut.
+/// slid along the wall by how far across it stands between its profile's two sides; an end cut differently at different heights
+/// takes the tallest cut.
 fn cut_sweep(faces: &mut [Vec<f64>], from: V3, to: V3, w: &Value, ends: &Joint) {
     let len = js::hypot2(to[0] - from[0], to[1] - from[1]);
     let u = ((to[0] - from[0]) / len, (to[1] - from[1]) / len);
-    let (outside, inside) = (field(w.get("faces"), "outside"), field(w.get("faces"), "insideBegin"));
-    let (l, r) = (js::max(outside, inside) * M, js::min(outside, inside) * M);
+    let Some(room) = profile_room(w) else { return };
+    let (l, r) = (room.left * M, room.right * M);
     let tallest = |list: &[JointCut]| -> Option<JointCut> { list.iter().copied().reduce(|most, c| if c.top - c.bottom > most.top - most.bottom { c } else { most }) };
     let (begin, end) = (tallest(&ends[0]), tallest(&ends[1]));
     for f in faces {
@@ -527,9 +568,7 @@ fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64, joi
         let rings: Vec<Vec<P>> = arr(part.get("contours"))
             .iter()
             .map(|c| {
-                let points: Vec<P> = arr(c.get("points")).iter().map(|q| P { x: field(q, "x") * M, y: field(q, "y") * M }).collect();
-                let arcs: Vec<(f64, f64)> = arr(c.get("arcs")).iter().map(|a| (fnum(a.get("from")), fnum(a.get("angle")))).collect();
-                let moved: Vec<P> = contour_with_arcs(&points, &arcs).into_iter().map(|q| P { x: outside + sign * q.x, y: q.y }).collect();
+                let moved: Vec<P> = profile_ring(c).into_iter().map(|q| P { x: outside + sign * q.x, y: q.y }).collect();
                 clean_ring(&moved)
             })
             .collect();
