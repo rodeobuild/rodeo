@@ -493,10 +493,14 @@ function copyVars(vars: Map<string, Value>): Map<string, Value> {
   return out;
 }
 
+/** A placed object's or lamp's turn about the vertical and its mirror. */
+export function objectTurn(angle: number, mirrored: boolean): Mat {
+  return mul(rotationZ((angle * 180) / Math.PI), mirrored ? scaling(-1, 1, 1) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+}
+
 /** The placement of a placed object or lamp: its position, its turn about the vertical, its mirror. */
 function objectMat(o: PlacedObject, plan: boolean, angle: number): Mat {
-  const turned = mul(rotationZ((angle * 180) / Math.PI), o.mirrored ? scaling(-1, 1, 1) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
-  return mul(translation(o.position.x, o.position.y, plan ? 0 : o.position.z), turned);
+  return mul(translation(o.position.x, o.position.y, plan ? 0 : o.position.z), objectTurn(angle, o.mirrored));
 }
 
 /**

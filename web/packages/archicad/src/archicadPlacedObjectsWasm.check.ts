@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, HandedToTypeScript } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, facesOf } from "@rodeo.build/format";
 import {
   archicadBeamsColumns,
   archicadCurtainWalls,
@@ -30,6 +30,7 @@ import {
   cutSkylightRoofs,
   skylightOpenings,
   type DrawFn,
+  objectFrame,
 } from "./building.ts";
 import { FONT_SIZE } from "./geometry.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
@@ -90,12 +91,6 @@ function closuresOf(r: ArchicadRead, setup: ReturnType<typeof archicadSetup>) {
     textHeight: 2 * PLAN_SCALE * FONT_SIZE,
   };
   const gridMarker = (o: any, scale: number) => gridMarkerShapes(o, scale, penOf);
-  const objectFrame = (o: any, origin: any, run: any) => {
-    const m = run?.place;
-    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
-    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
-    return { o: origin, x, y };
-  };
   const gdlSet = (name: string | undefined, params: readonly any[]) => {
     const props = params.map(gdlProperty).filter((p) => p !== null);
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
@@ -239,6 +234,29 @@ for (const path of projects) {
   const tread = arch.structure.stairs.flatMap((s) => s.treads ?? [])[0];
   if (tread && objs.length) {
     cases.push(["a stair tread whose macro is missing", { objects: [...objs, { ...objs[0], owner: { kind: "stair tread", guid: tread }, position: { x: 0, y: 0, z: 0 }, libPart: { fileName: "No Such Tread.gsm", name: "Tread", subtype: "67D5BED0-B0D1-4A6B-8B1A-F96539D4715D" } }] }]);
+  }
+
+  // two parts alike in all but their turn and mirror share a run, and each is turned its own way
+  const one = objs.find((o) => !o.owner && (ts.setup.made.get(o.guid) ?? []).some((i: number) => ts.objects[i].placement));
+  if (one) {
+    const twin = { ...one, guid: "a turned copy", angle: one.angle + Math.PI / 2 };
+    const mirror = { ...one, guid: "a mirrored copy", mirrored: !one.mirrored };
+    const made = { objects: [...objs, twin, mirror] };
+    const again = tsPlaced(arch, made);
+    const points = (guid: string): number[][] => {
+      const out: number[][] = [];
+      for (const i of again.setup.made.get(guid)!) for (const b of again.objects[i].bodies) for (const f of facesOf(b)) for (let k = 0; k < f.length; k += 3) out.push([f[k]! - one.position.x * 1000, f[k + 1]! - one.position.y * 1000]);
+      return out;
+    };
+    const [p, q, m] = [points(one.guid), points(twin.guid), points(mirror.guid)];
+    // (a mirrored face lists its corners the other way round, so the corners are looked up, not compared one by one)
+    const has = (list: number[][], x: number, y: number): boolean => list.some((c) => Math.hypot(c[0]! - x, c[1]! - y) < 0.05);
+    // the copy a quarter turn on: (x, y) goes to (-y, x); the mirrored one: its own x the other way
+    const turned = p.length === q.length && p.every(([x, y]) => has(q, -y!, x!));
+    const [c, d] = [Math.cos(one.angle), Math.sin(one.angle)];
+    const mirrored = p.length === m.length && p.every(([x, y]) => has(m, x! - 2 * (x! * c + y! * d) * c, y! - 2 * (x! * c + y! * d) * d));
+    check(p.length > 0 && turned && mirrored, `${name}: copies of a part, one turned and one mirrored, each stand their own way (${one.libPart?.name}, ${p.length} corners)`);
+    cases.push(["copies of a part turned and mirrored", made]);
   }
 
   const caseNames: string[] = [];

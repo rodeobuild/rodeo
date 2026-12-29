@@ -49,7 +49,7 @@ import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
 import { BACK_OWN, BACK_WINDOW, FONT_SIZE, PATTERN_HEIGHT, PATTERN_PROPORTION, PATTERN_WIDTH, fillContours, type Fills, type Geometry, type ViewDrawing } from "./geometry.ts";
 import { type DrawOrder, drawOrderOf, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
-import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
+import { makeLibrary, objectTurn, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { at3, partBodies, partKey, partLines, partPlan, SANE_MM, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
@@ -87,6 +87,18 @@ export function openingRunKeyTs(o: WallOpening, t: number, width: number, height
 export function objectRunKey(o: PlacedObject): string | null {
   const key = wasm.call(501, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined });
   return key === NO_WASM ? objectRunKeyTs(o) : (key as string | null);
+}
+
+/**
+ * A placed part's frame, its origin at `origin`. A stair's or railing's part has its run's own placement, which turns it by its
+ * stair's step line; any other its own angle and mirror, not those of the run, which parts alike share (the chairs round a
+ * table, each turned its own way).
+ */
+export function objectFrame(o: { angle: number; mirrored: boolean; owner?: unknown }, origin: Vec, run: PartRun | null): PartFrame {
+  const m = run && (o.owner ? run.place : objectTurn(o.angle, o.mirrored));
+  const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
+  const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
+  return { o: origin, x, y };
 }
 
 /** objectRunKey in TypeScript (the module's op 501 gives the same key; it is the fallback). */
@@ -1869,7 +1881,7 @@ export interface PlacedStage {
   boxed: number;
 }
 
-/** archicadObjects' objectFrame: a placed part's frame from its origin, angle and mirroring (or its run's own placement). */
+/** objectFrame, as archicadObjects gives it to its stages. */
 type ObjectFrameOf = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null) => PartFrame;
 
 /**
@@ -2162,13 +2174,6 @@ export function archicadObjects(
   // run drew random numbers (RND, seeded by the placed part), which each placing draws its own way (runOfMaker)
   let boxed = 0;
   const runOf = runOfMaker(r, routed);
-  const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
-    // the run's own placement turns a stair part by its stair's step line; otherwise the part's angle
-    const m = run?.place;
-    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
-    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
-    return { o: origin, x, y };
-  };
   const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
     const props = params.map(gdlProperty).filter((p) => p !== null);
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};

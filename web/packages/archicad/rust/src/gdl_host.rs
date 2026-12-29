@@ -697,11 +697,15 @@ fn opening_mat(part: &PartIn, wall: Option<&WallIn>, story: f64, plan: bool) -> 
     Some([f.ux * xs, -f.nx, 0.0, f.ox, f.uy * xs, -f.ny, 0.0, f.oy, 0.0, 0.0, 1.0, z])
 }
 
+/// host.ts's objectTurn: a placed object's or lamp's turn about the vertical and its mirror.
+pub fn object_turn(angle: f64, mirrored: bool) -> Mat {
+    let mirror = if mirrored { scaling(-1.0, 1.0, 1.0) } else { IDENTITY };
+    mul(&rotation_z((angle * 180.0) / std::f64::consts::PI), &mirror)
+}
+
 /// host.ts's objectMat: the placement of an object or lamp: its position, its turn about the vertical, its mirror.
 fn object_mat(part: &PartIn, plan: bool, angle: f64) -> Mat {
-    let mirror = if part.mirrored { scaling(-1.0, 1.0, 1.0) } else { IDENTITY };
-    let turned = mul(&rotation_z((angle * 180.0) / std::f64::consts::PI), &mirror);
-    mul(&translation(part.x, part.y, if plan { 0.0 } else { part.z }), &turned)
+    mul(&translation(part.x, part.y, if plan { 0.0 } else { part.z }), &object_turn(angle, part.mirrored))
 }
 
 /// host.ts's toPlanFrame: a window's or door's 3D bodies turned into the plan's frame (x, -z, y).

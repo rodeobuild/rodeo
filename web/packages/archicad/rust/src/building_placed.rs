@@ -253,11 +253,14 @@ fn bump(tally: &mut Vec<(String, f64)>, key: &str, by: f64) {
     }
 }
 
-/// archicadObjects' objectFrame: a part's frame from its origin, on its run's own placement when it has a run, else from its
-/// angle and mirroring.
+/// building.ts's objectFrame: a placed part's frame from its origin. A stair's or railing's part has its run's own placement,
+/// which turns it by its stair's step line; any other its own angle and mirror, not those of the run, which parts alike share.
 pub(crate) fn object_frame(o: &Value, origin: V3, run: Option<&PartRun>) -> Frame {
     match run {
-        Some(r) => Frame { o: origin, x: [r.place[0], r.place[4]], y: [r.place[1], r.place[5]] },
+        Some(r) => {
+            let m = if truthy(o.get("owner")) { r.place } else { crate::gdl_host::object_turn(fnum(o.get("angle")), truthy(o.get("mirrored"))) };
+            Frame { o: origin, x: [m[0], m[4]], y: [m[1], m[5]] }
+        }
         None => {
             let angle = fnum(o.get("angle"));
             let sign = if truthy(o.get("mirrored")) { -1.0 } else { 1.0 };
