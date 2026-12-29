@@ -209,6 +209,14 @@ export function keyName(e: Pick<KeyboardEvent, "code" | "key" | "altKey" | "shif
   return e.key;
 }
 
+/**
+ * Whether the press types a character with AltGr (Windows and Linux: "@", "#", "[" and "€" on AZERTY and QWERTZ).
+ * Some browsers report it as Ctrl and Alt together, which would otherwise read as a shortcut while typing.
+ */
+export function typesWithAltGr(e: KeyboardEvent): boolean {
+  return e.key.length === 1 && e.getModifierState?.("AltGraph") === true;
+}
+
 /** The menu notation of a key press's name: the letter in capitals ("Z"), anything else as it is. */
 export function keyLabel(name: string): string {
   return name.length === 1 ? name.toUpperCase() : name;

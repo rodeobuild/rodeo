@@ -18,7 +18,7 @@ import { toast } from "./toast.ts";
 import { runMenuCommand } from "./menubar.ts";
 import { padCommand, padView } from "./padView.ts";
 import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
-import { keyDigit, keyLetter, keyName, loadLayoutMap, observeKey } from "./keyName.ts";
+import { keyDigit, keyLetter, keyName, loadLayoutMap, observeKey, typesWithAltGr } from "./keyName.ts";
 
 export interface ShortcutActions {
   fit(): void;
@@ -155,7 +155,7 @@ function fieldCombination(e: KeyboardEvent, deps: ShortcutDeps): void {
   const target = e.target as HTMLElement;
   // a field that took the key itself (Menu Shortcuts… records one), a dialog, rich text being typed and a text
   // area (a chat box, a note) keep every combination, as before
-  if (e.defaultPrevented || target.isContentEditable || target.tagName === "TEXTAREA") return;
+  if (e.defaultPrevented || typesWithAltGr(e) || target.isContentEditable || target.tagName === "TEXTAREA") return;
   if (target.closest("[role=dialog], [aria-modal=true]")) return;
   // the letter on the keycap; a Cyrillic or Greek layout's Ctrl+Z is still Z (keyName.ts)
   const key = keyOf(e);

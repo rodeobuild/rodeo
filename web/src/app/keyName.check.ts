@@ -1,7 +1,7 @@
 // Checks the key names of keyName.ts with table-driven key presses: each layout's real key and code pairs, plain,
 // with Shift, with ⌘ or Ctrl, and with Option. Run with: npx tsx src/app/keyName.check.ts
 
-import { keyDigit, keyLetter, keyName, observeKey, resetKeyLearning } from "./keyName.ts";
+import { keyDigit, keyLetter, keyName, observeKey, resetKeyLearning, typesWithAltGr } from "./keyName.ts";
 
 type Mods = { shift?: boolean; alt?: boolean; meta?: boolean };
 interface Press {
@@ -167,6 +167,12 @@ check(keyLetter(event("KeyZ", "Ω", { alt: true })) === "z", "keyLetter: Option+
 check(keyLetter(event("Digit1", "1")) === null, "keyLetter: a digit is no letter");
 check(keyDigit(event("Digit0", "à")) === "0", "keyDigit: AZERTY's unshifted 0 is 0");
 check(keyDigit(event("Numpad5", "5")) === "5", "keyDigit: a number-pad 5 types 5 (padView still reads the pad by position)");
+
+// AltGr types "@" on a German PC, which some browsers call Ctrl+Alt+Q: a character, not a shortcut
+const altGr = (key: string, on: boolean): KeyboardEvent =>
+  ({ ...event("KeyQ", key, { alt: true }), ctrlKey: true, getModifierState: (m: string) => on && m === "AltGraph" }) as unknown as KeyboardEvent;
+check(typesWithAltGr(altGr("@", true)), "AltGr+Q types a character");
+check(!typesWithAltGr(altGr("q", false)), "Ctrl+Alt+Q is still a shortcut");
 
 console.log(`${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

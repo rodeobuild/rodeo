@@ -10,7 +10,7 @@ import { shortcutText, type Item, type Row } from "./menu.ts";
 import { showDialog } from "./menubar.ts";
 import { onLanguage, t } from "./i18n.ts";
 import { shownPaths } from "./menuLayout.ts";
-import { keyName } from "./keyName.ts";
+import { keyName, typesWithAltGr } from "./keyName.ts";
 
 const STORAGE_KEY = "openvwx.menukeys.v1";
 const SEP = " › ";
@@ -201,7 +201,7 @@ export function setLookMenuKeys(keys: Readonly<Record<string, string>>, taken: R
  * ⌘Z on AZERTY and QWERTZ too.
  */
 export function combinationOf(e: KeyboardEvent): string | null {
-  if (!e.metaKey && !e.ctrlKey) return null;
+  if ((!e.metaKey && !e.ctrlKey) || typesWithAltGr(e)) return null;
   const key = keyName(e);
   if (key === null || key.length !== 1) return null;
   return `${e.altKey ? "⌥" : ""}${e.shiftKey ? "⇧" : ""}⌘${key.toUpperCase()}`;
