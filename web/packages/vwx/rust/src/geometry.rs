@@ -13,6 +13,7 @@ use crate::bounds::{arc_bounds, bbox_of_points};
 use crate::fast_map::FxHashSet;
 use crate::dview::{f64 as rf64, i32 as ri32, u16 as ru16, u32 as ru32};
 use crate::held;
+use crate::records_guid::polyline_closed;
 use crate::text_lines::{text_corners, text_top, TextFrame, TextTopIn, TEXT_LINE_HEIGHT};
 use crate::types::{field, num, Affine, BBox, Light, Pt, RoundRect, Shape, Vertex as ShapeVertex};
 use crate::vwx_nurbs::nurbs_plan_points;
@@ -1497,8 +1498,12 @@ pub fn decode_shape(rec: &Rec) -> Result<Option<Shape>, String> {
             }
             verts.push(Vert { p, kind, visible, radius, control });
         }
-        let closed = byte(d, 0x8d).unwrap_or(0) != 0;
-        let (points, hidden) = flatten_polyline(&verts, closed);
+        let closed = polyline_closed(d);
+        let (points, mut hidden) = flatten_polyline(&verts, closed);
+        // an open one has no side after its last point to leave out
+        if !closed && hidden.last().is_some_and(|&h| h + 1 == points.len()) {
+            hidden.pop();
+        }
         let bbox = match bbox_of_points(&points) {
             Some(b) => Some(b),
             None => bbox_at(d, 0x68)?,

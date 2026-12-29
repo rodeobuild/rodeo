@@ -10,7 +10,7 @@ import { NO_WASM } from "@rodeo.build/format";
 import { readAttrs } from "./attrs.ts";
 import { crc32, f64, i32, setU32be, u16, u32, u32be, readUtf16 } from "./bytes.ts";
 import { heldEntry, heldPart, loadedImage, mimeName } from "./held.ts";
-import type { Rec } from "./records.ts";
+import { polylineClosed, type Rec } from "./records.ts";
 import type { Affine, BBox, Pt, Shape, VertexKind } from "./types.ts";
 import { NURBS_CURVE, nurbsPlanPoints } from "./vwxNurbs.ts";
 import { wasm } from "./wasm.ts";
@@ -1343,8 +1343,10 @@ export function decodeShape(rec: Rec): Shape | null {
         }
         verts.push(v);
       }
-      const closed = d[0x8d] !== 0;
+      const closed = polylineClosed(d);
       const { points, hidden } = flattenPolyline(verts, closed);
+      // an open one has no side after its last point to leave out
+      if (!closed && hidden[hidden.length - 1] === points.length - 1) hidden.pop();
       return {
         kind: "polyline",
         points,

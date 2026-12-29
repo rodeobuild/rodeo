@@ -139,7 +139,7 @@ import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } fr
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
 import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
-import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, newGuid } from "./records.ts";
+import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, keepClosed, newGuid } from "./records.ts";
 import { offsetSense } from "./vwxDimension.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { FILTER_COLOR, FILTER_NONE, IMAGE_COLOR_LAYOUT, IMAGE_FILTER, PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
@@ -11445,6 +11445,7 @@ function setNewGuid(d: Uint8Array): void {
     recOfData(d).guid = newGuid();
     return;
   }
+  keepClosed(d);
   const b = guidPool;
   const o = guidBytesAt();
   b[o + 6] = (b[o + 6] & 0x0f) | 0x40;

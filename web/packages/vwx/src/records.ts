@@ -365,6 +365,7 @@ export class Rec {
   }
 
   set guid(v: string) {
+    keepClosed(this.data);
     this.data.set(swapGuidGroups(parseUuid(v)), 0x38);
   }
 
@@ -879,6 +880,42 @@ export function joinRecordChunks(chunks: readonly (readonly Rec[])[]): Uint8Arra
 }
 
 /**
+ * Whose a record's GUID says it is. Vectorworks' version-4 GUIDs have their version in the byte at +0x3e (every one here,
+ * Mac and Windows), Rodeo's in the one after it (setNewGuidBytes); one in 16 of either has it in both. A drawing from
+ * before Vectorworks 2018 has GUIDs of no version.
+ */
+export function maker(d: Uint8Array): "rodeo" | "vectorworks" | "either" | "neither" {
+  if (d.length < 0x48 || d.subarray(0x38, 0x48).every((b) => b === 0)) return "rodeo";
+  if (d[0x40] >> 6 !== 2) return "neither";
+  const theirs = d[0x3e] >> 4 === 4;
+  const ours = d[0x3f] >> 4 === 4;
+  return theirs && ours ? "either" : theirs ? "vectorworks" : ours ? "rodeo" : "neither";
+}
+
+const POLYLINE = 21;
+
+/**
+ * Whether a polyline record (21) is closed. Vectorworks closes one by the side from its last vertex back to its first being
+ * drawn (0x80 of that vertex's word), and leaves +0x8d at 0; it sets +0x8d on a closed one whose last side isn't drawn, and
+ * Rodeo on every closed one. An open one Rodeo drew before 2026-12-29 has the side drawn too, so there only +0x8d says: it
+ * is known by its GUID, and where that could be either's by +0x2f, which Vectorworks never leaves at 0.
+ */
+export function polylineClosed(d: Uint8Array): boolean {
+  if (d.length < 0x90) return false;
+  if (d[0x8d] !== 0) return true;
+  const n = u16(d, 0x8e);
+  const word = 0xa0 + 36 * (n - 1);
+  if (n < 3 || word >= d.length || (d[word] & 0x80) === 0) return false;
+  const who = maker(d);
+  return who === "either" ? d[0x2f] !== 0 : who !== "rodeo";
+}
+
+/** Before a record takes a new GUID, which no longer says whose it is: a closed polyline is marked as Rodeo marks one. */
+export function keepClosed(d: Uint8Array): void {
+  if (d[0x19] === POLYLINE && polylineClosed(d)) d[0x8d] = 1;
+}
+
+/**
  * `new Rec(d).guid = newGuid()` without the text: the same 16 random bytes from crypto (newGuid's draw), the version and
  * variant bits, and the record's group order (swapGuidGroups), written at 0x38. The text made and parsed back is these bytes.
  */
@@ -887,6 +924,7 @@ let guidRandomTaken = guidRandom.length;
 
 export function setNewGuidBytes(d: Uint8Array): void {
   if (d.length < 0x48) throw new RangeError("a record too short for a GUID");
+  keepClosed(d);
   // 16 bytes at a time from one block of random bytes (one getRandomValues call for many GUIDs): the bytes are the
   // ones 16 single calls would draw, in the same order
   if (guidRandomTaken + 16 > guidRandom.length) {

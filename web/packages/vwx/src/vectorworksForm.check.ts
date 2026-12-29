@@ -615,6 +615,9 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
     const e = d.slice();
     e[0x8d] = 0;
     e[0xa0 + 36 * 3] |= 0x80;
+    // and its GUID is one Vectorworks makes (maker)
+    e[0x3e] = 0x41;
+    e[0x3f] = 0x12;
     return e;
   });
   const c = readContainer(out);

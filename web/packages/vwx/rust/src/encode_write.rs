@@ -320,7 +320,9 @@ fn write_polyline(
         }
         let k = kinds[i].as_str();
         let is_hidden = hidden.iter().any(|h| *h == i as f64);
-        let w = if is_hidden { word & !0x80 } else { word };
+        // a side drawn from the last vertex would close it (records_guid.rs polyline_closed)
+        let drawn = !is_hidden && (closed || i + 1 < n);
+        let w = if drawn { word } else { word & !0x80 };
         dview::set_u32(&mut out, off + 16, w | (vertex_code_of(k) << 8))?;
         if let Some(Some(c)) = controls.get(i) {
             write_pt(&mut out, off + 20, *c)?;

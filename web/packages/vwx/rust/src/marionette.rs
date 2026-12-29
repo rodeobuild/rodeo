@@ -34,6 +34,7 @@ use crate::encode::read_plugin_matrix;
 use crate::index_helpers::TYPE_NAMES;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_tree::layer_texts;
+use crate::records_guid::polyline_closed;
 use crate::params::{read_values_some, record_format, FormatDef, RawVal};
 use crate::types::Affine;
 
@@ -154,7 +155,6 @@ const WRAPPER_FORMAT: &str = "MarionetteObject2D";
 const PORT_TOLERANCE: f64 = 0.6;
 const ARC_CENTRE_Y: usize = 0xb0;
 const ARC_CENTRE_X: usize = 0xb8;
-const POLY_CLOSED: usize = 0x8d;
 const POLY_COUNT: usize = 0x8e;
 const POLY_FIRST: usize = 0x90;
 const POLY_STEP: usize = 36;
@@ -1208,7 +1208,7 @@ fn wires(doc: &Doc, recs: &[usize]) -> R<Vec<u32>> {
         let m = read_plugin_matrix(doc.tree.data[r])?;
         for &c in drawn.iter() {
             let d = doc.tree.data[c];
-            if doc.tree.ty(c) != POLYLINE || d.get(POLY_CLOSED).is_none_or(|&b| b != 0) {
+            if doc.tree.ty(c) != POLYLINE || d.len() < POLY_FIRST || polyline_closed(d) {
                 continue;
             }
             let count = dview::u16(d, POLY_COUNT)? as usize;

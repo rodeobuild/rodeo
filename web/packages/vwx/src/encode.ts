@@ -1386,7 +1386,9 @@ export function writeGeometry(d: Uint8Array, s: NewShape, own = false): Uint8Arr
         writePt(out, off, p);
         if (!poly) return;
         const k = kinds[i];
-        setU32(out, off + 16, ((hidden.has(i) ? word & ~0x80 : word) | (VERTEX_CODE[k] << 8)) >>> 0);
+        // a side drawn from the last vertex would close it (polylineClosed)
+        const drawn = !hidden.has(i) && (s.closed || i < n - 1);
+        setU32(out, off + 16, ((drawn ? word : word & ~0x80) | (VERTEX_CODE[k] << 8)) >>> 0);
         const control = controls[i];
         if (control) writePt(out, off + 20, control);
         // a through vertex caches the radius of its arc (+20); an arc vertex's 0 is as large as fits

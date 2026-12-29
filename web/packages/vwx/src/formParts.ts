@@ -6,6 +6,8 @@ import { f64, setF64, setI32, setU16, setU32, setU64, u32 } from "./bytes.ts";
 import type { FormNode } from "./formTree.ts";
 import { setNewGuidBytes } from "./records.ts";
 
+export { maker } from "./records.ts";
+
 const GUID = 0x38;
 export const HEAD = 0x50;
 export const GROUP = 11;
@@ -54,19 +56,6 @@ export const VIEWPORT_SETTINGS = bytesOf(
   "000000000000000000000000000000000000000000000000f03f000000000000000000000000000000000000000000000000000000000000f03f000000000000" +
   "00000000000000000000000000000000000000000000000000000c000200000009000000000001000000000002000c000000000000000000",
 );
-
-/**
- * Whose a record's GUID says it is. Vectorworks' version-4 GUIDs have their version in the byte at +0x3e (every one here,
- * Mac and Windows), Rodeo's in the one after it (setNewGuidBytes); one in 16 of either has it in both. A drawing from
- * before Vectorworks 2018 has GUIDs of no version.
- */
-export function maker(d: Uint8Array): "rodeo" | "vectorworks" | "either" | "neither" {
-  if (d.length < GUID + 16 || d.subarray(GUID, GUID + 16).every((b) => b === 0)) return "rodeo";
-  if (d[GUID + 8] >> 6 !== 2) return "neither";
-  const theirs = d[GUID + 6] >> 4 === 4;
-  const ours = d[GUID + 7] >> 4 === 4;
-  return theirs && ours ? "either" : theirs ? "vectorworks" : ours ? "rodeo" : "neither";
-}
 
 /** Gives `d` a GUID worked out from that of `of`, the same each time: the `k`th. */
 export function guidFrom(d: Uint8Array, of: Uint8Array, k: number): void {

@@ -15,7 +15,7 @@ import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { writeBBox } from "./encode.ts";
 import { VERTEX_CODE } from "./geometry.ts";
-import type { Rec } from "./records.ts";
+import { polylineClosed, type Rec } from "./records.ts";
 import { textureDict } from "./texmap.ts";
 import type { SimplifyBy } from "./types.ts";
 
@@ -141,7 +141,7 @@ export function simplifiedRecord(r: Rec, by: SimplifyBy, tolerance: number): { d
   if (!SIMPLIFIABLE.has(r.type) || d.length < at) return null;
   const n = u16(d, three ? POLY3D_COUNT : COUNT);
   if (at + stride * n > d.length) return null;
-  const closed = d[CLOSED] === 1;
+  const closed = r.type === POLYLINE ? polylineClosed(d) : d[CLOSED] === 1;
   const off = (i: number): number => at + stride * i;
   // a 2D vertex is stored y then x; a 3D one x, y, z
   const pts: Vec[] = Array.from({ length: n }, (_, i) =>

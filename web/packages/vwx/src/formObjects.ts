@@ -33,7 +33,7 @@ import {
 import { completeWall } from "./formWalls.ts";
 import { type Form, type FormNode, tagOf, terminator, typeOf } from "./formTree.ts";
 import { bodyGeometry } from "./model3d.ts";
-import { Rec, setNewGuidBytes } from "./records.ts";
+import { polylineClosed, Rec, setNewGuidBytes } from "./records.ts";
 import { readTextureParts } from "./texmap.ts";
 import { flatBodyRecord, flatFacesOf, partFits, partLength, sheetOf, straightEdged } from "./xtBody.ts";
 
@@ -181,7 +181,6 @@ const COMPLETE: Readonly<Record<number, (n: FormNode, year: number, scale: numbe
   },
 };
 
-const POLY_CLOSED = 0x8d;
 const POLY_COUNT = 0x8e;
 /** The byte of a polyline's first vertex that says its side to the next is drawn, and the bytes a vertex takes. */
 const POLY_SIDE = 0xa0;
@@ -190,13 +189,11 @@ const SIDE_DRAWN = 0x80;
 
 /**
  * Vectorworks takes a polyline as closed when the side from its last vertex back to its first is drawn (all that its own
- * DWG exports close are, and none they leave open), whatever +0x8d says. An open one Rodeo has just drawn says it is.
+ * DWG exports close are, and none they leave open), whatever +0x8d says. An open one Rodeo drew before 2026-12-29 says it is.
  */
 function openEnd(n: FormNode): void {
   const last = POLY_SIDE + POLY_VERTEX * (u16(n.data, POLY_COUNT) - 1);
-  if (n.data[POLY_CLOSED] !== 0 || last < POLY_SIDE || last >= n.data.length || (n.data[last] & SIDE_DRAWN) === 0) return;
-  // every one Vectorworks saved has its bounds with it, and there Rodeo can't tell a closed one from an open one
-  if (has(n, "ldom") || maker(n.data) === "vectorworks") return;
+  if (last < POLY_SIDE || last >= n.data.length || (n.data[last] & SIDE_DRAWN) === 0 || polylineClosed(n.data)) return;
   n.data = n.data.slice();
   n.data[last] &= ~SIDE_DRAWN;
 }

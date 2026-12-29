@@ -22,7 +22,7 @@ import type { HeldMirror } from "./heldModel.ts";
 import type { Model } from "./model.ts";
 import { guidOf, layerTexts } from "./model.ts";
 import { readValues, RECORD, recordFormat } from "./params.ts";
-import type { Rec } from "./records.ts";
+import { polylineClosed, type Rec } from "./records.ts";
 import { wasm } from "./wasm.ts";
 
 /**
@@ -90,8 +90,7 @@ const PORT_TOLERANCE = 0.6;
 /** the arc's centre is (y, x) at these offsets in a type-6 record, in its own frame */
 const ARC_CENTRE_Y = 0xb0;
 const ARC_CENTRE_X = 0xb8;
-/** an open polyline: closed flag, vertex count, then 36-byte vertices (y then x at the start) */
-const POLY_CLOSED = 0x8d;
+/** an open polyline: vertex count, then 36-byte vertices (y then x at the start) */
 const POLY_COUNT = 0x8e;
 const POLY_FIRST = 0x90;
 const POLY_STEP = 36;
@@ -498,7 +497,7 @@ export function wiresHere(model: Model, nodes: readonly MarionetteNode[]): Mario
     const r = recOfNode.get(n);
     if (!r) return;
     for (const c of drawnIn(r)) {
-      if (c.type !== POLYLINE || c.data[POLY_CLOSED] !== 0) continue;
+      if (c.type !== POLYLINE || c.data.length < POLY_FIRST || polylineClosed(c.data)) continue;
       const count = u16(c.data, POLY_COUNT);
       if (count < 2 || POLY_FIRST + POLY_STEP * count > c.data.length) continue;
       const first = { x: f64(c.data, POLY_FIRST + 8), y: f64(c.data, POLY_FIRST) };
