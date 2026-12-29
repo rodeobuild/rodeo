@@ -43,6 +43,7 @@ pub mod building_keys;
 pub mod building_notes;
 pub mod model_palette;
 pub mod building_walls;
+pub mod wall_joints;
 pub mod building_cut;
 pub mod building_setup;
 pub mod building_draft;

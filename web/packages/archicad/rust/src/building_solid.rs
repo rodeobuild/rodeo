@@ -11,6 +11,7 @@ use crate::building_geom::{faces_to_triangles, field, points_of, truthy, M};
 use crate::building_setup::{arr, entries_get, Setup};
 use crate::building_walls::body_value;
 use crate::solid_operations::{cuts, SolidOperation, SolidOperations};
+use crate::wall_joints::{cut_face, Joint, JointCut};
 use rodeo_format::{js, Obj, Value};
 use rodeo_vwx::wall_cut3d::{Frame, Opening};
 use std::cell::OnceCell;
@@ -839,6 +840,59 @@ pub(crate) fn closed_solid(tris: &[f64]) -> bool {
 }
 
 /// A wall's own solid: its box from its foot to its top along its centreline, its outlined holes through it (cutOuts).
+/// endedFaces(w, len, u, n): the faces of a wall whose ends other walls cut: its two faces, and between them a face for each
+/// side of its outline.
+fn ended_faces(w: &Value, len: f64, u: (f64, f64), n: (f64, f64)) -> Vec<Vec<f64>> {
+    let (sx, sy) = (field(w.get("start"), "x"), field(w.get("start"), "y"));
+    let (thickness, bottom, height) = (field(w, "thickness"), field(w, "bottom"), field(w, "height"));
+    let h = thickness / 2.0;
+    let at = |p: (f64, f64), across: f64| [sx + u.0 * p.0 + n.0 * across, sy + u.1 * p.0 + n.1 * across, bottom + p.1];
+    let cuts_of = |v: &Value| -> Vec<JointCut> { arr(v).iter().map(|c| JointCut { bottom: field(c, "bottom"), top: field(c, "top"), left: field(c, "left"), right: field(c, "right") }).collect() };
+    let both = arr(w.get("ends"));
+    let ends: Joint = [both.first().map_or_else(Vec::new, cuts_of), both.get(1).map_or_else(Vec::new, cuts_of)];
+    let ring = cut_face(&[(0.0, 0.0), (len, 0.0), (len, height), (0.0, height)], len, &ends);
+    let apart = |p: (f64, f64), q: (f64, f64)| p.0 != q.0 || p.1 != q.1;
+    let k = ring.right.len();
+    // each face without the corners a step puts only on the other
+    let own = |r: &[(f64, f64)]| -> Vec<(f64, f64)> { (0..k).filter(|&i| apart(r[i], r[(i + 1) % k])).map(|i| r[i]).collect() };
+    let mut faces: Vec<Vec<f64>> = vec![own(&ring.right).into_iter().flat_map(|p| at(p, -h)).collect(), own(&ring.left).into_iter().rev().flat_map(|p| at(p, h)).collect()];
+    let middle = |i: usize| ring.over[i].map(|o| at((o.x, o.y), (o.across - 0.5) * thickness));
+    for i in 0..k {
+        let j = (i + 1) % k;
+        let (p, q, a, b) = (ring.right[i], ring.right[j], ring.left[i], ring.left[j]);
+        let (mi, mj) = (middle(i), middle(j));
+        let (pr, pl, ql, qr) = (at(p, -h), at(a, h), at(b, h), at(q, -h));
+        match (mi, mj) {
+            // a step whose two sides cross is a triangle each side of the crossing
+            (Some(m), Some(_)) if ring.over[i] == ring.over[j] => {
+                faces.push([pr, m, qr].concat());
+                faces.push([m, pl, ql].concat());
+            }
+            (None, None) => {
+                let mut f = [pr, pl].concat();
+                if apart(a, b) {
+                    f.extend(ql);
+                }
+                if apart(p, q) {
+                    f.extend(qr);
+                }
+                faces.push(f);
+            }
+            _ => {
+                let (m, round): ([f64; 3], Vec<[f64; 3]>) = match (mi, mj) {
+                    (Some(m), Some(o)) => (m, vec![pl, ql, o, qr, pr]),
+                    (Some(m), None) => (m, vec![pl, ql, qr, pr]),
+                    (_, m) => (m.unwrap_or(pr), vec![qr, pr, pl, ql]),
+                };
+                for e in round.windows(2) {
+                    faces.push([m, e[0], e[1]].concat());
+                }
+            }
+        }
+    }
+    faces
+}
+
 fn wall_solid(w: &Value) -> Vec<f64> {
     let (sx, sy) = (field(w.get("start"), "x"), field(w.get("start"), "y"));
     let (ex, ey) = (field(w.get("end"), "x"), field(w.get("end"), "y"));
@@ -855,7 +909,8 @@ fn wall_solid(w: &Value) -> Vec<f64> {
         P { x: ex - n.0 * h, y: ey - n.1 * h },
         P { x: ex + n.0 * h, y: ey + n.1 * h },
     ];
-    let box_ = outward(&faces_to_triangles(&flat_prism(&ring, &[], bottom, bottom + field(w, "height"))), WELD_MM);
+    let faces = if truthy(w.get("ends")) { ended_faces(w, len, u, n) } else { flat_prism(&ring, &[], bottom, bottom + field(w, "height")) };
+    let box_ = outward(&faces_to_triangles(&faces), WELD_MM);
     let holes = arr(w.get("cutOuts"));
     if holes.is_empty() {
         return box_;

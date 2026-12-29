@@ -7,6 +7,7 @@
 
 import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "./types.ts";
 // Property and PropertySets live in @rodeo.build/format (format readers give them too).
+import type { WallEndCut } from "./wallEnds.ts";
 import { flatFaces, type FlatFaces, type Property, type PropertySets } from "@rodeo.build/format";
 export type { Property, PropertySets };
 
@@ -117,6 +118,8 @@ export interface Wall extends Element {
   components?: Component[];
   /** holes through it its file gives as outlines (an edited elevation profile): x along its line from `start`, y up from its foot */
   cutOuts?: Pt[][];
+  /** its start and end as the walls it meets there cut them (wallEnds.ts); square when left out */
+  ends?: [WallEndCut[], WallEndCut[]];
 }
 
 export interface Slab extends Element {

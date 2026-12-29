@@ -17,6 +17,7 @@ use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
 use crate::solid_operations::{read_solid_operations, SolidOperations};
+use crate::wall_joints::{ends_fit, wall_joints, Joint, JointCut, JointWall};
 use crate::building_placed::Streamed;
 use crate::libparts_read::read_lib_parts_with;
 use crate::structure_read::read_structure;
@@ -411,9 +412,102 @@ fn slanted_wall_section(w: &Value, height: f64) -> Option<Vec<P>> {
     Some(vec![P { x: o, y: 0.0 }, P { x: i, y: 0.0 }, P { x: i + di, y: height }, P { x: o + dout, y: height }])
 }
 
-/// profileWallBodies(w, bottom): a profile wall's bodies, its profile parts swept along its reference line (round its arc
-/// when curved), each in its building material's colour; none when it has no profile or the profile has no area.
-fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64) -> Result<Option<Vec<Value>>, String> {
+/// leans(w): a slanted wall whose angles are not both upright.
+fn leans(w: &Value) -> bool {
+    !is_num(w.get("profileType"), 0.0) && (!upright(field(w, "slantAlpha")) || (is_num(w.get("profileType"), 2.0) && !upright(field(w, "slantBeta"))))
+}
+
+/// wallJoints(jointWalls(…)): how the walls that stand on a story cut each other where they meet, by their place in the walls read (metres).
+fn joints_of(setup: &Setup, walls: &[Value], levels: &[(Value, Value)], layers: &[Value]) -> Result<Vec<Joint>, String> {
+    let mut groups: Vec<(Value, Value)> = Vec::new();
+    for l in layers {
+        map_set(&mut groups, l.get("index").clone(), l.get("intersectionGroup").clone());
+    }
+    let mut list = Vec::with_capacity(walls.len());
+    for w in walls {
+        let storey = setup.story_of(w.get("floor"), w.get("story"));
+        let stands = !matches!(storey, Value::Null);
+        let bottom = if stands { fnum(&setup.elevation(&storey)?) / M + field(w, "bottomOffset") } else { 0.0 };
+        let faces = w.get("faces");
+        let (outside, inside) = (field(faces, "outside"), field(faces, "insideBegin"));
+        let top = bottom + wall_top(w, levels) - field(w, "bottomOffset");
+        // a curved or free-form wall, one of two thicknesses and a module's own copy take no part; a leaning one stands in
+        // the way of others by the furthest it reaches over its height
+        let leaning = if leans(w) { slanted_wall_section(w, (top - bottom) * M) } else { None };
+        let joins = stands && !truthy(w.get("polygon")) && !truthy(w.get("arcAngle")) && (!leans(w) || leaning.is_some()) && (inside - field(faces, "insideEnd")).abs() < 1e-6;
+        let across: Vec<f64> = leaning.as_ref().map_or_else(|| vec![outside, inside], |s| s.iter().map(|p| p.x / M).collect());
+        list.push(JointWall {
+            begin: (field(w.get("begin"), "x"), field(w.get("begin"), "y")),
+            end: (field(w.get("end"), "x"), field(w.get("end"), "y")),
+            left: across.iter().copied().fold(f64::NEG_INFINITY, js::max),
+            right: across.iter().copied().fold(f64::INFINITY, js::min),
+            bottom,
+            top,
+            group: if joins { entries_get(&groups, w.get("layer")).filter(|v| !nullish(v)).map_or(0.0, fnum) } else { 0.0 },
+            serial: field(w, "serial"),
+            leans: leaning.is_some(),
+        });
+    }
+    Ok(wall_joints(&list))
+}
+
+/// endsOf(cuts, len): a wall's joints as its model keeps them (mm, up from its foot); none for square ends, and where they
+/// would leave nothing between them.
+fn ends_of(cuts: &Joint, len: f64) -> Option<Joint> {
+    let foot = cuts[0].first().or(cuts[1].first())?.bottom;
+    let mm = |list: &[JointCut]| -> Vec<JointCut> {
+        list.iter().map(|c| JointCut { bottom: round3((c.bottom - foot) * M), top: round3((c.top - foot) * M), left: round3(c.left * M), right: round3(c.right * M) }).collect()
+    };
+    let ends = [mm(&cuts[0]), mm(&cuts[1])];
+    if ends_fit(len, &ends) {
+        Some(ends)
+    } else {
+        None
+    }
+}
+
+/// A wall's `ends` as the model holds them.
+fn ends_value(ends: &Joint) -> Value {
+    let cuts = |list: &[JointCut]| -> Value { Value::Arr(list.iter().map(|c| Obj::new().set("bottom", c.bottom).set("top", c.top).set("left", c.left).set("right", c.right).into()).collect()) };
+    Value::Arr(vec![cuts(&ends[0]), cuts(&ends[1])])
+}
+
+/// cutSweep: the ends of a wall swept from `from` to `to` cut where other walls meet it, each corner of its faces at an end
+/// slid along the wall by how far across it stands; an end cut differently at different heights takes the tallest cut.
+fn cut_sweep(faces: &mut [Vec<f64>], from: V3, to: V3, w: &Value, ends: &Joint) {
+    let len = js::hypot2(to[0] - from[0], to[1] - from[1]);
+    let u = ((to[0] - from[0]) / len, (to[1] - from[1]) / len);
+    let (outside, inside) = (field(w.get("faces"), "outside"), field(w.get("faces"), "insideBegin"));
+    let (l, r) = (js::max(outside, inside) * M, js::min(outside, inside) * M);
+    let tallest = |list: &[JointCut]| -> Option<JointCut> { list.iter().copied().reduce(|most, c| if c.top - c.bottom > most.top - most.bottom { c } else { most }) };
+    let (begin, end) = (tallest(&ends[0]), tallest(&ends[1]));
+    for f in faces {
+        let mut i = 0;
+        while i + 2 < f.len() {
+            let (dx, dy) = (f[i] - from[0], f[i + 1] - from[1]);
+            let along = dx * u.0 + dy * u.1;
+            let (cut, way) = if along.abs() < 0.01 {
+                (begin, 1.0)
+            } else if (along - len).abs() < 0.01 {
+                (end, -1.0)
+            } else {
+                (None, 1.0)
+            };
+            if let Some(cut) = cut {
+                let across = dy * u.0 - dx * u.1;
+                let slide = (cut.right + ((cut.left - cut.right) * (across - r)) / (l - r)) * way;
+                f[i] += u.0 * slide;
+                f[i + 1] += u.1 * slide;
+            }
+            i += 3;
+        }
+    }
+}
+
+/// profileWallBodies(w, bottom, joint): a profile wall's bodies, its profile parts swept along its reference line (round its
+/// arc when curved), its ends cut where other walls meet it, each in its building material's colour; none when it has no
+/// profile or the profile has no area.
+fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64, joint: &Joint) -> Result<Option<Vec<Value>>, String> {
     let parts = arr(w.get("profileParts"));
     if !parts.iter().any(|p| !arr(p.get("contours")).is_empty()) {
         return Ok(None);
@@ -427,6 +521,7 @@ fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64) -> 
         return Ok(None);
     }
     let line: Vec<V3> = if truthy(w.get("arcAngle")) { arc_points(from, to, fnum(w.get("arcAngle"))) } else { vec![from, to] };
+    let ends = if truthy(w.get("arcAngle")) { None } else { ends_of(joint, js::hypot2(to[0] - from[0], to[1] - from[1])) };
     let mut bodies = Vec::new();
     for part in parts {
         let rings: Vec<Vec<P>> = arr(part.get("contours"))
@@ -443,6 +538,9 @@ fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64) -> 
         let mut faces: Vec<Vec<f64>> = Vec::new();
         for k in 1..line.len() {
             faces.extend(member_section(line[k - 1], line[k], first, &no_holes, 0.0));
+        }
+        if let Some(ends) = &ends {
+            cut_sweep(&mut faces, from, to, w, ends);
         }
         let surface = entries_get(&setup.building_materials, part.get("buildingMaterial")).map_or(Value::Undefined, |b| b.get("surface").clone());
         if !faces.is_empty() {
@@ -463,11 +561,12 @@ fn skin_material(setup: &Setup, composite: &Value) -> Result<Value, String> {
 
 /// The walls stage (archicadWalls in ../src/building.ts), step for step: each wall of the construction read is a straight
 /// wall (its centreline, thickness and height), or the bodies of its outline, profile or slanted section, added to `objects`.
-fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)], objects: &mut Vec<Value>) -> Result<Stage, String> {
+fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)], layers: &[Value], objects: &mut Vec<Value>) -> Result<Stage, String> {
     let mut walls: Vec<Value> = Vec::new();
     let mut hosts: Vec<(Value, Value)> = Vec::new();
     let mut module_copies: Vec<Value> = Vec::new();
-    for w in walls_in {
+    let joints = joints_of(setup, walls_in, levels, layers)?;
+    for (index, w) in walls_in.iter().enumerate() {
         let guid = w.get("guid").clone();
         let floor = w.get("floor");
         let storey = setup.story_of(floor, w.get("story"));
@@ -532,7 +631,7 @@ fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)],
         let polygon = w.get("polygon");
         let arc = w.get("arcAngle");
         // a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
-        let slanted = !is_num(w.get("profileType"), 0.0) && (!upright(field(w, "slantAlpha")) || (is_num(w.get("profileType"), 2.0) && !upright(field(w, "slantBeta"))));
+        let slanted = leans(w);
         let plain = !truthy(polygon) && !truthy(arc) && !slanted && (inside_begin - inside_end).abs() < 1e-6 && !strict_eq(structure, &Value::Str("profile".to_string()));
         if plain && height > 0.0 && thickness > 0.0 {
             let (bx, by) = (field(w.get("begin"), "x") * M, field(w.get("begin"), "y") * M);
@@ -543,23 +642,24 @@ fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)],
                 let start = pt_value(P { x: bx + nx * centre, y: by + ny * centre });
                 let end = pt_value(P { x: ex + nx * centre, y: ey + ny * centre });
                 let components = setup.components_of(structure, composite)?;
-                walls.push(with_keys(
-                    &element,
-                    vec![
-                        ("start".to_string(), start),
-                        ("end".to_string(), end),
-                        ("thickness".to_string(), Value::Num(round3(thickness))),
-                        ("bottom".to_string(), Value::Num(round3(bottom))),
-                        ("height".to_string(), Value::Num(round3(height))),
-                        ("components".to_string(), components),
-                    ],
-                ));
+                let mut keys = vec![
+                    ("start".to_string(), start),
+                    ("end".to_string(), end),
+                    ("thickness".to_string(), Value::Num(round3(thickness))),
+                    ("bottom".to_string(), Value::Num(round3(bottom))),
+                    ("height".to_string(), Value::Num(round3(height))),
+                    ("components".to_string(), components),
+                ];
+                if let Some(ends) = ends_of(&joints[index], len) {
+                    keys.push(("ends".to_string(), ends_value(&ends)));
+                }
+                walls.push(with_keys(&element, keys));
                 map_set(&mut hosts, guid.clone(), host(("wall".to_string(), Value::Num((walls.len() - 1) as f64))));
                 continue;
             }
         }
         // a complex-profile wall: its own profile swept along its reference line
-        let swept = if strict_eq(structure, &Value::Str("profile".to_string())) && !truthy(polygon) { profile_wall_bodies(&*setup, w, surf0, bottom)? } else { None };
+        let swept = if strict_eq(structure, &Value::Str("profile".to_string())) && !truthy(polygon) { profile_wall_bodies(&*setup, w, surf0, bottom, &joints[index])? } else { None };
         if let Some(bodies) = swept {
             objects.push(with_keys(&element, vec![("bodies".to_string(), Value::Arr(bodies))]));
             setup.made_as(&guid, objects.len() - 1);
@@ -1231,7 +1331,7 @@ pub(crate) fn walls_stage_of(setup: &mut Setup, attrs: &Value, walls: &[Value]) 
         map_set(&mut levels, s.get("guid").clone(), s.get("level").clone());
     }
     let mut objects: Vec<Value> = Vec::new();
-    let stage = walls_stage(setup, walls, &levels, &mut objects)?;
+    let stage = walls_stage(setup, walls, &levels, arr(attrs.get("layers")), &mut objects)?;
     Ok((stage, objects))
 }
 

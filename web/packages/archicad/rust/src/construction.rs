@@ -169,6 +169,8 @@ pub struct WallCrop {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wall {
     pub base: ConstructionBase,
+    /// the element's serial number: where walls meet, the older ones join first
+    pub serial: u32,
     pub begin: Point2,
     pub end: Point2,
     pub arc_angle: f64,
@@ -273,6 +275,8 @@ pub struct Header {
     pub layer: i64,
     pub story: i64,
     pub id: Vec<u16>,
+    /// the element's serial number: the order elements were made in
+    pub serial: u32,
     pub end: i64,
     pub gables: Vec<Guid>,
     pub links: Vec<Link>,
@@ -519,6 +523,7 @@ fn header_at(d: &[u8], p: i64, f: &Frame, is_wall: bool) -> Option<Header> {
     if u16(d, q) != 1 {
         return None;
     }
+    let serial = u32(d, q + 6);
     q += 10;
     let mut gables = Vec::new();
     if is_wall {
@@ -542,7 +547,7 @@ fn header_at(d: &[u8], p: i64, f: &Frame, is_wall: bool) -> Option<Header> {
     if s.end > f.end || s.text.len() > 1000 {
         return None;
     }
-    Some(Header { version: f.version, layer, story, id: s.text, end: s.end, gables, links: Vec::new(), frame: *f })
+    Some(Header { version: f.version, layer, story, id: s.text, serial, end: s.end, gables, links: Vec::new(), frame: *f })
 }
 
 /// The framework and element header of an element object (headerOf). In 29 the header follows the 16 bytes, u32 m,
@@ -599,6 +604,7 @@ pub fn header_21(d: &[u8], f: &Frame, is_wall: bool, is_slab: bool) -> R<Header>
         layer: u16(d, p + 1) as i64,
         story: sign16(u16(d, p + 3)),
         id: s.text,
+        serial: u32(d, p + 19),
         end: s.end,
         gables,
         links: links_of(d),
@@ -944,6 +950,7 @@ pub fn read_wall(o: &Object, by_guid: &ByGuid) -> R<Wall> {
     let openings = [linked(&h.links, &LINK_DOOR), linked(&h.links, &LINK_WINDOW)].concat();
     Ok(Wall {
         base: base_of(&o.guid, &h),
+        serial: h.serial,
         begin,
         end: end_pt,
         arc_angle,
@@ -1046,6 +1053,7 @@ pub fn read_wall_21(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
     let openings = [linked(&h.links, &LINK_DOOR), linked(&h.links, &LINK_WINDOW)].concat();
     Ok(Wall {
         base: base_of(&o.guid, h),
+        serial: h.serial,
         begin,
         end: end_pt,
         arc_angle: 0.0,
@@ -1134,6 +1142,7 @@ pub fn read_wall_22(o: &Object, h: &Header, by_guid: &ByGuid) -> R<Wall> {
     let openings = [linked(&h.links, &LINK_DOOR), linked(&h.links, &LINK_WINDOW)].concat();
     Ok(Wall {
         base: base_of(&o.guid, h),
+        serial: h.serial,
         begin,
         end: end_pt,
         arc_angle,
@@ -1488,6 +1497,7 @@ pub fn header_value(h: &Header) -> Value {
         .set("layer", num(h.layer))
         .set("story", num(h.story))
         .set("id", text_value(&h.id))
+        .set("serial", Value::Num(h.serial as f64))
         .set("end", num(h.end))
         .set("gables", guids(&h.gables))
         .set("links", Value::Arr(h.links.iter().map(link_value).collect()))
@@ -1505,6 +1515,7 @@ pub fn wall_value(w: &Wall) -> Value {
     let faces = Obj::new().set("outside", w.faces.outside).set("insideBegin", w.faces.inside_begin).set("insideEnd", w.faces.inside_end);
     let surfaces = Value::Arr(w.surfaces.iter().map(overridable_value).collect());
     base_fields(&w.base)
+        .set("serial", Value::Num(w.serial as f64))
         .set("begin", point2_value(&w.begin))
         .set("end", point2_value(&w.end))
         .set("arcAngle", w.arc_angle)

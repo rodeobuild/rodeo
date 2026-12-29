@@ -278,7 +278,8 @@ import { mapFits, plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type Pla
 import { NO_WASM, flatFaces, type FlatFaces, flatUvs, type FlatUvs, uvsOf } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { openStep, stepRecords, type StepRecords, stepsOver, tidySteps } from "./undoSteps.ts";
-import { wallProfile } from "./wallProfile.ts";
+import { cutFaces, cutRuns, endsFit, openingsAtEnds, type CutRing } from "./wallEnds.ts";
+import { PLAN_CUT, wallProfile } from "./wallProfile.ts";
 
 interface Step extends StepRecords {
   kind: ChangeKind;
@@ -3428,14 +3429,16 @@ export class Session implements EditSession {
       const height = w.top - w.bottom;
       const half = w.thickness / 2;
       if (![w.start.x, w.start.y, w.end.x, w.end.y, w.bottom, w.top, w.thickness].every(Number.isFinite) || !(length > 1 && height > 0 && half > 0)) return "";
-      const profile = wallProfile(length, height, w.openings ?? []);
+      const ends = w.ends && (w.ends[0].length || w.ends[1].length) && endsFit(length, w.ends) ? w.ends : null;
+      const profile = wallProfile(length, height, ends ? openingsAtEnds(length, ends, w.openings ?? []) : (w.openings ?? []));
       if (!profile) return "";
       const u = { x: (w.end.x - w.start.x) / length, y: (w.end.y - w.start.y) / length };
       // along its line from its start, across it (left positive): where that is in plan
       const place = (along: number, across: number): Pt => ({ x: w.start.x + u.x * along - u.y * across, y: w.start.y + u.y * along + u.x * across });
       const foot = w.bottom + lift;
-      const plans = profile.plan.map(([a0, a1]) => {
-        const plan = writeGeometry(polygon, { kind: "polygon", points: [place(a0, -half), place(a1, -half), place(a1, half), place(a0, half)], closed: true });
+      const runs = ends ? cutRuns(profile.plan, length, ends, Math.min(PLAN_CUT, height / 2)) : profile.plan.map(([a0, a1]) => [a0, a1, a0, a1]);
+      const plans = runs.map(([l0, l1, r0, r1]) => {
+        const plan = writeGeometry(polygon, { kind: "polygon", points: [place(r0, -half), place(r1, -half), place(l1, half), place(l0, half)], closed: true });
         writeAttrs(plan, { fillPattern: 1, fillFore: 256, fillBack: 256 });
         return plan;
       });
@@ -3445,13 +3448,20 @@ export class Session implements EditSession {
         return [q.x, q.y, foot + p.y];
       };
       const edges: [[number, number, number], [number, number, number]][] = [];
-      for (const ring of profile.rings)
-        ring.forEach((p, i) => {
-          const q = ring[(i + 1) % ring.length];
-          edges.push([corner(p, -half), corner(q, -half)], [corner(p, half), corner(q, half)], [corner(p, -half), corner(p, half)]);
+      for (const ring of ends ? cutFaces(profile.rings, length, ends) : profile.rings.map((r) => ({ left: r, right: r, over: [] as CutRing["over"] })))
+        ring.right.forEach((p, i) => {
+          const j = (i + 1) % ring.right.length;
+          const [q, a, b] = [ring.right[j], ring.left[i], ring.left[j]];
+          // a step in an end that one face doesn't take has no edge on it
+          if (p.x !== q.x || p.y !== q.y) edges.push([corner(p, -half), corner(q, -half)]);
+          if (a.x !== b.x || a.y !== b.y) edges.push([corner(a, half), corner(b, half)]);
+          const over = ring.over[i];
+          if (over) edges.push([corner(p, -half), corner(over, (over.across - 0.5) * w.thickness)], [corner(over, (over.across - 0.5) * w.thickness), corner(a, half)]);
+          else edges.push([corner(p, -half), corner(a, half)]);
         });
-      const ends = [place(0, -half), place(length, -half), place(length, half), place(0, half)];
-      const plan = { x0: Math.min(...ends.map((e) => e.x)), y0: Math.min(...ends.map((e) => e.y)), x1: Math.max(...ends.map((e) => e.x)), y1: Math.max(...ends.map((e) => e.y)) };
+      const reach = (e: 0 | 1, side: "left" | "right"): number => (ends?.[e].length ? Math.min(...ends[e].map((c) => c[side])) : 0);
+      const corners = [place(reach(0, "right"), -half), place(length - reach(1, "right"), -half), place(length - reach(1, "left"), half), place(reach(0, "left"), half)];
+      const plan = { x0: Math.min(...corners.map((e) => e.x)), y0: Math.min(...corners.map((e) => e.y)), x1: Math.max(...corners.map((e) => e.x)), y1: Math.max(...corners.map((e) => e.y)) };
       const recs = this.instantiate(plainWall(w.start, w.end, w.thickness, foot, w.top + lift, plans, edges, [plan.x0, plan.y0, foot, plan.x1, plan.y1, foot + height]), owner);
       const d = recs[0];
       setU32(d, 0x20, cls);

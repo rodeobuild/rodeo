@@ -4,6 +4,7 @@
 
 import type { CloudColour, PackedCloud } from "./cloudObject.ts";
 import type { DataViz } from "./dataviz.ts";
+import type { WallEnds } from "./wallEnds.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
 import type { FlatFaces, FlatUvs } from "@rodeo.build/format";
 
@@ -1400,6 +1401,8 @@ export interface PlainWallSpec {
   classIndex?: number;
   /** holes through it, each an outline in its elevation: x along its line from `start`, y up from its foot */
   openings?: readonly (readonly Pt[])[];
+  /** its start and end as the walls it meets there cut them; square when left out */
+  ends?: WallEnds;
 }
 
 /** Where a new wall would join one already drawn (EditSession.wallJoinAt). */

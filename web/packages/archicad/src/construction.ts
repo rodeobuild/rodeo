@@ -271,6 +271,8 @@ export interface WallCrop {
 }
 
 export interface Wall extends ConstructionBase {
+  /** the element's serial number, the order elements were made in: where walls meet, the older ones join first */
+  readonly serial: number;
   /** reference line in plan */
   readonly begin: Point2;
   readonly end: Point2;
@@ -637,6 +639,8 @@ interface Header {
   readonly layer: number;
   readonly story: number;
   readonly id: string;
+  /** the element's serial number: the order elements were made in */
+  readonly serial: number;
   /** after the ID: where the class's own fields start */
   readonly end: number;
   readonly gables: readonly string[];
@@ -656,6 +660,7 @@ export function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): O
     q += 10;
   }
   if (u16(d, q) !== 1) return null;
+  const serial = u32(d, q + 6);
   q += 10;
   const gables: string[] = [];
   if (isWall) {
@@ -670,7 +675,7 @@ export function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): O
   }
   const s = utf16At(d, q);
   if (!s || s.end > f.end || s.text.length > 1000) return null;
-  return { version: f.version, layer, story, id: s.text, end: s.end, gables };
+  return { version: f.version, layer, story, id: s.text, serial, end: s.end, gables };
 }
 
 /**
@@ -719,7 +724,7 @@ export function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boole
   } else need(u16(d, p + 13) === 1 && u16(d, q) === 1, "no Archicad 21 slab ID");
   const s = utf16At(d, q);
   if (!s || s.end > f.end || s.text.length > 1000) throw new Error("no Archicad 21 wall ID");
-  return { version: f.version, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, end: s.end, gables, links: linksOf(d), frame: f };
+  return { version: f.version, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, serial: u32(d, p + 19), end: s.end, gables, links: linksOf(d), frame: f };
 }
 
 export function baseOf(o: ArchicadObject, h: Header): ConstructionBase {
@@ -935,6 +940,7 @@ export function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
   const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
   return {
     ...baseOf(o, h),
+    serial: h.serial,
     begin,
     end: endPt,
     arcAngle,
@@ -1027,6 +1033,7 @@ export function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<str
   const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
   return {
     ...baseOf(o, h),
+    serial: h.serial,
     begin,
     end: endPt,
     arcAngle: 0,
@@ -1113,6 +1120,7 @@ export function readWall22(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<str
   const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
   return {
     ...baseOf(o, h),
+    serial: h.serial,
     begin,
     end: endPt,
     arcAngle,

@@ -145,7 +145,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       const at = elevation(storey);
       const specs: PlainWallSpec[] = list.map((k) => {
         const w = model.walls[k];
-        return { start: w.start, end: w.end, thickness: w.thickness, bottom: w.bottom - at, top: w.bottom - at + w.height, classIndex: classOf(w.category), openings: holes.get(k) };
+        return { start: w.start, end: w.end, thickness: w.thickness, bottom: w.bottom - at, top: w.bottom - at + w.height, classIndex: classOf(w.category), openings: holes.get(k), ends: w.ends };
       });
       const make = (some: PlainWallSpec[]): string[] => {
         try {

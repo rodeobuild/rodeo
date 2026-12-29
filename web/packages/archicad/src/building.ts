@@ -41,6 +41,7 @@ import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, faceUp, flatPr
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
+import { cutFaces, endsFit, type WallEndCut } from "@rodeo.build/vwx/wallEnds";
 import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Roof as ArchicadRoof, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
@@ -58,6 +59,7 @@ import type { AutotextSource } from "./pln.ts";
 import type { DrawnPictures, PicturePen } from "./drawingPictures.ts";
 import type { ScheduleTable } from "./schedules.ts";
 import type { SolidOperation } from "./solidOperations.ts";
+import { wallJoints, type JointCut, type JointWall } from "./wallJoints.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
 import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
@@ -503,6 +505,62 @@ function layersShownIn(a: ArchicadAttributes): number[] | undefined {
   return a.layers.map((l) => working.filter((s) => !s.has(l.index)).length);
 }
 
+// a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
+const upright = (t: number): boolean => Math.abs(t - Math.PI / 2) < 1e-6;
+const leans = (w: ArchicadWall): boolean => w.profileType !== 0 && (!upright(w.slantAlpha) || (w.profileType === 2 && !upright(w.slantBeta)));
+
+/**
+ * A slanted wall's section across its line (x along its left normal, y up from its foot), mm: its foot from its
+ * outside face to its inside one, each face leaning by its angle, measured at the face's foot from the floor
+ * outward (from the inside face toward the outside one): Recreation's 108° wall leans 1.78 m toward its inside
+ * face over 5.43 m, Jooste's 80° one 0.36 m toward its outside face over 2 m, as their sections have them. A
+ * slanted wall's faces both lean by the first angle; a double-slanted one's inside face by the second. Null for
+ * a wall of two thicknesses or no height.
+ */
+function slantedWallSection(w: ArchicadWall, height: number): Pt[] | null {
+  const o = w.faces.outside * M;
+  const i = w.faces.insideBegin * M;
+  if (!(height > 0) || Math.abs(w.faces.insideEnd - w.faces.insideBegin) > 1e-6 || Math.abs(i - o) < 1e-6) return null;
+  const inward = Math.sign(i - o);
+  const lean = (t: number): number => (-height / Math.tan(t)) * inward;
+  const di = lean(w.profileType === 2 ? w.slantBeta : w.slantAlpha);
+  const dout = lean(w.slantAlpha);
+  return [
+    { x: o, y: 0 },
+    { x: i, y: 0 },
+    { x: i + di, y: height },
+    { x: o + dout, y: height },
+  ];
+}
+
+/**
+ * The walls as their joints see them (wallJoints), in their order, metres. `foot` is how high a wall stands, null for one on
+ * no story. A wall that takes no part is of group 0: a curved or free-form one, one of two thicknesses, a module's own copy.
+ */
+export function jointWalls(walls: readonly ArchicadWall[], layers: readonly { index: number; intersectionGroup: number }[], levelOf: (floor: string) => number | undefined, foot: (w: ArchicadWall) => number | null): JointWall[] {
+  const groups = new Map(layers.map((l) => [l.index, l.intersectionGroup]));
+  return walls.map((w) => {
+    const stands = foot(w);
+    const bottom = stands ?? 0;
+    const top = bottom + wallTop(w, levelOf) - w.bottomOffset;
+    // a leaning wall stands in the way of others by the furthest it reaches over its height, as Archicad has it (Jooste's front corner)
+    const leaning = leans(w) ? slantedWallSection(w, (top - bottom) * M) : null;
+    const joins = stands !== null && !w.polygon && !w.arcAngle && (!leans(w) || leaning !== null) && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6;
+    const across = leaning ? leaning.map((p) => p.x / M) : [w.faces.outside, w.faces.insideBegin];
+    return {
+      begin: w.begin,
+      end: w.end,
+      left: Math.max(...across),
+      right: Math.min(...across),
+      bottom,
+      top,
+      group: joins ? (groups.get(w.layer) ?? 0) : 0,
+      serial: w.serial,
+      leans: leaning !== null,
+    };
+  });
+}
+
 /**
  * The walls stage of archicadBuilding, after archicadSetup: a straight, upright wall of one thickness is a wall (`walls`),
  * and the host its openings are cut in (`hosts`); any other wall is its bodies, added to `objects`; a hotlinked module's own
@@ -526,7 +584,13 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     return w.arcAngle || w.polygon || !len ? undefined : { object: objects.length - 1, start: { x: w.begin.x * M, y: w.begin.y * M }, u: { x: (w.end.x - w.begin.x) / len, y: (w.end.y - w.begin.y) / len }, bottom, vertical };
   };
   const moduleCopyWalls = new Set<string>();
-  for (const w of c.walls) {
+  const joints = wallJoints(
+    jointWalls(c.walls, a.layers, levelOf, (w) => {
+      const storey = storeyOf(w.floor, w.story);
+      return storey === null ? null : elevation(storey) / M + w.bottomOffset;
+    }),
+  );
+  for (const [index, w] of c.walls.entries()) {
     const storey = storeyOf(w.floor, w.story);
     if (storey === null) {
       if (w.floor && moduleFloors.has(w.floor)) moduleCopyWalls.add(w.guid);
@@ -547,9 +611,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     const centre = ((w.faces.outside + (w.faces.insideBegin + w.faces.insideEnd) / 2) / 2) * M;
     const thickness = Math.abs(w.faces.insideBegin - w.faces.outside) * M || w.thickness * M;
     const host = { storey, category, along: alongWall(w), centre, thickness };
-    // a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
-    const upright = (t: number): boolean => Math.abs(t - Math.PI / 2) < 1e-6;
-    const slanted = w.profileType !== 0 && (!upright(w.slantAlpha) || (w.profileType === 2 && !upright(w.slantBeta)));
+    const slanted = leans(w);
     const plain = !w.polygon && !w.arcAngle && !slanted && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
     if (plain && height > 0 && thickness > 0) {
       const b = { x: w.begin.x * M, y: w.begin.y * M };
@@ -557,6 +619,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
       const len = Math.hypot(e.x - b.x, e.y - b.y);
       if (len > 0) {
         const n = { x: -(e.y - b.y) / len, y: (e.x - b.x) / len };
+        const ends = endsOf(joints[index], len);
         walls.push({
           ...element,
           start: { x: b.x + n.x * centre, y: b.y + n.y * centre },
@@ -565,6 +628,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
           bottom: round(bottom),
           height: round(height),
           components: componentsOf(w.structure, w.composite),
+          ...(ends ? { ends } : {}),
         });
         hosts.set(w.guid, { ...host, wall: walls.length - 1 });
         continue;
@@ -572,7 +636,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     }
     // a complex-profile wall: its own profile swept along its reference line (round its arc when curved),
     // each part in its building material's colour
-    const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
+    const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom, joints[index]) : null;
     if (swept?.length) {
       objects.push({ ...element, bodies: swept });
       setup.madeAs(w.guid, objects.length - 1);
@@ -609,32 +673,40 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
   }
 
-  /**
-   * A slanted wall's section across its line (x along its left normal, y up from its foot), mm: its foot from its
-   * outside face to its inside one, each face leaning by its angle, measured at the face's foot from the floor
-   * outward (from the inside face toward the outside one): Recreation's 108° wall leans 1.78 m toward its inside
-   * face over 5.43 m, Jooste's 80° one 0.36 m toward its outside face over 2 m, as their sections have them. A
-   * slanted wall's faces both lean by the first angle; a double-slanted one's inside face by the second. Null for
-   * a wall of two thicknesses or no height.
-   */
-  function slantedWallSection(w: ArchicadWall, height: number): Pt[] | null {
-    const o = w.faces.outside * M;
-    const i = w.faces.insideBegin * M;
-    if (!(height > 0) || Math.abs(w.faces.insideEnd - w.faces.insideBegin) > 1e-6 || Math.abs(i - o) < 1e-6) return null;
-    const inward = Math.sign(i - o);
-    const lean = (t: number): number => (-height / Math.tan(t)) * inward;
-    const di = lean(w.profileType === 2 ? w.slantBeta : w.slantAlpha);
-    const dout = lean(w.slantAlpha);
-    return [
-      { x: o, y: 0 },
-      { x: i, y: 0 },
-      { x: i + di, y: height },
-      { x: o + dout, y: height },
-    ];
+  /** A wall's joints as its model keeps them: mm, up from its foot; undefined for square ends, and where they would leave nothing between them. */
+  function endsOf(cuts: [JointCut[], JointCut[]], len: number): [WallEndCut[], WallEndCut[]] | undefined {
+    const foot = cuts[0][0]?.bottom ?? cuts[1][0]?.bottom;
+    if (foot === undefined) return undefined;
+    const mm = (list: JointCut[]): WallEndCut[] => list.map((c) => ({ bottom: round((c.bottom - foot) * M), top: round((c.top - foot) * M), left: round(c.left * M), right: round(c.right * M) }));
+    const ends: [WallEndCut[], WallEndCut[]] = [mm(cuts[0]), mm(cuts[1])];
+    return endsFit(len, ends) ? ends : undefined;
   }
 
-  /** A profile wall's bodies (ArchicadWall.profileParts), mm; null when it has no profile or the profile has no area. */
-  function profileWallBodies(w: ArchicadWall, bottom: number): Body[] | null {
+  /**
+   * Cuts the ends of a wall swept from `from` to `to` where other walls meet it: each corner of its faces at an end slides
+   * along the wall, by how far across it stands. An end cut differently at different heights takes the tallest of its cuts.
+   */
+  function cutSweep(faces: number[][], from: Vec, to: Vec, w: ArchicadWall, ends: [WallEndCut[], WallEndCut[]]): void {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const u = { x: (to[0] - from[0]) / len, y: (to[1] - from[1]) / len };
+    const [l, r] = [Math.max(w.faces.outside, w.faces.insideBegin) * M, Math.min(w.faces.outside, w.faces.insideBegin) * M];
+    const tallest = (list: WallEndCut[]): WallEndCut | undefined => list.reduce<WallEndCut | undefined>((most, c) => (!most || c.top - c.bottom > most.top - most.bottom ? c : most), undefined);
+    const [begin, end] = [tallest(ends[0]), tallest(ends[1])];
+    for (const f of faces)
+      for (let i = 0; i + 2 < f.length; i += 3) {
+        const [dx, dy] = [f[i] - from[0], f[i + 1] - from[1]];
+        const along = dx * u.x + dy * u.y;
+        const cut = Math.abs(along) < 0.01 ? begin : Math.abs(along - len) < 0.01 ? end : undefined;
+        if (!cut) continue;
+        const across = dy * u.x - dx * u.y;
+        const slide = (cut.right + ((cut.left - cut.right) * (across - r)) / (l - r)) * (cut === begin ? 1 : -1);
+        f[i] += u.x * slide;
+        f[i + 1] += u.y * slide;
+      }
+  }
+
+  /** A profile wall's bodies (ArchicadWall.profileParts), mm, its ends cut where other walls meet it; null when it has no profile or the profile has no area. */
+  function profileWallBodies(w: ArchicadWall, bottom: number, joint: [JointCut[], JointCut[]]): Body[] | null {
     const parts = w.profileParts ?? [];
     if (!parts.some((p) => p.contours.length)) return null;
     // x from the outside face (Jooste's gable walls set it 0.115 m off their line), y up from the wall's foot
@@ -644,6 +716,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     const to: Vec = [w.end.x * M, w.end.y * M, bottom];
     if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1e-6) return null;
     const line = w.arcAngle ? arcPoints(from, to, w.arcAngle) : [from, to];
+    const ends = w.arcAngle ? undefined : endsOf(joint, Math.hypot(to[0] - from[0], to[1] - from[1]));
     const bodies: Body[] = [];
     for (const part of parts) {
       const rings = part.contours.map((c) =>
@@ -651,6 +724,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
       );
       if (!rings[0] || rings[0].length < 3) continue;
       const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
+      if (ends) cutSweep(faces, from, to, w, ends);
       const surface = buildingMaterials.get(part.buildingMaterial)?.surface;
       if (faces.length) bodies.push({ ...flatFaces(faces), ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
     }
@@ -4650,7 +4724,38 @@ export function closedSolid(tris: ArrayLike<number>): boolean {
   return total > 0 && Math.hypot(sx, sy, sz) < 0.01 * total;
 }
 
-/** A wall's own solid: its box from its foot to its top along its centreline, its outlined holes through it (cutOuts). */
+/** The faces of a wall whose ends other walls cut: its two faces, and between them a face for each side of its outline. */
+function endedFaces(w: Wall, len: number, u: Pt, n: Pt): number[][] {
+  const h = w.thickness / 2;
+  const at = (p: Pt, across: number): number[] => [w.start.x + u.x * p.x + n.x * across, w.start.y + u.y * p.x + n.y * across, w.bottom + p.y];
+  const elevation: Pt[] = [
+    { x: 0, y: 0 },
+    { x: len, y: 0 },
+    { x: len, y: w.height },
+    { x: 0, y: w.height },
+  ];
+  const { left, right, over } = cutFaces([elevation], len, w.ends!)[0]!;
+  const apart = (p: Pt, q: Pt): boolean => p.x !== q.x || p.y !== q.y;
+  // each face without the corners a step puts only on the other
+  const own = (ring: Pt[]): Pt[] => ring.filter((p, i) => apart(p, ring[(i + 1) % ring.length]!));
+  const faces = [own(right).flatMap((p) => at(p, -h)), own(left).reverse().flatMap((p) => at(p, h))];
+  const middle = (i: number): number[] | null => (over[i] ? at(over[i]!, (over[i]!.across - 0.5) * w.thickness) : null);
+  right.forEach((p, i) => {
+    const j = (i + 1) % right.length;
+    const [q, a, b] = [right[j]!, left[i]!, left[j]!];
+    const [mi, mj] = [middle(i), middle(j)];
+    const [pr, pl, ql, qr] = [at(p, -h), at(a, h), at(b, h), at(q, -h)];
+    // a step whose two sides cross is a triangle each side of the crossing
+    if (mi && mj && over[i] === over[j]) faces.push([...pr, ...mi, ...qr], [...mi, ...pl, ...ql]);
+    else if (mi || mj) {
+      const [m, ring] = mi ? [mi, [pl, ql, ...(mj ? [mj] : []), qr, pr]] : [mj!, [qr, pr, pl, ql]];
+      for (let k = 0; k + 1 < ring.length; k++) faces.push([...m, ...ring[k]!, ...ring[k + 1]!]);
+    } else faces.push([...pr, ...pl, ...(apart(a, b) ? ql : []), ...(apart(p, q) ? qr : [])]);
+  });
+  return faces;
+}
+
+/** A wall's own solid: from its foot to its top along its centreline, its ends cut where other walls meet it (ends), its outlined holes through it (cutOuts). */
 function wallSolid(w: Wall): ArrayLike<number> {
   const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
   const u = { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
@@ -4662,7 +4767,7 @@ function wallSolid(w: Wall): ArrayLike<number> {
     { x: w.end.x - n.x * h, y: w.end.y - n.y * h },
     { x: w.end.x + n.x * h, y: w.end.y + n.y * h },
   ];
-  const box = outward(facesToTriangles(flatPrism(ring, [], w.bottom, w.bottom + w.height)), WELD_MM);
+  const box = outward(facesToTriangles(w.ends ? endedFaces(w, len, u, n) : flatPrism(ring, [], w.bottom, w.bottom + w.height)), WELD_MM);
   if (!w.cutOuts?.length) return box;
   // each hole across the wall: its outline (x along from the start, y up from the foot) through the thickness and past it
   const cuts = w.cutOuts.map((hole) => {
