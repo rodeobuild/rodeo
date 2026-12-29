@@ -19,6 +19,8 @@ import { completeJoins } from "./formJoins.ts";
 import { completeWall } from "./formWalls.ts";
 import { DOOR_2026, WINDOW_2026 } from "./openingFields.ts";
 import { type FieldDefault, openingChanges, type OpeningKind } from "./openings.ts";
+import { readText } from "./encode.ts";
+import { readTextFrame } from "./geometry.ts";
 import { readFormat } from "./params.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
@@ -685,6 +687,62 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(linted(again.doc.toBytes()).some((w) => w.includes("two configurations")) && linted(again.doc.toVectorworksBytes()).length === 0, "  which is found where it doesn't, and put right by a save");
   // a kind of Vectorworks' own that Rodeo has no name for stands
   check(openingChanges("Door", { Config: "Swing Simple", Configuration: "Double Egress", SwingOperation: "Single" }).Configuration === undefined, "a configuration Rodeo doesn't know is left");
+}
+
+// ---- cameras ---------------------------------------------------------------------------------------------------------
+
+{
+  const s = newDrawing();
+  const l = s.createLayer("Raised", "design", 100);
+  s.setLayerElevation(l, 900);
+  // the view of the one camera in Vectorworks' own demo drawings of 2024 and 2025: 2,605 mm ahead, up from 1,524 to 1,708
+  const [ahead, eye, at] = [2605.4070058516336, 1524, 1708.6317429602123];
+  const turn = (-28 * Math.PI) / 180;
+  const id = s.addCamera(l, [4000, 3000, 900 + eye], [4000 + ahead * Math.cos(turn), 3000 + ahead * Math.sin(turn), 900 + at]);
+  const second = s.addCamera(l, [0, 0, 2500], [5000, 0, 900]);
+  const kept = s.doc.records(id).find((r) => r.parametric)!;
+  s.setRecordFields(kept.format, [{ id, fields: { ViewAngle: 65.002779203526, AspectCustom: 1.3333, Name: "Porch", __PrevName: "Porch" } }]);
+  check(linted(s.doc.toBytes()).some((w) => w.includes("a camera without the parameters")), "a camera as Rodeo keeps it lacks parameters Vectorworks has, and that is found");
+
+  const out = s.doc.toVectorworksBytes();
+  const wrong = linted(out);
+  check(wrong.length === 0, `saved, nothing is wrong with it${wrong.length ? ` (${wrong.slice(0, 3).join("; ")})` : ""}`);
+  const back = openVwx(out, "t.vwx");
+  const seen = (d: EditSession["doc"]): string => JSON.stringify(d.cameras().map((c) => [c.id, c.name, c.eye, c.target, c.viewAngle, c.aspect, c.perspective]));
+  check(seen(back.doc) === seen(s.doc), "Rodeo reads back the same view");
+  const fields = back.doc.records(id).find((r) => r.parametric)!.fields;
+  const get = (name: string): RecordValue | undefined => fields.find((f) => f.name === name)?.value;
+  check(fields.length === 64 && fields[0].name === "CameraZPos" && fields[63].name === "__CameraActiveOnSelectedPane", "it has the 64 parameters of Vectorworks' own, in their order");
+  check([get("CameraZPos"), get("LookToZPos")].map((v) => Number(v).toFixed(6)).join() === [eye, at].map((v) => v.toFixed(6)).join(), "  its heights above its layer");
+  check([get("DisplayOption"), get("Projection"), get("RenderMode"), get("Name"), get("__NewObject")].join() === "2D+Name,Perspective,UseCurrentMode,Porch,false", "  and what a camera that has been placed says");
+  // what Vectorworks worked out for that view
+  const corners = [2517.182534218974, -1664.078842079926, 2953.59998511573, 2693.631477484293, 1664.078842079926, 463.6635008047033];
+  const names = ["TopLeft_X", "TopLeft_Y", "TopLeft_Z", "BottomRight_X", "BottomRight_Y", "BottomRight_Z"];
+  check(names.every((n, i) => Math.abs(Number(get(`__CameraCorner_${n}`)) - corners[i]) < 1e-6), "  the corners of its picture where Vectorworks puts them");
+  const grips = { ControlPoint01X: 1098.6720146914404, ControlPoint01Y: 699.9687283508064, ControlPoint02X: 651.3517514629084, ControlPoint02Y: 0 };
+  check(Object.entries(grips).every(([n, v]) => Math.abs(Number(get(n)) - v) < 1e-6), "  and its grips");
+
+  const cameras = readForm(recordsOf(out))!.layers.flatMap((n) => n.members).filter((n) => typeOf(n.data) === 86);
+  const porch = cameras.find((n) => new Rec(n.data).guid === id)!;
+  check(cameras.every((n) => u16(n.data, 0x152) === 0x1cc && n.data[0x154] === 0 && n.data[0x155] === 2), "each says which plug-in it is of, and that it is of 2D and 3D objects");
+  const [locus, label] = porch.members.slice(-2);
+  check(typeOf(locus.data) === 9 && [0, 1, 2].every((i) => f64(locus.data, 0x66 + 8 * i) === 0) && [0, 1, 2, 3, 4, 5].every((i) => f64(porch.data, 0x9c + 8 * i) === 0), "a 3D locus stands at the eye");
+  const text = readTextFrame(label.data, readText(label.data));
+  const level = f64(porch.data, 0xf0) * text.u.x + f64(porch.data, 0x108) * text.u.y;
+  check(readText(label.data) === "Porch" && Math.abs(text.size - ((100 * 25.4) / 72) * 10) < 1e-6 && text.hAlign === 2 && Math.abs(level - 1) < 1e-9, `its name stands by it, level, 10 points on paper (${text.size}, ${level})`);
+  const parts = (d: EditSession["doc"]): string => d.objects(l).map((o) => `${o.type} ${JSON.stringify(o.shape?.points ?? null)}`).join();
+  check(parts(back.doc) === parts(s.doc), "  neither of which Rodeo draws, so it is drawn here as it was");
+  check(same(back.doc.toVectorworksBytes(), out), "saved again, it is the same file");
+
+  // turned to look elsewhere, its picture goes with it; one more is a copy of it
+  back.setCameraView(second, [0, 0, 2500], [0, 8000, 2500]);
+  back.addCamera(l, [0, 0, 2500], [3000, 3000, 900]);
+  const moved = back.doc.toVectorworksBytes();
+  check(linted(back.doc.toBytes()).some((w) => w.includes("picture isn't where")) && linted(moved).length === 0, "one pointed elsewhere after that has its picture there too");
+  check(openVwx(moved, "t.vwx").doc.cameras().length === 3, "  and a third is there");
+  // before 2018 a plug-in object is written as what it draws
+  const lost = VWX_EXPORT_YEARS.filter((year) => year >= 2018 && openVwx(exportForAnyYear(s.doc.toVectorworksBytes(undefined, year), year).bytes, "t.vwx").doc.cameras().length !== 2);
+  check(lost.length === 0, `saved for each year from 2018, both are there${lost.length ? ` (not ${lost.join()})` : ""}`);
 }
 
 // ---- how walls look ----------------------------------------------------------------------------------------------

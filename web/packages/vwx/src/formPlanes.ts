@@ -11,8 +11,9 @@
 // (maker, formParts.ts).
 
 import { f64, i32, setF64, setI32, u16 } from "./bytes.ts";
+import { drawnHere } from "./formOpenings.ts";
 import { type Form, type FormNode, typeOf } from "./formTree.ts";
-import { BOX_3D, maker, MAX, real } from "./formParts.ts";
+import { BOX_3D, maker, MAX, real, rectOf, union } from "./formParts.ts";
 import { layerKindAt } from "./model.ts";
 
 const NAME = 0x1a;
@@ -24,6 +25,9 @@ const DEFINITION = 16;
 const DIMENSION = 63;
 const PLUGIN = 86;
 const MESH = 40;
+const LOCUS_3D = 9;
+/** a 3D locus's point */
+const POINT = 0x66;
 const POLYGON_3D = 25;
 const DESIGN = 1;
 
@@ -39,7 +43,7 @@ const HOLDS = [0, 0, 1, 2] as const;
 /** Objects drawn in a plane: line, rectangle, oval, polygon, arc, text, rounded rectangle, image, locus, polyline, dimension. */
 const FLAT_TYPES: ReadonlySet<number> = new Set([2, 3, 4, 5, 6, 10, 13, 14, 17, 18, 21, 56, DIMENSION]);
 /** 3D locus, extrudes, sweep, meshes, wall, roof and slab, solids, NURBS. A light isn't one: genuine groups of lights have no bounds in 3D. */
-const SOLID_TYPES: ReadonlySet<number> = new Set([9, 24, POLYGON_3D, 34, 38, MESH, 68, 71, 83, 84, 95, 111, 113]);
+const SOLID_TYPES: ReadonlySet<number> = new Set([LOCUS_3D, 24, POLYGON_3D, 34, 38, MESH, 68, 71, 83, 84, 95, 111, 113]);
 /** what a 2D object is the profile of */
 const PROFILED: ReadonlySet<number> = new Set([24, 34, 38]);
 
@@ -93,7 +97,7 @@ export class Contents {
       const type = typeOf(n.data);
       const frame = FRAMES[type];
       const own =
-        type === GROUP ? this.box(n.members) : type === INSTANCE ? this.within(this.definitionOf(n.data), (def) => this.box(def.members), null) : BOXED.has(type) ? boxIn(n.data) : null;
+        type === GROUP ? this.box(n.members) : type === INSTANCE ? this.within(this.definitionOf(n.data), (def) => this.box(def.members), null) : type === LOCUS_3D ? pointIn(n.data) : BOXED.has(type) ? boxIn(n.data) : null;
       const box = own && frame ? framed(own, n.data, frame) : own;
       if (!box) continue;
       for (let k = 0; k < 3; k++) {
@@ -111,6 +115,12 @@ export class Contents {
     this.open.delete(def);
     return out;
   }
+}
+
+/** The box of a 3D locus: its point, twice. */
+function pointIn(d: Uint8Array): number[] | null {
+  const p = [0, 1, 2].map((i) => f64(d, POINT + 8 * i));
+  return p.every(real) ? [...p, ...p] : null;
 }
 
 /** A 3D object's own box, lows then highs. */
@@ -141,13 +151,25 @@ const noBox = (d: Uint8Array): boolean => d.length >= BOX_3D + 48 && f64(d, BOX_
 /** Whether a record that says what it holds says it of something else: 3D objects of a plug-in object said to have none. */
 const saysFlat = (d: Uint8Array, holds: number): boolean => (holds & SOLID) !== 0 && d[HOLDS_AT[typeOf(d)]] === 0;
 
+/** The box of a plug-in object's drawing in its own frame: from 2023 on, in all 13,145 here that draw something in 2D but two, and in none that don't. */
+const OWN_BOX = 0xcc;
+const OWN_BOX_YEAR = 2023;
+const lacksOwnBox = (n: FormNode): boolean => n.data.length >= OWN_BOX + 32 && f64(n.data, OWN_BOX) === -MAX && drawnHere(n);
+function writeOwnBox(n: FormNode): void {
+  const [left, top, right, bottom] = union(n.members.map((m) => rectOf(m.data)));
+  if (![left, top, right, bottom].every(real)) return;
+  n.data = n.data.slice();
+  [top, left, bottom, right].forEach((v, i) => setF64(n.data, OWN_BOX + 8 * i, v));
+}
+
 /** Has the records of plug-in objects, symbols and groups say what is in them, and where in 3D it is. */
-function settleContents(nodes: readonly FormNode[], contents: Contents): void {
+function settleContents(nodes: readonly FormNode[], contents: Contents, year: number): void {
   for (const n of nodes) {
     const type = typeOf(n.data);
-    if (n.members.length) settleContents(n.members, contents);
-    if (n.aux.length) settleContents(n.aux, contents);
+    if (n.members.length) settleContents(n.members, contents, year);
+    if (n.aux.length) settleContents(n.aux, contents, year);
     if (type !== PLUGIN && type !== GROUP && type !== DEFINITION) continue;
+    if (type === PLUGIN && year >= OWN_BOX_YEAR && lacksOwnBox(n) && contents.holds(n.members) & FLAT) writeOwnBox(n);
     if (!noBox(n.data) || (type !== PLUGIN && maker(n.data) !== "rodeo")) continue;
     const holds = contents.holds(n.members);
     if (!(holds & SOLID)) continue;
@@ -183,10 +205,10 @@ function madeHere(form: Form): (d: Uint8Array) => boolean {
 }
 
 /** Puts what Rodeo drew, or moved to another layer, in the plane of the layer it is on. */
-export function settlePlanes(form: Form): void {
+export function settlePlanes(form: Form, year: number): void {
   const contents = new Contents(form);
-  settleContents(form.document, contents);
-  settleContents(form.layers, contents);
+  settleContents(form.document, contents, year);
+  settleContents(form.layers, contents, year);
   const ours = madeHere(form);
 
   /** objects on a layer whose plane is `own`, or in a group or dimension on it */

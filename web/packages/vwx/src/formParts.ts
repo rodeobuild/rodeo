@@ -2,7 +2,7 @@
 // copied from github.com/lkraider/vwx-rosetta (Apache-2.0), whose files Vectorworks saved, and the dictionaries of numbers
 // ("TDMD": FORMAT.md §2, "What a genuine file always has").
 
-import { f64, setF64, setI32, setU16, setU32, setU64 } from "./bytes.ts";
+import { f64, setF64, setI32, setU16, setU32, setU64, u32 } from "./bytes.ts";
 import type { FormNode } from "./formTree.ts";
 import { setNewGuidBytes } from "./records.ts";
 
@@ -66,6 +66,12 @@ export function maker(d: Uint8Array): "rodeo" | "vectorworks" | "either" | "neit
   const theirs = d[GUID + 6] >> 4 === 4;
   const ours = d[GUID + 7] >> 4 === 4;
   return theirs && ours ? "either" : theirs ? "vectorworks" : ours ? "rodeo" : "neither";
+}
+
+/** Gives `d` a GUID worked out from that of `of`, the same each time: the `k`th. */
+export function guidFrom(d: Uint8Array, of: Uint8Array, k: number): void {
+  d.set(of.subarray(GUID, GUID + 16), GUID);
+  setU32(d, GUID, (u32(of, GUID) ^ Math.imul(k, 0x9e3779b1)) >>> 0);
 }
 
 /** An attached record of `type` holding `body`; writeForm gives it its place in the list. */

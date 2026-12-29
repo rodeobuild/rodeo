@@ -1,7 +1,7 @@
 // What a drawing with no Renderworks camera or Heliodon to copy makes one from: their parameters
 // (the names and values FORMAT.md §7 gives, those Rodeo reads and writes) and the plan drawing each
-// has. Vectorworks keeps more parameters and records in these than Rodeo knows, and has not opened
-// one made here; reading and editing them in Rodeo works as it does for a copied one.
+// has. Vectorworks keeps more parameters in these than Rodeo knows; a camera gets the rest as it is saved (formCameras.ts).
+// Reading and editing them in Rodeo works as it does for a copied one.
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { NewShape, PluginFieldSpec, Pt } from "./types.ts";

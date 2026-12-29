@@ -2284,34 +2284,53 @@ the viewport. Its view is in the parameters, in the model's frame (mm):
 `__Point3DCameraX/Y/Z` the eye and `__Point3DLookToX/Y/Z` the point looked
 at; `ViewAngle` the angle across the picture in degrees, `AspectCustom` its
 width over its height, `Projection` (`Perspective`), `Name`. The eye's z is
-the matrix's z (§4, 86) plus `CameraZPos`; the `__CameraCorner_*` points
-give the picture's corners a `LineLength` ahead, whose half-width there
-spans half the `ViewAngle` (65.1° against 65.0°), so the angle is across the
-width. Likely (the 2024 and 2025 demos' one camera each: its eye lies inside
-the model, 1.5 m above its matrix's z).
+the matrix's z (§4, 86) plus `CameraZPos`. Confirmed on the 2024 and 2025
+demos' one camera each (its eye lies inside the model, 1.5 m above its
+matrix's z).
 
 The plug-in stands where the camera does, turned the way it looks: the
 matrix's translation is the eye's x and y, its rotation the pan toward the
 look-to point in plan, and `LookToZPos` the look-to point's z less the
 matrix's z. `LineLength` is the plan distance from the eye to the look-to
-point; `ControlPoint02` lies on that line a quarter of the way along and
-`ControlPoint01` off it, so both scale with the distance. The plug-in's box
-is its children's boxes placed by its matrix. Rodeo writes these when it
-points a camera, and puts a move or turn through the matrix and the
-`__Point3D*` points (and a lift to the matrix's z) when it moves, turns or
-duplicates one; `__LookToXPos/YPos` and
-`Tilt` (0, though the view tilts 4°) are unexplained and left as they are.
-Likely, from the same two cameras.
+point. The grips: `ControlPoint02` lies on that line a quarter of the way
+along, where the name is, and `ControlPoint01` on an edge of the view, half
+the `LineLength` from the eye at half the `ViewAngle`. The plug-in's box is
+its children's boxes placed by its matrix. Rodeo writes these when it points
+a camera, and puts a move or turn through the matrix and the `__Point3D*`
+points (and a lift to the matrix's z) when it moves, turns or duplicates
+one; `__LookToXPos/YPos` and `Tilt` (0, though the view tilts 4°) are
+unexplained and left as they are.
+
+The `__CameraCorner_*` points are the picture's corners as far from the eye
+as the point looked at: with D the distance to that point in 3D, the picture
+is `2 D tan(ViewAngle / 2)` across and that over `AspectCustom` high, square
+to the view. X is ahead of the eye in plan (`LineLength` less, for the top,
+half the height by the sine of the view's tilt), Y across (−half the width at
+the top left) and Z a height as `LookToZPos` is. Those of the demos' camera
+come out to 1e-11 mm.
+
+The format has 64 parameters, the same in the same order in the files of
+2021, 2022, 2024 and 2025 (`formCameras.ts` lists them with what a new one
+has in each). The plug-in's number is 0x1cc (§7.3b) and it holds both 2D and
+3D: beside its drawing (its line of sight, the edges of its view and an arc)
+a 3D locus at its origin, so its 3D box is that point, and its name as a
+text 10 points high on paper, level however the camera is turned, centred
+at `ControlPoint02`.
 
 A new camera is a copy of one the drawing has, the plug-in and its
 children (its records, parameters and plan drawing), with no name of its
 own (+0x1a 0), the matrix's z its layer's elevation (§5) so its heights
 above the layer are all in `CameraZPos` and `LookToZPos`, and `Name` and
 `__PrevName` set to "Camera n" and `__Active` false (likely whether the
-view is looking through it, so it isn't copied).
-It is then pointed as above. The `__CameraCorner_*` points stay the
-original's: Rodeo doesn't write them yet, and the copy reopens with its new
-eye and look-to point. Untested in Vectorworks.
+view is looking through it, so it isn't copied). It is then pointed as
+above. In a drawing with none, Rodeo makes one of 15 parameters. Vectorworks
+2026 opened that with an empty Plane field and no name, and made other
+heights of it once it was double-clicked, so saving a drawing gives each of
+Rodeo's cameras the 64 (`settleCameras`), the corners of its picture, the
+locus and the name; opening it takes the last two off again. Not tried in
+Vectorworks since. Not known: what `Aspect` says of a picture that isn't 4:3
+(Rodeo leaves it `1.33(4:3)` with the real one in `AspectCustom`), and how
+`FocalLength` follows from the angle (left at a new camera's 31 mm).
 
 **Light objects (81)** are 396 bytes in every demo, with an attribute block
 and plan box (§4.2) and then: +0x8c its position `(x, y, z)` f64; +0xa4 u8 1
@@ -2377,7 +2396,7 @@ The plug-in's own box isn't its drawing's as the matrix places it (off by
 Setting the longitude writes `__Longitude` and `__EastWest`, and daylight
 saving `DaylightSavings`; a clock `Time` then stays and the sun moves.
 `StdMeridian` names the zone as `GMT -05:00 ...`, followed by text from a
-list Rodeo doesn't have. A new Heliodon is a copy of one the drawing has; a drawing with none gets one made from built-in parameters (`heliodonParams`, Greenwich on 21 June at noon), a compass drawing and a directional light, as a first camera is (`cameraFields`: a 60° perspective lens, a body, a lens and the edges of its view), in `viewObjects.ts`, added only when one is placed. Untested in Vectorworks.
+list Rodeo doesn't have. A new Heliodon is a copy of one the drawing has; a drawing with none gets one made from built-in parameters (`heliodonParams`, Greenwich on 21 June at noon), a compass drawing and a directional light, as a first camera is (`cameraFields`: a 60° perspective lens, a body, a lens and the edges of its view), in `viewObjects.ts`, added only when one is placed. Untested in Vectorworks: it has 19 of the 61 parameters Vectorworks' own has (the same 61 in 2022 to 2026), and what of `__Region`, `Position`, `__StdMerid` and `__HeliodonSymName` a made-up one may say is not known.
 Untested in Vectorworks.
 
 **Typed dictionaries** (`TDMD` aux, also used for the colour table, §4.2):

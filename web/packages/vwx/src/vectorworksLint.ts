@@ -8,6 +8,7 @@ import { isActive } from "./activeLayer.ts";
 import { u16, u32, u64 } from "./bytes.ts";
 import { directoryFaults } from "./formDirectory.ts";
 import { arcFaults } from "./formArcs.ts";
+import { cameraFaults } from "./formCameras.ts";
 import { joinFaults } from "./formJoins.ts";
 import { wallLookFaults } from "./formWallLooks.ts";
 import { extentHolds } from "./formObjects.ts";
@@ -176,6 +177,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   for (const what of arcFaults(form)) say(what);
   for (const what of slabFaults(form, new Names(form).names)) say(what);
   for (const what of parameterFaults(form, new Names(form).names, year)) say(what);
+  for (const what of cameraFaults(form, new Names(form).names, year)) say(what);
   const directory = form.document.find((n) => typeOf(n.data) === 33);
   if (directory) for (const what of directoryFaults(directory.data, named)) say(what);
   return out;

@@ -26,10 +26,10 @@ function look(part: string, cls: string): FieldDefault[] {
 }
 
 const BOOLEAN = 2;
-const TEXTS: ReadonlySet<number> = new Set([4, 8, 18]);
+const TEXTS: ReadonlySet<number> = new Set([4, 8, 14, 18]);
 
 /** `name|type|value`, or `@Part` for a part's look, with semicolons between */
-const listed = (text: string): readonly FieldDefault[] =>
+export const listed = (text: string): readonly FieldDefault[] =>
   text.split(";").flatMap((entry): FieldDefault[] => {
     if (entry.startsWith("@")) {
       const [part, cls = ""] = entry.slice(1).split("=");

@@ -5,7 +5,7 @@
 // a door of parameters it never had: fills that switch off and don't come back, parts of no texture. So from 2026 the
 // format gains the fields of that year (openingFields.ts), and each of its records what a new door or window has there.
 
-import { u16 } from "./bytes.ts";
+import { setU16, u16 } from "./bytes.ts";
 import { maker } from "./formParts.ts";
 import { type Form, type FormNode, typeOf } from "./formTree.ts";
 import { DOOR_2026, WINDOW_2026 } from "./openingFields.ts";
@@ -24,6 +24,10 @@ const MARKED = 2022;
 /** What a plug-in object is to its wall: 8 on every door and window, 0x40 on what stands in none. */
 const PLACED = 0x154;
 const IN_WALLS = 8;
+/** The number of its plug-in, one of each name: the same in every file of 2023 to 2027 here. */
+const NUMBER = 0x152;
+const NUMBERS: Readonly<Record<OpeningKind, number>> = { Door: 0x5c, Window: 0x1af };
+const NUMBERED = 2023;
 
 /** Rodeo's own format of each kind, by its number of fields and the last of them; what 2026 has after it; and that year's own version. */
 const LATER: Readonly<Record<OpeningKind, { count: number; last: string; fields: readonly FieldDefault[] }>> = {
@@ -44,7 +48,7 @@ const SWING: Readonly<Record<string, RecordValue>> = { SwingHingeSide: "Right", 
 const isKind = (name: string | undefined): name is OpeningKind => name === "Door" || name === "Window";
 const ours = (n: FormNode): boolean => maker(n.data) === "rodeo";
 /** Whether Rodeo made every one of these: one GUID in 16 is of either's making, two together hardly ever. */
-const allOurs = (...of: FormNode[]): boolean => of.every((n) => maker(n.data) !== "vectorworks" && maker(n.data) !== "neither");
+export const allOurs = (...of: FormNode[]): boolean => of.every((n) => maker(n.data) !== "vectorworks" && maker(n.data) !== "neither");
 
 function each(nodes: readonly FormNode[], f: (n: FormNode, parent: FormNode | null) => void, parent: FormNode | null = null): void {
   for (const n of nodes) {
@@ -53,7 +57,7 @@ function each(nodes: readonly FormNode[], f: (n: FormNode, parent: FormNode | nu
     each(n.members, f, n);
   }
 }
-const all = (form: Form, f: (n: FormNode, parent: FormNode | null) => void): void => {
+export const all = (form: Form, f: (n: FormNode, parent: FormNode | null) => void): void => {
   each(form.document, f);
   each(form.layers, f);
 };
@@ -80,7 +84,7 @@ function openingsOf(form: Form, names: ReadonlyMap<number, string>): Opening[] {
 }
 
 /** Whether Rodeo drew the object: made it, or changed it since. */
-const drawnHere = (n: FormNode): boolean => n.members.length > 0 && allOurs(...n.members) && [...n.members, ...n.members.flatMap((m) => m.aux), n, ...n.aux].some(ours);
+export const drawnHere = (n: FormNode): boolean => n.members.length > 0 && allOurs(...n.members) && [...n.members, ...n.members.flatMap((m) => m.aux), n, ...n.aux].some(ours);
 
 function settle({ kind, format, was, records }: Opening, year: number): void {
   const { count, last, fields } = LATER[kind];
@@ -107,9 +111,11 @@ function settle({ kind, format, was, records }: Opening, year: number): void {
     if (object ? drawnHere(object) : made) set(openingValues(kind, get));
     if (object && allOurs(object, node) && drawnHere(object)) {
       if (SWINGS.test(String(get("Config")))) set(SWING);
-      if (object.data[PLACED] !== IN_WALLS) {
+      const number = year >= NUMBERED && u16(object.data, NUMBER) === 0;
+      if (object.data[PLACED] !== IN_WALLS || number) {
         object.data = object.data.slice();
         object.data[PLACED] = IN_WALLS;
+        if (number) setU16(object.data, NUMBER, NUMBERS[kind]);
       }
     }
     if (grows || next.some((v, i) => v !== held[i])) node.data = encodeRecord(node.data, now, next, was, now.fields.map((_, i) => (i < held.length ? i : -1)));
@@ -137,7 +143,8 @@ export function parameterFaults(form: Form, names: ReadonlyMap<number, string>, 
   const out = new Set<string>();
   for (const { kind, format, was, records } of openingsOf(form, names)) {
     if (year >= LATER_YEAR && ours(format) && was.fields.length < LATER[kind].count + LATER[kind].fields.length) out.add(`a ${kind.toLowerCase()} without the parameters of ${LATER_YEAR}`);
-    for (const { node } of records) {
+    for (const { node, of } of records) {
+      if (of && year >= NUMBERED && typeOf(of.data) === PLUGIN && u16(of.data, NUMBER) !== NUMBERS[kind]) out.add(`a ${kind.toLowerCase()} without the number of its plug-in`);
       const held = readValues(node.data, was);
       if (!held) {
         out.add(`a ${kind.toLowerCase()}'s parameters don't fit their format`);

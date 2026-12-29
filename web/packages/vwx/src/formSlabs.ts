@@ -17,7 +17,7 @@ import earcut from "earcut";
 import { meshShell, recordFormatTemplate } from "./builtins.ts";
 import { f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { applyAffine, PLUGIN_MATRIX, transformRecord } from "./encode.ts";
-import { attached, BOX, BOX_3D, constant, dictionary, DICTIONARY, GROUP, groupRecord, HEAD, MAX, maker, type Rect, rectOf, SCDT, unpack } from "./formParts.ts";
+import { attached, BOX, BOX_3D, constant, dictionary, DICTIONARY, GROUP, groupRecord, guidFrom, HEAD, MAX, maker, type Rect, rectOf, SCDT, unpack } from "./formParts.ts";
 import type { Names } from "./formSkeleton.ts";
 import { type Form, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { PLACED, UNPLACED, withParts } from "./formWallLooks.ts";
@@ -137,12 +137,6 @@ function* within(n: FormNode): Generator<FormNode> {
   yield n;
   for (const a of n.aux) yield* within(a);
   for (const m of n.members) yield* within(m);
-}
-
-/** A GUID worked out from that of `of`, the same each time: the `k`th. */
-function guidFrom(d: Uint8Array, of: Uint8Array, k: number): void {
-  d.set(of.subarray(0x38, 0x48), 0x38);
-  setU32(d, 0x38, (u32(of, 0x38) ^ Math.imul(k, 0x9e3779b1)) >>> 0);
 }
 
 /**

@@ -27,6 +27,7 @@ import { nameOf, writeDirectory } from "./formDirectory.ts";
 import { settleArcs } from "./formArcs.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
+import { settleCameras } from "./formCameras.ts";
 import { settleParameters } from "./formOpenings.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
@@ -159,6 +160,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   const head = completeSkeleton(header, form, names, year);
   placeResources(form);
   placeAnnotationSettings(form.layers);
+  settleCameras(form, names.names, year, drawingScale(form), scaleOf);
   settleParameters(form, names.names, year);
   settleArcs(form);
   settleSlabs(form, names, year, oldest);
@@ -168,7 +170,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
   if (oldest < HINTS_YEAR) leaveOutHints(form.layers);
-  settlePlanes(form);
+  settlePlanes(form, year);
   settleViews(form, year, () => blankView(year));
   names.finish();
   const named = new Map<number, { type: number; address: bigint }>();
