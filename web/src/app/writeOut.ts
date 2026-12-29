@@ -22,8 +22,8 @@ export function tellActiveLayer(of: (session: EditSession) => string | null): vo
   activeLayerOf = of;
 }
 
-/** The drawing as .vwx bytes for Vectorworks (toVectorworksBytes), opening on the layer the person is on. */
-export const vectorworksBytes = (session: EditSession): Uint8Array => session.doc.toVectorworksBytes(activeLayerOf(session));
+/** The drawing as .vwx bytes for Vectorworks (toVectorworksBytes), opening on the layer the person is on; `year` when they are then made a file of another. */
+export const vectorworksBytes = (session: EditSession, year?: number): Uint8Array => session.doc.toVectorworksBytes(activeLayerOf(session), year);
 
 /** Only mark a completed snapshot saved if no local edit (including undo/redo) happened while writing it. */
 export async function saveSnapshot<T>(session: EditSession, write: () => Promise<T>, saved: () => void): Promise<T> {

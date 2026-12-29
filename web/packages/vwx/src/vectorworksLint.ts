@@ -13,6 +13,7 @@ import { wallLookFaults } from "./formWallLooks.ts";
 import { extentHolds } from "./formObjects.ts";
 import { parameterFaults } from "./formOpenings.ts";
 import { planeFaults } from "./formPlanes.ts";
+import { slabFaults } from "./formSlabs.ts";
 import { textFaults } from "./formTexts.ts";
 import { viewFaults } from "./formViews.ts";
 import { hasPart } from "./xtBody.ts";
@@ -101,12 +102,19 @@ const ATTACHED: Readonly<Record<number, readonly string[]>> = {
   127: ["lwew"],
 };
 
+/** The letters of the ten texts a plug-in object of `length` bytes without any ends with, a u32 count of bytes ahead of each. */
+function lettersOf(d: Uint8Array, length: number): number {
+  let at = length - 40;
+  for (let i = 0; i < 10 && at + 4 <= d.length; i++) at += 4 + u32(d, at);
+  return at === d.length ? d.length - length : 0;
+}
+
 /** What is wrong with one record for its type in `year`. */
 function objectFaults(n: FormNode, under: number, year: number): string[] {
   const out: string[] = [];
   const type = typeOf(n.data);
   const length = LENGTHS[type] ?? LENGTHS_BY_YEAR[type]?.[year];
-  if (length !== undefined && n.data.length !== length) out.push(`a record of type ${type} is ${n.data.length} bytes, not ${length}`);
+  if (length !== undefined && n.data.length - (type === 86 ? lettersOf(n.data, length) : 0) !== length) out.push(`a record of type ${type} is ${n.data.length} bytes, not ${length}`);
   if (LAYOUTS[type] && !LAYOUTS[type](n.data, year)) out.push(`a record of type ${type} (${n.data.length} bytes) isn't laid out as ${year} lays one out`);
   if (n.end && n.end.length !== LENGTHS[0]) out.push(`a terminator is ${n.end.length} bytes, not ${LENGTHS[0]}`);
   if (year < 2022) return out;
@@ -166,6 +174,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   for (const what of wallLookFaults(form)) say(what);
   for (const what of joinFaults(form, year)) say(what);
   for (const what of arcFaults(form)) say(what);
+  for (const what of slabFaults(form, new Names(form).names)) say(what);
   for (const what of parameterFaults(form, new Names(form).names, year)) say(what);
   const directory = form.document.find((n) => typeOf(n.data) === 33);
   if (directory) for (const what of directoryFaults(directory.data, named)) say(what);

@@ -1731,8 +1731,8 @@ export interface VwxDocument {
   recordFormatFields(format: number): RecordField[] | null;
   /** Serialise to .vwx bytes. Throws when parts of it were left in its file as it opened (holdsParts): write() writes those. */
   toBytes(): Uint8Array;
-  /** toBytes for a file Vectorworks is to open: the records in Vectorworks' own form (vectorworksForm.ts), which mends a drawing Rodeo saved before it knew that form. It opens on `activeLayer` (a layer's id), or on the layer the drawing says when not told. */
-  toVectorworksBytes(activeLayer?: string | null): Uint8Array;
+  /** toBytes for a file Vectorworks is to open: the records in Vectorworks' own form (vectorworksForm.ts), which mends a drawing Rodeo saved before it knew that form. It opens on `activeLayer` (a layer's id), or on the layer the drawing says when not told. `year` is the one exportForAnyYear is to make a file of, when not the drawing's own. */
+  toVectorworksBytes(activeLayer?: string | null, year?: number | null): Uint8Array;
   /** Calls `fn` once, before the records next change: the first set of the records or the first rebuild. Their bytes are as they were until then. */
   beforeChange(fn: () => void): void;
   /** Whether parts of it are still in the file it was opened from, or another (held.ts): only write() can write it out. */

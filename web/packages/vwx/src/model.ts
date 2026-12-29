@@ -11,6 +11,7 @@ import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { settleOnOpen } from "./activeLayer.ts";
+import { restoreSlabs } from "./formSlabs.ts";
 import { vectorworksForm } from "./vectorworksForm.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
@@ -1565,6 +1566,12 @@ export class Model implements VwxDocument {
       if (c.runs) noteRuns(this.dataList.chunkArrays(), c.runs);
     }
     settleOnOpen(this.dataList);
+    // the slabs a save made Vectorworks' own (vectorworksForm) are Rodeo's again
+    const restored = restoreSlabs(this.header, this.datas);
+    if (restored) {
+      this.firstRecs = null;
+      this.datas = restored;
+    }
     this.rebuild();
   }
 
@@ -2203,7 +2210,7 @@ export class Model implements VwxDocument {
   }
 
   /** The header and records in Vectorworks' own form; the records are the drawing's own list when they are in it already. */
-  private vectorworksForm(activeLayer?: string | null): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
+  private vectorworksForm(activeLayer?: string | null, year?: number | null): { header: Uint8Array; records: readonly Uint8Array[]; same: boolean } {
     const records = this.recs.map((r) => r.data);
     const active = activeLayer ? this.layerRecs.find((l) => guidOf(l) === activeLayer) : null;
     let byData: Map<Uint8Array, Rec> | undefined;
@@ -2211,13 +2218,13 @@ export class Model implements VwxDocument {
       byData ??= new Map(this.recs.map((r) => [r.data, r]));
       const r = byData.get(d);
       return r ? operandOf(r, objectTriangles(this, r)) : null;
-    });
+    }, year);
     return { ...form, same: form.records === records };
   }
 
-  toVectorworksBytes(activeLayer?: string | null): Uint8Array {
+  toVectorworksBytes(activeLayer?: string | null, year?: number | null): Uint8Array {
     if (this.holdsParts()) throw new Error("this drawing is too large to write out at once: parts of it are still in its file");
-    const form = this.vectorworksForm(activeLayer);
+    const form = this.vectorworksForm(activeLayer, year);
     return form.same ? this.toBytes() : writeContainer(form.header, joinRecordBytes(form.records));
   }
 

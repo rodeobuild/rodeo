@@ -8,6 +8,7 @@
 //   formSkeleton.ts  the records every drawing has beside its objects
 //   formLayouts.ts   records an older file had, laid out as the drawing's year lays them out
 //   formOpenings.ts  the parameters of plug-in objects, and what a door or window says of itself
+//   formSlabs.ts     Rodeo's slabs as Vectorworks' own, and back
 //   formArcs.ts      arcs and circles, which way round and how far
 //   formJoins.ts     walls that meet, joined as Vectorworks joins them
 //   formTexts.ts     texts laid out as Vectorworks lays them out
@@ -30,6 +31,7 @@ import { settleParameters } from "./formOpenings.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
 import { settlePlanes } from "./formPlanes.ts";
+import { settleSlabs } from "./formSlabs.ts";
 import { completeTexts } from "./formTexts.ts";
 import { settleViews } from "./formViews.ts";
 import { settleWallLooks } from "./formWallLooks.ts";
@@ -104,6 +106,17 @@ function placeAnnotationSettings(nodes: readonly FormNode[]): void {
   }
 }
 
+/** What is attached to an object for its IFC data from 2026 on ("IhPO"), and to none in a file of a year before. */
+const HINTS = "IhPO";
+const HINTS_YEAR = 2026;
+function leaveOutHints(nodes: readonly FormNode[]): void {
+  for (const n of nodes) {
+    if (n.aux.some((a) => typeOf(a.data) === 76 && tagOf(a.data) === HINTS)) n.aux = n.aux.filter((a) => typeOf(a.data) !== 76 || tagOf(a.data) !== HINTS);
+    leaveOutHints(n.aux);
+    leaveOutHints(n.members);
+  }
+}
+
 /** A layer's scale, 1 where it says none. */
 function scaleOf(layer: Uint8Array): number {
   const scale = f64(layer, LAYER_SCALE);
@@ -129,14 +142,17 @@ function markActiveLayer(form: Form, told?: Uint8Array | null): void {
 
 /**
  * The drawing in Vectorworks' own form: `records` itself, and `header`, when it is already. `active` is the record of the
- * layer to open on; `solids` works out what a solid addition or subtraction makes of its operands.
+ * layer to open on; `solids` works out what a solid addition or subtraction makes of its operands; `forYear` is the year the
+ * file is to be made one of after this, when not its own.
  */
-export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[], active?: Uint8Array | null, solids?: SolidTriangles): { header: Uint8Array; records: readonly Uint8Array[] } {
+export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array[], active?: Uint8Array | null, solids?: SolidTriangles, forYear?: number | null): { header: Uint8Array; records: readonly Uint8Array[] } {
   const year = fileYear(header);
   if (year === null || year < OLDEST || year > NEWEST) return { header, records };
   const form = readForm(records);
   if (!form) return { header, records };
   markActiveLayer(form, active);
+  const oldest = Math.min(year, forYear ?? year);
+  if (oldest < HINTS_YEAR) leaveOutHints(form.layers);
   toYear(form.document, year, blankStyle);
   toYear(form.layers, year, blankStyle);
   const names = new Names(form);
@@ -145,11 +161,13 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   placeAnnotationSettings(form.layers);
   settleParameters(form, names.names, year);
   settleArcs(form);
+  settleSlabs(form, names, year, oldest);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
   settleWallLooks(form, names.names, year);
   completeJoins(form, year, () => names.fresh());
   completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
+  if (oldest < HINTS_YEAR) leaveOutHints(form.layers);
   settlePlanes(form);
   settleViews(form, year, () => blankView(year));
   names.finish();

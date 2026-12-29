@@ -43,8 +43,8 @@ const [LEFT_SIDE, RIGHT_SIDE, FIRST_LAYER] = [7, 8, 14];
 /** in a layer's solid: the wall's own texture, of the whole, its left and its right */
 const [WALLS, WALLS_LEFT, WALLS_RIGHT] = [-5, -4, -3];
 /** key 4 of a part as Vectorworks starts one: placed, and (the first layer's) not yet */
-const PLACED = 0xcd;
-const UNPLACED = 0x4c;
+export const PLACED = 0xcd;
+export const UNPLACED = 0x4c;
 
 /** What a wall of layers says of itself in Rodeo (web/src/features/building/wallTypes.ts). */
 const WALL_RECORD = "Rodeo Wall";
@@ -141,7 +141,7 @@ function settleFill({ wall, count, wholes, plans, solids }: WallParts, bare: () 
 }
 
 /** The texture settings `had`, with the parts of `want` it hasn't. */
-function withParts(had: Uint8Array | undefined, type: number, want: readonly NewPart[]): FormNode {
+export function withParts(had: Uint8Array | undefined, type: number, want: readonly NewPart[]): FormNode {
   const now = had ? readTextureParts(had, type) : [];
   const flag = (p: (typeof now)[number]): number =>
     [p.initialized, p.flip, p.repeatH, p.repeatV, p.longestEdge, p.worldZ, p.mapType === "autoPlane", p.worldOrigin].reduce((sum, on, bit) => sum | (on ? 1 << bit : 0), 0);

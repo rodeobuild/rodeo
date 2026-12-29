@@ -81,7 +81,7 @@ const MATERIALS = unpack(
     "2031(7)",
 );
 const MATERIAL_BLOCK = 39;
-const IFC_HINTS = unpack("4968504f000043(8)1139(3)01(4)01(4)01(4)04(3)07(3)04(7)04(7)04(11)");
+export const IFC_HINTS = unpack("4968504f000043(8)1139(3)01(4)01(4)01(4)04(3)07(3)04(7)04(7)04(11)");
 const BOUND_BY = unpack("6e62534f00007a(8)1170(7)011133(3)04(7)04(7)01(4)04(3)fffe000008(15)011133(3)04(3)01(3)04(7)01(4)04(3)fffe000008(8)70a740(4)");
 const BOUND_BY_HEIGHT = 114;
 const COMPONENT = unpack("5042555300003e(8)1134(3)16(3)fffe43006f006d0070006f006e0065006e0074(3)04(3)fffe000004(11)");
@@ -91,9 +91,9 @@ const NO_PEN = unpack("(6)0101000101010001646400000000(6)");
 /** and of a group or a solid, as a new one has them */
 const PLAIN_LOOK = unpack("02(3)020001010001010100016464(8)");
 
-const COMPONENT_BLOCK = 296;
+export const COMPONENT_BLOCK = 296;
 
-type Ring = readonly Pt[];
+export type Ring = readonly Pt[];
 
 interface Frame {
   readonly start: Pt;
@@ -129,7 +129,7 @@ function ringOf(d: Uint8Array): Ring {
 }
 
 const areaOf = (ring: Ring): number => ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0) / 2;
-const turned = (ring: Ring): Ring => (areaOf(ring) < 0 ? [...ring].reverse() : ring);
+export const turned = (ring: Ring): Ring => (areaOf(ring) < 0 ? [...ring].reverse() : ring);
 
 const boxSolid = (f: Frame, left: number, right: number, low: number, high: number): FlatBody => {
   const corner = (s: number, t: number, z: number): number[] => [f.start.x + s * f.u.x - t * f.u.y, f.start.y + s * f.u.y + t * f.u.x, z];
@@ -229,7 +229,7 @@ const sidesOf = (f: Frame, ring: Ring): (readonly [Pt, Pt])[] => ring.map((a, i)
 // ---- records ---------------------------------------------------------------------------------------------------
 
 /** A record of `type` and `length` in the class and by-class settings of `like`, looking as `look` says. */
-function record(type: number, length: number, like: Uint8Array, look: Uint8Array): Uint8Array {
+export function record(type: number, length: number, like: Uint8Array, look: Uint8Array): Uint8Array {
   const d = new Uint8Array(length);
   setU64(d, 0, BigInt(length));
   d[0x19] = type;
@@ -240,20 +240,20 @@ function record(type: number, length: number, like: Uint8Array, look: Uint8Array
   return d;
 }
 
-const node = (data: Uint8Array, aux: FormNode[] = [], members: FormNode[] = [], end: Uint8Array | null = null): FormNode => ({ data, aux, members, end });
+export const node = (data: Uint8Array, aux: FormNode[] = [], members: FormNode[] = [], end: Uint8Array | null = null): FormNode => ({ data, aux, members, end });
 
-const rectAround = (points: Iterable<Pt>): Rect => {
+export const rectAround = (points: Iterable<Pt>): Rect => {
   let [l, t, r, b] = [Infinity, -Infinity, -Infinity, Infinity];
   for (const p of points) [l, t, r, b] = [Math.min(l, p.x), Math.max(t, p.y), Math.max(r, p.x), Math.min(b, p.y)];
   return [l, t, r, b];
 };
 
-function setRect(d: Uint8Array, [l, t, r, b]: Rect): void {
+export function setRect(d: Uint8Array, [l, t, r, b]: Rect): void {
   [t, l, b, r].forEach((v, i) => setF64(d, BOX + 8 * i, v));
 }
 
 /** Which layer a piece of plan is of: −2 the whole wall. */
-const ofLayer = (i: number): FormNode => indices("dcep", [i]);
+export const ofLayer = (i: number): FormNode => indices("dcep", [i]);
 const WHOLE = -2;
 
 /** A piece of the plan, filled and without a pen. `part`: 6 the whole wall's, 1 a layer's. */
@@ -284,7 +284,7 @@ function line(like: Uint8Array, [a, b]: readonly [Pt, Pt], layer: number, aux: F
 }
 
 /** A group holding `members`, its bounds `rect` or none. */
-function groupOf(like: Uint8Array, rect: Rect | null, aux: FormNode[], members: FormNode[]): FormNode {
+export function groupOf(like: Uint8Array, rect: Rect | null, aux: FormNode[], members: FormNode[]): FormNode {
   const d = groupRecord(PLAIN_LOOK, rect);
   d.set(like.subarray(0x20, 0x26), 0x20);
   return node(d, [...groupBounds(d), ...aux], members, terminator());
@@ -308,7 +308,7 @@ function controlLine(wall: Uint8Array, f: Frame): FormNode {
 /** highs of x, y and z, then the lows */
 type Box = readonly [number, number, number, number, number, number];
 
-function boxAround(points: ArrayLike<number>): Box {
+export function boxAround(points: ArrayLike<number>): Box {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < points.length; i++) {
@@ -328,16 +328,20 @@ function bodyOf(like: Uint8Array, body: FlatBody): Uint8Array | null {
 
 /** A layer's solid. */
 function layerSolid(l: Layer, i: number, year: number): FormNode {
-  const like = l.group.data;
+  const texture = l.group.aux.find((a) => typeOf(a.data) === DICTIONARY && tagOf(a.data) === "ttwr");
+  return componentSolid(l.group.data, l.solid, rectAround(l.plans.flatMap((p) => p.ring)), i, texture, year);
+}
+
+/** The solid of layer `i` of a wall or slab, in the class and look of `like`; `solid` is one flatBodyRecord writes. */
+export function componentSolid(like: Uint8Array, solid: FlatBody, rect: Rect, i: number, texture: FormNode | undefined, year: number): FormNode {
   const d = record(SOLID, 0x182, like, like.subarray(HEAD, HEAD + 0x18));
   d[0x1f] = 0x41;
-  boxAround(l.solid.points).forEach((v, k) => setF64(d, BOX_3D + 8 * k, v));
-  setRect(d, rectAround(l.plans.flatMap((p) => p.ring)));
+  boxAround(solid.points).forEach((v, k) => setF64(d, BOX_3D + 8 * k, v));
+  setRect(d, rect);
   [0xcc, 0xec, 0x10c].forEach((at) => setF64(d, at, 1));
   d.set([1, 0x1a, 0xff, 0xff, 0xff, 0xff], 0x17c);
-  const texture = l.group.aux.find((a) => typeOf(a.data) === DICTIONARY && tagOf(a.data) === "ttwr") ?? constant(TEXTURED);
-  const body = bodyOf(like, l.solid)!;
-  return node(recordsForYear([d], 2027, year)[0], [constant(SCDT), constant(COMPONENT), ofLayer(i), node(body), texture]);
+  const body = bodyOf(like, solid)!;
+  return node(recordsForYear([d], 2027, year)[0], [constant(SCDT), constant(COMPONENT), ofLayer(i), node(body), texture ?? constant(TEXTURED)]);
 }
 
 /** The faces of a layer's solid on its left (1), its right (0) and half way between (2), each a sheet. */
@@ -391,33 +395,41 @@ function layerList(layers: readonly Layer[], wall: Uint8Array): Uint8Array {
     b[0xba] = 1;
     setF64(b, 0xbc, round(l.low - f64(wall, BOTTOM)));
     b[0xcc] = 1;
-    b.set([7, 0, 9, 0, 0, 0, 7], 0xe0);
-    setI32(b, 0xf4, i16(look, 0x64));
-    setI32(b, 0xf8, 1);
-    const pen = look.subarray(HEAD, HEAD + 5);
-    b.set(pen, 0xfc);
-    b.set(pen, 0x102);
-    const colours = [look.subarray(0x56, 0x5a), unpack("01010001"), look.subarray(0x5a, 0x5e), look.subarray(0x5a, 0x5e)];
-    colours.forEach((c, k) => b.set(c, 0x108 + 4 * k));
+    lookOfLayer(b, look);
   });
   return body;
 }
 
+/** The fill and pens of a layer's block `b`, the ones of `look`. */
+export function lookOfLayer(b: Uint8Array, look: Uint8Array): void {
+  b.set([7, 0, 9, 0, 0, 0, 7], 0xe0);
+  setI32(b, 0xf4, i16(look, 0x64));
+  setI32(b, 0xf8, 1);
+  const pen = look.subarray(HEAD, HEAD + 5);
+  b.set(pen, 0xfc);
+  b.set(pen, 0x102);
+  const colours = [look.subarray(0x56, 0x5a), unpack("01010001"), look.subarray(0x5a, 0x5e), look.subarray(0x5a, 0x5e)];
+  colours.forEach((c, k) => b.set(c, 0x108 + 4 * k));
+}
+
 /** The layers' materials: none of their own, each only as thick as it is. */
-function materials(layers: readonly Layer[]): Uint8Array {
-  const body = new Uint8Array(MATERIALS.length + MATERIAL_BLOCK * layers.length);
-  body.set(MATERIALS);
+const materials = (layers: readonly Layer[]): Uint8Array => materialList(MATERIALS, layers.map((l) => l.left - l.right));
+
+/** What `head` starts, a wall's or slab's materials, with a block for each thickness. */
+export function materialList(head: Uint8Array, thicknesses: readonly number[]): Uint8Array {
+  const body = new Uint8Array(head.length + MATERIAL_BLOCK * thicknesses.length);
+  body.set(head);
   setU32(body, 6, body.length - 4);
-  setU32(body, MATERIALS.length - 8, 10 + MATERIAL_BLOCK * layers.length);
-  layers.forEach((l, i) => {
-    const b = body.subarray(MATERIALS.length + MATERIAL_BLOCK * i);
+  setU32(body, head.length - 8, 10 + MATERIAL_BLOCK * thicknesses.length);
+  thicknesses.forEach((thickness, i) => {
+    const b = body.subarray(head.length + MATERIAL_BLOCK * i);
     setU16(b, 0, i);
     setU32(b, 2, MATERIAL_BLOCK);
     setU32(b, 6, 1);
     b[10] = 1;
     setU32(b, 11, 8);
     setU32(b, 23, 8);
-    setF64(b, 27, round(l.left - l.right) / 1000);
+    setF64(b, 27, round(thickness) / 1000);
   });
   return body;
 }
@@ -430,7 +442,7 @@ interface Insert {
   readonly ref: number;
 }
 
-function joined(parts: readonly Uint8Array[]): Uint8Array {
+export function joined(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
