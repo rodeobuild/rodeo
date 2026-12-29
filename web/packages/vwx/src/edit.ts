@@ -9759,8 +9759,13 @@ export class Session implements EditSession {
     const visit = (r: Rec): void => {
       if (r.type === 11) return objectChildren(r).forEach(visit);
       if (r.type !== WALL) return;
-      // its plan drawing's hull: a door's or window's gap filled, its joins' mitres kept
-      const hull = convexHull(objectChildren(r).flatMap((c) => (WALL_DRAWING.has(c.type) ? (shapeOf(c)?.points ?? []) : [])));
+      // its plan drawing's hull: a door's or window's gap filled, its joins' mitres kept. Its line, a polyline of two
+      // points, isn't drawn and runs on into a wall it ends against
+      const drawn = objectChildren(r).flatMap((c) => {
+        const points = WALL_DRAWING.has(c.type) ? (shapeOf(c)?.points ?? []) : [];
+        return c.type === 21 && points.length === 2 ? [] : points;
+      });
+      const hull = convexHull(drawn);
       if (hull.length >= 3) out.push(hull);
     };
     this.topmost(ids).forEach(visit);

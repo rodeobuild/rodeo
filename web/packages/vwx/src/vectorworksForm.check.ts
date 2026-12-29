@@ -717,6 +717,51 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   again.deleteObjects([a]);
   expect(again.doc.toVectorworksBytes(), "14 at 2 to 1 (32 0) | 14 at 1 to 0 (0 32)", "with the first deleted the rest keep theirs");
 
+  // saved, opened, changed and saved over and over: a wall's line runs on to the other's once, and what is drawn of it stays
+  {
+    const wallAt = (d: EditSession, i: number): string => recsOf(d, 68)[i].guid;
+    const line = (d: EditSession, i: number): string => {
+      const w = d.doc.wall(wallAt(d, i))!;
+      return [w.start.x, w.start.y, w.end.x, w.end.y].map((v) => v.toFixed(3)).join();
+    };
+    const plan = (d: EditSession, i: number): string => {
+      const at = d.wallFootprints([wallAt(d, i)])[0].map((q) => `${q.x.toFixed(3)},${q.y.toFixed(3)}`);
+      return at.sort().join(" ");
+    };
+    const BETWEEN: readonly (readonly [string, (d: EditSession) => void])[] = [
+      ["left alone", () => undefined],
+      ["made higher", (d) => d.setWallHeights(wallAt(d, 1), 0, 3000)],
+      ["stretched and put back", (d) => {
+        const w = d.doc.wall(wallAt(d, 1))!;
+        d.setWallLine(wallAt(d, 1), P(w.start.x, w.start.y + 100), w.end);
+        d.setWallLine(wallAt(d, 1), w.start, w.end);
+      }],
+      ["moved and put back", (d) => {
+        d.moveObjects([wallAt(d, 0), wallAt(d, 1)], 250, 100);
+        d.moveObjects([wallAt(d, 0), wallAt(d, 1)], -250, -100);
+      }],
+    ];
+    for (const slant of [0, 1200]) {
+      for (const [how, change] of BETWEEN) {
+        let d = newDrawing();
+        const l = designLayer(d);
+        d.addWall(l, P(0, 0), P(4000, 0), PLAIN);
+        const at = d.wallJoinAt(l, P(1750, 100), 200)!;
+        d.addWall(l, P(1750 + slant, 3000), at.at, PLAIN, undefined, { after: at.id });
+        const drawn = plan(d, 1);
+        const lines = new Set<string>();
+        const plans = new Set<string>();
+        for (let i = 0; i < 4; i++) {
+          d = openVwx(d.doc.toVectorworksBytes(), "check.vwx");
+          lines.add(line(d, 1));
+          plans.add(plan(d, 1));
+          change(d);
+        }
+        check(lines.size === 1 && plans.size === 1 && plans.has(drawn), `a wall drawn ${slant ? "at a slant " : ""}to another's side, ${how} between four saves: one line (${[...lines].join(" then ")}), drawn as it was`);
+      }
+    }
+  }
+
   // as if Vectorworks had saved the file since: what it made of the joins is its own
   const c = readContainer(corner);
   const form = readForm(recordsOf(corner))!;
