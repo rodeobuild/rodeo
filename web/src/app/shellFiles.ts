@@ -67,6 +67,8 @@ export interface ShellSource {
   readonly modified: number;
   /** Bytes start..end, at most READ_STEP long. */
   read(start: number, end: number): Promise<Uint8Array>;
+  /** The same file as it is on disk now, after it was written since; a kept copy has none. */
+  now?(): Promise<ShellSource>;
 }
 
 /** A file the user chose, as a source: its bytes are read by id, and refused once the file was written since. */
@@ -76,6 +78,7 @@ export function fileSource(ref: ShellFile): ShellSource {
     size: ref.size,
     modified: ref.modified,
     read: (start, end) => guard(shellOrThrow().call("file_read", { id: ref.id, start, end, modified: ref.modified })),
+    now: async () => fileSource(await guard(shellOrThrow().call("file_stat", { id: ref.id }))),
   };
 }
 
@@ -209,6 +212,11 @@ export class ShellBackedFile extends File {
 
   private span(): Span {
     return { src: this.src, start: 0, end: this.src.size };
+  }
+
+  /** The file as it is on disk now: this one's reads fail once it is written over. */
+  async asItIsNow(): Promise<File> {
+    return this.src.now ? new ShellBackedFile(await this.src.now()) : this;
   }
 
   get size(): number {

@@ -23,6 +23,7 @@ import { config } from "../account/config.ts";
 import { field, footButton, openModal, type Modal } from "../account/dialog.ts";
 import { broughtInto, kindOf, sizeText, type Brought } from "./brought.ts";
 import { captureWorkspace } from "./capture.ts";
+import { readableNow } from "./readable.ts";
 import { sendFile } from "./sending.ts";
 
 const KINDS: readonly { kind: FeedbackKind; label: string; prompt: string }[] = [
@@ -246,6 +247,7 @@ export function openFeedback(kind: FeedbackKind = "bug", options: FeedbackOption
       }
       const withBytes = bytes && size > 0 && sent.token && !sent.fileRefused ? bytes : null;
       if (bytes && sent.fileRefused) missed.push(`the file (${sent.fileRefused})`);
+      else if (withFile && !bytes) missed.push("the file (it has changed since it was opened)");
       modal?.close();
       if (missed.length > 0) toast(`Thanks. Your report reached us, but not ${missed.join(" or ")}.`, "info");
       // the file goes on with the form closed, and shows itself go until it is in; its card says thanks
@@ -294,7 +296,7 @@ export function contextText(context: FeedbackContext): string {
 function attachable(about: Brought | null): Attachable | null {
   if (about) {
     const size = about.size;
-    return { name: about.name, size, bytes: async () => (size > 0 ? about.file : null) };
+    return { name: about.name, size, bytes: async () => (size > 0 ? readableNow(about) : null) };
   }
   const ctx = appContext();
   if (!store.session || !ctx) return null;

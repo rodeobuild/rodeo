@@ -9,9 +9,11 @@
 
 import { h } from "../../app/dom.ts";
 import { holdLeave } from "../../app/shellWindow.ts";
+import { reportFailure } from "../../app/reports.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { ApiError, feedback } from "../../platform/api.ts";
 import type { FeedbackSent } from "../../platform/protocol.ts";
+import { FILE_CHANGED, isFileGone } from "./readable.ts";
 
 /** how long the thanks stays once a file is in */
 const THANKS_MS = 5000;
@@ -138,7 +140,11 @@ function start(r: Running, resume: boolean): void {
       // the server no longer takes it (an hour went by): sending again can't help. A 404 that was a proxy's
       // page is not that: the server's own answer is JSON
       const gone = err instanceof ApiError && err.status === 404 && !err.proxied;
-      draw(r, gone ? "It can't be sent now." : errorMessage(err), !gone);
+      // written over while it was going: what is left of it can't be read, now or later
+      const changed = isFileGone(err);
+      draw(r, gone ? "It can't be sent now." : changed ? FILE_CHANGED : errorMessage(err), !gone && !changed);
+      // the team only sees a report whose file never came: this says why
+      reportFailure("report-file", err, { mb: Math.round((r.total / 1048576) * 10) / 10, percent: percent(r), resumed: resume });
     });
 }
 

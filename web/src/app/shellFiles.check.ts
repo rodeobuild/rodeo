@@ -445,7 +445,12 @@ files.set("f1", { ...files.get("f1")!, modified: 1001 });
 let changedSaid = "";
 await remote.read(0, 10).catch((err: unknown) => (changedSaid = err instanceof Error ? err.message : ""));
 check(/changed on disk/.test(changedSaid), `a read after the file changed fails with the page's reason ("${changedSaid}")`);
-files.set("f1", { ...files.get("f1")!, modified: 1000 });
+// the file saved over: a report that brings it takes it as it is now (features/feedback/readable.ts)
+check(await rejectsWith(big.slice(0, 1).arrayBuffer(), "NotReadableError"), "a file saved over can't be read as it was");
+files.set("f1", { ...files.get("f1")!, bytes: new Uint8Array([7, 8, 9]), modified: 1002 });
+const over = await (big as unknown as { asItIsNow(): Promise<File> }).asItIsNow();
+check(over.size === 3 && same(await over.slice(1).arrayBuffer(), new Uint8Array([8, 9])), "a file saved over reads as it is on disk now");
+files.set("f1", { ...files.get("f1")!, bytes: BIG, modified: 1000 });
 viaPort.close();
 (viaPort.source as { port: MessagePort }).port.close();
 const direct = rangeSource(REAL, readByShell(REAL));

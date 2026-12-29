@@ -25,6 +25,7 @@ import { failureReason, withoutName } from "../../platform/failures.ts";
 import { config } from "../account/config.ts";
 import { kindOf, onBrought, type Brought } from "./brought.ts";
 import { feedbackContext, feedbackDiagnostics, openFeedback, reportsOpen } from "./report.ts";
+import { FILE_CHANGED, readableNow, sizeOf } from "./readable.ts";
 import { sendFile } from "./sending.ts";
 
 /** time to look at the drawing before being asked */
@@ -148,36 +149,37 @@ function askForCopy(b: Brought): void {
     no.disabled = true;
     send.textContent = "Sending…";
     note.hidden = true;
-    feedback
-      .send({
+    const copy = async (): Promise<void> => {
+      const bytes = await readableNow(b);
+      if (!bytes) throw new Error(FILE_CHANGED);
+      const sent = await feedback.send({
         kind: "other",
         message: `Looks right: ${b.name}\n\nSent so the team can check every part of it comes in.`,
         email: null,
         context: feedbackContext(b),
         diagnostics: feedbackDiagnostics(),
-        attach: { screenshot: false, file: { name: b.name, size: b.size } },
+        attach: { screenshot: false, file: { name: b.name, size: sizeOf(bytes) } },
         failure: null,
         website: "",
-      })
-      .then((sent) => {
-        if (sent.token && !sent.fileRefused) {
-          sendFile({ sent, name: b.name, bytes: b.file, thanks: "Thanks, it's with us." });
-          if (showing === b) hide();
-          return;
-        }
-        // the server took the words but not the file (larger than it takes): say so, then go
-        card?.replaceChildren(h("p", { cls: "fb-check-text", text: `Thanks. ${sent.fileRefused ?? "The file couldn't be sent"}.` }));
-        window.setTimeout(() => {
-          if (showing === b) hide();
-        }, THANKS_MS);
-      })
-      .catch((err: unknown) => {
-        note.textContent = errorMessage(err);
-        note.hidden = false;
-        send.disabled = false;
-        no.disabled = false;
-        send.textContent = "Send file";
       });
+      if (sent.token && !sent.fileRefused) {
+        sendFile({ sent, name: b.name, bytes, thanks: "Thanks, it's with us." });
+        if (showing === b) hide();
+        return;
+      }
+      // the server took the words but not the file (larger than it takes): say so, then go
+      card?.replaceChildren(h("p", { cls: "fb-check-text", text: `Thanks. ${sent.fileRefused ?? "The file couldn't be sent"}.` }));
+      window.setTimeout(() => {
+        if (showing === b) hide();
+      }, THANKS_MS);
+    };
+    copy().catch((err: unknown) => {
+      note.textContent = errorMessage(err);
+      note.hidden = false;
+      send.disabled = false;
+      no.disabled = false;
+      send.textContent = "Send file";
+    });
   });
   const title = "Thanks! Can we have a copy?";
   card.setAttribute("aria-label", title);
@@ -276,20 +278,22 @@ function showFailed(stage: HTMLElement, b: Brought, error: string): void {
     send.textContent = "Sending…";
     let saved = false;
     try {
+      // a file that can't be read any more doesn't stop the report: the failure and the email still go
+      const bytes = withFile ? await readableNow(b) : null;
       const sent = await feedback.send({
         kind: "bug",
         message: `${empty ? "Came in empty" : "Didn't open"}: ${b.name}\n\n${error}`,
         email: address || null,
         context: feedbackContext(b),
         diagnostics: feedbackDiagnostics(),
-        attach: { screenshot: false, file: withFile ? { name: b.name, size: b.size } : null },
+        attach: { screenshot: false, file: bytes ? { name: b.name, size: sizeOf(bytes) } : null },
         failure: { file: b.name, error: withoutName(error, b.name) },
         website: "",
       });
       saved = true;
-      if (withFile && sent.token && !sent.fileRefused) {
+      if (bytes && sent.token && !sent.fileRefused) {
         // the card goes; the file shows itself go at the foot of the window until it is in, and thanks then
-        sendFile({ sent, name: b.name, bytes: b.file, thanks: address ? toldThanks : "Thanks, it's with us." });
+        sendFile({ sent, name: b.name, bytes, thanks: address ? toldThanks : "Thanks, it's with us." });
         if (showing === b) hide();
         return;
       }
