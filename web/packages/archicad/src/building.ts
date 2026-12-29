@@ -297,8 +297,9 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
   };
   const elevation = (storey: number): number => storeys[storey].elevation;
 
-  // categories: Archicad's layers, then any an element names that the file doesn't list
-  const categories: Category[] = a.layers.map((l) => ({ name: l.name.trim() || `Layer ${l.index}`, hidden: l.hidden || undefined }));
+  // categories: Archicad's layers, then any an element names that the file doesn't list. The layer no project can do without is
+  // stored with the character 0x14 for a name: each language of Archicad shows its own words for it
+  const categories: Category[] = a.layers.map((l) => ({ name: l.name === "\u0014" ? "Archicad Layer" : l.name.trim() || `Layer ${l.index}`, hidden: l.hidden || undefined }));
   const shownIn = layersShownIn(a);
   const byLayer = new Map(a.layers.map((l, i) => [l.index, i]));
   const categoryOf = (layer: number | null | undefined): number => {

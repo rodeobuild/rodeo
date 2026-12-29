@@ -410,12 +410,20 @@ impl Setup {
         let first_ground = stories.iter().position(|s| strict_eq(s.get("index"), &Value::Num(0.0)));
         let ground = js::max(0.0, first_ground.map_or(-1.0, |p| p as f64));
 
-        // categories: the layers, a name trimmed or "Layer <index>", hidden as the value when it is true, else undefined
+        // categories: the layers, a name trimmed or "Layer <index>", hidden as the value when it is true, else undefined; the
+        // layer no project can do without is stored with the character 0x14 for a name
         let layers = arr(a.get("layers"));
         let mut categories = Vec::with_capacity(layers.len());
         for l in layers {
-            let trimmed = js::trim(text_of(l.get("name"))?);
-            let name = if trimmed.is_empty() { format!("Layer {}", index_text(l.get("index"))?) } else { trimmed.to_string() };
+            let stored = text_of(l.get("name"))?;
+            let trimmed = js::trim(stored);
+            let name = if stored == "\u{14}" {
+                "Archicad Layer".to_string()
+            } else if trimmed.is_empty() {
+                format!("Layer {}", index_text(l.get("index"))?)
+            } else {
+                trimmed.to_string()
+            };
             let hidden = if truthy(l.get("hidden")) { l.get("hidden").clone() } else { Value::Undefined };
             categories.push(Value::Obj(Obj::new().set("name", name).set("hidden", hidden).0));
         }

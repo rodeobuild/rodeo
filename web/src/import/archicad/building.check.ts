@@ -412,6 +412,11 @@ const model = archicadBuilding(read, "House.pla", palette, new Map([["grass 01",
 
 check(model.name === "House" && model.units === "mm", "named after the file, in millimetres");
 check(model.storeys.length === 2 && model.storeys[1].elevation === 3000 && model.storeys[1].name === "First Floor", "stories become storeys at their levels");
+{
+  // the layer every project has, stored as one control character, and an element on no layer
+  const own = archicadBuilding({ ...read, attributes: { ...attributes, layers: [{ ...attributes.layers[0], name: "\u0014" }, ...attributes.layers.slice(1)] } }, "Own.pla", palette).categories.map((c) => c.name);
+  check(own[0] === "Archicad Layer" && !own.some((n) => /[\x00-\x1f]/.test(n)), `Archicad's own layer, which has no name in the file, is called what Archicad calls it (${JSON.stringify(own[0])})`);
+}
 check(model.categories[1]?.hidden === true && model.categories.some((c) => c.name === "Archicad Layer 99"), "a hidden layer's category starts hidden; an unlisted layer gets a category of its own");
 
 {
