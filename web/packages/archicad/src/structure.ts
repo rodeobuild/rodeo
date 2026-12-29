@@ -149,6 +149,9 @@ const CLASS = {
   stairStructure: "9db37a3173e252488ab31223970e418f",
   /** a stair's beam supports (a flight's or landing's beam under it, Water Educational Center's 114): the owners of the beam Symbs, linked from the stair as its stringers are */
   stairBeam: "63437f9ffb866041addc97d674a7a64f",
+  /** a stringer's or beam's path in plan, and how its start and its end are cut (readStringer) */
+  stringerPath: "2dfebba6281b0a44818e6e063d64bdf8",
+  stringerEnd: "69a35a9c264dbf4ab5fa238b186a902d",
   tread: "af5e42b03c166c41b030050e538b85e0",
   riser: "81aed3bfc0d25f4dbadaa005458c7c3e",
   railing: "1ae65a4c17af854b93e0005c987d5f5b",
@@ -199,6 +202,8 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.stairScheme]: "VBElem::StairSchemeGeometry",
   [CLASS.stairStructure]: "stair structure (class name not stored in any sample)",
   [CLASS.stairBeam]: "stair beam support (class name not stored in any sample)",
+  [CLASS.stringerPath]: "stringer path (class name not stored in any sample)",
+  [CLASS.stringerEnd]: "stringer end (class name not stored in any sample)",
   [CLASS.tread]: "VBElem::Tread",
   [CLASS.riser]: "VBElem::Riser",
   [CLASS.railing]: "VBElem::Railing",
@@ -253,6 +258,15 @@ const LINK = {
   nodeVertex: "4df31ce06121d048aa231bfe35c6b3ed",
   stairSymbol: "382c50615e11ba488491fbccad008f5d",
   stairSymbol2: "d1d250935c71fa4284e2faa5862a710e",
+  /** a stair's flight stringers, by side */
+  leftStringers: "b97fb8de268bd241b2edc11111781d1d",
+  rightStringers: "c6a1a6a50eddfa4f9ac92822c246b387",
+  /** a stringer's path, the treads its flight starts and ends on, and how its two ends are cut */
+  stringerPath: "325f25e13fd2ab40a3c22dd877259d24",
+  stringerFirstTread: "1cd2b86f43660740b8232e92027090a2",
+  stringerLastTread: "4f1a9470ec36a44381c7789e8f1cba03",
+  stringerStart: "25e61238abe3be42be6496ecb5752246",
+  stringerEnd: "cd8887e458bd9742885afd3fbdc1de05",
 } as const;
 
 // ---- output types ------------------------------------------------------------------------------
@@ -408,6 +422,28 @@ export interface Placement {
   readonly matrix: readonly number[];
 }
 
+/**
+ * A straight flight's stringer of a rectangular section, as its own records give it: a band `thickness` deep square to
+ * the flight's slope, its top `offset` above the line through the front edges of the treads, standing `width` thick
+ * outside its path (the flight's side: +1 on the left going up, -1 on the right).
+ */
+export interface FlightStringer {
+  readonly side: 1 | -1;
+  /** the path's start and end in the stair's local plan coordinates, metres: past the first tread's front edge where the stringer's foot reaches out in front of it */
+  readonly from: Point2;
+  readonly to: Point2;
+  /** the flight's first and last treads (tread object GUIDs) */
+  readonly first: string;
+  readonly last: string;
+  readonly thickness: number;
+  readonly width: number;
+  readonly offset: number;
+  /** how its foot and its head are cut (StringerCut), with the foot's drop below the floor its flight starts on */
+  readonly start: number;
+  readonly end: number;
+  readonly drop: number;
+}
+
 export interface Stair extends ElementBase {
   /** the top-linked story's EDB::Floor object GUID */
   readonly topFloor: string | null;
@@ -445,9 +481,16 @@ export interface Stair extends ElementBase {
   readonly symbols: readonly string[];
   /** the stair's structure objects (stringers, beams), which own its stringer Symbs: the stair links them (see readStair) */
   readonly structures: readonly string[];
-  /** TREAD_THICKNESS of each tread that stores a plausible one, by tread GUID (see treadThicknesses) */
+  /**
+   * the parts Archicad keeps in the stair and doesn't draw: the settings copies every stair has of each kind of part
+   * (STAIR_TEMPLATE_LINKS), and the parts turned off in its settings (hiddenPart). Left out when there are none
+   */
+  readonly unusedParts?: readonly string[];
+  /** its straight flights' stringers that are drawn, by structure object GUID (see readStringer); left out when it has none */
+  readonly stringers?: Readonly<Record<string, FlightStringer>>;
+  /** TREAD_THICKNESS of each tread that stores a plausible one, by tread GUID (see partNumbers) */
   readonly treadThickness: Readonly<Record<string, number>>;
-  /** RISER_THICKNESS and RISER_SLANT_ANGLE of each riser that stores them, by riser GUID (see riserFields) */
+  /** RISER_THICKNESS and RISER_SLANT_ANGLE of each riser that stores them, by riser GUID (see partNumbers) */
   readonly riserThickness: Readonly<Record<string, number>>;
   readonly riserSlant: Readonly<Record<string, number>>;
 }
@@ -1953,6 +1996,7 @@ export function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, Archi
   const h = construction.headerOf(d, false, true);
   const links = linksOf(d);
   const parts = partsOf(links, byGuid, STAIR_PARTS);
+  const structures = [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)];
   return {
     guid: o.guid,
     story: h.story,
@@ -1967,10 +2011,11 @@ export function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, Archi
     walkingLine: [],
     placement: placementAfter(d, h.end, h.frame.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
-    treadThickness: {},
-    structures: [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)],
-    riserThickness: {},
-    riserSlant: {},
+    treadThickness: partNumbers(parts.get(CLASS.tread) ?? [], byGuid, 13, 1),
+    structures,
+    ...unusedStairParts(links, [...(parts.get(CLASS.tread) ?? []), ...(parts.get(CLASS.riser) ?? []), ...structures], byGuid),
+    riserThickness: partNumbers(parts.get(CLASS.riser) ?? [], byGuid, 17, 0.2),
+    riserSlant: partNumbers(parts.get(CLASS.riser) ?? [], byGuid, 33, Math.PI / 2),
   };
 }
 
@@ -1984,6 +2029,8 @@ export function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, Archica
   if (!h) return null;
   const links = linksOf(d);
   const parts = partsOf(links, byGuid, STAIR_PARTS);
+  const structures = [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)];
+  const unused = unusedStairParts(links, [...(parts.get(CLASS.tread) ?? []), ...(parts.get(CLASS.riser) ?? []), ...structures], byGuid);
   const scheme = linked(links, LINK.stairScheme)[0];
   const steps = alignSteps(stepLines(scheme ? byGuid.get(scheme) : undefined));
   const flight = steps.length ? null : flightOf(d);
@@ -2005,11 +2052,126 @@ export function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, Archica
     ...(walk ? { walk } : {}),
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
-    treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),
-    structures: [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)],
-    riserThickness: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 163, 0.2),
-    riserSlant: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 179, Math.PI / 2),
+    treadThickness: partNumbers(parts.get(CLASS.tread) ?? [], byGuid, 13, 1),
+    structures,
+    ...unused,
+    ...flightStringers(links, unused.unusedParts, byGuid),
+    riserThickness: partNumbers(parts.get(CLASS.riser) ?? [], byGuid, 17, 0.2),
+    riserSlant: partNumbers(parts.get(CLASS.riser) ?? [], byGuid, 33, Math.PI / 2),
   };
+}
+
+/**
+ * The links by which a stair owns its settings copies: one tread, riser, stringer and beam of each kind (a flight's and
+ * a landing's, the left and the right), which hold what a new part would be made like. The treads and risers stand at
+ * the origin and the stringers and beams at the stair's start, turned about. Archicad draws none of them: no section or
+ * elevation of thirteen public projects has a line of one, while the real parts, owned through other links, are in all
+ * of them. Every stair of Archicad 21 to 30 has them.
+ */
+const STAIR_TEMPLATE_LINKS: ReadonlySet<string> = new Set([
+  "8dd2ed316fa43a4cae73aa5f3ef32ea3", // treads
+  "e02bffc9d0f4f142932963baf8d4ca56",
+  "c0e52610198c7048a95897d9946e8965", // risers
+  "c6d928d65476c2478de1f02fd1bea872",
+  "e3f6c1b26ee9f747b5dd83777e922c9f", // a flight's stringers
+  "9bfa725f2c980f41932b256f9aed901c",
+  "b0b13a22feb50c4599e65f18da4ba344", // a landing's stringers
+  "3a39026568cc3040b1dcbcfe88327035",
+  "deb6450e9528d54491435d0f0eb7aacc", // beams: a flight's, a landing's
+  "cdb33e5d8ba2c2499dc5d3d6b4c65e42",
+]);
+
+/**
+ * Whether a tread, riser, stringer or beam is turned off in its stair's settings: the u32 9 bytes after its ID is 1.
+ * It is 0 in every part an Archicad section or elevation draws, and no part with 1 is in any (Jooste House's and Villa
+ * Patio's open risers, the stringers of a stair that stands on beams).
+ */
+function hiddenPart(d: Uint8Array): boolean {
+  const id = idOf(d);
+  return !!id && id.end + 13 <= id.limit && u32(d, id.end + 9) === 1;
+}
+
+/** A stair's parts that Archicad doesn't draw (Stair.unusedParts), in the order given. */
+function unusedStairParts(links: readonly Link[], parts: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { unusedParts?: string[] } {
+  const templates = new Set<string>();
+  for (const l of links) if ((l.tag === 0x01 || l.tag === 0x11) && STAIR_TEMPLATE_LINKS.has(l.type)) for (const t of l.targets) templates.add(t);
+  const unusedParts = parts.filter((g) => templates.has(g) || (byGuid.has(g) && hiddenPart(byGuid.get(g)!.data)));
+  return unusedParts.length ? { unusedParts } : {};
+}
+
+/** How a stringer's end is cut: STAIR_STRUCTURE_CONN_FLAGS's connection types, as Archicad's stringer scripts name them. */
+export const STRINGER_CUT = { vertical: 0, horizontal: 1, level: 4, upright: 6, bisector: 7 } as const;
+
+/** A stair's drawn straight flight stringers, by GUID (Stair.stringers). */
+function flightStringers(links: readonly Link[], unused: readonly string[] | undefined, byGuid: ReadonlyMap<string, ArchicadObject>): { stringers?: Record<string, FlightStringer> } {
+  const stringers: Record<string, FlightStringer> = {};
+  for (const l of links) {
+    const side = l.type === LINK.leftStringers ? 1 : l.type === LINK.rightStringers ? -1 : 0;
+    if (!side || (l.tag !== 0x01 && l.tag !== 0x11)) continue;
+    for (const g of l.targets) {
+      const o = unused?.includes(g) ? undefined : byGuid.get(g);
+      const stringer = o && readStringer(o.data, side, byGuid);
+      if (stringer) stringers[g] = stringer;
+    }
+  }
+  return Object.keys(stringers).length ? { stringers } : {};
+}
+
+/**
+ * A flight stringer's section, path and ends, or null for one that isn't a straight band of a rectangular section.
+ * After its ID (see hiddenPart) come 01 02, a u32, its kind (2: a band under or beside the steps, 0: stepped), its
+ * depth, a width, its thickness in plan and its offset, f64 each. Its links name its flight's first and last treads, its
+ * path (a polyline record 03 00 39 00: the point count at +36, the points from +64, in the stair's plan coordinates)
+ * and its two ends (cutOf).
+ */
+function readStringer(d: Uint8Array, side: 1 | -1, byGuid: ReadonlyMap<string, ArchicadObject>): FlightStringer | null {
+  const id = idOf(d);
+  if (!id || id.end + 55 > id.limit || u32(d, id.end + 19) !== 2) return null;
+  const links = linksOf(d);
+  const one = (type: string, owned: boolean): string | undefined => links.find((l) => l.type === type && (l.tag === 0x02 || l.tag === 0x12) !== owned)?.targets[0];
+  const first = one(LINK.stringerFirstTread, false);
+  const last = one(LINK.stringerLastTread, false);
+  const path = byGuid.get(one(LINK.stringerPath, true) ?? "");
+  const start = byGuid.get(one(LINK.stringerStart, true) ?? "");
+  const end = byGuid.get(one(LINK.stringerEnd, true) ?? "");
+  if (!first || !last || !path || !start || !end) return null;
+  const startCut = cutOf(start.data);
+  const endCut = cutOf(end.data);
+  const line = pathOf(path.data);
+  const [thickness, , width, offset] = [0, 1, 2, 3].map((k) => f64(d, id.end + 23 + 8 * k));
+  if (!line || !startCut || !endCut || !finite(thickness, width, offset) || thickness < 1e-3 || width < 1e-3 || Math.abs(offset) > 5) return null;
+  return { side, from: line[0], to: line[1], first, last, thickness, width, offset, start: startCut.cut, end: endCut.cut, drop: startCut.drop };
+}
+
+/** A stringer end's cut and how far down it stands off (a u32 18 bytes into the class data, after 01 02 and a u32, and the second f64 after it), or null in another layout. */
+function cutOf(d: Uint8Array): { cut: number; drop: number } | null {
+  if (d.length < 77 || d[51] !== 1 || d[52] !== 2) return null;
+  const drop = f64(d, 69);
+  return finite(drop) && Math.abs(drop) <= 5 ? { cut: u32(d, 57), drop } : null;
+}
+
+/** The two ends of a path record whose points all lie on one straight line, one after the other; null for any other. */
+function pathOf(d: Uint8Array): [Point2, Point2] | null {
+  const p = 52;
+  if (d.length < p + 96 || d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x39 || d[p + 3] !== 0) return null;
+  const n = u32(d, p + 36);
+  if (n < 2 || n > 1000 || u32(d, p + 40) !== 0 || p + 64 + 16 * n > d.length) return null;
+  const pts: Point2[] = [];
+  for (let k = 0; k < n; k++) pts.push({ x: f64(d, p + 64 + 16 * k), y: f64(d, p + 72 + 16 * k) });
+  if (!pts.every((q) => finite(q.x, q.y))) return null;
+  const a = pts[0];
+  const b = pts[n - 1];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < 1e-3) return null;
+  const ux = (b.x - a.x) / len;
+  const uy = (b.y - a.y) / len;
+  let along = 0;
+  for (const q of pts) {
+    const t = (q.x - a.x) * ux + (q.y - a.y) * uy;
+    if (Math.abs((q.y - a.y) * ux - (q.x - a.x) * uy) > 1e-4 || t < along - 1e-6) return null;
+    along = t;
+  }
+  return [a, b];
 }
 
 /** The objects a payload owns (01/11 links) that are of one class, in stored order. */
@@ -2020,33 +2182,19 @@ function ownedOfClass(links: readonly Link[], byGuid: ReadonlyMap<string, Archic
 }
 
 /**
- * RISER_THICKNESS (f64 at byte 163 of a riser's payload, 0.01 in all five Hillside risers) and
- * RISER_SLANT_ANGLE (f64 at byte 179, 1.309 rad = 75 degrees in all five): the same two values in
- * every riser of the sample, so they are the riser's own settings. Kept only when between 0 and `max`.
+ * A number of each part, `at` bytes after its ID's end, where it is above 0 and at most `max`. After the ID a tread
+ * keeps a 0 byte, two u32 numbers, the hidden word (hiddenPart) and TREAD_THICKNESS at +13; a riser a u32 kind at +13,
+ * RISER_THICKNESS at +17 and RISER_SLANT_ANGLE at +33 (1.309 rad = 75 degrees in Hillside's). The IDs differ in
+ * length ("TREAD - 001", "TRE-01"), so nothing here is at a fixed byte of the payload.
  */
-function riserFields(risers: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>, at: number, max: number): Record<string, number> {
+function partNumbers(parts: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>, at: number, max: number): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const g of risers) {
+  for (const g of parts) {
     const o = byGuid.get(g);
-    if (!o || o.data.length < at + 8) continue;
-    const v = f64(o.data, at);
-    if (Number.isFinite(v) && v > 0 && v <= max) out[g] = v;
-  }
-  return out;
-}
-
-/**
- * Each tread's thickness: an f64 at byte 159 of its payload, 0.05 in every tread of the samples
- * (Hillside and Grow). Only a value between 0 and 1 metre is kept, since the offset is read from
- * one Archicad version's layout and may not hold in another.
- */
-function treadThicknesses(treads: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const g of treads) {
-    const o = byGuid.get(g);
-    if (!o || o.data.length < 167) continue;
-    const v = f64(o.data, 159);
-    if (Number.isFinite(v) && v > 0 && v < 1) out[g] = v;
+    const id = o && idOf(o.data);
+    if (!id || id.end + at + 8 > id.limit) continue;
+    const v = f64(o.data, id.end + at);
+    if (Number.isFinite(v) && v > 1e-6 && v <= max) out[g] = v;
   }
   return out;
 }
@@ -2291,20 +2439,47 @@ export function heightAfterId(o: ArchicadObject | undefined): number | null {
 export function afterId(o: ArchicadObject | undefined, k: number): number | null {
   if (!o) return null;
   const d = o.data;
-  const f = frameOf(d);
+  const id = idOf(d);
+  if (!id || id.end + 13 + 8 * k > id.limit) return null;
+  const v = f64(d, id.end + 5 + 8 * k);
+  return Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Where a stair's or railing's part's ID ends, and where its first section does. The ID follows the element header
+ * (headerAt): at once in a tread, riser, stringer or beam, and after five bytes and an empty string in a railing's
+ * segment, rail or handrail. It may be empty (Archicad numbers only some of a stair's treads in some files). Archicad 21
+ * and 22 keep it 23 bytes after the frame.
+ */
+function idOf(d: Uint8Array): { end: number; limit: number } | null {
+  const f = frameOf(d) ?? frameOfPart21(d);
   if (!f) return null;
-  // the ID: the first string (01 00, a u32 count, UTF-16 text) after the frame, all printable
-  let end = -1;
-  for (let p = f.at; p < Math.min(f.at + 96, f.end); p++) {
+  const string = (p: number): number | null => {
     const s = utf16At(d, p);
-    if (s && s.text.length > 0 && s.text.length < 256 && !/[\u0000-\u001f]/.test(s.text)) {
-      end = s.end;
-      break;
+    return s && s.end <= f.end && s.text.length < 256 ? s.end : null;
+  };
+  let end: number | null;
+  if (f.version === 21 || f.version === 22) end = string(f.at + 23);
+  else {
+    const start = elementStart(d, f, false);
+    const h = start && headerAt(d, start.header, f.end, f.version, 0);
+    if (!h) return null;
+    end = string(h.end);
+    if (end === null) {
+      const first = string(h.end + 5);
+      end = first === null ? null : string(first);
     }
   }
-  if (end < 0 || end + 13 + 8 * k > f.end) return null;
-  const v = f64(d, end + 5 + 8 * k);
-  return Number.isFinite(v) ? v : null;
+  return end === null ? null : { end, limit: f.end };
+}
+
+/** The framing of an Archicad 21 stair part, whose class chain is one or two versions longer than a wall's (frame21): it ends 06 00 04 00 03 00 00 too. */
+function frameOfPart21(d: Uint8Array): Frame | null {
+  if (d.length < 70) return null;
+  const end = 39 + u32(d, 35);
+  if (end > d.length) return null;
+  for (let p = 45; p < 60 && p + 7 <= end; p += 2) if (u16(d, p) === 6 && u16(d, p + 2) === 4 && u16(d, p + 4) === 3 && d[p + 6] === 0) return { at: p + 7, end, version: 21 };
+  return null;
 }
 
 export function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[]; segmentRaises?: number[] } {

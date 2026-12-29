@@ -60,6 +60,7 @@ function stairPick(s: ArchicadRead["structure"]["stairs"][number]): unknown {
     treads: [...s.treads],
     risers: [...s.risers],
     structures: [...s.structures],
+    stringers: s.stringers,
     treadOutlines: s.treadOutlines?.map((o) => (o ? o.flatMap((p) => [p.x, p.y]) : null)),
     treadThickness: { ...s.treadThickness },
     riserThickness: { ...s.riserThickness },

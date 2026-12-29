@@ -62,7 +62,7 @@ import type { SolidOperation } from "./solidOperations.ts";
 import { wallJoints, type JointCut, type JointWall } from "./wallJoints.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
-import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
+import { flightStringerBodies, stairPartAngle, stairPartBodies } from "./stairParts.ts";
 import { unusedStairSlot } from "./componentGlobals.ts";
 
 // A part's 3D bodies that reach more than a kilometre from the part's own place are dropped. A part whose parameter
@@ -1865,6 +1865,9 @@ export function lampLight(o: Lamp, storey: number, category: number, run: PartRu
   return { storey, category, name: o.id, on: o.on, color: c, brightness, at: { x: p[0], y: p[1], z: p[2] }, kind: "point" };
 }
 
+/** A part's frame at `o` turned by `turn` in plan. */
+const turnedFrame = (o: Vec, turn: number): PartFrame => ({ o, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] });
+
 export function archicadPlacedObjects(
   r: ArchicadRead,
   setup: ArchicadSetup,
@@ -1897,13 +1900,16 @@ export function archicadPlacedObjects(
   const stamped = new Set(r.drafting.zones.flatMap((z) => (z.stamp ? [z.stamp] : [])));
   // the parts of a railing's lead-in segment, which Archicad keeps but never places or draws
   // (and the rail ends it places where its first node was left)
-  const leadIn = new Set(st.railings.flatMap((rl) => rl.unusedParts ?? []));
+  // and a stair's settings copies and the parts turned off in its settings
+  const unused = new Set([...st.railings, ...st.stairs].flatMap((s) => s.unusedParts ?? []));
   const leadInPoints = st.railings.flatMap((rl) => (rl.leadIn ? [rl.leadIn] : []));
   // (one a later node owns is drawn on that node, wherever its Symb was left)
   const nodeOwned = new Set(st.railings.flatMap((rl) => Object.entries(rl.nodeParts ?? {}).flatMap(([g, k]) => (rl.nodes[k] ? [g] : []))));
   const atLeadIn = (o: (typeof lp.objects)[number]): boolean =>
     /rail end|railing connection/.test(o.owner?.kind ?? "") && !nodeOwned.has(o.owner!.guid) && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
   const railingOfPart = new Map<string, (typeof st.railings)[number]>();
+  const stairOfPart = new Map<string, (typeof st.stairs)[number]>();
+  for (const s of st.stairs) for (const g of [...s.treads, ...s.risers, ...s.structures]) if (!stairOfPart.has(g)) stairOfPart.set(g, s);
   for (const rl of st.railings) for (const g of [...Object.keys(rl.componentSegment), ...Object.keys(rl.nodeParts ?? {}), ...Object.values(rl.parts).flat()]) if (!railingOfPart.has(g)) railingOfPart.set(g, rl);
   // a plain rail's end caps (railing finishes with no library part of their own): each drawn on its end's node, by
   // its railing's data, sized as its rail's section (the rail's own Symb parameters, when it has one)
@@ -1924,7 +1930,7 @@ export function archicadPlacedObjects(
     if (bodies.length) objects.push({ storey, category: categoryOf(rl.layer), name: "", type: "railing finish", properties: classified(g), bodies });
   }
   for (const o of [...lp.objects, ...lp.lamps]) {
-    if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
+    if (o.owner && (unused.has(o.owner.guid) || atLeadIn(o))) continue;
     if (panelPartsDrawn.has(o.guid)) continue;
     if (o.owner?.kind === "section segment") {
       // a section's or elevation's built-in marker on the plan (its story markers are drawn in its view)
@@ -1939,8 +1945,12 @@ export function archicadPlacedObjects(
         // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
         // (Water Educational Center's first-floor railings, Jooste House's lower-ground ones)
         const ownRailing = railingOfPart.get(o.owner.guid);
+        // a stair's part is on its stair's story, and its height is the project's own (it names no floor; Archicad 21's
+        // names its floor and stands on it): a sample whose ground floor is at 0.5 m had its stairs that much too high
+        const ownStair = stairOfPart.get(o.owner.guid);
+        const own = ownRailing ?? (o.floor ? undefined : ownStair);
         // (a railing in a hotlinked module names the module's floor: its parts' own floor places them)
-        const storey = (ownRailing ? storeyOf(ownRailing.floor, ownRailing.story) : null) ?? storeyOf(o.floor);
+        const storey = (own ? storeyOf(own.floor, own.story) : null) ?? storeyOf(o.floor);
         const run = storey === null || staleRailProfile(o) ? null : runOf(o, null);
         // A curtain wall's scripted part (a CW Window panel, a Junction, a Sun Shade) stands at the project's origin,
         // its place in the wall not stored where it is read (Jooste's 76 floated there, 113 m off): its curtain wall
@@ -1952,12 +1962,19 @@ export function archicadPlacedObjects(
           continue;
         }
         if (storey !== null) {
-          const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
+          const origin: Vec = [o.position.x * M, o.position.y * M, (own && own === ownStair ? 0 : elevation(storey)) + o.position.z * M];
           // a railing's part its own script drew, standing at the project's origin: its place on its railing isn't
           // stored where it is read (Recreation Center's 31 posts stood in a row there, 534 m from the building), so
           // it is drawn from its railing's data, as one whose script drew nothing is
           const unplaced = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !!run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z;
-          let bodies = run && !unplaced ? partBodiesOf(run, objectFrame(o, origin, run), look) : [];
+          // a stair's part drawn from its stair's data rather than by its script: a straight stringer, or a tread or riser
+          // whose script lacks the macro that draws it (a tread's draws its non-slip bands alone then, and those from
+          // what an add-on it can't call would have given it: strips metres long)
+          const lacksMacro = !!run && [...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+          const stringer = flightStringerBodies(r, o);
+          const plain = stringer.length ? stringer : lacksMacro && ownStair && !ownStair.structures.includes(o.owner.guid) ? stairPartBodies(r, o) : [];
+          let bodies = plain.length ? partBodiesOf({ bodies: plain }, turnedFrame(origin, stairPartAngle(r, o)), look) : run && !unplaced ? partBodiesOf(run, objectFrame(o, origin, run), look) : [];
+          if (bodies.length && plain.length && !stringer.length) stairPartsDrawn++;
           if (!bodies.length) {
             // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
             // script can't draw: drawn from its stair's or railing's data. A stair part whose own scripts
@@ -1966,12 +1983,12 @@ export function archicadPlacedObjects(
             // stair's whole length.
             // (a run whose every point is the same point drew nothing: a profiled landing stringer whose end
             // plates' transform is zero puts them all at its origin, with no size)
-            const drewAtAPoint = run !== null && !unplaced && run.via !== "builtin" && hasSize(run.bodies) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+            const drewAtAPoint = run !== null && !unplaced && run.via !== "builtin" && hasSize(run.bodies) && !lacksMacro;
             const stairPart = drewAtAPoint ? [] : stairPartBodies(r, o);
             const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
             const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
             if (drawn.length) {
-              bodies = partBodiesOf({ bodies: drawn }, { o: origin, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] }, look);
+              bodies = partBodiesOf({ bodies: drawn }, turnedFrame(origin, turn), look);
               if (bodies.length && stairPart.length) stairPartsDrawn++;
             }
           }

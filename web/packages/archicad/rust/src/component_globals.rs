@@ -53,12 +53,29 @@ impl Placement {
     }
 }
 
+/// A straight flight's stringer (structure.ts's FlightStringer).
+pub struct Stringer {
+    pub side: f64,
+    pub from: P,
+    pub to: P,
+    pub first: String,
+    pub last: String,
+    pub thickness: f64,
+    pub width: f64,
+    pub offset: f64,
+    pub start: f64,
+    pub end: f64,
+    pub drop: f64,
+}
+
 pub struct Stair {
     pub placement: Option<Placement>,
     pub step_lines: Vec<(P, P)>,
     pub treads: HashSet<String>,
     pub risers: HashSet<String>,
     pub structures: HashSet<String>,
+    /// Stair.stringers: its straight flights' stringers, by structure GUID
+    pub stringers: HashMap<String, Stringer>,
     /// Stair.treadOutlines: None when the stair has none (undefined); a None entry is null
     pub tread_outlines: Option<Vec<Option<Vec<P>>>>,
     pub tread_thickness: Rec,
@@ -218,14 +235,91 @@ fn stair_of(read: &Read, guid: &str) -> Option<usize> {
     read.stairs.iter().position(|s| s.treads.contains(guid) || s.risers.contains(guid) || s.structures.contains(guid))
 }
 
-/// The stair's step lines in plan (plan = origin + [[m0, m3], [m1, m4]] · local).
-fn steps_in_plan(stair: &Stair) -> Vec<(P, P)> {
+/// A point of a stair's local plan in the plan (plan = origin + [[m0, m3], [m1, m4]] · local).
+fn to_plan(stair: &Stair, p: P) -> P {
     let pl = stair.placement.as_ref().expect("the callers check the placement");
-    let to_plan = |p: P| P {
-        x: pl.origin.x + pl.m(0) * p.x + pl.m(3) * p.y,
-        y: pl.origin.y + pl.m(1) * p.x + pl.m(4) * p.y,
-    };
-    stair.step_lines.iter().map(|&(a, b)| (to_plan(a), to_plan(b))).collect()
+    P { x: pl.origin.x + pl.m(0) * p.x + pl.m(3) * p.y, y: pl.origin.y + pl.m(1) * p.x + pl.m(4) * p.y }
+}
+
+/// The stair's step lines in plan.
+fn steps_in_plan(stair: &Stair) -> Vec<(P, P)> {
+    stair.step_lines.iter().map(|&(a, b)| (to_plan(stair, a), to_plan(stair, b))).collect()
+}
+
+/// StringerBand: a stringer as a flat band, its outline along the flight and up, at `at` from the part's origin in plan.
+pub struct Band {
+    pub at: P,
+    pub dir: P,
+    pub side: f64,
+    pub width: f64,
+    pub outline: Vec<[f64; 2]>,
+}
+
+/// STRINGER_CUT: how a stringer's end is cut.
+const CUT_HORIZONTAL: f64 = 1.0;
+const CUT_LEVEL: f64 = 4.0;
+const CUT_UPRIGHT: f64 = 6.0;
+
+/// stringerBand: the band of a straight flight's stringer, or None for a part that isn't one.
+pub fn stringer_band(read: &Read, part: &Placed) -> Option<Band> {
+    let (kind, guid) = part.owner.as_ref()?;
+    if kind != "stair part" {
+        return None;
+    }
+    let si = stair_of(read, guid)?;
+    let stair = &read.stairs[si];
+    stair.placement.as_ref()?;
+    let s = stair.stringers.get(guid)?;
+    let tread = |g: &str| read.parts[si].treads.iter().map(|&i| &read.objects[i]).find(|t| owner_guid(t) == g);
+    let first = tread(&s.first)?;
+    let last = tread(&s.last)?;
+    let a = to_plan(stair, s.from);
+    let b = to_plan(stair, s.to);
+    let len = js::hypot2(b.x - a.x, b.y - a.y);
+    if !(len > EPS) {
+        return None;
+    }
+    let dir = P { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    // along the flight from its first tread's front edge
+    let along = |p: P| -> f64 { dot(P { x: p.x - first.pos.x, y: p.y - first.pos.y }, dir) };
+    let s0 = along(a);
+    let s1 = along(b);
+    let run = along(P { x: last.pos.x, y: last.pos.y });
+    let rise = last.pos.z - first.pos.z;
+    if !(run > EPS && rise > EPS) {
+        return None;
+    }
+    let k = rise / run;
+    let c = js::hypot2(1.0, k);
+    let z0 = first.pos.z - part.pos.z + s.offset * c;
+    let depth = s.thickness * c;
+    let upper = |t: f64| -> f64 { z0 + k * t };
+    let lower = |t: f64| -> f64 { z0 + k * t - depth };
+    let upper_at = |z: f64| -> f64 { (z - z0) / k };
+    let lower_at = |z: f64| -> f64 { (z - z0 + depth) / k };
+
+    let mut outline: Vec<[f64; 2]> = Vec::new();
+    let steps = steps_in_plan(stair);
+    let step = stair_defaults(&steps, &tread_symbols(read, si, &steps)).map(|(rise, _)| rise);
+    let floor = step.map(|step| first.pos.z - part.pos.z - step - s.drop);
+    match floor {
+        Some(floor) if s.start == CUT_HORIZONTAL => outline.extend([[upper_at(floor), floor], [lower_at(floor), floor]]),
+        Some(floor) if s.start == CUT_UPRIGHT && lower(s0 + s.thickness) > floor => {
+            outline.extend([[s0, upper(s0)], [s0, floor], [s0 + s.thickness, floor], [s0 + s.thickness, lower(s0 + s.thickness)]])
+        }
+        _ => outline.extend([[s0, upper(s0)], [s0, lower(s0)]]),
+    }
+    let top = last.pos.z - part.pos.z;
+    if s.end == CUT_LEVEL && upper_at(top) < s1 && lower_at(top - s.thickness) < s1 {
+        outline.extend([[lower_at(top - s.thickness), top - s.thickness], [s1, top - s.thickness], [s1, top], [upper_at(top), top]]);
+    } else if s.end == CUT_HORIZONTAL {
+        outline.extend([[lower_at(top), top], [upper_at(top), top]]);
+    } else {
+        outline.extend([[s1, lower(s1)], [s1, upper(s1)]]);
+    }
+    // the path's own line, at the first tread's front edge
+    let at = P { x: a.x - dir.x * s0 - part.pos.x, y: a.y - dir.y * s0 - part.pos.y };
+    Some(Band { at, dir, side: s.side, width: s.width, outline })
 }
 
 /// The part's frame in plan: x along its step line, y ahead (treadFrame); None when no step line lies under it.
@@ -976,6 +1070,25 @@ pub fn material_of(m: &Value) -> (f64, Option<f64>) {
     }
 }
 
+fn stringer_of_value(v: &Value) -> Stringer {
+    let num = |k: &str| v.get(k).as_f64().unwrap_or(f64::NAN);
+    let point = |k: &str| P { x: v.get(k).get("x").as_f64().unwrap_or(f64::NAN), y: v.get(k).get("y").as_f64().unwrap_or(f64::NAN) };
+    let text = |k: &str| v.get(k).as_str().unwrap_or("").to_string();
+    Stringer {
+        side: num("side"),
+        from: point("from"),
+        to: point("to"),
+        first: text("first"),
+        last: text("last"),
+        thickness: num("thickness"),
+        width: num("width"),
+        offset: num("offset"),
+        start: num("start"),
+        end: num("end"),
+        drop: num("drop"),
+    }
+}
+
 fn stair_of_value(v: &Value) -> Stair {
     let placement = match v.get("placement") {
         Value::Obj(_) => {
@@ -1003,6 +1116,10 @@ fn stair_of_value(v: &Value) -> Stair {
         treads: strings_of(v.get("treads")),
         risers: strings_of(v.get("risers")),
         structures: strings_of(v.get("structures")),
+        stringers: match v.get("stringers") {
+            Value::Obj(kv) => kv.iter().map(|(k, s)| (k.as_str().to_string(), stringer_of_value(s))).collect(),
+            _ => HashMap::new(),
+        },
         tread_outlines,
         tread_thickness: rec_of(v.get("treadThickness")),
         riser_thickness: rec_of(v.get("riserThickness")),
@@ -1056,7 +1173,12 @@ fn stair_ok(v: &Value) -> bool {
     };
     let lists_ok = ["treads", "risers", "structures"].iter().all(|k| matches!(v.get(k), Value::Arr(_)));
     let records_ok = ["treadThickness", "riserThickness", "riserSlant"].iter().all(|k| is_obj(v.get(k)));
-    lines_ok && placement_ok && outlines_ok && lists_ok && records_ok
+    let stringers_ok = match v.get("stringers") {
+        Value::Undefined => true,
+        Value::Obj(kv) => kv.iter().all(|(_, s)| is_obj(s.get("from")) && is_obj(s.get("to"))),
+        _ => false,
+    };
+    lines_ok && placement_ok && outlines_ok && lists_ok && records_ok && stringers_ok
 }
 
 /// The probe operations (420 to 422, routed by host_inputs.rs). Each input is {read: {stairs, objects}, parts}, and

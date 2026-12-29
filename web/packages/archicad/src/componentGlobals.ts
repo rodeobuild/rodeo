@@ -40,15 +40,15 @@
 // script declares (TREAD_LEADINGEDGE and so on). For the rectangle the edges are trailing, left,
 // leading, right, so the flags are 1, 2, 0, 3, with a fifth row the script never reads.
 //
-// TREAD_THICKNESS is stored per tread (structure.ts: an f64 at byte 159 of the tread's payload,
+// TREAD_THICKNESS is stored per tread (structure.ts: an f64 13 bytes after the tread's ID,
 // 0.05 in all four treads of the Hillside House stair); when it is not there the global is left out.
 //
 // The riser. STAIR_RISER_GEOMETRY is an open polyline along the riser's front edge, in the same frame
 // as the tread it stands under: (-w/2, 0), (w/2, 0), w the width of the step line it stands on.
 // RISER_HEIGHT is the height between this riser's tread and the tread on the step line below it (the
 // tread Symbs' z, on step lines only); a riser with no tread below takes the stair's typical rise.
-// RISER_THICKNESS (f64 at byte 163 of the riser's payload, 0.01) and RISER_SLANT_ANGLE (f64 at byte
-// 179, 75 degrees in Hillside) are stored per riser (structure.ts: riserFields).
+// RISER_THICKNESS and RISER_SLANT_ANGLE (75 degrees in Hillside) are stored per riser (structure.ts:
+// partNumbers).
 //
 // The stair's own constants, added to every stair part's map: STAIR_NR_OF_RISERS (the stair's risers),
 // STAIR_DEFAULT_RISER_HEIGHT and STAIR_DEFAULT_GOING_DEPTH (medians of the stair's tread levels and
@@ -74,7 +74,7 @@
 import type { GdlArray, Value } from "./gdl/runtime.ts";
 import type { PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
-import type { Stair } from "./structure.ts";
+import { STRINGER_CUT, type Stair } from "./structure.ts";
 
 interface Vec2 {
   readonly x: number;
@@ -115,15 +115,19 @@ function stairOf(read: ArchicadRead, guid: string): Stair | null {
   return read.structure.stairs.find((s) => s.treads.includes(guid) || s.risers.includes(guid) || s.structures.includes(guid)) ?? null;
 }
 
-/** The stair's step lines in plan, from its local ones and its placement (plan = origin + [[m0, m3], [m1, m4]] · local). */
-function stepsInPlan(stair: Stair): { a: Vec2; b: Vec2 }[] {
+/** A point of a stair's local plan in the plan (plan = origin + [[m0, m3], [m1, m4]] · local). */
+function toPlan(stair: Stair, p: { readonly x: number; readonly y: number }): Vec2 {
   const placement = stair.placement!;
   const m = placement.matrix;
-  const toPlan = (p: { readonly x: number; readonly y: number }): Vec2 => ({
+  return {
     x: placement.origin.x + m[0] * p.x + m[3] * p.y,
     y: placement.origin.y + m[1] * p.x + m[4] * p.y,
-  });
-  return stair.stepLines.map((l) => ({ a: toPlan(l.a), b: toPlan(l.b) }));
+  };
+}
+
+/** The stair's step lines in plan, from its local ones and its placement. */
+function stepsInPlan(stair: Stair): { a: Vec2; b: Vec2 }[] {
+  return stair.stepLines.map((l) => ({ a: toPlan(stair, l.a), b: toPlan(stair, l.b) }));
 }
 
 /**
@@ -336,6 +340,70 @@ export function componentGlobals(read: ArchicadRead, part: PlacedObject): Map<st
   else if (stair.risers.includes(owner.guid)) riserGlobals(stair, owner.guid, steps, origin, part.angle, treads, defaults, out);
   else if (stair.structures.includes(owner.guid)) stringerGlobals(stair, steps, part, treads, out);
   return out;
+}
+
+/** A straight flight's stringer as a flat band: its outline along the flight and up (metres from the part's origin's level), at `at` from the part's origin in plan, running along `dir`, `width` thick away from the flight. */
+export interface StringerBand {
+  readonly at: Vec2;
+  readonly dir: Vec2;
+  readonly side: 1 | -1;
+  readonly width: number;
+  readonly outline: readonly [number, number][];
+}
+
+/**
+ * The band of a straight flight's stringer (structure.ts, FlightStringer), or null for a part that isn't one. Its top
+ * edge runs `offset` above the line through its first and last treads' front edges and its bottom edge `thickness` below
+ * that, both square to the slope. Its foot is cut level with the floor its flight starts on (horizontal), or stands
+ * upright on it as deep as the band (upright); its head runs level at its last tread's height, as deep as the band, to
+ * the path's end (level), or is cut level there (horizontal); any other cut is upright at the path's end. Checked on
+ * Jooste House's and Hillside House's eight stringers against Archicad's sections and elevations.
+ */
+export function stringerBand(read: ArchicadRead, part: PlacedObject): StringerBand | null {
+  const owner = part.owner;
+  if (!owner || owner.kind !== "stair part") return null;
+  const stair = stairOf(read, owner.guid);
+  if (!stair || !stair.placement || !stair.stringers || !Object.hasOwn(stair.stringers, owner.guid)) return null;
+  const s = stair.stringers[owner.guid];
+  const treads = partsOfStair(read, stair).treads;
+  const first = treads.find((t) => t.owner!.guid === s.first);
+  const last = treads.find((t) => t.owner!.guid === s.last);
+  if (!first || !last) return null;
+  const a = toPlan(stair, s.from);
+  const b = toPlan(stair, s.to);
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!(len > EPS)) return null;
+  const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  // along the flight from its first tread's front edge
+  const along = (p: Vec2): number => dot({ x: p.x - first.position.x, y: p.y - first.position.y }, dir);
+  const s0 = along(a);
+  const s1 = along(b);
+  const run = along(last.position);
+  const rise = last.position.z - first.position.z;
+  if (!(run > EPS && rise > EPS)) return null;
+  const k = rise / run;
+  const c = Math.hypot(1, k);
+  const z0 = first.position.z - part.position.z + s.offset * c;
+  const depth = s.thickness * c;
+  const upper = (t: number): number => z0 + k * t;
+  const lower = (t: number): number => z0 + k * t - depth;
+  const upperAt = (z: number): number => (z - z0) / k;
+  const lowerAt = (z: number): number => (z - z0 + depth) / k;
+
+  const outline: [number, number][] = [];
+  const steps = stepsInPlan(stair);
+  const step = stairDefaults(steps, treadSymbols(read, stair, steps))?.rise;
+  const floor = step === undefined ? null : first.position.z - part.position.z - step - s.drop;
+  if (s.start === STRINGER_CUT.horizontal && floor !== null) outline.push([upperAt(floor), floor], [lowerAt(floor), floor]);
+  else if (s.start === STRINGER_CUT.upright && floor !== null && lower(s0 + s.thickness) > floor) outline.push([s0, upper(s0)], [s0, floor], [s0 + s.thickness, floor], [s0 + s.thickness, lower(s0 + s.thickness)]);
+  else outline.push([s0, upper(s0)], [s0, lower(s0)]);
+  const top = last.position.z - part.position.z;
+  if (s.end === STRINGER_CUT.level && upperAt(top) < s1 && lowerAt(top - s.thickness) < s1) outline.push([lowerAt(top - s.thickness), top - s.thickness], [s1, top - s.thickness], [s1, top], [upperAt(top), top]);
+  else if (s.end === STRINGER_CUT.horizontal) outline.push([lowerAt(top), top], [upperAt(top), top]);
+  else outline.push([s1, lower(s1)], [s1, upper(s1)]);
+  // the path's own line, at the first tread's front edge
+  const at = { x: a.x - dir.x * s0 - part.position.x, y: a.y - dir.y * s0 - part.position.y };
+  return { at, dir, side: s.side, width: s.width, outline };
 }
 
 function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, angle: number, out: Map<string, Value>): void {

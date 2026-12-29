@@ -24,7 +24,7 @@ use crate::libparts_read::{materialized_record, units_of, PartTable};
 use crate::railing_globals::{self, on_upright_segment, railing_line, railing_line_at, stale_rail_profile};
 use crate::railing_parts::railing_part_bodies;
 use crate::run_of::{body_of, object_key, part_bodies_of, ran_clean, RunOf};
-use crate::stair_parts::{stair_part_angle, stair_part_bodies};
+use crate::stair_parts::{flight_stringer_bodies, stair_part_angle, stair_part_bodies};
 use rodeo_format::{js, wasm::to_typescript, Obj, Value};
 
 type R<T> = Result<T, String>;
@@ -317,6 +317,11 @@ pub(crate) fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &Par
     part_plan(&run.plan, frame, &look)
 }
 
+/// turnedFrame: a part's frame at `o` turned by `turn` in plan.
+fn turned_frame(o: V3, turn: f64) -> Frame {
+    Frame { o, x: [js::cos(turn), js::sin(turn)], y: [-js::sin(turn), js::cos(turn)] }
+}
+
 /// Whether a placed part's GUID is one a curtain wall panel drew (`strict_eq` with each drawn panel's GUID: text is looked up in
 /// the set of the drawn panels' text GUIDs, which only equal text; anything else is compared one by one).
 fn drawn_panel(drawn: &[Value], guids: &HashSet<&str>, guid: &Value) -> bool {
@@ -346,14 +351,25 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
 
     // a railing's lead-in segment's parts (kept, never placed), the rail ends it places where its first node was left, the
     // parts a later node owns (drawn on that node), and each railing part's railing (the first one that names it)
-    let mut lead_in: HashSet<String> = HashSet::new();
+    let mut unused: HashSet<String> = HashSet::new();
+    // each stair part's stair (the first one that names it), and the stringers and beams among them
+    let stairs = arr(src.structure.get("stairs"));
+    let mut stair_of_part: HashMap<String, usize> = HashMap::new();
+    for (i, s) in stairs.iter().enumerate() {
+        unused.extend(arr(s.get("unusedParts")).iter().filter_map(|g| g.as_str().map(String::from)));
+        for key in ["treads", "risers", "structures"] {
+            for g in arr(s.get(key)).iter().filter_map(|g| g.as_str()) {
+                stair_of_part.entry(g.to_string()).or_insert(i);
+            }
+        }
+    }
     let mut lead_in_points: Vec<(f64, f64)> = Vec::new();
     let mut node_owned: HashSet<String> = HashSet::new();
     let mut railing_of_part: HashMap<String, usize> = HashMap::new();
     for (i, rl) in railings.iter().enumerate() {
         for g in arr(rl.get("unusedParts")) {
             if let Some(s) = g.as_str() {
-                lead_in.insert(s.to_string());
+                unused.insert(s.to_string());
             }
         }
         if truthy(rl.get("leadIn")) {
@@ -462,7 +478,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
 
     for o in parts {
         let has_owner = truthy(o.get("owner"));
-        if has_owner && (lead_in.contains(&guid_of_owner(o)) || at_lead_in(o)) {
+        if has_owner && (unused.contains(&guid_of_owner(o)) || at_lead_in(o)) {
             continue;
         }
         // a panel the curtain walls stage drew (its own library part's bodies)
@@ -493,12 +509,14 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             let stair_like = has_any(&kind, STAIR_OR_RAIL_WORDS);
             let placed: Placed = if stair_like { component_globals::placed_of_part(o, src.table) } else { component_globals::placed_of_value(&Value::Undefined) };
             if stair_like && runs.has_library() && !on_upright_segment(&rails_read, &placed) {
-                // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
-                let own_storey = match railing_of_part.get(&guid_of_owner(o)) {
-                    Some(&i) => {
-                        let rl = &railings[i];
-                        setup.story_of(rl.get("floor"), rl.get("story"))
-                    }
+                // a railing's part is on its railing's story: its Symb's floor is often the ground floor's; a stair's part that
+                // names no floor is on its stair's story, its height the project's own
+                let owner_guid = guid_of_owner(o);
+                let own_stair = stair_of_part.get(&owner_guid).map(|&i| &stairs[i]);
+                let own_railing = railing_of_part.get(&owner_guid).map(|&i| &railings[i]);
+                let stair_height = own_railing.is_none() && own_stair.is_some() && !truthy(o.get("floor"));
+                let own_storey = match own_railing.or(if stair_height { own_stair } else { None }) {
+                    Some(own) => setup.story_of(own.get("floor"), own.get("story")),
                     None => Value::Null,
                 };
                 let storey = if matches!(own_storey, Value::Null) { setup.story_of(o.get("floor"), &Value::Undefined) } else { own_storey };
@@ -523,25 +541,41 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
                     continue;
                 }
                 if !matches!(storey, Value::Null) {
-                    let origin: V3 = [x * M, y * M, fnum(&setup.elevation(&storey)?) + z * M];
+                    let origin: V3 = [x * M, y * M, if stair_height { 0.0 } else { fnum(&setup.elevation(&storey)?) } + z * M];
                     // a railing's part its own script drew, standing at the project's origin, is drawn from its railing's data
                     let unplaced = has_any(&kind, &["rail", "post", "panel", "baluster", "connection", "finish"]) && run.as_ref().is_some_and(|r| r.via != "builtin") && falsy(x) && falsy(y) && falsy(z);
+                    // a stair's part drawn from its stair's data rather than by its script: a straight stringer, or a tread or
+                    // riser whose script lacks the macro that draws it
+                    let lacks_macro = run.as_deref().is_some_and(|r| r.warnings.iter().any(|(k, _)| k.starts_with(&no_macro)));
+                    let stringer = flight_stringer_bodies(&stairs_read, &placed);
+                    let is_stringer = !stringer.is_empty();
+                    let plate = own_stair.is_some_and(|s| !arr(s.get("structures")).iter().any(|g| g.as_str() == Some(owner_guid.as_str())));
+                    let plain = if is_stringer {
+                        stringer
+                    } else if lacks_macro && plate {
+                        stair_part_bodies(&stairs_read, &placed)
+                    } else {
+                        Vec::new()
+                    };
                     let mut bodies: Vec<Value> = match run.as_deref() {
+                        _ if !plain.is_empty() => bodies_of_list(setup, &plain, &turned_frame(origin, stair_part_angle(&stairs_read, &placed))),
                         Some(r) if !unplaced => bodies_of_run(setup, r, &object_frame(o, origin, Some(r))),
                         _ => Vec::new(),
                     };
+                    if !bodies.is_empty() && !plain.is_empty() && !is_stringer {
+                        stair_parts_drawn += 1.0;
+                    }
                     if bodies.is_empty() {
                         // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its script can't draw
                         let drew_at_a_point = match run.as_deref() {
-                            Some(r) => !unplaced && r.via != "builtin" && has_size_body(&r.bodies) && !r.warnings.iter().any(|(k, _)| k.starts_with(&no_macro)),
+                            Some(r) => !unplaced && r.via != "builtin" && has_size_body(&r.bodies) && !lacks_macro,
                             None => false,
                         };
                         let stair_part = if drew_at_a_point { Vec::new() } else { stair_part_bodies(&stairs_read, &placed) };
                         let drawn = if stair_part.is_empty() { railing_part_bodies(&rails_read, &placed) } else { stair_part.clone() };
                         let turn = if stair_part.is_empty() { fnum(o.get("angle")) } else { stair_part_angle(&stairs_read, &placed) };
                         if !drawn.is_empty() {
-                            let frame = Frame { o: origin, x: [js::cos(turn), js::sin(turn)], y: [-js::sin(turn), js::cos(turn)] };
-                            bodies = bodies_of_list(setup, &drawn, &frame);
+                            bodies = bodies_of_list(setup, &drawn, &turned_frame(origin, turn));
                             if !bodies.is_empty() && !stair_part.is_empty() {
                                 stair_parts_drawn += 1.0;
                             }

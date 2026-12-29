@@ -6,7 +6,7 @@
 use crate::construction;
 use crate::objects::{byte, f64 as f64_at, g, guid_at, guid_text, u32, Guid};
 use crate::structure::{
-    element_start, finite, floor_of, frame_of, header_at, indirect_floor, links_of, linked, linked_first, p3_value, text_or_null, ByGuid, P2, P3, CLASS_RISER, CLASS_STAIR_BEAM, CLASS_STAIR_STRUCTURE, CLASS_TREAD, LINK_STAIR_TOP, R,
+    element_start, finite, floor_of, frame_of, header_at, id_of, indirect_floor, links_of, linked, linked_first, p3_value, text_or_null, ByGuid, P2, P3, CLASS_RISER, CLASS_STAIR_BEAM, CLASS_STAIR_STRUCTURE, CLASS_TREAD, LINK_STAIR_TOP, R,
 };
 use crate::text_value;
 use rodeo_format::{js, Obj, Value};
@@ -15,6 +15,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 pub const LINK_STAIR_SCHEME: Guid = g("3f141750bd7ce14683e68cf63b89a01c");
 pub const LINK_STAIR_SYMBOL: Guid = g("382c50615e11ba488491fbccad008f5d");
 pub const LINK_STAIR_SYMBOL2: Guid = g("d1d250935c71fa4284e2faa5862a710e");
+/// a stair's flight stringers by side, then a stringer's path, its flight's first and last treads and its two ends
+const LINK_LEFT_STRINGERS: Guid = g("b97fb8de268bd241b2edc11111781d1d");
+const LINK_RIGHT_STRINGERS: Guid = g("c6a1a6a50eddfa4f9ac92822c246b387");
+const LINK_STRINGER_PATH: Guid = g("325f25e13fd2ab40a3c22dd877259d24");
+const LINK_STRINGER_FIRST_TREAD: Guid = g("1cd2b86f43660740b8232e92027090a2");
+const LINK_STRINGER_LAST_TREAD: Guid = g("4f1a9470ec36a44381c7789e8f1cba03");
+const LINK_STRINGER_START: Guid = g("25e61238abe3be42be6496ecb5752246");
+const LINK_STRINGER_END: Guid = g("cd8887e458bd9742885afd3fbdc1de05");
 
 /// STAIR_PARTS: the classes partsOf gathers for a stair (its treads and risers).
 pub const STAIR_PARTS: [Guid; 2] = [CLASS_TREAD, CLASS_RISER];
@@ -198,36 +206,154 @@ fn owned_of_class(links: &[construction::Link], by: &ByGuid, cls: &Guid) -> Vec<
     out
 }
 
-/// riserFields: a riser's f64 at `at`, kept when it is above 0 and at most `max`.
-fn riser_fields(risers: &[Guid], by: &ByGuid, at: i64, max: f64) -> Obj {
+/// partNumbers: a number of each part, `at` bytes after its ID's end, kept when it is above 0 and at most `max`.
+fn part_numbers(parts: &[Guid], by: &ByGuid, at: i64, max: f64) -> Obj {
     let mut out = Obj::new();
-    for g in risers {
+    for g in parts {
         let Some(d) = by.get(g) else { continue };
-        if (d.len() as i64) < at + 8 {
+        let Some((end, limit)) = id_of(d) else { continue };
+        if end + at + 8 > limit {
             continue;
         }
-        let v = rd(d, at);
-        if v.is_finite() && v > 0.0 && v <= max {
+        let v = rd(d, end + at);
+        if v.is_finite() && v > 1e-6 && v <= max {
             out.put(guid_text(g), v);
         }
     }
     out
 }
 
-/// treadThicknesses: an f64 at byte 159 of each tread's payload, kept between 0 and 1 metre.
-fn tread_thicknesses(treads: &[Guid], by: &ByGuid) -> Obj {
+/// STAIR_TEMPLATE_LINKS: the links by which a stair owns its settings copies of each kind of part, which Archicad never draws.
+const STAIR_TEMPLATE_LINKS: [Guid; 10] = [
+    g("8dd2ed316fa43a4cae73aa5f3ef32ea3"), // treads
+    g("e02bffc9d0f4f142932963baf8d4ca56"),
+    g("c0e52610198c7048a95897d9946e8965"), // risers
+    g("c6d928d65476c2478de1f02fd1bea872"),
+    g("e3f6c1b26ee9f747b5dd83777e922c9f"), // a flight's stringers
+    g("9bfa725f2c980f41932b256f9aed901c"),
+    g("b0b13a22feb50c4599e65f18da4ba344"), // a landing's stringers
+    g("3a39026568cc3040b1dcbcfe88327035"),
+    g("deb6450e9528d54491435d0f0eb7aacc"), // beams: a flight's, a landing's
+    g("cdb33e5d8ba2c2499dc5d3d6b4c65e42"),
+];
+
+/// hiddenPart: a tread, riser, stringer or beam turned off in its stair's settings (the u32 9 bytes after its ID is 1).
+fn hidden_part(d: &[u8]) -> bool {
+    id_of(d).is_some_and(|(end, limit)| end + 13 <= limit && u32(d, end + 9) == 1)
+}
+
+/// unusedStairParts: a stair's parts that Archicad doesn't draw, in the order given.
+fn unused_stair_parts(links: &[construction::Link], parts: &[Guid], by: &ByGuid) -> Vec<Guid> {
+    let mut templates: HashSet<Guid> = HashSet::new();
+    for l in links {
+        if (l.tag == 0x01 || l.tag == 0x11) && STAIR_TEMPLATE_LINKS.contains(&l.typ) {
+            templates.extend(l.targets.iter().copied());
+        }
+    }
+    parts.iter().copied().filter(|g| templates.contains(g) || by.get(g).is_some_and(|d| hidden_part(d))).collect()
+}
+
+/// flightStringers: a stair's drawn straight flight stringers, by GUID.
+fn flight_stringers(links: &[construction::Link], unused: &[Guid], by: &ByGuid) -> Obj {
     let mut out = Obj::new();
-    for g in treads {
-        let Some(d) = by.get(g) else { continue };
-        if d.len() < 167 {
+    for l in links {
+        let side = if l.typ == LINK_LEFT_STRINGERS {
+            1.0
+        } else if l.typ == LINK_RIGHT_STRINGERS {
+            -1.0
+        } else {
+            continue;
+        };
+        if l.tag != 0x01 && l.tag != 0x11 {
             continue;
         }
-        let v = rd(d, 159);
-        if v.is_finite() && v > 0.0 && v < 1.0 {
-            out.put(guid_text(g), v);
+        for g in &l.targets {
+            if unused.contains(g) {
+                continue;
+            }
+            if let Some(s) = by.get(g).and_then(|d| read_stringer(d, side, by)) {
+                out.put(guid_text(g), s);
+            }
         }
     }
     out
+}
+
+/// readStringer: a flight stringer's section, path and ends, or None for one that isn't a straight band of a rectangular section.
+fn read_stringer(d: &[u8], side: f64, by: &ByGuid) -> Option<Value> {
+    let (id_end, limit) = id_of(d)?;
+    if id_end + 55 > limit || u32(d, id_end + 19) != 2 {
+        return None;
+    }
+    let links = links_of(d);
+    let one = |typ: &Guid, owned: bool| -> Option<Guid> { links.iter().find(|l| l.typ == *typ && (l.tag == 0x02 || l.tag == 0x12) != owned).and_then(|l| l.targets.first().copied()) };
+    let first = one(&LINK_STRINGER_FIRST_TREAD, false)?;
+    let last = one(&LINK_STRINGER_LAST_TREAD, false)?;
+    let path = by.get(&one(&LINK_STRINGER_PATH, true)?)?;
+    let start = by.get(&one(&LINK_STRINGER_START, true)?)?;
+    let end = by.get(&one(&LINK_STRINGER_END, true)?)?;
+    let (start_cut, drop) = cut_of(start)?;
+    let (end_cut, _) = cut_of(end)?;
+    let (a, b) = path_of(path)?;
+    let (thickness, width, offset) = (rd(d, id_end + 23), rd(d, id_end + 39), rd(d, id_end + 47));
+    if !finite(&[thickness, width, offset]) || thickness < 1e-3 || width < 1e-3 || offset.abs() > 5.0 {
+        return None;
+    }
+    Some(
+        Obj::new()
+            .set("side", side)
+            .set("from", p2_value(a))
+            .set("to", p2_value(b))
+            .set("first", guid_text(&first))
+            .set("last", guid_text(&last))
+            .set("thickness", thickness)
+            .set("width", width)
+            .set("offset", offset)
+            .set("start", start_cut)
+            .set("end", end_cut)
+            .set("drop", drop)
+            .into(),
+    )
+}
+
+/// cutOf: a stringer end's cut and how far down it stands off, or None in another layout.
+fn cut_of(d: &[u8]) -> Option<(f64, f64)> {
+    if d.len() < 77 || d[51] != 1 || d[52] != 2 {
+        return None;
+    }
+    let drop = rd(d, 69);
+    (finite(&[drop]) && drop.abs() <= 5.0).then(|| (u32(d, 57) as f64, drop))
+}
+
+/// pathOf: the two ends of a path record whose points all lie on one straight line, one after the other; None for any other.
+fn path_of(d: &[u8]) -> Option<(P2, P2)> {
+    const P: i64 = 52;
+    if (d.len() as i64) < P + 96 || d[52..56] != [3, 0, 0x39, 0] {
+        return None;
+    }
+    let n = u32(d, P + 36) as i64;
+    if !(2..=1000).contains(&n) || u32(d, P + 40) != 0 || P + 64 + 16 * n > d.len() as i64 {
+        return None;
+    }
+    let pts: Vec<P2> = (0..n).map(|k| P2 { x: rd(d, P + 64 + 16 * k), y: rd(d, P + 72 + 16 * k) }).collect();
+    if !pts.iter().all(|q| finite(&[q.x, q.y])) {
+        return None;
+    }
+    let (a, b) = (pts[0], pts[pts.len() - 1]);
+    let len = js::hypot2(b.x - a.x, b.y - a.y);
+    if len < 1e-3 {
+        return None;
+    }
+    let (ux, uy) = ((b.x - a.x) / len, (b.y - a.y) / len);
+    let mut along = 0.0;
+    for q in &pts {
+        let t = (q.x - a.x) * ux + (q.y - a.y) * uy;
+        if ((q.y - a.y) * ux - (q.x - a.x) * uy).abs() > 1e-4 || t < along - 1e-6 {
+            return None;
+        }
+        along = t;
+    }
+    Some((a, b))
 }
 
 // ---- step lines, schemes, flights and walks ----------------------------------------------------------------------
@@ -832,25 +958,30 @@ pub fn read_stair_21(guid: Guid, d: &[u8], by: &ByGuid) -> R<Value> {
     let links = links_of(d);
     let parts = parts_of(&links, by, &STAIR_PARTS);
     let placement = placement_after(d, h.end, h.frame.end, true)?;
-    Ok(Obj::new()
+    let (treads, risers) = (of_class(&parts, &CLASS_TREAD), of_class(&parts, &CLASS_RISER));
+    let structures = [owned_of_class(&links, by, &CLASS_STAIR_STRUCTURE), owned_of_class(&links, by, &CLASS_STAIR_BEAM)].concat();
+    let unused = unused_stair_parts(&links, &[treads.clone(), risers.clone(), structures.clone()].concat(), by);
+    let mut o = Obj::new()
         .set("guid", guid_text(&guid))
         .set("story", h.story as f64)
         .set("layer", h.layer as f64)
         .set("id", text_value(&h.id))
         .set("floor", text_or_null(floor_of(&links)))
         .set("topFloor", text_or_null(indirect_floor(&links, &LINK_STAIR_TOP, by)))
-        .set("treads", strs_value(&of_class(&parts, &CLASS_TREAD)))
-        .set("risers", strs_value(&of_class(&parts, &CLASS_RISER)))
+        .set("treads", strs_value(&treads))
+        .set("risers", strs_value(&risers))
         .set("stepLines", Value::Arr(Vec::new()))
         .set("outline", Value::Arr(Vec::new()))
         .set("walkingLine", Value::Arr(Vec::new()))
         .set("placement", placement.unwrap_or(Value::Null))
         .set("symbols", strs_value(&[linked(&links, &LINK_STAIR_SYMBOL, false), linked(&links, &LINK_STAIR_SYMBOL2, false)].concat()))
-        .set("treadThickness", Obj::new())
-        .set("structures", strs_value(&[owned_of_class(&links, by, &CLASS_STAIR_STRUCTURE), owned_of_class(&links, by, &CLASS_STAIR_BEAM)].concat()))
-        .set("riserThickness", Obj::new())
-        .set("riserSlant", Obj::new())
-        .into())
+        .set("treadThickness", part_numbers(&treads, by, 13, 1.0))
+        .set("structures", strs_value(&structures));
+    if !unused.is_empty() {
+        o.put("unusedParts", strs_value(&unused));
+    }
+    let o = o.set("riserThickness", part_numbers(&risers, by, 17, 0.2)).set("riserSlant", part_numbers(&risers, by, 33, std::f64::consts::FRAC_PI_2));
+    Ok(o.into())
 }
 
 /// readStair: a stair as the TypeScript's object, or None where it doesn't read.
@@ -873,10 +1004,12 @@ pub fn read_stair(guid: Guid, d: &[u8], by: &ByGuid) -> R<Option<Value>> {
     let walk = if !steps.is_empty() || flight.is_some() { None } else { walk_of(d) };
     let outline: Vec<P2> = if steps.len() > 1 { steps.iter().map(|l| l.a).chain(steps.iter().rev().map(|l| l.b)).collect() } else { Vec::new() };
     let walking: Vec<P2> = steps.iter().map(|l| P2 { x: (l.a.x + l.b.x) / 2.0, y: (l.a.y + l.b.y) / 2.0 }).collect();
-    let risers = of_class(&parts, &CLASS_RISER);
+    let (treads, risers) = (of_class(&parts, &CLASS_TREAD), of_class(&parts, &CLASS_RISER));
     let placement = placement_after(d, h.end, f.end, true)?;
     let symbols = [linked(&links, &LINK_STAIR_SYMBOL, false), linked(&links, &LINK_STAIR_SYMBOL2, false)].concat();
     let structures = [owned_of_class(&links, by, &CLASS_STAIR_STRUCTURE), owned_of_class(&links, by, &CLASS_STAIR_BEAM)].concat();
+    let unused = unused_stair_parts(&links, &[treads.clone(), risers.clone(), structures.clone()].concat(), by);
+    let stringers = flight_stringers(&links, &unused, by);
     let mut o = Obj::new()
         .set("guid", guid_text(&guid))
         .set("story", h.story as f64)
@@ -884,7 +1017,7 @@ pub fn read_stair(guid: Guid, d: &[u8], by: &ByGuid) -> R<Option<Value>> {
         .set("id", text_value(&h.id))
         .set("floor", text_or_null(floor_of(&links)))
         .set("topFloor", text_or_null(indirect_floor(&links, &LINK_STAIR_TOP, by)))
-        .set("treads", strs_value(&of_class(&parts, &CLASS_TREAD)))
+        .set("treads", strs_value(&treads))
         .set("risers", strs_value(&risers))
         .set("stepLines", Value::Arr(steps.iter().map(seg_value).collect()))
         .set("outline", points_value(&outline))
@@ -900,12 +1033,17 @@ pub fn read_stair(guid: Guid, d: &[u8], by: &ByGuid) -> R<Option<Value>> {
         let bv: Vec<Value> = wb.into_iter().map(|(p, q)| Value::Arr(vec![p2_value(p), p2_value(q)])).collect();
         o.put("walk", Obj::new().set("outline", points_value(&wo)).set("line", points_value(&wl)).set("bounds", Value::Arr(bv)));
     }
-    let o = o
+    let mut o = o
         .set("placement", placement.unwrap_or(Value::Null))
         .set("symbols", strs_value(&symbols))
-        .set("treadThickness", tread_thicknesses(&of_class(&parts, &CLASS_TREAD), by))
-        .set("structures", strs_value(&structures))
-        .set("riserThickness", riser_fields(&risers, by, 163, 0.2))
-        .set("riserSlant", riser_fields(&risers, by, 179, std::f64::consts::FRAC_PI_2));
+        .set("treadThickness", part_numbers(&treads, by, 13, 1.0))
+        .set("structures", strs_value(&structures));
+    if !unused.is_empty() {
+        o.put("unusedParts", strs_value(&unused));
+    }
+    if !stringers.0.is_empty() {
+        o.put("stringers", stringers);
+    }
+    let o = o.set("riserThickness", part_numbers(&risers, by, 17, 0.2)).set("riserSlant", part_numbers(&risers, by, 33, std::f64::consts::FRAC_PI_2));
     Ok(Some(o.into()))
 }

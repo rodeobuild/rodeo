@@ -10,7 +10,7 @@
 
 import type { Body as GdlBody, GdlArray, Value } from "./gdl/runtime.ts";
 import { triangulate } from "./gdl/polygon.ts";
-import { componentAngle, componentGlobals } from "./componentGlobals.ts";
+import { componentAngle, componentGlobals, stringerBand } from "./componentGlobals.ts";
 import { SUBTYPE, type PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 
@@ -18,9 +18,6 @@ type V3 = [number, number, number];
 
 /** A closed body of faces (counter-clockwise from outside) in metres in the part's frame, in one surface (0: the part's own). */
 const solid = (faces: V3[][], material: number | undefined): GdlBody[] => (faces.length ? [{ faces: faces.map((pts) => ({ pts, material: material ?? 0 })), closed: true }] : []);
-
-/** A tread or riser thinner than this is taken as the file's placeholder for "the default": 4 cm for a tread, 2 cm for a riser. */
-const THINNEST = 0.005;
 
 const isArr = (v: Value | undefined): v is GdlArray => typeof v === "object" && v !== null && (v as GdlArray).kind === "array";
 const numOf = (v: Value | undefined, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -76,6 +73,33 @@ function param(part: PlacedObject, name: string): Value | undefined {
   return p ? (p.value as Value) : undefined;
 }
 
+/** The surface of a stringer or beam: its own, else its building material's. */
+function beamSurface(read: ArchicadRead, part: PlacedObject): number | undefined {
+  const surface = numOf(param(part, "matBeamLeft"), NaN);
+  const bm = numOf(param(part, "bmatBeam"), NaN);
+  return Number.isFinite(surface) && surface > 0 ? surface : Number.isFinite(bm) ? surfaceOfBuildingMaterial(read, bm) : undefined;
+}
+
+/**
+ * The body of a straight flight's stringer, from its own records (stringerBand), in its frame (see stairPartAngle);
+ * none for any other part. Its script builds it from the outline of every step with how each edge of it meets the flight
+ * (STAIR_STRUCTURE_GEOMETRY), which no record read so far gives, and drew only the first step's bracket without it.
+ */
+export function flightStringerBodies(read: ArchicadRead, part: PlacedObject): GdlBody[] {
+  const band = stringerBand(read, part);
+  if (!band) return [];
+  const turn = stairPartAngle(read, part);
+  const c = Math.cos(turn);
+  const sn = Math.sin(turn);
+  const into = (x: number, y: number): [number, number] => [c * x + sn * y, -sn * x + c * y];
+  const [ax, ay] = into(band.at.x, band.at.y);
+  const [dx, dy] = into(band.dir.x, band.dir.y);
+  // the outline stands in the plane along the flight and up; the prism's third axis is to the flight's right
+  const [w0, w1] = band.side > 0 ? [-band.width, 0] : [0, band.width];
+  const faces = prism(band.outline, w0, w1).map((f) => f.map(([s, z, w]): V3 => [ax + dx * s + dy * w, ay + dy * s - dx * w, z]));
+  return solid(faces, beamSurface(read, part));
+}
+
 /** The bodies of a tread, riser or stringer, in its frame (see componentAngle for its turn); none when the part is none of these or its stair gives it nothing. */
 export function stairPartBodies(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const g = componentGlobals(read, part);
@@ -96,17 +120,13 @@ export function stairPartBodies(read: ArchicadRead, part: PlacedObject): GdlBody
       const [x, y] = row(tread, r);
       outline.push([x, y]);
     }
-    // a thickness under THINNEST is the file's placeholder (Archicad's built-in treads give 1e-160): 4 cm
-    let th = numOf(g.get("TREAD_THICKNESS"), 0.04);
-    if (!(th >= THINNEST)) th = 0.04;
-    return solid(prism(outline, -th, 0), material);
+    return solid(prism(outline, -numOf(g.get("TREAD_THICKNESS"), 0.04), 0), material);
   }
 
   const riser = g.get("STAIR_RISER_GEOMETRY");
   if (isRiser && isArr(riser) && riser.rows >= 2) {
     const h = numOf(g.get("RISER_HEIGHT"), 0);
-    let t = numOf(g.get("RISER_THICKNESS"), 0);
-    if (!(t >= THINNEST)) t = 0.02;
+    const t = numOf(g.get("RISER_THICKNESS"), 0.02);
     if (!(h > 0)) return [];
     const [x0, y0] = row(riser, 1);
     const [x1, y1] = row(riser, riser.rows);
@@ -125,9 +145,7 @@ export function stairPartBodies(read: ArchicadRead, part: PlacedObject): GdlBody
     // a stringer's width, or a beam's (its top flange's)
     const w = Math.max(numOf(param(part, "ac_stairStructureWidth"), numOf(param(part, "wBeamTop"), 0.05)), 0.001);
     const depth = Math.max(numOf(param(part, "ac_stairStructureThickness"), 0.2), 0.001);
-    const surface = numOf(param(part, "matBeamLeft"), NaN);
-    const bm = numOf(param(part, "bmatBeam"), NaN);
-    const mat = Number.isFinite(surface) && surface > 0 ? surface : Number.isFinite(bm) ? surfaceOfBuildingMaterial(read, bm) : undefined;
+    const mat = beamSurface(read, part);
     const pts: V3[] = [];
     for (let r = 1; r <= path.rows; r++) {
       const [x, y, z] = row(path, r);

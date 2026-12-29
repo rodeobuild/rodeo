@@ -36,6 +36,8 @@ pub const CLASS_STAIR: Guid = g("157f0ffab429054980fac6769109847b");
 pub const CLASS_STAIR_SCHEME: Guid = g("9c2b80871011ba4dbf9c9eb8278960b0");
 pub const CLASS_STAIR_STRUCTURE: Guid = g("9db37a3173e252488ab31223970e418f");
 pub const CLASS_STAIR_BEAM: Guid = g("63437f9ffb866041addc97d674a7a64f");
+pub const CLASS_STRINGER_PATH: Guid = g("2dfebba6281b0a44818e6e063d64bdf8");
+pub const CLASS_STRINGER_END: Guid = g("69a35a9c264dbf4ab5fa238b186a902d");
 pub const CLASS_TREAD: Guid = g("af5e42b03c166c41b030050e538b85e0");
 pub const CLASS_RISER: Guid = g("81aed3bfc0d25f4dbadaa005458c7c3e");
 pub const CLASS_RAILING: Guid = g("1ae65a4c17af854b93e0005c987d5f5b");
@@ -63,10 +65,10 @@ pub const CLASS_RAILING_FINISH: Guid = g("353fe43af262bd478ee24e93d8c070cb");
 pub const CLASS_FLOOR_INDIRECTION: Guid = g("4d04d664e803ec42bd568813cc6481cb");
 
 /// Object.values(CLASS) in structure.ts's order: the order readStructure gives byGuid its entries (a later one wins).
-pub const STRUCTURE_CLASS_ORDER: [Guid; 45] = [
+pub const STRUCTURE_CLASS_ORDER: [Guid; 47] = [
     CLASS_BEAM, CLASS_BEAM_SEGMENT, CLASS_RECT_SHAPE, CLASS_PROFILED_SHAPE, CLASS_CIRCLE_SHAPE, CLASS_PROFILE, CLASS_COLUMN, CLASS_COLUMN_SEGMENT,
     CLASS_CURTAIN_WALL, CLASS_CW_SEGMENT, CLASS_CW_FRAME, CLASS_CW_PANEL, CLASS_CW_JUNCTION, CLASS_CW_ACCESSORY, CLASS_STAIR, CLASS_STAIR_SCHEME,
-    CLASS_STAIR_STRUCTURE, CLASS_STAIR_BEAM, CLASS_TREAD, CLASS_RISER, CLASS_RAILING, CLASS_RAILING_SEGMENT, CLASS_RAILING_NODE, CLASS_RAILING_VERTEX,
+    CLASS_STAIR_STRUCTURE, CLASS_STAIR_BEAM, CLASS_STRINGER_PATH, CLASS_STRINGER_END, CLASS_TREAD, CLASS_RISER, CLASS_RAILING, CLASS_RAILING_SEGMENT, CLASS_RAILING_NODE, CLASS_RAILING_VERTEX,
     CLASS_ATTACHED_VERTEX, CLASS_BETWEEN_VERTEX, CLASS_RAILING_POST, CLASS_RAILING_PANEL, CLASS_RAILING_PATTERN, CLASS_INNER_POST, CLASS_BALUSTER,
     CLASS_BALUSTER_SET, CLASS_TOPRAIL, CLASS_HANDRAIL, CLASS_RAIL, CLASS_TOPRAIL_END, CLASS_HANDRAIL_END, CLASS_PLAIN_RAIL_END, CLASS_PLAIN_RAIL_CONNECTION, CLASS_TOPRAIL_CONNECTION,
     CLASS_HANDRAIL_CONNECTION, CLASS_RAILING_FINISH, CLASS_FLOOR_INDIRECTION, SEGMENT_22_BEAM, SEGMENT_22_COLUMN,
@@ -92,6 +94,8 @@ const NAMES: &[(&str, &str)] = &[
     ("9c2b80871011ba4dbf9c9eb8278960b0", "VBElem::StairSchemeGeometry"),
     ("9db37a3173e252488ab31223970e418f", "stair structure (class name not stored in any sample)"),
     ("63437f9ffb866041addc97d674a7a64f", "stair beam support (class name not stored in any sample)"),
+    ("2dfebba6281b0a44818e6e063d64bdf8", "stringer path (class name not stored in any sample)"),
+    ("69a35a9c264dbf4ab5fa238b186a902d", "stringer end (class name not stored in any sample)"),
     ("af5e42b03c166c41b030050e538b85e0", "VBElem::Tread"),
     ("81aed3bfc0d25f4dbadaa005458c7c3e", "VBElem::Riser"),
     ("1ae65a4c17af854b93e0005c987d5f5b", "VBElem::Railing"),
@@ -368,6 +372,41 @@ pub fn element_start(d: &[u8], f: &construction::Frame, with_block: bool) -> Opt
         return None;
     }
     Some((p, anchor))
+}
+
+/// idOf: where a stair's or railing's part's ID ends, and where its first section does. The ID is the string after the element
+/// header, or the second one five bytes on (a railing's segment, rail or handrail); Archicad 21 and 22 keep it 23 bytes after
+/// the frame.
+pub fn id_of(d: &[u8]) -> Option<(i64, i64)> {
+    let f = frame_of(d).or_else(|| frame_of_part_21(d))?;
+    let string = |p: i64| -> Option<i64> { utf16_at(d, p).filter(|s| s.end <= f.end && s.text.len() < 256).map(|s| s.end) };
+    let end = if f.version == 21 || f.version == 22 {
+        string(f.at + 23)
+    } else {
+        let (header, _) = element_start(d, &f, false)?;
+        let h = header_at(d, header, f.end, f.version, 0)?;
+        string(h.end).or_else(|| string(h.end + 5).and_then(string))
+    };
+    end.map(|e| (e, f.end))
+}
+
+/// frameOfPart21: the framing of an Archicad 21 stair part, whose class chain is one or two versions longer than a wall's.
+fn frame_of_part_21(d: &[u8]) -> Option<construction::Frame> {
+    if d.len() < 70 {
+        return None;
+    }
+    let end = 39 + u32(d, 35) as i64;
+    if end > d.len() as i64 {
+        return None;
+    }
+    let mut p = 45i64;
+    while p < 60 && p + 7 <= end {
+        if u16(d, p) == 6 && u16(d, p + 2) == 4 && u16(d, p + 4) == 3 && byte(d, p + 6) == 0 {
+            return Some(construction::Frame { at: p + 7, end, version: 21 });
+        }
+        p += 2;
+    }
+    None
 }
 
 /// floorOf: the home story's EDB::Floor (its link), as text.

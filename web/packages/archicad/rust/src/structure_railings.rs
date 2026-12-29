@@ -4,7 +4,7 @@
 
 use crate::objects::{byte, f64 as f64_at, g, guid_at, guid_text, hex_of, u32, utf16_at, Guid};
 use crate::structure::{
-    class_name, element_start, finite, frame_of, header_at, links_of, linked, linked_first, p3_value, pt3, text_or_null, ByGuid, Problems, P2, P3,
+    class_name, element_start, finite, frame_of, header_at, id_of, links_of, linked, linked_first, p3_value, pt3, text_or_null, ByGuid, Problems, P2, P3,
     CLASS_ATTACHED_VERTEX, CLASS_BALUSTER, CLASS_BALUSTER_SET, CLASS_BETWEEN_VERTEX, CLASS_HANDRAIL, CLASS_HANDRAIL_CONNECTION, CLASS_HANDRAIL_END,
     CLASS_INNER_POST, CLASS_PLAIN_RAIL_END, CLASS_RAIL, CLASS_RAILING_FINISH, CLASS_RAILING_NODE, CLASS_RAILING_PANEL, CLASS_RAILING_PATTERN,
     CLASS_RAILING_POST, CLASS_RAILING_SEGMENT, CLASS_RAILING_VERTEX, CLASS_TOPRAIL, CLASS_TOPRAIL_CONNECTION, CLASS_TOPRAIL_END, R,
@@ -195,20 +195,8 @@ fn owned_by(node: &Guid, by: &ByGuid) -> Vec<Guid> {
 /// The k-th f64 after an object's ID (afterId), or None where there is no ID.
 fn after_id(o: Option<&[u8]>, k: i64) -> R<Option<f64>> {
     let Some(d) = o else { return Ok(None) };
-    let Some(f) = frame_of(d) else { return Ok(None) };
-    let mut end: i64 = -1;
-    let lim = (f.at + 96).min(f.end);
-    let mut p = f.at;
-    while p < lim {
-        if let Some(s) = utf16_at(d, p) {
-            if !s.text.is_empty() && s.text.len() < 256 && !s.text.iter().any(|&c| c <= 0x1f) {
-                end = s.end;
-                break;
-            }
-        }
-        p += 1;
-    }
-    if end < 0 || end + 13 + 8 * k > f.end {
+    let Some((end, limit)) = id_of(d) else { return Ok(None) };
+    if end + 13 + 8 * k > limit {
         return Ok(None);
     }
     let v = f64_at(d, end + 5 + 8 * k)?;

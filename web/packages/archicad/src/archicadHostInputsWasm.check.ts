@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { componentAngle, componentGlobals, unusedStairSlot } from "./componentGlobals.ts";
-import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
+import { flightStringerBodies, stairPartAngle, stairPartBodies } from "./stairParts.ts";
 import type { Railing, Stair } from "./structure.ts";
 import { builtinComponent, onUprightSegment, panelShare, railingGlobals, railingLine, railingPartHeight, staleRailProfile } from "./railingGlobals.ts";
 import { railingPartBodies } from "./railingParts.ts";
@@ -396,6 +396,7 @@ function stairPick(s: Stair): unknown {
     treads: [...s.treads],
     risers: [...s.risers],
     structures: [...s.structures],
+    stringers: s.stringers,
     treadOutlines: s.treadOutlines?.map((o) => (o ? o.flatMap((p) => [p.x, p.y]) : null)),
     treadThickness: { ...s.treadThickness },
     riserThickness: { ...s.riserThickness },
@@ -441,6 +442,8 @@ function stairSame(label: string, arch: ArchicadRead): void {
   same(`${label}: unusedStairSlot`, stairTs(arch, 422), 422, input);
   const bodies = bodyInput(arch);
   for (const b of bodyTs(arch, 423)()) if ((b as unknown[]).length) bodiesWithOutput++;
+  for (const b of bodyTs(arch, 419)()) if ((b as unknown[]).length) stringersWithOutput++;
+  same(`${label}: flightStringerBodies`, bodyTs(arch, 419), 419, bodies);
   same(`${label}: stairPartBodies`, bodyTs(arch, 423), 423, bodies);
   same(`${label}: stairPartAngle`, bodyTs(arch, 424), 424, input);
 }
@@ -476,10 +479,10 @@ function bodyInput(arch: ArchicadRead, all = true): unknown {
 }
 
 /** The TypeScript's stairPartBodies (423) or stairPartAngle (424) for the parts `bodyInput` asks about. */
-function bodyTs(arch: ArchicadRead, op: 423 | 424, all = true): () => unknown[] {
+function bodyTs(arch: ArchicadRead, op: 419 | 423 | 424, all = true): () => unknown[] {
   return () =>
     (all ? arch.libparts.objects : arch.libparts.objects.filter((o) => o.owner?.kind === "stair part")).map((p) =>
-      op === 423 ? stairPartBodies(arch, p) : stairPartAngle(arch, p),
+      op === 419 ? flightStringerBodies(arch, p) : op === 423 ? stairPartBodies(arch, p) : stairPartAngle(arch, p),
     );
 }
 
@@ -505,6 +508,7 @@ const STAIR_FILES = [
   join(homedir(), "Desktop/openvwx-scratch/osarch-1205/archicad-files/dl/graphisoft/hillside_ac27.pla"),
 ].filter((p, i, all) => all.indexOf(p) === i && existsSync(p));
 let bodiesWithOutput = 0;
+let stringersWithOutput = 0;
 let stairSampleFiles = 0;
 let stairSampleParts = 0;
 let stairLargest = { path: "", size: 0 };
@@ -602,6 +606,26 @@ function madeRead(seq: number, n: number, weird: boolean): ArchicadRead {
     treads: treadGuids,
     risers: riserGuids,
     structures,
+    // the first stringer is a straight flight's from its first tread to its last, cut in every way (STRINGER_CUT)
+    ...(n > 1
+      ? {
+          stringers: {
+            [structures[0]]: {
+              side: seq % 2 ? 1 : -1,
+              from: { x: -0.5, y: -0.3 * (seq % 3) },
+              to: { x: -0.5, y: 0.25 * n },
+              first: treadGuids[0],
+              last: treadGuids[n - 1],
+              thickness: val(weird, 0.2),
+              width: val(weird, 0.05),
+              offset: 0.02 * (seq % 2),
+              start: [0, 1, 6, 12][seq % 4],
+              end: [4, 0, 1, 7][(seq >> 1) % 4],
+              drop: 0.1 * (seq % 2),
+            },
+          },
+        }
+      : {}),
     ...(stairRng() < 0.5 ? {} : { treadOutlines: outlines }),
     treadThickness: Object.fromEntries(treadGuids.filter((_, k) => k % 2 === 0).map((g) => [g, 0.05])),
     riserThickness: Object.fromEntries(riserGuids.filter((_, k) => k % 3 === 0).map((g) => [g, 0.01])),
@@ -645,6 +669,7 @@ madeCases.forEach(([n, weird], i) => stairSame(`made-up ${n} risers${weird ? " (
 const stairDiffs = firstDiff;
 check(stairDiffs === "", `componentGlobals, componentAngle, unusedStairSlot, stairPartBodies and stairPartAngle: the module gives the TypeScript's answers to the bit${stairDiffs ? ` (${stairDiffs})` : ""}`);
 check(bodiesWithOutput > 0, `stair parts with bodies (the samples and the made-up stairs): ${bodiesWithOutput}`);
+check(stringersWithOutput > 0, `flight stringers with bodies (the samples and the made-up stairs): ${stringersWithOutput}`);
 console.log(`  compared ${compared} so far (handed over to TypeScript: ${handedOver})`);
 
 // the stair timing: the largest project with stairs, the TypeScript and the module, warm, the copy in and out included

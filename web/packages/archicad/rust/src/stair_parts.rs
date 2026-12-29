@@ -9,7 +9,7 @@
 //! from component_globals.rs (the stairs, the placed parts with their library part and parameters, the materials).
 
 use crate::bodies::V3;
-use crate::component_globals::{component_angle, component_globals, read_of, Out, Placed, Read};
+use crate::component_globals::{component_angle, component_globals, read_of, stringer_band, Out, Placed, Read};
 use crate::gdl::polygon::triangulate;
 use rodeo_format::{js, Obj, Value};
 
@@ -18,9 +18,6 @@ const STAIR_TREAD: &str = "67D5BED0-B0D1-4A6B-8B1A-F96539D4715D";
 const STAIR_RISER: &str = "0E7556FF-E931-4E29-A31B-0FF0DFA71CDF";
 const STAIR_STRUCTURE: &str = "C49562BE-4476-4E27-972E-43873A9CC930";
 const STAIR_BEAM: &str = "F938E33A-329D-4A36-BE3E-85E126820996";
-
-/// A tread or riser thinner than this is taken as the file's placeholder for "the default" (THINNEST).
-const THINNEST: f64 = 0.005;
 
 /// A face of any number of corners (a quad in hexa, a triangle in the prism).
 type Face = Vec<V3>;
@@ -123,6 +120,32 @@ fn param(part: &Placed, name: &str) -> Option<f64> {
     part.params.iter().find(|(n, _)| crate::jsx::lower_str(&n) == want).and_then(|(_, v)| *v)
 }
 
+/// beamSurface(read, part): a stringer's or beam's own surface, else its building material's.
+fn beam_surface(read: &Read, part: &Placed) -> Option<f64> {
+    match param(part, "matBeamLeft") {
+        Some(s) if s > 0.0 => Some(s),
+        _ => param(part, "bmatBeam").and_then(|b| surface_of(read, b)),
+    }
+}
+
+/// flightStringerBodies(read, part): the body of a straight flight's stringer, from its own records, in its frame; none for
+/// any other part.
+pub fn flight_stringer_bodies(read: &Read, part: &Placed) -> Vec<Value> {
+    let Some(band) = stringer_band(read, part) else { return Vec::new() };
+    let turn = stair_part_angle(read, part);
+    let (c, sn) = (js::cos(turn), js::sin(turn));
+    let into = |x: f64, y: f64| -> [f64; 2] { [c * x + sn * y, -sn * x + c * y] };
+    let [ax, ay] = into(band.at.x, band.at.y);
+    let [dx, dy] = into(band.dir.x, band.dir.y);
+    // the outline stands in the plane along the flight and up; the prism's third axis is to the flight's right
+    let (w0, w1) = if band.side > 0.0 { (-band.width, 0.0) } else { (0.0, band.width) };
+    let faces = prism(&band.outline, w0, w1)
+        .into_iter()
+        .map(|f| f.into_iter().map(|[s, z, w]| -> V3 { [ax + dx * s + dy * w, ay + dy * s - dx * w, z] }).collect())
+        .collect();
+    solid(faces, beam_surface(read, part))
+}
+
 /// stairPartBodies(read, part): the bodies of a tread, riser or stringer part, in its frame; none when the part is none
 /// of these or its stair gives it nothing.
 pub fn stair_part_bodies(read: &Read, part: &Placed) -> Vec<Value> {
@@ -146,11 +169,7 @@ pub fn stair_part_bodies(read: &Read, part: &Placed) -> Vec<Value> {
                     [v.first().copied().unwrap_or(f64::NAN), v.get(1).copied().unwrap_or(f64::NAN)]
                 })
                 .collect();
-            // a thickness under THINNEST is the file's placeholder (Archicad's built-in treads give 1e-160): 4 cm
-            let mut th = global_num(&g, "TREAD_THICKNESS").unwrap_or(0.04);
-            if !(th >= THINNEST) {
-                th = 0.04;
-            }
+            let th = global_num(&g, "TREAD_THICKNESS").unwrap_or(0.04);
             return solid(prism(&outline, -th, 0.0), material);
         }
     }
@@ -160,10 +179,7 @@ pub fn stair_part_bodies(read: &Read, part: &Placed) -> Vec<Value> {
             if rows >= 2 {
                 let data = data.nums().unwrap_or_default();
                 let h = global_num(&g, "RISER_HEIGHT").unwrap_or(0.0);
-                let mut t = global_num(&g, "RISER_THICKNESS").unwrap_or(0.0);
-                if !(t >= THINNEST) {
-                    t = 0.02;
-                }
+                let t = global_num(&g, "RISER_THICKNESS").unwrap_or(0.02);
                 if !(h > 0.0) {
                     return Vec::new();
                 }
@@ -185,11 +201,7 @@ pub fn stair_part_bodies(read: &Read, part: &Placed) -> Vec<Value> {
                 // a stringer's width, or a beam's (its top flange's)
                 let w = js::max(param(part, "ac_stairStructureWidth").unwrap_or(param(part, "wBeamTop").unwrap_or(0.05)), 0.001);
                 let depth = js::max(param(part, "ac_stairStructureThickness").unwrap_or(0.2), 0.001);
-                let surface = param(part, "matBeamLeft");
-                let mat = match surface {
-                    Some(s) if s > 0.0 => Some(s),
-                    _ => param(part, "bmatBeam").and_then(|b| surface_of(read, b)),
-                };
+                let mat = beam_surface(read, part);
                 let mut pts: Vec<V3> = Vec::new();
                 for r in 1..=rows {
                     let v = row(&data, cols, r);
@@ -232,8 +244,9 @@ pub fn stair_part_angle(read: &Read, part: &Placed) -> f64 {
     component_angle(read, part).unwrap_or(part.angle)
 }
 
-/// The probe operations (423 and 424, routed by host_inputs.rs). Each input is {read, parts} as component_globals.rs's
-/// probe, with each placed part's lib and params; 423 gives one list of bodies per part, 424 one angle per part.
+/// The probe operations (419, 423 and 424, routed by host_inputs.rs). Each input is {read, parts} as component_globals.rs's
+/// probe, with each placed part's lib and params; 423 gives one list of bodies per part (stairPartBodies), 419 too
+/// (flightStringerBodies), 424 one angle per part.
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     let read_v = input.get("read");
     let indices = input.get("parts").nums().unwrap_or_default();
@@ -249,6 +262,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     let parts: Vec<&Placed> = indices.iter().map(|&i| &read.objects[i as usize]).collect();
     Ok(match op {
         423 => Value::Arr(parts.iter().map(|p| Value::Arr(stair_part_bodies(&read, p))).collect()),
+        419 => Value::Arr(parts.iter().map(|p| Value::Arr(flight_stringer_bodies(&read, p))).collect()),
         424 => Value::Arr(parts.iter().map(|p| Value::Num(stair_part_angle(&read, p))).collect()),
         _ => return Err(format!("no operation {op}")),
     })

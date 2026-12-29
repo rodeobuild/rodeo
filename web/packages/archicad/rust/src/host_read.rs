@@ -315,8 +315,8 @@ impl OrNull for Tree {
     }
 }
 
-/// hostRead's stairPick: a stair's placement, step lines, treads, risers and structures (the GUIDs, as text), tread outlines
-/// and thicknesses.
+/// hostRead's stairPick: a stair's placement, step lines, treads, risers and structures (the GUIDs, as text), stringers,
+/// tread outlines and thicknesses.
 fn stair_pick(s: &Tree) -> Tree {
     let pl = s.get("placement");
     let placement = if truthy(pl) { Obj::new().set("origin", coords(pl.get("origin"), &["x", "y", "z"])).set("matrix", nums_tree(pl.get("matrix"))).into() } else { Tree::Null };
@@ -339,6 +339,7 @@ fn stair_pick(s: &Tree) -> Tree {
         .set("treads", Tree::Arr(arr(s.get("treads")).to_vec()))
         .set("risers", Tree::Arr(arr(s.get("risers")).to_vec()))
         .set("structures", Tree::Arr(arr(s.get("structures")).to_vec()))
+        .set("stringers", s.get("stringers").clone())
         .set("treadOutlines", tread_outlines)
         .set("treadThickness", spread(s.get("treadThickness")))
         .set("riserThickness", spread(s.get("riserThickness")))

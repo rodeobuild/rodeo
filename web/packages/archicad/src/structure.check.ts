@@ -114,6 +114,9 @@ function element(o: Out, v: Version, block: Out | null, strings: string[], layer
   o.u8(...post.bytes);
 }
 
+/** A railing part's data: the element header, five bytes, an empty string, its ID, five bytes, then its numbers. */
+const railingPart = (v: Version, id: string, ...numbers: number[]) => (o: Out): void => element(o, v, null, [], 7, 0, new Out().zeros(5).str("").str(id).zeros(5).f64(...numbers).zeros(8));
+
 const objects = new Map<string, ArchicadObject[]>();
 function add(cls: string, guid: string, data: Uint8Array): void {
   let list = objects.get(cls);
@@ -405,6 +408,51 @@ const STAIR2 = g();
   );
 }
 
+// ---- a stair's parts: their sizes wherever their IDs end, its settings copies, a part turned off, a straight stringer ----
+
+const STAIR3 = { guid: g(), treads: [g(), g()], risers: [g(), g()], copies: [g(), g()], stringer: g(), stepped: g() };
+{
+  const { guid, treads: [low, high], risers, copies, stringer, stepped } = STAIR3;
+  const [path, start, end] = [g(), g(), g()];
+  const PARTS = "4f505257f29fb34bbbd8e819208d5716";
+  /** A stair part's data: the element header, its ID, 0 and two u32s, the word that is 1 when it is turned off, then `post`. */
+  const part = (v: Version, id: string, off: boolean, post: Out) => (o: Out): void => element(o, v, null, [id], 6, 0, new Out().u8(0).u32(4).u32(5).u32(off ? 1 : 0).u8(...post.bytes).zeros(40));
+  add(
+    CLASS.stair,
+    guid,
+    payload(CLASS.stair, 28, (o) => element(o, 28, null, ["S-3"], 6, 0, new Out().zeros(40).f64(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1).zeros(8)), [
+      [0x12, LINK.floor, [FLOOR]],
+      [0x01, PARTS, [low, high, ...risers]],
+      [0x11, "8dd2ed316fa43a4cae73aa5f3ef32ea3", [copies[0]]],
+      [0x11, "e3f6c1b26ee9f747b5dd83777e922c9f", [copies[1]]],
+      [0x01, LINK.leftStringers, [stringer]],
+      [0x01, LINK.rightStringers, [stepped]],
+    ]),
+  );
+  // a long ID, no ID, and one after 28's block; TREAD_THICKNESS stands 13 bytes after each
+  add(CLASS.tread, low, payload(CLASS.tread, 27, part(27, "TREAD OF THE LOWER FLIGHT - 001", false, new Out().f64(0.05))));
+  add(CLASS.tread, high, payload(CLASS.tread, 28, part(28, "", false, new Out().f64(0.06))));
+  add(CLASS.tread, copies[0], payload(CLASS.tread, 27, part(27, "T-3", false, new Out().f64(0.04))));
+  risers.forEach((r, i) => add(CLASS.riser, r, payload(CLASS.riser, 28, part(28, `R-${i}`, i === 1, new Out().u32(2).f64(0.01, 0, 1.25)))));
+  const band = (kind: number): Out => new Out().u8(1, 2).u32(20).u32(kind).f64(0.152, 0.1, 0.05, 0.02).u32(0);
+  const ends: L[] = [
+    [0x12, LINK.stringerFirstTread, [low]],
+    [0x12, LINK.stringerLastTread, [high]],
+    [0x11, LINK.stringerPath, [path]],
+    [0x11, LINK.stringerStart, [start]],
+    [0x11, LINK.stringerEnd, [end]],
+  ];
+  add(CLASS.stairStructure, stringer, payload(CLASS.stairStructure, 28, part(28, "STR-1", false, band(2)), ends));
+  add(CLASS.stairStructure, stepped, payload(CLASS.stairStructure, 28, part(28, "STR-2", false, band(0)), ends));
+  add(CLASS.stairStructure, copies[1], payload(CLASS.stairStructure, 28, part(28, "STR-3", false, band(2)), ends));
+  // the section starts at 39 of a payload with no class chain: a path's polyline record 13 bytes in, an end's cut 18 bytes in
+  const line = [0, 0.3, 0, 0, 0, -3];
+  add(CLASS.stringerPath, path, payload(CLASS.stringerPath, null, (o) => o.u8(1, 1).zeros(11).u8(3, 0, 0x39, 0).f64(0, -3, 0, 0.3).u32(line.length / 2).zeros(24).f64(...line).zeros(16)));
+  const cut = (type: number, drop: number) => (o: Out): void => void o.u8(1, 0, 0x82, 0, 3, 0, 0, 0).u32(9).u8(1, 2).u32(64).u32(type).f64(0, drop).zeros(16);
+  add(CLASS.stringerEnd, start, payload(CLASS.stringerEnd, null, cut(1, 0.125)));
+  add(CLASS.stringerEnd, end, payload(CLASS.stringerEnd, null, cut(4, 0)));
+}
+
 // ---- a railing: placement, two stored nodes, one attached to another element and one to a slab's edge ----------
 
 const RAILING = g();
@@ -423,10 +471,11 @@ const HOST_SLAB = g();
       [0x01, "4f505257f29fb34bbbd8e819208d5716", [segment]],
     ]),
   );
-  // a segment, a rail and a top rail: each one's height is the f64 5 bytes after its ID string (the top rail's 0: at its segment's)
-  add(CLASS.railingSegment, segment, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 001").zeros(5).f64(1.1, 0.05).zeros(8), [[0x01, "4f505257f29fb34bbbd8e819208d5716", [rail, toprail]]]));
-  add(CLASS.rail, rail, payload(CLASS.rail, 27, (o) => o.zeros(12).str("RAIL - 001").zeros(5).f64(0.35).zeros(8)));
-  add(CLASS.toprail, toprail, payload(CLASS.toprail, 27, (o) => o.zeros(12).str("TOPRAIL - 001").zeros(5).f64(0).zeros(8)));
+  // a segment, a rail and a top rail: each one's height is the f64 5 bytes after its ID string (the top rail's 0: at its segment's);
+  // Archicad 28 and later keep a block before the header, so the ID stands further on
+  add(CLASS.railingSegment, segment, payload(CLASS.railingSegment, 28, railingPart(28, "RAILING SEGMENT - 001", 1.1, 0.05), [[0x01, "4f505257f29fb34bbbd8e819208d5716", [rail, toprail]]]));
+  add(CLASS.rail, rail, payload(CLASS.rail, 27, railingPart(27, "RAIL - 001", 0.35)));
+  add(CLASS.toprail, toprail, payload(CLASS.toprail, 27, railingPart(27, "TOPRAIL - 001", 0)));
   nodes.forEach((n, i) => add(CLASS.railingNode, n, payload(CLASS.railingNode, 27, (o) => o.zeros(8), [[0x11, LINK.nodeVertex, [vertices[i]]], [0x12, LINK.railingNodes, [RAILING]]])));
   add(CLASS.railingVertex, vertices[0], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(1, 2, 0)));
   add(CLASS.railingVertex, vertices[1], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(5, 2, 0.1)));
@@ -478,10 +527,10 @@ const RAILING_2 = { nodes: [g(), g(), g(), g()], segments: [g(), g(), g()], rail
       [0x01, SEGMENTS, [second, leadIn, first]],
     ]),
   );
-  add(CLASS.railingSegment, first, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 002").zeros(5).f64(0.9).zeros(8), [[0x01, SEGMENTS, [rail]]]));
-  add(CLASS.railingSegment, second, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 003").zeros(5).f64(1.2).zeros(8)));
-  add(CLASS.railingSegment, leadIn, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 001").zeros(5).f64(1).zeros(8), [[0x01, SEGMENTS, [post]]]));
-  add(CLASS.rail, rail, payload(CLASS.rail, 27, (o) => o.zeros(12).str("RAIL - 002").zeros(5).f64(0).zeros(8)));
+  add(CLASS.railingSegment, first, payload(CLASS.railingSegment, 27, railingPart(27, "RAILING SEGMENT - 002", 0.9), [[0x01, SEGMENTS, [rail]]]));
+  add(CLASS.railingSegment, second, payload(CLASS.railingSegment, 28, railingPart(28, "RAILING SEGMENT - 003", 1.2)));
+  add(CLASS.railingSegment, leadIn, payload(CLASS.railingSegment, 28, railingPart(28, "RAILING SEGMENT - 001", 1), [[0x01, SEGMENTS, [post]]]));
+  add(CLASS.rail, rail, payload(CLASS.rail, 27, railingPart(27, "RAIL - 002", 0)));
   add(CLASS.railingPost, post, payload(CLASS.railingPost, 27, (o) => o.zeros(8)));
   const starts = [null, first, second, null];
   nodes.forEach((n, i) => add(CLASS.railingNode, n, payload(CLASS.railingNode, 27, (o) => o.zeros(8), [[0x11, LINK.nodeVertex, [vertices[i]]], ...(starts[i] ? [[0x11, SEGMENT_START, [starts[i]!]] as L] : [])])));
@@ -645,6 +694,17 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
       near(s2.treadOutlines[0][3].y, 1.3) &&
       s2.treadOutlines[1] === null,
     "stair: a falling step line read from its ends, not its box; the tread polygon from line to line from the scheme",
+  );
+  const s3 = r.stairs.find((x) => x.id === "S-3");
+  check(
+    !!s3 && near(s3.treadThickness[STAIR3.treads[0]], 0.05) && near(s3.treadThickness[STAIR3.treads[1]], 0.06) && near(s3.riserThickness[STAIR3.risers[0]], 0.01) && near(s3.riserSlant[STAIR3.risers[0]], 1.25),
+    "stair: its treads' and risers' sizes read after their IDs, whatever their length, in a file of Archicad 28 too",
+  );
+  check(s3?.unusedParts?.join() === [STAIR3.copies[0], STAIR3.risers[1], STAIR3.copies[1]].join() && s?.unusedParts === undefined, "stair: its settings copies and the riser turned off are named as parts that aren't drawn");
+  const band = s3?.stringers?.[STAIR3.stringer];
+  check(
+    !!band && Object.keys(s3!.stringers!).length === 1 && band.side === 1 && near(band.from.y, 0.3) && near(band.to.y, -3) && band.first === STAIR3.treads[0] && band.last === STAIR3.treads[1] && near(band.thickness, 0.152) && near(band.width, 0.05) && near(band.offset, 0.02) && band.start === 1 && band.end === 4 && near(band.drop, 0.125),
+    "stair: a straight stringer's side, path, section and the cuts of its two ends; not a stepped one, nor a settings copy",
   );
   const rl = r.railings[0];
   check(

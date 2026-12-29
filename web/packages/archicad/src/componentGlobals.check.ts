@@ -15,6 +15,7 @@ import { componentAngle, componentGlobals } from "./componentGlobals.ts";
 import { ARCHICAD_CLASSES, decodeArchicad, type ArchicadRead } from "./read.ts";
 import type { PlacedObject } from "./libparts.ts";
 import { readObjects, type ArchicadObject } from "./objects.ts";
+import { flightStringerBodies, stairPartAngle } from "./stairParts.ts";
 import { STRUCTURE_CLASSES } from "./structure.ts";
 
 /** The distance from p to the segment a b. */
@@ -95,6 +96,48 @@ const g0 = componentGlobals(synthetic, placeholder);
 check(g0 !== null && rowsOf(g0.get("STAIR_TREAD_GEOMETRY")).every((p) => p[0] === 0 && p[1] === 0), "a tread off the step lines is a one-point placeholder");
 const other = componentGlobals(synthetic, { ...onLine, owner: { kind: "rail", guid: "x" } } as unknown as PlacedObject);
 check(other === null, "a part not owned by a stair part gets nothing");
+
+// a straight flight's stringer, with the numbers of Jooste House's "STAIR - 001" (ten treads 0.3 m apart and 0.15 m up, a
+// band 0.152 m deep and 0.05 m thick whose path runs from 0.3 m before the first tread to 0.3 m past the last): Archicad's
+// own sections and elevations draw it from -4.5 to -3 m, 3.3 m long, its head 0.152 m deep and level with the last tread
+{
+  const flight = Array.from({ length: 10 }, (_, k) => ({ a: local(-0.5, 0.3 * k), b: local(0.5, 0.3 * k) }));
+  const treads = flight.map((_, k) => `f${k}`);
+  const planOf = (p: { x: number; y: number }) => ({ x: origin.x + matrix[0] * p.x + matrix[3] * p.y, y: origin.y + matrix[1] * p.x + matrix[4] * p.y });
+  const placed = (guid: string, x: number, y: number, z: number): PlacedObject => ({ ...onLine, guid: `p${guid}`, position: { ...planOf(local(x, y)), z }, params: [{ name: "matBeamLeft", value: 7 }], owner: { kind: "stair part", guid } }) as unknown as PlacedObject;
+  const band = { side: 1, from: local(-0.5, -0.3), to: local(-0.5, 3), first: "f0", last: "f9", thickness: 0.152, width: 0.05, offset: 0, start: 1, end: 4, drop: 0 };
+  const readOf = (stringer: object): ArchicadRead =>
+    ({
+      structure: { stairs: [{ ...stair, stepLines: flight, treads, structures: ["b0"], treadThickness: {}, stringers: { b0: { ...band, ...stringer } } }] },
+      libparts: { objects: [...treads.map((g, k) => placed(g, 0, 0.3 * k, -4.35 + 0.15 * k)), placed("b0", 0, 0, -4.35)] },
+      attributes: { buildingMaterials: [] },
+    }) as unknown as ArchicadRead;
+  /** A stringer's body in the stair's local plan (x across, y along the flight) at its real height. */
+  const drawn = (stringer: object): { pts: number[][]; box: number[][]; material: number } | null => {
+    const read = readOf(stringer);
+    const part = read.libparts.objects[10];
+    const bodies = flightStringerBodies(read, part);
+    if (bodies.length !== 1 || !bodies[0].closed) return null;
+    const turn = stairPartAngle(read, part);
+    const pts = bodies[0].faces.flatMap((f) =>
+      f.pts.map(([x, y, z]) => {
+        const px = part.position.x + Math.cos(turn) * x - Math.sin(turn) * y - origin.x;
+        const py = part.position.y + Math.sin(turn) * x + Math.cos(turn) * y - origin.y;
+        return [matrix[0] * px + matrix[1] * py, matrix[3] * px + matrix[4] * py, z + part.position.z];
+      }),
+    );
+    return { pts, box: [0, 1, 2].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]), material: bodies[0].faces[0].material };
+  };
+  const at = (d: ReturnType<typeof drawn>, y: number): number[] => [...new Set((d?.pts ?? []).filter((p) => near(p[1], y, 1e-6)).map((p) => Math.round(p[2] * 1e4) / 1e4))].sort((p, q) => p - q);
+  const boxIs = (d: ReturnType<typeof drawn>, want: number[]): boolean => !!d && d.box.flat().every((v, i) => near(v, want[i], 1e-6));
+  const left = drawn({});
+  check(boxIs(left, [-0.55, -0.5, -0.3, 3, -4.5, -3]) && left?.material === 7, `a left stringer stands outside its path, from the floor to its last tread, in its own surface (${left?.box.flat().map((v) => v.toFixed(3)).join(" ")})`);
+  check(at(left, 3).join() === "-3.152,-3", `its head runs level to its path's end, as deep as the band (${at(left, 3).join(" ")})`);
+  check(boxIs(drawn({ side: -1, from: local(0.5, -0.3), to: local(0.5, 3) }), [0.5, 0.55, -0.3, 3, -4.5, -3]), "a right one stands outside its own side");
+  // Hillside House's: the foot stands upright on the floor from the path's start, as deep as the band, the drop below it
+  const upright = drawn({ from: local(-0.5, 0), offset: 0.02, start: 6, drop: 0.13 });
+  check(boxIs(upright, [-0.55, -0.5, 0, 3, -4.63, -3]) && at(upright, 0.152)[0] === -4.63, `an upright foot stands on the floor less its drop (${upright?.box.flat().map((v) => v.toFixed(3)).join(" ")})`);
+}
 
 // a winding stair's step lines widen up the flight: a riser standing on a line 1 m off its middle (more than a
 // step's run from any line's middle) still stands on that line, its front along it, and the stair's rise
