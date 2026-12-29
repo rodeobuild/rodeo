@@ -4,7 +4,7 @@
 // A wall that goes up into its roof by its own priority, and barely stands out of it, is cut where it stops in the roof, and the
 // roof is cut round it, so no face of one lies in a face of the other. A wall whose end runs past its roof's edge under the next
 // roof is cut there; one that runs out past every roof is left whole. A wall that a hidden operator cuts by half a litre
-// is cut, and by a few cubic centimetres is left. A wall cropped to roofs (WallCrop) is cut to their planes, each over its stretch.
+// is cut, and by a few cubic centimetres is left. A sloping I-beam swept up through a wall takes away all that is over it. A wall cropped to roofs (WallCrop) is cut to their planes, each over its stretch.
 
 import { facesOf, flatFaces } from "@rodeo.build/format";
 import type { Body, BuildingObject, Wall } from "@rodeo.build/vwx/building";
@@ -57,7 +57,7 @@ interface MadeRoof {
   hidden?: boolean;
 }
 /** Runs the stage on one wall and these roofs: `trims` names the roofs the wall is trimmed to, `cutters` the ones that cut it as solid operations. */
-function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], cutters: readonly string[] = [], wallPriority = 900, crops: readonly WallCrop[] = []) {
+function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], cutters: readonly string[] = [], wallPriority = 900, crops: readonly WallCrop[] = [], sweep = 0) {
   const objects: BuildingObject[] = roofs.map((r) => ({ storey: 0, category: r.hidden ? 1 : 0, name: r.guid, type: "", properties: {}, bodies: [r.body] }));
   const walls = [wall];
   const setup = {
@@ -83,7 +83,7 @@ function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], c
       roofs: roofs.map((r) => ({ guid: r.guid, structure: "basic", buildingMaterial: 2, thickness: r.thickness / 1000, slope: r.slope })),
     },
     solidOperations: {
-      operations: cutters.map((c) => ({ guid: `o-${c}`, target: "wall", operator: c, kind: "subtract", sweep: 0 })),
+      operations: cutters.map((c) => ({ guid: `o-${c}`, target: "wall", operator: c, kind: "subtract", sweep })),
       trims: trims.map((roof) => ({ guid: `t-${roof}`, target: "wall", roof, keep: "under" })),
       problems: 0,
     },
@@ -123,6 +123,28 @@ const wallOf = (x0: number, x1: number, thickness: number, height: number): Wall
   const r = run(wallOf(0, 1000, 100, 2500), [cutter(5)], [], ["cut"]);
   check(!r.whole && r.wall !== null && near(r.wall.top, 2495, 0.01), `half a litre cut off a wall shows (top ${r.wall?.top})`);
   check(run(wallOf(0, 1000, 100, 2500), [cutter(0.05)], [], ["cut"]).whole, "5 cm³ cut off it doesn't: it stays a wall");
+}
+
+// a hidden I-beam (200 wide and high, flanges and web 10 thick) rising 1 in 10 over 2 m along a wall 100 thick, whose foot stands
+// between its flanges: swept up, it takes away all of the wall over its underside. Its sloping end joins the undersides of both
+// its flanges, so what is swept lies over itself
+{
+  const section: [number, number][] = [[-100, -100], [100, -100], [100, -90], [5, -90], [5, 90], [100, 90], [100, 100], [-100, 100], [-100, 90], [-5, 90], [-5, -90], [-100, -90]];
+  const cos = 1 / Math.sqrt(1.01);
+  const sin = cos / 10;
+  const at = ([y, z]: [number, number], x: number): P => [x - sin * z, y, x / 10 + cos * z];
+  const low = section.map((p) => at(p, 0));
+  const high = section.map((p) => at(p, 2000));
+  const faces = [[...low].reverse(), high, ...section.map((_, i) => [low[i]!, low[(i + 1) % 12]!, high[(i + 1) % 12]!, high[i]!])];
+  const beam: MadeRoof = { guid: "beam", body: { ...flatFaces(faces.map((f) => f.flat())) }, thickness: 200, slope: 0, hidden: true };
+  const over = { ...wallOf(0, 3000, 100, 2000), bottom: 50 } as Wall;
+  const r = run(over, [beam], [], ["beam"], 900, [], 1);
+  // the sweep reaches as far as the high end's lowest corner, at 2000 + 100 sin; its underside comes up past the wall's foot 100 sin +
+  // 10 (50 + 100 cos) along, and leaves a wedge of the wall under it from there on
+  const end = 2000 + 100 * sin;
+  const wedge = end - (100 * sin + 10 * (50 + 100 * cos));
+  const left = ((3000 - end) * 2000 + (wedge * wedge) / 20) * 100;
+  check(!r.whole && r.wall !== null && near(r.wall.volume / 1e6, left / 1e6, 0.1), `a sloping I-beam swept up takes away the wall over it (${r.wall && (r.wall.volume / 1e6).toFixed(2)} of 600 l left, ${(left / 1e6).toFixed(2)} wanted)`);
 }
 
 // a wall 10 m long and 200 thick cropped to two roofs that meet over x 4000, at 45 degrees: its gable, 5 high at the ridge

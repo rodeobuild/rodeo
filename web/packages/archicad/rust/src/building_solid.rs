@@ -15,7 +15,7 @@ use crate::wall_joints::{cut_face, Joint, JointCut};
 use rodeo_format::{js, Obj, Value};
 use rodeo_vwx::wall_cut3d::{Frame, Opening};
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Corners this near (mm) are one where a solid's triangles are turned to face outward (csg's outward).
 pub(crate) const WELD_MM: f64 = 0.01;
@@ -839,7 +839,6 @@ pub(crate) fn closed_solid(tris: &[f64]) -> bool {
     total > 0.0 && js::hypot3(sx, sy, sz) < 0.01 * total
 }
 
-/// A wall's own solid: its box from its foot to its top along its centreline, its outlined holes through it (cutOuts).
 /// endedFaces(w, len, u, n): the faces of a wall whose ends other walls cut: its two faces, and between them a face for each
 /// side of its outline.
 fn ended_faces(w: &Value, len: f64, u: (f64, f64), n: (f64, f64)) -> Vec<Vec<f64>> {
@@ -893,6 +892,7 @@ fn ended_faces(w: &Value, len: f64, u: (f64, f64), n: (f64, f64)) -> Vec<Vec<f64
     faces
 }
 
+/// A wall's own solid: its box from its foot to its top along its centreline, its outlined holes through it (cutOuts).
 fn wall_solid(w: &Value) -> Vec<f64> {
     let (sx, sy) = (field(w.get("start"), "x"), field(w.get("start"), "y"));
     let (ex, ey) = (field(w.get("end"), "x"), field(w.get("end"), "y"));
@@ -942,9 +942,90 @@ fn slab_solid(s: &Value) -> Vec<f64> {
     outward(&faces_to_triangles(&flat_prism(&points_of(s.get("outline")), &holes, bottom, bottom + field(s, "thickness"))), WELD_MM)
 }
 
+/// Whether two triangles, seen straight down, lie over each other by more than WELD_MM.
+fn over_each_other(a: &[f64; 9], b: &[f64; 9]) -> bool {
+    for (p, q) in [(a, b), (b, a)] {
+        for k in 0..3 {
+            let m = (k + 1) % 3;
+            let (nx, ny) = (p[3 * k + 1] - p[3 * m + 1], p[3 * m] - p[3 * k]);
+            let len = (nx * nx + ny * ny).sqrt();
+            if !(len > 0.0) {
+                continue;
+            }
+            let along = |t: &[f64; 9], i: usize| (t[3 * i] * nx + t[3 * i + 1] * ny) / len;
+            let (p0, p1, p2, q0, q1, q2) = (along(p, 0), along(p, 1), along(p, 2), along(q, 0), along(q, 1), along(q, 2));
+            let one = js::max(js::max(p0, p1), p2) - js::min(js::min(q0, q1), q2);
+            let other = js::max(js::max(q0, q1), q2) - js::min(js::min(p0, p1), p2);
+            if js::min(one, other) <= WELD_MM {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A piece's faces in groups that lie clear of each other seen straight down, each in the piece's order: one group for most.
+/// A piece that lies over itself (the undersides of a sloping I-beam's flanges, joined by its sloping end) would be swept as
+/// a solid that goes through itself, which the csg can't cut with.
+fn clear_of_itself(faces: &[[f64; 9]], piece: &[usize]) -> Vec<Vec<usize>> {
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    let boxes: Vec<[f64; 4]> = piece
+        .iter()
+        .map(|&i| {
+            let t = &faces[i];
+            let b = [js::min(js::min(t[0], t[3]), t[6]), js::min(js::min(t[1], t[4]), t[7]), js::max(js::max(t[0], t[3]), t[6]), js::max(js::max(t[1], t[4]), t[7])];
+            for k in 0..2 {
+                lo[k] = js::min(lo[k], b[k]);
+                hi[k] = js::max(hi[k], b[k + 2]);
+            }
+            b
+        })
+        .collect();
+    // only faces in the same cells of a grid over the piece are compared
+    let cells = js::min(64.0, (piece.len() as f64).sqrt().ceil());
+    let cell = |v: f64, k: usize| -> f64 {
+        let span = hi[k] - lo[k];
+        let span = if span == 0.0 || span.is_nan() { 1.0 } else { span };
+        js::min(cells - 1.0, js::max(0.0, (((v - lo[k]) / span) * cells).floor()))
+    };
+    let mut out = Vec::new();
+    let mut left: Vec<usize> = (0..piece.len()).collect();
+    while !left.is_empty() {
+        let mut group = Vec::new();
+        let mut rest = Vec::new();
+        let mut grid: HashMap<usize, Vec<usize>> = HashMap::new();
+        for at in left {
+            let b = &boxes[at];
+            let mut spots = Vec::new();
+            let mut x = cell(b[0], 0);
+            while x <= cell(b[2], 0) {
+                let mut y = cell(b[1], 1);
+                while y <= cell(b[3], 1) {
+                    spots.push((x * cells + y) as usize);
+                    y += 1.0;
+                }
+                x += 1.0;
+            }
+            let i = piece[at];
+            if spots.iter().any(|s| grid.get(s).is_some_and(|l| l.iter().any(|&j| over_each_other(&faces[i], &faces[j])))) {
+                rest.push(at);
+                continue;
+            }
+            group.push(i);
+            for s in spots {
+                grid.entry(s).or_default().push(i);
+            }
+        }
+        out.push(group);
+        left = rest;
+    }
+    out
+}
+
 /// A solid swept up (`dir` 1) to the height `far`, or down (-1) to it, as closed solids whose union is the sweep (building.ts's
 /// sweptSolids): each connected piece of its faces that face away from the sweep, its outer edges drawn straight to `far` and its
-/// copy there turned over. `open` (a surface, not a solid) takes every face that isn't upright, each turned to face away.
+/// copy there turned over (a piece that lies over itself in parts, clear_of_itself). `open` (a surface, not a solid) takes every face that isn't upright, each turned to face away.
 pub(crate) fn swept_solids(tris: &[f64], dir: f64, far: f64, open: bool) -> Vec<Vec<f64>> {
     // the faces that face away from the sweep, each turned that way
     let mut picked: Vec<[f64; 9]> = Vec::new();
@@ -1020,8 +1101,9 @@ pub(crate) fn swept_solids(tris: &[f64], dir: f64, far: f64, open: bool) -> Vec<
         pieces[slot_of_root[r]].push(i);
     }
     let mut out: Vec<Vec<f64>> = Vec::new();
-    for piece in pieces {
+    for piece in pieces.iter().flat_map(|p| clear_of_itself(&picked, p)) {
         let mut solid: Vec<f64> = Vec::new();
+        let own: HashSet<usize> = piece.iter().copied().collect();
         for &i in &piece {
             let t = picked[i];
             // the face, and its copy at `far` turned over
@@ -1029,7 +1111,8 @@ pub(crate) fn swept_solids(tris: &[f64], dir: f64, far: f64, open: bool) -> Vec<
             solid.extend_from_slice(&[t[0], t[1], far, t[6], t[7], far, t[3], t[4], far]);
             // a side no other face of the piece shares: a wall from it to `far`
             for k in 0..3 {
-                if sides_count(&sides, &side_at, side(corners[i][k], corners[i][(k + 1) % 3])) > 1 {
+                let shared = &sides[side_at[&side(corners[i][k], corners[i][(k + 1) % 3])]].1;
+                if shared.iter().filter(|j| own.contains(j)).count() > 1 {
                     continue;
                 }
                 let (ax, ay, az) = (t[3 * k], t[3 * k + 1], t[3 * k + 2]);
@@ -1041,11 +1124,6 @@ pub(crate) fn swept_solids(tris: &[f64], dir: f64, far: f64, open: bool) -> Vec<
         out.push(solid);
     }
     out
-}
-
-/// How many faces a side is shared by (the length of its list; 0 for none).
-fn sides_count(sides: &[(([u64; 3], [u64; 3]), Vec<usize>)], side_at: &HashMap<([u64; 3], [u64; 3]), usize>, s: ([u64; 3], [u64; 3])) -> usize {
-    side_at.get(&s).map_or(0, |&slot| sides[slot].1.len())
 }
 
 /// The root of `i` in the union-find (`root`), with its path compressed.

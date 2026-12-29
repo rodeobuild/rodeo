@@ -4787,10 +4787,71 @@ function slabSolid(s: Slab): ArrayLike<number> {
   return outward(facesToTriangles(flatPrism(s.outline, s.holes ?? [], s.bottom, s.bottom + s.thickness)), WELD_MM);
 }
 
+/** Whether two triangles, seen straight down, lie over each other by more than WELD_MM. */
+function overEachOther(a: readonly number[], b: readonly number[]): boolean {
+  for (const [p, q] of [[a, b], [b, a]] as const) {
+    for (let k = 0; k < 3; k++) {
+      const m = (k + 1) % 3;
+      const [nx, ny] = [p[3 * k + 1]! - p[3 * m + 1]!, p[3 * m]! - p[3 * k]!];
+      const len = Math.sqrt(nx * nx + ny * ny);
+      if (!(len > 0)) continue;
+      const along = (t: readonly number[], i: number): number => (t[3 * i]! * nx + t[3 * i + 1]! * ny) / len;
+      const [p0, p1, p2, q0, q1, q2] = [along(p, 0), along(p, 1), along(p, 2), along(q, 0), along(q, 1), along(q, 2)];
+      if (Math.min(Math.max(p0, p1, p2) - Math.min(q0, q1, q2), Math.max(q0, q1, q2) - Math.min(p0, p1, p2)) <= WELD_MM) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A piece's faces in groups that lie clear of each other seen straight down, each in the piece's order: one group for most.
+ * A piece that lies over itself (the undersides of a sloping I-beam's flanges, joined by its sloping end) would be swept as
+ * a solid that goes through itself, which the csg can't cut with.
+ */
+function clearOfItself(faces: readonly number[][], piece: readonly number[]): number[][] {
+  const lo = [Infinity, Infinity];
+  const hi = [-Infinity, -Infinity];
+  const boxes = new Map<number, number[]>();
+  for (const i of piece) {
+    const t = faces[i]!;
+    const b = [Math.min(t[0]!, t[3]!, t[6]!), Math.min(t[1]!, t[4]!, t[7]!), Math.max(t[0]!, t[3]!, t[6]!), Math.max(t[1]!, t[4]!, t[7]!)];
+    boxes.set(i, b);
+    for (let k = 0; k < 2; k++) {
+      lo[k] = Math.min(lo[k]!, b[k]!);
+      hi[k] = Math.max(hi[k]!, b[k + 2]!);
+    }
+  }
+  // only faces in the same cells of a grid over the piece are compared
+  const cells = Math.min(64, Math.ceil(Math.sqrt(piece.length)));
+  const cell = (v: number, k: number): number => Math.min(cells - 1, Math.max(0, Math.floor(((v - lo[k]!) / (hi[k]! - lo[k]! || 1)) * cells)));
+  const out: number[][] = [];
+  let left: readonly number[] = piece;
+  while (left.length) {
+    const group: number[] = [];
+    const rest: number[] = [];
+    const grid = new Map<number, number[]>();
+    for (const i of left) {
+      const b = boxes.get(i)!;
+      const spots: number[] = [];
+      for (let x = cell(b[0]!, 0); x <= cell(b[2]!, 0); x++) for (let y = cell(b[1]!, 1); y <= cell(b[3]!, 1); y++) spots.push(x * cells + y);
+      if (spots.some((s) => grid.get(s)?.some((j) => overEachOther(faces[i]!, faces[j]!)))) {
+        rest.push(i);
+        continue;
+      }
+      group.push(i);
+      for (const s of spots) (grid.get(s) ?? grid.set(s, []).get(s)!).push(i);
+    }
+    out.push(group);
+    left = rest;
+  }
+  return out;
+}
+
 /**
  * A solid swept up (`dir` 1) to the height `far`, or down (-1) to it, as closed solids whose union is the sweep: each
  * connected piece of its faces that face away from the sweep (its underside, for a sweep up), its outer edges drawn
- * straight to `far` and its copy there turned over. `open` (a surface, not a solid) takes every face that isn't upright,
+ * straight to `far` and its copy there turned over (a piece that lies over itself in parts, clearOfItself). `open` (a
+ * surface, not a solid) takes every face that isn't upright,
  * each turned to face away. Faces whose corners don't meet (a corner on another's side) are pieces of their own.
  */
 export function sweptSolids(tris: ArrayLike<number>, dir: 1 | -1, far: number, open: boolean): number[][] {
@@ -4824,15 +4885,16 @@ export function sweptSolids(tris: ArrayLike<number>, dir: 1 | -1, far: number, o
   const pieces = new Map<number, number[]>();
   picked.forEach((_, i) => (pieces.get(find(i)) ?? pieces.set(find(i), []).get(find(i))!).push(i));
   const out: number[][] = [];
-  for (const piece of pieces.values()) {
+  for (const piece of [...pieces.values()].flatMap((p) => clearOfItself(picked, p))) {
     const solid: number[] = [];
+    const own = new Set(piece);
     for (const i of piece) {
       const t = picked[i]!;
       // the face, and its copy at `far` turned over
       solid.push(...t, t[0]!, t[1]!, far, t[6]!, t[7]!, far, t[3]!, t[4]!, far);
       // a side no other face of the piece shares: a wall from it to `far`
       for (let k = 0; k < 3; k++) {
-        if (bySide.get(side(corners[i]![k]!, corners[i]![(k + 1) % 3]!))!.length > 1) continue;
+        if (bySide.get(side(corners[i]![k]!, corners[i]![(k + 1) % 3]!))!.filter((j) => own.has(j)).length > 1) continue;
         const [ax, ay, az] = [t[3 * k]!, t[3 * k + 1]!, t[3 * k + 2]!];
         const m = (k + 1) % 3;
         const [bx, by, bz] = [t[3 * m]!, t[3 * m + 1]!, t[3 * m + 2]!];
