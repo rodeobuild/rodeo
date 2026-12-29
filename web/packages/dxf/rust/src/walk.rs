@@ -38,7 +38,7 @@ use rodeo_format::{Key, Obj, Value};
 /// read.ts's MAX_COPIES: the most block copies a drawing may make.
 const MAX_COPIES: f64 = 10_000_000.0;
 /// read.ts's MAX_DEPTH: the deepest block nesting that is expanded.
-const MAX_DEPTH: f64 = 8.0;
+const MAX_DEPTH: f64 = 32.0;
 const BLACK: f64 = 0.0;
 const IDENTITY: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
 const IDENTITY3: Affine3 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -166,6 +166,8 @@ pub struct Walk<'a> {
     materials: &'a Ordered<Material>,
     sources: &'a Sources,
     open: Vec<String>,
+    /// read.ts's Place.inside: the blocks being expanded round the entries, so that a block placed inside itself is not expanded again
+    inside: Vec<String>,
     hidden: Ordered<()>,
     images: &'a Ordered<Vec<u8>>,
     missing: Ordered<()>,
@@ -272,6 +274,7 @@ impl<'a> Walk<'a> {
             materials: materials.unwrap_or_else(|| NO_MATERIALS.get_or_init(Ordered::default)),
             sources,
             open: Vec::new(),
+            inside: Vec::new(),
             hidden: Ordered::default(),
             images,
             missing: Ordered::default(),
@@ -1182,7 +1185,7 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
         Some(d) if !(d.overlay && !w.open.is_empty()) && !w.open.iter().any(|o| *o == name) => sources.get(&name).map(|f| &**f),
         _ => None,
     };
-    if (block.is_none() && file.is_none()) || place.depth >= MAX_DEPTH {
+    if (block.is_none() && file.is_none()) || place.depth >= MAX_DEPTH || w.inside.iter().any(|o| *o == name) {
         w.skip(if def.is_some() { "XREF" } else { &e.kind });
         return Ok(());
     }
@@ -1257,7 +1260,9 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
             clip_to = Some(to);
             let inner = Place { m: to, m3: compose3(&outer3, &local3), layer: Some(layer.to_string()), prefix: prefix.clone(), depth: place.depth + 1.0, by_block: style.clone(), paper: false };
             let copy_from = w.entities.len();
+            w.inside.push(name.to_string());
             read_entries(entries, w, &inner)?;
+            w.inside.pop();
             if let (Some(clip), None) = (&e.extra.clip, clip_from) {
                 // an arrayed one clips each copy to the boundary placed with it
                 let poly: Vec<Pt> = clip.iter().map(|p| apply_pt(&to, *p)).collect();

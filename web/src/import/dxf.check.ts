@@ -1280,6 +1280,22 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
 }
 
 {
+  // blocks nested twelve deep are all expanded, and a block placed inside itself is left there, once
+  const blocks: [number, string][] = [];
+  for (let k = 0; k < 12; k++) blocks.push([0, "BLOCK"], [2, `N${k}`], [10, "0"], [20, "0"],
+    ...(k < 11 ? ([[0, "INSERT"], [8, "0"], [2, `N${k + 1}`], [10, "1"], [20, "0"]] as [number, string][]) : ([[0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"]] as [number, string][])),
+    [0, "ENDBLK"]);
+  blocks.push([0, "BLOCK"], [2, "SELF"], [10, "0"], [20, "0"], [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "0"], [21, "1"],
+    [0, "INSERT"], [8, "0"], [2, "SELF"], [10, "1"], [20, "0"], [0, "INSERT"], [8, "0"], [2, "SELF"], [10, "2"], [20, "0"], [0, "ENDBLK"]);
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "BLOCKS"], ...blocks, [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"], [0, "INSERT"], [8, "0"], [2, "N0"], [10, "0"], [20, "0"], [0, "INSERT"], [8, "0"], [2, "SELF"], [10, "0"], [20, "0"], [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const deep = d.entities[0]?.shape;
+  check(d.entities.length === 2 && deep?.kind === "line" && deep.a.x === 11 && d.skipped.INSERT === 2, `twelve blocks deep are all expanded, a block inside itself once (${d.entities.length} lines, ${JSON.stringify(d.skipped)})`);
+}
+
+{
   // no LAYOUT objects (R12): the paper space is one sheet, "Paper space", sized by $PLIMMAX less $PLIMMIN
   const text = dxf([
     [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1009"], [9, "$PLIMMIN"], [10, "0"], [20, "0"], [9, "$PLIMMAX"], [10, "420"], [20, "297"], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],

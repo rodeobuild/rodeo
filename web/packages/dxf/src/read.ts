@@ -34,7 +34,7 @@ import { decodeLatin1Routed } from "./decodeLatin1Route.ts";
  */
 const MAX_COPIES = 10_000_000;
 /** Deepest block nesting that is expanded; deeper inserts are skipped. */
-const MAX_DEPTH = 8;
+const MAX_DEPTH = 32;
 /** Angle step when a bulge or an ellipse is sampled into a polyline, in degrees. */
 const STEP_DEG = 8;
 /**
@@ -690,6 +690,8 @@ export interface Place {
   /** the xref names their layers are under, as "SITE PLAN|" (empty outside any xref) */
   readonly prefix: string;
   readonly depth: number;
+  /** the blocks being expanded round them, so that a block placed inside itself is not expanded again */
+  readonly inside?: readonly string[];
   /** how the INSERT that brought them in draws, which is what their by block settings take */
   readonly byBlock: DxfStyle;
   /** true when the entities are a layout's paper space, which is read where the model's paper flag would skip them */
@@ -2780,7 +2782,7 @@ export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string
   const def = block ? undefined : w.xrefs.get(name);
   // an overlay inside another xref, and an xref inside itself, are not drawn
   const file = def && !(def.overlay && w.open.length > 0) && !w.open.includes(name) ? w.sources.get(name) : undefined;
-  if ((!block && !file) || place.depth >= MAX_DEPTH) {
+  if ((!block && !file) || place.depth >= MAX_DEPTH || place.inside?.includes(name)) {
     skip(w, def ? "XREF" : e.type);
     return;
   }
@@ -2833,7 +2835,7 @@ export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string
       if (w.copies > MAX_COPIES) throw new Error(`the drawing has more than ${MAX_COPIES} block copies`);
       clipTo = compose(m, local);
       const copyFrom = w.entities.length;
-      readEntries(entries, w, { m: clipTo, m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, byBlock: style });
+      readEntries(entries, w, { m: clipTo, m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, inside: [...(place.inside ?? []), name], byBlock: style });
       if (e.clip && rows * cols > 1) {
         const to = clipTo;
         clipEntities(w.entities, copyFrom, e.clip.map((p) => applyPt(to, p)));
