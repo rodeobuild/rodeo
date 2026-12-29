@@ -534,6 +534,51 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(f64(w, 0x130) === 0 && f64(w, 0x138) === 0, "and a sweep says nothing there");
 }
 
+// ---- arcs ------------------------------------------------------------------------------------------------------------
+
+{
+  const s = newDrawing();
+  const l = designLayer(s);
+  // a door's swing, drawn against the clock; the same drawn with it; most of a circle; a circle; a wedge; an ellipse's part
+  const ARCS: readonly (readonly [start: number, sweep: number, radiusY?: number])[] = [[0, 45], [45, -45], [30, 300], [0, 360], [100, 60], [10, 80, 300]];
+  const ids = ARCS.map(([startAngle, sweepAngle, radiusY], i) => s.addObject(l, { kind: "arc", center: P(5000 * i, 0), radius: 900, ...(radiusY ? { radiusY } : {}), startAngle, sweepAngle }));
+  s.setAttributes([ids[0], ids[1], ids[2], ids[3]], { fillPattern: 0 });
+  s.setLineMarkers([ids[0]], { start: { style: "arrow", size: 0.125, angle: 15, width: 0 } });
+  s.setAttributes([ids[4]], { fillPattern: 1 });
+  const held = s.addPluginObject(l, "Check Swing", [{ name: "Width", type: 7, value: 900 }], {}, P(0, 5000), 90);
+  s.setPluginDrawing(held, [s.addObject(l, { kind: "arc", center: P(0, 0), radius: 900, startAngle: 0, sweepAngle: 90 })]);
+  check(linted(s.doc.toBytes()).some((w) => w.includes("an arc is not said")), "as Rodeo keeps an arc, it isn't said as Vectorworks says one, and that is found");
+
+  const out = s.doc.toVectorworksBytes();
+  const arcs = readForm(recordsOf(out))!.layers.flatMap((n) => n.members).filter((n) => typeOf(n.data) === 6);
+  const said = (d: Uint8Array): string => [0x68, 0x70, 0x78, 0x80, 0x90, 0x98, 0xa0, 0xa8, 0xc0, 0xc8].map((p) => Math.round(f64(d, p))).join() + ` ${u16(d, 0xd0).toString(16)}`;
+  const slope = Math.round(900 * Math.SQRT1_2);
+  check(said(arcs[0].data) === `${slope},${slope},0,900,0,900,${slope},${slope},45,45 8003`, `a swing drawn against the clock is saved clockwise, with the box of what is drawn (${said(arcs[0].data)})`);
+  check(said(arcs[1].data) === `${slope},${5000 + slope},0,5900,0,5900,${slope},${5000 + slope},45,45 8003`, "  and one drawn clockwise the same");
+  check(u16(arcs[2].data, 0xd0) === 0x8002 && u16(arcs[3].data, 0xd0) === 0xc002, "one of more than half a turn says so, and a circle that it is whole");
+  check(f64(arcs[4].data, 0x78) === 0 && f64(arcs[4].data, 0x80) === 20000, "a filled one's box takes in its centre");
+  check(u16(arcs[5].data, 0xd0) === 0 && f64(arcs[5].data, 0x68) === 300, "part of an ellipse is left as it was");
+  const mark = arcs[0].aux.find((a) => typeOf(a.data) === 125)!.data;
+  check(mark[0x57] === 0 && mark[0x61] === 1, "an arrow stays at the end it was put on");
+  const holder = readForm(recordsOf(out))!.layers.flatMap((n) => n.members).find((n) => typeOf(n.data) === 86)!;
+  check([0x68, 0x70, 0x78, 0x80].map((p) => Math.round(f64(holder.data, p))).join() === "5900,-900,5000,0", "a plug-in object that holds one goes round what is drawn");
+  check(linted(out).length === 0, "nothing is wrong with them");
+
+  // what Rodeo draws of them, whichever way round
+  const drawn = (doc: EditSession["doc"]): string =>
+    doc
+      .objects(doc.layers()[0].id)
+      .filter((o) => o.shape?.kind === "arc")
+      .map(({ shape: q }) => {
+        const [from, to] = [q!.startAngle!, q!.startAngle! + q!.sweepAngle!].sort((x, y) => x - y);
+        return [q!.center!.x, q!.center!.y, q!.rx, q!.ry, ((from % 360) + 360) % 360, to - from].map((v) => v!.toFixed(6)).join();
+      })
+      .join(" ");
+  const back = openVwx(out, "t.vwx");
+  check(drawn(back.doc) === drawn(s.doc), "and Rodeo draws them as it did");
+  check(same(back.doc.toVectorworksBytes(), out), "  and saves them as they are");
+}
+
 // ---- walls that meet ---------------------------------------------------------------------------------------------
 
 {
