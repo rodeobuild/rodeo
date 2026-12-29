@@ -1695,7 +1695,10 @@ function readText(s: Scan, t: Text, item: Item): void {
   const style = styles.get(styleIndex(s.file, t.dimensionStyleId));
   let height: number;
   try {
-    height = t.getTextHeight(style) * s.mm;
+    // in the model the text is drawn at its style's annotation scale, as a dimension is (annotationStyle);
+    // on a layout's page it is its own height
+    const scale = s.flatPlan ? 1 : (t.getDimensionStyle(style) as unknown as StyleValues).dimensionScale;
+    height = t.getTextHeight(style) * (scale > 0 ? scale : 1) * s.mm;
     // its font, from the same style: no text shape carries a font, so the face and its bold or italic are logged
     const font = t.getFont(style);
     try {

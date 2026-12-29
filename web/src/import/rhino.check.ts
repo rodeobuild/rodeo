@@ -1584,6 +1584,19 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     const jpl = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/github-osi/60_gramaziokohler__joint_polyline_lap.3dm`)), rhino);
     check((jpl.linetypes ?? []).length === 6 && (jpl.shapes ?? []).length + (jpl.tree?.top.shapes ?? []).length > 0 && !(jpl.logged ?? {})["linetype not read (rhino3dm stopped on its lookup)"], "joint_polyline_lap: reads with its six linetypes and no object linetype lookup trapping");
     // its 28 polylines off the plane z = 0 come in as the tree's 3D lines, and each keeps its DashDot linetype and colour
+    // its texts are in the model at their styles' annotation scale: "later_beam_origin" is 1 mm high at a scale of 5
+    const texts: { text: string; height: number }[] = [];
+    const walkTexts = (n: import("@rodeo.build/vwx/meshFile").MeshTreeNode): void => {
+      for (const x of n.shapes ?? []) if (x.shape.kind === "text") texts.push({ text: x.shape.text, height: x.shape.height });
+      n.groups.forEach(walkTexts);
+    };
+    if (jpl.tree) {
+      walkTexts(jpl.tree.top);
+      jpl.tree.symbols.forEach((x) => walkTexts(x.content));
+    }
+    for (const x of jpl.shapes ?? []) if (x.shape.kind === "text") texts.push({ text: x.shape.text, height: x.shape.height });
+    const scaled = texts.find((t) => t.text === "later_beam_origin");
+    check(!!scaled && near(scaled.height, 5), `joint_polyline_lap: a model text is its height times its style's annotation scale (got ${scaled?.height})`);
     const lines3d: import("@rodeo.build/format").MeshLine[] = [];
     const walkLines = (n: import("@rodeo.build/vwx/meshFile").MeshTreeNode): void => {
       lines3d.push(...(n.lines ?? []));
