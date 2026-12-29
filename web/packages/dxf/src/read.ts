@@ -2929,7 +2929,7 @@ function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, st
   // in 3D, the clone point's elevation (12's z) stands against the block's base z
   const local3 = translate3(local.e, local.f, numOf(e, 32) - block.baseZ);
   const outer3 = compose3(place.m3, ocs3Of(e) ?? IDENTITY3);
-  readEntries(block.entries, w, { m: compose(m, local), m3: compose3(outer3, local3), layer, prefix: place.prefix, depth: place.depth + 1, byBlock: style });
+  readEntries(block.entries, w, { m: compose(m, local), m3: compose3(outer3, local3), layer, prefix: place.prefix, depth: place.depth + 1, inside: place.inside, byBlock: style });
 }
 
 /** AutoCAD's default text height for a millimetre drawing (DIMTXT), for a dimension whose style is not in the file. */
