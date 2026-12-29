@@ -2577,10 +2577,15 @@ function fittedCurve(m: Affine, e: Entry, kids: readonly Entry[], closed: boolea
   return originals.length >= 2 ? polylineShape(m, throughPoints(originals, closed), closed) : null;
 }
 
+/** Whether a sweep of `deg` (from 0 up to 360) is a whole turn: the two angles are the same, or a turn apart give or take rounding. */
+function fullTurn(deg: number, from: number, to: number): boolean {
+  return deg === 0 || (deg < 1e-9 && Math.abs(to - from) > 1);
+}
+
 /** Radians swept counter-clockwise from one angle (degrees) to another; a full turn when they are equal. */
 function sweepRad(startDeg: number, endDeg: number): number {
   const deg = (((endDeg - startDeg) % 360) + 360) % 360;
-  return (deg === 0 ? 360 : deg) * DEG;
+  return (fullTurn(deg, startDeg, endDeg) ? 360 : deg) * DEG;
 }
 
 /**
@@ -3255,7 +3260,7 @@ export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
 export function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): Pt[] {
   let span = ccw ? to - from : from - to;
   span = ((span % 360) + 360) % 360;
-  if (span === 0) span = 360;
+  if (fullTurn(span, from, to)) span = 360;
   const steps = Math.max(2, Math.ceil(span / STEP_DEG));
   const out: Pt[] = [];
   for (let k = 0; k <= steps; k++) {
@@ -5161,6 +5166,29 @@ export function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number
 }
 
 /**
+ * A curve seen edge-on (its plane stands upright, so u and v lie along one line): the line it covers. Null when it covers
+ * no length.
+ */
+function edgeOn(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
+  const along = Math.hypot(u.x, u.y) >= Math.hypot(v.x, v.y) ? u : v;
+  const length = Math.hypot(along.x, along.y);
+  if (!(length > 0)) return null;
+  const d = { x: along.x / length, y: along.y / length };
+  // how far along d the point at t is: p cos t + q sin t = reach cos(t - peak)
+  const p = u.x * d.x + u.y * d.y;
+  const q = v.x * d.x + v.y * d.y;
+  const reach = Math.hypot(p, q);
+  const peak = Math.atan2(q, p);
+  const ends = [p * Math.cos(t0) + q * Math.sin(t0), p * Math.cos(t0 + span) + q * Math.sin(t0 + span)];
+  const passes = (t: number): boolean => (((t - t0) % TWO_PI) + TWO_PI) % TWO_PI <= span;
+  const low = passes(peak + Math.PI) ? -reach : Math.min(...ends);
+  const high = passes(peak) ? reach : Math.max(...ends);
+  const a = { x: c.x + d.x * low, y: c.y + d.y * low };
+  const b = { x: c.x + d.x * high, y: c.y + d.y * high };
+  return same(a, b) ? null : { kind: "line", a, b };
+}
+
+/**
  * The curve c + u cos t + v sin t, for t from t0 over span radians. It is an arc when it is an
  * ellipse whose axes are at right angles and turned by a quarter turn (or any angle, for a circle),
  * as the arc shape can draw; any other ellipse is a sampled polyline. Null when it has no size.
@@ -5168,7 +5196,9 @@ export function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number
 export function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
   const lu = Math.hypot(u.x, u.y);
   const lv = Math.hypot(v.x, v.y);
-  if (!(lu > 0) || !(lv > 0) || !(span > 0)) return null;
+  if (!(span > 0)) return null;
+  if (Math.abs(u.x * v.y - u.y * v.x) <= 1e-9 * Math.max(lu, lv) ** 2) return edgeOn(c, u, v, t0, span);
+  if (!(lu > 0) || !(lv > 0)) return null;
   const full = span >= TWO_PI - 1e-6;
   if (!full) {
     const at = (t: number): Pt => ({ x: c.x + u.x * Math.cos(t) + v.x * Math.sin(t), y: c.y + u.y * Math.cos(t) + v.y * Math.sin(t) });

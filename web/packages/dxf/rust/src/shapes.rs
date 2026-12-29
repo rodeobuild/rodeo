@@ -296,13 +296,46 @@ pub fn curve_on(m: &Affine, c: Pt, u: Pt, v: Pt, t0: f64, span: f64) -> Option<D
     curve_shape(apply_pt(m, c), apply_vec(m, u), apply_vec(m, v), t0, span)
 }
 
+/// read.ts's edgeOn: the line a curve seen edge-on covers.
+fn edge_on(c: Pt, u: Pt, v: Pt, t0: f64, span: f64) -> Option<DxfShape> {
+    let along = if js::hypot2(u.x, u.y) >= js::hypot2(v.x, v.y) { u } else { v };
+    let length = js::hypot2(along.x, along.y);
+    if !(length > 0.0) {
+        return None;
+    }
+    let d = Pt { x: along.x / length, y: along.y / length };
+    let p = u.x * d.x + u.y * d.y;
+    let q = v.x * d.x + v.y * d.y;
+    let reach = js::hypot2(p, q);
+    let peak = js::atan2(q, p);
+    let first = p * js::cos(t0) + q * js::sin(t0);
+    let last = p * js::cos(t0 + span) + q * js::sin(t0 + span);
+    let passes = |t: f64| js::rem(js::rem(t - t0, TWO_PI) + TWO_PI, TWO_PI) <= span;
+    let low = if passes(peak + PI) { -reach } else { js::min(first, last) };
+    let high = if passes(peak) { reach } else { js::max(first, last) };
+    let a = Pt { x: c.x + d.x * low, y: c.y + d.y * low };
+    let b = Pt { x: c.x + d.x * high, y: c.y + d.y * high };
+    if same(a, b) {
+        None
+    } else {
+        Some(DxfShape::Line { a, b, z: None })
+    }
+}
+
 /// read.ts's curveShape: the curve c + u cos t + v sin t, for t from t0 over span radians. It is an arc when it is an
 /// ellipse whose axes are at right angles and turned by a quarter turn (or any angle, for a circle), as the arc shape can
 /// draw; any other ellipse is a sampled polyline. Null when it has no size. Callers keep span in (0, 2 pi].
 pub fn curve_shape(c: Pt, u: Pt, v: Pt, t0: f64, span: f64) -> Option<DxfShape> {
     let lu = js::hypot2(u.x, u.y);
     let lv = js::hypot2(v.x, v.y);
-    if !(lu > 0.0) || !(lv > 0.0) || !(span > 0.0) {
+    if !(span > 0.0) {
+        return None;
+    }
+    let widest = js::max(lu, lv);
+    if (u.x * v.y - u.y * v.x).abs() <= 1e-9 * (widest * widest) {
+        return edge_on(c, u, v, t0, span);
+    }
+    if !(lu > 0.0) || !(lv > 0.0) {
         return None;
     }
     let full = span >= TWO_PI - 1e-6;

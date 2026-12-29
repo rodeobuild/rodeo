@@ -743,7 +743,7 @@ fn light(w: &mut Walk<'_>, place: &Place, e: &Entry, layer: &str) {
 /// read.ts's sweepRad.
 fn sweep_rad(start_deg: f64, end_deg: f64) -> f64 {
     let deg = (((end_deg - start_deg) % 360.0) + 360.0) % 360.0;
-    if deg == 0.0 {
+    if crate::geom::full_turn(deg, start_deg, end_deg) {
         TWO_PI
     } else {
         deg * DEG

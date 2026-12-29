@@ -1264,6 +1264,22 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
 }
 
 {
+  // an upright circle (extrusion along x) seen from above is the line it covers, and a hatch edge that goes a full turn give
+  // or take rounding is a whole circle
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "CIRCLE"], [8, "0"], [10, "1"], [20, "2"], [30, "0"], [40, "3"], [210, "1"], [220, "0"], [230, "0"],
+    [0, "HATCH"], [8, "0"], [10, "0"], [20, "0"], [2, "SOLID"], [70, "1"], [91, "1"], [92, "1"], [93, "1"],
+    [72, "2"], [10, "50"], [20, "60"], [40, "10"], [50, "-1.8145064457749362e-12"], [51, "359.99999999999824"], [73, "1"], [97, "0"], [75, "1"], [76, "1"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const [circle, disc] = d.entities;
+  const l = circle?.shape.kind === "line" ? circle.shape : null;
+  check(l !== null && Math.abs(Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) - 6) < 1e-9, `a circle seen edge-on is a line as long as it is wide (${circle?.shape.kind})`);
+  check(disc?.shape.kind === "fill" && d.skipped.HATCH === undefined && d.skipped.CIRCLE === undefined, `a hatch edge a full turn give or take rounding is a circle (${disc?.shape.kind}, skipped ${JSON.stringify(d.skipped)})`);
+}
+
+{
   // no LAYOUT objects (R12): the paper space is one sheet, "Paper space", sized by $PLIMMAX less $PLIMMIN
   const text = dxf([
     [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1009"], [9, "$PLIMMIN"], [10, "0"], [20, "0"], [9, "$PLIMMAX"], [10, "420"], [20, "297"], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],

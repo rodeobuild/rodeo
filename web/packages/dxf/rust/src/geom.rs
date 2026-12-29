@@ -645,3 +645,8 @@ pub fn thicken(w: &mut MeshWalk, m3: &Affine3, e: &Entry, layer: &str, style: &V
     }
     Ok(())
 }
+
+/// read.ts's fullTurn: whether a sweep of `deg` degrees is a whole turn (equal angles, or a turn apart give or take rounding).
+pub fn full_turn(deg: f64, from: f64, to: f64) -> bool {
+    deg == 0.0 || (deg < 1e-9 && (to - from).abs() > 1.0)
+}

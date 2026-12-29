@@ -255,7 +255,7 @@ pub fn hatch_of(e: &Entry) -> Result<HatchLoops, String> {
 pub fn edge_arc(c: Pt, u: Pt, v: Pt, from: f64, to: f64, ccw: bool) -> Vec<Pt> {
     let mut span = if ccw { to - from } else { from - to };
     span = js::rem(js::rem(span, 360.0) + 360.0, 360.0);
-    if span == 0.0 {
+    if crate::geom::full_turn(span, from, to) {
         span = 360.0;
     }
     let steps = js::max(2.0, (span / STEP_DEG).ceil());
