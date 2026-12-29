@@ -223,6 +223,7 @@ pub mod index_helpers;
 pub mod legacy;
 pub mod legacy_doc;
 pub mod legacy_2020;
+pub mod text_2021;
 pub mod legacy_early;
 pub mod legacy_late;
 pub mod legacy_mid;

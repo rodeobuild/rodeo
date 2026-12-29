@@ -477,7 +477,7 @@ list, record formats, viewports), which therefore needs no conversion.
 |---|---|---|---|---|
 | line (2), loci (9, 17), class (94), aux (76), palette (80), font list (74), record format (47), preview image (119), texture (97), gradient (120), 26–28, 33, 39, 44, 49, 59, 61, 62, 70, 77, 79, 91, 93, 106, 108, 109, 112, 115, 121, 123–125 | | same | identical, or differing only in bytes openvwx doesn't read: attribute byte +0x05 (0 here), stale pointers and padding, palette colours (2022 has slightly different ones), cell flags | 249; 15,450; 115; 124,097; … |
 | rectangle (3), polygon (5), arc (6), group (11), image (14), worksheet (18), polyline (21), extrude (24), layer (31), solids (84), lists 51, 54, 56, 57, 60, 65, 78, 92 | n | n + 4 | no u32 material slot at +0x38 | 159; 76; 50,358; 18,332; 1,198; 4; 11,326; 46; 14; 4; … |
-| text (10) | n | n + 4 + 12 r | the slot; u16 line count at +0xac, u16 style-run count r at +0xae, the line table from +0xb4, then one 26-byte block per run whose first four bytes are two u16 point sizes, where 2018+ has two f64 (2022 keeps them unrounded, 7.08 for 7) | 20,377 (20,376 exact but for the sizes) |
+| text (10) | n | n + 4 + 12 r | the slot; u16 line count at +0xac, u16 style-run count r at +0xae, the line table from +0xb4, then one 26-byte block per run whose first four bytes are two u16 point sizes, as every year up to 2021 has them; Rodeo keeps the two f64 of 2022 on (unrounded there, 7.08 for 7) | 20,377 (20,376 exact but for the sizes) |
 | 3D polygon (25) | n | n + 6 | the slot; the u16 corner count at +0x3a (after the closed byte) moves to +0x7c, just before the corners | 42 |
 | hatch (66) | n | n | u16 line count at +0x04 and ground colour at +0x06, the other way round | 8 |
 | name table (55) | | | u32 count at +0x08, then from +0x18 count 12-byte entries (u32 index, 8 zero bytes), 4 bytes, then the names in the same order as `u32 len + UTF-16` | 4 (every name the 2022 file's under the same index) |
@@ -552,8 +552,8 @@ Format number 203 (u16 BE at 0x36). The body is packed as §2 (Snappy chunks,
   every later field is 4 bytes early. Seen in types 3, 5, 11, 16, 18, 21, 24,
   25, 31, 54, 56, 57, 60, 63, 65, 78, 84, 86 and 122; a rectangle is 184 bytes
   and its frame starts at +0x88.
-- Text (10) also keeps two u16 point sizes per style run (a 26-byte run) where
-  2021 has two f64s (38 bytes).
+- Text (10) keeps two u16 point sizes per style run (a 26-byte run), as 2021 does
+  too; 2022 on has two f64s (38 bytes), which is what Rodeo keeps.
 - Components (69) are 280-byte blocks, 284 in 2021.
 - 3D bodies (114) start 10 bytes later.
 - 3D polygons (25), symbol definitions (16) and plug-in objects (86) differ
@@ -1262,7 +1262,7 @@ layer prints as an outline).
 | +0x102 | u16 number of styles s | confirmed |
 | +0x104 | u16 number of runs r (the same as s but for one text of 3 styles and 5 runs) | confirmed |
 | +0x108 | (lines − 1) × u16: the character index each line after the first starts at | confirmed |
-| +0x108 + 2·(lines − 1) | s styles of 38 bytes, the first of which the next five rows and an f32 1.0 make up (at +0x11c + 2·(lines − 1), two u8s, 1 and 1 in nearly all). Until 2021 a style is 26 bytes: its two point sizes are u16s | confirmed (2,807 texts of 2022 to 2027; 602 of two 2021 files) |
+| +0x108 + 2·(lines − 1) | s styles of 38 bytes, the first of which the next five rows and an f32 1.0 make up (at +0x11c + 2·(lines − 1), two u8s, 1 and 1 in nearly all). Up to and in 2021 a style is 26 bytes: its two point sizes are u16s (`text2021.ts` reads and writes 2021's) | confirmed (2,807 texts of 2022 to 2027; 602 of two 2021 files) |
 | | two f64 point sizes, size ÷ (0.3528 mm × layer scale), mostly the same twice; both 0 in some texts. openvwx scales them with the size | confirmed (the ratio, in all four files) |
 | +0x118 + 2·(lines − 1) | u16 font: its place in the font list (type 74), from 0 | confirmed (each text's advances fit Arial or Arial Narrow as this says, for all but a few bold ones in four files: 2 fonts in the demos, 3 in the sample) |
 | +0x11a + 2·(lines − 1) | u16 style bits: 1 bold, 2 italic, 4 underline (worksheet cells' bits, §8) | confirmed for bold (wider advances); 3 is on the narrow texts the 2023 demo's PDF sets in Arial Narrow Bold Italic; 4 is on one text, with plain advances |

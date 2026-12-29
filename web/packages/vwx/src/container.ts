@@ -35,6 +35,7 @@ import { SIZE_KEPT_BELOW, sizeField } from "./fileSize.ts";
 import { CHECK_SPAN, ChunkTable, chunkSum, FileStream, HOLD_HEAD, HeldEntry, type HeldTable, type HoldPlan, Holder, TOKEN, expansion, heldPart } from "./held.ts";
 import { legacyHeader, type LegacyKind, type LegacyLayout, type LegacyRead, legacyRead, legacyStart, legacyStop, savedYear, slabs, unreadableMessage } from "./legacy.ts";
 import { header2020, is2020, record2020, stream2020 } from "./legacy2020.ts";
+import { eachRecord, is2021, opened2021, saved2021 } from "./text2021.ts";
 import { unitsName } from "./settings.ts";
 import { blockLength, compress, decompress, decompressInto } from "./snappy.ts";
 import { wasm } from "./wasm.ts";
@@ -237,12 +238,13 @@ export function readContainerTs(data: Uint8Array): Container {
       const made = header2020(header);
       return { header: made.header, createdWith, savedWith, build, raw: stream2020(concat(parts)), chunkCount: chunks, units: made.units, converted: "2020" };
     }
+    const raw = concat(parts);
     return {
       header,
       createdWith,
       savedWith,
       build,
-      raw: concat(parts),
+      raw: is2021(header) ? eachRecord(raw, opened2021) : raw,
       chunkCount: chunks,
       units: findUnits(header),
       converted: null,
@@ -571,12 +573,25 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
     savedWith: head.savedWith,
     build: head.build,
     records,
-    runs: carver.runs,
+    runs: is2021(header) ? openTexts(records, carver.runs) : carver.runs,
     chunkCount: chunks,
     units: findUnits(header),
     converted: null,
     held: holder && stream && holder.table.entries.length ? { table: holder.table, stream } : null,
   };
+}
+
+/** A 2021 file's texts as Rodeo keeps texts, in their places in `records`; answers its runs, a changed record being one of its own. */
+function openTexts(records: Uint8Array[], runs: readonly number[]): number[] {
+  const starts = new Set(runs);
+  records.forEach((d, i) => {
+    const now = opened2021(d);
+    if (now === d) return;
+    records[i] = now;
+    starts.add(i);
+    if (i + 1 < records.length) starts.add(i + 1);
+  });
+  return [...starts].sort((a, b) => a - b);
 }
 
 /** The records `carver` cut, once the file has ended: in one whose header doesn't say its size, a last record that isn't whole says the file is cut short. */
@@ -784,6 +799,7 @@ export function writeContainer(header: Uint8Array, raw: Uint8Array): Uint8Array 
 }
 
 export function writeContainerTs(header: Uint8Array, raw: Uint8Array): Uint8Array {
+  if (is2021(header)) raw = eachRecord(raw, saved2021);
   const parts: Uint8Array[] = [header];
   for (let i = 0; i < raw.length; i += CHUNK_SIZE) {
     const block = compress(raw.subarray(i, i + CHUNK_SIZE));
@@ -858,6 +874,7 @@ export async function writeVwx(header: Uint8Array, records: readonly Uint8Array[
   const deflate: Deflate = options.deflate ?? (async (raw) => deflateChunks(raw));
   const ahead = Math.max(1, options.ahead ?? 1);
   const { signal, onProgress } = options;
+  if (is2021(header)) records = records.map(saved2021);
   const parts = records.map((d) => {
     const part = heldPart(d);
     return part ? expansion(d, part) : null;

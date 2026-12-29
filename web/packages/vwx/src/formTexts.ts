@@ -20,6 +20,7 @@ import { f64, setF64, setU16, setU32, setU64, u16 } from "./bytes.ts";
 import { type Form, type FormNode, typeOf } from "./formTree.ts";
 import { bboxOfPoints, readTextFrame, TEXT_LINE_HEIGHT, textSizeAt, textTop } from "./geometry.ts";
 import { rectOf } from "./formParts.ts";
+import { oldStyles, STYLE, withLaterStyles } from "./text2021.ts";
 import type { BBox } from "./types.ts";
 
 const TEXT = 10;
@@ -37,7 +38,6 @@ const STYLES = 0x102;
 const RUNS = 0x104;
 const STARTS = 0x108;
 
-const STYLE = 38;
 const RUN = 4;
 const TAB = 10;
 const PER_CHARACTER = 10;
@@ -55,30 +55,6 @@ const NEW_STYLES = 2022;
 /** What a text's counts leave over for its tab stops. */
 const spare = (d: Uint8Array, styles: number, runs: number): number =>
   d.length - STARTS - 2 * (u16(d, LINES) - 1) - STYLE * styles - RUN * runs - PER_CHARACTER * u16(d, COUNT);
-
-/** A style as Vectorworks 2021 and before keep it: its sizes in points are u16s. */
-const OLD_STYLE = 26;
-/** Whether a text has its styles as 2021 and before keep them. */
-const oldStyles = (d: Uint8Array): boolean =>
-  d.length >= STARTS && u16(d, COUNT) > 0 && u16(d, STYLES) > 0 && !textFits(d) && spare(d, 0, u16(d, RUNS)) - OLD_STYLE * u16(d, STYLES) === TAB * u16(d, TABS);
-
-/** The record with its styles as 2022 and later keep them. */
-function withLaterStyles(d: Uint8Array): Uint8Array {
-  const at = STARTS + 2 * (u16(d, LINES) - 1);
-  const styles = u16(d, STYLES);
-  const out = new Uint8Array(d.length + (STYLE - OLD_STYLE) * styles);
-  out.set(d.subarray(0, at));
-  for (let i = 0; i < styles; i++) {
-    const from = at + OLD_STYLE * i;
-    const to = at + STYLE * i;
-    setF64(out, to, u16(d, from));
-    setF64(out, to + 8, u16(d, from + 2));
-    out.set(d.subarray(from + 4, from + OLD_STYLE), to + 16);
-  }
-  out.set(d.subarray(at + OLD_STYLE * styles), at + STYLE * styles);
-  setU64(out, 0, BigInt(out.length));
-  return out;
-}
 
 /** Whether a text's parts add up to its length. A text of no characters, or of no styles, is laid out some other way. */
 export function textFits(d: Uint8Array): boolean {

@@ -6,6 +6,7 @@
 
 use crate::legacy::{legacy_header, legacy_records, legacy_start};
 use crate::legacy_2020::{header_2020, is_2020, stream_2020};
+use crate::text_2021::{is_2021, stream_opened, stream_saved};
 use crate::settings::units_name;
 use crate::snappy::{self, MAX_BLOCK};
 use rodeo_format::js;
@@ -239,7 +240,12 @@ pub fn write_container_with(header: &[u8], total: usize, feed: impl FnOnce(&mut 
     let mut out: Vec<u8> = Vec::with_capacity(header.len() + total / 4 + 64);
     out.extend_from_slice(header);
     let mut gather = BlockGather { block: Vec::with_capacity(total.min(CHUNK_SIZE)) };
-    {
+    if is_2021(header) {
+        // its texts are laid out another way (text_2021.rs), so here the stream is made whole
+        let mut raw: Vec<u8> = Vec::with_capacity(total);
+        feed(&mut |piece: &[u8]| raw.extend_from_slice(piece));
+        gather.push(&stream_saved(&raw).unwrap_or(raw), &mut out);
+    } else {
         let mut put = |piece: &[u8]| gather.push(piece, &mut out);
         feed(&mut put);
     }
@@ -290,6 +296,7 @@ pub fn read_container(data: &[u8]) -> Result<Value, String> {
             .into());
     }
     let header = data[..body].to_vec();
+    let raw = if is_2021(&header) { stream_opened(&raw).unwrap_or(raw) } else { raw };
     let units = find_units(&header);
     Ok(Obj::new()
         .set("header", Value::Bytes(header))
