@@ -3,13 +3,14 @@
 // runs them over drawings Rodeo makes, and over the public files the rules came from, which must come out clean.
 
 import { formFaults, type FormNode, readForm, tagOf, typeOf } from "./formTree.ts";
-import { missingRecords } from "./formSkeleton.ts";
+import { missingRecords, Names } from "./formSkeleton.ts";
 import { isActive } from "./activeLayer.ts";
 import { u16, u32, u64 } from "./bytes.ts";
 import { directoryFaults } from "./formDirectory.ts";
 import { arcFaults } from "./formArcs.ts";
 import { joinFaults } from "./formJoins.ts";
 import { extentHolds } from "./formObjects.ts";
+import { parameterFaults } from "./formOpenings.ts";
 import { planeFaults } from "./formPlanes.ts";
 import { textFaults } from "./formTexts.ts";
 import { viewFaults } from "./formViews.ts";
@@ -163,6 +164,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   for (const what of planeFaults(form)) say(what);
   for (const what of joinFaults(form, year)) say(what);
   for (const what of arcFaults(form)) say(what);
+  for (const what of parameterFaults(form, new Names(form).names, year)) say(what);
   const directory = form.document.find((n) => typeOf(n.data) === 33);
   if (directory) for (const what of directoryFaults(directory.data, named)) say(what);
   return out;

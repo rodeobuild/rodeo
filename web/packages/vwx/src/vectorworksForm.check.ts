@@ -17,11 +17,14 @@ import { toYear } from "./formLayouts.ts";
 import { blankStyle, kindOf } from "./formSkeleton.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeWall } from "./formWalls.ts";
+import { DOOR_2026, WINDOW_2026 } from "./openingFields.ts";
+import { type FieldDefault, openingChanges, type OpeningKind } from "./openings.ts";
+import { readFormat } from "./params.ts";
 import { openVwx } from "./index.ts";
 import { OLD_BLANK_BASE64 } from "./oldBlankTemplate.ts";
 import { objectTriangles } from "./model3d.ts";
-import { joinRecordBytes, type Rec, setNewGuidBytes, splitRecords } from "./records.ts";
-import type { EditSession, NewViewport, Pt } from "./types.ts";
+import { joinRecordBytes, Rec, setNewGuidBytes, splitRecords } from "./records.ts";
+import type { EditSession, NewViewport, Pt, RecordValue } from "./types.ts";
 import { plainWallTemplate } from "./wallLayers.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
 import { partFits } from "./xtBody.ts";
@@ -55,6 +58,14 @@ const LAYERED = plainWallTemplate(2700, [
 ]);
 /** An opening 900 wide and 2100 high in wall `w`, with a plug-in object of its own set in it. */
 const door = (s: EditSession, w: string, at: Pt): string => s.addWallInsert(w, "Check Door", [{ name: "Width", type: 7, value: 900 }], {}, at, { x0: -450, x1: 450, z0: 0, z1: 2100 });
+
+/** the plug-in objects of a drawing, those in its walls among them */
+const allPlugins = (s: EditSession): string[] => recordsOf(s.doc.toBytes()).filter((d) => d[0x19] === 86).map((d) => new Rec(d).guid);
+/** what a door or window holds, by name (the first of a name) */
+const paramsOf = (s: EditSession, id: string): { kind: string; values: Map<string, RecordValue> } | null => {
+  const r = s.doc.records(id).find((q) => q.parametric);
+  return r ? { kind: r.name, values: new Map([...r.fields].reverse().map((f) => [f.name, f.value])) } : null;
+};
 
 const rect = (s: EditSession, l: string): string => s.addObject(l, { kind: "rect", x0: 0, y0: 0, x1: 1000, y1: 500 });
 
@@ -579,6 +590,74 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(same(back.doc.toVectorworksBytes(), out), "  and saves them as they are");
 }
 
+// ---- doors and windows -------------------------------------------------------------------------------------------
+
+{
+  /** a format as long as Rodeo's own of 2023, with the fields named here in it */
+  const formatOf = (count: number, last: string, fields: readonly FieldDefault[]): FieldDefault[] => {
+    const rest = Array.from({ length: count - fields.length - 2 }, (_, i): FieldDefault => ({ name: `Filler${i}`, type: i % 3 ? 7 : 4, value: i % 3 ? i : "" }));
+    return [...fields, { name: "__version", type: 1, value: 2804 }, ...rest, { name: last, type: 2, value: false }];
+  };
+  const fields = (values: Readonly<Record<string, string | number | boolean>>, type: (v: unknown) => number = (v) => (typeof v === "string" ? 8 : typeof v === "boolean" ? 2 : 7)): FieldDefault[] =>
+    Object.entries(values).map(([name, value]) => ({ name, type: name === "Rows" || name === "Cols" ? 1 : type(value), value }));
+  const DOOR = formatOf(442, "FoldingDoorShowPassageLeafSwings", fields({
+    Config: "Swing Simple", Configuration: "Barn", SwingOperation: "Single", BarnOperation: "Inline", FoldingOperation: "Bi-fold Single", SizeReference: "Leaf Size", Transom: false, SideLights: false,
+    DoorWidth: 900, DoorHeight: 2100, JambWidth: 50, ShimGap: 0, MasonMod: 200, Width: 762, Height: 2032, ROWidth: 800, ROHeight: 2051, MOWidth: 812, ClearArea: 1,
+  }));
+  const LISTS = ["CustSashOp", "CustSashWdth", "CustSashWdth2", "CustSashHght", "CustSashLock", "CustomSashConfiguration", "CustomSashOperation"];
+  const WINDOW = formatOf(385, "CustomSashOperation2", [
+    ...fields({ SashOperation: "Custom", Configuration: "Custom", CustomSash: true, CustSashOpPopup: "Fixed Glass", SizeReference: "Unit Size", Transom: false, Width: 1200, Height: 1200, JambWidth: 50, SashWidth: 20, ShimGap: 0, MasonMod: 200, CustMullWidth: 40, OverallWidth: 1, Rows: 3, Cols: 2 }),
+    ...LISTS.map((name): FieldDefault => ({ name, type: 4, value: "" })),
+  ]).map((f) => (f.name === "CustomSashOperation2" ? { ...f, name: "CustomSashOperation", type: 4, value: "" } : f)).filter((f, i, all) => f.name !== "CustomSashOperation" || i === all.length - 1);
+  WINDOW.splice(-1, 0, { name: "FillerLast", type: 7, value: 0 });
+
+  const s = newDrawing();
+  const l = designLayer(s);
+  const wall = s.addWall(l, P(0, 0), P(12000, 0), PLAIN);
+  const place = (kind: OpeningKind, x: number, values: Record<string, RecordValue> = {}): string => {
+    const id = s.addWallInsert(wall, kind, kind === "Door" ? DOOR : WINDOW, values, P(x, 0), { x0: -450, x1: 450, z0: kind === "Door" ? 0 : 900, z1: 2100 });
+    s.setPluginDrawing(id, [rect(s, l), rect(s, l)]);
+    return id;
+  };
+  place("Door", 1000);
+  place("Door", 3000, { Config: "Bi-fold Bi-part", DoorWidth: 1000 });
+  place("Door", 5000, { Config: "Revolving", Configuration: "Swing" });
+  place("Window", 7000);
+  place("Window", 9000, { SashOperation: "Casement", Rows: 1, Cols: 1 });
+  check(linted(s.doc.toBytes()).some((w) => w.includes("without the parameters of 2026")), "a door of 2023's parameters in a drawing of 2026 is found");
+
+  const out = s.doc.toVectorworksBytes();
+  const back = openVwx(out, "t.vwx");
+  const all = allPlugins(back).map((id) => ({ id, ...paramsOf(back, id)! }));
+  const doors = all.filter((o) => o.kind === "Door").map((o) => o.values);
+  const windows = all.filter((o) => o.kind === "Window").map((o) => o.values);
+  check(doors.length === 3 && windows.length === 2, `each comes back (${doors.length} doors, ${windows.length} windows)`);
+  const what = (v: ReadonlyMap<string, RecordValue>, ...names: string[]): string => names.map((n) => v.get(n)).join(",");
+  check(what(doors[0], "Configuration", "SwingOperation", "SwingHingeSide", "SwingDirection") === "Swing,Single,Right,Out", "a swing door is saved as one, hinged where it is drawn");
+  check(what(doors[0], "Width", "Height", "ROWidth", "ROHeight", "MOWidth", "ClearArea") === "900,2100,1000,2150,1000,1890000", "  with the sizes that follow from its own");
+  check(what(doors[1], "Configuration", "FoldingOperation", "ROWidth", "MOWidth") === "Folding,Bi-fold Double Bi-part,1100,1200", "a folding door too");
+  check(what(doors[2], "Configuration", "SwingHingeSide") === "Swing,Left", "a kind of door no file of Vectorworks' shows is left as it was");
+  check(what(windows[0], "OverallWidth", "CustSashOp", "CustSashWdth", "CustSashHght", "CustSashWdth2", "CustomSashOperation") === `1200,${"1;".repeat(6)},${"530.000000;".repeat(6)},${"340.000000;".repeat(6)},,${"16;".repeat(6)}`, "a window of fixed panes lists each of them");
+  check(what(windows[1], "Configuration", "CustomSash", "CustSashOp") === "Casement,false,", "one of a kind of its own is of that kind, and lists none");
+  check(doors[0].size > 442 && doors[0].get("__version") === 3140 && doors[0].get("JambTexture") === undefined && doors[0].get("IntJambTexture") === -1 && doors[0].get("2DSwingPenType") === "By Object", "and each has the parameters 2026 has");
+  check(linted(out).length === 0, "nothing is wrong with them");
+  check(same(back.doc.toVectorworksBytes(), out), "saved again they are as they were");
+  const marks = recordsOf(out).filter((d) => d[0x19] === 48 && u16(d, 0x54) > 300);
+  // (the two formats' own records are left when their GUIDs could be of either's making, one in 256)
+  check(marks.length >= 7 && marks.filter((d) => d.subarray(0x56, 0x56 + u16(d, 0x54)).every((b) => b === 1)).length >= marks.length - 1, "each field has its byte set");
+
+  // changed after that, as the editor changes one
+  const again = openVwx(out, "t.vwx");
+  const first = allPlugins(again).find((id) => paramsOf(again, id)?.kind === "Door")!;
+  const { format } = again.doc.records(first).find((r) => r.name === "Door")!;
+  again.setRecordField(first, format, "Config", "Barn Bypass");
+  const changes = openingChanges("Door", Object.fromEntries(paramsOf(again, first)!.values));
+  check(JSON.stringify(changes) === '{"Configuration":"Barn","BarnOperation":"Bypass"}', `one whose kind is changed is to say so throughout (${JSON.stringify(changes)})`);
+  check(linted(again.doc.toBytes()).some((w) => w.includes("two configurations")) && linted(again.doc.toVectorworksBytes()).length === 0, "  which is found where it doesn't, and put right by a save");
+  // a kind of Vectorworks' own that Rodeo has no name for stands
+  check(openingChanges("Door", { Config: "Swing Simple", Configuration: "Double Egress", SwingOperation: "Single" }).Configuration === undefined, "a configuration Rodeo doesn't know is left");
+}
+
 // ---- walls that meet ---------------------------------------------------------------------------------------------
 
 {
@@ -747,6 +826,32 @@ else {
     }
   }
   check(pairs >= 25 && unlike.length === 0, `${pairs} records of 2022 are laid out as Vectorworks has them in 2026${unlike.length ? ` but ${unlike.slice(0, 4).join(", ")}` : ""}`);
+
+  // doors and windows Vectorworks saved: what each says of itself holds together as openings.ts has it, and 2026's fields are there
+  let openings = 0;
+  const at2027 = new Map<OpeningKind, ReturnType<typeof readFormat>>();
+  for (const f of ["sources/building.door.free.vwx", "sources/building.window.free.vwx", "sources/building.wall.with_door_window_plugins.vwx", "files/building.window.free/building.window.free.v2023.vwx"]) {
+    const at = join(rosetta, f);
+    if (!existsSync(at)) {
+      console.log(`skip ${f}: not in this checkout`);
+      continue;
+    }
+    const s = openVwx(new Uint8Array(readFileSync(at)), f);
+    for (const id of allPlugins(s)) {
+      const o = paramsOf(s, id);
+      if (o?.kind !== "Door" && o?.kind !== "Window") continue;
+      openings++;
+      const off = Object.entries(openingChanges(o.kind, Object.fromEntries(o.values))).filter(([name, v]) => typeof v !== "number" || Math.abs(v - (o.values.get(name) as number)) > 1e-6 * Math.abs(v));
+      check(off.length === 0, `${f}: a ${o.kind.toLowerCase()}'s kind and sizes hold together${off.length ? ` but ${JSON.stringify(off)}` : ""}`);
+      const { format } = s.doc.records(id).find((r) => r.name === o.kind)!;
+      const record = recordsOf(new Uint8Array(readFileSync(at))).find((d) => d[0x19] === 47 && u16(d, 0x1a) === format)!;
+      at2027.set(o.kind, readFormat(record));
+    }
+  }
+  if (openings) {
+    const inside = (kind: OpeningKind, count: number, fields: readonly FieldDefault[]): boolean => fields.every((f, i) => at2027.get(kind)?.fields[count + i]?.name === f.name && at2027.get(kind)!.fields[count + i].type === f.type);
+    check(inside("Door", 442, DOOR_2026) && inside("Window", 385, WINDOW_2026), "  and their fields after 2023's begin with 2026's, in name, kind and order");
+  }
 
   // a wall Vectorworks saved, cut down to what Rodeo keeps of one, and made whole again
   for (const f of ["sources/building.wall.straight.vwx", "files/building.wall.straight/building.wall.straight.v2023.vwx"]) {

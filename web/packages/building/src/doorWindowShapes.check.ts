@@ -5,6 +5,7 @@
 // transom and side lights growing the opening; checkedDoor and checkedWindow repairing nonsense; then the two tables.
 
 import { DOOR_CONFIGS, DOOR_DEFAULTS, WINDOW_CONFIGS, WINDOW_DEFAULTS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type DoorParams, type Pt, type WindowParams } from "./doorWindowShapes.ts";
+import { openingChanges } from "@rodeo.build/vwx";
 import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams } from "./doorWindowFields.ts";
 
 let failures = 0;
@@ -132,11 +133,11 @@ check(checkedDoor(DOOR_DEFAULTS).notes.length === 0 && checkedWindow(WINDOW_DEFA
 const clean = checkedDoor({ ...DOOR_DEFAULTS, width: 900, sideLights: { left: 5, right: 0 } });
 check(clean.params.sideLights.left >= clean.params.jambWidth + 10, "checkedDoor: a side light too narrow for its jamb is widened");
 
-// the tables: names unique, key fields there, text defaults blank
+// the tables: names unique, key fields there, marks blank
 for (const [label, table] of [["door", DOOR_FIELDS], ["window", WINDOW_FIELDS]] as const) {
   const names = table.map((f) => f.name);
   check(new Set(names).size === names.length, `${label} table: ${names.length} fields, no duplicate names`);
-  check(table.filter((f) => f.type === 4).every((f) => f.value === ""), `${label} table: every text field defaults to ""`);
+  check(table.filter((f) => f.name === "IDLabel" || f.name === "IDPrefix").every((f) => f.value === ""), `${label} table: no mark until one is given`);
   check(table.every((f) => typeof f.name === "string" && f.name !== "" && Number.isInteger(f.type)), `${label} table: names and types present`);
 }
 const doorKeys = ["DoorWidth", "DoorHeight", "Config", "DoorThickness", "JambWidth", "JambDepth", "OpenAngle", "LeafType", "Threshold", "Transom", "SideLights", "LeftLiteWidth", "RightLiteWidth", "IntTrim", "IntTrimWidth", "ExtTrim", "ExtTrimWidth"];
@@ -153,6 +154,10 @@ check(dp.width === 900 && dp.height === 2100 && dp.config === "Swing Simple" && 
 const wp = windowParams(tableGet(WINDOW_FIELDS), 200);
 check(wp.width === 1200 && wp.height === 1200 && wp.config === "Fixed Glass" && wp.jambWidth === 50 && wp.jambDepth === 100, "windowParams from the window table: 1200 x 1200, Fixed Glass, jambs 50 x 100");
 check(wp.sill === 900, `window sill from Elevation (head-set in the table): ${wp.sill}`);
+// the defaults say one thing of the door and of the window, as Vectorworks keeps them (vwx's openings.ts)
+const said = (kind: "Door" | "Window", table: typeof DOOR_FIELDS): Record<string, unknown> => openingChanges(kind, Object.fromEntries(table.map((f) => [f.name, f.value])));
+check(tableGet(DOOR_FIELDS)("Configuration") === "Swing" && Object.keys(said("Door", DOOR_FIELDS)).length === 0, "the door table is a swing door's, its sizes with it");
+check(Object.values(said("Window", WINDOW_FIELDS)).filter((v) => typeof v !== "string").every((v) => Number.isFinite(v)) && said("Window", WINDOW_FIELDS).CustSashOp === "1;1;1;1;1;1;", "the window table is a window of six fixed panes");
 const unknown = doorParams(() => "Nonsense", 200);
 check(unknown.config === "Swing Simple" && unknown.leaf === "Solid", "unknown popups fall back to Swing Simple and Solid");
 const custom = windowParams((n) => (n === "SashOperation" ? "Custom" : n === "CustSashOpPopup" ? "Casement" : n === "ElevationSetAt" ? "Head of Window" : n === "Elevation" ? 2100 : n === "Height" ? 1200 : undefined), 200);

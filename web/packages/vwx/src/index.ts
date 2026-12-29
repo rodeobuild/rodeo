@@ -41,6 +41,7 @@ export { paler, plainWallSize, plainWallTemplate, type PlainWallLayer } from "./
 export { markerBatch, markerPaths, markerPathsAt, type MarkerBatch, type MarkerPath } from "./markers.ts";
 export { shadowOffset } from "./shadow.ts";
 export { companionUnits, defaultSheetPage, LENGTH_UNITS } from "./settings.ts";
+export { openingChanges } from "./openings.ts";
 export { fieldKind, MAX_FIELD_NAME, newFieldsProblem } from "./params.ts";
 export { setTurnSteps } from "./model3d.ts";
 export { marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires, type MarionetteControl, type MarionetteNetwork, type MarionetteNode, type MarionettePortRef, type MarionetteWire } from "./marionette.ts";

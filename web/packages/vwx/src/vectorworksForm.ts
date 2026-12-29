@@ -7,6 +7,7 @@
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
 //   formLayouts.ts   records an older file had, laid out as the drawing's year lays them out
+//   formOpenings.ts  the parameters of plug-in objects, and what a door or window says of itself
 //   formArcs.ts      arcs and circles, which way round and how far
 //   formJoins.ts     walls that meet, joined as Vectorworks joins them
 //   formTexts.ts     texts laid out as Vectorworks lays them out
@@ -25,6 +26,7 @@ import { nameOf, writeDirectory } from "./formDirectory.ts";
 import { settleArcs } from "./formArcs.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
+import { settleParameters } from "./formOpenings.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
 import { settlePlanes } from "./formPlanes.ts";
@@ -140,6 +142,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   const head = completeSkeleton(header, form, names, year);
   placeResources(form);
   placeAnnotationSettings(form.layers);
+  settleParameters(form, names.names, year);
   settleArcs(form);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
   completeJoins(form, year, () => names.fresh());

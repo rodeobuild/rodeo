@@ -720,6 +720,27 @@ export function encodePluginFormat(d: Uint8Array, specs: readonly PluginFieldSpe
   return out;
 }
 
+/** A plug-in's format `d` with `specs` after the fields it has. Their names are Vectorworks' own, some of them there twice. */
+export function encodePluginFields(d: Uint8Array, specs: readonly PluginFieldSpec[]): Uint8Array {
+  const { fields } = readFormat(d);
+  let off = fields.reduce((m, f) => Math.max(m, f.off + (f.kind ? sizeOf(f.kind) : 0)), 0);
+  const defs = specs.map((spec) => {
+    const kind = kindOfType(spec.type);
+    if (!kind) throw new Error(`a plug-in parameter can't be of type ${spec.type}`);
+    const def = new Uint8Array(FIELD_SIZE);
+    setU16(def, 0, spec.type);
+    setU16(def, 2, off);
+    setU16(def, 6, kind === "dimension" ? 5 : 0);
+    def.set(encodeUtf16(spec.name), 8);
+    off += sizeOf(kind);
+    return def;
+  });
+  const out = concat([d.subarray(0, FIELDS_AT + FIELD_SIZE * fields.length), ...defs]);
+  setU16(out, FIELD_COUNT, fields.length + specs.length);
+  setU64(out, 0, BigInt(out.length));
+  return out;
+}
+
 /**
  * A record of format `fmt` holding `values` (in field order), keeping `d`'s header and whether
  * it lists its per-field bytes. With `old` (`d`'s format) and `from` (each field's index there,

@@ -3,7 +3,7 @@
 // shapes; this module sends them to the drawing, keeps them up to date when a parameter or a flip changes, and gives Object
 // Info its layout). A door or window Vectorworks drew is redrawn Rodeo's way when one of its parameters changes.
 
-import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
+import { openingChanges, type Attributes, type EditSession, type PluginFieldSpec, type Pt, type RecordValue, type VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import {
@@ -101,6 +101,9 @@ export function redraw(s: EditSession, id: string): void {
   const classIndex = object.classIndex ?? store.activeClassIndex;
   const colours = coloursOf(s);
   const values = paramsOf(s.doc, id) ?? {};
+  // Vectorworks goes by a kind and sizes Rodeo doesn't read: they are kept to the ones it does
+  const changes = openingChanges(cur.kind, values);
+  if (Object.keys(changes).length) s.setRecordFields(recordOf(s.doc, id)!.format, [{ id, fields: changes }]);
   const layer = s.doc.layers().find((l) => l.id === layerId);
   // a design layer's tag is drawn at its scale, as its text is; a sheet layer's at 1
   const scale = layer && layer.kind !== "sheet" && layer.scale > 0 ? layer.scale : 1;

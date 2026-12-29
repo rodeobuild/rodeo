@@ -2655,7 +2655,7 @@ values for one format:
 |---|---|
 | +0x50 | u16 name index of its format |
 | +0x54 | u16 n: the field count, or 0 |
-| +0x56 | n bytes, one per field |
+| +0x56 | n bytes, one per field: 1 from 2022 on (§7.3a) |
 | +0x56 + n | the values, each at its field's offset from here |
 
 Values by field type: integer (1, 16, 23–27, 29, 30) i32; boolean (2) and
@@ -2695,6 +2695,54 @@ the demo files. openvwx attaches one as a copy of its format's default record,
 ahead of any drop shadow (101), which Vectorworks keeps last; detaching removes
 it, moves the end mark to the record before it when it was last, and clears the
 object's +0x10 when no aux record is left.
+
+### 7.3a Doors and windows (plug-ins `Door` and `Window`)
+
+Their format only grows, each year's fields the start of the next year's, in name, kind and order: a door has 430 in 2021,
+442 in 2023, 672 in 2026 and 706 in 2027, a window 356, 385, 618 and 724. A file Vectorworks 2027 saves back to 2023 keeps all of
+them. `__version` is the plug-in's (2100, 2804, 3140 and 3210 for those four; 2800 in that 2023 save). What 2026 added: a
+material (type 24, 0 none) and a texture (29, −1 by class) for each part, eight fields of how each part looks in plan
+(`2DFrameClass` to `2DFrameFill`: "By Object" throughout, the pen colour a place in the drawing's own palette), which way a door
+opens (`SwingHingeSide`, `SwingDirection`, `rtFlipState`, `rtRightSideState`), and how much each part shows at each level of
+detail. Named classes needn't be in the drawing (`Sills`, `Ceiling-Overhead` hardly ever are).
+
+A door says its kind twice, by `Config` (the older) and by `Configuration` with an operation:
+
+| `Config` | `Configuration` | operation | seen in |
+|---|---|---|---|
+| Swing Simple | Swing | `SwingOperation` Single | public files, 37 doors |
+| Swing Bi-part | Swing | `SwingOperation` Bi-part | private samples |
+| Barn Bypass | Barn | `BarnOperation` Bypass | private samples |
+| Barn Simple | Barn | `BarnOperation` Inline | the default of the field; a user's Vectorworks showed it so |
+| Bi-fold Simple | Folding | `FoldingOperation` Bi-fold Single | the default of the field |
+| Bi-fold Bi-part | Folding | `FoldingOperation` Bi-fold Double Bi-part | private samples |
+| Pocket Simple, Pocket Bi-part | Pocket | ? | Pocket Simple in private samples, the operation Simple before 2026 and Single from then |
+| Overhead | Overhead | none | private samples |
+
+Not seen, so not written: Slider, Swing Double Acting, Swing Dutch, Revolving, Opening, Cased Opening. Where the two differ
+Vectorworks goes by `Configuration`: Rodeo's swing doors said Barn there until 2026-12-29, and became barn doors when touched. A
+window's `Configuration` is its `SashOperation` (Casement, Opening and Custom seen).
+
+A single swing door is drawn, in its own frame, hinged at +x and opening to −y when it is Left and In (`rtFlipState` false,
+`rtRightSideState` true), −x and +y when Right and Out (false, false), +x and +y when Left and Out (true, false), −x and −y when
+Right and In (true, true): all 40 seen, turned in their walls but never mirrored.
+
+The sizes a door or window holds beside its own (`packages/vwx/src/openings.ts`; every one of the 49 in the public files and 51 in
+private samples): a door's unit is its leaf and two jambs wide, one jamb high (and with side lights, those and two
+`SLMullWidth` wider); a window's is its width and height. The rough opening is a `ShimGap` more on each side (a door's: not
+under it), the masonry opening that made up to whole `MasonMod`. `Width` and `Height` are the leaf's, the unit's or the rough opening's
+as `SizeReference` says. Areas are in mm², perimeters in mm, clear ones the leaf's (a window's: inside its frame). How a transom counts isn't
+shown by any file.
+
+A window made of panes (`SashOperation` Custom) lists something for each of its `Rows` × `Cols`, `;` after every one:
+`CustSashOp`, `CustomSashConfiguration` and `CustomSashOperation` (1, 2 and 16 for a fixed pane), `CustSashWdth` and `CustSashHght` (six
+decimals; 16 panes a field, the next in `CustSashWdth2` to `4`), `CustSashLock`, `CustSashUnequal`, `CustMuntins`, `CustSashLouvers`
+(`false`), `CustSashScaleFactor` (`0.250000`), `CustSashSliderOp` (`0`). A pane is what the frame leaves less `CustMullWidth` between
+two, evenly. A window of one sash leaves them empty.
+
+u8 +0x154 of the object is 8 on every door and window, 0x40 on most other plug-in objects. A record's byte for each field is
+1 in everything Vectorworks 2022 and later made, 0 in records carried on from older files (one door has 442 of 0 and 230 of 1: a
+2023 record and what 2026 added).
 
 ### 7.4 Data visualisations
 
