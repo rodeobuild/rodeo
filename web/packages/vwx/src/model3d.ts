@@ -1709,6 +1709,18 @@ export function isSourceGroup(r: Rec): boolean {
 const SHOWS_3D = new Set([24, 25, 34, 38, 40, 83, 84, 114, 15]);
 const shows3d = new WeakMap<Rec, boolean>();
 
+/**
+ * Whether a 3D locus is a mark in a symbol or plug-in object that shows faces (where it hangs, what it snaps to), so its
+ * cross is left out: Vectorworks' renders of such symbols show none, with the locus's class visible in every viewport.
+ * buildModelTree keeps it, as a point; so does a definition walked by itself (Edit Symbol).
+ */
+function isMark(ctx: Ctx, locus: Rec): boolean {
+  if (ctx.tree) return false;
+  let p = locus.parent;
+  while (p && p.type !== PLUGIN && p.type !== SYMBOL_DEFINITION) p = p.parent;
+  return !!p && (p.type === PLUGIN || ctx.depth > 0) && selectionHidden3d(p);
+}
+
 /** Whether a plug-in shows 3D outside its source and selection groups, so its selection group is left out of 3D. */
 export function selectionHidden3d(plugin: Rec): boolean {
   let has = shows3d.get(plugin);
@@ -3063,7 +3075,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null, only?:
       continue;
     }
     if (c.type === LOCUS3D) {
-      const g = locus3dGeometry(c);
+      const g = isMark(ctx, c) ? null : locus3dGeometry(c);
       if (g) emit(ctx, g, m, c, top);
       continue;
     }

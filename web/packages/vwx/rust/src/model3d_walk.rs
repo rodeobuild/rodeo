@@ -821,6 +821,22 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         Ok(has)
     }
 
+    /// isMark(ctx, locus): whether a 3D locus is a mark in a symbol or plug-in object that shows faces, left out of its meshes.
+    fn is_mark(&mut self, locus: usize) -> R<bool> {
+        if self.tree.is_some() {
+            return Ok(false);
+        }
+        let mut p = self.doc.tree.parent_of(locus);
+        while let Some(q) = p {
+            let r = self.rec(q)?;
+            if r.ty == PLUGIN || r.ty == SYMBOL_DEFINITION {
+                return Ok((r.ty == PLUGIN || self.st.depth > 0.0) && self.selection_hidden(r)?);
+            }
+            p = self.doc.tree.parent_of(q);
+        }
+        Ok(false)
+    }
+
     /// forRepeat(ctx, g, owner) for a part drawn where it is placed more than the budget allows (not raw): the simpler part
     /// is kept by the record it belongs to and the geometry it was made from (simplerCache, sameSource).
     fn repeat_of(&mut self, g: Geo, owner: &SRec<'a>) -> R<Geo> {
@@ -1196,6 +1212,9 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 continue;
             }
             if ty == LOCUS3D {
+                if self.is_mark(cidx)? {
+                    continue;
+                }
                 if let Some((triangles, edges)) = body::locus3d_geometry(c.data)? {
                     let g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
                     self.emit(g, m, cidx, c, top_s!())?;
