@@ -904,7 +904,8 @@ The root has two lists back to back:
 Learned on 2026-12-27 from 370 files Vectorworks 2020 to 2027 saved (342 of them
 rosetta's), 1.1 million records, with no exception but those named. Nobody here
 has Vectorworks, and a user's drawing of plain Rodeo records crashed it, so these
-are the rules a .vwx Rodeo writes keeps to (`vectorworksForm.ts`, which every save,
+are the rules a .vwx Rodeo writes keeps to (17 small drawings that kept to them opened
+in that user's Vectorworks 2026 with no warning; `vectorworksForm.ts`, which every save,
 export and conversion to .vwx goes through; `vectorworksLint.ts` lists what breaks
 them, `vectorworksForm.check.ts` runs it). They are what the files show, not what
 Vectorworks is known to need.
