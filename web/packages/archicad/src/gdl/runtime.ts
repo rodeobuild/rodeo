@@ -486,6 +486,8 @@ export interface Runtime {
   numbers(args: readonly Expr[], from?: number): number[];
   /** a bare word argument's name (SOLID in MODEL SOLID), or null when it is an expression */
   keyword(e: Expr): string | null;
+  /** whether an argument names a key, element or variable that is there (HASKEY) */
+  has?(e: Expr): boolean;
   /** stores into a variable, an array element or a dictionary member */
   assign(target: LValue, v: Value): void;
   /** the PUT/GET buffer (PUT, GET(n), USE(n), NSP) */

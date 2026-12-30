@@ -402,6 +402,8 @@ pub fn call_function(name: &str, rt: &mut dyn Rt, args: &[Expr], env: &FnEnv) ->
                 Value::Dict(_) => 4.0,
             })
         }
+        // HASKEY(dictionary.key): whether the key is there; or the dictionary, then the key as text.
+        "HASKEY" if args.len() == 1 => Value::Num(if rt.has(&args[0]) { 1.0 } else { 0.0 }),
         "HASKEY" => {
             let v = if args.is_empty() { Value::Num(0.0) } else { rt.value(&args[0]) };
             match v {

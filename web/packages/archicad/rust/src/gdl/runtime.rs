@@ -775,6 +775,10 @@ pub trait Rt {
             _ => None,
         }
     }
+    /// whether an argument names a key, element or variable that is there (HASKEY)
+    fn has(&mut self, _e: &Expr) -> bool {
+        false
+    }
     /// stores into a variable, an array element or a dictionary member
     fn assign(&mut self, target: &LValue, v: Value);
     /// an attribute's index by its kind and name (0 when there is none)

@@ -390,5 +390,32 @@ const leaf: MacroPart = {
   check(drew === 3 && randomDraws() - before === 3, `RND counts its draws, a run without RND draws none (${drew})`);
 }
 
+// HASKEY(dict.key), the one form the public library parts write: whether the dictionary, or an array element in it, has the key
+{
+  const h = harness();
+  runWith(h, parse("DICT d\nd.a = 0\nd.list[2].b = 5\nh1 = HASKEY(d.a)\nh2 = HASKEY(d.nokey)\nh3 = HASKEY(d.list[2])\nh4 = HASKEY(d.list[7])\nh5 = HASKEY(d.list[2].b)\nh6 = HASKEY(d.list[2].c)\nh7 = HASKEY(d.no.deeper)\nEND 0\n"));
+  const got = [1, 2, 3, 4, 5, 6, 7].map((i) => get(h, `h${i}`)).join();
+  check(got === "1,0,1,0,1,0,0", `HASKEY(d.a) tells a key that is there, at 0 too, from one that isn't (${got})`);
+}
+// a comparison with a key that isn't there doesn't hold, either way round (a kitchen cabinet's "if d.n < 3 then end" with an empty
+// dictionary); a value that is there, a variable never set and an empty array's element count as before
+{
+  const h = harness();
+  runWith(h, parse("DICT d\nd.n = 2\na = 0\nb = 0\nc = 0\ne = 0\nf = 0\nIF d.none < 3 THEN a = 1\nIF 3 > d.none THEN a = 1\nIF d.none = 0 THEN b = 1\nIF d.none <> 1 THEN b = 1\nIF d.n < 3 THEN c = 1\nIF never = 0 THEN e = 1\nDIM z[3]\nIF z[2] = 0 THEN f = 1\ng = d.none + 1\nEND 0\n"));
+  const got = ["a", "b", "c", "e", "f", "g"].map((n) => get(h, n)).join();
+  check(got === "0,0,1,1,1,1", `a comparison with a key the dictionary lacks doesn't hold (${got})`);
+}
+// the same in a macro the dictionary is handed to: an empty one draws, one of two edges stops
+{
+  const macro: MacroPart = { name: "Cabinet", master: null, script2d: null, script3d: parse("IF g.edges < 3 THEN END 1\nIF HASKEY(g.edges) THEN END 2\nEND 3\n"), params: [{ name: "g", value: 0 }] };
+  const ends = (text: string): Value | undefined => {
+    const h = harness();
+    runWith(h, parse(text), { macro: (name) => (name === "Cabinet" ? macro : null) });
+    return get(h, "r");
+  };
+  const got = [ends('DICT q\nCALL "Cabinet" PARAMETERS g = q RETURNED_PARAMETERS r\nEND 0\n'), ends('DICT q\nq.edges = 2\nCALL "Cabinet" PARAMETERS g = q RETURNED_PARAMETERS r\nEND 0\n'), ends('DICT q\nq.edges = 4\nCALL "Cabinet" PARAMETERS g = q RETURNED_PARAMETERS r\nEND 0\n')].join();
+  check(got === "3,1,2", `a macro told no edges goes on, one told two stops, one told four finds the key (${got})`);
+}
+
 console.log(failures === 0 ? "all passed" : `${failures} failed`);
 if (failures) process.exitCode = 1;

@@ -376,6 +376,9 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
     fn value(&mut self, e: &Expr) -> Value {
         eval(self, e)
     }
+    fn has(&mut self, e: &Expr) -> bool {
+        matches!(e, Expr::Ref(lv) if find_lv(self, lv).is_some())
+    }
     fn assign(&mut self, target: &LValue, v: Value) {
         assign_to(self, target, v)
     }
@@ -565,10 +568,15 @@ fn resolve(f: &mut Frame<'_, '_>, lv: &LValue) -> Option<Place> {
 
 /// readLV: a variable's value, or an element's or member's; 0 where a read finds nothing.
 fn read_lv(f: &mut Frame<'_, '_>, lv: &LValue) -> Value {
+    find_lv(f, lv).unwrap_or(Value::Num(0.0))
+}
+
+/// findLV: what a variable, element or member holds, None where there is none (HASKEY's question).
+fn find_lv(f: &mut Frame<'_, '_>, lv: &LValue) -> Option<Value> {
     let key = vkey(&lv.name).into_owned();
     let path = &lv.path;
     if path.is_empty() && (key == "NSP" || key == "PI") && !f.vars.contains(key.as_str()) {
-        return call_fn(f, &key, &[]).unwrap_or(Value::Num(0.0));
+        return Some(call_fn(f, &key, &[]).unwrap_or(Value::Num(0.0)));
     }
     let mut cur: Option<Value> = match f.vars.get(key.as_str()) {
         Some(v) => Some(v.clone()),
@@ -580,7 +588,7 @@ fn read_lv(f: &mut Frame<'_, '_>, lv: &LValue) -> Value {
             Access::Key(name) => {
                 let d = match &cur {
                     Some(Value::Dict(d)) => d.clone(),
-                    _ => return Value::Num(0.0),
+                    _ => return None,
                 };
                 let found = d.borrow().map.get(&ukey(name));
                 cur = found;
@@ -588,12 +596,12 @@ fn read_lv(f: &mut Frame<'_, '_>, lv: &LValue) -> Value {
             Access::Idx(idx) => {
                 let a = match &cur {
                     Some(Value::Arr(a)) => a.clone(),
-                    _ => return Value::Num(0.0),
+                    _ => return None,
                 };
                 let idxs: Vec<f64> = idx.iter().map(|e| num(&eval(f, e)).floor()).collect();
                 let flat = match flat_index(f, &a, &idxs, path.get(k + 1)) {
                     Some(x) => x,
-                    None => return Value::Num(0.0),
+                    None => return None,
                 };
                 if a.borrow().cols > 0.0 && idxs.len() < 2 {
                     k += 1;
@@ -603,7 +611,7 @@ fn read_lv(f: &mut Frame<'_, '_>, lv: &LValue) -> Value {
         }
         k += 1;
     }
-    cur.unwrap_or(Value::Num(0.0))
+    cur
 }
 
 /// assignTo: stores a value; a whole array or dictionary is copied, so two names never share storage.
@@ -700,6 +708,18 @@ fn binary(f: &mut Frame<'_, '_>, op: BinOp, a: &Value, b: &Value) -> Value {
     }
 }
 
+/// compared: one side of a comparison, None for a dictionary key that isn't there (no comparison with one holds; interp.ts).
+fn compared(f: &mut Frame<'_, '_>, e: &Expr) -> Option<Value> {
+    match e {
+        Expr::Ref(lv) if matches!(lv.path.last(), Some(Access::Key(_))) => {
+            let v = find_lv(f, lv);
+            f.spend(v.as_ref().map_or(0, weight));
+            v
+        }
+        _ => Some(eval(f, e)),
+    }
+}
+
 fn eval(f: &mut Frame<'_, '_>, e: &Expr) -> Value {
     match e {
         Expr::Num(v) => Value::Num(*v),
@@ -715,6 +735,14 @@ fn eval(f: &mut Frame<'_, '_>, e: &Expr) -> Value {
                 UnOp::Not => Value::Num(if truthy(&v) { 0.0 } else { 1.0 }),
                 UnOp::Minus => Value::Num(-num(&v)),
                 UnOp::Plus => Value::Num(num(&v)),
+            }
+        }
+        Expr::Bin(op @ (BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge), ab) => {
+            let va = compared(f, &ab.0);
+            let vb = compared(f, &ab.1);
+            match (va, vb) {
+                (Some(a), Some(b)) => compare(*op, &a, &b),
+                _ => Value::Num(0.0),
             }
         }
         Expr::Bin(op, ab) => {

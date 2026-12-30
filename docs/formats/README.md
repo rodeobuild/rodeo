@@ -46,15 +46,15 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4805 parts: 750 ✅, 2946 🟡, 429 🟠, 680 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4818 parts: 750 ✅, 2961 🟡, 426 🟠, 681 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 282 | 3 | 242 | 23 | 14 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
-| [Archicad (.pln, .pla, .tpl)](pln.md) | 259 | 4 | 191 | 33 | 31 | 2% | 75% | 2026-12-29 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
-| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 248 | 39 | 143 | 44 | 22 | 16% | 73% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 289 | 3 | 250 | 22 | 14 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 260 | 4 | 191 | 33 | 32 | 2% | 75% | 2026-12-29 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
+| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 250 | 39 | 146 | 43 | 22 | 16% | 74% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 203 | 11 | 155 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 115 | 0 | 94 | 8 | 13 | 0% | 82% | 2026-12-27 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |
 | [Rhino (.3dm)](3dm.md) | 106 | 13 | 76 | 8 | 9 | 12% | 84% | 2026-12-08 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
@@ -88,11 +88,11 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 125 | 4 | 106 | 1 | 14 | 3% | 88% | 2026-12-27 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 126 | 4 | 107 | 1 | 14 | 3% | 88% | 2026-12-27 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 93 | 1 | 88 | 0 | 4 | 1% | 96% | 2026-12-08 | IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Rea… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (packages/vwx/src/scene3d.ts) holds only triangles per pie… |
 | [BCF (BIM Collaboration Format, .bcf, .bcfzip)](bcf.md) | 61 | 37 | 16 | 5 | 3 | 61% | 87% | 2026-12-07 | Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalI… |
-| [ACIS (.sat, .sab)](sat.md) | 58 | 0 | 39 | 5 | 14 | 0% | 67% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
+| [ACIS (.sat, .sab)](sat.md) | 60 | 0 | 41 | 5 | 14 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
@@ -162,7 +162,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Archicad library parts and GDL (.gsm, .gdl)](gsm.md) | 230 | 22 | 164 | 30 | 14 | 10% | 81% | 2026-12-06 | Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ c… |
+| [Archicad library parts and GDL (.gsm, .gdl)](gsm.md) | 230 | 22 | 165 | 29 | 14 | 10% | 81% | 2026-12-29 | Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ c… |
 | [Grasshopper definitions (.gh, .ghx)](gh.md) | 65 | 21 | 35 | 4 | 5 | 32% | 86% | 2026-12-06 | Read every item of a persistent item, not only the first, once a real file with several is found. Moves Persi… |
 | [Vectorworks plug-ins (.vso, .vsm, .vst, .vlb)](vwplugin.md) | 36 | 2 | 27 | 1 | 6 | 6% | 81% | 2026-12-06 | Get a Vectorworks-written `.vso`, `.vsm` and `.vst` (the SDK's sample plug-ins, or a plug-in from Vectorworks… |
 | [AutoCAD patterns (.pat, .lin)](pat.md) | 10 | 7 | 1 | 0 | 2 | 70% | 80% | 2026-12-27 | Line types with text or shapes along them, once Rodeo can make one. |

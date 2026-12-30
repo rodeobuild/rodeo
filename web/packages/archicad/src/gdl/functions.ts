@@ -304,9 +304,12 @@ def(["VARTYPE"], (rt, args) => {
   if (typeof v === "string") return 2;
   return isArray(v) ? 3 : isDict(v) ? 4 : 0;
 });
+// HASKEY(dictionary.key): whether the key is there, however deep the path and whether it ends in a key or an array's
+// element. A key given as text after the dictionary is taken too; no script seen writes it so.
 def(["HASKEY"], (rt, args) => {
+  if (args.length === 1) return rt.has?.(args[0]) ? 1 : 0;
   const v = args.length ? rt.value(args[0]) : 0;
-  if (!isDict(v) || args.length < 2) return 0;
+  if (!isDict(v)) return 0;
   return v.map.has(argStr(rt, args, 1).toUpperCase()) ? 1 : 0;
 });
 def(["NTR"], (rt) => rt.space.ntr());

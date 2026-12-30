@@ -241,11 +241,17 @@ function elemCell(a: GdlArray, i: number, ctx: Ctx): Cell {
 /** Functions GDL lets a script name without brackets (PRISM_ NSP / 3, h, GET(NSP); x = PI). */
 const BARE_FUNCTIONS = new Set(["NSP", "PI"]);
 
-/**
- * A variable's value, or an element's or key's of one: what resolve's place would give, found
- * without making a place (reads are most of a script's work, and each place was three objects).
- */
+/** A variable's value, or an element's or key's of one; 0 where there is none. */
 function readLV(lv: LValue, env: Env): Value {
+  return findLV(lv, env) ?? 0;
+}
+
+/**
+ * What a variable, element or key holds, undefined where there is none (HASKEY's question): what
+ * resolve's place would give, found without making a place (reads are most of a script's work, and
+ * each place was three objects).
+ */
+function findLV(lv: LValue, env: Env): Value | undefined {
   const name = lv.name.toUpperCase();
   const path = lv.path;
   if (path.length === 0 && BARE_FUNCTIONS.has(name) && !env.vars.has(name)) {
@@ -255,19 +261,19 @@ function readLV(lv: LValue, env: Env): Value {
   for (let k = 0; k < path.length; k++) {
     const acc: Access = path[k];
     if ("key" in acc) {
-      if (!isDict(cur)) return 0;
+      if (!isDict(cur)) return undefined;
       cur = cur.map.get(acc.key.toUpperCase());
       continue;
     }
-    if (!isArray(cur)) return 0;
+    if (!isArray(cur)) return undefined;
     const arr = cur;
     const idx = acc.idx.map((e) => Math.floor(num(evalExpr(e, env))));
     const flat = flatIndex(arr, idx, path[k + 1], env);
-    if (flat === null) return 0;
+    if (flat === null) return undefined;
     if (arr.cols > 0 && idx.length < 2) k++;
     cur = flat >= 1 && flat <= arr.data.length ? arr.data[flat - 1] : undefined;
   }
-  return cur ?? 0;
+  return cur;
 }
 
 /** Stores a value; a whole array or dictionary is copied, so the two names never share storage. */
@@ -346,6 +352,21 @@ function binary(op: BinOp, a: Value, b: Value, env: Env): Value {
   }
 }
 
+const COMPARISONS: ReadonlySet<BinOp> = new Set<BinOp>(["=", "<>", "<", ">", "<=", ">="]);
+
+/**
+ * One side of a comparison, undefined for a dictionary key that isn't there: no comparison with one holds. Archicad's kitchen
+ * cabinet macro starts "if cabinetGeometry.numValidEdges < 3 then end" with a dictionary nobody fills, and Archicad's own
+ * drawings of those cabinets show it goes on. An array's element that isn't there still counts as 0.
+ */
+function compared(e: Expr, env: Env): Value | undefined {
+  const path = e.k === "ref" ? e.ref.path : null;
+  if (e.k !== "ref" || !path?.length || !("key" in path[path.length - 1])) return evalExpr(e, env);
+  const v = findLV(e.ref, env);
+  spend(env.ctx, weight(v));
+  return v;
+}
+
 function evalExpr(e: Expr, env: Env): Value {
   switch (e.k) {
     case "num":
@@ -363,8 +384,12 @@ function evalExpr(e: Expr, env: Env): Value {
       if (e.op === "-") return -num(v);
       return num(v);
     }
-    case "bin":
-      return binary(e.op, evalExpr(e.a, env), evalExpr(e.b, env), env);
+    case "bin": {
+      if (!COMPARISONS.has(e.op)) return binary(e.op, evalExpr(e.a, env), evalExpr(e.b, env), env);
+      const a = compared(e.a, env);
+      const b = compared(e.b, env);
+      return a === undefined || b === undefined ? 0 : binary(e.op, a, b, env);
+    }
     case "fn": {
       const r = callFunction(e.name, env.rt, e.args, fnEnv(env));
       if (r === undefined) {
@@ -408,6 +433,7 @@ function makeRuntime(env: Env): Runtime {
       return out;
     },
     keyword: (e) => (e.k === "ref" && e.ref.path.length === 0 ? e.ref.name : null),
+    has: (e) => e.k === "ref" && findLV(e.ref, env) !== undefined,
     assign: (lv, v) => assignTo(lv, v, env),
     materials: o.materials!,
     attributeIndex: (kind, name) => {
