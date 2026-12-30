@@ -283,6 +283,16 @@ console.log("a cavity wall whose outer leaf is cut to its own, smaller opening")
   check(same(lacks(sess), OWN), `and the 3D follows, the old place whole (${lacks(sess).join(" ")})`);
   const again = openVwx(sess.doc.toBytes(), "again.vwx");
   check(same(lacks(again), OWN) && widths(again) === "1200x2100 1200x2100 1120x2060", "saved and reopened, they are there");
+  const twice = (v: number[]) => v.map((x) => 2 * x);
+  const [second] = sess.duplicateObjects([id], -2000, 0);
+  check(same(lacks(sess), twice(OWN)), `a copy cuts each leaf to its own opening too (${lacks(sess).join(" ")})`);
+  sess.deleteObjects([second]);
+  sess.flipWallInsert(id, "along");
+  check(widths(sess) === "1200x2100 1200x2100 1120x2060" && same(lacks(sess), OWN), `flipped end for end it keeps them (${widths(sess)})`);
+  sess.flipWallInsert(id, "along");
+  sess.resizeWallInsert(id, { ...WINDOW, x0: -700, x1: 700 });
+  check(widths(sess) === "1400x2100 1400x2100 1320x2060", `made wider, each leaf keeps its own inset (${widths(sess)})`);
+  sess.resizeWallInsert(id, WINDOW);
   sess.deleteObjects([id]);
   check(same(lacks(sess), [0, 0, 0]), `deleting it closes every leaf (${lacks(sess).join(" ")})`);
 }
