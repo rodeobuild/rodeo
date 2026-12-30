@@ -100,9 +100,8 @@ function rowOf(email: string): { code_hash: string | null; code_tries: number; u
 let server: Server | null = null;
 
 try {
-  // 1. An existing database at version 18 upgrades: built here from the shipped migrations 1 to 18, with a
-  // link waiting in it, then opened as the server opens it.
-  expect("the migration list has the version 18 entries and one more", MIGRATIONS.length === BASE_VERSION + 1, String(MIGRATIONS.length));
+  // 1. An existing database at version 18, from before the code, upgrades: built here from the shipped
+  // migrations 1 to 18, with a link waiting in it, then opened as the server opens it.
   mkdirSync(config.dataDir, { recursive: true });
   const old = new DatabaseSync(config.dbPath);
   old.exec("PRAGMA journal_mode = WAL");
@@ -119,7 +118,7 @@ try {
 
   openDatabase();
   const version = Number((database().prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-  expect(`an existing version ${BASE_VERSION} database upgrades to ${BASE_VERSION + 1}`, version === BASE_VERSION + 1, String(version));
+  expect(`an existing version ${BASE_VERSION} database upgrades to the latest`, version === MIGRATIONS.length && version > BASE_VERSION, `${version} of ${MIGRATIONS.length}`);
   const cols = (database().prepare("PRAGMA table_info(magic_links)").all() as { name: string; dflt_value: string | null }[]);
   const codeHash = cols.find((c) => c.name === "code_hash");
   const codeTries = cols.find((c) => c.name === "code_tries");
