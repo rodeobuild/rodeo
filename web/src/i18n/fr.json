@@ -26135,5 +26135,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Les garde-corps d'un praticable de scène se dressent dessus en 3D, sur les côtés choisis.",
   "Railing Height sets how high they stand.": "Hauteur de garde-corps règle leur hauteur.",
   "A toe board runs along the edge between the posts.": "Une plinthe suit le bord entre les poteaux.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Les praticables à pieds contreventés montrent leurs contreventements, et Masquer le praticable ne laisse que les pieds et les contreventements."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Les praticables à pieds contreventés montrent leurs contreventements, et Masquer le praticable ne laisse que les pieds et les contreventements.",
+  "Archicad roofs, floors and layouts": "Toits, dalles et présentations d'Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Les projets Archicad ressemblent davantage à ce qu'ils sont dans Archicad, et leurs planches aussi une fois enregistrées pour Vectorworks.",
+  "Walls stop at the roof above them.": "Les murs s'arrêtent au toit qui les couvre.",
+  "Floors no longer show through the outside of a wall.": "Les dalles ne se voient plus à travers la face extérieure d'un mur.",
+  "Each layout has its own page size.": "Chaque présentation a sa propre taille de page.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Les dessins d'une planche restent rognés dans Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Une fenêtre dans un mur creux se déplace avec l'ouverture propre à chaque couche.",
+  "label texts": "textes d'étiquettes",
+  "texts": "textes"
 }

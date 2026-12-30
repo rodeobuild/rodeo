@@ -25994,5 +25994,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Ограждения сценического подиума стоят на нём в 3D с выбранных сторон.",
   "Railing Height sets how high they stand.": "«Высота ограждения» задаёт, насколько они высокие.",
   "A toe board runs along the edge between the posts.": "Бортик идёт вдоль края между стойками.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Подиумы на ножках с раскосами показывают раскосы, а «Скрыть настил» оставляет только ножки и раскосы."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Подиумы на ножках с раскосами показывают раскосы, а «Скрыть настил» оставляет только ножки и раскосы.",
+  "Archicad roofs, floors and layouts": "Крыши, перекрытия и компоновки Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Проекты Archicad выглядят ближе к тому, как они выглядят в Archicad, и их листы тоже, когда вы сохраняете их для Vectorworks.",
+  "Walls stop at the roof above them.": "Стены заканчиваются у крыши над ними.",
+  "Floors no longer show through the outside of a wall.": "Перекрытия больше не видны сквозь наружную сторону стены.",
+  "Each layout has its own page size.": "У каждой компоновки свой размер страницы.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Чертежи на листе остаются обрезанными в Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Окно в стене с воздушным зазором перемещается вместе с проёмом каждого слоя.",
+  "label texts": "тексты подписей",
+  "texts": "тексты"
 }

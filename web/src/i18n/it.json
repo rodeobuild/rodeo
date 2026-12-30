@@ -26128,5 +26128,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Le ringhiere di una pedana del palco si alzano su di essa in 3D, sui lati che scegli.",
   "Railing Height sets how high they stand.": "Altezza ringhiera imposta quanto sono alte.",
   "A toe board runs along the edge between the posts.": "Uno zoccolino corre lungo il bordo tra i montanti.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Le pedane con gambe controventate mostrano i controventi, e Nascondi piano lascia solo gambe e controventi."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Le pedane con gambe controventate mostrano i controventi, e Nascondi piano lascia solo gambe e controventi.",
+  "Archicad roofs, floors and layouts": "Tetti, solai e layout di Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "I progetti Archicad somigliano di più a come sono in Archicad, e così le loro tavole quando le salvi per Vectorworks.",
+  "Walls stop at the roof above them.": "I muri si fermano al tetto che li copre.",
+  "Floors no longer show through the outside of a wall.": "I solai non si vedono più attraverso la faccia esterna di un muro.",
+  "Each layout has its own page size.": "Ogni layout ha la propria dimensione pagina.",
+  "A sheet's drawings stay cropped in Vectorworks.": "I disegni di una tavola restano ritagliati in Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Una finestra in un muro a intercapedine si sposta con l'apertura di ogni strato.",
+  "label texts": "testi delle etichette",
+  "texts": "testi"
 }

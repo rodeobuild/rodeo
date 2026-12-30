@@ -22,6 +22,18 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T12:08:00Z",
+    "archicad-roofs-layouts",
+    "Archicad roofs, floors and layouts",
+    `Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.
+- Walls stop at the roof above them.
+- Floors no longer show through the outside of a wall.
+- Each layout has its own page size.
+- A sheet's drawings stay cropped in Vectorworks.
+- A window in a cavity wall moves with each layer's own opening.`,
+    "building",
+  ),
+  release(
     "2026-12-30T12:07:00Z",
     "stage-deck-railings-3d",
     "Stage deck railings in 3D",

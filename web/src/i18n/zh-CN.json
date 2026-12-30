@@ -26073,5 +26073,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "舞台台板的栏杆以三维立在您选择的各边上。",
   "Railing Height sets how high they stand.": "“栏杆高度”设定其高度。",
   "A toe board runs along the edge between the posts.": "踢脚板沿边缘装在立柱之间。",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "支腿加撑的台板会显示斜撑，“隐藏台面”则只留下支腿和斜撑。"
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "支腿加撑的台板会显示斜撑，“隐藏台面”则只留下支腿和斜撑。",
+  "Archicad roofs, floors and layouts": "Archicad 屋顶、楼板和布局",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicad 项目看起来更接近在 Archicad 中的样子，保存为 Vectorworks 格式后的图纸也是如此。",
+  "Walls stop at the roof above them.": "墙体到上方屋顶为止。",
+  "Floors no longer show through the outside of a wall.": "楼板不再从墙体外侧透出。",
+  "Each layout has its own page size.": "每个布局都有自己的页面大小。",
+  "A sheet's drawings stay cropped in Vectorworks.": "图纸上的图形在 Vectorworks 中保持裁剪。",
+  "A window in a cavity wall moves with each layer's own opening.": "空心墙中的窗会连同每一层各自的洞口一起移动。",
+  "label texts": "标签文字",
+  "texts": "文字"
 }

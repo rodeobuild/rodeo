@@ -25994,5 +25994,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Balustrady podestu scenicznego stoją na nim w 3D, po wybranych stronach.",
   "Railing Height sets how high they stand.": "Wysokość balustrady określa, jak wysoko sięgają.",
   "A toe board runs along the edge between the posts.": "Listwa odbojowa biegnie wzdłuż krawędzi między słupkami.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Podesty z nogami usztywnionymi pokazują stężenia, a Ukryj podest zostawia same nogi i stężenia."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Podesty z nogami usztywnionymi pokazują stężenia, a Ukryj podest zostawia same nogi i stężenia.",
+  "Archicad roofs, floors and layouts": "Dachy, stropy i układy z Archicada",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Projekty Archicada wyglądają bardziej tak jak w Archicadzie, a ich arkusze także po zapisaniu dla Vectorworks.",
+  "Walls stop at the roof above them.": "Ściany kończą się na dachu nad nimi.",
+  "Floors no longer show through the outside of a wall.": "Stropy nie prześwitują już przez zewnętrzną stronę ściany.",
+  "Each layout has its own page size.": "Każdy układ ma własny rozmiar strony.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Rysunki na arkuszu pozostają przycięte w Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Okno w ścianie szczelinowej przesuwa się razem z otworem każdej warstwy.",
+  "label texts": "teksty etykiet",
+  "texts": "teksty"
 }

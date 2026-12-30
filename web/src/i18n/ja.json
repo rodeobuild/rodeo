@@ -26136,5 +26136,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "ステージデッキの手すりが、選んだ辺で3Dに立ち上がります。",
   "Railing Height sets how high they stand.": "「手すりの高さ」で高さを設定します。",
   "A toe board runs along the edge between the posts.": "幅木が支柱の間の縁に沿って付きます。",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "ブレース付きの脚のデッキにはブレースが表示され、「デッキを非表示」にすると脚とブレースだけが残ります。"
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "ブレース付きの脚のデッキにはブレースが表示され、「デッキを非表示」にすると脚とブレースだけが残ります。",
+  "Archicad roofs, floors and layouts": "Archicadの屋根、床、レイアウト",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicadのプロジェクトが、Archicadでの見た目により近くなりました。Vectorworks用に保存したシートも同様です。",
+  "Walls stop at the roof above them.": "壁は上の屋根で止まります。",
+  "Floors no longer show through the outside of a wall.": "床が壁の外側に透けて見えなくなりました。",
+  "Each layout has its own page size.": "各レイアウトが固有のページサイズを持ちます。",
+  "A sheet's drawings stay cropped in Vectorworks.": "シートの図面はVectorworksでもクロップされたままです。",
+  "A window in a cavity wall moves with each layer's own opening.": "中空壁の窓は、各層の開口と一緒に移動します。",
+  "label texts": "ラベルの文字",
+  "texts": "文字"
 }

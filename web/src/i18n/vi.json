@@ -26298,5 +26298,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Lan can của bục sân khấu dựng trên bục trong 3D, ở các cạnh bạn chọn.",
   "Railing Height sets how high they stand.": "Chiều cao lan can đặt độ cao của chúng.",
   "A toe board runs along the edge between the posts.": "Gờ chân chạy dọc mép giữa các trụ.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Bục có chân giằng hiển thị các thanh giằng, và Ẩn sàn chỉ để lại chân và thanh giằng."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Bục có chân giằng hiển thị các thanh giằng, và Ẩn sàn chỉ để lại chân và thanh giằng.",
+  "Archicad roofs, floors and layouts": "Mái, sàn và bố cục Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Dự án Archicad trông giống trong Archicad hơn, và các tờ bản vẽ cũng vậy khi bạn lưu cho Vectorworks.",
+  "Walls stop at the roof above them.": "Tường dừng ở mái phía trên.",
+  "Floors no longer show through the outside of a wall.": "Sàn không còn lộ ra qua mặt ngoài của tường.",
+  "Each layout has its own page size.": "Mỗi bố cục có cỡ trang riêng.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Các bản vẽ trên tờ vẫn được cắt xén trong Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Cửa sổ trong tường rỗng di chuyển cùng lỗ mở riêng của từng lớp.",
+  "label texts": "văn bản nhãn",
+  "texts": "văn bản"
 }

@@ -26143,5 +26143,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "무대 데크의 난간이 선택한 쪽에 3D로 세워집니다.",
   "Railing Height sets how high they stand.": "난간 높이에서 얼마나 높이 세울지 정합니다.",
   "A toe board runs along the edge between the posts.": "발끝막이가 기둥 사이 가장자리를 따라 이어집니다.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "다리에 가새가 있는 데크는 가새를 표시하고, 데크 숨기기를 켜면 다리와 가새만 남습니다."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "다리에 가새가 있는 데크는 가새를 표시하고, 데크 숨기기를 켜면 다리와 가새만 남습니다.",
+  "Archicad roofs, floors and layouts": "Archicad 지붕, 바닥, 레이아웃",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicad 프로젝트가 Archicad에서 보이는 모습에 더 가까워졌고, Vectorworks용으로 저장한 시트도 마찬가지입니다.",
+  "Walls stop at the roof above them.": "벽이 위쪽 지붕에서 멈춥니다.",
+  "Floors no longer show through the outside of a wall.": "바닥이 더 이상 벽 바깥면으로 비쳐 보이지 않습니다.",
+  "Each layout has its own page size.": "레이아웃마다 고유한 페이지 크기를 가집니다.",
+  "A sheet's drawings stay cropped in Vectorworks.": "시트의 도면이 Vectorworks에서도 잘린 상태로 유지됩니다.",
+  "A window in a cavity wall moves with each layer's own opening.": "중공벽의 창이 각 층의 개구부와 함께 이동합니다.",
+  "label texts": "라벨 텍스트",
+  "texts": "텍스트"
 }

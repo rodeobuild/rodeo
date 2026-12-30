@@ -26165,5 +26165,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Las barandillas de una tarima de escenario se levantan sobre ella en 3D, en los lados que elija.",
   "Railing Height sets how high they stand.": "Altura de la barandilla indica lo altas que son.",
   "A toe board runs along the edge between the posts.": "Un rodapié recorre el borde entre los postes.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Las tarimas con patas arriostradas muestran sus riostras, y Ocultar plataforma deja solo las patas y las riostras."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Las tarimas con patas arriostradas muestran sus riostras, y Ocultar plataforma deja solo las patas y las riostras.",
+  "Archicad roofs, floors and layouts": "Cubiertas, forjados y presentaciones de Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Los proyectos de Archicad se parecen más a como se ven en Archicad, y sus hojas también al guardarlas para Vectorworks.",
+  "Walls stop at the roof above them.": "Los muros terminan en la cubierta que tienen encima.",
+  "Floors no longer show through the outside of a wall.": "Los forjados ya no se ven a través de la cara exterior de un muro.",
+  "Each layout has its own page size.": "Cada presentación tiene su propio tamaño de página.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Los dibujos de una hoja siguen recortados en Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Una ventana en un muro con cámara se mueve con el hueco propio de cada capa.",
+  "label texts": "textos de rótulos",
+  "texts": "textos"
 }

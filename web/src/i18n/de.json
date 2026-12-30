@@ -26148,5 +26148,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Die Geländer eines Bühnenpodests stehen in 3D darauf, an den gewählten Seiten.",
   "Railing Height sets how high they stand.": "„Geländerhöhe“ legt fest, wie hoch sie stehen.",
   "A toe board runs along the edge between the posts.": "Eine Fußleiste verläuft an der Kante zwischen den Pfosten.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Podeste mit verstrebten Beinen zeigen ihre Streben, und „Podest ausblenden“ lässt nur Beine und Streben stehen."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Podeste mit verstrebten Beinen zeigen ihre Streben, und „Podest ausblenden“ lässt nur Beine und Streben stehen.",
+  "Archicad roofs, floors and layouts": "Dächer, Decken und Layouts aus Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicad-Projekte sehen mehr so aus wie in Archicad, und ihre Blätter auch, wenn Sie sie für Vectorworks sichern.",
+  "Walls stop at the roof above them.": "Wände enden am Dach über ihnen.",
+  "Floors no longer show through the outside of a wall.": "Decken scheinen nicht mehr durch die Außenseite einer Wand.",
+  "Each layout has its own page size.": "Jedes Layout hat seine eigene Seitengröße.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Die Zeichnungen eines Blatts bleiben in Vectorworks beschnitten.",
+  "A window in a cavity wall moves with each layer's own opening.": "Ein Fenster in einer zweischaligen Wand nimmt beim Verschieben die Öffnung jeder Schicht mit.",
+  "label texts": "Beschriftungstexte",
+  "texts": "Texte"
 }

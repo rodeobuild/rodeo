@@ -26108,5 +26108,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "De balustrades van een podiumdek staan er in 3D op, aan de zijden die je kiest.",
   "Railing Height sets how high they stand.": "Balustradehoogte bepaalt hoe hoog ze staan.",
   "A toe board runs along the edge between the posts.": "Een voetlat loopt langs de rand tussen de staanders.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Dekken met verstevigde poten tonen hun schoren, en Dek verbergen laat alleen de poten en schoren staan."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Dekken met verstevigde poten tonen hun schoren, en Dek verbergen laat alleen de poten en schoren staan.",
+  "Archicad roofs, floors and layouts": "Daken, vloeren en lay-outs uit Archicad",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicad-projecten zien er meer uit zoals in Archicad, en hun bladen ook als je ze voor Vectorworks bewaart.",
+  "Walls stop at the roof above them.": "Muren stoppen bij het dak erboven.",
+  "Floors no longer show through the outside of a wall.": "Vloeren schijnen niet meer door de buitenkant van een muur.",
+  "Each layout has its own page size.": "Elke lay-out heeft zijn eigen paginagrootte.",
+  "A sheet's drawings stay cropped in Vectorworks.": "De tekeningen op een blad blijven bijgesneden in Vectorworks.",
+  "A window in a cavity wall moves with each layer's own opening.": "Een raam in een spouwmuur verplaatst mee met de opening van elke laag.",
+  "label texts": "labelteksten",
+  "texts": "teksten"
 }

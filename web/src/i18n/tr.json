@@ -26149,5 +26149,14 @@
   "A stage deck's railings stand on it in 3D, on the sides you choose.": "Bir sahne platformunun korkulukları, seçtiğiniz kenarlarda 3B'de üzerinde durur.",
   "Railing Height sets how high they stand.": "Korkuluk yüksekliği ne kadar yüksek olduklarını belirler.",
   "A toe board runs along the edge between the posts.": "Süpürgelik, dikmelerin arasında kenar boyunca uzanır.",
-  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Ayakları çaprazlı platformlar çaprazlarını gösterir; Platformu gizle yalnızca ayakları ve çaprazları bırakır."
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Ayakları çaprazlı platformlar çaprazlarını gösterir; Platformu gizle yalnızca ayakları ve çaprazları bırakır.",
+  "Archicad roofs, floors and layouts": "Archicad çatıları, döşemeleri ve yerleşimleri",
+  "Archicad projects look more as they do in Archicad, and so do their sheets when you save them for Vectorworks.": "Archicad projeleri Archicad'deki hâline daha çok benziyor; Vectorworks için kaydettiğinizde paftaları da öyle.",
+  "Walls stop at the roof above them.": "Duvarlar üstlerindeki çatıda biter.",
+  "Floors no longer show through the outside of a wall.": "Döşemeler artık duvarın dış yüzünden görünmez.",
+  "Each layout has its own page size.": "Her yerleşimin kendi sayfa boyutu vardır.",
+  "A sheet's drawings stay cropped in Vectorworks.": "Paftadaki çizimler Vectorworks'te kırpılmış kalır.",
+  "A window in a cavity wall moves with each layer's own opening.": "Boşluklu duvardaki pencere, her katmanın kendi açıklığıyla birlikte taşınır.",
+  "label texts": "etiket metinleri",
+  "texts": "metinler"
 }
