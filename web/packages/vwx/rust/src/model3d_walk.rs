@@ -1506,9 +1506,9 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         let texture = match g.texture {
             Some(t) => t,
             None => {
-                    let inherited = self.glazing_texture(look_idx, look)?.unwrap_or_else(|| self.tc.texture());
-                    tex::walk_texture_of(self.tc.doc_ref(), look, inherited)?
-                }
+                let inherited = self.glazing_texture(look_idx, look)?.unwrap_or_else(|| self.tc.texture());
+                tex::walk_texture_of(self.tc.doc_ref(), look, inherited)?
+            }
         };
         let shade = key_of(texture).and_then(|k| self.res.shades.get(&k));
         let color = match shade.and_then(|s| s.color.clone()) {

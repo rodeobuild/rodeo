@@ -1405,15 +1405,17 @@ pub fn walk_note_box(ctx: &mut Ctx, tris: &[f64]) {
     note_box(ctx, tris)
 }
 
-/// textureOf(doc, r, inherited).
+/// ownTexture(r).
 pub fn walk_own_texture(r: &SRec) -> Option<f64> {
     own_texture(r)
 }
 
+/// classTextureOf(doc, r).
 pub fn walk_class_texture_of(doc: &Doc, r: &SRec) -> Result<f64, String> {
     class_texture_of(doc, r)
 }
 
+/// textureOf(doc, r, inherited).
 pub fn walk_texture_of(doc: &Doc, r: &SRec, inherited: f64) -> Result<f64, String> {
     texture_of(doc, r, inherited)
 }
@@ -1423,6 +1425,7 @@ pub fn walk_fits_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, Stri
     fits_parent(doc, parent, r)
 }
 
+/// showsParent(doc, parent, r).
 pub fn walk_shows_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
     shows_parent(doc, parent, r)
 }
