@@ -11,6 +11,7 @@ import { appContext } from "./ext.ts";
 import { store, type ToolId } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolDef } from "./toolbar.ts";
+import { BLENDED_SCREEN, STAGE_DECK, STAGE_PLUG, STAGE_RAMP, STAGE_STEPS, TELEVISION, VIDEO_SCREEN, VIDEO_WALL } from "./tools/stageObjectFields.ts";
 
 const LINE = 2;
 const RECT = 3;
@@ -26,6 +27,17 @@ const WALL = 68;
 const SLAB = 71;
 const LIGHT = 81;
 const PLUGIN = 86;
+/** the Stage menu's objects, each drawn by a tool of its own */
+const STAGE_TOOLS: ReadonlyMap<string, ToolId> = new Map([
+  [STAGE_DECK, "stagedeck"],
+  [STAGE_PLUG, "stageplug"],
+  [STAGE_STEPS, "stagesteps"],
+  [STAGE_RAMP, "stageramp"],
+  [TELEVISION, "television"],
+  [VIDEO_SCREEN, "videoscreen"],
+  [BLENDED_SCREEN, "blendedscreen"],
+  [VIDEO_WALL, "ledscreen"],
+]);
 /** an arc this close to a full turn is a circle or an oval */
 const FULL_TURN = 359.999;
 
@@ -75,7 +87,7 @@ export function toolFor(doc: VwxDocument, obj: ObjectInfo): ToolId | null {
       const inWall = obj.parentId !== null && doc.object(obj.parentId)?.type === WALL;
       if (inWall && name === "Door") return "door";
       if (inWall && name === "Window") return "window";
-      return "plugin";
+      return STAGE_TOOLS.get(name ?? "") ?? "plugin";
     }
     default:
       return null;

@@ -16,7 +16,7 @@
 // drawing's first dashed line type, and left out in a drawing without one (a deck-only
 // structure's legs are loci, and Hide Deck shows a braced deck's legs and braces plainly).
 
-import type { Pt } from "@rodeo.build/vwx";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import {
   MAX_LEGS,
   ropeAndStanchion,
@@ -40,7 +40,7 @@ import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { layerScale, PlaceTool, type Part } from "./detailing.ts";
-import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, RAIL_HEIGHT, rampPlan, stageParts, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
+import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, deckOf, NO_LEGS, plugOf, RAIL_HEIGHT, rampOf, rampPlan, STAGE_DECK, STAGE_PLUG, STAGE_RAMP, STAGE_STEPS, stageParamsOf, stageParts, stepsOf, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
 import { PathTool } from "./paths.ts";
 
 /** the UP or DN by steps' and ramps' arrows, on paper, mm */
@@ -250,6 +250,19 @@ export class StageDeckTool extends PlaceTool {
     };
   }
 
+  /** Create Similar Object: new decks take this deck's parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, STAGE_DECK);
+    if (!p) return false;
+    const { height, top, rail, fewer, ...d } = deckOf(p);
+    // Create Stage's pieces too small for legs stand without them, which a deck drawn by hand can't
+    this.d = fewer?.out === NO_LEGS && typeof stageDeck(d) === "string" ? { ...d, structure: "simple" } : d;
+    this.height = height;
+    this.top = top;
+    this.rail = rail;
+    return true;
+  }
+
   hint(): string {
     const label = INSERTIONS.find((m) => m.value === this.insertion)!.label;
     return `${super.hint()} · ${label}`;
@@ -310,6 +323,15 @@ export class StagePlugTool extends PathTool {
     );
     if (!v) return;
     this.d = { ...legsFrom(v, pick(DECK_STRUCTURES, v.choice("structure"), "simple")), height: v.num("height"), top: v.num("top") };
+  }
+
+  /** Create Similar Object: new plugs take this plug's parameters; their outline is clicked. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, STAGE_PLUG);
+    if (!p) return false;
+    const { fewer, ...d } = plugOf(p);
+    this.d = fewer?.out === NO_LEGS ? { ...d, structure: "simple" } : d;
+    return true;
   }
 
   protected startHint(): string {
@@ -402,6 +424,13 @@ export class StageStepsTool extends PlaceTool {
     return `${super.hint()} · the top's middle on the point, coming down toward the drag`;
   }
 
+  /** Create Similar Object: new steps take these steps' parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, STAGE_STEPS);
+    if (p) this.s = stepsOf(p);
+    return p !== null;
+  }
+
   private steps(): StagePlan | string {
     return stepsPlan(this.s, TEXT_MM * (layerScale(this.env) ?? 1));
   }
@@ -485,6 +514,13 @@ export class StageRampTool extends PlaceTool {
 
   hint(): string {
     return `${super.hint()} · the top's middle on the point, coming down toward the drag`;
+  }
+
+  /** Create Similar Object: new ramps take this ramp's parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, STAGE_RAMP);
+    if (p) this.r = rampOf(p);
+    return p !== null;
   }
 
   private ramp(): StagePlan | string {

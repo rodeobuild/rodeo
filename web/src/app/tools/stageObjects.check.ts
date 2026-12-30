@@ -3,7 +3,8 @@
 // .rodeo; it stands in 3D from the height it says, on a raised layer too; it draws again when Object
 // Info changes a parameter, and shows only the ones it uses; it keeps its fill, class and texture when
 // drawn again and follows them when they change; Create Stage's fewer legs stay left out until they are
-// asked for; and a deck of an older drawing, with neither look nor legs kept, still draws. From web/:
+// asked for; and a deck of an older drawing, with neither look nor legs kept, still draws; and Create
+// Similar Object readies each one's tool with its parameters. From web/:
 //   node --max-old-space-size=8000 --expose-gc --import tsx src/app/tools/stageObjects.check.ts
 import { deepStrictEqual, ok, strictEqual } from "node:assert";
 import { whitePng } from "../../../packages/vwx/src/builtins.ts";
@@ -472,6 +473,37 @@ await checkLater("a deck placed before its look was kept still draws, in the loo
   strictEqual(text(s, id, "__legs"), "");
   strictEqual(text(s, next, "__legs"), "4:1");
 });
+
+// ---- Create Similar Object
+const { toolFor } = await import("../createSimilar.ts");
+const stage = await import("./stage.ts");
+const screens = await import("./screens.ts");
+const TOOLS = [stage.StageDeckTool, stage.StagePlugTool, stage.StageStepsTool, stage.StageRampTool, screens.TelevisionTool, screens.VideoScreenTool, screens.BlendedScreenTool, screens.LedScreenTool];
+/** a setting other than each kind's tool starts with, where KINDS' settings don't already differ */
+const OTHER: Record<string, Record<string, RecordValue>> = { "a video wall": { "bottom height": 2000, height: 3000, "horizontal count": 6 } };
+for (const [what, k] of Object.entries(KINDS)) {
+  check(`Create Similar Object on ${what} readies its own tool, set as it is`, () => {
+    const { s, layer } = open();
+    store.activeClassIndex = NONE;
+    const from = s.batch(() => k.add(s, layer));
+    if (OTHER[what]) edit(from, k.plugin, OTHER[what]);
+    const env = { scene: { layer: (id: string) => s.doc.layers().find((l) => l.id === id) }, requestDraw: () => {}, view: { rotation: 0 } };
+    const id = toolFor(s.doc, s.doc.object(from)!);
+    const tool = TOOLS.map((T) => new T(env as never)).find((t) => t.id === id);
+    ok(tool, `no stage tool: ${id}`);
+    strictEqual(tool.takeFrom(s.doc.object(from)!), true);
+    const before = new Set(s.doc.objects(layer).map((o) => o.id));
+    if (tool instanceof stage.StagePlugTool) tool["finish"](OUTLINE);
+    else {
+      const click = { pos: at, raw: at, screen: { x: 0, y: 0 }, shift: false };
+      tool.down(click as never);
+      tool.up(click as never);
+    }
+    const made = s.doc.objects(layer).find((o) => !before.has(o.id) && o.type === 86);
+    ok(made, "nothing was placed");
+    deepStrictEqual(k.read(s, made.id), k.read(s, from));
+  });
+}
 
 console.log(fails ? `${fails} FAILED` : "all stage object checks pass");
 process.exit(fails ? 1 : 0);

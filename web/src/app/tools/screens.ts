@@ -14,7 +14,7 @@
 // Centre lines and a curtain's open stretch are drawn in the drawing's first dashed line type, and
 // left out in a drawing without one; coverage zones are drawn unfilled.
 
-import type { NewShape, Pt } from "@rodeo.build/vwx";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "@rodeo.build/building/mepShapes";
 import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "@rodeo.build/stage/screenShapes";
 import type { ScreenHeights } from "@rodeo.build/stage/stageSolids";
@@ -26,7 +26,7 @@ import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
-import { addBlendedScreen, addTelevision, addVideoScreen, addVideoWall, aspectRatio, newWall, placeStageObject, SCREEN_BOTTOM, screenParts } from "./stageObjects.ts";
+import { addBlendedScreen, addTelevision, addVideoScreen, addVideoWall, aspectRatio, BLENDED_SCREEN, blendOf, newWall, placeStageObject, SCREEN_BOTTOM, screenOf, screenParts, stageParamsOf, TELEVISION, tvOf, VIDEO_SCREEN, VIDEO_WALL, wallOf, type WallSettings } from "./stageObjects.ts";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { PathTool } from "./paths.ts";
 import { startStageWasm } from "../stageWasm.ts";
@@ -324,6 +324,17 @@ export class TelevisionTool extends ScreenTool {
     this.t = { type: pick(TV_TYPES, v.choice("type"), "flat"), aspect: this.aspect === "4:3" ? 4 / 3 : 16 / 9, diagonal: v.num("size"), stand: v.flag("stand"), coverage: coverageFrom(v) };
   }
 
+  /** Create Similar Object: new televisions take this one's parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, TELEVISION);
+    if (!p) return false;
+    const { tv, bottom } = tvOf(p);
+    this.t = tv;
+    this.aspect = tv.aspect > 1.5 ? "16:9" : "4:3";
+    this.bottom = bottom;
+    return true;
+  }
+
   hint(): string {
     return `${super.hint()} · the middle of its back on the point, facing the drag`;
   }
@@ -413,6 +424,17 @@ export class VideoScreenTool extends ScreenTool {
       throwRatio: v.num("throw"),
       coverage: coverageFrom(v),
     };
+  }
+
+  /** Create Similar Object: new screens take this screen's parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, VIDEO_SCREEN);
+    if (!p) return false;
+    const d = screenOf(p);
+    this.s = d.screen;
+    this.aspect = d.aspect;
+    this.heights = d.heights;
+    return true;
   }
 
   hint(): string {
@@ -558,6 +580,17 @@ export class BlendedScreenTool extends ScreenTool {
     if (typeof blend !== "string" && blend.count !== Math.round(this.b.areas)) toast(`${blend.count} projector areas are the fewest that cover the screen's width.`, "info");
   }
 
+  /** Create Similar Object: new screens take this blended screen's parameters. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, BLENDED_SCREEN);
+    if (!p) return false;
+    const d = blendOf(p);
+    this.b = d.blend;
+    this.aspect = PROJECTOR_ASPECTS.find((a) => Math.abs(aspectRatio(a.value) - d.blend.projectorAspect) < 0.01)?.value ?? "1.7778";
+    this.heights = d.heights;
+    return true;
+  }
+
   hint(): string {
     return `${super.hint()} · the middle of its face on the point, facing the drag · 1–2 mode`;
   }
@@ -572,11 +605,13 @@ export class LedScreenTool extends ScreenTool {
   readonly id = "ledscreen";
   protected readonly label = "LED Screen";
   private l: LedScreen = { shape: "tileFlat", width: 500, capDepth: 30, tubeVertical: true, tubeLength: 1000, basis: "countsSpacing", arrayWidth: 4000, spacing: 0, count: 8, base: "frame" };
+  /** the bottom and height of the wall Create Similar Object copied, until the Preferences give other modules */
+  private stands: Omit<WallSettings, "led"> | null = null;
 
   /** The wall is a Rodeo video wall object: its middle on the click, its face toward the drag, its 3D a box from the bottom up its height. */
   protected override place(_parts: readonly Part[]): void {
     const placing = this.placing;
-    if (placing) placeStageObject(this.label, (s, layerId, name) => addVideoWall(s, layerId, placing.at, placing.angle + FACING, newWall(this.l), name));
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addVideoWall(s, layerId, placing.at, placing.angle + FACING, { ...newWall(this.l), ...this.stands }, name));
   }
 
   async preferences(): Promise<void> {
@@ -607,6 +642,7 @@ export class LedScreenTool extends ScreenTool {
       `The modules' middle goes on the click, facing the drag.`,
     );
     if (!v) return;
+    this.stands = null;
     this.l = {
       shape: pick(LED_SHAPES, v.choice("shape"), "tileFlat"),
       width: v.num("width"),
@@ -619,6 +655,16 @@ export class LedScreenTool extends ScreenTool {
       count: v.num("count"),
       base: pick(LED_STRUCTURES, v.choice("base"), "frame"),
     };
+  }
+
+  /** Create Similar Object: new walls take this wall's modules, and stand as it does. */
+  takeFrom(obj: ObjectInfo): boolean {
+    const p = stageParamsOf(obj, VIDEO_WALL);
+    if (!p) return false;
+    const { led, bottom, height } = wallOf(p);
+    this.l = led;
+    this.stands = { bottom, height };
+    return true;
   }
 
   hint(): string {

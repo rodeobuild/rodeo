@@ -14,6 +14,18 @@ export const BOOL = 2;
 export const NUMBER = 3;
 export const DIMENSION = 7;
 
+// ---- the objects -----------------------------------------------------------------------------------
+
+/** the plug-in names, which a drawing keeps */
+export const STAGE_DECK = "Rodeo Stage Deck";
+export const STAGE_PLUG = "Rodeo Stage Plug";
+export const STAGE_STEPS = "Rodeo Stage Steps";
+export const STAGE_RAMP = "Rodeo Stage Ramp";
+export const VIDEO_WALL = "Rodeo Video Wall";
+export const TELEVISION = "Rodeo Television";
+export const VIDEO_SCREEN = "Rodeo Video Screen";
+export const BLENDED_SCREEN = "Rodeo Blended Screen";
+
 // ---- the parameters --------------------------------------------------------------------------------
 
 /** a popup's words and the values they stand for; the parameter keeps the word */

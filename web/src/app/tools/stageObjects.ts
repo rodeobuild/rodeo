@@ -10,7 +10,7 @@
 // stageObjectDraw.ts, its parameters in stageObjectFields.ts. The helpers that draw a plan's parts for
 // a tool's preview live here too.
 
-import type { EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
+import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { blendedScreen, ledScreen, television, videoScreen, type LedScreen, type ScreenPlan } from "@rodeo.build/stage/screenShapes";
 import { pieceSolid } from "@rodeo.build/stage/stageLayout";
@@ -30,6 +30,7 @@ import { addStagePlugin, arrowText, drawStageObject, growKept, keepStageLooks, t
 import {
   ARROWS,
   aspectRatio,
+  BLENDED_SCREEN,
   BLENDED_SUPPORTS,
   blendFields,
   blendOf,
@@ -63,6 +64,11 @@ import {
   REFERENCES,
   SCREEN_ASPECTS,
   SCREEN_TYPES,
+  STAGE_DECK,
+  STAGE_PLUG,
+  STAGE_RAMP,
+  STAGE_STEPS,
+  TELEVISION,
   screenFields,
   screenOf,
   STEP_STRUCTURES,
@@ -75,6 +81,8 @@ import {
   TV_TYPES,
   tvFields,
   tvOf,
+  VIDEO_SCREEN,
+  VIDEO_WALL,
   wallFields,
   wallOf,
   withoutLegs,
@@ -94,14 +102,10 @@ import {
 export * from "./stageObjectFields.ts";
 export type { StageLook } from "./stageObjectDraw.ts";
 
-export const STAGE_DECK = "Rodeo Stage Deck";
-export const STAGE_PLUG = "Rodeo Stage Plug";
-export const STAGE_STEPS = "Rodeo Stage Steps";
-export const STAGE_RAMP = "Rodeo Stage Ramp";
-export const VIDEO_WALL = "Rodeo Video Wall";
-export const TELEVISION = "Rodeo Television";
-export const VIDEO_SCREEN = "Rodeo Video Screen";
-export const BLENDED_SCREEN = "Rodeo Blended Screen";
+/** The parameters of a stage object of the drawing, for a tool to take (Create Similar Object); null when `obj` isn't one of `plugin`. */
+export function stageParamsOf(obj: ObjectInfo, plugin: string): Params | null {
+  return store.session ? paramsOf(store.session.doc, obj.id, plugin) : null;
+}
 
 /** a screen's or television's underside above the floor, mm, when it is placed */
 export const SCREEN_BOTTOM = 1000;

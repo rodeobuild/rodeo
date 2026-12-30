@@ -168,6 +168,7 @@ Commands of the File, Window and Help menus, Undo, Redo and the clipboard's aren
 - The **Symbol** tool places its symbol.
 - The **Text** tool takes its justification and size on paper.
 - The **Light** tool takes its kind.
+- The Stage menu's decks, plugs, steps, ramps, televisions and screens take their settings in Object Info with their own tool.
 
 Groups and 3D objects have no tool to ready.
 
