@@ -167,8 +167,10 @@ function checkDrawing(label: string, recs: Rec[], seed: number): void {
   treeOp(791, `${label} layerElevationOf`, recs, idx.map((i) => [i]), (rec) => M.layerElevationOf(rec));
   treeOp(795, `${label} inSolid`, recs, idx.map((i) => [i]), (rec) => M.inSolid(rec));
   treeOp(796, `${label} guidOf`, recs, idx.map((i) => [i]), (rec) => M.guidOf(rec));
-  treeOp(797, `${label} meshPlan`, recs, idx.map((i) => [i]), (rec) => M.meshPlan(rec));
+  // (a solid's lines are kept by its body's bytes, so a body asked by itself, which nothing does, would give them)
+  treeOp(797, `${label} meshPlan`, recs, idx.filter((i) => recs[i]!.type !== 114).map((i) => [i]), (rec) => M.meshPlan(rec));
   treeOp(802, `${label} meshShowsInPlan`, recs, idx.map((i) => [i]), (rec) => M.meshShowsInPlan(rec));
+  treeOp(838, `${label} edgesShowOnLayer`, recs, idx.map((i) => [i]), (rec) => M.edgesShowOnLayer(rec));
   treeOp(803, `${label} drawsPlan`, recs, idx.map((i) => [i]), (rec) => M.drawsPlan(rec));
   treeOp(804, `${label} shapeOf`, recs, idx.map((i) => [i]), (rec) => M.shapeOf(rec));
   treeOp(824, `${label} isDesignLayerViewport`, recs, idx.map((i) => [i]), (rec) => M.isDesignLayerViewport(rec));

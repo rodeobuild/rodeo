@@ -11,6 +11,11 @@ use rodeo_format::{Obj, Value};
 pub const NURBS_CURVE: u32 = 111;
 const COUNT: usize = 0x8c;
 const FIRST: usize = 0x90;
+/// the kind of a straight line kept as its start and its run (vwxNurbs.ts), and the bytes after its knots
+const LINE_KIND: u32 = 2;
+const LINE_TAIL: u64 = 48;
+/// curves that follow one another meet within this, mm
+const JOIN: f64 = 1e-3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct P3 {
@@ -48,8 +53,10 @@ pub fn read_nurbs_curves(d: &[u8]) -> Result<Option<Vec<NurbsCurve>>, String> {
         let n = u32(d, a)? as u64;
         let k = u32(d, a + 4)? as u64;
         let degree = u32(d, a + 8)? as u64;
+        let line = u32(d, a + 12)? == LINE_KIND && n == 2 && degree == 1;
+        let tail = if line { LINE_TAIL } else { 0 };
         // a degree below the point count (vwxNurbs.ts): de Boor's algorithm reads the points from p to n - 1
-        if n < 2 || degree < 1 || degree >= n || k != n + degree + 1 || at + 16 + 32 * n + 8 * k > d.len() as u64 {
+        if n < 2 || degree < 1 || degree >= n || k != n + degree + 1 || at + 16 + 32 * n + 8 * k + tail > d.len() as u64 {
             return Ok(None);
         }
         at += 16;
@@ -65,11 +72,15 @@ pub fn read_nurbs_curves(d: &[u8]) -> Result<Option<Vec<NurbsCurve>>, String> {
             weights.push(w);
             at += 32;
         }
+        if line {
+            points[1] = P3 { x: points[0].x + points[1].x, y: points[0].y + points[1].y, z: points[0].z + points[1].z };
+        }
         let mut knots: Vec<f64> = Vec::with_capacity(k as usize);
         for _ in 0..k {
             knots.push(rf64(d, at as usize)?);
             at += 8;
         }
+        at += tail;
         if !knots.iter().all(|x| x.is_finite()) || !points.iter().all(|q| q.x.is_finite() && q.y.is_finite() && q.z.is_finite()) {
             return Ok(None);
         }
@@ -194,21 +205,41 @@ fn turning_params(c: &NurbsCurve, ts: &[f64]) -> Vec<f64> {
     out
 }
 
-/// nurbsPlanPoints: a free NURBS curve's plan (its points seen from above), or None when the record doesn't read or
-/// holds other than one curve.
-pub fn nurbs_plan_points(d: &[u8]) -> Result<Option<Vec<(f64, f64)>>, String> {
-    let curves = match read_nurbs_curves(d)? {
-        Some(c) if c.len() == 1 => c,
-        _ => return Ok(None),
-    };
-    let c = &curves[0];
+/// planOf: one curve's plan, its even samples and its turning points in x and y.
+fn plan_of(c: &NurbsCurve) -> Vec<(f64, f64)> {
     let ts = sample_params(c, 32.0);
     let mut all: Vec<f64> = ts.clone();
     all.extend(turning_params(c, &ts));
     // all.sort((a, b) => a - b), V8's sort
     js::sort_by(&mut all, |a, b| a - b);
-    let pts: Vec<(f64, f64)> = all.iter().map(|&t| point_at(c, t)).map(|q| (q.x, q.y)).collect();
-    Ok(if pts.len() >= 2 { Some(pts) } else { None })
+    all.iter().map(|&t| point_at(c, t)).map(|q| (q.x, q.y)).collect()
+}
+
+/// nurbsPlanPoints: a free NURBS curve's plan (its points seen from above), or None when the record doesn't read, when
+/// its curves don't follow one another end to end, or when it is seen end on.
+pub fn nurbs_plan_points(d: &[u8]) -> Result<Option<Vec<(f64, f64)>>, String> {
+    let Some(curves) = read_nurbs_curves(d)? else { return Ok(None) };
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    for c in &curves {
+        let own = plan_of(c);
+        if own.len() < 2 {
+            return Ok(None);
+        }
+        let last = pts.last().copied();
+        if let Some(l) = last {
+            if !((own[0].0 - l.0).abs() <= JOIN && (own[0].1 - l.1).abs() <= JOIN) {
+                return Ok(None);
+            }
+        }
+        pts.extend_from_slice(&own[if last.is_some() { 1 } else { 0 }..]);
+    }
+    let (first, end) = (pts[0], pts[pts.len() - 1]);
+    // an outline that comes back to its start closes on it
+    if curves.len() > 1 && (end.0 - first.0).abs() <= JOIN && (end.1 - first.1).abs() <= JOIN {
+        let at = pts.len() - 1;
+        pts[at] = first;
+    }
+    Ok(if pts.iter().any(|q| (q.0 - first.0).abs() > 1e-9 || (q.1 - first.1).abs() > 1e-9) { Some(pts) } else { None })
 }
 
 /// A curve as the TypeScript holds it, from its object (degree, points as {x, y, z}, weights, knots).

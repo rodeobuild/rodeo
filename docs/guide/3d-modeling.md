@@ -95,7 +95,7 @@ Vectorworks keeps solids; Rodeo makes meshes, so, like Convert to Mesh, it needs
 
 ### Meshes in Top/Plan
 
-A mesh, the kind of object the 3D Modeling tools make, now draws in Top/Plan from above, as its rims, sharp folds and the edges where it turns away. A click on those lines picks it. A symbol made only of meshes (an imported SketchUp component, a glTF mesh placed many times, a Rhino block) draws its meshes the same way at each place it is placed, turned, mirrored or tilted with it; one with a 2D drawing of its own, a plug-in, or a group with a plan drawing leaves plan to that.
+A mesh, the kind of object the 3D Modeling tools make, now draws in Top/Plan from above, as its rims, sharp folds and the edges where it turns away. A click on those lines picks it. A symbol made only of meshes (an imported SketchUp component, a glTF mesh placed many times, a Rhino block) draws its meshes the same way at each place it is placed, turned, mirrored or tilted with it; one with a 2D drawing of its own, a plug-in, or a group with a plan drawing leaves plan to that. A solid in a Vectorworks drawing that has no outline of its own shows as all its edges from above, and so does a symbol made of such solids.
 
 ### Surface arrays
 

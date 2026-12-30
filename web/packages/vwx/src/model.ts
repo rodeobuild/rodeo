@@ -88,6 +88,7 @@ import { readLayerView } from "./layerView.ts";
 import { DROP_SHADOW, readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
+import { solidPlanLines } from "./solidPlanLines.ts";
 import { csgLimit } from "./csg.ts";
 import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
@@ -369,6 +370,10 @@ const EXTRUDE = 24;
 const POLY3D = 25;
 const LOCUS3D = 9;
 const MESH = 40;
+const SOLID_ADDITION = 84;
+const GENERIC_SOLID = 113;
+/** a solid's body record, whose edges plan draws a solid by when it has no outlines of its own (showsEdges) */
+const BODY = 114;
 const MESH_FACE = 41;
 /** a symbol definition, instance and plug-in: what holds its own idea of how it looks in plan */
 const SHOWS_ITS_OWN_PLAN: ReadonlySet<number> = new Set([16, 15, 86]);
@@ -420,13 +425,55 @@ export function guidOf(r: Rec): string {
 
 const meshPlanCache = new WeakMap<Uint8Array, Float64Array | null>();
 
-/** A mesh as Top/Plan shows it, from above, four numbers a line (ObjectInfo.planLines): its rims, sharp folds and the edges where it turns away. */
+/** The bytes a mesh's or a solid's plan lines are read from, which they are kept by: its own, or its body's (a moved solid's body is what changes). */
+function planBytes(r: Rec): Uint8Array {
+  return (r.type === MESH ? undefined : r.children.find((c) => c.type === BODY)?.data) ?? r.data;
+}
+
+/**
+ * A mesh as Top/Plan shows it, from above, four numbers a line (ObjectInfo.planLines): its rims, sharp folds and the edges
+ * where it turns away. A solid (showsEdges) as Vectorworks shows it there: every edge of its body.
+ */
 export function meshPlan(r: Rec): Float64Array | null {
-  const cached = meshPlanCache.get(r.data);
+  const key = planBytes(r);
+  const cached = meshPlanCache.get(key);
   if (cached !== undefined) return cached;
   const lines = meshPlanThrough(r, null);
-  meshPlanCache.set(r.data, lines);
+  meshPlanCache.set(key, lines);
   return lines;
+}
+
+/** Whether `r` or something in it has an outline plan draws. */
+function hasOutline(r: Rec): boolean {
+  return shapeOf(r) !== null || objectChildren(r).some(hasOutline);
+}
+
+/** Whether plan draws all of a solid's part by the outlines it is made from: an extrude by its profile, a solid addition or group when all it holds is. */
+function drawnByOutlines(r: Rec): boolean {
+  if (r.type === GENERIC_SOLID || r.type === MESH || r.type === 15) return false;
+  if (r.type !== SOLID_ADDITION && r.type !== 11) return hasOutline(r);
+  const kids = objectChildren(r);
+  return kids.length > 0 && kids.every(drawnByOutlines);
+}
+
+/**
+ * Whether Top/Plan shows a solid by its body's edges (solidPlanLines): a generic solid (113), or an addition or subtraction
+ * (84) that isn't drawn whole by the outlines of its parts. Not a part of another solid, whose own edges show it.
+ */
+function showsEdges(r: Rec): boolean {
+  if ((r.type !== GENERIC_SOLID && r.type !== SOLID_ADDITION) || !r.children.some((c) => c.type === BODY)) return false;
+  return !inSolid(r) && !drawnByOutlines(r);
+}
+
+/**
+ * Whether a solid shows its edges (showsEdges) as one of its layer's own objects, held by nothing or by groups: one in a wall,
+ * a roof, a slab or a plug-in is its 3D part, and what of that shows in plan is the holder's to say.
+ */
+export function edgesShowOnLayer(r: Rec): boolean {
+  if (r.type !== GENERIC_SOLID && r.type !== SOLID_ADDITION) return false;
+  let p = r.parent;
+  while (p?.type === 11) p = p.parent;
+  return (!p || p.type === LAYER) && showsEdges(r);
 }
 
 /**
@@ -493,16 +540,18 @@ export function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; up
     const own = meshPlan(r);
     return own ? { lines: own, upright: true } : null;
   }
-  let byPlace = placedMeshPlans.get(r.data);
-  if (!byPlace) placedMeshPlans.set(r.data, (byPlace = new Map()));
+  const bytes = planBytes(r);
+  let byPlace = placedMeshPlans.get(bytes);
+  if (!byPlace) placedMeshPlans.set(bytes, (byPlace = new Map()));
   const key = p.join(",");
   let lines = byPlace.get(key);
   if (lines === undefined) byPlace.set(key, (lines = meshPlanThrough(r, p)));
   return lines ? { lines, upright: false } : null;
 }
 
-/** meshPlan's lines with the mesh's points placed by `place` first (none: as stored). */
+/** meshPlan's lines with the mesh's or solid's points placed by `place` first (none: as stored). */
 export function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
+  if (r.type !== MESH) return solidPlanLines(r.children.filter((c) => c.type === BODY).map((c) => c.data), place);
   return meshPlanLines(r.data, r.children, place, MESH_PLAN_CREASE);
 }
 
@@ -2595,7 +2644,7 @@ export class Model implements VwxDocument {
           const shape = upright && c.type === LIGHT ? null : placedShape(drawnAs, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
           if (framed) info.attrs = this.placedPdfAttrs(parent, framed, true);
-          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) planLinesWhenRead(info, c);
+          if (isIdentity(m) && (c.type === MESH ? meshShowsInPlan(c, drawn) : edgesShowOnLayer(c))) planLinesWhenRead(info, c);
           if (clip) info.clip = clip;
           if (k !== 1) info.patternScale = k;
           if (outer.length > 0) info.inClasses = outer;
@@ -2751,7 +2800,7 @@ export class Model implements VwxDocument {
       if (within.length) info.inClasses = within;
       return info;
     });
-    // the meshes of a definition with no 2D drawing show from above, as a mesh on a layer does (meshPlan)
+    // the meshes and solids of a definition with no 2D drawing show from above, as one on a layer does (meshPlan)
     for (const { rec, place, within } of this.symbolMeshes(sym, instancePlacement3(inst.data), 0)) {
       const plan = placedMeshPlan(rec, place);
       if (!plan?.lines.length) continue;
@@ -2770,7 +2819,7 @@ export class Model implements VwxDocument {
   }
 
   /**
-   * The meshes a definition shows in Top/Plan, each with its 3D placement (`place`, the instances' matrices it is
+   * The meshes and solids (showsEdges) a definition shows in Top/Plan, each with its 3D placement (`place`, the instances' matrices it is
    * placed through) and `within` (as symbolDrawables gives it): those of a definition with no 2D drawing of its own
    * (one with a 2D drawing shows only that), in it, its groups and the definitions it places, not those of a plug-in
    * object or a light.
@@ -2781,7 +2830,7 @@ export class Model implements VwxDocument {
     const collect = (parent: Rec): void => {
       for (const c of objectChildren(parent)) {
         if (this.notInPlan(parent, c) || this.unlistedPath(parent, c)) continue;
-        if (c.type === MESH) found.push({ rec: c, place, within: [] });
+        if (c.type === MESH || showsEdges(c)) found.push({ rec: c, place, within: [] });
         else if (c.type === GROUP) collect(c);
         else if (c.type === 15) {
           const inner = this.symbols.get(u16(c.data, 0x8e));

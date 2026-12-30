@@ -19,6 +19,7 @@
 //!   798 instancePlacement3 [d]            799 composePlacement3 [outer, inner]
 //!   800 placedMeshPlan [tree: index, p]   801 meshPlanThrough [tree: index, place|null]
 //!   802 meshShowsInPlan        [tree]     803 drawsPlan (a group)  [tree]  804 shapeOf [tree]
+//!   838 edgesShowOnLayer       [tree]
 //!   805 placedShape [tree: index, m, upright]
 //!   806 outlineThrough [shape, m]         807 hold [info, held]             808 withContainers [own, obj, table]
 //!   809 strictest [list]                  810 mapShape [shape, m]           811 placedText [shape, m]
@@ -219,6 +220,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             Ok(opt_f64s(P::mesh_plan_through(t, i, place.as_ref())?))
         }),
         802 => tree_op(input, |t, i, _| Ok(Value::Bool(P::mesh_shows_in_plan(t, i)?))),
+        838 => tree_op(input, |t, i, _| Ok(Value::Bool(P::edges_show_on_layer(t, i)?))),
         803 => tree_op(input, |t, i, _| Ok(Value::Bool(P::draws_plan(t, i)?))),
         804 => tree_op(input, |t, i, _| Ok(opt_shape(P::shape_of(t, i)?))),
         805 => tree_op(input, |t, i, a| {

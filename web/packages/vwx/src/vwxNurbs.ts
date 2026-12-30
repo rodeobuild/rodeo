@@ -1,8 +1,10 @@
 // Vectorworks NURBS curve records (type 111; docs/formats/vwx-objects.md). The record holds a list of
 // curves after the common header and the bounds (+0x68 to +0x88):
 //   +0x8c  u32 number of curves
-//   +0x90  each curve: u32 point count n, u32 knot count k, u32 degree p, u32 (0 in every public file),
+//   +0x90  each curve: u32 point count n, u32 knot count k, u32 degree p, u32 kind (0 in every public file),
 //          then n points as four f64 (x·w, y·w, z·w, w), weighted, then k f64 knots (k = n + p + 1)
+//          kind 2 is a straight line kept as its start and its run: the second point is the way from the first
+//          to the end, not a place, and 48 bytes follow the knots (the same start and run, x, y, z each)
 // A NURBS curve drawn on its own (nurbs.curve.cubic) holds one; a generic solid's (113) child holds its
 // profile's curves (two to four in the public files). The lengths add up to the record's on all 19 type-111
 // records of the public corpus, and the one free curve, evaluated with weighted points, passes through
@@ -24,6 +26,11 @@ export interface NurbsCurve {
 
 const COUNT = 0x8c;
 const FIRST = 0x90;
+/** the kind of a straight line kept as its start and its run, and the bytes after its knots */
+const LINE_KIND = 2;
+const LINE_TAIL = 48;
+/** curves that follow one another meet within this, mm */
+const JOIN = 1e-3;
 
 /** The curves of a type-111 record, or null when its counts don't fit its length. */
 export function readNurbsCurves(d: Uint8Array): NurbsCurve[] | null {
@@ -37,9 +44,11 @@ export function readNurbsCurves(d: Uint8Array): NurbsCurve[] | null {
     const n = u32(d, at);
     const k = u32(d, at + 4);
     const degree = u32(d, at + 8);
+    const line = u32(d, at + 12) === LINE_KIND && n === 2 && degree === 1;
+    const tail = line ? LINE_TAIL : 0;
     // a degree below the point count: de Boor's algorithm reads the points and knots from p to n - 1 (a degree past it
     // read past the points and gave NaN, packages/RUST.md rule 8)
-    if (n < 2 || degree < 1 || degree >= n || k !== n + degree + 1 || at + 16 + 32 * n + 8 * k > d.length) return null;
+    if (n < 2 || degree < 1 || degree >= n || k !== n + degree + 1 || at + 16 + 32 * n + 8 * k + tail > d.length) return null;
     at += 16;
     const points: NurbsCurve["points"] = [];
     const weights: number[] = [];
@@ -49,8 +58,10 @@ export function readNurbsCurves(d: Uint8Array): NurbsCurve[] | null {
       points.push({ x: f64(d, at) / w, y: f64(d, at + 8) / w, z: f64(d, at + 16) / w });
       weights.push(w);
     }
+    if (line) points[1] = { x: points[0].x + points[1].x, y: points[0].y + points[1].y, z: points[0].z + points[1].z };
     const knots: number[] = [];
     for (let i = 0; i < k; i++, at += 8) knots.push(f64(d, at));
+    at += tail;
     if (![...knots, ...points.flatMap((q) => [q.x, q.y, q.z])].every(Number.isFinite)) return null;
     out.push({ degree, points, weights, knots });
   }
@@ -133,16 +144,30 @@ function turningParams(c: NurbsCurve, ts: readonly number[]): number[] {
   return out;
 }
 
+/** One curve's plan: the even samples, and its turning points in x and y, so its plan bounds are the curve's own. */
+function planOf(c: NurbsCurve): Pt[] {
+  const ts = sampleParams(c, 32);
+  const all = [...ts, ...turningParams(c, ts)].sort((a, b) => a - b);
+  return all.map((t) => pointAt(c, t)).map((q) => ({ x: q.x, y: q.y }));
+}
+
 /**
- * A free NURBS curve's plan: its points seen from above, or null when the record doesn't read or holds
- * other than one curve (every free curve in the public files holds one).
+ * A free NURBS curve's plan: its points seen from above, or null when the record doesn't read, when its curves don't
+ * follow one another end to end (an outline can be 4 to 8 that do), or when it is seen end on.
  */
 export function nurbsPlanPoints(d: Uint8Array): Pt[] | null {
   const curves = readNurbsCurves(d);
-  if (curves?.length !== 1) return null;
-  // the even samples, and the curve's turning points in x and y, so its plan bounds are the curve's own
-  const ts = sampleParams(curves[0], 32);
-  const all = [...ts, ...turningParams(curves[0], ts)].sort((a, b) => a - b);
-  const pts = all.map((t) => pointAt(curves[0], t)).map((q) => ({ x: q.x, y: q.y }));
-  return pts.length >= 2 ? pts : null;
+  if (!curves) return null;
+  const pts: Pt[] = [];
+  for (const c of curves) {
+    const own = planOf(c);
+    if (own.length < 2) return null;
+    const last = pts[pts.length - 1];
+    if (last && !(Math.abs(own[0].x - last.x) <= JOIN && Math.abs(own[0].y - last.y) <= JOIN)) return null;
+    for (let i = last ? 1 : 0; i < own.length; i++) pts.push(own[i]);
+  }
+  const [first, end] = [pts[0], pts[pts.length - 1]];
+  // an outline that comes back to its start closes on it
+  if (curves.length > 1 && Math.abs(end.x - first.x) <= JOIN && Math.abs(end.y - first.y) <= JOIN) pts[pts.length - 1] = { ...first };
+  return pts.some((q) => Math.abs(q.x - first.x) > 1e-9 || Math.abs(q.y - first.y) > 1e-9) ? pts : null;
 }

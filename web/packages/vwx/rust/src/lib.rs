@@ -283,6 +283,7 @@ pub mod model3d_faces;
 pub mod model_layers;
 pub mod model_reads;
 pub mod mesh_plan_flat;
+pub mod solid_plan_lines;
 pub mod building_corners;
 pub mod model_plan;
 mod obj_build;

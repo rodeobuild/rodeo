@@ -23,8 +23,8 @@ function check(ok: boolean, what: string): void {
 }
 
 /** A type-111 record of the curves given: the header and bounds left zero, then the count and each curve. */
-function nurbsRecord(curves: { degree: number; points: number[][]; knots: number[] }[]): Uint8Array {
-  const size = 0x90 + curves.reduce((s, c) => s + 16 + 32 * c.points.length + 8 * c.knots.length, 0);
+function nurbsRecord(curves: { degree: number; points: number[][]; knots: number[]; kind?: number; tail?: number[] }[]): Uint8Array {
+  const size = 0x90 + curves.reduce((s, c) => s + 16 + 32 * c.points.length + 8 * c.knots.length + 8 * (c.tail?.length ?? 0), 0);
   const d = new Uint8Array(size);
   const v = new DataView(d.buffer);
   v.setUint32(0x8c, curves.length, true);
@@ -33,10 +33,11 @@ function nurbsRecord(curves: { degree: number; points: number[][]; knots: number
     v.setUint32(at, c.points.length, true);
     v.setUint32(at + 4, c.knots.length, true);
     v.setUint32(at + 8, c.degree, true);
+    v.setUint32(at + 12, c.kind ?? 0, true);
     at += 16;
     // stored weighted: (x·w, y·w, z·w, w)
     for (const [x, y, z, w] of c.points) [x * w, y * w, z * w, w].forEach((n, i) => v.setFloat64(at + 8 * i, n, true)), (at += 32);
-    for (const k of c.knots) v.setFloat64(at, k, true), (at += 8);
+    for (const k of [...c.knots, ...(c.tail ?? [])]) v.setFloat64(at, k, true), (at += 8);
   }
   return d;
 }
@@ -88,7 +89,25 @@ const CUBIC = {
   check(arc.length > 0 && arc.every((q) => Math.abs(Math.hypot(q.x, q.y) - 10) < 1e-12), "a rational quarter circle's points lie on its circle");
   const two = readNurbsCurves(nurbsRecord([CUBIC, { degree: 1, points: [[0, 0, 0, 1], [1, 0, 0, 1]], knots: [0, 0, 1, 1] }]));
   check(two?.length === 2 && two[1].degree === 1, "a two-curve record reads both curves in turn");
-  check(nurbsPlanPoints(nurbsRecord([CUBIC, CUBIC])) === null, "a record of two curves has no plan of its own (no free curve holds two)");
+  check(nurbsPlanPoints(nurbsRecord([CUBIC, CUBIC])) === null, "curves that don't follow one another have no plan");
+  // a straight line kept as its start and its run (kind 2): the second point is the way to the end, and both come again after the knots
+  const LINE = { degree: 1, points: [[10, 20, 30, 1], [40, 0, 5, 1]], knots: [0, 0, 1, 1], kind: 2, tail: [10, 20, 30, 40, 0, 5] };
+  const line = readNurbsCurves(nurbsRecord([LINE, CUBIC]));
+  check(line?.length === 2 && line[0].points[1].x === 50 && line[0].points[1].y === 20 && line[0].points[1].z === 35, "a line kept as its start and its run ends where the run takes it, and the curve after it reads");
+  check(readNurbsCurves(nurbsRecord([{ ...LINE, tail: LINE.tail.slice(0, 5) }])) === null, "one whose tail is short is refused");
+  const run = nurbsPlanPoints(nurbsRecord([LINE]));
+  check(run?.[0].x === 10 && run[0].y === 20 && run[run.length - 1].x === 50 && run[run.length - 1].y === 20, "its plan runs from the one to the other");
+  check(nurbsPlanPoints(nurbsRecord([{ ...LINE, points: [[10, 20, 30, 1], [0, 0, 5, 1]] }])) === null, "one straight up has no plan");
+  // an outline of several curves: arcs that follow one another round a circle
+  const arcs = [0, 1, 2, 3].map((q) => {
+    const on = (a: number, r: number): number[] => [r * Math.cos((a * Math.PI) / 4), r * Math.sin((a * Math.PI) / 4), 0];
+    return { degree: 2, points: [[...on(2 * q, 10), 1], [...on(2 * q + 1, 10 / w), w], [...on(2 * q + 2, 10), 1]], knots: [0, 0, 0, 1, 1, 1] };
+  });
+  const round = nurbsPlanPoints(nurbsRecord(arcs));
+  check(!!round && round.length > 100 && round.every((q) => Math.abs(Math.hypot(q.x, q.y) - 10) < 1e-9) && round[0].x === round[round.length - 1].x && round[0].y === round[round.length - 1].y, `curves end to end are one outline, closed where it comes back to its start (${round?.length} points)`);
+  const ring = decodeShape({ type: NURBS_CURVE, data: nurbsRecord(arcs), children: [], parent: undefined } as unknown as Rec);
+  check(ring?.kind === "polyline" && ring.closed, "and its plan shape is closed");
+  check(nurbsPlanPoints(nurbsRecord([arcs[0], arcs[2]])) === null, "with one missing it has none");
   const short = nurbsRecord([CUBIC]).subarray(0, 0x90 + 16 + 32 * 5 + 8 * 8);
   check(readNurbsCurves(short) === null, "a record a knot short is refused");
   const long = new Uint8Array(nurbsRecord([CUBIC]).length + 8);

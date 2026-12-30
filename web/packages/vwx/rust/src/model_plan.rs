@@ -30,6 +30,13 @@ fn mesh_plan_crease() -> f64 {
 const MESH_FACE: u32 = 41;
 const GROUP: u32 = 11;
 const TEXT: u32 = 10;
+const SYMBOL: u32 = 15;
+const MESH: u32 = 40;
+const LAYER: u32 = 31;
+const SOLID_ADDITION: u32 = 84;
+const GENERIC_SOLID: u32 = 113;
+/// a solid's body record, whose edges plan draws a solid by when it has no outlines of its own (shows_edges)
+const BODY: u32 = 114;
 
 /// A symbol instance placement: the images of the x, y and z axes, then where the origin goes (12 numbers).
 pub type Placement3 = [f64; 12];
@@ -66,7 +73,13 @@ pub fn in_solid(t: &Tree, i: usize) -> bool {
 /// record, each one's count and its corners as stored) and the flat routine (mesh_plan_flat.rs, op 1118) gives the lines:
 /// the same TypeScript function, on the same numbers. The hash-map version this replaced took 4 to 5 times as long on a
 /// mesh of 600,000 faces (the object index of a held drawing, op 1092, was 275 ms against 57 for the flat routine).
+///
+/// A solid (shows_edges) gives every edge of its body instead (solid_plan_lines.rs).
 pub fn mesh_plan_through(t: &Tree, i: usize, place: Option<&Placement3>) -> R<Option<Vec<f64>>> {
+    if t.ty(i) != MESH {
+        let bodies: Vec<&[u8]> = t.children(i).iter().filter(|&&c| t.ty(c) == BODY).map(|&c| t.data[c]).collect();
+        return crate::solid_plan_lines::solid_plan_lines(&bodies, place);
+    }
     let d = t.data[i];
     let mut ks: Vec<u32> = Vec::new();
     let mut cs: Vec<u32> = Vec::new();
@@ -131,6 +144,63 @@ pub fn placed_mesh_plan(t: &Tree, i: usize, p: &Placement3) -> R<Option<(Vec<f64
         return Ok(mesh_plan(t, i)?.map(|own| (own, true)));
     }
     Ok(mesh_plan_through(t, i, Some(p))?.map(|lines| (lines, false)))
+}
+
+/// hasOutline: whether the record or something in it has an outline plan draws.
+fn has_outline(t: &Tree, i: usize) -> R<bool> {
+    if shape_of(t, i)?.is_some() {
+        return Ok(true);
+    }
+    for c in object_children(t, i) {
+        if has_outline(t, c)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// drawnByOutlines: whether plan draws all of a solid's part by the outlines it is made from.
+fn drawn_by_outlines(t: &Tree, i: usize) -> R<bool> {
+    match t.ty(i) {
+        GENERIC_SOLID | MESH | SYMBOL => Ok(false),
+        SOLID_ADDITION | GROUP => {
+            let kids = object_children(t, i);
+            for &c in &kids {
+                if !drawn_by_outlines(t, c)? {
+                    return Ok(false);
+                }
+            }
+            Ok(!kids.is_empty())
+        }
+        _ => has_outline(t, i),
+    }
+}
+
+/// showsEdges: whether Top/Plan shows a solid by its body's edges, a generic solid or an addition or subtraction that isn't
+/// drawn whole by the outlines of its parts. Not a part of another solid.
+pub fn shows_edges(t: &Tree, i: usize) -> R<bool> {
+    let ty = t.ty(i);
+    if (ty != GENERIC_SOLID && ty != SOLID_ADDITION) || !t.children(i).iter().any(|&c| t.ty(c) == BODY) {
+        return Ok(false);
+    }
+    Ok(!in_solid(t, i) && !drawn_by_outlines(t, i)?)
+}
+
+/// Whether a solid shows its edges as one of its layer's own objects (edgesShowOnLayer in
+/// model.ts), held by nothing or by groups: one in a wall, a roof, a slab or a plug-in is its 3D part.
+pub fn edges_show_on_layer(t: &Tree, i: usize) -> R<bool> {
+    let ty = t.ty(i);
+    if ty != GENERIC_SOLID && ty != SOLID_ADDITION {
+        return Ok(false);
+    }
+    let mut p = t.parent_of(i);
+    while let Some(k) = p {
+        if t.ty(k) != GROUP {
+            break;
+        }
+        p = t.parent_of(k);
+    }
+    Ok(p.is_none_or(|k| t.ty(k) == LAYER) && shows_edges(t, i)?)
 }
 
 /// meshShowsInPlan: whether what holds a mesh leaves Top/Plan to show it.

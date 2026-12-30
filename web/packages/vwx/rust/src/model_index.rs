@@ -412,7 +412,7 @@ fn collect_meshes(doc: &Doc<'_, '_>, parent: usize, place: &P::Placement3, depth
             continue;
         }
         let ty = t.ty(c);
-        if ty == MESH_TYPE {
+        if ty == MESH_TYPE || P::shows_edges(t, c)? {
             found.push((c, *place, Vec::new()));
         } else if ty == GROUP {
             collect_meshes(doc, c, place, depth, found)?;
@@ -685,7 +685,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
     };
     let shape = P::trimmed_shape(Some(shape), f.trim.as_ref())?.unwrap_or(Value::Null);
     let mut info = info_of(doc, c, &id, layer_id, parent_id, shape, &m)?;
-    if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
+    if is_identity(&m) && if ty == MESH { mesh_shows_in_plan(t, c)? } else { P::edges_show_on_layer(t, c)? } {
         if let Some(lines) = P::mesh_plan(t, c)? {
             if !lines.is_empty() {
                 info.put("planLines", Value::F64s(lines));

@@ -397,7 +397,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         }
     };
     let mut info = info_of_t(doc, st, c, id, parent_id, shape, &m)?;
-    if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
+    if is_identity(&m) && if ty == MESH { mesh_shows_in_plan(t, c)? } else { P::edges_show_on_layer(t, c)? } {
         if let Some(lines) = P::mesh_plan(t, c)? {
             if !lines.is_empty() {
                 info.p.plan_lines = Some(lines);

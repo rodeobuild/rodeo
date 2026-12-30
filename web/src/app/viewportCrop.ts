@@ -4,6 +4,7 @@
 // the cutter. Each change is one undo step.
 
 import type { Affine, BBox, EditSession, Pt, ViewportInfo, VwxDocument } from "@rodeo.build/vwx/types";
+import { planLinesBox } from "@rodeo.build/vwx";
 import type { CropBegin } from "./state.ts";
 import { closedOutline, intersectionOf } from "./outlines.ts";
 
@@ -89,7 +90,7 @@ export function viewportDrawing(doc: VwxDocument, sheetId: string, vp: string): 
     if (layer.visibility === "hidden") continue;
     const classes = layer.via?.classes ?? view.classes;
     for (const o of doc.objects(layer.id)) {
-      const b = o.shape?.kind === "locus" || o.shape?.kind === "light" ? null : (o.shape?.bbox ?? (o.planLines ? o.bounds : null));
+      const b = o.shape?.kind === "locus" || o.shape?.kind === "light" ? null : (o.shape?.bbox ?? (o.planLines ? (o.bounds ?? planLinesBox(o)) : null));
       const shown = classes.get(o.classIndex);
       if (!b || (shown ? shown === "hidden" : hidden.has(o.classIndex))) continue;
       for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]] as const) {

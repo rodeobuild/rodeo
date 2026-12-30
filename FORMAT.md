@@ -1673,12 +1673,27 @@ and fPlanarObjs, and the detail and phase fields.
 
 **NURBS curves (111).** After the bounds (+0x68 to +0x88), a u32 curve count
 at +0x8c, then each curve: u32 point count n, u32 knot count k (= n + degree +
-1), u32 degree, u32 (0 in every file), n points as (x·w, y·w, z·w, w) f64s,
-weighted, and k f64 knots. A free NURBS curve holds one; a generic solid's
-(113) holds its profile's one to four. The lengths add up on all 19 in the
+1), u32 degree, u32 kind, n points as (x·w, y·w, z·w, w) f64s, weighted, and k
+f64 knots. The kind is 0, or 2 for a straight line kept as its start and its
+run: its second point is the way from the first to the end, and 48 bytes
+follow its knots, the same start and run (a private sample).
+A free NURBS curve holds one, or several end to end that are one outline (the
+same sample's 4 to 8); a NURBS surface's (113) holds its trim's one to four. The lengths add up on all 19 in the
 public 2023 saves, and the free curve, unweighted, runs through its body's
 cached edges and its DWG export's SPLINE (`vwxNurbs.ts`). Plan draws a free
 curve as its projection.
+
+**NURBS surfaces (113).** After the bounds, u32 point counts u and v at +0x98, u32
+knot counts at +0xa0 (points + degree + 1 each), u32 degrees at +0xa8, then u × v
+points from +0xb0 as (x·w, y·w, z·w, w) f64s and the u and v knots, f64s, to the
+end of the record (all 3,806 in the public and private files). Its body (114), when
+it has one, is what openvwx draws; one without isn't drawn yet.
+
+**Solids in Top/Plan.** Vectorworks draws a NURBS surface (113), and an addition
+or subtraction (84), as all the edges of its body from above, hidden ones too:
+the polylines of the body's sections 13 and 14 over section 0's points, in the
+coordinates of what holds the solid (a private sample's plan preview). `solidPlanLines.ts` leaves out an edge
+seen end on and draws edges over one another once.
 
 **3D.** Bodies (114) hold points and edges; openvwx rebuilds planar faces by
 grouping edges into planes, tracing half-edge loops, resolving holes by
