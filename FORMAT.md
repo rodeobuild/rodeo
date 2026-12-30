@@ -1874,6 +1874,9 @@ solid still holding 3 and 14. In a new wall of one layer or two the dictionaries
 are Vectorworks' byte for byte, but for the spare entry and the last six bytes, which hold
 whatever was in memory. A user's Vectorworks 2026 showed walls without this as having no fill,
 and a layered one textured as a whole; that it now shows each layer's is not confirmed.
+Byte +0x10a of the wall is 1 when it is drawn layer by layer, 0 when all of it takes the
+wall's own fill and texture (2022 to 2027; `formWallLooks.ts` sets it on Rodeo's walls of two
+layers and more).
 
 In 2026 and 2027 a layer's block (296 bytes, the first at +0x52 of the 69) starts with its
 name (UTF-16, up to 63 letters and a zero), then `u16` its number +0x80, `u8` whether it is

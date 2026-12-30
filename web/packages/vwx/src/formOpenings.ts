@@ -83,6 +83,15 @@ function openingsOf(form: Form, names: ReadonlyMap<number, string>): Opening[] {
   return [...found.values()];
 }
 
+/** Goes through the drawing's doors and windows, each with how to read a parameter of it. */
+export function eachOpening(form: Form, names: ReadonlyMap<number, string>, f: (node: FormNode, value: (name: string) => RecordValue | undefined) => void): void {
+  for (const { was, records } of openingsOf(form, names))
+    for (const { node, of } of records) {
+      const values = of && typeOf(of.data) === PLUGIN ? readValues(node.data, was) : null;
+      if (of && values) f(of, (name) => values.find((v) => v.name === name)?.value);
+    }
+}
+
 /** Whether Rodeo drew the object: made it, or changed it since. */
 export const drawnHere = (n: FormNode): boolean => n.members.length > 0 && allOurs(...n.members) && [...n.members, ...n.members.flatMap((m) => m.aux), n, ...n.aux].some(ours);
 

@@ -25,6 +25,9 @@ const HEAD = 0x50;
 const NAME = 0x1a;
 const FILL_COLOURS = 0x56;
 const FILL = 0x64;
+/** 1 on a wall drawn by its layers, 0 on one drawn whole: so on every wall of more than one layer in files of 2022 to 2027 (51) */
+const BY_LAYER = 0x10a;
+const BY_LAYER_YEAR = 2022;
 /** which piece of a wall's plan a polygon is */
 const PIECE = 0x63;
 const WHOLE = 6;
@@ -94,7 +97,7 @@ const change = (n: FormNode, f: (d: Uint8Array) => void): void => {
 const fillOf = (n: FormNode | undefined): number => (n ? i16(n.data, FILL) : 0);
 
 /** The index of `colour` in the drawing's table, put there when it isn't. */
-function indexOf(form: Form, colour: string): number | null {
+export function colourIndex(form: Form, colour: string): number | null {
   const table = form.document.find((n) => typeOf(n.data) === DICTIONARY && tagOf(n.data) === "NDCD");
   if (!table) return null;
   const at = readColorTable([new Rec(table.data)]).indexOf(colour);
@@ -186,6 +189,11 @@ function settleTextures(w: WallParts, year: number): void {
     change(w.layers, (d) => textures.forEach((t, i) => t && setU32(d, BLOCKS + BLOCK * i + BLOCK_TEXTURE, t)));
 }
 
+/** Has a wall of more than one layer drawn layer by layer, each in its own fill and texture, and not all of it in the wall's. */
+function settleByLayer({ wall, count }: WallParts, year: number): void {
+  if (year >= BY_LAYER_YEAR && count > 1 && wall.data.length > BY_LAYER && !wall.data[BY_LAYER]) change(wall, (d) => (d[BY_LAYER] = 1));
+}
+
 /** The names of a wall's layers from its left, from what Rodeo keeps of its type ("Brick | Brick Red | 102; …", its first on `side`). */
 function layerNames(w: WallParts, layers: string, side: string): string[] | null {
   const rows = layers.split(/[;\n]/).flatMap((row) => {
@@ -238,14 +246,15 @@ export function settleWallLooks(form: Form, names: ReadonlyMap<number, string>, 
   find(form.document);
   eachWall(form, (w) => {
     if (!ours(w)) return;
-    settleFill(w, () => indexOf(form, DEFAULT_COLOR));
+    settleFill(w, () => colourIndex(form, DEFAULT_COLOR));
     settleTextures(w, year);
+    settleByLayer(w, year);
     settleNames(w, year, types);
   });
 }
 
 /** What is wrong with how the drawing's walls look. */
-export function wallLookFaults(form: Form): string[] {
+export function wallLookFaults(form: Form, year: number): string[] {
   const out = new Set<string>();
   eachWall(form, (w) => {
     // a wall of one layer may do without; its solid never does
@@ -253,6 +262,7 @@ export function wallLookFaults(form: Form): string[] {
       const dict = looks(n);
       if (dict && readTextureParts(dict.data, typeOf(n.data)).filter((p) => p.part >= FIRST_LAYER).length !== w.count) out.add("a wall's textures don't have a part for each of its layers");
     }
+    if (year >= BY_LAYER_YEAR && ours(w) && w.count > 1 && w.wall.data[BY_LAYER] !== 1) out.add("a wall of layers is drawn whole");
     // one filled by its class may have none
     if (ours(w) && w.plans.flat().some((p) => fillOf(p)) && [w.wall, ...w.solids.flat()].some((n) => !fillOf(n))) out.add("a wall of filled layers has no fill");
   });

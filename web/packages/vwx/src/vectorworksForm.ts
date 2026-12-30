@@ -26,6 +26,7 @@ import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { nameOf, writeDirectory } from "./formDirectory.ts";
 import { settleArcs } from "./formArcs.ts";
+import { settleBareLooks } from "./formBareLooks.ts";
 import { settleFills } from "./formFills.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
@@ -170,6 +171,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   settleSlabs(form, names, year, oldest);
   completeObjects(form, year, drawingScale(form), () => names.fresh(), solids);
   settleWallLooks(form, names.names, year);
+  settleBareLooks(form, names);
   completeJoins(form, year, () => names.fresh());
   completeTexts(form, year, drawingScale(form), scaleOf);
   nameLayers(form, names);
