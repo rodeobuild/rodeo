@@ -38,6 +38,9 @@ async function drawWindow(leaveOut: (el: Element) => boolean, gl: HTMLCanvasElem
     const shot = gl.toDataURL("image/png");
     gl.toDataURL = () => shot;
   }
+  // a copied menu goes back to its first choice, so each says what it shows for its copy to be set to
+  const menus = [...document.querySelectorAll("select")];
+  for (const menu of menus) menu.dataset.shows = menu.value;
   try {
     const { domToBlob } = await import("modern-screenshot");
     const scale = Math.min(window.devicePixelRatio || 1, MAX_SIDE / Math.max(window.innerWidth, window.innerHeight));
@@ -49,13 +52,23 @@ async function drawWindow(leaveOut: (el: Element) => boolean, gl: HTMLCanvasElem
       timeout: 5000,
       backgroundColor: getComputedStyle(document.body).backgroundColor,
       filter: (node) => !(node instanceof Element && leaveOut(node)),
+      onCloneNode: (copy) => {
+        if (copy instanceof Element) showChoices(copy);
+      },
     });
   } catch (err) {
     console.warn("openvwx: the window could not be drawn for a screenshot", err);
     return null;
   } finally {
     if (gl) delete (gl as { toDataURL?: unknown }).toDataURL;
+    for (const menu of menus) delete menu.dataset.shows;
   }
+}
+
+/** Marks the choice each copied menu shows, as an attribute: the picture is made from the copy's markup. */
+function showChoices(copy: Element): void {
+  for (const menu of copy.querySelectorAll<HTMLSelectElement>("select[data-shows]"))
+    for (const option of menu.options) option.toggleAttribute("selected", option.value === menu.dataset.shows);
 }
 
 /** True when the picture is one colour; one that cannot be read to tell is taken as a real picture. */
