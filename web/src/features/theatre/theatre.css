@@ -195,12 +195,12 @@
 .th-table td.num {
   height: auto;
   text-align: right;
-  background-color: transparent;
   border-width: 0;
   border-radius: 0;
 }
 
 .th-table td.num {
+  background-color: transparent;
   border-top: 1px solid var(--divider);
 }
 
@@ -288,3 +288,7 @@
 
 /* Work Like: the window foot's button height again under the look */
 html:root[data-look] .th-panel-foot > .btn { height: var(--ctl-h); }
+
+/* Work Like: a number's cell is a cell there too, over the restated .num field */
+html:root[data-look] .th-table th.num { height: auto; background-color: var(--surface-2); border-radius: 0; }
+html:root[data-look] .th-table td.num { height: auto; background-color: transparent; border-radius: 0; }

@@ -279,3 +279,6 @@
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
 html:root[data-look] .ws-picker:focus { border-color: var(--accent); }
 html:root[data-look] .ws-entry:focus { border-color: var(--accent); }
+
+/* Work Like: a number's cell is a cell there too, over the restated .num field */
+html:root[data-look] .ws-grid td.num { border-radius: 0; background-color: transparent; font-size: inherit; }
