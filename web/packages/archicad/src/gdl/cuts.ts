@@ -18,6 +18,7 @@
 // with {2}/{3} forms that take edgeColor, materialId, materialColor, status after the two groups.
 // Lengths are metres and angles degrees.
 
+import { startAgain } from "./primitives.ts";
 import type { Expr } from "./ast.ts";
 import { functions, type Fn } from "./functions.ts";
 import { triangulate } from "./polygon.ts";
@@ -125,10 +126,8 @@ type Cut = PlaneCut | ConvexCut | PyramidCut;
 interface State {
   /** the cuts open, innermost last; null where a cut command could not make its cut (so CUTEND still balances) */
   readonly cuts: (Cut | null)[];
-  /** the cut hook that was in force before a group began, restored at ENDGROUP */
-  saved: ((b: Body) => Body[]) | null;
-  /** the transformation stack when a group began, restored at ENDGROUP */
-  savedSpace: ReturnType<Runtime["space"]["snapshot"]> | null;
+  /** the groups being defined, innermost last: the cut hook and the transformation stack each began with, restored at its ENDGROUP */
+  readonly open: { readonly hook: (b: Body) => Body[]; readonly space: ReturnType<Runtime["space"]["snapshot"]> }[];
   /** the hook installed on the model: what the cuts in effect leave of a body */
   readonly hook: (b: Body) => Body[];
   warn: (what: string) => void;
@@ -148,8 +147,7 @@ function stateOf(rt: Runtime): State {
   if (!st) {
     const made: State = {
       cuts: [],
-      saved: null,
-      savedSpace: null,
+      open: [],
       hook: (b) => applyCuts(made, b),
       warn: (w) => rt.warn(w),
       seq: 0,
@@ -167,9 +165,10 @@ function stateOf(rt: Runtime): State {
   return st;
 }
 
-function applyCuts(st: State, body: Body): Body[] {
+/** What the cuts open leave of a body; those from place `from` on alone, for a body of a group begun when that many were. */
+function applyCuts(st: State, body: Body, from = 0): Body[] {
   let bodies: Body[] = [body];
-  for (const c of st.cuts) {
+  for (const c of from ? st.cuts.slice(from) : st.cuts) {
     if (!c) continue;
     bodies = bodies.flatMap((b) => cutOne(st, c, b));
     if (!bodies.length) break;
@@ -847,17 +846,20 @@ function newGroup(rt: Runtime, bodies: Body[]): string {
   return key;
 }
 
+/**
+ * GROUP "name" … ENDGROUP. A macro called in a group's definition may define groups of its own (a part Archicad writes from a
+ * selection calls the parts it is made of inside a group): each is kept apart, and what the macro draws or places goes to the
+ * group around it. A cut opened in the definition cuts its bodies; one open around it waits for PLACEGROUP.
+ */
 const GROUP: Command = (rt, args) => {
   const st = stateOf(rt);
   const model = rt.model;
-  if (model.defining.length) {
-    rt.warn("GROUP: groups cannot nest");
-    return;
-  }
   const name = (args.length ? rt.string(args[0]) : "").toUpperCase();
-  st.saved = model.cut;
-  st.savedSpace = rt.space.snapshot();
-  model.cut = toLocalHook(rt.space.current);
+  startAgain(rt);
+  st.open.push({ hook: model.cut, space: rt.space.snapshot() });
+  const from = st.cuts.length;
+  const local = toLocalHook(rt.space.current);
+  model.cut = (b) => applyCuts(st, b, from).flatMap(local);
   model.defining.push({ name, bodies: [] });
 };
 
@@ -869,13 +871,13 @@ const ENDGROUP: Command = (rt) => {
     rt.warn("ENDGROUP without a GROUP");
     return;
   }
+  startAgain(rt);
   model.groups.set(g.name, g.bodies);
-  model.cut = st.saved ?? st.hook;
-  st.saved = null;
+  const began = st.open.pop();
+  model.cut = began?.hook ?? st.hook;
   // the transformations a definition leaves on the stack are its own: the script goes on from the stack
   // it had at GROUP (Urinal_macro's cutting cylinder ends its group without DEL)
-  if (st.savedSpace) rt.space.reset(st.savedSpace);
-  st.savedSpace = null;
+  if (began) rt.space.reset(began.space);
 };
 
 const PLACEGROUP: Command = (rt, args) => {
@@ -916,9 +918,18 @@ function operate(rt: Runtime, args: readonly Expr[], op: Op): Value {
   return newGroup(rt, out);
 }
 
+/** What is left of an open surface outside each closed cutter, one after another. */
+function trimmedByAll(surface: Float64Array, cutters: readonly Float64Array[]): { triangles: Float64Array } | null {
+  let left: { triangles: Float64Array } | null = { triangles: surface };
+  for (const c of cutters) if (left?.triangles.length) left = trimmedMesh(left.triangles, c, false);
+  return left;
+}
+
 /**
  * The boolean of two groups' bodies. A difference and an intersection are taken of each body of the first group by itself:
  * its bodies may touch (a window frame's four members, mitred or butted), and a soup with two faces back to back is no solid.
+ * An open body of the first group (a sheet, as Roof Surfacer's standing seams) keeps the part of its surface outside the
+ * second group's solids, or inside them, and stays open.
  */
 function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: number): Body[] {
   const fallback = (): Body[] => {
@@ -928,16 +939,16 @@ function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: nu
     if (op === "sub") return b1.slice();
     return [];
   };
-  const s1 = soupsOf(b1), s2 = soupsOf(b2);
+  const s1 = op === "add" ? soupsOf(b1) : b1.map((b) => trisOf(b.faces)), s2 = soupsOf(b2);
   if (!s1 || !s2) return fallback();
   st.spend([...s1, ...s2].reduce((n, s) => n + s.length, 0) / 9);
   const res: ({ triangles: Float64Array } | null)[] = [];
   try {
     if (op === "add") res.push(unionMeshes([...s1, ...s2]));
-    else if (op === "sub") for (const s of s1) res.push(subtractMeshes(s, s2));
+    else if (op === "sub") s1.forEach((s, i) => res.push(b1[i].closed ? subtractMeshes(s, s2) : trimmedByAll(s, s2)));
     else {
       const tool = s2.length > 1 ? unionMeshes(s2) : { triangles: s2[0] };
-      for (const s of s1) res.push(tool && intersectMeshes([s, tool.triangles]));
+      s1.forEach((s, i) => res.push(tool && (b1[i].closed ? intersectMeshes([s, tool.triangles]) : trimmedMesh(s, tool.triangles, true))));
     }
   } catch (err) {
     st.warn(`group ${op}: ${(err as Error).message}`);
@@ -947,8 +958,20 @@ function booleanBodies(st: State, op: Op, b1: Body[], b2: Body[], materialId: nu
   stats.booleans++;
   const fb = materialId > 0 ? materialId : (b1[0]?.faces[0]?.material ?? 0);
   const sets = [b1.flatMap((b) => b.faces), b2.flatMap((b) => b.faces)];
-  return res.map((x) => ({ faces: meshFaces(x!.triangles, sets, fb), closed: true })).filter((b) => b.faces.length);
+  return res.map((x, i) => ({ faces: meshFaces(x!.triangles, sets, fb), closed: op === "add" || b1[i].closed })).filter((b) => b.faces.length);
 }
+
+/**
+ * CREATEGROUPWITHMATERIAL(group, what, pen, material): a new group of the group's bodies, in another pen (`what` has 1), which
+ * bodies don't keep, or all in one material (`what` has 2).
+ */
+const recoloured: Fn = (rt, args) => {
+  const bodies = args.length ? bodiesOf(rt, args[0]) : [];
+  const n = rt.numbers(args, 1);
+  const material = Math.round(n[2] ?? 0);
+  const one = Math.floor(Math.round(n[0] ?? 0) / 2) % 2 === 1 && material > 0;
+  return newGroup(rt, one ? bodies.map((b) => ({ closed: b.closed, faces: b.faces.map((f) => ({ pts: f.pts, material })) })) : bodies.slice());
+};
 
 /** SWEEPGROUP and ISECTLINES are not built yet: the group comes back as its first operand, or empty. */
 function notBuilt(rt: Runtime, args: readonly Expr[], name: string): Value {
@@ -990,6 +1013,7 @@ registerCommands({
 functions.set("ADDGROUP", groupFunction("ADDGROUP", "add"));
 functions.set("SUBGROUP", groupFunction("SUBGROUP", "sub"));
 functions.set("ISECTGROUP", groupFunction("ISECTGROUP", "isect"));
+functions.set("CREATEGROUPWITHMATERIAL", recoloured);
 functions.set("ISECTLINES", (rt, args) => {
   let out: Value = 0;
   guardedName(rt, "ISECTLINES", () => {

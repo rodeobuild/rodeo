@@ -3,7 +3,7 @@
 // does not keep) gives a corner; EDGE joins two corners; PGON lists a face's edges in order, each
 // with a sign (negative: walked backwards), and a 0 opens a hole, so the edges after each 0 make one
 // hole; BODY closes the list into faces and hands them to the model and, like BASE, clears the lists, so the
-// indices count from 1 again. VECT, COOR and the texture statements draw nothing and are accepted.
+// indices count from 1 again; so do GROUP and ENDGROUP. VECT, COOR and the texture statements draw nothing and are accepted.
 // A corner is kept in the place the stack gave it when its VERT was written, and BODY takes it into its
 // own frame, so the body lands where the script placed each corner even when the stack differs at
 // BODY. Layouts, from the GDL reference's "Basic Shapes" chapter:
@@ -230,14 +230,18 @@ const pgon2: Command = (rt, args) =>
     primOf(rt).pgons.push(edges.map((x) => Math.round(x)));
   });
 
-/** BASE: the lists start again, so the next statements count from 1. */
-const base: Command = (rt) =>
-  guarded(rt, "BASE", () => {
-    const p = primOf(rt);
-    p.verts.length = 0;
-    p.edges.length = 0;
-    p.pgons.length = 0;
-  });
+/**
+ * The lists start again, so the next statements count from 1: BASE, and a group's start and end (the parts Archicad writes
+ * from a selection end a group on the four corners of a COOR, and count the next group's corners from 1).
+ */
+export function startAgain(rt: Runtime): void {
+  const p = primOf(rt);
+  p.verts.length = 0;
+  p.edges.length = 0;
+  p.pgons.length = 0;
+}
+
+const base: Command = (rt) => guarded(rt, "BASE", () => startAgain(rt));
 
 /** VECT and COOR: their values draw nothing here (the normal is computed from the corners; the wrapping is for textures). */
 const nothing: Command = () => {};

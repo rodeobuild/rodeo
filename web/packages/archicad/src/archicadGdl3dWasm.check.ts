@@ -288,6 +288,22 @@ const FIXED_CUTS: string[] = [
   "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nKILLGROUP \"A\"\nPLACEGROUP \"A\"\nEND 0\n",
   "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP \"NOPE\"\nKILLGROUP \"NOPE\"\nEND 0\n",
   "GROUP \"A\"\nGROUP \"B\"\nENDGROUP\nENDGROUP\nEND 0\n",
+  // a group within a group, each in its own coordinates; one with cuts open around it; corners left over in one
+  "GROUP \"A\"\nADDX 5\nGROUP \"B\"\nADDX 100\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP \"B\"\nBLOCK 2,2,2\nENDGROUP\nBLOCK 3,3,3\nPLACEGROUP \"A\"\nEND 0\n",
+  "CUTPLANE 0.5\nGROUP \"A\"\nCUTPLANE 0.2\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nBLOCK 1,1,1\nCUTEND\nPLACEGROUP \"B\"\nENDGROUP\nPLACEGROUP \"A\"\nCUTEND\nEND 0\n",
+  "GROUP \"A\"\nVERT 9,0,0\nVERT 8,0,0\nENDGROUP\nGROUP \"B\"\nVERT 0,0,0\nVERT 1,0,0\nVERT 0,1,0\nEDGE 1,2,-1,-1,0\nEDGE 2,3,-1,-1,0\nEDGE 3,1,-1,-1,0\nPGON 3,0,0,1,2,3\nBODY 1\nENDGROUP\nPLACEGROUP \"B\"\nEND 0\n",
+  // cuts opened in a group turned and mirrored, one ended outside it, one of its own inside a group within
+  "ADD 3,4,5\nROTZ 30\nMULX -1\nGROUP \"A\"\nADDZ 0.5\nCUTPLANE\nDEL 1\nBLOCK 1,1,1\nCUTPOLY 4, 0.2,0.2, 0.6,0.2, 0.6,0.6, 0.2,0.6\nBLOCK 1,1,1\nCUTEND\nCUTEND\nENDGROUP\nDEL 3\nPLACEGROUP \"A\"\nEND 0\n",
+  "CUTPLANE 1,1,1\nGROUP \"A\"\nCUTEND\nBLOCK 1,1,1\nCUTPLANE 0,0,0.5\nBLOCK 1,1,1\nENDGROUP\nBLOCK 1,1,1\nCUTEND\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nADDZ 0.7\nCUTPLANE\nDEL 1\nGROUP \"B\"\nADDZ 0.3\nCUTPLANE\nDEL 1\nBLOCK 1,1,1\nCUTEND\nENDGROUP\nPLACEGROUP \"B\"\nBLOCK 1,1,1\nCUTEND\nENDGROUP\nPLACEGROUP \"A\"\nEND 0\n",
+  // the same group in another material, or with another pen alone
+  "MATERIAL 4\nGROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP CREATEGROUPWITHMATERIAL(\"A\", 2, 7, 9)\nPLACEGROUP CREATEGROUPWITHMATERIAL(\"A\", 1, 7, 9)\nPLACEGROUP CREATEGROUPWITHMATERIAL(\"A\", 3)\nPLACEGROUP CREATEGROUPWITHMATERIAL(\"NOPE\", 2, 1, 1)\nEND 0\n",
+  // a prism between two planes: the top one first, a mask before the corners' count, too few values
+  "SPRISM_{2} 1, 2, 3, 5, 0,0, 1,0, 2, 45, 0,0, 1,0, 0.5, 0, 0,0,15,3, 1,0,15,3, 1,1,15,3, 0,1,15,3, 0,0,-1,3\nEND 0\n",
+  "SPRISM_{3} 1, 2, 3, 0, 5, 0,0, 1,0, 2, 45, 0,0, 1,0, 0.5, 10, 0,0,15,3, 1,0,15,3, 1,1,15,3, 0,1,15,3, 0,0,-1,3\nSPRISM_{4} 1, 2, 3, 7, 5, 0,0, 1,0, 2, 0, 0,0, 1,0, 0, 10, 0,0,15,1, 1,0,15,2, 1,1,15,3, 0,1,15,4, 0,0,-1,3\nSPRISM_{4} 1, 2, 3\nEND 0\n",
+  "SET BUILDING_MATERIAL 2\nBLOCK 1,1,1\nBUILDING_MATERIAL 3\nBLOCK 1,1,1\nEND 0\n",
+  // an open sheet cut by a solid, by two, and the part of it inside
+  "GROUP \"A\"\nPLANE 4, 0,0,0, 4,0,0, 4,4,0, 0,4,0\nENDGROUP\nGROUP \"B\"\nADD 1,1,-1\nBLOCK 2,2,2\nADDX 1.5\nBLOCK 1,1,2\nENDGROUP\nPLACEGROUP SUBGROUP(\"A\", \"B\")\nADDZ 2\nPLACEGROUP ISECTGROUP(\"A\", \"B\")\nPLACEGROUP ADDGROUP(\"A\", \"B\")\nPLACEGROUP SUBGROUP(\"B\", \"A\")\nEND 0\n",
   "ENDGROUP\nEND 0\n",
   "GROUP \"A\"\nADDX 2\nBLOCK 1,1,1\nENDGROUP\nADDY 1\nPLACEGROUP \"A\"\nADDZ 3\nPLACEGROUP \"A\"\nEND 0\n",
   "MULX -1\nGROUP \"A\"\nBLOCK 1,2,3\nENDGROUP\nPLACEGROUP \"A\"\nEND 0\n",

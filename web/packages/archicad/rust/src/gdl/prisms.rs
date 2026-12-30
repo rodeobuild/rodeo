@@ -1,5 +1,5 @@
 //! prisms.ts in Rust (slice F3b of the GDL port): a polygon list (polygon.rs) extruded into a closed body, the prism family
-//! of GDL: PRISM, PRISM_, CPRISM_ ({2} to {4}), BPRISM_, SPRISM_ ({2}), FPRISM_, HPRISM_, CROOF_, SLAB, SLAB_, CSLAB_, and
+//! of GDL: PRISM, PRISM_, CPRISM_ ({2} to {4}), BPRISM_, SPRISM_ ({2} to {4}), FPRISM_, HPRISM_, CROOF_, SLAB, SLAB_, CSLAB_, and
 //! BWALL_ (drawn nowhere yet). Each body is built in local coordinates and handed to the model, which applies the
 //! coordinate stack. The layouts and the warnings are the TypeScript's; each command runs step for step as prisms.ts does.
 //! Math goes through js (the engine's own functions). A non-finite arc count charges the budget nothing (Rt::spend).
@@ -362,13 +362,23 @@ fn sloped_prism(rt: &mut dyn Rt, args: &[Expr]) {
     build_solid(rt, Solid { name, cs, bottom: &bottom, top: &topf, steps: None, top_mat: mats[0], bottom_mat: mats[1], side_mat: mats[2] });
 }
 
-/// SPRISM_{2} (sample projects): the bottom and the top are both planes, each given by a line, a height and a slope.
-fn sloped_prism2(rt: &mut dyn Rt, args: &[Expr]) {
-    let name = "SPRISM_{2}";
+fn sprism2(rt: &mut dyn Rt, args: &[Expr]) {
+    sloped_prism2(rt, args, "SPRISM_{2}", 0)
+}
+fn sprism3(rt: &mut dyn Rt, args: &[Expr]) {
+    sloped_prism2(rt, args, "SPRISM_{3}", 1)
+}
+fn sprism4(rt: &mut dyn Rt, args: &[Expr]) {
+    sloped_prism2(rt, args, "SPRISM_{4}", 1)
+}
+
+/// SPRISM_{2} to {4} (sample projects): the top and then the bottom are planes, each given by a line, a height and a slope.
+/// `lead` counts the values between the materials and n, as flat_prism's.
+fn sloped_prism2(rt: &mut dyn Rt, args: &[Expr], name: &str, lead: usize) {
     let mats = three_mats(rt, args);
-    let v = rt.numbers(args, 3);
-    let bottom_plane = plane_of(at0(&v, 1), at0(&v, 2), at0(&v, 3), at0(&v, 4), at0(&v, 5), at0(&v, 6));
-    let top_plane = plane_of(at0(&v, 7), at0(&v, 8), at0(&v, 9), at0(&v, 10), at0(&v, 11), at0(&v, 12));
+    let v = rt.numbers(args, 3 + lead);
+    let top_plane = plane_of(at0(&v, 1), at0(&v, 2), at0(&v, 3), at0(&v, 4), at0(&v, 5), at0(&v, 6));
+    let bottom_plane = plane_of(at0(&v, 7), at0(&v, 8), at0(&v, 9), at0(&v, 10), at0(&v, 11), at0(&v, 12));
     let (pts, _) = rows_of(rt, name, tail(&v, 13), 4);
     let cs = contours_of(rt, name, &pts);
     let bottom = |u: f64, y: f64| -> Vec3 { [u, y, bottom_plane(u, y)] };
@@ -628,7 +638,9 @@ pub fn command_of(name: &str) -> Option<Command> {
         "CPRISM_{4}" => cprism4,
         "BPRISM_" => bend_prism,
         "SPRISM_" => sloped_prism,
-        "SPRISM_{2}" => sloped_prism2,
+        "SPRISM_{2}" => sprism2,
+        "SPRISM_{3}" => sprism3,
+        "SPRISM_{4}" => sprism4,
         "FPRISM_" => fprism,
         "HPRISM_" => hprism,
         "CROOF_" => roof,

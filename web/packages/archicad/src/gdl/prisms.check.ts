@@ -184,6 +184,21 @@ const rows = (...r: number[]): Expr[] => r.map(num_);
   check(r.body !== undefined && near(volumeOf(r.body), 1.5, 1e-9), `SPRISM_ with a 45-degree top has the wedge's volume 1.5 (got ${volumeOf(r.body).toFixed(6)})`);
 }
 {
+  // SPRISM_{2}: the unit square between two planes, the top's line, height and slope given first: z = 2 + v over z = 0.5, so the
+  // volume is 1.5 + 1/2, and the top material (11) lies on the upper face. {3} and {4} have a mask before the corners' count.
+  const planes = [0, 0, 1, 0, 2, 45, 0, 0, 1, 0, 0.5, 0];
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]].flatMap(([x, y], i) => [x!, y!, i === 4 ? -1 : 15, 13]);
+  const mean = (b: Body, material: number): string => {
+    const zs = b.faces.filter((f) => f.material === material).flatMap((f) => f.pts.map((p) => p[2]));
+    return (zs.reduce((s, z) => s + z, 0) / zs.length).toFixed(2);
+  };
+  const got = ["SPRISM_{2}", "SPRISM_{3}", "SPRISM_{4}"].map((name) => {
+    const r = bodyOf(name, [11, 12, 13, ...(name === "SPRISM_{2}" ? [] : [7]), 5, ...planes, ...corners].map(num_));
+    return r.body ? `${volumeOf(r.body).toFixed(4)} top ${mean(r.body, 11)} bottom ${mean(r.body, 12)}${r.warnings.length ? ` warned ${r.warnings[0]}` : ""}` : `none (${r.warnings.join("; ")})`;
+  });
+  check(got.every((g) => g === "2.0000 top 2.50 bottom 0.50"), `SPRISM_{2}, {3} and {4} stand between two planes, the top one first (${got.join(" | ")})`);
+}
+{
   // BPRISM_: a profile 1 long along the bend of radius 2 and 1 high, 0.1 thick: the sector's volume.
   const R = 2, t = 0.1, L = 1, H = 1;
   const args = [str_("a"), str_("b"), str_("c"), num_(4), num_(t), num_(R), ...rows(0, 0, 15, L, 0, 15, L, H, 15, 0, H, 15, 0, 0, -1)];

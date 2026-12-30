@@ -13,7 +13,8 @@
 //     options, not the shape; sample projects' window frames, mirrors, shelf rods)
 //   BPRISM_ top, bottom, side, n, h, radius, rows of x, y, status
 //   SPRISM_ top, bottom, side, n, xb, yb, xe, ye, h, angle, rows of x, y, status
-//   SPRISM_{2} top, bottom, side, n, plane 1 (six values), plane 2 (six), rows of x, y, status, side material (sample projects)
+//   SPRISM_{2} top, bottom, side, n, the top's plane (six values), the bottom's (six), rows of x, y, status, side material (sample projects)
+//   SPRISM_{3}, SPRISM_{4} top, bottom, side, mask, n, then as {2} (Stoll 730, a chair Archicad wrote from a selection)
 //   FPRISM_ top, bottom, side, hill, n, thickness, angle, hill_height, rows of x, y, status
 //   HPRISM_ top, bottom, side, hill, n, thickness, angle, hill_height, status, rows of x, y, status
 //   CROOF_ top, bottom, side, n, xb, yb, xe, ye, height, angle, thickness, rows of x, y, alpha, status
@@ -232,15 +233,17 @@ const slopedPrism: Command = (rt, args) =>
     buildSolid(rt, { name, cs, bottom: (u, y) => [u, y, 0], top: (u, y) => [u, y, top(u, y)], topMat: mats[0], bottomMat: mats[1], sideMat: mats[2] });
   });
 
-/** SPRISM_{2} (sample projects): the bottom and the top are both planes, each given by a line, a height and a slope. */
-const slopedPrism2: Command = (rt, args) =>
-  guarded(rt, "SPRISM_{2}", () => {
-    const name = "SPRISM_{2}";
+/**
+ * SPRISM_{2} to {4} (sample projects): the top and then the bottom are planes, each given by a line, a height and a slope.
+ * `lead` counts the values between the materials and n, as flatPrism's.
+ */
+const slopedPrism2 = (name: string, lead = 0): Command => (rt, args) =>
+  guarded(rt, name, () => {
     const mats = [materialOf(rt, args[0]), materialOf(rt, args[1]), materialOf(rt, args[2])];
-    const v = valuesOf(rt, args, 3);
+    const v = valuesOf(rt, args, 3 + lead);
     const p1 = v.slice(1, 7), p2 = v.slice(7, 13);
-    const bottom = planeOf(p1[0] ?? 0, p1[1] ?? 0, p1[2] ?? 0, p1[3] ?? 0, p1[4] ?? 0, p1[5] ?? 0);
-    const top = planeOf(p2[0] ?? 0, p2[1] ?? 0, p2[2] ?? 0, p2[3] ?? 0, p2[4] ?? 0, p2[5] ?? 0);
+    const top = planeOf(p1[0] ?? 0, p1[1] ?? 0, p1[2] ?? 0, p1[3] ?? 0, p1[4] ?? 0, p1[5] ?? 0);
+    const bottom = planeOf(p2[0] ?? 0, p2[1] ?? 0, p2[2] ?? 0, p2[3] ?? 0, p2[4] ?? 0, p2[5] ?? 0);
     const cs = contoursOf(rt, name, rowsOf(rt, name, v.slice(13), 4));
     buildSolid(rt, { name, cs, bottom: (u, y) => [u, y, bottom(u, y)], top: (u, y) => [u, y, top(u, y)], topMat: mats[0], bottomMat: mats[1], sideMat: mats[2] });
   });
@@ -437,7 +440,9 @@ registerCommands({
   "CPRISM_{4}": flatPrism("CPRISM_{4}", true, 5, 1),
   BPRISM_: bendPrism,
   SPRISM_: slopedPrism,
-  "SPRISM_{2}": slopedPrism2,
+  "SPRISM_{2}": slopedPrism2("SPRISM_{2}"),
+  "SPRISM_{3}": slopedPrism2("SPRISM_{3}", 1),
+  "SPRISM_{4}": slopedPrism2("SPRISM_{4}", 1),
   FPRISM_: hillPrism("FPRISM_", false),
   HPRISM_: hillPrism("HPRISM_", true),
   CROOF_: roof,

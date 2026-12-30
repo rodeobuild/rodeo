@@ -22,6 +22,7 @@ import {
   scaling,
   str,
   translation,
+  type Command,
   type GdlArray,
   type DrawState,
   type GdlDict,
@@ -696,6 +697,14 @@ function isSilent(name: string): boolean {
 const at = (n: readonly number[], i: number, dflt = 0): number => n[i] ?? dflt;
 const noop = (): void => {};
 
+/** BUILDING_MATERIAL, SET BUILDING_MATERIAL: the building material, whose surface the following bodies are drawn in. */
+const setBuildingMaterial: Command = (rt, args) => {
+  if (!args.length) return;
+  const v = rt.value(args[0]);
+  const surface = rt.attributeIndex("buildingMaterialSurface", typeof v === "string" ? v : String(num(v)));
+  if (surface > 0) rt.state.material = surface;
+};
+
 registerCommands({
   ADD: (rt, args) => {
     const n = rt.numbers(args);
@@ -746,13 +755,8 @@ registerCommands({
   MATERIAL: (rt, args) => {
     if (args.length) rt.state.material = indexOrName(rt, args[0], "material");
   },
-  // BUILDING_MATERIAL sets the building material, whose surface the following bodies are drawn in.
-  BUILDING_MATERIAL: (rt, args) => {
-    if (!args.length) return;
-    const v = rt.value(args[0]);
-    const surface = rt.attributeIndex("buildingMaterialSurface", typeof v === "string" ? v : String(num(v)));
-    if (surface > 0) rt.state.material = surface;
-  },
+  BUILDING_MATERIAL: setBuildingMaterial,
+  "SET BUILDING_MATERIAL": setBuildingMaterial,
   // DEFINE MATERIAL name type, surface red, green, blue, …: a material of the part's own. Types 0, 10
   // and 20 give the surface's colour, then ambient, diffuse, specular and transparency…, 20 (and 10)
   // ending with a fill, its colour and a texture; types 1-7 (and 11-17) a kind (glass: 4) and the

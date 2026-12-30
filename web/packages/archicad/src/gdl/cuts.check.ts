@@ -165,6 +165,62 @@ const CUBE = "PRISM_ 5, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,-1";
   check(model.out.length >= 1 && near(total(model.out), 4, 1e-6), `ISECTGROUP keeps the overlap (got ${total(model.out).toFixed(6)})`);
 }
 {
+  // A group within a group, as a macro called between GROUP and ENDGROUP defines: each keeps its own bodies, and the outer one
+  // goes on where it was, in its own coordinates.
+  const { model, warnings } = runGdl(`GROUP "outer"\nADDX 5\nGROUP "inner"\nADDX 100\n${CUBE}\nENDGROUP\nPLACEGROUP "inner"\n${CUBE}\nENDGROUP\n${CUBE}\nPLACEGROUP "outer"\n`);
+  const boxes = model.out.map((b) => { const xs = b.faces.flatMap((f) => f.pts.map((p) => p[0])); return `${Math.min(...xs)}..${Math.max(...xs)}`; }).join(" ");
+  check(boxes === "0..1 105..106 5..6" && warnCount(warnings) === 0, `a group defined within a group is its own (x ${boxes}; ${[...warnings.keys()].join(", ")})`);
+}
+{
+  // A cut opened in a group's definition cuts its bodies, wherever the group began; one open around the definition doesn't, and
+  // cuts the group where it is placed. Half of the cube is left, then a quarter: x up to 0.5, z up to 0.5.
+  const half = "ADDZ 0.5\nCUTPLANE\nDEL 1\n";
+  const volume = (src: string): string => {
+    const { model, warnings } = runGdl(src);
+    return `${total(model.out).toFixed(4)}${warnCount(warnings) ? " warned" : ""}`;
+  };
+  const inside = volume(`ADD 3, 4, 5\nROTZ 30\nGROUP "g"\n${half}${CUBE}\nCUTEND\nENDGROUP\nDEL 2\nPLACEGROUP "g"\n`);
+  const around = volume(`${half}GROUP "g"\n${CUBE}\nENDGROUP\nCUTEND\nPLACEGROUP "g"\n`);
+  const both = volume(`GROUP "g"\n${half}${CUBE}\nCUTEND\nENDGROUP\nADDX 0.5\nROTY 90\nCUTPLANE\nDEL 2\nPLACEGROUP "g"\nCUTEND\n`);
+  check(inside === "0.5000" && around === "1.0000" && both === "0.2500", `a cut within a group cuts its bodies (inside it ${inside}, around it ${around}, there and at its placing ${both})`);
+}
+{
+  // Corners given and left over in one group aren't the next one's: each group's VERTs count from 1.
+  const sheet = "VERT 0,0,0\nVERT 1,0,0\nVERT 0,1,0\nEDGE 1,2,-1,-1,0\nEDGE 2,3,-1,-1,0\nEDGE 3,1,-1,-1,0\nPGON 3,0,0,1,2,3\nBODY 1\n";
+  const { model } = runGdl(`GROUP "one"\n${sheet}VERT 70,0,0\nVERT 80,0,0\nENDGROUP\nGROUP "two"\n${sheet}ENDGROUP\nPLACEGROUP "two"\n`);
+  const far = Math.max(...model.out.flatMap((b) => b.faces.flatMap((f) => f.pts.map((p) => Math.abs(p[0])))));
+  check(model.out.length === 1 && far === 1, `a group's corners are numbered from 1 again (${model.out.length} body, x to ${far})`);
+}
+{
+  // CREATEGROUPWITHMATERIAL(group, 2, pen, material) is the group's bodies in one material; with 0 or 1 they keep their own.
+  const mats = (what: number): string => {
+    const { model, warnings } = runGdl(`MATERIAL 4\nGROUP "g"\n${CUBE}\nENDGROUP\nn = CREATEGROUPWITHMATERIAL("g", ${what}, 7, 9)\nPLACEGROUP n\nPLACEGROUP "g"\n`);
+    return `${model.out.map((b) => [...new Set(b.faces.map((f) => f.material))].join("/")).join(",")}${warnCount(warnings) ? " warned" : ""}`;
+  };
+  const got = [0, 1, 2, 3].map(mats).join("; ");
+  check(got === "4,4; 4,4; 9,4; 9,4", `CREATEGROUPWITHMATERIAL gives the new group its material (${got})`);
+}
+{
+  // An open sheet cut by a group's solid keeps the part of its surface outside it and stays a sheet, as a roof covering drawn
+  // simply does; ISECTGROUP keeps the part inside.
+  const sheet = `GROUP "sheet"\nPLANE 4, 0,0,0, 4,0,0, 4,4,0, 0,4,0\nENDGROUP\nGROUP "box"\nADD 1, 1, -1\nMUL 2, 2, 2\n${CUBE}\nENDGROUP\n`;
+  const areaOf = (f: Body["faces"][number]): number => {
+    const n = [0, 0, 0];
+    f.pts.forEach((p, i) => {
+      const q = f.pts[(i + 1) % f.pts.length]!;
+      n[0] += p[1] * q[2] - p[2] * q[1];
+      n[1] += p[2] * q[0] - p[0] * q[2];
+      n[2] += p[0] * q[1] - p[1] * q[0];
+    });
+    return Math.hypot(...n) / 2;
+  };
+  const cut = (name: string): string => {
+    const { model, warnings } = runGdl(`${sheet}PLACEGROUP ${name}("sheet", "box")\n`);
+    return `${model.out.map((b) => (b.closed ? "closed" : "open")).join()} ${model.out.flatMap((b) => b.faces).reduce((s, f) => s + areaOf(f), 0).toFixed(3)}${warnCount(warnings) ? " warned" : ""}`;
+  };
+  check(cut("SUBGROUP") === "open 12.000" && cut("ISECTGROUP") === "open 4.000", `a sheet is cut by a group's solid (less it ${cut("SUBGROUP")}; within it ${cut("ISECTGROUP")})`);
+}
+{
   // A missing group is counted and gives nothing, not an exception.
   const { model, warnings } = runGdl(`i = ISECTGROUP("nope","nada")\nPLACEGROUP i\n`);
   check(model.out.length === 0 && warnCount(warnings) > 0, "a missing group is counted, not thrown");

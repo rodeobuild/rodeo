@@ -1,6 +1,6 @@
 //! primitives.ts in Rust, step for step (slice F3c of the GDL port): GDL's own B-rep. VERT (and TEVE, a corner with texture
 //! coordinates that are not kept) gives a corner; EDGE joins two corners; PGON (and PGON{2}) lists a face's signed edges, a 0
-//! opening a hole; BODY closes the lists into faces and hands them to the model, and BASE clears them. VECT, COOR and PIPG draw
+//! opening a hole; BODY closes the lists into faces and hands them to the model, and BASE clears them, as GROUP and ENDGROUP do (cuts.rs). VECT, COOR and PIPG draw
 //! nothing. The lists are kept on the model (Model3.brep), so a part's script and its macros share one set, as the TypeScript's
 //! WeakMap keyed by the model does. Indices are JavaScript's: an edge or corner index that is not a whole position in its list
 //! reads as undefined, and the polygon that names it is counted broken.

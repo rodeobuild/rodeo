@@ -145,11 +145,12 @@ pub enum Cut {
 }
 
 /// The cut hook in force on the model: what a body made now becomes. Stack applies the cuts open (none: the body itself);
-/// Local is GROUP's, which takes a body back into the group's own frame (its inverse, and a turn back when it mirrors).
+/// Local is GROUP's, which applies the cuts opened since the group began (`from` were open then) and takes what they leave back into
+/// the group's own frame (its inverse, and a turn back when it mirrors).
 #[derive(Clone)]
 pub enum CutHook {
     Stack,
-    Local { inv: Mat, flip: bool },
+    Local { inv: Mat, flip: bool, from: usize },
 }
 
 /// What the cut hook leaves for the interpreter to apply after its command: a warning, a budget charge, or the run's hand-over.
@@ -164,10 +165,8 @@ pub struct Cutting {
     /// the cuts open, innermost last; None where a cut command could not make its cut (so CUTEND still balances)
     stack: Vec<Option<Cut>>,
     hook: CutHook,
-    /// the hook in force before a group began, restored at ENDGROUP
-    saved: Option<CutHook>,
-    /// the transformation stack when a group began, restored at ENDGROUP
-    saved_space: Option<SpaceSnapshot>,
+    /// the groups being defined, innermost last: the hook and the transformation stack each began with, restored at its ENDGROUP
+    open: Vec<(CutHook, SpaceSnapshot)>,
     /// counter for the handles of groups that functions make
     seq: u64,
     /// notes the hook left (see the module's header)
@@ -176,7 +175,7 @@ pub struct Cutting {
 
 impl Default for Cutting {
     fn default() -> Self {
-        Cutting { stack: Vec::new(), hook: CutHook::Stack, saved: None, saved_space: None, seq: 0, notes: Vec::new() }
+        Cutting { stack: Vec::new(), hook: CutHook::Stack, open: Vec::new(), seq: 0, notes: Vec::new() }
     }
 }
 
@@ -197,7 +196,10 @@ impl Cutting {
     /// The hook: what a body made now becomes (Model3::add puts each piece in the output or the group being defined).
     pub fn hook_body(&mut self, body: Body) -> Vec<Body> {
         match &self.hook {
-            CutHook::Local { inv, flip } => vec![local_hook(inv, *flip, body)],
+            CutHook::Local { inv, flip, from } => {
+                let opened = self.stack.get(*from..).unwrap_or(&[]);
+                apply_stack(opened, body, &mut self.notes).into_iter().map(|b| local_hook(inv, *flip, b)).collect()
+            }
             CutHook::Stack => apply_stack(&self.stack, body, &mut self.notes),
         }
     }
@@ -1153,22 +1155,20 @@ fn new_group(rt: &mut dyn Rt, bodies: Vec<Body>) -> Units {
     key
 }
 
-/// GROUP "name" … ENDGROUP: the bodies made between are kept in the frame they were made in.
+/// GROUP "name" … ENDGROUP: the bodies made between are kept in the frame they were made in. A macro called in a definition may
+/// define groups of its own, each kept apart; what it draws or places goes to the group around it. A cut opened in the definition
+/// cuts its bodies; one open around it waits for PLACEGROUP.
 fn group_cmd(rt: &mut dyn Rt, args: &[Expr]) {
-    if !rt.rt().model.defining.is_empty() {
-        rt.warn(&crate::jsx::ascii("GROUP: groups cannot nest"));
-        return;
-    }
     let raw = if args.is_empty() { Vec::new() } else { rt.string(&args[0]) };
     let name = crate::jsx::to_upper(&raw);
     let m = rt.rt().space.current();
     let snapshot = rt.rt().space.snapshot();
+    rt.rt().model.brep = Default::default();
     let cutting = &mut rt.rt().model.cutting;
     let previous = cutting.hook.clone();
-    cutting.saved = Some(previous);
-    cutting.saved_space = Some(snapshot);
+    cutting.open.push((previous, snapshot));
     let inv = inv_affine(&m);
-    cutting.hook = CutHook::Local { inv, flip: det(&m) < 0.0 };
+    cutting.hook = CutHook::Local { inv, flip: det(&m) < 0.0, from: cutting.stack.len() };
     rt.rt().model.defining.push(super::runtime::Defining { name, bodies: Vec::new() });
 }
 
@@ -1178,12 +1178,17 @@ fn endgroup(rt: &mut dyn Rt, _args: &[Expr]) {
         return;
     };
     let r = rt.rt();
+    r.model.brep = Default::default();
     r.model.groups.insert(g.name, g.bodies);
     let cutting = &mut r.model.cutting;
-    cutting.hook = cutting.saved.take().unwrap_or(CutHook::Stack);
+    let began = cutting.open.pop();
     // the transformations a definition leaves on the stack are its own: the script goes on from the stack it had at GROUP
-    if let Some(s) = cutting.saved_space.take() {
-        r.space.reset(&s);
+    match began {
+        Some((hook, space)) => {
+            cutting.hook = hook;
+            r.space.reset(&space);
+        }
+        None => cutting.hook = CutHook::Stack,
     }
 }
 
@@ -1252,6 +1257,17 @@ fn operate(rt: &mut dyn Rt, args: &[Expr], op: Op) -> Units {
     new_group(rt, out)
 }
 
+/// What is left of an open surface outside each closed cutter, one after another (cuts.ts trimmedByAll).
+fn trimmed_by_all(surface: &[f64], cutters: &[&[f64]], cos: f64) -> Option<Vec<f64>> {
+    let mut left = surface.to_vec();
+    for c in cutters {
+        if !left.is_empty() {
+            left = rodeo_csg::trimmed(&left, c, false, f64::INFINITY, cos)?.triangles;
+        }
+    }
+    Some(left)
+}
+
 fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id: f64) -> Vec<Body> {
     let fallback = |rt: &mut dyn Rt| -> Vec<Body> {
         rt.warn(&crate::jsx::ascii(&format!("group {}: a group is open or the boolean failed, the groups are kept as they are", op.name())));
@@ -1261,7 +1277,9 @@ fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id
             Op::Isect => Vec::new(),
         }
     };
-    let (Some(s1), Some(s2)) = (soups_of(b1), soups_of(b2)) else { return fallback(rt) };
+    // an open body of the first group (a sheet) keeps the part of its surface outside the second group's solids, or inside them
+    let first = if op == Op::Add { soups_of(b1) } else { Some(b1.iter().map(|b| tris_of(&b.faces)).collect::<Vec<_>>()) };
+    let (Some(s1), Some(s2)) = (first, soups_of(b2)) else { return fallback(rt) };
     let total: usize = s1.iter().chain(&s2).map(Vec::len).sum();
     rt.spend((total / 9) as f64);
     if over_limit(total) {
@@ -1277,10 +1295,25 @@ fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id
             let all: Vec<&[f64]> = s1.iter().map(Vec::as_slice).chain(tools.iter().copied()).collect();
             rodeo_csg::union(&all, f64::INFINITY, cos).map(|r| vec![r.triangles])
         }
-        Op::Sub => s1.iter().map(|s| rodeo_csg::subtract(s, &tools, f64::INFINITY, cos).map(|r| r.triangles)).collect(),
+        Op::Sub => s1
+            .iter()
+            .zip(b1)
+            .map(|(s, b)| if b.closed { rodeo_csg::subtract(s, &tools, f64::INFINITY, cos).map(|r| r.triangles) } else { trimmed_by_all(s, &tools, cos) })
+            .collect(),
         Op::Isect => {
             let tool = if tools.len() > 1 { rodeo_csg::union(&tools, f64::INFINITY, cos).map(|r| r.triangles) } else { Some(s2[0].clone()) };
-            tool.and_then(|t| s1.iter().map(|s| rodeo_csg::intersect(&[s.as_slice(), t.as_slice()], f64::INFINITY, cos).map(|r| r.triangles)).collect())
+            tool.and_then(|t| {
+                s1.iter()
+                    .zip(b1)
+                    .map(|(s, b)| {
+                        if b.closed {
+                            rodeo_csg::intersect(&[s.as_slice(), t.as_slice()], f64::INFINITY, cos).map(|r| r.triangles)
+                        } else {
+                            rodeo_csg::trimmed(s, &t, true, f64::INFINITY, cos).map(|r| r.triangles)
+                        }
+                    })
+                    .collect()
+            })
         }
     };
     let Some(res) = res else { return fallback(rt) };
@@ -1292,7 +1325,8 @@ fn boolean_bodies(rt: &mut dyn Rt, op: Op, b1: &[Body], b2: &[Body], material_id
     let set1: Vec<Face> = b1.iter().flat_map(|b| b.faces.iter().cloned()).collect();
     let set2: Vec<Face> = b2.iter().flat_map(|b| b.faces.iter().cloned()).collect();
     res.iter()
-        .map(|t| Body { faces: mesh_faces(t, &[set1.as_slice(), set2.as_slice()], fb), closed: true })
+        .enumerate()
+        .map(|(i, t)| Body { faces: mesh_faces(t, &[set1.as_slice(), set2.as_slice()], fb), closed: op == Op::Add || b1[i].closed })
         .filter(|b| !b.faces.is_empty())
         .collect()
 }
@@ -1307,6 +1341,23 @@ fn not_built(rt: &mut dyn Rt, args: &[Expr], name: &str) -> Units {
     new_group(rt, bodies)
 }
 
+/// CREATEGROUPWITHMATERIAL(group, what, pen, material): a new group of the group's bodies, in another pen (`what` has 1), which
+/// bodies don't keep, or all in one material (`what` has 2).
+fn recoloured(rt: &mut dyn Rt, args: &[Expr]) -> Units {
+    let mut bodies = match args.first() {
+        Some(a) => bodies_of(rt, a),
+        None => Vec::new(),
+    };
+    let n = rt.numbers(args, 1);
+    let material = js::round(n.get(2).copied().unwrap_or(0.0));
+    if (js::round(n.first().copied().unwrap_or(0.0)) / 2.0).floor() % 2.0 == 1.0 && material > 0.0 {
+        for f in bodies.iter_mut().flat_map(|b| b.faces.iter_mut()) {
+            f.material = material;
+        }
+    }
+    new_group(rt, bodies)
+}
+
 /// The group functions (ADDGROUP, SUBGROUP, ISECTGROUP, ISECTLINES, SWEEPGROUP), as functions.ts's table has them.
 /// None for a name this module doesn't have.
 pub fn group_function(name: &str, rt: &mut dyn Rt, args: &[Expr]) -> Option<GdlValue> {
@@ -1314,6 +1365,7 @@ pub fn group_function(name: &str, rt: &mut dyn Rt, args: &[Expr]) -> Option<GdlV
         "ADDGROUP" => text(operate(rt, args, Op::Add)),
         "SUBGROUP" => text(operate(rt, args, Op::Sub)),
         "ISECTGROUP" => text(operate(rt, args, Op::Isect)),
+        "CREATEGROUPWITHMATERIAL" => text(recoloured(rt, args)),
         "ISECTLINES" => text(not_built(rt, args, "ISECTLINES")),
         "SWEEPGROUP" => text(not_built(rt, args, "SWEEPGROUP")),
         _ => return None,

@@ -1413,7 +1413,7 @@ pub fn command_of(name: &str) -> Option<Command> {
         "DEL TOP" => cmd_del_top,
         "PEN" => cmd_pen,
         "MATERIAL" | "SET MATERIAL" => cmd_material,
-        "BUILDING_MATERIAL" => cmd_building_material,
+        "BUILDING_MATERIAL" | "SET BUILDING_MATERIAL" => cmd_building_material,
         "DEFINE MATERIAL" => cmd_define_material,
         "DEFINE TEXTURE" => cmd_define_texture,
         "RESOL" => cmd_resol,

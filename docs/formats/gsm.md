@@ -216,7 +216,7 @@ Code: `web/packages/archicad/src/gdl/prims3d.ts`, `web/packages/archicad/src/gdl
 - [ ] 🟡 **CPRISM_{2} (with z per point and side material)** — all — Rodeo: reads — layout from the sample projects
 - [ ] 🟡 **CPRISM_{3}, CPRISM_{4} (top, bottom, side, mask, n, h, rows as {2})** — all — Rodeo: reads — a flat prism like CPRISM_{2}; the mask between the materials and n (texture and edge options) is skipped, not applied (6aca5756). Archicad's library draws window frames, mirrors and shelf rods with them; `prisms.check.ts` covers both
 - [ ] 🟡 **BPRISM_ (bent prism, radius)** — all — Rodeo: reads — the prism bent on a radius
-- [ ] 🟡 **SPRISM_ and SPRISM_{2} (sloped prism)** — all — Rodeo: reads — cut by one sloped plane (SPRISM_) or two planes (SPRISM_{2}, layout from the samples)
+- [ ] 🟡 **SPRISM_ and SPRISM_{2}, {3}, {4} (sloped prism)** — all — Rodeo: reads — cut by one sloped plane (SPRISM_) or standing between two (SPRISM_{2}: the top plane's line, height and angle come first, then the bottom's; the other way round until 2026-12-29, which put the top material underneath). {3} and {4} have one more value, a mask, before the count of corners (from the parts Archicad writes when a selection is saved as an object); what the mask's bits do, and how {4} differs from {3}, is not known
 - [ ] 🟡 **FPRISM_ and HPRISM_ (hill prism, rounded ramp)** — all — Rodeo: reads — HPRISM_'s status 1 hides the hill's edges; FPRISM_ and HPRISM_ take the hill's height and thickness as given
 - [ ] 🟡 **CROOF_ (sloped roof from a polygon)** — all — Rodeo: reads — ramp faces left out where a status says so; a roof angle of 90 degrees is not drawn (warning)
 - [ ] ⬜ **CROOF (plain), POLYROOF** — all — Rodeo: — — not registered
@@ -248,9 +248,10 @@ Code: `web/packages/archicad/src/gdl/cuts.ts`
 - [ ] 🟡 **CUTSHAPE** — all — Rodeo: reads — a shape cut of the same kind as CUTPOLY; no check names it
 - [ ] 🟡 **CUTFORM (method 1 prism, method 2 solid)** — all — Rodeo: reads — method 2 subtracts a closed solid through csg.ts; **CUTFORM{2}** is the same reader
 - [ ] 🟠 **CUTFORM method 3 (wedge)** — all — Rodeo: — — not cut yet (the comment says so)
-- [ ] 🟡 **GROUP … ENDGROUP** — all — Rodeo: reads — bodies kept in the frame they were made in; ENDGROUP restores the stack (commit baa91b41)
+- [ ] 🟡 **GROUP … ENDGROUP** — all — Rodeo: reads — bodies kept in the frame they were made in; ENDGROUP restores the stack (commit baa91b41); a macro called in a definition may define groups of its own, each kept apart (2026-12-29: the parts Archicad writes when a selection is saved as an object); VERT, EDGE and PGON are numbered from 1 again at GROUP and at ENDGROUP; a cut opened in the definition cuts its bodies, one open around it waits for PLACEGROUP (2026-12-29: until then a cut in a definition did nothing). Lines drawn in a group (LIN_) are left out; group names are one list for a part and its macros
 - [ ] 🟡 **PLACEGROUP and KILLGROUP** — all — Rodeo: reads — place a group with the stack it runs under; KILLGROUP drops it
-- [ ] 🟡 **ADDGROUP, SUBGROUP, ISECTGROUP (and {2}, {3})** — all — Rodeo: reads — boolean union, difference and intersection of groups by csg.ts; return a group handle; checked by `cuts.check.ts`
+- [ ] 🟡 **ADDGROUP, SUBGROUP, ISECTGROUP (and {2}, {3})** — all — Rodeo: reads — boolean union, difference and intersection of groups by csg.ts; return a group handle; an open body of the first group (a sheet: Roof Surfacer's simple standing seams) keeps the part of its surface outside or inside the second group's solids and stays open (2026-12-29); an open body anywhere else in a boolean leaves the groups as they are, with a warning; checked by `cuts.check.ts`
+- [ ] 🟡 **CREATEGROUPWITHMATERIAL (group, what, pen, material)** — all — Rodeo: reads (2026-12-29) — a new group of the group's bodies, all in the material when bit 1 of `what` is set (2) and in the pen when bit 0 is (1; Rodeo's bodies keep no pen); arguments read from the parts Archicad writes when a selection is saved as an object
 - [ ] 🟠 **ISECTLINES, SWEEPGROUP** — all — Rodeo: — — not built yet: warn and return a group of the bodies given (no line intersections, no sweep)
 
 ### 2D symbols and projection
@@ -285,7 +286,7 @@ Code: `web/packages/archicad/src/gdl/interp.ts`, `web/packages/archicad/src/gdl/
 
 - [ ] 🟡 **PEN** — all — Rodeo: reads — the current pen by index or name
 - [ ] 🟡 **MATERIAL and SET MATERIAL** — all — Rodeo: reads — the current surface by index or name
-- [ ] 🟡 **BUILDING_MATERIAL** — all — Rodeo: reads — sets the surface of the building material given (the project's own surface, when the file has it)
+- [ ] 🟡 **BUILDING_MATERIAL and SET BUILDING_MATERIAL** — all — Rodeo: reads — sets the surface of the building material given (the project's own surface, when the file has it)
 - [ ] 🟡 **DEFINE MATERIAL name, type, surface, …, ADDITIONAL_DATA** — all — Rodeo: reads — a material of the part's own: colour (types 0, 10 and 20 with ambient, diffuse, specular, transparency), glass (type 4), and a texture reference; types 11 to 17 take the textured forms
 - [ ] 🟡 **DEFINE TEXTURE name, picture, width, height, mask, angle** — all — Rodeo: reads — the mask decides cut-out; the picture itself is not brought in (a textured material with a dark colour is shown grey)
 - [ ] 🟡 **RESOL, TOLER, RADIUS** — all — Rodeo: reads — how arcs are divided; the last one set wins
@@ -366,7 +367,7 @@ Code: `web/packages/archicad/src/gdl/interp.ts` (unknown command warning)
 - PRSC, VLSC, UISC, FMSC and BMSC are named in `libparts.ts` but never compiled. What a parameter's validity checks or VALUES lists do to a placed part is unknown to the code.
 - The 3DBN section is read only with layouts 4012 and 4020 (Designer Chair 01 and 13 sample parts). Other layouts, and whether the section also holds materials, are not known.
 - `gdl/README.md` lists CWALL_, XWALL_ and BEAM under prisms.ts, but `prisms.ts` registers only BWALL_ (as not drawn yet). The README is out of date there; the commands are unknown to the interpreter.
-- CPRISM_{3} and CPRISM_{4} keep a mask between the materials and n. Rodeo skips it; which bits set which texture and edge options is not applied or checked.
+- CPRISM_{3} and CPRISM_{4}, and SPRISM_{3} and SPRISM_{4}, keep a mask between the materials and n. Rodeo skips it; which bits set which texture and edge options is not applied or checked.
 - CUTFORM method 3 (wedge), ISECTLINES and SWEEPGROUP are named and not built. Whether the sample corpus uses them is not recorded.
 - MASS draws its outline but not the m ridge nodes (sweeps.ts). Which library parts use MASS, and what the missing ridge changes, is not recorded.
 - PROJECT2 draws only projections 3, -3 and 4. The reference's other projection codes, and PROJECT2{4}'s cut-plane arguments, are not read.
