@@ -116,7 +116,15 @@ function randomHoles(L: number, n: number): ReworkHole[] {
     const a0 = kind < 0.1 ? 0 : kind < 0.2 ? L : kind < 0.3 ? -100 : kind < 0.4 ? range(-200, L) : rnd() < 0.5 ? Math.round(range(-200, L) / 100) * 100 : range(-200, L);
     let a1 = rnd() < 0.1 ? a0 : a0 + pick([100, 900, 2000, range(50, 2500)]);
     if (rnd() < 0.05) a1 = L + 300;
-    out.push({ a0, a1 });
+    // some cut component by component, one now and then whole in the plan
+    const bands =
+      rnd() < 0.3
+        ? [-150, -50, 10, 60].slice(0, int(2, 4)).map((y0, k, all) => {
+            const inset = pick([0, 0, 40, 19.5, -12]);
+            return { y0, y1: all[k + 1] ?? 150, a0: a0 + inset, a1: rnd() < 0.15 ? a0 + inset : a1 - inset };
+          })
+        : undefined;
+    out.push({ a0, a1, ...(bands ? { bands } : {}) });
   }
   return out;
 }

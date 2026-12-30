@@ -5,12 +5,12 @@
 //! parts through an id index (the slots with that id, in the order the parts were listed, as the TypeScript's map and filter
 //! read them), a removed part is left as a dead slot, and the parts left come out in the order of their slots. Each hole's
 //! plan reads the live parts as a list, as before (cut_plan_opening and close_plan_opening are wall_cut_plan.rs's).
-//! Input: [parts, closes, cuts, trim]: a part {id, kind, group, points, like}, a hole {a0, a1} each. Output: the live parts
+//! Input: [parts, closes, cuts, trim]: a part {id, kind, group, points, like}, a hole {a0, a1, bands?: {y0, y1, a0, a1}} each. Output: the live parts
 //! in order, {id, kind, group, points, like}. An added part's id is new0, new1, … (counted over the whole rework, as the
 //! TypeScript counts them) and its root (like) is the one it is drawn like.
 
 use crate::types::{field, items, num};
-use crate::wall_cut_plan::{close_plan_opening, cut_plan_opening, Change, PlanPart, P};
+use crate::wall_cut_plan::{close_plan_opening, cut_plan_opening, Band, Change, PlanPart, P};
 use rodeo_format::{Obj, Value};
 use std::collections::HashMap;
 
@@ -29,8 +29,15 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     }
 }
 
-fn hole(v: &Value) -> (f64, f64) {
-    (num(field(v, "a0")), num(field(v, "a1")))
+fn hole(v: &Value) -> (f64, f64, Vec<Band>) {
+    let listed = field(v, "bands");
+    let bands = matches!(listed, Value::Arr(_))
+        .then(|| items(listed))
+        .unwrap_or_default()
+        .iter()
+        .map(|b| Band { y0: num(field(b, "y0")), y1: num(field(b, "y1")), a0: num(field(b, "a0")), a1: num(field(b, "a1")) })
+        .collect();
+    (num(field(v, "a0")), num(field(v, "a1")), bands)
 }
 
 fn points_value(points: &[P]) -> Value {
@@ -46,18 +53,18 @@ fn rework_plan(input: &Value) -> Result<Value, String> {
         by_id.entry(part.id.clone()).or_default().push(slots.len());
         slots.push(Slot { part, like, live: true });
     }
-    let closes: Vec<(f64, f64)> = items(input.at(1)).iter().map(hole).collect();
-    let cuts: Vec<(f64, f64)> = items(input.at(2)).iter().map(hole).collect();
+    let closes: Vec<(f64, f64, Vec<Band>)> = items(input.at(1)).iter().map(hole).collect();
+    let cuts: Vec<(f64, f64, Vec<Band>)> = items(input.at(2)).iter().map(hole).collect();
     let trim = num(input.at(3));
     let mut made = 0usize;
-    for (a0, a1) in closes {
+    for (a0, a1, bands) in closes {
         let view = live_view(&slots);
-        let changes = close_plan_opening(&view, a0, a1, trim)?;
+        let changes = close_plan_opening(&view, a0, a1, trim, &bands)?;
         apply(&mut slots, &mut by_id, &mut made, &changes);
     }
-    for (a0, a1) in cuts {
+    for (a0, a1, bands) in cuts {
         let view = live_view(&slots);
-        let changes = cut_plan_opening(&view, a0, a1)?;
+        let changes = cut_plan_opening(&view, a0, a1, &bands)?;
         apply(&mut slots, &mut by_id, &mut made, &changes);
     }
     let mut out = Vec::new();

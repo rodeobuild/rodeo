@@ -16,6 +16,8 @@ const MIN_PIECE: f64 = 0.5;
 const POLY_Y_AGREE: f64 = 1.0;
 /** How far two lines may be apart in y to join along the wall (mm). */
 const LINE_Y_AGREE: f64 = 0.5;
+/** Past any wall (mm): where the outer bands of a stepped opening end. */
+const FAR: f64 = 1e9;
 
 #[derive(Clone, Copy, Debug)]
 pub struct P {
@@ -38,6 +40,33 @@ pub enum Change {
     Set { id: String, points: Vec<P> },
     Remove { id: String },
     Add { like: String, line: bool, points: Vec<P> },
+}
+
+/// A PlanBand: what a hole is across one component, from y0 to y1 across the wall, a0 to a1 along it.
+#[derive(Clone, Copy, Debug)]
+pub struct Band {
+    pub y0: f64,
+    pub y1: f64,
+    pub a0: f64,
+    pub a1: f64,
+}
+
+/// A band's place across the wall, the outer two reaching on for ever and two apart meeting halfway.
+fn strips(bands: &[Band]) -> Vec<Band> {
+    let mut sorted = bands.to_vec();
+    js::sort_by(&mut sorted, |p, q| p.y0 - q.y0);
+    let n = sorted.len();
+    (0..n)
+        .map(|i| {
+            let b = sorted[i];
+            Band {
+                a0: js::min(b.a0, b.a1),
+                a1: js::max(b.a0, b.a1),
+                y0: if i == 0 { -FAR } else { (sorted[i - 1].y1 + b.y0) / 2.0 },
+                y1: if i == n - 1 { FAR } else { (b.y1 + sorted[i + 1].y0) / 2.0 },
+            }
+        })
+        .collect()
 }
 
 fn num_of(v: &Value) -> f64 {
@@ -80,9 +109,35 @@ fn points_value(points: &[P]) -> Value {
 }
 
 /// cutPlanOpening(parts, a0, a1): the changes that cut the strip lo..hi through the parts.
-pub fn cut_plan_opening(parts: &[PlanPart], a0: f64, a1: f64) -> Result<Vec<Change>, String> {
-    let lo = js::min(a0, a1);
-    let hi = js::max(a0, a1);
+pub fn cut_plan_opening(parts: &[PlanPart], a0: f64, a1: f64, bands: &[Band]) -> Result<Vec<Change>, String> {
+    let whole = [Band { y0: 0.0, y1: 0.0, a0, a1 }];
+    let across = strips(if bands.is_empty() { &whole } else { bands });
+    // the sides of the openings, and the steps across the boundary between two bands whose sides differ
+    let mut xs: Vec<f64> = Vec::new();
+    for x in across.iter().filter(|b| b.a1 - b.a0 > SAME).flat_map(|b| [b.a0, b.a1]) {
+        if !xs.contains(&x) {
+            xs.push(x);
+        }
+    }
+    let mut steps: Vec<(f64, f64, f64)> = Vec::new();
+    for i in 1..across.len() {
+        let (a, b) = (across[i - 1], across[i]);
+        // a band the plan shows whole steps to the whole width of the other
+        let (wa, wb) = (a.a1 - a.a0 > SAME, b.a1 - b.a0 > SAME);
+        if wa != wb {
+            let w = if wa { a } else { b };
+            steps.push((b.y0, w.a0, w.a1));
+            continue;
+        }
+        if !wa {
+            continue;
+        }
+        for (p, q) in [(a.a0, b.a0), (a.a1, b.a1)] {
+            if (p - q).abs() > SAME {
+                steps.push((across[i].y0, js::min(p, q), js::max(p, q)));
+            }
+        }
+    }
     let lines: Vec<&PlanPart> = parts.iter().filter(|p| p.line).collect();
     let mut sets: Vec<Change> = Vec::new();
     let mut jambs: Vec<Change> = Vec::new();
@@ -92,7 +147,7 @@ pub fn cut_plan_opening(parts: &[PlanPart], a0: f64, a1: f64) -> Result<Vec<Chan
     for part in parts {
         if !part.line {
             let ring = &part.points;
-            let Some(pieces) = cut_ring(ring, lo, hi)? else { continue };
+            let Some(pieces) = cut_ring(ring, &across)? else { continue };
             if pieces.is_empty() {
                 removes.push(Change::Remove { id: part.id.clone() });
                 continue;
@@ -104,7 +159,7 @@ pub fn cut_plan_opening(parts: &[PlanPart], a0: f64, a1: f64) -> Result<Vec<Chan
             // jamb lines: edges the pieces gained on the strip's two sides
             let Some(like) = line_for(&lines, &part.group) else { continue };
             for piece in &pieces {
-                for x in [lo, hi] {
+                for &x in &xs {
                     for (ya, yb) in gained_edges(piece, ring, x) {
                         let key = format!(
                             "{}|{}|{}|{}",
@@ -119,8 +174,25 @@ pub fn cut_plan_opening(parts: &[PlanPart], a0: f64, a1: f64) -> Result<Vec<Chan
                         jambs.push(Change::Add { like: like.id.clone(), line: true, points: vec![P { x, y: ya }, P { x, y: yb }] });
                     }
                 }
+                for &step in &steps {
+                    for (xa, xb) in gained_steps(piece, ring, step) {
+                        let y = step.0;
+                        let key = format!(
+                            "{}|y{}|{}|{}",
+                            like.group,
+                            js::num_to_string(y),
+                            js::num_to_string(js::round(xa * 100.0)),
+                            js::num_to_string(js::round(xb * 100.0))
+                        );
+                        if !jamb_keys.insert(key) {
+                            continue;
+                        }
+                        jambs.push(Change::Add { like: like.id.clone(), line: true, points: vec![P { x: xa, y }, P { x: xb, y }] });
+                    }
+                }
             }
         } else {
+            let Some((lo, hi)) = segment_strip(&part.points, &across)? else { continue };
             let Some((left, right)) = cut_segment(&part.points, lo, hi)? else { continue };
             match (left, right) {
                 (Some(l), Some(r)) => {
@@ -157,7 +229,8 @@ struct Half {
 }
 
 /// closePlanOpening(parts, a0, a1, trim): the changes that close the opening about a0..a1.
-pub fn close_plan_opening(parts: &[PlanPart], a0: f64, a1: f64, trim: f64) -> Result<Vec<Change>, String> {
+pub fn close_plan_opening(parts: &[PlanPart], a0: f64, a1: f64, trim: f64, bands: &[Band]) -> Result<Vec<Change>, String> {
+    let across = if bands.is_empty() { Vec::new() } else { strips(bands) };
     let z0 = js::min(a0, a1) - trim;
     let z1 = js::max(a0, a1) + trim;
     let mid = (z0 + z1) / 2.0;
@@ -231,7 +304,17 @@ pub fn close_plan_opening(parts: &[PlanPart], a0: f64, a1: f64, trim: f64) -> Re
         let ya = js::min(l.y0, best.y0);
         let yb = js::max(l.y1, best.y1);
         let rect: MultiPoly = vec![vec![vec![[xa, ya], [xb, ya], [xb, yb], [xa, yb], [xa, ya]]]];
-        let merged = polyclip::union(&to_polygon(&l.ring)?, &[rect, to_polygon(&best.ring)?])?;
+        // stepped openings leave notches the straight rectangle misses: each band's own is filled with it
+        let mut others: Vec<MultiPoly> = vec![rect];
+        for b in &across {
+            let (c0, c1) = (js::max(ya, b.y0), js::min(yb, b.y1));
+            if c1 > c0 && b.a1 - b.a0 > SAME {
+                let (x0, x1) = (b.a0 - SAME, b.a1 + SAME);
+                others.push(vec![vec![vec![[x0, c0], [x1, c0], [x1, c1], [x0, c1], [x0, c0]]]]);
+            }
+        }
+        others.push(to_polygon(&best.ring)?);
+        let merged = polyclip::union(&to_polygon(&l.ring)?, &others)?;
         if merged.len() != 1 || merged[0].len() != 1 {
             continue;
         }
@@ -291,19 +374,24 @@ pub fn close_plan_opening(parts: &[PlanPart], a0: f64, a1: f64, trim: f64) -> Re
     Ok(sets)
 }
 
-/// The rings of `ring` less the strip lo..hi (all y), or None when the strip doesn't reach it.
-fn cut_ring(ring: &[P], lo: f64, hi: f64) -> Result<Option<Vec<Vec<P>>>, String> {
+/// The rings of `ring` less each band's strip, or None when none reaches it.
+fn cut_ring(ring: &[P], across: &[Band]) -> Result<Option<Vec<Vec<P>>>, String> {
     let xs: Vec<f64> = ring.iter().map(|p| p.x).collect();
-    let min_x = js::min_of(&xs);
-    let max_x = js::max_of(&xs);
-    if !(min_x < hi - SAME && max_x > lo + SAME) {
+    let ys: Vec<f64> = ring.iter().map(|p| p.y).collect();
+    let (min_x, max_x, min_y, max_y) = (js::min_of(&xs), js::max_of(&xs), js::min_of(&ys), js::max_of(&ys));
+    let mut holes: Vec<MultiPoly> = Vec::new();
+    for b in across {
+        if !(b.a1 - b.a0 > SAME && min_x < b.a1 - SAME && max_x > b.a0 + SAME && min_y < b.y1 - SAME && max_y > b.y0 + SAME) {
+            continue;
+        }
+        let bottom = js::max(b.y0, min_y - 1.0);
+        let top = js::min(b.y1, max_y + 1.0);
+        holes.push(vec![vec![vec![[b.a0, bottom], [b.a1, bottom], [b.a1, top], [b.a0, top], [b.a0, bottom]]]]);
+    }
+    if holes.is_empty() {
         return Ok(None);
     }
-    let ys: Vec<f64> = ring.iter().map(|p| p.y).collect();
-    let top = js::max_of(&ys) + 1.0;
-    let bottom = js::min_of(&ys) - 1.0;
-    let strip: MultiPoly = vec![vec![vec![[lo, bottom], [hi, bottom], [hi, top], [lo, top], [lo, bottom]]]];
-    let out = polyclip::difference(&to_polygon(ring)?, &[strip])?;
+    let out = polyclip::difference(&to_polygon(ring)?, &holes)?;
     let mut pieces: Vec<(Vec<P>, f64, f64)> = rings(&out)
         .into_iter()
         .map(|r| {
@@ -315,6 +403,21 @@ fn cut_ring(ring: &[P], lo: f64, hi: f64) -> Result<Option<Vec<Vec<P>>>, String>
         .collect();
     js::sort_by(&mut pieces, |p, q| p.1 - q.1);
     Ok(Some(pieces.into_iter().map(|(r, _, _)| r).collect()))
+}
+
+/// What a line loses along the wall: the widest of the openings of the bands it runs through (one along a boundary, both).
+fn segment_strip(points: &[P], across: &[Band]) -> Result<Option<(f64, f64)>, String> {
+    if points.len() < 2 {
+        return Err("Cannot read properties of undefined (reading 'y')".to_string());
+    }
+    let (y0, y1) = (js::min(points[0].y, points[1].y), js::max(points[0].y, points[1].y));
+    let reached: Vec<&Band> = across.iter().filter(|b| b.a1 - b.a0 > SAME && y1 >= b.y0 - SAME && y0 <= b.y1 + SAME).collect();
+    if reached.is_empty() {
+        return Ok(None);
+    }
+    let a0: Vec<f64> = reached.iter().map(|b| b.a0).collect();
+    let a1: Vec<f64> = reached.iter().map(|b| b.a1).collect();
+    Ok(Some((js::min_of(&a0), js::max_of(&a1))))
 }
 
 /// A line less the strip lo..hi: (left piece, right piece), each None when there is none; or None (untouched) when the
@@ -377,6 +480,17 @@ fn gained_edges(piece: &[P], original: &[P], x: f64) -> Vec<(f64, f64)> {
     edges_on(piece, x)
         .into_iter()
         .filter(|(ya, yb)| !have.iter().any(|(oa, ob)| *oa <= ya + SAME && *ob >= yb - SAME))
+        .collect()
+}
+
+/// The x ranges of the piece's edges along the step (y, x0, x1), that the original ring had no edge covering.
+fn gained_steps(piece: &[P], original: &[P], step: (f64, f64, f64)) -> Vec<(f64, f64)> {
+    let turned = |ring: &[P]| -> Vec<P> { ring.iter().map(|p| P { x: p.y, y: p.x }).collect() };
+    let (y, x0, x1) = step;
+    gained_edges(&turned(piece), &turned(original), y)
+        .into_iter()
+        .map(|(a, b)| (js::max(a, x0), js::min(b, x1)))
+        .filter(|(a, b)| b - a > SAME)
         .collect()
 }
 

@@ -43,6 +43,23 @@ export interface WallHole {
   a1: number;
   z0: number;
   z1: number;
+  /**
+   * Where the wall's components are cut to openings of their own (a cavity wall's outer leaf narrower and lower than the
+   * inner, which the frame sits behind), each one from c0 to c1 across the wall; a0..z1 is then the box round them all.
+   */
+  layers?: readonly WallHoleLayer[];
+}
+
+/** One component's opening in a hole: the component from c0 to c1 across the wall (left of its line positive), and its own sides, mm. */
+export interface WallHoleLayer {
+  c0: number;
+  c1: number;
+  a0: number;
+  a1: number;
+  z0: number;
+  z1: number;
+  /** the plan shows the component whole there (the opening lies above or below where the plan cuts the wall) */
+  whole?: boolean;
 }
 
 /** The size of the hole a door or window needs, about its origin: from x0 to x1 along the wall, from z0 to z1 above the wall's bottom, mm. */
@@ -209,9 +226,13 @@ export class WallInserts {
     const m = matrixOf(o, p.cur(o.index));
     const t = g.along({ x: m.e, y: m.f });
     const was = this.holeAt(p, wall, g, t);
-    const now = this.holeOf(g, t, m.a * g.u.x + m.b * g.u.y < 0, size);
+    const sized = this.holeOf(g, t, m.a * g.u.x + m.b * g.u.y < 0, size);
+    // the components keep how much narrower or lower each one's opening is than the widest
+    const now: WallHole = was?.layers
+      ? { ...sized, layers: was.layers.map((l) => ({ ...l, a0: sized.a0 + l.a0 - was.a0, a1: sized.a1 + l.a1 - was.a1, z0: sized.z0 + l.z0 - was.z0, z1: sized.z1 + l.z1 - was.z1 })) }
+      : sized;
     if (was && sameHole(was, now)) return;
-    this.fits(p, wall, g, now, o);
+    this.fits(p, wall, g, now, o, was);
     this.rework(p, wall, g, was ? [was] : [], [now]);
     this.host.commit(p, [guidOf(o), guidOf(wall)]);
   }
@@ -227,8 +248,8 @@ export class WallInserts {
     const m = matrixOf(o, p.cur(o.index));
     const t = g.along({ x: m.e, y: m.f });
     const was = this.holeAt(p, wall, g, t);
-    const now = was ? { ...was, a0: was.a0 + d, a1: was.a1 + d } : null;
-    if (now) this.fits(p, wall, g, now, o);
+    const now = was ? shiftHole(was, d, 0) : null;
+    if (now) this.fits(p, wall, g, now, o, was);
     else if (!(t + d > 0 && t + d < g.length)) throw new Error("it would leave its wall: there's no room to slide it that far");
     if (was && now) this.rework(p, wall, g, [was], [now]);
     this.host.translate(p, o, g.u.x * d, g.u.y * d);
@@ -268,10 +289,10 @@ export class WallInserts {
     if (flipAcross && Math.abs(x) > 1e-9) this.host.translate(p, o, -2 * x * n.x, -2 * x * n.y);
     // a hole that doesn't lie evenly about the origin goes over to the other side of it
     if (was && flipAlong) {
-      const now = { ...was, a0: 2 * t - was.a1, a1: 2 * t - was.a0 };
+      const now = mirrorHole(was, t);
       // only a hole that lies unevenly about the origin (a side light on one side) is cut again
-      if (Math.abs(now.a0 - was.a0) > 1) {
-        this.fits(p, wall, g, now, o);
+      if (!sameHole(was, now, 1)) {
+        this.fits(p, wall, g, now, o, was);
         this.rework(p, wall, g, [was], [now]);
       }
     }
@@ -318,7 +339,9 @@ export class WallInserts {
     const x = g0.across({ x: m.e, y: m.f });
     const was = this.holeAt(p, from, g0, t);
     // the hole keeps its size about the origin and its height above the wall's bottom
-    const now = was ? { a0: along + was.a0 - t, a1: along + was.a1 - t, z0: was.z0 - g0.line.bottom + g1.line.bottom, z1: was.z1 - g0.line.bottom + g1.line.bottom } : null;
+    let now = was ? shiftHole(was, along - t, g1.line.bottom - g0.line.bottom) : null;
+    // into a wall built another way, the components' own openings mean nothing: one opening, the widest
+    if (now?.layers && to !== from && !this.builtAlike(to, g1, now.layers)) now = { a0: now.a0, a1: now.a1, z0: now.z0, z1: now.z1 };
     if (move && to === from) throw new Error("slide it along its wall instead");
     if (now) this.fits(p, to, g1, now, null);
     else if (!(along > 0 && along < g1.length)) throw new Error("it doesn't fit there: it would reach past the wall's end");
@@ -386,14 +409,17 @@ export class WallInserts {
   }
 
   /** Throws unless `hole` lies clear of the wall's ends and of the holes of what else is set in it (`self` aside). */
-  private fits(p: PlanLike, wall: Rec, g: WallLayoutLike, hole: WallHole, self: Rec | null): void {
+  private fits(p: PlanLike, wall: Rec, g: WallLayoutLike, hole: WallHole, self: Rec | null, was: WallHole | null = null): void {
     if (curved(wall)) throw new Error("a round wall can't take a door or window yet");
     if (!(hole.a0 > CLEAR && hole.a1 < g.length - CLEAR)) throw new Error("it doesn't fit there: it would reach the wall's end");
-    if (!(hole.z0 < g.line.top && hole.z1 > g.line.bottom)) throw new Error("it doesn't fit there: its opening lies above or below the wall");
+    // (a wall whose record keeps no heights, its top and bottom both 0, says nothing of where it stands)
+    if (g.line.top > g.line.bottom && !(hole.z0 < g.line.top && hole.z1 > g.line.bottom)) throw new Error("it doesn't fit there: its opening lies above or below the wall");
     for (const s of g.spans) {
       if (s.o === self) continue;
       const m = matrixOf(s.o, p.cur(s.o.index));
       const other = this.holeAt(p, wall, g, g.along({ x: m.e, y: m.f }));
+      // something set in the same hole as the one that leaves it (a symbol with a window) is not in its way
+      if (was && other && sameHole(was, other, 1)) continue;
       const [b0, b1] = other ? [other.a0, other.a1] : [s.a0, s.a1];
       if (hole.a1 > b0 - CLEAR && hole.a0 < b1 + CLEAR && (!other || (hole.z1 > other.z0 && hole.z0 < other.z1))) throw new Error("it doesn't fit there: another door or window is in the way");
     }
@@ -405,76 +431,99 @@ export class WallInserts {
    * height where it caches no solids). Null when the wall is whole there.
    */
   private holeAt(p: PlanLike, wall: Rec, g: WallLayoutLike, t: number): WallHole | null {
-    const polys = this.parts(p, wall, g).filter((q) => q.kind === "polygon");
-    // the gap about t on each of nine lines along the wall; finishes wrapped round a jamb narrow it on
-    // theirs, so the hole is the widest of those within the wraps' reach of the narrowest
-    const gaps: [number, number][] = [];
-    for (let i = 1; i <= 9; i++) {
-      const y = g.lo + ((g.hi - g.lo) * i) / 10;
-      const xs: [number, number][] = [];
-      for (const poly of polys) xs.push(...crossings(poly.points, y));
-      if (!xs.length || xs.some(([x0, x1]) => t > x0 + 0.01 && t < x1 - 0.01)) continue;
-      const left = Math.max(...xs.filter(([, x1]) => x1 <= t + 0.01).map(([, x1]) => x1), -Infinity);
-      const right = Math.min(...xs.filter(([x0]) => x0 >= t - 0.01).map(([x0]) => x0), Infinity);
-      if (Number.isFinite(left) && Number.isFinite(right)) gaps.push([left, right]);
-    }
-    const least = Math.min(...gaps.map(([l, r]) => r - l));
-    let gap: [number, number] | null = null;
-    for (const c of gaps) if (c[1] - c[0] <= least + 2 * TRIM + 1 && (!gap || c[1] - c[0] > gap[1] - gap[0])) gap = c;
+    // read from the wall's own polygons: those in its groups draw components together that open differently
+    const polys = this.parts(p, wall, g).filter((q) => q.kind === "polygon" && q.rec.parent === wall);
+    const gap = gapAt(polys, t, Array.from({ length: 9 }, (_, i) => g.lo + ((g.hi - g.lo) * (i + 1)) / 10), g.spans);
     if (!gap) return null;
-    // its height: where the wall's solids stand at the middle of the gap (the wall below a sill, over a head), the
-    // opening is the widest stretch of the wall's height they leave free. Read so, a round window's hole has its
-    // whole height, which no flat jamb would give
-    const mid = (gap[0] + gap[1]) / 2;
-    const stands: [number, number][] = [];
     const drawn = this.solids(wall, SOLID);
-    for (const { tris } of drawn.length ? drawn : this.solids(wall, GROUP)) {
-      for (let i = 0; i + 8 < tris.length; i += 9) {
-        const a = [0, 3, 6].map((k) => g.along({ x: tris[i + k], y: tris[i + k + 1] }));
-        const zs: number[] = [];
-        for (const [j, k] of [[0, 1], [1, 2], [2, 0]]) {
-          if (a[j] <= mid === a[k] <= mid) continue;
-          const f = (mid - a[j]) / (a[k] - a[j]);
-          zs.push(tris[i + 3 * j + 2] + f * (tris[i + 3 * k + 2] - tris[i + 3 * j + 2]));
-        }
-        if (zs.length === 2 && Math.abs(zs[0] - zs[1]) > 1e-6) stands.push([Math.min(zs[0], zs[1]), Math.max(zs[0], zs[1])]);
-      }
+    const solids = drawn.length ? drawn : this.solids(wall, GROUP);
+    const height = freeHeight(g, solids, (gap[0] + gap[1]) / 2);
+    if (!height) return null;
+    const one = { a0: gap[0], a1: gap[1], z0: height[0], z1: height[1] };
+    const layers = this.layersAt(g, polys, solids, t);
+    if (!layers) return one;
+    return {
+      a0: Math.min(...layers.map((l) => l.a0)),
+      a1: Math.max(...layers.map((l) => l.a1)),
+      z0: Math.min(...layers.map((l) => l.z0)),
+      z1: Math.max(...layers.map((l) => l.z1)),
+      layers,
+    };
+  }
+
+  /**
+   * The opening of each component about `t`, when they differ: a component is what the wall's solids cover across it,
+   * its sides the gap in the plan polygons there and its height what its own solids leave free. Null when they are all
+   * one opening, or when some component's can't be read (the wall then has the one hole).
+   */
+  private layersAt(g: WallLayoutLike, polys: readonly PlanPart[], solids: readonly WallSolid[], t: number): WallHoleLayer[] | null {
+    const bands = this.bandsOf(g, solids);
+    if (bands.length < 2) return null;
+    const out: WallHoleLayer[] = [];
+    for (const { c0, c1, held } of bands) {
+      const drawn = gapAt(polys, t, [1, 2, 3].map((k) => c0 + ((c1 - c0) * k) / 4), g.spans);
+      const height = freeHeight(g, held, drawn ? (drawn[0] + drawn[1]) / 2 : t);
+      const gap = drawn ?? (height && sectionGap(g, held, t, (height[0] + height[1]) / 2));
+      if (!gap || !height) return null;
+      // a component may stop below the wall's top (or start above its bottom): its opening is no taller than it is
+      let [low, high] = [Infinity, -Infinity];
+      for (const { tris } of held) for (let i = 2; i < tris.length; i += 3) [low, high] = [Math.min(low, tris[i]), Math.max(high, tris[i])];
+      out.push({ c0, c1, a0: gap[0], a1: gap[1], z0: Math.max(height[0], low), z1: Math.min(height[1], high), ...(drawn ? {} : { whole: true }) });
     }
-    stands.sort((p, q) => p[0] - q[0]);
-    let z0 = g.line.bottom;
-    let z1 = g.line.top;
-    if (stands.length) {
-      // the free stretches between what stands, from the wall's bottom to its top
-      let best = 0;
-      let at = Math.min(g.line.bottom, stands[0][0]);
-      const top = Math.max(g.line.top, ...stands.map((p) => p[1]));
-      for (const [lo, hi] of [...stands, [top, top] as [number, number]]) {
-        if (lo - at > best) {
-          best = lo - at;
-          [z0, z1] = [at, lo];
-        }
-        at = Math.max(at, hi);
-      }
-      if (!(best > 1)) return null;
+    return out.every((l) => sameHole(l, out[0], 1)) ? null : out;
+  }
+
+  /** The components across the wall as its solids cover it: those that overlap are one, sheets (no volume) are none. */
+  private bandsOf(g: WallLayoutLike, solids: readonly WallSolid[]): { c0: number; c1: number; held: WallSolid[] }[] {
+    const spans = solids
+      .filter((s) => s.tris.length >= 36 && Math.abs(solidVolume(outward(s.tris, 0.01))) >= 1)
+      .map((s) => ({ s, ...acrossOf(g, s.tris) }))
+      .sort((p, q) => p.c0 - q.c0);
+    const bands: { c0: number; c1: number; held: WallSolid[] }[] = [];
+    for (const { s, c0, c1 } of spans) {
+      const last = bands.at(-1);
+      if (last && c0 < last.c1 - 1) {
+        last.c1 = Math.max(last.c1, c1);
+        last.held.push(s);
+      } else bands.push({ c0, c1, held: [s] });
     }
-    if (!(z1 > z0)) [z0, z1] = [g.line.bottom, g.line.top];
-    return { a0: gap[0], a1: gap[1], z0, z1 };
+    return bands;
+  }
+
+  /** Whether the wall's components lie across it as `layers` do. */
+  private builtAlike(wall: Rec, g: WallLayoutLike, layers: readonly WallHoleLayer[]): boolean {
+    const drawn = this.solids(wall, SOLID);
+    const bands = this.bandsOf(g, drawn.length ? drawn : this.solids(wall, GROUP));
+    return bands.length === layers.length && bands.every((b, i) => Math.abs(b.c0 - layers[i].c0) < 1 && Math.abs(b.c1 - layers[i].c1) < 1);
   }
 
   /** Closes `closes` and cuts `cuts` through the wall's plan drawing and its solids, in the plan. */
   private rework(p: PlanLike, wall: Rec, g: WallLayoutLike, closes: readonly WallHole[], cuts: readonly WallHole[]): void {
     if (!closes.length && !cuts.length) return;
     // the plan drawing: each step works on the parts as the last left them
-    const first = this.parts(p, wall, g);
+    const drawnParts = this.parts(p, wall, g);
+    // the polygons standing wholly in a hole that closes are the opening's own drawing: they go with it, to where it
+    // is cut anew (a slide or a resize, one hole for one)
+    const within = (q: PlanPart, h: WallHole) => q.kind === "polygon" && q.points.every((v) => v.x > h.a0 - 0.5 && v.x < h.a1 + 0.5);
+    const own = drawnParts.filter((q) => closes.some((h) => within(q, h)));
+    const first = drawnParts.filter((q) => !own.includes(q));
     const recs = new Map(first.map((q) => [q.id, q.rec]));
     // the holes closed, then cut, in one call per wall (wallCutPlan.ts's reworkPlan)
-    const parts = reworkPlan(first.map((q) => ({ id: q.id, kind: q.kind, group: q.group, points: q.points, like: q.id })), closes, cuts, TRIM);
+    const inPlan = (h: WallHole) => ({ a0: h.a0, a1: h.a1, ...(h.layers ? { bands: h.layers.map((l) => ({ y0: l.c0, y1: l.c1, a0: l.a0, a1: l.whole ? l.a0 : l.a1 })) } : {}) });
+    const parts = reworkPlan(first.map((q) => ({ id: q.id, kind: q.kind, group: q.group, points: q.points, like: q.id })), closes.map(inPlan), cuts.map(inPlan), TRIM);
     const world = (q: Pt): Pt => ({ x: g.line.start.x + g.u.x * q.x - g.u.y * q.y, y: g.line.start.y + g.u.y * q.x + g.u.x * q.y });
     const shaped = (d: Uint8Array, q: PlanPart): Uint8Array =>
       q.kind === "line" ? writeGeometry(d, { kind: "line", a: world(q.points[0]), b: world(q.points[1]) }) : writeGeometry(d, { kind: "polygon", points: q.points.map(world), closed: true });
     const kept = new Set(parts.map((q) => q.id));
-    for (const q of first) if (!kept.has(q.id)) p.remove(q.rec.index, subtreeEnd(q.rec));
-    const term = wall.children.at(-1)!;
+    const moved = closes.length === 1 && cuts.length === 1 ? { from: closes[0], to: cuts[0] } : null;
+    for (const q of own) {
+      if (!moved) continue;
+      const mid = (moved.from.a0 + moved.from.a1) / 2;
+      p.set(q.rec.index, shaped(p.cur(q.rec.index), { ...q, points: q.points.map((v) => ({ x: v.x + (v.x < mid ? moved.to.a0 - moved.from.a0 : moved.to.a1 - moved.from.a1), y: v.y })) }));
+    }
+    // from the last record back, so those still to go keep their places
+    const gone = [...first.filter((q) => !kept.has(q.id)), ...(moved ? [] : own)].sort((a, b) => b.rec.index - a.rec.index);
+    for (const q of gone) p.remove(q.rec.index, subtreeEnd(q.rec));
     for (const q of parts) {
       const r = recs.get(q.id);
       if (r) {
@@ -487,7 +536,7 @@ export class WallInserts {
       if (!like) continue;
       const copy = this.host.copies(like, like.owner);
       copy[0] = shaped(copy[0], q);
-      p.insert(Math.min(subtreeEnd(like) + 1, term.index), copy);
+      p.insert(Math.min(subtreeEnd(like) + 1, like.parent!.children.at(-1)!.index), copy);
     }
     // the solids. Vectorworks keeps each component whole in the wall's group, with one more solid
     // there spanning each opening, and the components as they are cut in its solid additions, which
@@ -532,7 +581,10 @@ export class WallInserts {
       const before = Math.abs(solidVolume(was));
       if (before < 1) continue;
       let failed = "";
-      for (const h of closes) {
+      // a component with an opening of its own is closed and cut by that one
+      const mid = acrossOf(g, part.tris);
+      const own = (h: WallHole): WallHole => h.layers?.find((l) => (mid.c0 + mid.c1) / 2 > l.c0 && (mid.c0 + mid.c1) / 2 < l.c1) ?? h;
+      for (const h of closes.map(own)) {
         const r = fillOpening(tris, frame, h);
         if (!r) {
           failed = reason();
@@ -541,7 +593,7 @@ export class WallInserts {
         tris = r.triangles;
         edges = r.edges;
       }
-      for (const h of failed ? [] : cuts) {
+      for (const h of failed ? [] : cuts.map(own)) {
         const r = cutOpening(tris, frame, h);
         if (!r) {
           failed = reason();
@@ -598,16 +650,26 @@ export class WallInserts {
     if (why) this.note = { left: tried - changed, of: tried };
   }
 
-  /** The wall's plan drawing: its own lines and polygons, in its coordinates (along its line, across it); those of one class draw alike and may be joined. */
+  /**
+   * The wall's plan drawing: its own lines and polygons and those in its groups, which Vectorworks draws too, in its
+   * coordinates (along its line, across it). Those of one list and class draw alike and may be joined.
+   */
   private parts(p: PlanLike, wall: Rec, g: WallLayoutLike): (PlanPart & { rec: Rec })[] {
     const out: (PlanPart & { rec: Rec })[] = [];
-    for (const r of objectChildren(wall)) {
+    const held = function* (of: Rec): Iterable<Rec> {
+      for (const r of objectChildren(of)) {
+        if (r.type === GROUP) yield* held(r);
+        else yield r;
+      }
+    };
+    // the wall's own first: a new jamb is drawn like the first line there is
+    for (const r of [...held(wall)].sort((a, b) => Number(a.parent !== wall) - Number(b.parent !== wall))) {
       if (r.type !== LINE && r.type !== POLYGON) continue;
       const d = p.cur(r.index);
       const points: Pt[] = [];
       reshapeRecord(d, r.type, (q) => (points.push({ x: g.along(q), y: g.across(q) }), q));
       if (r.type === LINE ? points.length !== 2 : points.length < 3) continue;
-      out.push({ id: String(r.index), rec: r, kind: r.type === LINE ? "line" : "polygon", group: `${r.type}:${u32(d, 0x20)}`, points });
+      out.push({ id: String(r.index), rec: r, kind: r.type === LINE ? "line" : "polygon", group: `${r.parent!.index}:${r.type}:${u32(d, 0x20)}`, points });
     }
     return out;
   }
@@ -867,7 +929,121 @@ function flatFaces(tris: ArrayLike<number>): number[][] {
   return out;
 }
 
-const sameHole = (a: WallHole, b: WallHole): boolean => Math.abs(a.a0 - b.a0) < 0.01 && Math.abs(a.a1 - b.a1) < 0.01 && Math.abs(a.z0 - b.z0) < 0.01 && Math.abs(a.z1 - b.z1) < 0.01;
+/** Whether two holes are the same to within `by` mm, component by component. */
+function sameHole(a: WallHole, b: WallHole, by = 0.01): boolean {
+  const box = (p: WallHole, q: WallHole) => Math.abs(p.a0 - q.a0) < by && Math.abs(p.a1 - q.a1) < by && Math.abs(p.z0 - q.z0) < by && Math.abs(p.z1 - q.z1) < by;
+  const [p, q] = [a.layers ?? [], b.layers ?? []];
+  return box(a, b) && p.length === q.length && p.every((l, i) => box(l, q[i]));
+}
+
+/** The hole moved `da` along the wall and `dz` up. */
+function shiftHole(h: WallHole, da: number, dz: number): WallHole {
+  const move = <T extends WallHole>(p: T): T => ({ ...p, a0: p.a0 + da, a1: p.a1 + da, z0: p.z0 + dz, z1: p.z1 + dz });
+  return h.layers ? { ...move(h), layers: h.layers.map(move) } : move(h);
+}
+
+/** The hole with its two ends swapped about `t` along the wall. */
+function mirrorHole(h: WallHole, t: number): WallHole {
+  const swap = <T extends WallHole>(p: T): T => ({ ...p, a0: 2 * t - p.a1, a1: 2 * t - p.a0 });
+  return h.layers ? { ...swap(h), layers: h.layers.map(swap) } : swap(h);
+}
+
+/** How far across the wall triangles reach, left of its line positive. */
+function acrossOf(g: WallLayoutLike, tris: ArrayLike<number>): { c0: number; c1: number } {
+  let c0 = Infinity;
+  let c1 = -Infinity;
+  for (let i = 0; i + 1 < tris.length; i += 3) {
+    const c = g.across({ x: tris[i], y: tris[i + 1] });
+    c0 = Math.min(c0, c);
+    c1 = Math.max(c1, c);
+  }
+  return { c0, c1 };
+}
+
+/**
+ * The gap in the plan polygons about `t` along the wall, read on the lines `ys` across it; finishes wrapped round a jamb
+ * narrow it on theirs, so it is the widest of those within the wraps' reach of the narrowest. Null when there is none.
+ */
+function gapAt(polys: readonly PlanPart[], t: number, ys: readonly number[], spans: WallLayoutLike["spans"]): [number, number] | null {
+  const gaps: [number, number][] = [];
+  for (const y of ys) {
+    const all: [number, number][] = [];
+    for (const poly of polys) all.push(...crossings(poly.points, y));
+    // a wall may draw the opening itself as a polygon too (Vectorworks' of a door or window with a rebate): it stands
+    // across `t` no wider than what is drawn of a door or window there, and is no part of the wall
+    const xs = all.filter(([x0, x1]) => !(t > x0 + 0.01 && t < x1 - 0.01 && spans.some((s) => x0 > s.a0 - TRIM && x1 < s.a1 + TRIM)));
+    if (!xs.length || xs.some(([x0, x1]) => t > x0 + 0.01 && t < x1 - 0.01)) continue;
+    const left = Math.max(...xs.filter(([, x1]) => x1 <= t + 0.01).map(([, x1]) => x1), -Infinity);
+    const right = Math.min(...xs.filter(([x0]) => x0 >= t - 0.01).map(([x0]) => x0), Infinity);
+    if (Number.isFinite(left) && Number.isFinite(right)) gaps.push([left, right]);
+  }
+  const least = Math.min(...gaps.map(([l, r]) => r - l));
+  let gap: [number, number] | null = null;
+  for (const c of gaps) if (c[1] - c[0] <= least + 2 * TRIM + 1 && (!gap || c[1] - c[0] > gap[1] - gap[0])) gap = c;
+  return gap;
+}
+
+/** The gap about `t` along the wall where the level cut of `solids` at height `z` is free, null when it isn't. */
+function sectionGap(g: WallLayoutLike, solids: readonly WallSolid[], t: number, z: number): [number, number] | null {
+  let left = -Infinity;
+  let right = Infinity;
+  for (const { tris } of solids) {
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      const at: number[] = [];
+      for (const [j, k] of [[0, 1], [1, 2], [2, 0]]) {
+        const [p, q] = [i + 3 * j, i + 3 * k];
+        if (tris[p + 2] <= z === tris[q + 2] <= z) continue;
+        const f = (z - tris[p + 2]) / (tris[q + 2] - tris[p + 2]);
+        at.push(g.along({ x: tris[p] + f * (tris[q] - tris[p]), y: tris[p + 1] + f * (tris[q + 1] - tris[p + 1]) }));
+      }
+      if (at.length !== 2) continue;
+      const [lo, hi] = [Math.min(...at), Math.max(...at)];
+      if (hi <= t) left = Math.max(left, hi);
+      else if (lo >= t) right = Math.min(right, lo);
+      else return null;
+    }
+  }
+  return Number.isFinite(left) && Number.isFinite(right) ? [left, right] : null;
+}
+
+/**
+ * The height of the opening at `mid` along the wall: where `solids` stand there (the wall below a sill, over a head), the
+ * widest stretch of the wall's height they leave free. Read so, a round window's hole has its whole height, which no flat
+ * jamb would give. Null when they leave none.
+ */
+function freeHeight(g: WallLayoutLike, solids: readonly WallSolid[], mid: number): [number, number] | null {
+  const stands: [number, number][] = [];
+  for (const { tris } of solids) {
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      const a = [0, 3, 6].map((k) => g.along({ x: tris[i + k], y: tris[i + k + 1] }));
+      const zs: number[] = [];
+      for (const [j, k] of [[0, 1], [1, 2], [2, 0]]) {
+        if (a[j] <= mid === a[k] <= mid) continue;
+        const f = (mid - a[j]) / (a[k] - a[j]);
+        zs.push(tris[i + 3 * j + 2] + f * (tris[i + 3 * k + 2] - tris[i + 3 * j + 2]));
+      }
+      if (zs.length === 2 && Math.abs(zs[0] - zs[1]) > 1e-6) stands.push([Math.min(zs[0], zs[1]), Math.max(zs[0], zs[1])]);
+    }
+  }
+  stands.sort((p, q) => p[0] - q[0]);
+  let z0 = g.line.bottom;
+  let z1 = g.line.top;
+  if (stands.length) {
+    // the free stretches between what stands, from the wall's bottom to its top
+    let best = 0;
+    let at = Math.min(g.line.bottom, stands[0][0]);
+    const top = Math.max(g.line.top, ...stands.map((p) => p[1]));
+    for (const [lo, hi] of [...stands, [top, top] as [number, number]]) {
+      if (lo - at > best) {
+        best = lo - at;
+        [z0, z1] = [at, lo];
+      }
+      at = Math.max(at, hi);
+    }
+    if (!(best > 1)) return null;
+  }
+  return z1 > z0 ? [z0, z1] : [g.line.bottom, g.line.top];
+}
 
 const samePoints = (a: readonly Pt[], b: readonly Pt[]): boolean => a.length === b.length && a.every((q, i) => Math.abs(q.x - b[i].x) < 1e-9 && Math.abs(q.y - b[i].y) < 1e-9);
 

@@ -2177,6 +2177,14 @@ components stay. A wall with no solid additions (a plain wall) has its one
 solid in the group, and that is cut. The sheets cached beside the solids
 (faces and centre lines, no volume) are left as they are.
 
+*Openings per component* (a 2026 cavity wall): a window with a rebate cuts the
+outer leaf narrower and lower than the insulation and the inner leaf, so its
+frame sits behind the brick. The component solids and plan polygons hold each
+opening; the wall also draws the whole stepped opening as a polygon, and keeps
+lines in groups that draw with its own. Rodeo reads each component's opening
+(its plan gap, or where the plan shows it whole the level cut of its solid;
+its height from its own solids) and moves, closes and cuts each by its own.
+
 *The hole is read from the wall*, not kept beside it: the gap in its plan
 polygons about the insert's origin (the widest within the wraps' reach of the
 narrowest, on nine lines along the wall), and in height the widest stretch its

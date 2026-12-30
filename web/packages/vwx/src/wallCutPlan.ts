@@ -35,13 +35,27 @@ const MIN_PIECE = 0.5;
 const POLY_Y_AGREE = 1;
 /** How far two lines may be apart in y to join along the wall (mm). */
 const LINE_Y_AGREE = 0.5;
+/** Past any wall (mm): where the outer bands of a stepped opening end. */
+const FAR = 1e9;
 
 /** A plan part with the id it is drawn like at the start of a rework (its root). */
 export type ReworkPart = PlanPart & { like: string };
-/** A hole: where it starts and ends along the wall. */
+/** What a hole is across one component of the wall: from y0 to y1 across it, from a0 to a1 along it. */
+export interface PlanBand {
+  y0: number;
+  y1: number;
+  /** a1 = a0 where the plan shows the component whole */
+  a0: number;
+  a1: number;
+}
+/**
+ * A hole: where it starts and ends along the wall. `bands` where its components are cut to openings of their own (the
+ * outer leaf of a cavity wall narrower than the inner, which the frame sits behind): then a0..a1 is the widest of them.
+ */
 export interface ReworkHole {
   a0: number;
   a1: number;
+  bands?: readonly PlanBand[];
 }
 
 /**
@@ -67,15 +81,42 @@ export function reworkPlanTs(parts0: readonly ReworkPart[], closes: readonly Rew
       }
     }
   };
-  for (const h of closes) apply(closePlanOpening(parts, h.a0, h.a1, trim));
-  for (const h of cuts) apply(cutPlanOpening(parts, h.a0, h.a1));
+  for (const h of closes) apply(closePlanOpening(parts, h.a0, h.a1, trim, h.bands));
+  for (const h of cuts) apply(cutPlanOpening(parts, h.a0, h.a1, h.bands));
   return parts;
 }
 
-/** Cuts an opening from x = a0 to a1 through the plan parts. */
-export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: number): PlanChange[] {
-  const lo = Math.min(a0, a1);
-  const hi = Math.max(a0, a1);
+/** A band's place across the wall, the outer two reaching on for ever and two apart meeting halfway. */
+function strips(bands: readonly PlanBand[]): PlanBand[] {
+  const sorted = [...bands].sort((p, q) => p.y0 - q.y0);
+  return sorted.map((b, i) => ({
+    a0: Math.min(b.a0, b.a1),
+    a1: Math.max(b.a0, b.a1),
+    y0: i === 0 ? -FAR : (sorted[i - 1].y1 + b.y0) / 2,
+    y1: i === sorted.length - 1 ? FAR : (b.y1 + sorted[i + 1].y0) / 2,
+  }));
+}
+
+/** Cuts an opening from x = a0 to a1 through the plan parts; with `bands`, each band across the wall from its own a0 to a1. */
+export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: number, bands?: readonly PlanBand[]): PlanChange[] {
+  const across = strips(bands?.length ? bands : [{ y0: 0, y1: 0, a0, a1 }]);
+  // the sides of the openings, and the steps across the boundary between two bands whose sides differ
+  // (not through a Set, which would turn -0 into 0: the module keeps it)
+  const xs = across.filter((b) => b.a1 - b.a0 > SAME).flatMap((b) => [b.a0, b.a1]).filter((x, i, all) => all.indexOf(x) === i);
+  const steps: { y: number; x0: number; x1: number }[] = [];
+  for (let i = 1; i < across.length; i++)
+    for (const k of ["a0", "a1"] as const) {
+      // a band the plan shows whole steps to the whole width of the other
+      const [a, b] = [across[i - 1], across[i]];
+      const [wa, wb] = [a.a1 - a.a0 > SAME, b.a1 - b.a0 > SAME];
+      if (wa !== wb) {
+        if (k === "a0") steps.push({ y: b.y0, x0: (wa ? a : b).a0, x1: (wa ? a : b).a1 });
+        continue;
+      }
+      if (!wa) continue;
+      const [p, q] = [a[k], b[k]];
+      if (Math.abs(p - q) > SAME) steps.push({ y: across[i].y0, x0: Math.min(p, q), x1: Math.max(p, q) });
+    }
   const lines = parts.filter((p) => p.kind === "line");
   const sets: PlanChange[] = [];
   const jambs: PlanChange[] = [];
@@ -85,7 +126,7 @@ export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: numbe
   for (const part of parts) {
     if (part.kind === "polygon") {
       const ring = part.points;
-      const pieces = cutRing(ring, lo, hi);
+      const pieces = cutRing(ring, across);
       if (!pieces) continue;
       if (!pieces.length) {
         removes.push({ op: "remove", id: part.id });
@@ -96,8 +137,8 @@ export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: numbe
       // jamb lines: edges the pieces gained on the strip's two sides
       const like = lineFor(lines, part.group);
       if (!like) continue;
-      for (const piece of pieces)
-        for (const x of [lo, hi]) {
+      for (const piece of pieces) {
+        for (const x of xs) {
           for (const [ya, yb] of gainedEdges(piece, ring, x)) {
             const key = `${like.group}|${x}|${Math.round(ya * 100)}|${Math.round(yb * 100)}`;
             if (jambKeys.has(key)) continue;
@@ -105,8 +146,18 @@ export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: numbe
             jambs.push({ op: "add", like: like.id, kind: "line", points: [{ x, y: ya }, { x, y: yb }] });
           }
         }
+        for (const s of steps) {
+          for (const [xa, xb] of gainedSteps(piece, ring, s)) {
+            const key = `${like.group}|y${s.y}|${Math.round(xa * 100)}|${Math.round(xb * 100)}`;
+            if (jambKeys.has(key)) continue;
+            jambKeys.add(key);
+            jambs.push({ op: "add", like: like.id, kind: "line", points: [{ x: xa, y: s.y }, { x: xb, y: s.y }] });
+          }
+        }
+      }
     } else {
-      const seg = cutSegment(part.points, lo, hi);
+      const reach = segmentStrip(part.points, across);
+      const seg = reach ? cutSegment(part.points, reach[0], reach[1]) : "untouched";
       if (seg === "untouched") continue;
       const [left, right] = seg;
       if (left && right) {
@@ -122,7 +173,8 @@ export function cutPlanOpening(parts: readonly PlanPart[], a0: number, a1: numbe
 }
 
 /** Closes the opening that lies about a0..a1 (it may reach up to `trim` further each side). */
-export function closePlanOpening(parts: readonly PlanPart[], a0: number, a1: number, trim = 60): PlanChange[] {
+export function closePlanOpening(parts: readonly PlanPart[], a0: number, a1: number, trim = 60, bands?: readonly PlanBand[]): PlanChange[] {
+  const across = bands?.length ? strips(bands) : [];
   const z0 = Math.min(a0, a1) - trim;
   const z1 = Math.max(a0, a1) + trim;
   const mid = (z0 + z1) / 2;
@@ -188,7 +240,13 @@ export function closePlanOpening(parts: readonly PlanPart[], a0: number, a1: num
         [xa, ya],
       ],
     ];
-    const merged = polygonClipping.union(toPolygon(L.ring), rect, toPolygon(best.ring));
+    // stepped openings leave notches the straight rectangle misses: each band's own is filled with it
+    const filled: Polygon[] = [];
+    for (const b of across) {
+      const [c0, c1] = [Math.max(ya, b.y0), Math.min(yb, b.y1)];
+      if (c1 > c0 && b.a1 - b.a0 > SAME) filled.push(toPolygon([{ x: b.a0 - SAME, y: c0 }, { x: b.a1 + SAME, y: c0 }, { x: b.a1 + SAME, y: c1 }, { x: b.a0 - SAME, y: c1 }]));
+    }
+    const merged = polygonClipping.union(toPolygon(L.ring), rect, ...filled, toPolygon(best.ring));
     if (merged.length !== 1 || merged[0].length !== 1) continue;
     let ring = fromRing(merged[0][0]);
     ring = dropCollinear(ring);
@@ -234,30 +292,33 @@ export function closePlanOpening(parts: readonly PlanPart[], a0: number, a1: num
   return [...sets, ...removes];
 }
 
-/** The rings of `ring` less the strip lo..hi (all y), or null when the strip doesn't reach it. */
-function cutRing(ring: readonly Pt[], lo: number, hi: number): Pt[][] | null {
+/** The rings of `ring` less each band's strip, or null when none reaches it. */
+function cutRing(ring: readonly Pt[], across: readonly PlanBand[]): Pt[][] | null {
   const xs = ring.map((p) => p.x);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  if (!(minX < hi - SAME && maxX > lo + SAME)) return null;
   const ys = ring.map((p) => p.y);
-  const top = Math.max(...ys) + 1;
-  const bottom = Math.min(...ys) - 1;
-  const strip: Polygon = [
-    [
-      [lo, bottom],
-      [hi, bottom],
-      [hi, top],
-      [lo, top],
-      [lo, bottom],
-    ],
-  ];
-  const out = polygonClipping.difference(toPolygon(ring), strip);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const holes: Polygon[] = [];
+  for (const b of across) {
+    if (!(b.a1 - b.a0 > SAME && minX < b.a1 - SAME && maxX > b.a0 + SAME && minY < b.y1 - SAME && maxY > b.y0 + SAME)) continue;
+    const bottom = Math.max(b.y0, minY - 1);
+    const top = Math.min(b.y1, maxY + 1);
+    holes.push(toPolygon([{ x: b.a0, y: bottom }, { x: b.a1, y: bottom }, { x: b.a1, y: top }, { x: b.a0, y: top }]));
+  }
+  if (!holes.length) return null;
+  const out = polygonClipping.difference(toPolygon(ring), ...holes);
   return rings(out)
     .map((r) => ({ r, lo: Math.min(...r.map((p) => p.x)), hi: Math.max(...r.map((p) => p.x)) }))
     .filter((p) => p.hi - p.lo >= MIN_PIECE)
     .sort((p, q) => p.lo - q.lo)
     .map((p) => p.r);
+}
+
+/** What a line loses along the wall: the widest of the openings of the bands it runs through (one along a boundary, both). */
+function segmentStrip(points: readonly Pt[], across: readonly PlanBand[]): [number, number] | null {
+  const [y0, y1] = [Math.min(points[0].y, points[1].y), Math.max(points[0].y, points[1].y)];
+  const reached = across.filter((b) => b.a1 - b.a0 > SAME && y1 >= b.y0 - SAME && y0 <= b.y1 + SAME);
+  if (!reached.length) return null;
+  return [Math.min(...reached.map((b) => b.a0)), Math.max(...reached.map((b) => b.a1))];
 }
 
 /**
@@ -300,6 +361,14 @@ function lineFor(lines: readonly PlanPart[], group: string): PlanPart | undefine
 function gainedEdges(piece: readonly Pt[], original: readonly Pt[], x: number): [number, number][] {
   const have = edgesOn(original, x);
   return edgesOn(piece, x).filter(([ya, yb]) => !have.some(([oa, ob]) => oa <= ya + SAME && ob >= yb - SAME));
+}
+
+/** The x ranges of the piece's edges along the step `s`, that the original ring had no edge covering. */
+function gainedSteps(piece: readonly Pt[], original: readonly Pt[], s: { y: number; x0: number; x1: number }): [number, number][] {
+  const turned = (ring: readonly Pt[]) => ring.map((p) => ({ x: p.y, y: p.x }));
+  return gainedEdges(turned(piece), turned(original), s.y)
+    .map(([a, b]): [number, number] => [Math.max(a, s.x0), Math.min(b, s.x1)])
+    .filter(([a, b]) => b - a > SAME);
 }
 
 function edgesOn(ring: readonly Pt[], x: number): [number, number][] {

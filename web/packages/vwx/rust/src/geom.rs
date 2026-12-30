@@ -168,13 +168,13 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         142 => solid_value(cut_opening(f64s(arg(input, 0), "the solid")?, frame_of(arg(input, 1)), opening_of(arg(input, 2)))),
         143 => solid_value(fill_opening(f64s(arg(input, 0), "the solid")?, frame_of(arg(input, 1)), opening_of(arg(input, 2)))),
         144 => Value::from(last_refusal().as_str()),
-        130 => changes_value(&cut_plan_opening(&plan_parts(arg(input, 0)), num(arg(input, 1)), num(arg(input, 2)))?),
+        130 => changes_value(&cut_plan_opening(&plan_parts(arg(input, 0)), num(arg(input, 1)), num(arg(input, 2)), &[])?),
         131 => {
             let trim = match arg(input, 3) {
                 Value::Undefined => 60.0,
                 t => num(t),
             };
-            changes_value(&close_plan_opening(&plan_parts(arg(input, 0)), num(arg(input, 1)), num(arg(input, 2)), trim)?)
+            changes_value(&close_plan_opening(&plan_parts(arg(input, 0)), num(arg(input, 1)), num(arg(input, 2)), trim, &[])?)
         }
         _ => return Err(format!("no geometry operation {op}")),
     };

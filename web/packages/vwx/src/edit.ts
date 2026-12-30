@@ -3999,7 +3999,14 @@ export class Session implements EditSession {
     const along = (q: Pt): number => (q.x - line.start.x) * u.x + (q.y - line.start.y) * u.y;
     const across = (q: Pt): number => (q.y - line.start.y) * u.x - (q.x - line.start.x) * u.y;
     const points: Pt[] = [];
-    for (const o of parts) reshapeRecord(p.cur(o.index), o.type, (q) => (points.push(q), q));
+    for (const o of parts) {
+      const own: Pt[] = [];
+      reshapeRecord(p.cur(o.index), o.type, (q) => (own.push(q), q));
+      // a line with every point in one place draws nothing and says nothing of where the wall reaches: a wall of
+      // some drawings holds several at the drawing's origin, which put its faces metres away
+      if (own.length > 1 && own.every((q) => Math.abs(q.x - own[0].x) < 0.01 && Math.abs(q.y - own[0].y) < 0.01)) continue;
+      for (const q of own) points.push(q);
+    }
     const reach = points.reduce((m, q) => Math.max(m, Math.abs(across(q))), 0);
     const lo = points.reduce((m, q) => Math.min(m, across(q)), 0);
     const hi = points.reduce((m, q) => Math.max(m, across(q)), 0);

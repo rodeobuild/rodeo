@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { blankDrawing } from "./blank.ts";
 import { outward } from "./csg.ts";
 import { u16 } from "./bytes.ts";
-import { openVwx } from "./index.ts";
+import { openVwx, plainWallTemplate } from "./index.ts";
 import { guidOf } from "./model.ts";
 import { objectTriangles } from "./model3d.ts";
 import { fallbackBreakSizes, readWallBreaks, solveBreakSizes, wallComponentCount } from "./wallBreaks.ts";
@@ -238,6 +238,53 @@ if (rosetta) {
     const after = listOf(sess, id);
     check(!!after.list && after.list.breaks.length === 2, "a door into a wall with no symbol break to copy adds none (the list still walks, 2 caps)");
   }
+}
+
+console.log("a cavity wall whose outer leaf is cut to its own, smaller opening");
+{
+  // brick 100 outside, 50 of insulation, 100 of block inside; the frame sits behind the brick
+  const layers = [{ thickness: 100, color: "#aa4433" }, { thickness: 50, color: "#eeee55" }, { thickness: 100, color: "#999999" }];
+  const sess = openVwx(blankDrawing("mm"), "cavity.vwx");
+  const wall = sess.addWall(sess.doc.layers()[0].id, { x: 0, y: 0 }, { x: L, y: 0 }, plainWallTemplate(H, layers));
+  const id = sess.addWallInsert(wall, "Window", [{ name: "Width", type: 7, value: 1200 }], {}, { x: 3000, y: 0 }, WINDOW);
+  // as Vectorworks saves such a window: the block and the insulation cut 1200 x 1200, the brick 40 narrower each side and at the head
+  const inside = sess as unknown as { wallInserts: any };
+  const wi = inside.wallInserts;
+  const bands = () => wi.bandsOf(wi.host.wallLayout(wi.host.plan(), wi.host.object(wall)), wi.solids(wi.host.object(wall), 11)) as { c0: number; c1: number }[];
+  const cut = bands();
+  check(cut.length === 3 && near(cut[2].c1 - cut[2].c0, 100, 0.1), `the wall has three leaves (${cut.length})`);
+  const opening = (c: { c0: number; c1: number }, brick: boolean) => ({ ...c, a0: brick ? 2440 : 2400, a1: brick ? 3560 : 3600, z0: 900, z1: brick ? 2060 : 2100 });
+  {
+    const p = wi.host.plan();
+    const r = wi.host.object(wall);
+    const g = wi.host.wallLayout(p, r);
+    const was = wi.holeAt(p, r, g, 3000);
+    wi.rework(p, r, g, [was], [{ a0: 2400, a1: 3600, z0: 900, z1: 2100, layers: cut.map((c, i) => opening(c, i === 2)) }]);
+    wi.host.commit(p, [wall]);
+  }
+  // each leaf's volume, and the widths its plan polygons leave free, from the far side of the wall to the near
+  const leaves = (at: EditSession) =>
+    objectTriangles(at.doc as unknown as Parameters<typeof objectTriangles>[0], (at.doc as unknown as { rec(id: string): Parameters<typeof objectTriangles>[1] }).rec(wall))
+      .map(({ triangles }) => Math.abs(solidVolume(outward(triangles, 0.01))))
+      .sort((a, b) => a - b);
+  const lacks = (at: EditSession): number[] => {
+    const whole = [100, 50, 100].map((t) => L * H * t).sort((a, b) => a - b);
+    return leaves(at).map((v, i) => Math.round((whole[i] - v) / 100) / 10);
+  };
+  // thousands of cubic millimetres missing, leaves by size: insulation 1200x1200x50, block 1200x1200x100, brick 1120x1160x100
+  const OWN = [72000, 144000, 129920];
+  const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => near(v, b[i], 1));
+  check(same(lacks(sess), OWN), `each leaf lacks its own opening (${lacks(sess).join(" ")})`);
+  const holeOf = (at: EditSession) => (at as unknown as { wallInserts: any }).wallInserts.place(id).hole;
+  const widths = (at: EditSession) => (holeOf(at).layers ?? []).map((l: { a0: number; a1: number; z1: number }) => `${Math.round(l.a1 - l.a0)}x${Math.round(l.z1)}`).join(" ");
+  check(widths(sess) === "1200x2100 1200x2100 1120x2060", `the openings read back leaf by leaf (${widths(sess)})`);
+  sess.moveObjects([id], 700, 0);
+  check(widths(sess) === "1200x2100 1200x2100 1120x2060" && near(holeOf(sess).a0, 3100), `a move keeps them (${widths(sess)} from ${holeOf(sess).a0})`);
+  check(same(lacks(sess), OWN), `and the 3D follows, the old place whole (${lacks(sess).join(" ")})`);
+  const again = openVwx(sess.doc.toBytes(), "again.vwx");
+  check(same(lacks(again), OWN) && widths(again) === "1200x2100 1200x2100 1120x2060", "saved and reopened, they are there");
+  sess.deleteObjects([id]);
+  check(same(lacks(sess), [0, 0, 0]), `deleting it closes every leaf (${lacks(sess).join(" ")})`);
 }
 
 console.log(failures ? `${failures} failed` : "all ok");
