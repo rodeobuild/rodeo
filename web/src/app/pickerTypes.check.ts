@@ -5,9 +5,12 @@
 // because Alibre's ".ad_prt" was in the list. pickerSafe leaves such extensions out; this checks
 // the rule, that File > Open's own list passes it afterwards, and that nothing else is lost.
 
+import "../../scripts/node-editor.ts";
 import { pickerSafe, pickerTakes, type FilePickerType } from "./pickerTypes.ts";
-import { OPEN_TYPES } from "./fileio.ts";
 import { SAVE_FORMATS } from "./saveFormats.ts";
+
+// File > Open's list, from the editor's own module, which takes stylesheets with it
+const { OPEN_TYPES } = await import("./fileio.ts");
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
