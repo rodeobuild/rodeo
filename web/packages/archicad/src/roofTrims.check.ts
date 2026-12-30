@@ -57,7 +57,7 @@ interface MadeRoof {
   hidden?: boolean;
 }
 /** Runs the stage on one wall and these roofs: `trims` names the roofs the wall is trimmed to, `cutters` the ones that cut it as solid operations. */
-function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], cutters: readonly string[] = [], wallPriority = 900, crops: readonly WallCrop[] = [], sweep = 0) {
+function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], cutters: readonly string[] = [], wallPriority = 900, crops: readonly WallCrop[] = [], sweep = 0, joins: readonly [string, string][] = []) {
   const objects: BuildingObject[] = roofs.map((r) => ({ storey: 0, category: r.hidden ? 1 : 0, name: r.guid, type: "", properties: {}, bodies: [r.body] }));
   const walls = [wall];
   const setup = {
@@ -85,6 +85,7 @@ function run(wall: Wall, roofs: readonly MadeRoof[], trims: readonly string[], c
     solidOperations: {
       operations: cutters.map((c) => ({ guid: `o-${c}`, target: "wall", operator: c, kind: "subtract", sweep })),
       trims: trims.map((roof) => ({ guid: `t-${roof}`, target: "wall", roof, keep: "under" })),
+      joins,
       problems: 0,
     },
   } as unknown as ArchicadRead;
@@ -115,6 +116,26 @@ const wallOf = (x0: number, x1: number, thickness: number, height: number): Wall
   check(!r.whole && r.wall !== null && r.wall.top < up(4069) + 1, `a wall whose end is under the next roof is cut under the first's plane (top ${r.wall?.top.toFixed(0)}, the ridge's underside at ${up(4000).toFixed(0)})`);
   check(run(wall, [first], ["first"], [], 100).whole, "with no roof there it runs out past the edge, and is left whole");
   check(run(wall, [first, { ...second, hidden: true }], ["first"], [], 100).whole, "nor does a hidden roof count");
+}
+
+// a gable: two roofs joined at a ridge over x 4000, and a wall across both, trimmed to the first only and as high as the ridge
+{
+  const rise = Math.tan(Math.PI / 6);
+  const thick = 200 / Math.cos(Math.PI / 6);
+  const up = (x: number): number => 2000 + x * rise;
+  const down = (x: number): number => 2000 + (8000 - x) * rise;
+  const first: MadeRoof = { guid: "first", body: solid(rect(-500, -1000, 4000, 1000), up, (x) => up(x) + thick), thickness: 200, slope: Math.PI / 6 };
+  const second: MadeRoof = { guid: "second", body: solid(rect(4000, -1000, 8500, 1000), down, (x) => down(x) + thick), thickness: 200, slope: Math.PI / 6 };
+  const wall = wallOf(1000, 7000, 200, 6000);
+  const joined = run(wall, [first, second], ["first"], [], 100, [], 0, [["second", "first"]]);
+  // under each roof from the wall's end up to the ridge
+  const area = (z: number): number => (z + up(4000)) / 2;
+  const gable = 3000 * area(up(1000)) + 3000 * area(down(7000));
+  check(!joined.whole && joined.wall !== null && near(joined.wall.volume / 1e9, (gable * 200) / 1e9, 1e-4), `a wall trimmed to one of two joined roofs is cut by both (${joined.wall && (joined.wall.volume / 1e9).toFixed(4)} m³, ${((gable * 200) / 1e9).toFixed(4)} wanted)`);
+  check(run(wall, [first, second], ["first"], [], 100).whole, "and not by a roof that is only next to it");
+  // a wall all under the named roof is not touched by the joined one
+  const short = run(wallOf(1000, 3000, 200, 6000), [first, second], ["first"], [], 100, [], 0, [["first", "second"]]);
+  check(near(short.wall?.top ?? 0, up(3000), 1), `a wall under the named roof alone is cut by it (top ${short.wall?.top.toFixed(0)})`);
 }
 
 // a wall 1 m long and 100 thick with its top cut by a hidden solid: 5 deep is half a litre, 0.05 deep 5 cm³

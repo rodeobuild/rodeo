@@ -1,6 +1,6 @@
 //! solidOperations.ts's reader, step for step: the Solid Element Operations of the file's objects (class 238ba247…, 144 bytes in 23
 //! to 29), each one's target, operator, kind (subtract or intersect) and sweep (1 up, -1 down, 0 none). A record of another length,
-//! link or kind is counted in `problems`. The elements trimmed to roofs (class 67a3ba1d…, 124 bytes) are read with them. The stage
+//! link or kind is counted in `problems`. The elements trimmed to roofs (class 67a3ba1d…, 124 bytes) are read with them, and the roofs joined to roofs (c910879173…). The stage
 //! that makes the cuts is building_solid.rs. Operation 506 answers the reader on a
 //! file's bytes (archicadSolidOperationsWasm.check.ts compares it with the TypeScript's readSolidOperations).
 
@@ -31,6 +31,11 @@ pub const ROOF_TRIM_CLASS: &str = "67a3ba1d3d55e64c947c8c24a18df8da";
 /// The link type that names a trim's element and roof.
 const ROOF_TRIM_LINK: &str = "5247399d89aa96438c3d82238d47921e";
 
+/// The class GUID of a roof joined to a roof.
+pub const ROOF_JOIN_CLASS: &str = "c910879173f1ac4aa1d662aa7e7fab80";
+/// The link type that names the two roofs of a join.
+const ROOF_JOIN_LINK: &str = "c1d22f7d93890b4ca924d5ec68ec5248";
+
 /// An element trimmed to a roof, and what is kept of it: the part under the roof, or all of it.
 #[derive(Clone, Debug)]
 pub struct RoofTrim {
@@ -58,6 +63,8 @@ pub fn cuts(t: &RoofTrim) -> bool {
 pub struct SolidOperations {
     pub operations: Vec<SolidOperation>,
     pub trims: Vec<RoofTrim>,
+    /// the pairs of roofs joined to each other
+    pub joins: Vec<(String, String)>,
     /// whether some wall is cropped to a roof (Wall::crops): not of these records, set once the walls are read
     pub crops: bool,
     pub problems: usize,
@@ -80,7 +87,27 @@ pub fn read_solid_operations(objects: &Objects) -> Result<SolidOperations, Strin
             None => problems += 1,
         }
     }
-    Ok(SolidOperations { operations, trims, crops: false, problems })
+    let mut joins = Vec::new();
+    for o in objects.get(ROOF_JOIN_CLASS) {
+        match join_of(objects, o)? {
+            Some(join) => joins.push(join),
+            None => problems += 1,
+        }
+    }
+    Ok(SolidOperations { operations, trims, joins, crops: false, problems })
+}
+
+fn join_of(objects: &Objects, o: &Object) -> Result<Option<(String, String)>, String> {
+    let payload = objects.payload(ROOF_JOIN_CLASS, o)?;
+    let d: &[u8] = &payload;
+    let sec: i64 = 64;
+    if sec + 59 > d.len() as i64 || u32(d, sec) < 55 || d[(sec + 4) as usize] != 1 || d[(sec + 5) as usize] != 0 || d[(sec + 6) as usize] != 0x04 {
+        return Ok(None);
+    }
+    if hex(d, sec + 7, 16) != ROOF_JOIN_LINK || u32(d, sec + 23) != 2 {
+        return Ok(None);
+    }
+    Ok(Some((hex(d, sec + 27, 16), hex(d, sec + 43, 16))))
 }
 
 fn trim_of(objects: &Objects, o: &Object) -> Result<Option<RoofTrim>, String> {
@@ -136,7 +163,7 @@ fn operation_of(objects: &Objects, o: &Object) -> Result<Option<SolidOperation>,
 
 /// Operation 506: the reader on a file's bytes and the classes to gather (`wanted`, as readArchicad's list): the operations as
 /// { guid, target, operator, kind ("subtract" | "intersect"), sweep } in stored order, the trims as { guid, target, roof, keep
-/// ("under" | "all") }, and `problems`.
+/// ("under" | "all") }, the roof joins as pairs of GUIDs, and `problems`.
 pub fn read_value(input: &Value) -> Result<Value, String> {
     let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
     let wanted = crate::objects::wanted_of(input.get("wanted"));
@@ -172,5 +199,6 @@ pub fn read_value(input: &Value) -> Result<Value, String> {
             )
         })
         .collect();
-    Ok(Value::Obj(Obj::new().set("operations", Value::Arr(ops)).set("trims", Value::Arr(trims)).set("problems", read.problems as f64).0))
+    let joins: Vec<Value> = read.joins.iter().map(|(a, b)| Value::Arr(vec![Value::Str(a.clone()), Value::Str(b.clone())])).collect();
+    Ok(Value::Obj(Obj::new().set("operations", Value::Arr(ops)).set("trims", Value::Arr(trims)).set("joins", Value::Arr(joins)).set("problems", read.problems as f64).0))
 }

@@ -23,11 +23,11 @@ import { PICTURE_CLASSES, readPictures, type Pictures } from "./pictures.ts";
 import { readDrawingPictures, type DrawnPictures } from "./drawingPictures.ts";
 import { PLACED_DRAWING_CLASSES, readPlacedDrawings, type PlacedDrawings } from "./placedDrawings.ts";
 import { onRenovationLayers, readRenovation, renovationLayerOf, RENOVATION_USE_CLASSES, withRenovationLayers } from "./renovation.ts";
-import { ROOF_TRIM_CLASS, SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
+import { ROOF_JOIN_CLASS, ROOF_TRIM_CLASS, SOLID_OPERATION_CLASS, readSolidOperations, type SolidOperations } from "./solidOperations.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS, ...PICTURE_CLASSES, ...PLACED_DRAWING_CLASSES, ...RENOVATION_USE_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...GEOMETRY_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES, SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS, ROOF_JOIN_CLASS, ...PICTURE_CLASSES, ...PLACED_DRAWING_CLASSES, ...RENOVATION_USE_CLASSES, PLAN_META_CLASS, PROJECT_INFO_CLASS]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {

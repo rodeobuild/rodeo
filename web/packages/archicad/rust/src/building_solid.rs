@@ -65,11 +65,13 @@ struct Cut<'a> {
     sweep: i32,
     lift: f64,
     ends: Vec<Vec<f64>>,
+    /// the joined roofs `ends` cut with that the element goes up into
+    also: Vec<String>,
 }
 
 impl<'a> Cut<'a> {
     fn of(op: &'a SolidOperation) -> Cut<'a> {
-        Cut { target: &op.target, operator: &op.operator, subtract: op.subtract, sweep: op.sweep, lift: 0.0, ends: Vec::new() }
+        Cut { target: &op.target, operator: &op.operator, subtract: op.subtract, sweep: op.sweep, lift: 0.0, ends: Vec::new(), also: Vec::new() }
     }
 }
 
@@ -159,10 +161,35 @@ pub(crate) fn solid_stage(setup: &mut Setup, read: &SolidOperations, parts: Part
     for t in read.trims.iter().filter(|t| cuts(t)) {
         let (Some(roof), Some(Some(_))) = (roofs.get(t.roof.as_str()), solids.get(&t.roof)) else { continue };
         let lift = trim_reach(setup, roof, walls_read.get(t.target.as_str()).copied());
-        into_target(&mut trimmed, &mut trimmed_at, Cut { target: &t.target, operator: &t.roof, subtract: true, sweep: 1, lift, ends: Vec::new() });
+        into_target(&mut trimmed, &mut trimmed_at, Cut { target: &t.target, operator: &t.roof, subtract: true, sweep: 1, lift, ends: Vec::new(), also: Vec::new() });
     }
     for (target, mut list) in trimmed {
         if let Some(wall) = host_wall(hosts, &target) {
+            // the roofs joined to these, and to those joined to them
+            let mut seen: Vec<&str> = list.iter().map(|c| c.operator).collect();
+            let named = seen.len();
+            let mut k = 0;
+            while k < seen.len() {
+                for (a, b) in &read.joins {
+                    let next = if a == seen[k] { b } else if b == seen[k] { a } else { continue };
+                    if !seen.contains(&next.as_str()) {
+                        seen.push(next);
+                    }
+                }
+                k += 1;
+            }
+            let mut joined: Vec<(String, Vec<f64>, f64)> = Vec::new();
+            for guid in &seen[named..] {
+                let Some(roof) = roofs.get(guid) else { continue };
+                if !solids.contains_key(*guid) {
+                    let made = solid_of(setup, guid, walls, slabs, objects)?;
+                    solids.insert(guid.to_string(), made);
+                }
+                let Some(Some(o)) = solids.get(*guid) else { continue };
+                if !o.boxed && !o.tris.is_empty() {
+                    joined.push((guid.to_string(), o.tris.clone(), trim_reach(setup, roof, walls_read.get(target.as_str()).copied())));
+                }
+            }
             let over: Vec<(&[f64], f64)> = list.iter().filter_map(|c| solids.get(c.operator).and_then(|s| s.as_ref()).map(|s| (s.tris.as_slice(), c.lift))).collect();
             // the other roofs that are shown, each with its thickness straight up (roofsBeside), made when they are asked for
             let beside = || -> Result<Vec<(Vec<f64>, f64)>, String> {
@@ -187,8 +214,12 @@ pub(crate) fn solid_stage(setup: &mut Setup, read: &SolidOperations, parts: Part
                 }
                 Ok(out)
             };
-            match trim_ends(wall, walls, &over, &beside)? {
-                Some(ends) => list[0].ends = ends,
+            let partners: Vec<(&[f64], f64)> = joined.iter().map(|(_, tris, lift)| (tris.as_slice(), *lift)).collect();
+            match trim_ends(wall, walls, &over, &partners, &beside)? {
+                Some(ends) => {
+                    list[0].ends = ends;
+                    list[0].also = joined.iter().filter(|j| j.2 > 0.0).map(|j| j.0.clone()).collect();
+                }
                 None => continue,
             }
         }
@@ -310,10 +341,13 @@ pub(crate) fn solid_stage(setup: &mut Setup, read: &SolidOperations, parts: Part
                 }
             }
             for op in list {
-                if op.lift != 0.0 && !cut.is_empty() {
-                    match into_roof.iter_mut().find(|(roof, _)| *roof == op.operator) {
+                for operator in (op.lift != 0.0).then_some(op.operator).into_iter().chain(op.also.iter().map(String::as_str)) {
+                    if cut.is_empty() {
+                        break;
+                    }
+                    match into_roof.iter_mut().find(|(roof, _)| *roof == operator) {
                         Some((_, cutters)) => cutters.push(cut.clone()),
-                        None => into_roof.push((op.operator, vec![cut.clone()])),
+                        None => into_roof.push((operator, vec![cut.clone()])),
                     }
                 }
             }
@@ -602,9 +636,9 @@ impl<'a> Underside<'a> {
 /// What the roofs a wall is trimmed to cut away beyond their edges, as cutters (building.ts's trimEnds): nothing, but where the wall's
 /// end stands in another wall past the roof's edge, or in the next roof (`beside`, asked for when needed: the other roofs with their
 /// thickness) where the two meet, the roof's plane carried on over it. None when the roofs don't divide the wall: it runs out past
-/// their edges, higher than they would be there, for more than STICKS_OUT_MM that is in neither. `roofs` are each roof's solid and
-/// how far above its underside it cuts.
-fn trim_ends(wall: usize, walls: &[Value], roofs: &[(&[f64], f64)], beside: &dyn Fn() -> Result<Vec<(Vec<f64>, f64)>, String>) -> Result<Option<Vec<Vec<f64>>>, String> {
+/// their edges, higher than they would be there, for more than STICKS_OUT_MM that is in neither. `trimmed_to` and `joined` are each
+/// roof's solid and how far above its underside it cuts; where the named roofs don't reach, a roof joined to one cuts instead.
+fn trim_ends(wall: usize, walls: &[Value], trimmed_to: &[(&[f64], f64)], joined: &[(&[f64], f64)], beside: &dyn Fn() -> Result<Vec<(Vec<f64>, f64)>, String>) -> Result<Option<Vec<Vec<f64>>>, String> {
     let w = &walls[wall];
     let (sx, sy) = (field(w.get("start"), "x"), field(w.get("start"), "y"));
     let (dx, dy) = (field(w.get("end"), "x") - sx, field(w.get("end"), "y") - sy);
@@ -613,6 +647,8 @@ fn trim_ends(wall: usize, walls: &[Value], roofs: &[(&[f64], f64)], beside: &dyn
         return Ok(Some(Vec::new()));
     }
     let top = field(w, "bottom") + field(w, "height");
+    // the joined roofs after the named ones: a point under both is the named one's
+    let roofs: Vec<(&[f64], f64)> = trimmed_to.iter().chain(joined).copied().collect();
     let unders: Vec<Underside> = roofs.iter().map(|(tris, _)| Underside::of(tris)).collect();
     let z_of = |k: usize, x: f64, y: f64| -> f64 { unders[k].at(x, y) + roofs[k].1 };
     let over = |x: f64, y: f64| -> Option<usize> { unders.iter().position(|u| u.over(x, y)) };
@@ -640,10 +676,31 @@ fn trim_ends(wall: usize, walls: &[Value], roofs: &[(&[f64], f64)], beside: &dyn
     let mut out = 0.0;
     let others: OnceCell<Vec<(Vec<f64>, f64)>> = OnceCell::new();
     let others_under: OnceCell<Vec<Underside>> = OnceCell::new();
+    // a cutter over samples i up to (not with) j of the wall, from a roof's plane up
+    let carried = |roof: usize, i: usize, j: usize| -> Vec<f64> {
+        let (a0, a1) = ((long * i as f64) / n - TRIM_STEP_MM, (long * j as f64) / n + TRIM_STEP_MM);
+        let h = field(w, "thickness") / 2.0 + 1.0;
+        let corner = |a: f64, b: f64| -> P { P { x: sx + (dx * a - dy * b) / long, y: sy + (dy * a + dx * b) / long } };
+        let ring = [corner(a0, -h), corner(a1, -h), corner(a1, h), corner(a0, h)];
+        outward(&faces_to_triangles(&prism_faces(&ring, &[], &|p| z_of(roof, p.x, p.y), &|_| top + 1000.0)), WELD_MM)
+    };
     let mut i = 0;
     while i < count {
-        if roof_at[i].is_some() {
-            i += 1;
+        if let Some(under) = roof_at[i] {
+            let mut j = i + 1;
+            while j < count && roof_at[j] == Some(under) {
+                j += 1;
+            }
+            // the named roofs cut where they are; a joined one only here
+            if under >= trimmed_to.len()
+                && (i..j).any(|k| {
+                    let (x, y) = at(k);
+                    top > z_of(under, x, y)
+                })
+            {
+                cutters.push(carried(under, i, j));
+            }
+            i = j;
             continue;
         }
         // a stretch under none of the roofs, from sample i up to (not with) j: the roof beside it is the one carried on
@@ -679,11 +736,7 @@ fn trim_ends(wall: usize, walls: &[Value], roofs: &[(&[f64], f64)], beside: &dyn
             }
         }
         if higher {
-            let (a0, a1) = ((long * i as f64) / n - TRIM_STEP_MM, (long * j as f64) / n + TRIM_STEP_MM);
-            let h = field(w, "thickness") / 2.0 + 1.0;
-            let corner = |a: f64, b: f64| -> P { P { x: sx + (dx * a - dy * b) / long, y: sy + (dy * a + dx * b) / long } };
-            let ring = [corner(a0, -h), corner(a1, -h), corner(a1, h), corner(a0, h)];
-            cutters.push(outward(&faces_to_triangles(&prism_faces(&ring, &[], &|p| z_of(roof, p.x, p.y), &|_| top + 1000.0)), WELD_MM));
+            cutters.push(carried(roof, i, j));
         }
         i = j;
     }

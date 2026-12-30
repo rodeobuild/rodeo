@@ -33,8 +33,10 @@
 //   56  u32, u32                        who made it (0 outside Teamwork) and that user's count (not read)
 //
 // and the links section at 64, laid out as an operation's: link type 5247399d…, the element's GUID and the roof's. A
-// roof joined to a roof is the class c910879173f1ac4aa1d662aa7e7fab80 (link type c1d22f7d…, both u32s 1 or both 2), not
-// read: no sample has two that overlap.
+// roof joined to a roof is the class c910879173f1ac4aa1d662aa7e7fab80, laid out as a trim is, with link type c1d22f7d…
+// and the two roofs' GUIDs (the u32s at 46 and 50 both 1 or both 2, not read). What is trimmed to one of two joined roofs
+// is trimmed by the other where the first doesn't reach: a wall can name only one of the
+// two, and Archicad's own elevations stop it under both.
 
 import { f64, hex, u32, type ObjectsByClass } from "./objects.ts";
 
@@ -70,14 +72,21 @@ export interface RoofTrim {
   readonly keep: "under" | "all";
 }
 
+/** The class GUID of a roof joined to a roof. */
+export const ROOF_JOIN_CLASS = "c910879173f1ac4aa1d662aa7e7fab80";
+/** The link type that names the two roofs of a join. */
+const ROOF_JOIN_LINK = "c1d22f7d93890b4ca924d5ec68ec5248";
+
 /** The file's operations and roof trims, in stored order, and how many records of either couldn't be read. */
 export interface SolidOperations {
   readonly operations: readonly SolidOperation[];
   readonly trims: readonly RoofTrim[];
+  /** the pairs of roofs joined to each other */
+  readonly joins?: readonly (readonly [string, string])[];
   readonly problems: number;
 }
 
-/** The Solid Element Operations and roof trims of the file's objects (`objects` must hold SOLID_OPERATION_CLASS and ROOF_TRIM_CLASS). */
+/** The Solid Element Operations, roof trims and roof joins of the file's objects (`objects` must hold SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS and ROOF_JOIN_CLASS). */
 export function readSolidOperations(objects: ObjectsByClass): SolidOperations {
   const operations: SolidOperation[] = [];
   let problems = 0;
@@ -92,7 +101,20 @@ export function readSolidOperations(objects: ObjectsByClass): SolidOperations {
     if (trim) trims.push(trim);
     else problems++;
   }
-  return { operations, trims, problems };
+  const joins: [string, string][] = [];
+  for (const o of objects.get(ROOF_JOIN_CLASS) ?? []) {
+    const join = joinOf(o.data);
+    if (join) joins.push(join);
+    else problems++;
+  }
+  return { operations, trims, joins, problems };
+}
+
+function joinOf(d: Uint8Array): [string, string] | null {
+  const sec = 64;
+  if (d.length < sec + 59 || u32(d, sec) < 55 || d[sec + 4] !== 1 || d[sec + 5] !== 0 || d[sec + 6] !== 0x04) return null;
+  if (hex(d, sec + 7, 16) !== ROOF_JOIN_LINK || u32(d, sec + 23) !== 2) return null;
+  return [hex(d, sec + 27, 16), hex(d, sec + 43, 16)];
 }
 
 function trimOf(d: Uint8Array, guid: string): RoofTrim | null {

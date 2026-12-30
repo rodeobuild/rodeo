@@ -4400,7 +4400,8 @@ const UNSEEN_MM3 = 1e5;
  * A wall cropped to roofs (ArchicadWall.crops) is cut to their planes first of all, as its own shape.
  *
  * An element trimmed to a roof (its part under the roof kept) is cut last, by the roof from where it stops in it
- * (trimReach) upwards. A wall its roofs don't divide (it runs out past their edges as high as they are: trimEnds) stays
+ * (trimReach) upwards, and a wall also by the roofs joined to it, where the roofs it is trimmed to don't reach (trimEnds).
+ * A wall its roofs don't divide (it runs out past their edges as high as they are: trimEnds) stays
  * whole, as Archicad leaves it.
  */
 export function archicadSolidOperations(
@@ -4465,11 +4466,31 @@ export function archicadSolidOperations(
     const cut: Cut = { guid: t.guid, target: t.target, operator: t.roof, kind: "subtract", sweep: 1, lift: trimReach(roof, wallRead.get(t.target), setup) };
     (trimmed.get(t.target) ?? trimmed.set(t.target, []).get(t.target)!).push(cut);
   }
+  // the roofs joined to these, and to those joined to them
+  const joinedTo = (named: readonly string[]): string[] => {
+    const seen = new Set(named);
+    const list = [...named];
+    for (let i = 0; i < list.length; i++)
+      for (const [a, b] of r.solidOperations?.joins ?? []) {
+        const next = a === list[i] ? b : b === list[i] ? a : null;
+        if (next !== null && !seen.has(next)) {
+          seen.add(next);
+          list.push(next);
+        }
+      }
+    return list.slice(named.length);
+  };
   for (const [target, cuts] of trimmed) {
     const wall = hosts.get(target)?.wall;
-    const ends = wall === undefined ? [] : trimEnds(wall, walls, cuts.map((c) => ({ tris: solidOf(c.operator)!.tris, lift: c.lift! })), () => roofsBeside(cuts));
+    const others = wall === undefined ? [] : joinedTo(cuts.map((c) => c.operator)).flatMap((guid) => {
+      const roof = roofs.get(guid);
+      const o = roof ? solidOf(guid) : null;
+      return o && !o.boxed && o.tris.length ? [{ guid, tris: o.tris, lift: trimReach(roof!, wallRead.get(target), setup) }] : [];
+    });
+    const ends = wall === undefined ? [] : trimEnds(wall, walls, cuts.map((c) => ({ tris: solidOf(c.operator)!.tris, lift: c.lift! })), others, () => roofsBeside(cuts));
     if (!ends) continue;
-    (byTarget.get(target) ?? byTarget.set(target, []).get(target)!).push({ ...cuts[0]!, ends }, ...cuts.slice(1));
+    const also = others.filter((o) => o.lift > 0).map((o) => o.guid);
+    (byTarget.get(target) ?? byTarget.set(target, []).get(target)!).push({ ...cuts[0]!, ends, also }, ...cuts.slice(1));
   }
   // and the walls only cropped
   for (const guid of cropped) if (!byTarget.has(guid)) byTarget.set(guid, []);
@@ -4597,7 +4618,9 @@ export function archicadSolidOperations(
         if (holed) bodies = holed;
         else approx("openings in walls drawn as bodies (not cut)");
       }
-      for (const op of list) if (op.lift && cut.length) (intoRoof.get(op.operator) ?? intoRoof.set(op.operator, []).get(op.operator)!).push(Array.from(cut));
+      for (const op of list)
+        for (const roof of [...(op.lift ? [op.operator] : []), ...(op.also ?? [])])
+          if (cut.length) (intoRoof.get(roof) ?? intoRoof.set(roof, []).get(roof)!).push(Array.from(cut));
       goneWalls.add(wall!);
       approx("walls cut by solid element operations are bodies, not walls");
     } else {
@@ -4635,6 +4658,8 @@ export function archicadSolidOperations(
 interface Cut extends SolidOperation {
   readonly lift?: number;
   readonly ends?: readonly number[][];
+  /** the joined roofs `ends` cut with that the element goes up into */
+  readonly also?: readonly string[];
 }
 
 /**
@@ -4744,18 +4769,21 @@ function isOver(u: Underside, x: number, y: number): boolean {
 }
 
 /**
- * What the roofs a wall is trimmed to cut away beyond their edges, as cutters: nothing, but where the wall's end stands in
+ * What the roofs a wall is trimmed to cut away beyond their edges, as cutters. Where they don't reach, a roof joined to one
+ * of them (`joined`) cuts instead, from its underside up. Elsewhere nothing, but where the wall's end stands in
  * another wall past the roof's edge (its reference line runs on to the other wall's), or in the next roof (`beside`, asked for
  * when needed: the other roofs, `lift` their thickness) where the two meet, the roof's plane carried on over it. Null when the
  * roofs don't divide the wall: it runs out past their edges, higher than they would be there, for more than STICKS_OUT_MM of
  * its centreline that is in neither.
  */
-function trimEnds(wall: number, walls: readonly Wall[], roofs: readonly TrimRoof[], beside: () => readonly TrimRoof[]): number[][] | null {
+function trimEnds(wall: number, walls: readonly Wall[], trimmedTo: readonly TrimRoof[], joined: readonly TrimRoof[], beside: () => readonly TrimRoof[]): number[][] | null {
   const w = walls[wall]!;
   const [dx, dy] = [w.end.x - w.start.x, w.end.y - w.start.y];
   const long = Math.hypot(dx, dy);
   if (!(long > 0)) return [];
   const top = w.bottom + w.height;
+  // the joined roofs after the named ones: a point under both is the named one's
+  const roofs = [...trimmedTo, ...joined];
   const unders = roofs.map((r) => undersideOf(r.tris));
   const zOf = (k: number, x: number, y: number): number => undersideAt(unders[k]!, x, y) + roofs[k]!.lift;
   const over = (x: number, y: number): number => unders.findIndex((u) => isOver(u, x, y));
@@ -4784,9 +4812,26 @@ function trimEnds(wall: number, walls: readonly Wall[], roofs: readonly TrimRoof
   for (let i = 0; i < n; i++) roofAt.push(over(at(i).x, at(i).y));
   const cutters: number[][] = [];
   let out = 0;
+  // a cutter over samples i up to (not with) j of the wall, from a roof's plane up
+  const carried = (roof: number, i: number, j: number): number[] => {
+    const [a0, a1] = [(long * i) / n - TRIM_STEP_MM, (long * j) / n + TRIM_STEP_MM];
+    const h = w.thickness / 2 + 1;
+    const corner = (a: number, b: number): Pt => ({ x: w.start.x + (dx * a - dy * b) / long, y: w.start.y + (dy * a + dx * b) / long });
+    const ring = [corner(a0, -h), corner(a1, -h), corner(a1, h), corner(a0, h)];
+    return Array.from(outward(facesToTriangles(prismFaces(ring, [], (p) => zOf(roof, p.x, p.y), () => top + 1000)), WELD_MM));
+  };
   for (let i = 0; i < n; ) {
-    if (roofAt[i]! >= 0) {
-      i++;
+    const under = roofAt[i]!;
+    if (under >= 0) {
+      let j = i + 1;
+      while (j < n && roofAt[j] === under) j++;
+      // the named roofs cut where they are; a joined one only here
+      if (under >= trimmedTo.length) {
+        let higher = false;
+        for (let k = i; k < j && !higher; k++) higher = top > zOf(under, at(k).x, at(k).y);
+        if (higher) cutters.push(carried(under, i, j));
+      }
+      i = j;
       continue;
     }
     // a stretch under none of the roofs, from sample i up to (not with) j: the roof beside it is the one carried on
@@ -4802,13 +4847,7 @@ function trimEnds(wall: number, walls: readonly Wall[], roofs: readonly TrimRoof
       higher = true;
       if (!held(x, y, z) && !meets(x, y, z)) out += long / n;
     }
-    if (higher) {
-      const [a0, a1] = [(long * i) / n - TRIM_STEP_MM, (long * j) / n + TRIM_STEP_MM];
-      const h = w.thickness / 2 + 1;
-      const corner = (a: number, b: number): Pt => ({ x: w.start.x + (dx * a - dy * b) / long, y: w.start.y + (dy * a + dx * b) / long });
-      const ring = [corner(a0, -h), corner(a1, -h), corner(a1, h), corner(a0, h)];
-      cutters.push(Array.from(outward(facesToTriangles(prismFaces(ring, [], (p) => zOf(roof, p.x, p.y), () => top + 1000)), WELD_MM)));
-    }
+    if (higher) cutters.push(carried(roof, i, j));
     i = j;
   }
   return out > STICKS_OUT_MM ? null : cutters;

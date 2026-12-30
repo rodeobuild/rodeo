@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { objectsInFile } from "./objects.ts";
-import { readSolidOperations, ROOF_TRIM_CLASS, SOLID_OPERATION_CLASS } from "./solidOperations.ts";
+import { readSolidOperations, ROOF_JOIN_CLASS, ROOF_TRIM_CLASS, SOLID_OPERATION_CLASS } from "./solidOperations.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -21,7 +21,7 @@ const wasmBytes = readFileSync(new URL("../archicad.wasm", import.meta.url));
 await wasm.use(wasmBytes);
 check(wasm.inUse(), `archicad.wasm starts (${wasmBytes.length.toLocaleString("en")} bytes)`);
 
-const WANTED = new Set([SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS]);
+const WANTED = new Set([SOLID_OPERATION_CLASS, ROOF_TRIM_CLASS, ROOF_JOIN_CLASS]);
 
 const root = process.env.ARCHICAD_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/ac-teams/regress");
 const files: string[] = [];
@@ -45,11 +45,12 @@ for (const path of files.sort()) {
   const r = wasm.strict(506, { wanted: [...WANTED], file: bytes }) as {
     operations: { guid: string; target: string; operator: string; kind: string; sweep: number }[];
     trims: { guid: string; target: string; roof: string; keep: string }[];
+    joins: [string, string][];
     problems: number;
   };
   totalOps += ts.operations.length;
   totalTrims += ts.trims.length;
-  const same = JSON.stringify(ts) === JSON.stringify({ operations: r.operations, trims: r.trims, problems: r.problems });
+  const same = JSON.stringify(ts) === JSON.stringify({ operations: r.operations, trims: r.trims, joins: r.joins, problems: r.problems });
   const first = ts.operations.length === r.operations.length
     ? ts.operations.findIndex((op, i) => JSON.stringify(op) !== JSON.stringify(r.operations[i]))
     : -2;
