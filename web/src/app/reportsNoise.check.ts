@@ -12,7 +12,7 @@ const fakes: Record<string, unknown> = {
   navigator: { userAgent: "node", onLine: true, hardwareConcurrency: 1, maxTouchPoints: 0 },
 };
 for (const [name, value] of Object.entries(fakes)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-const { isNoiseStack } = await import("./reports.ts");
+const { isNoiseStack, isOutsideMessage } = await import("./reports.ts");
 
 const RODEO = "https://rodeo.build";
 const APP = "https://app.rodeo.build";
@@ -45,5 +45,10 @@ assert.equal(isNoiseStack("Error: x\n    at https://rodeo.build/styles.css:1:2",
 assert.equal(isNoiseStack(undefined, RODEO), false);
 assert.equal(isNoiseStack("", RODEO), false);
 assert.equal(isNoiseStack("Error: x", RODEO), false);
+
+// a message no code of Rodeo's gives, which came with no stack to tell it by: noise; anything else is kept
+assert.equal(isOutsideMessage("Object Not Found Matching Id:2, MethodName:update, ParamCount:4"), true);
+assert.equal(isOutsideMessage("Object not found"), false);
+assert.equal(isOutsideMessage("Opening failed: Object Not Found Matching Id:2, MethodName:update, ParamCount:4"), false);
 
 console.log("reportsNoise: all passed");

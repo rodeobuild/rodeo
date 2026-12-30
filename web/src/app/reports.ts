@@ -142,7 +142,13 @@ function install(): void {
 function ignored(message: string, err: unknown, stack: string | undefined): boolean {
   if (/ResizeObserver loop/i.test(message)) return true;
   if (message === "Script error." && !(err instanceof Error)) return true;
+  if (isOutsideMessage(message)) return true;
   return isNoiseStack(stack, location.origin);
+}
+
+/** An error whose words are in none of Rodeo's code or libraries: it came from a script something else put in the page. */
+export function isOutsideMessage(message: string): boolean {
+  return /^Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+$/.test(message.trim());
 }
 
 /** The frame locations in a stack: "url:line:col" in Chrome ("    at f (url:1:2)") and Safari or Firefox ("f@url:1:2"). */
