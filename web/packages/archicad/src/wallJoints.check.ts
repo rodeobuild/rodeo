@@ -154,7 +154,7 @@ function stage(what: string, walls: Record<string, unknown>[]): { walls: ReturnT
 // ---- against the files' own drawings ----------------------------------------------------------------------------------
 interface Hot { u: number; z: number; v: number }
 /** A corner pair a drawing keeps: at which end of which wall, the foot or the top of its joint, and whether a cut is there. */
-interface Kept { wall: number; end: 0 | 1; foot: boolean; z: number; key: string; is: (left: number, right: number) => boolean }
+interface Kept { wall: number; end: 0 | 1; foot: boolean; z: number; key: string; is: (left: number, right: number, faces?: readonly [number, number]) => boolean }
 const near = (p: number, q: number, by = 1e-3): boolean => Math.abs(p - q) < by;
 
 /**
@@ -188,6 +188,8 @@ function keptIn(list: readonly { i: number; h: Hot[] }[], flat: boolean, seen: r
     };
     const on = (p: Hot, q: Hot): boolean => near(p.u, q.u) && near(p.v, q.v);
     const own = square(h);
+    // and one drawn before the wall was moved up or down: it reaches past the wall's foot or top as they are now
+    if (h.some((p) => p.z < w.bottom - 1e-3 || p.z > w.top + 1e-3)) continue;
     // a view drawn before the wall was last changed
     if (![0, l].every((a) => [w.left, w.right].every((q) => own.some((p) => on(p, at(a, q)))))) continue;
     const joined = h.slice(from(h) + own.length);
@@ -197,8 +199,8 @@ function keptIn(list: readonly { i: number; h: Hot[] }[], flat: boolean, seen: r
       // (a few drawings keep them in another order: each pair must be level, and the other pair of its joint at another height)
       if (!near(p.z, q.z) || near(p.z, other.z)) continue;
       const middle = ((p.u + q.u) / 2 - at(0, (w.left + w.right) / 2).u) / slope, end = middle > l / 2 ? 1 : 0;
-      const is = (left: number, right: number): boolean => {
-        const a = at(end ? l - left : left, w.left), b = at(end ? l - right : right, w.right);
+      const is = (left: number, right: number, faces: readonly [number, number] = [w.left, w.right]): boolean => {
+        const a = at(end ? l - left : left, faces[0]), b = at(end ? l - right : right, faces[1]);
         return (on(a, p) && on(b, q)) || (on(a, q) && on(b, p));
       };
       out.push({ wall: i, end, foot: p.z < other.z, z: p.z, key: [i, end, p.z < other.z, p.z.toFixed(3), middle.toFixed(3), Math.abs((p.u - q.u) / slope).toFixed(3), flat].join(), is });
@@ -214,6 +216,16 @@ function sample(name: string, file: Uint8Array): void {
   const own = new Set(a.stories.map((s) => s.guid));
   const seen = jointWalls(walls, a.layers, (f) => levels.get(f), (w) => (w.floor && own.has(w.floor) ? levels.get(w.floor)! + w.bottomOffset : null));
   const cuts = wallJoints(seen);
+  // Some of a composite's drawings keep the joint between the walls without their finishes: its own corners where the
+  // finishes start, and a wall that stops at it run on through its finish to what is under it.
+  const bare = seen.map((s, i): JointWall => {
+    const w = walls[i]!, skins = w.structure === "composite" ? a.composites.find((c) => c.index === w.composite)?.skins : undefined;
+    if (!skins?.some((k) => k.kind !== "finish")) return s;
+    const from = skins.findIndex((k) => k.kind !== "finish"), to = skins.map((k) => k.kind !== "finish").lastIndexOf(true) + 1, inward = Math.sign(w.faces.insideBegin - w.faces.outside);
+    const at = (n: number): number => w.faces.outside + inward * skins.slice(0, n).reduce((sum, k) => sum + k.thickness, 0);
+    return { ...s, left: Math.max(at(from), at(to)), right: Math.min(at(from), at(to)) };
+  });
+  const bareCuts = wallJoints(bare);
   const views = new Map<string, { i: number; h: Hot[] }[]>();
   walls.forEach((w, i) => {
     if (!seen[i]!.group || seen[i]!.leans) return;
@@ -226,10 +238,12 @@ function sample(name: string, file: Uint8Array): void {
   });
   const kept = [...new Map([...views].flatMap(([view, list]) => keptIn(list, view.endsWith("flat"), seen)).map((k) => [k.key, k])).values()];
   // every cut that starts at the joint's foot, or stops at its top
-  const hit = kept.filter((k) => {
-    const here = cuts[k.wall]![k.end].filter((c) => (k.foot ? c.bottom < k.z + 1e-3 && c.top > k.z + 2e-3 : c.top > k.z - 1e-3 && c.bottom < k.z - 2e-3));
-    return here.length ? here.every((c) => k.is(c.left, c.right)) : k.is(0, 0);
-  }).length;
+  const has = (k: Kept, of: typeof cuts, faces: readonly JointWall[]): boolean => {
+    const here = of[k.wall]![k.end].filter((c) => (k.foot ? c.bottom < k.z + 1e-3 && c.top > k.z + 2e-3 : c.top > k.z - 1e-3 && c.bottom < k.z - 2e-3));
+    const at: [number, number] = [faces[k.wall]!.left, faces[k.wall]!.right];
+    return here.length ? here.every((c) => k.is(c.left, c.right, at)) : k.is(0, 0, at);
+  };
+  const hit = kept.filter((k) => has(k, cuts, seen) || has(k, bareCuts, bare)).length;
   check(hit >= 0.8 * kept.length, `${name}: ${hit} of ${kept.length} joined corner pairs are where the file's sections and elevations have them (square ends: ${kept.filter((k) => k.is(0, 0)).length}); ${cuts.filter((c) => c[0].length || c[1].length).length} of ${walls.length} walls cut`);
   // the walls as high as the file's own joints have them
   const byGuid = new Map(walls.map((w, i) => [w.guid, i]));
