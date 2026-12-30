@@ -160,6 +160,9 @@ const AXES_KEY = 7;
 const PLANE_MAPPING = 0;
 const UV_MAPPING = 5;
 const FIT_MAPPING = 6;
+/** the plug-in of two crossing pictures of a plant or person */
+const IMAGE_PROP = "Image Prop";
+const GLAZED = new Set(["Window", "Door"]);
 /** "TeMe" key holding u, v per vertex */
 const UV_KEY = 2;
 /** "TeMe" key holding each face's front and back texture part ids (two i32 per face) */
@@ -1892,7 +1895,20 @@ export function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | n
 /** True when a 3D polygon shows its parent's texture mapped to fit (an image prop's panel without a mapping of its own). */
 export function fitsParent(doc: Model, parent: Rec, r: Rec): boolean {
   const ttwr = tdmdRec(parent, "ttwr");
-  return ttwr !== null && tdmdInts(ttwr, MAPPING_KEY)[0] === FIT_MAPPING && textureOf(doc, parent, -1) > 0 && textureOf(doc, r, -1) < 0;
+  return ttwr !== null && tdmdInts(ttwr, MAPPING_KEY)[0] === FIT_MAPPING && showsParent(doc, parent, r);
+}
+
+/** True when `parent` has a texture and the 3D polygon `r` none of its own (an image prop's panel). */
+export function showsParent(doc: Model, parent: Rec, r: Rec): boolean {
+  return textureOf(doc, parent, -1) > 0 && textureOf(doc, r, -1) < 0;
+}
+
+/**
+ * True for an image prop's panel: it holds no texture of its own and shows the prop's picture once,
+ * whatever mapping the prop's own record says.
+ */
+export function isPropPanel(doc: Model, parent: Rec, r: Rec): boolean {
+  return parent.type === PLUGIN && doc.pluginName(parent) === IMAGE_PROP && showsParent(doc, parent, r);
 }
 
 /** Texture coordinates spreading the image once over a 3D polygon's triangles, across and up its own frame; null when it has none. */
@@ -2238,6 +2254,20 @@ export function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null
   return { o, x: e, y: [-nn[0], -nn[1], -nn[2]], z: cross(nn, e) };
 }
 
+/**
+ * A window or door draws its parts itself and leaves their texture record with no texture: each
+ * shows its class's (the glazing's glass), unless the object was given a texture of its own.
+ * Undefined for every other object.
+ */
+export function glazingTexture(doc: Model, r: Rec): number | undefined {
+  if (r.type !== EXTRUDE || ownTexture(r) !== null) return undefined;
+  let p = r.parent;
+  while (p && p.type !== PLUGIN) p = p.parent;
+  if (!p || (ownTexture(p) ?? TEXTURE_NONE) > TEXTURE_NONE || !GLAZED.has(doc.pluginName(p) ?? "")) return undefined;
+  const t = classTextureOf(doc, r);
+  return t > 0 ? t : undefined;
+}
+
 /** The object's own texture: a name index, TEXTURE_BY_CLASS for the class's, TEXTURE_NONE for none; null when it has no texture record. */
 export function ownTexture(r: Rec): number | null {
   return tdmdInt(r, "ttwr", TEXTURE_KEY);
@@ -2511,7 +2541,7 @@ function emit(ctx: Ctx, given: BodyGeometry, m: Xf, owner: Rec, topId: string): 
   }
   const look = ctx.look ?? owner;
   const a = ctx.doc.attrsOf(look);
-  const texture = g.texture ?? textureOf(ctx.doc, look, ctx.texture);
+  const texture = g.texture ?? textureOf(ctx.doc, look, glazingTexture(ctx.doc, look) ?? ctx.texture);
   const shade = ctx.shades.get(texture);
   // a texture cut out by a mask (a plant's leaves, an image prop) shows no outline
   const cutout = ctx.textures.get(texture)?.mask !== undefined;
@@ -2551,7 +2581,7 @@ export function opacityOf(a: Attributes | null, shade: Shade | undefined): numbe
 function treePiece(ctx: Ctx, g: BodyGeometry, m: Xf, owner: Rec, mirrored: boolean): ModelTreePiece | null {
   const look = ctx.look ?? owner;
   const a = ctx.doc.attrsOf(look);
-  const texture = g.texture ?? textureOf(ctx.doc, look, ctx.texture);
+  const texture = g.texture ?? textureOf(ctx.doc, look, glazingTexture(ctx.doc, look) ?? ctx.texture);
   const shade = ctx.shades.get(texture);
   const piece: ModelTreePiece = {
     classIndex: look.classIndex,
@@ -3085,7 +3115,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null, only?:
       if (g) noteBox(ctx, c, g.triangles);
       // a plane mapping and a part's own uvs follow the record's repeat flags; a fitted one spreads the image once
       const plane = g ? planeUvs(ctx, c, g.triangles) : null;
-      const fitted = g && !plane && fitsParent(ctx.doc, parent, c) ? fitUvs(c, g.triangles) : null;
+      const fitted = g && !plane && (fitsParent(ctx.doc, parent, c) || isPropPanel(ctx.doc, parent, c)) ? fitUvs(c, g.triangles) : null;
       const part = g && !plane && !fitted ? polyPartUvs(ctx, c, g.triangles) : null;
       const uvs = plane ?? fitted ?? part;
       const clamp = plane ? clampFields(overallPart(c)) : part ? clampFields(overallPart(ctx.look ?? c)) : {};

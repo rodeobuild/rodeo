@@ -670,10 +670,12 @@ fn fits_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
     if tdmd_ints(ttwr, MAPPING_KEY)?.first().copied() != Some(FIT_MAPPING) {
         return Ok(false);
     }
-    if texture_of(doc, parent, -1.0)? <= 0.0 {
-        return Ok(false);
-    }
-    Ok(texture_of(doc, r, -1.0)? < 0.0)
+    shows_parent(doc, parent, r)
+}
+
+/// showsParent: true when `parent` has a texture and `r` none of its own.
+fn shows_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
+    Ok(texture_of(doc, parent, -1.0)? > 0.0 && texture_of(doc, r, -1.0)? < 0.0)
 }
 
 /// fitUvs: texture coordinates spreading the image once over a 3D polygon's triangles, across and up its own frame; None when it has none.
@@ -1404,6 +1406,14 @@ pub fn walk_note_box(ctx: &mut Ctx, tris: &[f64]) {
 }
 
 /// textureOf(doc, r, inherited).
+pub fn walk_own_texture(r: &SRec) -> Option<f64> {
+    own_texture(r)
+}
+
+pub fn walk_class_texture_of(doc: &Doc, r: &SRec) -> Result<f64, String> {
+    class_texture_of(doc, r)
+}
+
 pub fn walk_texture_of(doc: &Doc, r: &SRec, inherited: f64) -> Result<f64, String> {
     texture_of(doc, r, inherited)
 }
@@ -1411,6 +1421,10 @@ pub fn walk_texture_of(doc: &Doc, r: &SRec, inherited: f64) -> Result<f64, Strin
 /// fitsParent(doc, parent, r).
 pub fn walk_fits_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
     fits_parent(doc, parent, r)
+}
+
+pub fn walk_shows_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
+    shows_parent(doc, parent, r)
 }
 
 /// planeUvs(ctx, r, tris).

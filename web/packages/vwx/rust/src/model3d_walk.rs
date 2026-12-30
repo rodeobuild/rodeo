@@ -53,6 +53,8 @@ type Xf = [f64; 12];
 const IDENTITY: Xf = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
 const DEFAULT_COLOR: &str = "#d8d4cc";
 const SITE_MODEL: &str = "DTM6";
+/// the plug-in of two crossing pictures of a plant or person
+const IMAGE_PROP: &str = "Image Prop";
 const MAX_SYMBOL_DEPTH: f64 = 12.0;
 /// how deep the walk nests before the TypeScript takes the drawing (its own recursion is far deeper)
 const NEST_LIMIT: usize = 256;
@@ -693,6 +695,28 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         self.st.look_idx.unwrap_or(owner_idx)
     }
 
+    /// glazingTexture: a window's or door's part with a texture record holding none shows its class's.
+    fn glazing_texture(&self, i: usize, r: &SRec) -> R<Option<f64>> {
+        if r.ty != EXTRUDE || tex::walk_own_texture(r).is_some() {
+            return Ok(None);
+        }
+        let mut p = self.doc.tree.parent_of(i);
+        while let Some(q) = p {
+            let rec = self.rec(q)?;
+            if rec.ty != PLUGIN {
+                p = self.doc.tree.parent_of(q);
+                continue;
+            }
+            let name = self.doc.plugin_name(q)?;
+            if tex::walk_own_texture(rec).unwrap_or(0.0) > 0.0 || !matches!(name.as_deref(), Some("Window" | "Door")) {
+                return Ok(None);
+            }
+            let t = tex::walk_class_texture_of(self.tc.doc_ref(), r)?;
+            return Ok((t > 0.0).then_some(t));
+        }
+        Ok(None)
+    }
+
     /// Sets the textures' box flag for the record about to be measured (ctx.boxOf.rec === c).
     fn set_own(&mut self, cidx: usize) {
         let own = self.box_rec == Some(cidx);
@@ -901,7 +925,10 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             let a: Option<Pen> = self.doc.attrs_of(look_idx)?;
             let texture = match g.texture {
                 Some(t) => t,
-                None => tex::walk_texture_of(self.tc.doc_ref(), look, self.tc.texture())?,
+                None => {
+                    let inherited = self.glazing_texture(look_idx, look)?.unwrap_or_else(|| self.tc.texture());
+                    tex::walk_texture_of(self.tc.doc_ref(), look, inherited)?
+                }
             };
             let key = key_of(texture);
             let shade = key.and_then(|k| self.res.shades.get(&k));
@@ -1228,7 +1255,18 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     tex::walk_note_box(&mut self.tc, &triangles);
                     // a plane mapping and a part's own uvs follow the record's repeat flags; a fitted one spreads the image once
                     let plane = tex::walk_plane_uvs(&self.tc, c, &triangles)?;
-                    let fitted = if plane.is_none() && tex::walk_fits_parent(self.tc.doc_ref(), parent, c)? { tex::walk_fit_uvs(c, &triangles)? } else { None };
+                    // an image prop's panels hold no texture of their own: each shows the prop's picture once
+                    let prop = plane.is_none()
+                        && parent.ty == PLUGIN
+                        && match parent_idx {
+                            Some(p) => self.doc.plugin_name(p)?.as_deref() == Some(IMAGE_PROP),
+                            None => false,
+                        };
+                    let fitted = if plane.is_none() && (tex::walk_fits_parent(self.tc.doc_ref(), parent, c)? || (prop && tex::walk_shows_parent(self.tc.doc_ref(), parent, c)?)) {
+                        tex::walk_fit_uvs(c, &triangles)?
+                    } else {
+                        None
+                    };
                     let part = if plane.is_none() && fitted.is_none() {
                         self.set_own(cidx);
                         tex::walk_poly_part_uvs(&mut self.tc, c, &triangles)?
@@ -1467,7 +1505,10 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         let a: Option<Pen> = self.doc.attrs_of(look_idx)?;
         let texture = match g.texture {
             Some(t) => t,
-            None => tex::walk_texture_of(self.tc.doc_ref(), look, self.tc.texture())?,
+            None => {
+                    let inherited = self.glazing_texture(look_idx, look)?.unwrap_or_else(|| self.tc.texture());
+                    tex::walk_texture_of(self.tc.doc_ref(), look, inherited)?
+                }
         };
         let shade = key_of(texture).and_then(|k| self.res.shades.get(&k));
         let color = match shade.and_then(|s| s.color.clone()) {

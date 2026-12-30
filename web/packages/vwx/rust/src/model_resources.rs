@@ -188,9 +188,12 @@ pub(crate) fn images_at<'a>(tree: &Tree<'a, '_>, i: usize, names: &crate::fast_m
             shader
         };
         if tree.ty(c) == SHADER_IMAGE {
-            let transparency = name.to_ascii_lowercase().contains("transparen");
+            let lower = name.to_ascii_lowercase();
+            let transparency = lower.contains("transparen");
+            // a bump or reflectivity shader's image is a height or gloss map, not the picture
+            let map = lower.contains("bump") || lower.contains("reflectivity");
             for &g in tree.children(c) {
-                let taken = if transparency { mask.is_some() } else { image.is_some() };
+                let taken = if transparency { mask.is_some() } else { map || image.is_some() };
                 if tree.ty(g) != PREVIEW || taken {
                     continue;
                 }

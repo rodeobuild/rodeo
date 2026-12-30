@@ -318,8 +318,8 @@ export function pictureImage(r: Rec): { bytes: Uint8Array; mime: string; width: 
 type Embedded = { bytes: Uint8Array; mime: string };
 
 /**
- * The images a texture's shaders hold: the one it shows (the first not a transparency shader's,
- * usually the colour shader's) and its transparency mask, when it has one.
+ * The images a texture's shaders hold: the one it shows (the colour shader's: a transparency,
+ * bump or reflectivity shader's image is not the picture) and its transparency mask, when it has one.
  */
 function textureImages(r: Rec, names: ReadonlyMap<number, string>): { image: Embedded | null; mask: Embedded | null } {
   let image: Embedded | null = null;
@@ -330,8 +330,10 @@ function textureImages(r: Rec, names: ReadonlyMap<number, string>): { image: Emb
     const name = c.type === RECORD_TYPE && c.data.length >= RECORD_FORMAT + 2 ? (names.get(u16(c.data, RECORD_FORMAT)) ?? "") : shader;
     if (c.type === SHADER_IMAGE_TYPE) {
       const transparency = /transparen/i.test(name);
+      // a bump or reflectivity shader's image is a height or gloss map, not the picture
+      const map = /bump|reflectivity/i.test(name);
       for (const g of c.children) {
-        if (g.type !== PREVIEW_TYPE || (transparency ? mask : image)) continue;
+        if (g.type !== PREVIEW_TYPE || (transparency ? mask : map || image)) continue;
         const img = embeddedImage(g);
         if (img && transparency) mask = img;
         else if (img) image = img;
