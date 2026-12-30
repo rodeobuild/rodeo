@@ -110,6 +110,19 @@ export interface ClipboardData {
    * in ways not all known yet, so they paste back into it only.
    */
   readonly drawing?: string;
+  /**
+   * The data record formats the copied records name: a paste into another drawing makes the ones it
+   * lacks, so objects keep their data, and one with the same name and other fields takes the values
+   * of the fields both have. `off` and `type` are where and how a record holds the field.
+   */
+  readonly formats?: readonly ClipboardFormat[];
+  /** a symbol definition's own data records (copySymbol), which an instance starts with when it is placed */
+  readonly attached?: readonly { readonly data: string; readonly format: string }[];
+}
+
+export interface ClipboardFormat {
+  readonly name: string;
+  readonly fields: readonly { readonly name: string; readonly kind: FieldKind; readonly type: number; readonly off: number; readonly value: RecordValue }[];
 }
 
 /**
@@ -2691,7 +2704,10 @@ export interface EditSession {
    * the layer it was copied from; returns the new top-level ids
    */
   pasteObjects(layerId: string, data: ClipboardData, dx?: number, dy?: number): string[];
-  /** place an instance of symbol definition `symbol` with its insertion point at `at`, at the layer's elevation; returns its id */
+  /**
+   * place an instance of symbol definition `symbol` with its insertion point at `at`, at the layer's elevation, with a
+   * copy of each data record attached to the definition, as Vectorworks places one; returns its id
+   */
   insertSymbol(layerId: string, symbol: number, at: Pt, classIndex?: number): string;
   /** make symbol instances show another definition, keeping their placement */
   replaceSymbol(ids: string[], symbol: number): void;

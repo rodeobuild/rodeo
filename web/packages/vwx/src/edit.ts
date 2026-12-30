@@ -138,7 +138,7 @@ import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
-import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
+import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, newFieldsProblem, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, filterRecsIf, filterRecsOfType, findRecIf, findRecOfType, keepClosed, newGuid } from "./records.ts";
 import { offsetSense } from "./vwxDimension.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64s, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
@@ -220,6 +220,7 @@ import type {
   ChangeEvent,
   ChangeKind,
   ClipboardData,
+  ClipboardFormat,
   DropShadow,
   EditSession,
   FillMapping,
@@ -4747,8 +4748,28 @@ export class Session implements EditSession {
     p.insert(slotAt, recs);
     this.refitGroups(p, [], new Map([[layer, [d]]]));
     const id = recOfData(d).guid;
-    this.commit(p, "objects", [id]);
-    return id;
+    // a placed symbol starts with its definition's data records, at the values they have there, as Vectorworks places one
+    const records = this.dataRecordsOf(this.doc.symbols.get(symbol)!);
+    if (!records.length) {
+      this.commit(p, "objects", [id]);
+      return id;
+    }
+    return this.batch(() => {
+      this.commit(p, "objects", [id]);
+      const more = this.plan();
+      this.addAuxes(
+        more,
+        this.object(id),
+        records.map((c) => this.newAux(RECORD, c.data.subarray(0x50))),
+      );
+      this.commit(more, "objects", [id]);
+      return id;
+    });
+  }
+
+  /** The data records attached to an object or a symbol definition (a plug-in's parameters aren't one). */
+  private dataRecordsOf(r: Rec): Rec[] {
+    return r.children.filter((c) => c.type === RECORD && this.doc.formatDef(recordFormat(c.data))?.parametric === false);
   }
 
   replaceSymbol(ids: string[], symbol: number): void {
@@ -7879,7 +7900,84 @@ export class Session implements EditSession {
         i++;
       }
     }
-    return { format: CLIPBOARD_FORMAT, records, bbox: box, drawing: this.drawing };
+    const formats = this.formatsOf(new Set(records.flatMap((r) => (r.format === undefined ? [] : [r.format]))));
+    return { format: CLIPBOARD_FORMAT, records, bbox: box, drawing: this.drawing, ...(formats.length ? { formats } : {}) };
+  }
+
+  /** The data record formats with these names, as a copy carries them (ClipboardData.formats): fields Rodeo can make in another drawing. */
+  private formatsOf(names: ReadonlySet<string>): ClipboardFormat[] {
+    if (!names.size) return [];
+    return this.doc.recordFormats().flatMap((f): ClipboardFormat[] => {
+      if (!names.has(f.name)) return [];
+      const defs = this.doc.formatDef(f.format)?.fields;
+      const values = this.doc.recordFormatFields(f.format);
+      if (!defs || !values || newFieldsProblem(values)) return [];
+      return [{ name: f.name, fields: values.map((v, i) => ({ name: v.name, kind: v.kind, type: defs[i].type, off: defs[i].off, value: v.value })) }];
+    });
+  }
+
+  /**
+   * Before a paste from another drawing (record formats go by name): makes the data record formats this drawing lacks, as
+   * addClassesFor makes the classes. One whose name this drawing gives something else is left, and its records stay out.
+   */
+  private addFormatsFor(data: ClipboardData): void {
+    if (data.drawing === this.drawing) return;
+    const formats = readClipboardFormats(data);
+    if (!formats.length) return;
+    const taken = new Set([...this.doc.names.values(), ...this.doc.layerRecs.map((l) => this.doc.layerName(l))]);
+    for (const f of formats) {
+      if (taken.has(f.name)) continue;
+      try {
+        this.createRecordFormat(f.name, f.fields.map(({ name, kind, value }) => ({ name, kind, value })));
+      } catch {
+        // no list to keep it in, or a name that can't be used: the records stay out
+      }
+    }
+  }
+
+  /**
+   * A data record copied from another drawing as this drawing's format of the same name holds it: the bytes as they are when
+   * both keep the same kinds of field in the same places, else this format's defaults with the values of the fields both have.
+   */
+  private recordForFormat(d: Uint8Array, from: ClipboardFormat | undefined, format: number): Uint8Array {
+    const to = this.doc.formatDef(format);
+    if (from && to && !to.parametric && !(from.fields.length === to.fields.length && from.fields.every((f, i) => f.off === to.fields[i].off && f.kind === to.fields[i].kind))) {
+      const defaults = this.doc.formatRecs.get(format)?.children.find((c) => c.type === RECORD);
+      const values = readValues(d, { parametric: false, fields: from.fields.map((f) => ({ ...f })) });
+      if (defaults && values) {
+        const kinds = new Map(to.fields.map((f) => [f.name, f.kind]));
+        const both = Object.fromEntries(values.flatMap((v) => (kinds.get(v.name) === v.kind ? [[v.name, v.value]] : [])));
+        d = writeValues(concat([d.subarray(0, 0x50), defaults.data.subarray(0x50)]), to, both);
+        setU64(d, 0, BigInt(d.length));
+      }
+    }
+    setU16(d, 0x50, format);
+    return d;
+  }
+
+  /** Gives a symbol definition the data records a copied one had (ClipboardData.attached), in place of its own of the same format. */
+  private attachToSymbol(index: number, data: ClipboardData): void {
+    if (!data.attached?.length) return;
+    const own = new Map(this.doc.recordFormats().map((f) => [f.name, f.format]));
+    const formats = new Map(readClipboardFormats(data).map((f) => [f.name, f]));
+    const p = this.plan();
+    const def = this.doc.symbols.get(index)!;
+    const fresh: Uint8Array[] = [];
+    let changed = false;
+    for (const a of data.attached) {
+      const format = own.get(a.format);
+      if (format === undefined) continue;
+      const bytes = fromBase64(a.data);
+      if (bytes.length < 0x54 || bytes[0x19] !== RECORD) throw new Error("clipboard data is damaged");
+      const body = this.recordForFormat(bytes, formats.get(a.format), format).subarray(0x50);
+      const had = def.children.find((c) => c.type === RECORD && recordFormat(c.data) === format);
+      if (had) p.set(had.index, concat([p.cur(had.index).subarray(0, 0x50), body]));
+      else fresh.push(this.newAux(RECORD, body));
+      changed = true;
+    }
+    if (!changed) return;
+    this.addAuxes(p, def, fresh, DROP_SHADOW);
+    this.commit(p, "all", []);
   }
 
   pasteObjects(layerId: string, data: ClipboardData, dx = 0, dy = 0): string[] {
@@ -7887,6 +7985,7 @@ export class Session implements EditSession {
     this.container(layerId);
     return this.batch(() => {
       this.addClassesFor(data);
+      this.addFormatsFor(data);
       // found after the classes are made, which moves the records after them
       const into = this.container(layerId);
       const ids = this.pasteAt(this.slot(into), data, dx, dy, into);
@@ -7957,6 +8056,7 @@ export class Session implements EditSession {
     };
     // plug-ins' parameter formats among them
     const formats = new Map(this.doc.recs.flatMap((r) => (r.type === RECORD_FORMAT && r.nameIndex ? [[this.doc.names.get(r.nameIndex) ?? "", r.nameIndex] as const] : [])));
+    const copied = new Map(readClipboardFormats(data).map((f) => [f.name, f]));
     const refs = this.refTables();
     const textures = new Map(this.doc.resources().filter((r) => r.kind === "texture").map((r) => [r.name, r.index]));
     const p = this.plan();
@@ -7994,7 +8094,7 @@ export class Session implements EditSession {
         if (copies[i][0x19] === BODY && g.parent >= 0 && !items[g.parent].held && BODY_IN_PARENT.has(items[g.parent].data[0x19])) {
           moveBodyPoints(copies[i], translation(dx, dy));
         }
-        if (g.format !== undefined) setU16(copies[i], 0x50, formats.get(g.format)!);
+        if (g.format !== undefined) copies[i] = this.recordForFormat(copies[i], here ? undefined : copied.get(g.format), formats.get(g.format)!);
         // a camera's eye and look-to point go with it (carryCamera)
         const up = g.parent >= 0 ? items[g.parent] : undefined;
         if (g.format === CAMERA_PLUGIN && up?.object && !up.held && up.data[0x19] === PLUGIN) {
@@ -8209,7 +8309,15 @@ export class Session implements EditSession {
     const k = auxCount(def);
     const parts = objectChildren(def).filter((c) => !(c.type === 11 && def.children.indexOf(c) < k && !objectChildren(c).length));
     if (!parts.length) throw new Error("the symbol's definition is empty");
-    return this.clipboardOf(parts);
+    const data = this.clipboardOf(parts);
+    const attached = this.dataRecordsOf(def).map((c) => {
+      const d = c.data.slice();
+      setU64(d, 0, BigInt(d.length));
+      return { data: toBase64(d), format: this.doc.names.get(recordFormat(d)) ?? "" };
+    });
+    if (!attached.length) return data;
+    const formats = this.formatsOf(new Set([...(data.formats ?? []).map((f) => f.name), ...attached.map((a) => a.format)]));
+    return { ...data, attached, ...(formats.length ? { formats } : {}) };
   }
 
   importSymbol(name: string, data: ClipboardData): number {
@@ -8220,6 +8328,7 @@ export class Session implements EditSession {
     this.checkName(name);
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
     this.addClassesFor(data);
+    this.addFormatsFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
     if (findRecOfType(this.doc.recChunks, 54) === undefined) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
@@ -8236,6 +8345,7 @@ export class Session implements EditSession {
     const def = this.doc.symbols.get(index);
     if (!def) throw new Error("the new symbol could not be found");
     this.pasteAt(this.slot(def), data, 0, 0, def);
+    this.attachToSymbol(index, data);
     return index;
   }
 
@@ -8245,6 +8355,7 @@ export class Session implements EditSession {
     // one step with the classes a paste from another drawing makes (addClassesFor), which come first
     this.batch(() => {
       this.addClassesFor(data);
+      this.addFormatsFor(data);
       const def = this.doc.symbols.get(index)!;
       const k = auxCount(def);
       // its objects, and the drawing in the groups among its aux records (those groups stay, emptied)
@@ -8258,6 +8369,7 @@ export class Session implements EditSession {
         }
         return old;
       });
+      this.attachToSymbol(index, data);
     });
   }
 
@@ -10212,6 +10324,18 @@ export function readClipboard(data: ClipboardData, drawing: string): PasteItem[]
     });
   }
   return items;
+}
+
+/** The record formats a copy carries, checked as readClipboard checks its records; the ones that can't be made here left out. */
+export function readClipboardFormats(data: ClipboardData): readonly ClipboardFormat[] {
+  const list: unknown = data.formats;
+  if (!Array.isArray(list)) return [];
+  const place = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffff;
+  return (list as ClipboardFormat[]).filter((f) => {
+    if (typeof f?.name !== "string" || !f.name || !Array.isArray(f.fields)) return false;
+    if (!f.fields.every((x) => typeof x?.name === "string" && typeof x.kind === "string" && place(x.type) && place(x.off))) return false;
+    return newFieldsProblem(f.fields) === null;
+  });
 }
 
 const EXTRUDE = 24;

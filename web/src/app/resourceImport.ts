@@ -146,6 +146,7 @@ function symbolOrder(roots: readonly Item[], byName: ReadonlyMap<string, Item>, 
 function importDependencies(session: EditSession, from: EditSession, contents: readonly ClipboardData[]): void {
   const src = from.doc;
   const records = contents.flatMap((c) => c.records);
+  const attached = contents.flatMap((c) => c.attached ?? []);
   const want = (key: "className" | "lineType" | "fill" | "textStyle" | "format"): Set<string> => new Set(records.flatMap((r) => (r[key] ? [r[key]!] : [])));
   const doc = (): VwxDocument => session.doc;
   const taken = (name: string): boolean => {
@@ -178,7 +179,7 @@ function importDependencies(session: EditSession, from: EditSession, contents: r
     session.createTextStyle(name, { font, points: def.points, hAlign: def.hAlign, vAlign: def.vAlign }, textStylePreviews(doc(), font));
   }
   const formats = new Map(src.recordFormats().map((f) => [f.name, f.format]));
-  for (const name of want("format")) {
+  for (const name of new Set([...want("format"), ...attached.map((a) => a.format)])) {
     const format = formats.get(name);
     const fields = format === undefined ? null : src.recordFormatFields(format);
     if (!fields || taken(name)) continue;
