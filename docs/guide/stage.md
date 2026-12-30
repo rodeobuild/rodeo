@@ -33,7 +33,7 @@ These tools are in the **Stage** group, and the commands in the Stage › Event 
 
 Click to place a deck (its middle on the point) or steps or a ramp (the middle of their top on the point), a press dragged turning them.
 
-- **Stage Deck**: rectangular or round decks with railings on the sides chosen and their legs at the Reference Spacing.
+- **Stage Deck**: rectangular or round decks with railings on the sides chosen and their legs at the Reference Spacing. A deck is an object with its own settings in Object Info (shape, size, structure, legs, railings, Stage Height and Top Thickness), and its plan and 3D (a block, or the top on its legs) are drawn again when one changes. The Mode bar sets where the click goes: **Centre** (the middle of the deck), **Corner** (its front-left corner) or **Edge Middle** (the middle of its front edge). **Click** places it on one click, its front toward the drag; **Click and Rotate** places it on the first click and turns it toward the pointer with the second.
 - **Stage Plug**: click a plug's outline.
 - **Stage Steps**: treads, stringers, railings and an UP or DN arrow.
 - **Stage Ramp**: a ramp's run from its rise and pitch.
@@ -44,7 +44,7 @@ Plain objects in plan, grouped.
 ### Soft Goods, Television, Video Screen and LED Screen
 
 - **Soft Goods**: click a path for a pleated curtain or border (its opening, pipe, track and drape breaks) or a pipe-and-drape run on uprights and base plates.
-- **Television**, **Video Screen** and **LED Screen**: click to place a television, a screen with its frame, support and projector, or a row of LED modules on their base structure, a press dragged turning them to face the pointer, with the coverage zone viewers can see a screen from.
+- **Television**, **Video Screen** and **LED Screen**: click to place a television, a screen with its frame, support and projector, or a row of LED modules on their base structure, a press dragged turning them to face the pointer, with the coverage zone viewers can see a screen from. An LED Screen is a video wall object: its module shape, width, count and base structure are in Object Info, its box runs from the Bottom Height up its Height (the 16:9 height of its Array Width when placed), and its plan and 3D are drawn again when one changes. Create Screen's LED module array is made the same way.
 
 Plain objects in plan, grouped.
 

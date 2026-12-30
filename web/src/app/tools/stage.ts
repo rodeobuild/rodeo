@@ -3,19 +3,21 @@
 // objects draw in Top/Plan, as plain 2D objects grouped in the active class. Their heights,
 // thicknesses, trims, casters, colours, labels and 3D aren't drawn.
 //
-// Stage Deck, Stage Steps and Stage Ramp take a click, or a press dragged to turn them (Shift in
-// 15° steps): a deck with its middle on the point, its front toward the drag; steps or a ramp with
-// the middle of their top (where they meet the stage) on the point, coming down toward the drag.
-// A click alone faces them down the screen. Stage Plug and Rope and Stanchion click a path as
+// A Stage Deck is a Rodeo plug-in object instead (stageObjects.ts): its parameters are in Object Info,
+// and its plan and 3D are drawn again when one changes. Its Mode bar gives the insertion point (Centre,
+// Corner or Edge Middle: the front-left corner or the middle of the front edge, the front toward the
+// drag), and Click or Click and Rotate: the second click turns the deck toward the pointer.
+//
+// Stage Steps and Stage Ramp take a click, or a press dragged to turn them (Shift in 15° steps): steps
+// or a ramp with the middle of their top (where they meet the stage) on the point, coming down toward
+// the drag. A click alone faces them down the screen. Stage Plug and Rope and Stanchion click a path as
 // Railing/Fence does: a plug's outline (closed even when ended open), a barrier's line.
 //
 // Legs and inside stringers stand out of sight under a deck or steps: they're drawn in the
 // drawing's first dashed line type, and left out in a drawing without one (a deck-only
 // structure's legs are loci, and Hide Deck shows a braced deck's legs and braces plainly).
 
-import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "@rodeo.build/stage/detailShapes";
-import { startStageWasm } from "../stageWasm.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import {
   MAX_LEGS,
   RAIL_WIDTH,
@@ -41,11 +43,13 @@ import {
   type StringerType,
   type TravelArrow,
 } from "@rodeo.build/stage/stageShapes";
+import { attempt, setEditGroup } from "../commands.ts";
 import { store } from "../state.ts";
+import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
-import { placedDrawing } from "./circulation.ts";
+import type { ToolModes } from "../tools.ts";
 import { freeName, layerScale, PlaceTool, type Part } from "./detailing.ts";
-import { markerParts } from "./markers.ts";
+import { addStageDeck, stageParts, type DeckSettings } from "./stageObjects.ts";
 import { PathTool } from "./paths.ts";
 
 /** the UP or DN by steps' and ramps' arrows, on paper, mm */
@@ -113,22 +117,6 @@ const ENDS: Options<EndStanchions> = [
   { value: "none", label: "None" },
 ];
 
-/** A stage plan's parts placed at `at`, turned by `angle`: what shows, what's out of sight under it (dashed, or left out without a dashed line type), and its loci. */
-function stageParts(plan: StagePlan, at: Pt, angle: number): Part[] {
-  startStageWasm();
-  const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
-  const place = (pts: readonly Pt[]): Pt[] => placed(pts, at, angle);
-  const hidden = (pts: Pt[]): Part => {
-    const shape: NewShape = pts.length > 2 ? { kind: "polygon", points: place(pts), closed: true } : { kind: "polyline", points: place(pts), closed: false };
-    return { shape, attrs: { lineStyle: dashed!.style } };
-  };
-  return [
-    ...markerParts(placedDrawing(plan, at, angle)),
-    ...(dashed ? plan.hidden.map(hidden) : []),
-    ...plan.loci.map((p): Part => ({ kind: "locus", at: place([p])[0] })),
-  ];
-}
-
 const HIDDEN_NOTE = "Legs and inside stringers use the first dashed line type, or are left out.";
 
 const legFields = (l: Legs): PrefField[] => [
@@ -156,15 +144,32 @@ const arrowFields = (arrow: TravelArrow, size: number): PrefField[] => [
   { kind: "length", key: "arrowSize", label: "Arrow Size", value: size },
 ];
 
+/** Where a deck's insertion point is: its middle, its front-left corner, or the middle of its front edge (its front is its own −y). */
+const INSERTIONS: Options<"centre" | "corner" | "edge"> = [
+  { value: "centre", label: "Centre" },
+  { value: "corner", label: "Corner" },
+  { value: "edge", label: "Edge Middle" },
+];
+/** a click places a deck, a press dragged turning it (Click and Drag); or the second click turns it (Click and Rotate) */
+const PLACEMENTS: Options<"click" | "rotate"> = [
+  { value: "click", label: "Click" },
+  { value: "rotate", label: "Click and Rotate" },
+];
+
+/** A deck's insertion point, in its own frame from its middle (the origin), for the plan's outline. */
+function anchorOf(plan: StagePlan, insertion: "centre" | "corner" | "edge"): Pt {
+  if (insertion === "centre") return { x: 0, y: 0 };
+  const pts = plan.outlines.flat();
+  const x0 = Math.min(...pts.map((p) => p.x));
+  const x1 = Math.max(...pts.map((p) => p.x));
+  const y0 = Math.min(...pts.map((p) => p.y));
+  return insertion === "corner" ? { x: x0, y: y0 } : { x: (x0 + x1) / 2, y: y0 };
+}
+
 export class StageDeckTool extends PlaceTool {
   readonly id = "stagedeck";
   readonly cursor = "crosshair";
   protected readonly label = "Stage Deck";
-
-  /** Drawn as plain 2D objects: its name is what says what it is. */
-  protected objectName(): string {
-    return freeName(this.label);
-  }
 
   protected readonly clickAngle = -FACING;
   private d: StageDeck = {
@@ -180,6 +185,29 @@ export class StageDeckTool extends PlaceTool {
     spacing: 1220,
     hideDeck: false,
   };
+  /** the deck's stage height and top thickness, mm: its 3D */
+  private height = 600;
+  private top = 20;
+  private insertion: "centre" | "corner" | "edge" = "centre";
+  private placement: "click" | "rotate" = "click";
+
+  modes(): readonly ToolModes[] {
+    return [
+      { label: "Insertion", options: INSERTIONS.map((m, i) => ({ id: m.value, label: m.label, key: String(i + 1) })), active: this.insertion },
+      { label: "Placement", options: PLACEMENTS.map((m, i) => ({ id: m.value, label: m.label, key: String(i + 1 + INSERTIONS.length) })), active: this.placement },
+    ];
+  }
+
+  setMode(id: string): void {
+    const insertion = INSERTIONS.find((m) => m.value === id);
+    if (insertion) this.insertion = insertion.value;
+    const placement = PLACEMENTS.find((m) => m.value === id);
+    if (placement) this.placement = placement.value;
+  }
+
+  protected override clickThenTurn(): boolean {
+    return this.placement === "rotate";
+  }
 
   async preferences(): Promise<void> {
     const d = this.d;
@@ -202,6 +230,8 @@ export class StageDeckTool extends PlaceTool {
         { kind: "length", key: "radius", label: "Radius", value: d.radius },
         { kind: "number", key: "sweep", label: "Sweep Angle", value: d.sweep, min: 1, max: 360, unit: "°" },
         { kind: "choice", key: "structure", label: "Structure", value: d.structure, options: DECK_STRUCTURES },
+        { kind: "length", key: "height", label: "Stage Height", value: this.height },
+        { kind: "length", key: "top", label: "Top Thickness", value: this.top },
         { kind: "check", key: "hideDeck", label: "Hide Deck (Legs-Braced)", value: d.hideDeck },
         ...legFields(d),
         rail("rail0", "Front / Start Radius Railing", 0),
@@ -209,11 +239,13 @@ export class StageDeckTool extends PlaceTool {
         rail("rail2", "Back / End Radius Railing", 2),
         rail("rail3", "Left Railing", 3),
       ],
-      `The deck's middle goes on the click, its front toward the drag (down the screen for a click). A round deck sweeps its angle about its centre, centred on its front. A rectangular deck's railings are its front, right, back and left; a round one's its start radius, arc and end radius. Legs stand half a diameter in from the edge, at the corners and evenly between no further apart than the Reference Spacing, then on a grid that far apart inside; up to ${MAX_LEGS}. A deck-only structure marks them with loci. ${HIDDEN_NOTE} Railings run inside each side: a top rail ${RAIL_WIDTH} mm wide from above (hiding a toe board under it), a toe board alone ${TOE_THICKNESS} mm.`,
+      `The deck is a Rodeo stage deck object: its parameters are in Object Info, and Object Info's changes draw it again. Its Mode bar sets the insertion point (Centre, or the front-left Corner, or the Edge Middle of its front), which goes on the click, its front toward the drag (down the screen for a click); Click and Rotate places it on one click and turns it on the next. A round deck sweeps its angle about its centre, centred on its front. A rectangular deck's railings are its front, right, back and left; a round one's its start radius, arc and end radius. Legs stand half a diameter in from the edge, at the corners and evenly between no further apart than the Reference Spacing, then on a grid that far apart inside; up to ${MAX_LEGS}. A deck-only structure marks them with loci. ${HIDDEN_NOTE} Railings run inside each side: a top rail ${RAIL_WIDTH} mm wide from above (hiding a toe board under it), a toe board alone ${TOE_THICKNESS} mm. Its 3D is a block from the floor to the Stage Height, or its top on its legs.`,
     );
     if (!v) return;
     const shape = v.choice("shape") === "round" ? "round" : "rect";
     const structure = pick(DECK_STRUCTURES, v.choice("structure"), "simple");
+    this.height = v.num("height");
+    this.top = v.num("top");
     this.d = {
       ...legsFrom(v, structure, v.flag("hideDeck")),
       shape,
@@ -226,12 +258,41 @@ export class StageDeckTool extends PlaceTool {
   }
 
   hint(): string {
-    return `${super.hint()} · the deck's middle on the point, its front toward the drag`;
+    const label = INSERTIONS.find((m) => m.value === this.insertion)!.label;
+    return `${super.hint()} · ${label}`;
+  }
+
+  private settings(): DeckSettings {
+    return { ...this.d, height: this.height, top: this.top };
+  }
+
+  /** The deck's middle for a click at `click` turned `turn` (before its own quarter turn): the insertion point's offset, turned with it, comes off the click. */
+  private centreAt(click: Pt, turn: number, plan: StagePlan): Pt {
+    const a = anchorOf(plan, this.insertion);
+    const t = turn + FACING;
+    const [c, s] = [Math.cos(t), Math.sin(t)];
+    return { x: click.x - (a.x * c - a.y * s), y: click.y - (a.x * s + a.y * c) };
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
     const plan = stageDeck(this.d);
-    return typeof plan === "string" ? null : stageParts(plan, at, angle + FACING);
+    return typeof plan === "string" ? null : stageParts(plan, this.centreAt(at, angle, plan), angle + FACING);
+  }
+
+  /** Adds the deck as a Rodeo stage deck object (its parameters, its drawing and 3D), named as the next free Stage Deck name. */
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    const layerId = store.activeLayerId;
+    if (!placing || !layerId) return;
+    const plan = stageDeck(this.d);
+    if (typeof plan === "string") {
+      toast(plan, "info");
+      return;
+    }
+    const centre = this.centreAt(placing.at, placing.angle, plan);
+    const d = this.settings();
+    const r = attempt(this.label, (s) => s.batch(() => addStageDeck(s, layerId, centre, placing.angle + FACING, d, freeName(this.label))));
+    if (r) setEditGroup(null, [r.value]);
   }
 
   protected refusal(): string {

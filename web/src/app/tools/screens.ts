@@ -12,20 +12,24 @@
 // shadow thrown from its front.
 // Centre lines and a curtain's open stretch are drawn in the drawing's first dashed line type, and
 // left out in a drawing without one; coverage zones are drawn unfilled.
+//
+// An LED Screen is a Rodeo video wall object (stageObjects.ts): its parameters are in Object Info, and
+// its plan and 3D box (from the Bottom Height up the Height) are drawn again when one changes.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { placed } from "@rodeo.build/stage/detailShapes";
 import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "@rodeo.build/building/mepShapes";
 import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "@rodeo.build/stage/screenShapes";
 import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "@rodeo.build/stage/softGoodsShapes";
+import { attempt, setEditGroup } from "../commands.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { startBuildingWasm } from "../buildingWasm.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
-import { placedDrawing } from "./circulation.ts";
-import { PlaceTool, type Part } from "./detailing.ts";
+import { freeName, PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { addVideoWall, screenParts, wallHeight, WALL_BOTTOM } from "./stageObjects.ts";
+import { placed } from "@rodeo.build/stage/detailShapes";
 import { PathTool } from "./paths.ts";
 import { startStageWasm } from "../stageWasm.ts";
 
@@ -127,14 +131,6 @@ const LED_STRUCTURES: Options<LedBase> = [
 
 /** The drawing's first dashed line type, for what's drawn dashed. */
 const dashedStyle = (): number | undefined => store.session?.doc.lineTypes().find((t) => t.dashes.length > 0)?.style;
-
-/** A screen plan's parts placed at `at`, turned by `angle`: its own, and its coverage zone unfilled. */
-export function screenParts(plan: ScreenPlan, at: Pt, angle: number): Part[] {
-  return [
-    ...markerParts(placedDrawing(plan, at, angle)),
-    ...plan.zone.map((z): Part => ({ shape: { kind: "polygon", points: placed(z, at, angle), closed: true }, attrs: { fillPattern: 0 } })),
-  ];
-}
 
 const DASHED_NOTE = "drawn in the first dashed line type, or left out where there is none";
 
@@ -542,6 +538,16 @@ export class LedScreenTool extends ScreenTool {
   readonly id = "ledscreen";
   protected readonly label = "LED Screen";
   private l: LedScreen = { shape: "tileFlat", width: 500, capDepth: 30, tubeVertical: true, tubeLength: 1000, basis: "countsSpacing", arrayWidth: 4000, spacing: 0, count: 8, base: "frame" };
+
+  /** The wall is a Rodeo video wall object: its middle on the click, its face toward the drag, its 3D a box from the bottom up its height. */
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    const layerId = store.activeLayerId;
+    if (!placing || !layerId) return;
+    const led = this.l;
+    const r = attempt(this.label, (s) => s.batch(() => addVideoWall(s, layerId, placing.at, placing.angle + FACING, { led, bottom: WALL_BOTTOM, height: wallHeight(led.arrayWidth) }, freeName(this.label))));
+    if (r) setEditGroup(null, [r.value]);
+  }
 
   async preferences(): Promise<void> {
     const l = this.l;

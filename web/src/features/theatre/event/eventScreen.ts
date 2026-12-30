@@ -1,16 +1,18 @@
 // Event Design's Create Screen (Spotlight > Event in Vectorworks; Stage > Event here): pick a kind
 // of screen, then click where the middle of its face goes and click the way it faces. It is drawn
 // as the Video Screen, LED Screen and Television tools draw one (screenShapes.ts), grouped in the
-// active class; Vectorworks makes a video screen plug-in object that Object Info edits.
+// active class; Vectorworks makes a video screen plug-in object that Object Info edits. An LED tile
+// array is a Rodeo video wall object (stageObjects.ts), with the 3D the LED Screen tool gives it.
 
 import type { Pt } from "@rodeo.build/vwx";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
-import { ledScreen, television, videoScreen, type ScreenPlan, type VideoScreen } from "@rodeo.build/stage/screenShapes";
+import { ledScreen, television, videoScreen, type LedScreen, type ScreenPlan, type VideoScreen } from "@rodeo.build/stage/screenShapes";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import { addPieces, type Part } from "../../../app/tools/detailing.ts";
-import { screenParts } from "../../../app/tools/screens.ts";
+import { addPieces, freeName, type Part } from "../../../app/tools/detailing.ts";
+import { addVideoWall, screenParts, wallHeight, WALL_BOTTOM } from "../../../app/tools/stageObjects.ts";
+import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { startStageWasm } from "../../../app/stageWasm.ts";
 
@@ -48,10 +50,21 @@ const screen = (type: VideoScreen["type"], width: number, support: VideoScreen["
   coverage: { show: false, reference: "height", maxAngle: 45, near: 2, far: 6 },
 });
 
+/** A tile array `width` wide, as Create Screen and the LED Screen tool build it. */
+const tileArray = (width: number): LedScreen => ({ shape: "tileFlat", width: 500, capDepth: 30, tubeVertical: true, tubeLength: 1000, basis: "dimsSpacing", arrayWidth: width, spacing: 0, count: 8, base: "frame" });
+
+/** A tile array as a video wall object at `at`, turned `angle` radians: the LED Screen tool's wall, its Array Width `width`. */
+function placeWall(at: Pt, angle: number, width: number): void {
+  const layerId = store.activeLayerId;
+  if (!layerId) return;
+  const r = attempt("Create Screen", (s) => s.batch(() => addVideoWall(s, layerId, at, angle, { led: tileArray(width), bottom: WALL_BOTTOM, height: wallHeight(width) }, freeName("LED Screen"))));
+  if (r) setEditGroup(null, [r.value]);
+}
+
 /** What the kind draws `width` wide (a television's diagonal). */
 function planOf(kind: Kind, width: number): ScreenPlan | string {
   if (kind === "tv") return television({ type: "flat", aspect: 16 / 9, diagonal: width, stand: false, coverage: { show: false, reference: "width", maxAngle: 45, near: 1.5, far: 6 } });
-  if (kind === "modules") return ledScreen({ shape: "tileFlat", width: 500, capDepth: 30, tubeVertical: true, tubeLength: 1000, basis: "dimsSpacing", arrayWidth: width, spacing: 0, count: 8, base: "frame" });
+  if (kind === "modules") return ledScreen(tileArray(width));
   return videoScreen(screen(kind === "tripod" ? "front" : kind, width, kind === "tripod" ? "tripod" : "goalpost"));
 }
 
@@ -98,7 +111,7 @@ export async function createScreen(): Promise<void> {
         hint: "Click the way the screen faces · Shift 15° · Esc cancels",
         from: at,
         preview: (to) => [...parts(at, facing(at, to)), { kind: "line", a: at, b: to }],
-        place: (to) => addPieces("Create Screen", [parts(at, facing(at, to))]),
+        place: (to) => (kind === "modules" ? placeWall(at, facing(at, to) + FACING, width) : addPieces("Create Screen", [parts(at, facing(at, to))])),
       }),
   });
 }

@@ -149,7 +149,14 @@ function addShapes(label: string, shapes: readonly Part[], name?: string, finish
  */
 export function freeName(label: string): string {
   const doc = store.session?.doc;
-  const taken = new Set<string>([...(doc?.names.values() ?? []), ...(doc?.layers().flatMap((l) => [l.name, ...doc.objects(l.id).map((o) => o.name)]) ?? [])]);
+  const taken = new Set<string>();
+  if (doc) {
+    for (const n of doc.names.values()) taken.add(n);
+    for (const l of doc.layers()) {
+      taken.add(l.name);
+      for (const o of doc.objects(l.id)) if (o.name) taken.add(o.name);
+    }
+  }
   let n = 1;
   while (taken.has(`${label} ${n}`)) n++;
   return `${label} ${n}`;
@@ -478,8 +485,10 @@ export function nextNumber(n: string): string {
 export abstract class PlaceTool extends BaseTool {
   private press: { at: Pt; screen: Pt } | null = null;
   private pointer: PointerInfo | null = null;
-  /** where the part being placed goes and its turn, for Create 3D Object From 2D's record */
-  private placing: { at: Pt; angle: number } | null = null;
+  /** where the part being placed goes and its turn, for Create 3D Object From 2D's record and a subclass's placing */
+  protected placing: { at: Pt; angle: number } | null = null;
+  /** a click-then-turn placement's insertion point, once clicked, until its second click turns it */
+  private pending: Pt | null = null;
 
   /** What the tool draws at `at`, turned by `angle` radians, or null when its size doesn't work. */
   protected abstract shapes(at: Pt, angle: number): Part[] | null;
@@ -494,16 +503,32 @@ export abstract class PlaceTool extends BaseTool {
   protected placeProblem?(): string | null;
   /** the Name (Object Info's) the placed group takes */
   protected objectName?(): string | undefined;
+  /** true in a mode that places on a second click: the first click is the insertion point, the second turns it toward the click */
+  protected clickThenTurn(): boolean {
+    return false;
+  }
 
   snapFrom(): Pt | null {
     return this.press?.at ?? null;
   }
 
   hint(): string {
+    if (this.clickThenTurn()) return this.pending ? `Click the way it faces · Shift ${ANGLE_STEP_DEG}° · Esc cancels` : "Click where the insertion point goes";
     return this.press ? `Release to place · drag turns it · Shift ${ANGLE_STEP_DEG}°` : "Click to place, or press and drag to turn it";
   }
 
   down(p: PointerInfo): void {
+    if (this.clickThenTurn()) {
+      if (!this.pending) {
+        this.pending = p.pos;
+        this.pointer = p;
+        return;
+      }
+      const at = this.pending;
+      this.pending = null;
+      this.placeTurned(at, this.turnTo(at, p));
+      return;
+    }
     this.press = { at: p.pos, screen: p.screen };
     this.pointer = p;
   }
@@ -516,8 +541,12 @@ export abstract class PlaceTool extends BaseTool {
     const press = this.press;
     this.press = null;
     if (!press) return;
-    const angle = this.angle(press, p);
-    const shapes = this.shapes(press.at, angle);
+    this.placeTurned(press.at, this.angle(press, p));
+  }
+
+  /** Places the shapes drawn at `at` turned `angle`, unless they can't be drawn or placed (then a message says why). */
+  private placeTurned(at: Pt, angle: number): void {
+    const shapes = this.shapes(at, angle);
     if (!shapes) {
       toast(this.refusal(), "info");
       return;
@@ -527,10 +556,17 @@ export abstract class PlaceTool extends BaseTool {
       toast(problem, "info");
       return;
     }
-    this.placing = { at: press.at, angle };
+    this.placing = { at, angle };
     this.place(shapes);
     this.placing = null;
     this.afterPlacing?.();
+  }
+
+  /** The turn a pointer gives a click-then-turn placement at `at`: toward the pointer (Shift: 15° steps), or the click turn when it is on `at`. */
+  private turnTo(at: Pt, p: PointerInfo): number {
+    if (dist(p.pos, at) < 1e-9) return this.clickTurn();
+    const to = p.shift ? snapAngle(at, p.pos, ANGLE_STEP_DEG) : p.pos;
+    return Math.atan2(to.y - at.y, to.x - at.x);
   }
 
   /** Adds what was placed (with Create 3D Object From 2D's record, for a part with a "- 3D" tool). */
@@ -551,6 +587,7 @@ export abstract class PlaceTool extends BaseTool {
   cancel(): void {
     this.press = null;
     this.pointer = null;
+    this.pending = null;
   }
 
   key(e: KeyboardEvent): boolean {
@@ -560,15 +597,21 @@ export abstract class PlaceTool extends BaseTool {
       return true;
     }
     // Esc drops a press in progress, and the preview that follows the pointer until it moves again
-    if (e.key !== "Escape" || (!this.press && !this.pointer)) return false;
+    if (e.key !== "Escape" || (!this.press && !this.pointer && !this.pending)) return false;
     this.press = null;
     this.pointer = null;
+    this.pending = null;
     return true;
   }
 
   overlay(g: Painter): void {
     const p = this.pointer;
     if (!p) return;
+    if (this.clickThenTurn()) {
+      const shapes = this.pending ? this.shapes(this.pending, this.turnTo(this.pending, p)) : this.shapes(p.pos, this.clickTurn());
+      if (shapes) preview(g, shapes);
+      return;
+    }
     const shapes = this.press ? this.shapes(this.press.at, this.angle(this.press, p)) : this.shapes(p.pos, this.clickTurn());
     if (shapes) preview(g, shapes);
   }
