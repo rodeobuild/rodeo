@@ -147,11 +147,12 @@ pub fn units_name(h: &[u8]) -> Option<String> {
     area.as_ref()?;
     // a unit openvwx knows must have its own size, or these aren't the units
     if let Some(known) = unit_sets().into_iter().find(|u| u.name == name) {
-        if (known.per_inch - per_inch).abs() > known.per_inch * 1e-9 {
-            return None;
-        }
+        return ((known.per_inch - per_inch).abs() <= known.per_inch * 1e-9).then_some(name);
     }
-    Some(name)
+    // the name is in the application's language ("Centimeter" in a Dutch one): one openvwx doesn't know is told by its size
+    let feet = (h[STYLE] as u16 | ((h[STYLE + 1] as u16) << 8)) == FEET_AND_INCHES as u16;
+    let same = unit_sets().into_iter().find(|u| (u.per_inch - per_inch).abs() <= u.per_inch * 1e-9 && feet == u.feet.is_some());
+    Some(same.map_or(name, |u| u.name.to_string()))
 }
 
 /// unitsBySize: the length unit a settings block written before Vectorworks 2018 holds, from its sizes (the first place

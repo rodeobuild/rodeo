@@ -156,8 +156,11 @@ export function unitsName(h: Uint8Array): string | null {
   if (!name || area === null) return null;
   // a unit openvwx knows must have its own size, or these aren't the units
   const known = UNIT_SETS.find((u) => u.name === name);
-  if (known && Math.abs(known.perInch - perInch) > known.perInch * 1e-9) return null;
-  return name;
+  if (known) return Math.abs(known.perInch - perInch) > known.perInch * 1e-9 ? null : name;
+  // the name is in the application's language ("Centimeter" in a Dutch one): one openvwx doesn't know is told by its size
+  const feet = (h[STYLE] | (h[STYLE + 1] << 8)) === FEET_AND_INCHES;
+  const same = UNIT_SETS.find((u) => Math.abs(u.perInch - perInch) <= u.perInch * 1e-9 && feet === (u.feet !== undefined));
+  return same?.name ?? name;
 }
 
 /**
