@@ -168,6 +168,18 @@ const facesUp = (solid: Solid, z: number, p: Pt, slack = -1): number =>
       ok(!twice && !missing && !extra && !open, `${what}: its rails and boards where the plan has them, once: ${[twice, missing, extra, open]}`);
     }
   }
+  // a small, sharply pointed round deck is narrower than a rail near its tip: nothing hangs past it
+  for (const radius of [60, 100, 150, 250, 400]) {
+    for (const sweep of [2, 5, 15, 45, 90, 200]) {
+      for (const rails of [["straight", "straight", "straight"], ["straightToe", "toe", "straight"], ["none", "none", "straight"]] satisfies DeckRail[][]) {
+        const what = `a ${sweep}° deck of radius ${radius}, ${rails.join(" ")}`;
+        const { plan, solid } = deck({ shape: "round", radius, sweep, rails });
+        sound(solid, null, what);
+        const past = Math.max(...solid.flatMap((f) => f.flatMap((_, i) => (i % 3 === 0 && f[i + 2] > 600 + 1e-6 ? [-depthIn({ x: f[i], y: f[i + 1] }, plan.outlines[0])] : []))));
+        ok(past < 0.01, `${what}: nothing past the deck's edge, ${past.toFixed(1)}`);
+      }
+    }
+  }
   // posts: at each corner once and no further apart than 1500 along a side
   const posts = (solid: Solid): number => solid.filter((f) => f.length === 12 && near(f[2], 600) && near(f[8], 1080)).length / 4;
   ok(posts(deck({ rails: ["straight", "straight", "straight", "straight"] }).solid) === 6, `four sides' posts: ${posts(deck({ rails: ["straight", "straight", "straight", "straight"] }).solid)}`);

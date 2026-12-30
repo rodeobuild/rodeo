@@ -138,12 +138,30 @@ function band(s: Side, from: number, to: number, share: number): Pt[] {
 }
 
 /**
+ * What keeps a railing on a round deck's `edge` (its plan's outline: the tip, then the rim). A strip is as
+ * wide as its rail however little deck there is, so near a sharp tip, or at the end of a short arc, it
+ * would hang past: each half plane of the edges it could cross. Past a half turn only the rim's: the
+ * radii turn the other way there.
+ */
+function onDeck(d: StageDeck, edge: readonly Pt[]): (area: readonly Pt[]) => readonly Pt[] {
+  if (d.shape !== "round" || isWhole(d)) return (area) => area;
+  const edges = edge.map((a, i): [Pt, Pt] => [a, edge[(i + 1) % edge.length]]);
+  const lines = d.sweep <= 180 ? edges : edges.slice(1, -1);
+  return (area) => lines.reduce<readonly Pt[]>((kept, [a, b]) => {
+    const long = Math.hypot(b.x - a.x, b.y - a.y);
+    // a hair's grace, for the corners that lie on the edge
+    return clipOutline(kept, (p) => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / long + EPS);
+  }, area);
+}
+
+/**
  * A deck's railings standing on it at `height`: rails `rail` high on posts, and toe boards between the
  * posts. Where two sides meet square, the wider railing runs through and the other stops at it, one post
  * for both; a round deck's start and end radius meet along the line halfway between them.
  */
-function deckRailings(d: StageDeck, sides: readonly (Side | undefined)[], height: number, rail: number): Solid {
+function deckRailings(d: StageDeck, edge: readonly Pt[], sides: readonly (Side | undefined)[], height: number, rail: number): Solid {
   const out: Solid = [];
+  const keep = onDeck(d, edge);
   const under = Math.max(0, rail - RAIL);
   /** the middle rail's underside and top */
   const [low, high] = rail > 6 * RAIL ? [(rail - RAIL) / 2, (rail + RAIL) / 2] : [under, under];
@@ -154,7 +172,7 @@ function deckRailings(d: StageDeck, sides: readonly (Side | undefined)[], height
   const toed = (s: Side | undefined): boolean => s !== undefined && s.rail !== "straight";
   const width = (s: Side | undefined): number => (s ? (railed(s) ? RAIL : TOE_THICKNESS) : 0);
   const stand = (area: readonly Pt[], z0: number, z1: number): void => {
-    const ring = clean(area);
+    const ring = clean(keep(area));
     if (ring.length > 2 && z1 - z0 > EPS) out.push(...prism([ring], height + z0, height + z1));
   };
   sides.forEach((s, i) => {
@@ -236,7 +254,7 @@ export function deckBody(d: StageDeck, plan: StagePlan, height: number, top: num
   if (d.hideDeck && d.structure === "legsBraced" && legs.length && under > EPS) return [...legs.flatMap((leg) => prism([leg], 0, under)), ...braced];
   const sides = railedSides(d, plan);
   if (!(rail > 0) && sides.some((s) => s && s.rail !== "toe")) return "Set the Railing Height over 0.";
-  return [...pieceSolid(plan.outlines[0], plan, d.structure, height, top), ...braced, ...deckRailings(d, sides, height, rail)];
+  return [...pieceSolid(plan.outlines[0], plan, d.structure, height, top), ...braced, ...deckRailings(d, plan.outlines[0], sides, height, rail)];
 }
 
 /**
