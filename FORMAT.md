@@ -1593,7 +1593,16 @@ less the objects in its annotation and crop groups, and writes the box, an
 identity rotation, the shift (box centre × scale − the design point there), the
 scale and the list. A drawing with none gets built-in records: the 122 at the
 +0x2cc/+0x338 layout, then an annotation group (`onna`, `mnna`), a crop group
-(`porc`) and a terminator. Rodeo reads these back; Vectorworks hasn't opened one.
+(`porc`) and a terminator. Rodeo reads these back, and Vectorworks 2026 opens
+them (its Viewer, 2026-12-30).
+
+Vectorworks crops by the crop object alone. A viewport whose crop group is empty
+shows all of its layers' drawing there, whatever its box, while Rodeo crops a
+viewport it made to the box. So a drawing saved for Vectorworks gets the box ×
+scale as a rectangle in that group (`formCrops.ts`); shown right in 2026's Viewer
+on plan, elevation and detail sheets. The group tells whose viewport it is: an
+empty one of Vectorworks' has `ccDT`, `ldom` and `SCDT` before `porc` (17 in the
+public samples, all uncropped), Rodeo's has `porc` alone.
 
 Worksheet images (56) and record data (47/48): §7.2, §7.3.
 

@@ -363,7 +363,7 @@ export function viewportCropShell(): Template {
 /**
  * A plan viewport: an unturned plan with an empty list of layers and classes, its annotations and
  * crop empty. For a drawing with no plan viewport to copy; createViewport writes the rest. It reads
- * as FORMAT.md §7 sets it out, but Vectorworks has not opened one yet.
+ * as FORMAT.md §7 sets it out, and Vectorworks 2026 opens it (its Viewer, 2026-12-30).
  */
 export function viewportShell(): Template {
   const head = plainAttributes(record(VIEWPORT, VIEWPORT_LIST + 6));

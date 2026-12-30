@@ -52,7 +52,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 290 | 3 | 251 | 22 | 14 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 290 | 3 | 251 | 22 | 14 | 1% | 88% | 2026-12-30 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 262 | 4 | 194 | 32 | 32 | 2% | 76% | 2026-12-30 | Done 2026-12-21 (team virtsy): per-view element drawings are wired into the import (read.ts and the Rust buil… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 254 | 40 | 147 | 45 | 22 | 16% | 74% | 2026-12-22 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 203 | 11 | 155 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
