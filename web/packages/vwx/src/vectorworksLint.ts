@@ -97,12 +97,10 @@ const ATTACHED: Readonly<Record<number, readonly string[]>> = {
   81: ["svwr|IhPO"],
   84: ["SCDT", "114"],
   86: ["48", "ldom", "ccDT", "ttwr"],
-  // a style of its own kind: a roof's, a slab's and a wall's
-  102: ["frew"],
-  107: ["lsew", "70"],
+  // (a style of a roof, a slab or a wall need not have its materials, "frew", "lsew" and "lwew": Vectorworks saves some without)
+  107: ["70"],
   116: ["ldom"],
   122: ["ndpv"],
-  127: ["lwew"],
 };
 
 /** The letters of the ten texts a plug-in object of `length` bytes without any ends with, a u32 count of bytes ahead of each. */
