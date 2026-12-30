@@ -47,7 +47,7 @@ For people using Rodeo, the same split decides what a difference is. In a Work L
 <!-- index:start -->
 Written by `node web/scripts/worklike-ledger.ts write` from the pages; don't edit it by hand.
 
-8 layouts, 1057 keys and habits: 538 ✅, 183 🟡, 23 ⬜, 273 ➖, 40 ⛔. **Same** is the share of a layout's lines that are ✅, leaving out the ⛔ ones no web page can have.
+8 layouts, 1060 keys and habits: 541 ✅, 183 🟡, 23 ⬜, 273 ➖, 40 ⛔. **Same** is the share of a layout's lines that are ✅, leaving out the ⛔ ones no web page can have.
 
 | Layout | Lines | ✅ | 🟡 | ⬜ | ➖ | ⛔ | Same | Checked | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
@@ -58,6 +58,6 @@ Written by `node web/scripts/worklike-ledger.ts write` from the pages; don't edi
 | [Revit layout](revit.md) | 125 | 47 | 21 | 6 | 46 | 5 | 39% | 2026-12-21 | Hide and isolate by category (VH, HC, IC, VU): check whether the Object Visibility dialog can do them per cla… |
 | [Rhino layout](rhino.md) | 95 | 41 | 8 | 5 | 37 | 4 | 45% | 2026-12-21 | Add the typed aliases (M, Z, U, O, ZE, ZS and the rest) as entries in the `commands` table of rhino.ts, then… |
 | [SketchUp layout](sketchup.md) | 32 | 11 | 12 | 3 | 6 | 0 | 34% | 2026-12-21 | Space as Select and Shift+Space as Lasso (engine: the Space handler in shortcuts.ts). The biggest single gap. |
-| [Vectorworks layout](vectorworks.md) | 240 | 166 | 29 | 2 | 35 | 8 | 72% | 2026-12-21 | Add the Rotate View tool (Shift+W) and Create Contours (Shift+H) tools, and Component Join and Move Page, whe… |
+| [Vectorworks layout](vectorworks.md) | 243 | 169 | 29 | 2 | 35 | 8 | 72% | 2026-12-21 | Add the Rotate View tool (Shift+W) and Create Contours (Shift+H) tools, and Component Join and Move Page, whe… |
 
 <!-- index:end -->

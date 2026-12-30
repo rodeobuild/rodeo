@@ -169,6 +169,7 @@ import { hiddenObjects, onHiddenChange, withoutHidden } from "./hiddenObjects.ts
 import { drawingFile } from "./drawingWrite.ts";
 import type { DrawingAnswer } from "./drawingRun.ts";
 import { isLockedObject } from "./lockedObjects.ts";
+import type { ScreenBox } from "./view3dBox.ts";
 import { mountUnhideButton } from "./objectVisibility.ts";
 import { decodeWaitingXt, stopDecodingXt } from "./parasolidDecode.ts";
 import { CircleTool, LineTool, RectTool, RoundRectTool } from "./tools/draw.ts";
@@ -635,6 +636,8 @@ export class App {
   private handed: Promise<void> | null = null;
   /** created the first time the 3D view is shown (three.js loads then) */
   private view3d: View3D | null = null;
+  /** the 2D drawing's object menu (menubar.ts), kept for a right-click in the 3D view */
+  private drawingMenu: ((x: number, y: number, under: string | null) => void) | null = null;
   /** where each view pane's 3D view was left, by pane, while another has the live view */
   private readonly paneCams = new Map<number, CameraState>();
   /** the last arrangement's change, put in place */
@@ -1508,6 +1511,8 @@ export class App {
       const pick = { at: this.view.toWorld(at.x, at.y), tol: 6 / this.view.scale };
       menuBar.drawing(e.clientX, e.clientY, under, behind, coincident, pick);
     });
+    // the same menu for a right-click in the 3D view (menu3d), which has no point of the 2D drawing to offer its rows
+    this.drawingMenu = (x, y, under) => menuBar.drawing(x, y, under, null, [], undefined);
     installCoincidentKey(this.canvas, this.scene, this.view);
     installFileDrop((files, how) => this.handedOver(files, how));
     void loadRecent();
@@ -3609,6 +3614,8 @@ export class App {
       this.view3d.setViz(store.viz3d);
       this.view3d.setDashes(this.dashes3d());
       this.view3d.onPick = (id, additive) => this.pick3d(id, additive);
+      this.view3d.onBox = (box, crossing, additive) => this.box3d(box, crossing, additive);
+      this.view3d.onMenu = (x, y) => this.menu3d(x, y);
       // the selection drawn over the model, the objects inside the selected groups with them
       const select = (): void => this.view3d?.setSelected(this.withParts(store.selection));
       store.on("selection", select);
@@ -4020,6 +4027,48 @@ export class App {
   /** Design layers the 3D view shows. */
   private layers3d(): Set<string> {
     return this.scene.modelLayers(store.activeLayerId);
+  }
+
+  /**
+   * A box drawn over the 3D view selects what 2D's Rectangle would: the objects wholly inside it, or the ones it touches
+   * when it was drawn leftwards, on the layers the 2D select picks from and not locked or kept out by their class. As in
+   * 2D, the hits are on one layer: the first of the pick order that has any becomes active, and Shift adds to them.
+   */
+  private box3d(box: ScreenBox, crossing: boolean, additive: boolean): void {
+    const doc = store.session?.doc;
+    const active = store.activeLayerId;
+    if (!this.view3d || !doc || !active || store.editGroupId !== null) return;
+    const pickable = new Set(this.scene.pickableLayers(active));
+    const hits = this.view3d.idsInBox(box, crossing).filter((id) => {
+      const o = doc.object(id);
+      return !!o && pickable.has(o.layerId) && this.scene.isClassPickable(o.classIndex) && !isLockedObject(doc, o);
+    });
+    if (hits.length === 0) {
+      if (!additive) setSelection([]);
+      return;
+    }
+    const layer = this.scene.pickableLayers(active).find((l) => hits.some((id) => doc.object(id)?.layerId === l)) ?? active;
+    // the layer changes first: choosing a layer prunes the selection to it, so the hits are set after
+    if (layer !== store.activeLayerId) setActiveLayer(layer);
+    const picked = hits.filter((id) => doc.object(id)?.layerId === layer);
+    setSelection(additive ? [...store.selection, ...picked] : picked);
+  }
+
+  /**
+   * A right-click in the 3D view, as in 2D: the object under the pointer is selected unless it already is (so the menu
+   * acts on the selection), and the object menu opens. Rows that need a point of the 2D drawing are left out.
+   */
+  private menu3d(clientX: number, clientY: number): void {
+    const doc = store.session?.doc;
+    if (!this.view3d || !doc || !this.drawingMenu) return;
+    const found = this.view3d.objectAt(clientX, clientY);
+    const obj = found ? doc.object(found) : undefined;
+    const target = obj && !isLockedObject(doc, obj) ? obj : null;
+    if (target && !store.selection.has(target.id)) {
+      if (target.layerId !== store.activeLayerId) setActiveLayer(target.layerId);
+      setSelection([target.id]);
+    }
+    this.drawingMenu(clientX, clientY, target?.id ?? null);
   }
 
   /** A click in the 3D view selects the object, making its layer active. */

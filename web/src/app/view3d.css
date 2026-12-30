@@ -31,6 +31,15 @@
 }
 
 /* what the drawing tool paints over the view: its preview and the snap marker */
+.view3d-box {
+  position: absolute;
+  display: none;
+  box-sizing: border-box;
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
 .view3d-draw-layer {
   position: absolute;
   inset: 0;

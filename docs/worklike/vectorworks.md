@@ -293,6 +293,9 @@ Mouse moves, double-clicks, keys pressed twice or held, and the like.
 - [x] ✅ **Zoom in and out** — roll the wheel — Rodeo: the wheel zooms by default (Preferences › Edit › Mouse wheel zooms)
 - [ ] ➖ **Scroll** — Ctrl-roll up and down; Shift-roll sideways — Rodeo: — — with the wheel zooming (its default), Ctrl-roll and Shift-roll zoom rather than scroll
 - [x] ✅ **Pan the drawing** — press and hold the wheel button, and drag — Rodeo: the middle button drags the drawing
+- [x] ✅ **Select in 3D by a box** — a plain left drag in the 3D view — Rodeo: the box takes the objects wholly inside it, or touching it when drawn leftwards, as the 2D rectangle does; Shift adds; a click on empty space clears (view3d.ts `boxPress`, app.ts `box3d`). Checked in a browser with Playwright
+- [x] ✅ **Orbit in 3D with the middle button** — Ctrl + middle drag (Cmd + middle drag on a Mac) — Rodeo: Ctrl or Cmd with the middle button orbits, and the middle drag alone pans (view3d.ts `middleOrbit`); the view cube and the Flyover tool orbit as before. Checked in a browser with Ctrl and Meta held
+- [x] ✅ **Object menu in 3D** — right-click in the 3D view — Rodeo: a right-click without a drag selects the object under the pointer (keeping a selection of several when it is one of them) and opens the object menu; the rows that need a point of the 2D drawing (vertices, coincident objects, Force Select) are left out. A right-drag does not open it
 - [ ] ➖ **Switch to the next or previous view in history** — mouse button 4 or 5 — Rodeo: — — no mouse buttons 4 and 5
 - [x] ✅ **Exit Group** — Esc Esc — Rodeo: Esc Esc leaves the group (Window › Edit Group and Object Visibility Options, on by default)
 - [ ] 🟡 **Undo the last clicked point** — Backspace (Delete on a Mac) — Rodeo: Backspace takes back the last point of a dimension (chain, baseline) and of a path being drawn with the Select tool; the drawing tools delete the selection instead

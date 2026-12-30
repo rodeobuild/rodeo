@@ -299,6 +299,8 @@ export interface MouseSpec {
   readonly middle: "orbit" | "pan" | "zoom";
   /** what dragging with the right button does in 3D (Shift held does the other of orbit and pan); "menu" leaves it to the context menu */
   readonly right: "orbit" | "pan" | "menu";
+  /** "select": a plain left drag draws a selection box in 3D (Shift adds) and Ctrl or Cmd with the middle button orbits (see LookMouse) */
+  readonly left?: "orbit" | "select";
 }
 
 export interface LookSpec {

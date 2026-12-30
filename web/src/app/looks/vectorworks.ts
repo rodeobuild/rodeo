@@ -211,7 +211,7 @@ export const look: LookSpec = {
     "Ctrl+Alt+Shift+L": m("Stage › Lighting › Label Legend Manager…"),
     ...(IS_MAC ? { "Ctrl+Alt+Shift+H": m("Window › Palettes › Hide Enabled Palettes") } : {}),
   },
-  mouse: { middle: "pan", right: "menu" },
+  mouse: { middle: "pan", right: "menu", left: "select" },
   paper: "#ffffff",
   background3d: "#e8e8e8",
 };

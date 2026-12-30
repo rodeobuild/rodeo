@@ -5,6 +5,11 @@
 export interface LookMouse {
   readonly middle: "orbit" | "pan" | "zoom";
   readonly right: "orbit" | "pan" | "menu";
+  /**
+   * "select": a plain left drag in 3D draws a selection box, as Vectorworks' Select tool does (Shift adds), and Ctrl
+   * (Cmd on a Mac) with the middle button orbits. Left out: the left button orbits.
+   */
+  readonly left?: "orbit" | "select";
 }
 
 let mouse: LookMouse | null = null;

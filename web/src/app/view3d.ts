@@ -15,6 +15,7 @@ import "./view3d.css";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/viewLook.ts";
+import { objectsInBox, type ObjectOnScreen, type ScreenBox } from "./view3dBox.ts";
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, PlacedCloud, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { CloudLayer } from "./view3dClouds.ts";
@@ -560,6 +561,26 @@ const BUTTON = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, zoom: THREE.MO
 export class View3D {
   /** Called on a click: the object under the pointer (null for empty space) and whether Shift was held. */
   onPick: ((objectId: string | null, additive: boolean) => void) | null = null;
+  /**
+   * Called when a box drawn over the view is let go: the box in CSS pixels of the canvas, whether it was drawn
+   * leftwards (a crossing, as in 2D) and whether it adds to the selection (Shift was held).
+   */
+  onBox: ((box: ScreenBox, crossing: boolean, additive: boolean) => void) | null = null;
+  /** Called for a right-click that did not drag the view: at the pointer, in client pixels. */
+  onMenu: ((clientX: number, clientY: number) => void) | null = null;
+  /** the box being drawn: its pointer, where it began and where it is, and whether Shift held it to add */
+  private box: { readonly id: number; readonly x0: number; readonly y0: number; x1: number; y1: number; moved: boolean; readonly additive: boolean } | null = null;
+  private boxEl: HTMLElement | null = null;
+  /** a right press under way: where it began, whether it has dragged, and the point a contextmenu event gave (macOS sends it on the press) */
+  private rightPress: { x: number; y: number; moved: boolean; menuAt: { x: number; y: number } | null } | null = null;
+  /** a right button let go: whether it dragged, for a contextmenu event that comes after the release (Windows) */
+  private rightEnd: { moved: boolean } | null = null;
+  /** a middle press with Ctrl or Cmd held orbits, as Vectorworks does (applyButtons) */
+  private middleOrbit = false;
+  /** the navigation's viewing flag (setNavigation): a viewing tool's drag is the tool's, so it orbits */
+  private viewingNav = false;
+  /** the view's hint for a drag, as the look has the buttons (also its tooltip) */
+  private hint = "";
   /** the door or window whose opening a point of `owner`'s face is in, or null (openingIn3d.ts); set by the app */
   openingOf: ((owner: string, point: { readonly x: number; readonly y: number; readonly z: number }) => string | null) | null = null;
   /** While set, a click on the model calls this with the face under it (null over empty space) instead of picking; the cursor is a crosshair. */
@@ -826,7 +847,6 @@ export class View3D {
 
     this.canvas = h("canvas", {
       cls: "view3d-canvas",
-      title: "Drag to orbit · right-drag pans · wheel zooms",
       // focusable, so the walk keys reach it
       attrs: { tabindex: "0" },
     });
@@ -847,6 +867,25 @@ export class View3D {
     });
     // a press or the wheel takes the view from a move under way (glide), which stops where it is
     this.canvas.addEventListener("pointerdown", () => this.stopGlide(), true);
+    // before the view's own press handling (OrbitControls' listener is on the canvas too, and a box press must not turn the view)
+    this.canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        this.rightEnd = null;
+        if (e.button === 2) this.rightPress = { x: e.clientX, y: e.clientY, moved: false, menuAt: null };
+        // Ctrl or Cmd with the middle button orbits in the look that has it (Vectorworks); the press sets the button for its own drag
+        if (e.button === 1 && (e.ctrlKey || e.metaKey) && lookMouse()?.left === "select") {
+          this.middleOrbit = true;
+          this.applyButtons();
+        }
+        if (!this.boxPress(e)) return;
+        e.stopImmediatePropagation();
+        this.box = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, moved: false, additive: lookMouse() === null || e.shiftKey };
+        capturePointer(this.canvas, e.pointerId);
+        this.canvas.focus({ preventScroll: true });
+      },
+      true,
+    );
     this.canvas.addEventListener("wheel", () => this.stopGlide(), { capture: true, passive: true });
     this.canvas.addEventListener("pointerdown", (e) => {
       // a 2D tool draws with the left button (a mouse's or a pen's); fingers still orbit
@@ -884,6 +923,15 @@ export class View3D {
       }
     });
     this.canvas.addEventListener("pointermove", (e) => {
+      const box = this.box;
+      if (box && e.pointerId === box.id) {
+        box.x1 = e.clientX;
+        box.y1 = e.clientY;
+        if (Math.hypot(e.clientX - box.x0, e.clientY - box.y0) > CLICK_SLOP) box.moved = true;
+        this.paintBox();
+        return;
+      }
+      if (this.rightPress && Math.hypot(e.clientX - this.rightPress.x, e.clientY - this.rightPress.y) > CLICK_SLOP) this.rightPress.moved = true;
       // the drawing tool follows the pointer, but not while another button turns or slides the view
       if (this.drawer && e.pointerType !== "touch" && (this.drawPress === e.pointerId || this.down.size === 0)) this.drawer.move(e);
       const steer = this.steer;
@@ -894,6 +942,11 @@ export class View3D {
       this.canvas.classList.add("moving");
     });
     this.canvas.addEventListener("pointerup", (e) => {
+      if (this.box && e.pointerId === this.box.id) {
+        this.finishBox(e);
+        return;
+      }
+      if (e.button === 2 && this.rightPress) this.endRight();
       if (this.drawPress === e.pointerId) {
         this.drawPress = null;
         this.drawer?.up(e);
@@ -903,6 +956,12 @@ export class View3D {
       this.release(e, false);
     });
     this.canvas.addEventListener("pointercancel", (e) => {
+      if (this.box && e.pointerId === this.box.id) {
+        this.box = null;
+        this.hideBox();
+        return;
+      }
+      if (e.button === 2) this.rightPress = null;
       if (this.drawPress === e.pointerId) {
         this.drawPress = null;
         this.drawer?.leave();
@@ -910,6 +969,20 @@ export class View3D {
         return;
       }
       this.release(e, true);
+    });
+    // the object menu opens for a right-click that did not drag the view. macOS sends this event on the press and Windows on
+    // the release, so the menu waits for the release when the button is still down (endRight)
+    this.canvas.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (this.rightPress) {
+        this.rightPress.menuAt = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      const end = this.rightEnd;
+      this.rightEnd = null;
+      // a drag that turned or panned the view leaves no menu; a Ctrl-click on a Mac, or the keyboard's menu key, has no press to wait for
+      if (end?.moved) return;
+      this.onMenu?.(e.clientX, e.clientY);
     });
     this.canvas.addEventListener("pointerleave", () => {
       if (this.drawPress === null) this.drawer?.leave();
@@ -3017,6 +3090,10 @@ export class View3D {
   private release(e: PointerEvent, cancelled: boolean): void {
     const press = this.press;
     this.down.delete(e.pointerId);
+    if (this.middleOrbit) {
+      this.middleOrbit = false;
+      this.applyButtons();
+    }
     if (this.down.size === 0) {
       this.press = null;
       this.canvas.classList.remove("moving");
@@ -3054,10 +3131,161 @@ export class View3D {
    */
   setNavigation(nav: Navigation, sensitivity = 1, viewing = false): void {
     this.nav = nav;
+    this.viewingNav = viewing;
     this.steer = null;
     this.canvas.classList.toggle("viewing", viewing);
     this.applyButtons();
     this.controls.rotateSpeed = sensitivity;
+  }
+
+  /**
+   * Whether a press of the left button draws a selection box rather than turning the view: Rodeo's own look, with
+   * Shift held (the box adds); a look with a select left button (Vectorworks), a plain drag. Not while a viewing tool,
+   * a face-picking tool or a drawing tool has the press, nor by touch.
+   */
+  private boxPress(e: PointerEvent): boolean {
+    if (e.button !== 0 || e.pointerType === "touch" || this.down.size > 0) return false;
+    if (this.nav !== "orbit" || this.viewingNav || this.facePick !== null) return false;
+    if (this.drawer && (!this.drawer.hit || this.drawer.hit(e))) return false;
+    const look = lookMouse();
+    return look === null ? e.shiftKey : look.left === "select";
+  }
+
+  /** The box as it is drawn: a rectangle over the view (the stage's own element, which takes no pointer). */
+  private paintBox(): void {
+    const b = this.box;
+    if (!b) return;
+    if (!this.boxEl) {
+      this.boxEl = h("div", { cls: "view3d-box", attrs: { "aria-hidden": "true" } });
+      this.stage.append(this.boxEl);
+    }
+    const s = this.stage.getBoundingClientRect();
+    Object.assign(this.boxEl.style, {
+      left: `${Math.min(b.x0, b.x1) - s.left}px`,
+      top: `${Math.min(b.y0, b.y1) - s.top}px`,
+      width: `${Math.abs(b.x1 - b.x0)}px`,
+      height: `${Math.abs(b.y1 - b.y0)}px`,
+      display: "block",
+    });
+  }
+
+  private hideBox(): void {
+    if (this.boxEl) this.boxEl.style.display = "none";
+  }
+
+  /** A box let go: a click (no drag) picks as a click does, and a drag takes the objects it holds (onBox). */
+  private finishBox(e: PointerEvent): void {
+    const b = this.box;
+    this.box = null;
+    this.hideBox();
+    if (!b) return;
+    if (!b.moved) {
+      this.pick(e);
+      return;
+    }
+    const r = this.canvas.getBoundingClientRect();
+    const box: ScreenBox = {
+      x0: Math.min(b.x0, b.x1) - r.left,
+      y0: Math.min(b.y0, b.y1) - r.top,
+      x1: Math.max(b.x0, b.x1) - r.left,
+      y1: Math.max(b.y0, b.y1) - r.top,
+    };
+    // drawn leftwards is a crossing, as in 2D
+    this.onBox?.(box, e.clientX < b.x0, b.additive);
+  }
+
+  /** A right button let go: a press without a drag opens the menu, or the contextmenu event still to come does (see its listener). */
+  private endRight(): void {
+    const p = this.rightPress;
+    this.rightPress = null;
+    if (!p) return;
+    if (!p.menuAt) this.rightEnd = { moved: p.moved };
+    else if (!p.moved) this.onMenu?.(p.menuAt.x, p.menuAt.y);
+  }
+
+  /**
+   * The objects a box over the view takes, by the model as it is drawn on screen (view3dBox.ts): the triangles and
+   * the lines of the objects shown, cut where the section box leaves them out. Hidden objects behind others count.
+   */
+  idsInBox(box: ScreenBox, crossing: boolean): string[] {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return [];
+    this.camera.updateMatrixWorld();
+    const vp = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    const w = rect.width;
+    const hgt = rect.height;
+    const clipped = this.clipHelper.visible;
+    const shapes = new Map<number, { tris: number[]; segs: number[] }>();
+    const shapeOf = (o: number): { tris: number[]; segs: number[] } => {
+      let s = shapes.get(o);
+      if (!s) shapes.set(o, (s = { tris: [], segs: [] }));
+      return s;
+    };
+    const world = new THREE.Vector3();
+    /** pushes the screen x and y (CSS px, from the canvas's top left) of the point (x, y, z), through the matrix m; NaN behind the eye */
+    const screen = (m: ArrayLike<number>, x: number, y: number, z: number, out: number[]): void => {
+      const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (!(cw > 0)) {
+        out.push(Number.NaN, Number.NaN);
+        return;
+      }
+      const nx = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / cw;
+      const ny = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / cw;
+      out.push(((nx + 1) / 2) * w, ((1 - ny) / 2) * hgt);
+    };
+    /** whether the section box leaves out the point (x, y, z) of a mesh placed by `mw` */
+    const leftOut = (mw: THREE.Matrix4, x: number, y: number, z: number): boolean => {
+      if (!clipped) return false;
+      world.set(x, y, z).applyMatrix4(mw);
+      return !this.clipBox.containsPoint(world);
+    };
+    for (const g of this.faces) {
+      const pos = g.mesh.geometry.getAttribute("position").array as Float32Array;
+      const mw = g.mesh.matrixWorld;
+      const m = new THREE.Matrix4().multiplyMatrices(vp, mw).elements;
+      for (const run of g.runs) {
+        if (this.objectVisible[run.obj] !== 1) continue;
+        const s = shapeOf(run.obj);
+        // a triangle is 9 numbers of position: its three corners in order
+        for (let t = run.start; t < run.end; t++) {
+          const i = 9 * t;
+          if (leftOut(mw, (pos[i]! + pos[i + 3]! + pos[i + 6]!) / 3, (pos[i + 1]! + pos[i + 4]! + pos[i + 7]!) / 3, (pos[i + 2]! + pos[i + 5]! + pos[i + 8]!) / 3)) continue;
+          screen(m, pos[i]!, pos[i + 1]!, pos[i + 2]!, s.tris);
+          screen(m, pos[i + 3]!, pos[i + 4]!, pos[i + 5]!, s.tris);
+          screen(m, pos[i + 6]!, pos[i + 7]!, pos[i + 8]!, s.tris);
+        }
+      }
+    }
+    for (const e of this.edges) {
+      const pos = e.lines.geometry.getAttribute("position").array as Float32Array;
+      const mw = e.lines.matrixWorld;
+      const m = new THREE.Matrix4().multiplyMatrices(vp, mw).elements;
+      for (const run of e.runs) {
+        if (this.objectVisible[run.obj] !== 1) continue;
+        const s = shapeOf(run.obj);
+        // a segment is two vertices of 3 numbers each
+        for (let k = run.start; k < run.end; k++) {
+          const i = 6 * k;
+          if (leftOut(mw, (pos[i]! + pos[i + 3]!) / 2, (pos[i + 1]! + pos[i + 4]!) / 2, (pos[i + 2]! + pos[i + 5]!) / 2)) continue;
+          screen(m, pos[i]!, pos[i + 1]!, pos[i + 2]!, s.segs);
+          screen(m, pos[i + 3]!, pos[i + 4]!, pos[i + 5]!, s.segs);
+        }
+      }
+    }
+    const objs: ObjectOnScreen[] = [];
+    for (const [id, s] of shapes) objs.push({ id, tris: s.tris, segs: s.segs });
+    const out = new Set<string>();
+    for (const o of objectsInBox(box, crossing, objs)) {
+      const id = this.objectIds[o];
+      if (id !== undefined) out.add(id);
+    }
+    return [...out];
+  }
+
+  /** The object under a point of the screen (client px), or null over empty space: what a right-click picks. */
+  objectAt(clientX: number, clientY: number): string | null {
+    const hit = this.hitAt({ clientX, clientY } as MouseEvent);
+    return hit ? this.objectOfHit(hit) : null;
   }
 
   /** The buttons' drags: the left as the navigation has it, the middle and right as Rodeo or the look (setLookMouse) has them. */
@@ -3069,9 +3297,25 @@ export class View3D {
     const look = lookMouse();
     let middle: THREE.MOUSE | null = look ? BUTTON[look.middle] : THREE.MOUSE.DOLLY;
     const right = look ? (look.right === "menu" ? null : BUTTON[look.right]) : THREE.MOUSE.PAN;
+    // Ctrl or Cmd with the middle button orbits, in a look whose left button selects (see the pointerdown capture)
+    if (this.middleOrbit) middle = THREE.MOUSE.ROTATE;
     // a drawing tool has the left button: where no other button orbits, the middle does (the wheel still zooms)
     if (drawing && middle !== THREE.MOUSE.ROTATE && right !== THREE.MOUSE.ROTATE) middle = THREE.MOUSE.ROTATE;
     this.controls.mouseButtons = { LEFT: left, MIDDLE: middle, RIGHT: right };
+    this.setHint(look);
+  }
+
+  /** The hint the view gives for its drags (its tooltip), as the look has the buttons. */
+  private setHint(look: ReturnType<typeof lookMouse>): void {
+    const hint =
+      look === null
+        ? "Drag to orbit · Shift-drag selects a box · right-drag pans · wheel zooms"
+        : look.left === "select"
+          ? "Drag a box to select · Ctrl+middle-drag (Cmd on a Mac) orbits · middle-drag pans · wheel zooms"
+          : `Drag to orbit · middle-drag ${look.middle}s · ${look.right === "menu" ? "right-click for the menu" : `right-drag ${look.right}s`} · wheel zooms`;
+    if (hint === this.hint) return;
+    this.hint = hint;
+    this.canvas.title = hint;
   }
 
   /**
