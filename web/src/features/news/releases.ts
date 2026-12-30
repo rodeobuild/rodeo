@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T22:00:00Z",
+    "vectorworks-colours",
+    "Colours kept in Vectorworks",
+    `Drawings saved for Vectorworks look there as they do in Rodeo.
+- Solids are filled, not just outlined.
+- Each layer of a wall has its own colour.
+- Hatched shapes keep their hatch.`,
+    "building",
+  ),
+  release(
     "2026-12-30T12:08:00Z",
     "archicad-roofs-layouts",
     "Archicad roofs, floors and layouts",

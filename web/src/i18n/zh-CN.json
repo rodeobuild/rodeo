@@ -26082,5 +26082,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "图纸上的图形在 Vectorworks 中保持裁剪。",
   "A window in a cavity wall moves with each layer's own opening.": "空心墙中的窗会连同每一层各自的洞口一起移动。",
   "label texts": "标签文字",
-  "texts": "文字"
+  "texts": "文字",
+  "Colours kept in Vectorworks": "颜色在 Vectorworks 中得以保留",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "为 Vectorworks 保存的图纸在其中的显示效果与 Rodeo 中一致。",
+  "Solids are filled, not just outlined.": "实体会显示填充，而不只是轮廓。",
+  "Each layer of a wall has its own colour.": "墙的每一层都有自己的颜色。",
+  "Hatched shapes keep their hatch.": "带填充图案的形状会保留其图案。"
 }

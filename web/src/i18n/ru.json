@@ -26003,5 +26003,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "Чертежи на листе остаются обрезанными в Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Окно в стене с воздушным зазором перемещается вместе с проёмом каждого слоя.",
   "label texts": "тексты подписей",
-  "texts": "тексты"
+  "texts": "тексты",
+  "Colours kept in Vectorworks": "Цвета сохраняются в Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Чертежи, сохранённые для Vectorworks, выглядят там так же, как в Rodeo.",
+  "Solids are filled, not just outlined.": "Тела залиты, а не только обведены контуром.",
+  "Each layer of a wall has its own colour.": "У каждого слоя стены свой цвет.",
+  "Hatched shapes keep their hatch.": "Заштрихованные фигуры сохраняют штриховку."
 }

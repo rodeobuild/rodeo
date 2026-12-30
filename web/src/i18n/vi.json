@@ -26307,5 +26307,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "Các bản vẽ trên tờ vẫn được cắt xén trong Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Cửa sổ trong tường rỗng di chuyển cùng lỗ mở riêng của từng lớp.",
   "label texts": "văn bản nhãn",
-  "texts": "văn bản"
+  "texts": "văn bản",
+  "Colours kept in Vectorworks": "Màu sắc được giữ nguyên trong Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Bản vẽ lưu cho Vectorworks hiển thị ở đó giống như trong Rodeo.",
+  "Solids are filled, not just outlined.": "Khối đặc được tô đầy, không chỉ có đường viền.",
+  "Each layer of a wall has its own colour.": "Mỗi lớp của tường có màu riêng.",
+  "Hatched shapes keep their hatch.": "Hình có nét gạch vẫn giữ nét gạch."
 }

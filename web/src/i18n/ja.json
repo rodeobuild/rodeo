@@ -26145,5 +26145,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "シートの図面はVectorworksでもクロップされたままです。",
   "A window in a cavity wall moves with each layer's own opening.": "中空壁の窓は、各層の開口と一緒に移動します。",
   "label texts": "ラベルの文字",
-  "texts": "文字"
+  "texts": "文字",
+  "Colours kept in Vectorworks": "Vectorworksでも色を保持",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks用に保存した図面が、Rodeoと同じ見た目で表示されます。",
+  "Solids are filled, not just outlined.": "ソリッドは輪郭だけでなく、塗りつぶされて表示されます。",
+  "Each layer of a wall has its own colour.": "壁の各層がそれぞれの色で表示されます。",
+  "Hatched shapes keep their hatch.": "ハッチングした図形はハッチングを保ちます。"
 }

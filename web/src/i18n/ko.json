@@ -26152,5 +26152,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "시트의 도면이 Vectorworks에서도 잘린 상태로 유지됩니다.",
   "A window in a cavity wall moves with each layer's own opening.": "중공벽의 창이 각 층의 개구부와 함께 이동합니다.",
   "label texts": "라벨 텍스트",
-  "texts": "텍스트"
+  "texts": "텍스트",
+  "Colours kept in Vectorworks": "Vectorworks에서도 색상 유지",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks용으로 저장한 도면이 Rodeo에서와 같은 모습으로 보입니다.",
+  "Solids are filled, not just outlined.": "솔리드가 윤곽선만이 아니라 채워져 보입니다.",
+  "Each layer of a wall has its own colour.": "벽의 각 레이어가 고유한 색상을 가집니다.",
+  "Hatched shapes keep their hatch.": "해치가 있는 도형이 해치를 그대로 유지합니다."
 }

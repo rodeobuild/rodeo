@@ -26174,5 +26174,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "Los dibujos de una hoja siguen recortados en Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Una ventana en un muro con cámara se mueve con el hueco propio de cada capa.",
   "label texts": "textos de rótulos",
-  "texts": "textos"
+  "texts": "textos",
+  "Colours kept in Vectorworks": "Los colores se conservan en Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Los dibujos guardados para Vectorworks se ven allí como en Rodeo.",
+  "Solids are filled, not just outlined.": "Los sólidos tienen relleno, no solo contorno.",
+  "Each layer of a wall has its own colour.": "Cada capa de un muro tiene su propio color.",
+  "Hatched shapes keep their hatch.": "Las formas con sombreado conservan su sombreado."
 }

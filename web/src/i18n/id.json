@@ -26313,5 +26313,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "Gambar pada lembar tetap terpotong di Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Jendela di dinding berongga berpindah bersama bukaan tiap lapisan.",
   "label texts": "teks label",
-  "texts": "teks"
+  "texts": "teks",
+  "Colours kept in Vectorworks": "Warna tetap terjaga di Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Gambar yang disimpan untuk Vectorworks tampil di sana seperti di Rodeo.",
+  "Solids are filled, not just outlined.": "Benda padat terisi, bukan hanya garis tepinya.",
+  "Each layer of a wall has its own colour.": "Setiap lapisan dinding punya warnanya sendiri.",
+  "Hatched shapes keep their hatch.": "Bentuk berarsir tetap memiliki arsirannya."
 }

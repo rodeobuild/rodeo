@@ -26137,5 +26137,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "I disegni di una tavola restano ritagliati in Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Una finestra in un muro a intercapedine si sposta con l'apertura di ogni strato.",
   "label texts": "testi delle etichette",
-  "texts": "testi"
+  "texts": "testi",
+  "Colours kept in Vectorworks": "I colori restano in Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "I disegni salvati per Vectorworks appaiono lì come in Rodeo.",
+  "Solids are filled, not just outlined.": "I solidi sono riempiti, non solo contornati.",
+  "Each layer of a wall has its own colour.": "Ogni strato di un muro ha il proprio colore.",
+  "Hatched shapes keep their hatch.": "Le forme con tratteggio mantengono il tratteggio."
 }

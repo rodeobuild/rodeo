@@ -26158,5 +26158,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "Paftadaki çizimler Vectorworks'te kırpılmış kalır.",
   "A window in a cavity wall moves with each layer's own opening.": "Boşluklu duvardaki pencere, her katmanın kendi açıklığıyla birlikte taşınır.",
   "label texts": "etiket metinleri",
-  "texts": "metinler"
+  "texts": "metinler",
+  "Colours kept in Vectorworks": "Renkler Vectorworks'te korunuyor",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks için kaydedilen çizimler orada Rodeo'daki gibi görünür.",
+  "Solids are filled, not just outlined.": "Katılar yalnızca dış çizgileriyle değil, dolgulu görünür.",
+  "Each layer of a wall has its own colour.": "Bir duvarın her katmanının kendi rengi var.",
+  "Hatched shapes keep their hatch.": "Taramalı şekiller taramalarını korur."
 }

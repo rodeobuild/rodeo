@@ -26117,5 +26117,10 @@
   "A sheet's drawings stay cropped in Vectorworks.": "De tekeningen op een blad blijven bijgesneden in Vectorworks.",
   "A window in a cavity wall moves with each layer's own opening.": "Een raam in een spouwmuur verplaatst mee met de opening van elke laag.",
   "label texts": "labelteksten",
-  "texts": "teksten"
+  "texts": "teksten",
+  "Colours kept in Vectorworks": "Kleuren blijven behouden in Vectorworks",
+  "Drawings saved for Vectorworks look there as they do in Rodeo.": "Tekeningen die je voor Vectorworks opslaat, zien er daar uit zoals in Rodeo.",
+  "Solids are filled, not just outlined.": "Volumes zijn gevuld, niet alleen omlijnd.",
+  "Each layer of a wall has its own colour.": "Elke laag van een muur heeft zijn eigen kleur.",
+  "Hatched shapes keep their hatch.": "Gearceerde vormen houden hun arcering."
 }
