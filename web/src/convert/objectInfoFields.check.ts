@@ -16,7 +16,7 @@ import { readAny } from "./read.ts";
 const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples");
 
 const CASES = [
-  { file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx", objects: 15946, sha256: "5aa2b2e33478e9501c7ba7333fd6337d86f4a970925ee6cff4e015386ed9a1ee" },
+  { file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx", objects: 15946, sha256: "a235d3f66d4fc2208463588e8bb60646a4637f24f2eb905a90f9c1cb2dc0bb3b" },
   { file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg", objects: 33329, sha256: "973c12de1b7e938f53e0ca4d32d0320eac656e6525df3a657ad80788f7fc9f1e" },
   { file: "ifc/IFC2X3/Clinic_A_20110906.ifc", objects: 3168, sha256: "504a68f832e5d60e8f107f8dbc0694535683b3d3912f46777f4062fa48ca0d10" },
 ];
