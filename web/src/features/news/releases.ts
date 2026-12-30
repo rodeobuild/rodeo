@@ -22,6 +22,35 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-29T12:05:00Z",
+    "vectorworks-saves-closer",
+    "Saves closer to Vectorworks' own",
+    `Drawings saved as Vectorworks files keep their parts the way Vectorworks writes them.
+- Walls are saved joined, with their fill and textures.
+- Doors, windows, slabs and cameras are saved with their own settings.
+- Shapes, text and extrudes are saved in the layer's plane.
+- Closed shapes from Vectorworks draw their last side.`,
+    "walls",
+  ),
+  release(
+    "2026-12-29T12:04:00Z",
+    "vectorworks-2021-text",
+    "Text in Vectorworks 2021 files",
+    `Text in drawings saved by Vectorworks 2021 shows at its real size. It was too small to see.
+- Drawings saved for Vectorworks 2021 keep their text sizes too.`,
+    "filecheck",
+  ),
+  release(
+    "2026-12-29T12:03:00Z",
+    "archicad-corners-and-stairs",
+    "Archicad corners and stairs",
+    `Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.
+- Stairs show only the parts they are built from.
+- Curtain walls and skylights have their frames and bars in place.
+- What the renovation filter hides stays hidden.`,
+    "building",
+  ),
+  release(
     "2026-12-29T12:02:00Z",
     "vectorworks-over-2-gb",
     "Vectorworks files over 2 GB open",
