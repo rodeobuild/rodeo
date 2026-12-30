@@ -343,10 +343,13 @@ async function putUp(chosen: LookSpec): Promise<void> {
   const root = document.documentElement;
   if (look.id === "rodeo") {
     delete root.dataset.look;
-    for (const k of ["lkTopbar", "lkModebar", "lkViewbar", "lkSnap", "lkModeFields", "lkStartTab"]) delete root.dataset[k];
+    for (const k of ["lkTopbar", "lkModebar", "lkViewbar", "lkSnap", "lkModeFields", "lkStartTab", "lkMenus"]) delete root.dataset[k];
   } else {
     root.dataset.look = look.id;
     root.dataset.lkTopbar = look.topBar ? "on" : "off";
+    // no top bar, so no Menu button: the menu bar is the only way to the menus, and stays (dock.ts)
+    if (look.menuBar && !look.topBar) root.dataset.lkMenus = "only";
+    else delete root.dataset.lkMenus;
     root.dataset.lkModebar = look.modeBar;
     if (look.modeFields) root.dataset.lkModeFields = look.modeFields;
     else delete root.dataset.lkModeFields;
@@ -370,6 +373,8 @@ async function putUp(chosen: LookSpec): Promise<void> {
   setLookMenus(menusOf(look));
   window.dispatchEvent(new Event("rodeo:menus"));
   h0.palettes.setRails(look.rails);
+  // the menu bar comes or goes with lkMenus above
+  h0.palettes.placeBars();
   setLookView(look.id === "rodeo" ? null : look.mouse, look.background3d ?? null, look.id === "rodeo" ? null : ownsKey);
   setPaper(look.paper ?? null);
   setLookCanvas(

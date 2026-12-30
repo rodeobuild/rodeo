@@ -772,7 +772,7 @@ export class Palettes {
 
   /** The top bar's menu (a right-click on it) and Window > Top Bar: a row per group, then Show All. */
   topRows(): Row[] {
-    const ids = TOP_IDS.filter((id) => this.topGroups.has(id));
+    const ids = TOP_IDS.filter((id) => this.topGroups.has(id) && !(id === "menus" && this.menusStay()));
     return [
       ...ids.map((id): Row => ({ label: TOP_NAMES[id], checked: () => this.layout.top[id], run: () => this.toggleTop(id) })),
       "-",
@@ -2422,11 +2422,17 @@ export class Palettes {
 
   /** The top bar's groups shown or hidden (a phone keeps them all, its tools being its bottom bar, but has no room for the menu bar's row). */
   private placeTop(): void {
-    for (const [id, el] of this.topGroups) el.hidden = id === "menus" ? !this.layout.top.menus || this.phoneQuery.matches : !this.layout.top[id] && !this.phoneQuery.matches;
+    for (const [id, el] of this.topGroups) el.hidden = id === "menus" ? !(this.layout.top.menus || this.menusStay()) || this.phoneQuery.matches : !this.layout.top[id] && !this.phoneQuery.matches;
+  }
+
+  /** Whether the menu bar can't be hidden: a Work Like layout with no other way to the menus (looks.ts). */
+  private menusStay(): boolean {
+    return document.documentElement.dataset.lkMenus === "only";
   }
 
   /** The bars again, after the layout they sit in changed (View › Work Like). */
   placeBars(): void {
+    this.placeTop();
     for (const id of this.barBoxes.keys()) this.placeBar(id);
   }
 

@@ -86,7 +86,7 @@ Where the window is wide enough, each slot has its group's name under it. A narr
 
 A right-click on the top bar (or **Window › Top Bar**) shows or hides its groups:
 
-- **Menu Bar**: File, Edit, View, Modify … Help in a row over the top bar. A press on a title drops its menu, and moving over the others while one is down switches to theirs, as a native menu bar does. Never on a phone.
+- **Menu Bar**: File, Edit, View, Modify … Help in a row over the top bar. A press on a title drops its menu, and moving over the others while one is down switches to theirs, as a native menu bar does. Never on a phone. The **View › Work Like** layouts whose menu bar is their only menu (Vectorworks, Rhino, Archicad, SketchUp, Photoshop, Illustrator) always show it.
 - **2D, 3D and Views**
 - **Tools**: hiding the tools brings their palettes out.
 - **Undo and Redo**
