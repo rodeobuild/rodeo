@@ -37,6 +37,7 @@ If you know the outline of a stage, you do not need to place each deck by hand. 
 
 - Give the stage its own height with **Stage Height**, and its deck size with **Standard Stage Deck Width** and **Standard Stage Deck Depth**.
 - The **Structure** choice changes how the stage stands. **Deck Only** is the top alone, and **Legs-Basic** puts the top on legs.
+- Select a deck to change its size, height or structure in **Object Info**. It is the same object the **Stage Deck** tool places.
 - Tick **Delete the shape after** to remove the outline once the decks are laid. Leave it unticked to keep the outline for reference.
 
 ## Limits

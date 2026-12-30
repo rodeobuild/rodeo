@@ -211,6 +211,8 @@ export interface PluginDriver {
   noteFor?(doc: VwxDocument, id: string): string | undefined;
   /** false for those drawn again only when a parameter changes (Vectorworks' own Landmark objects): Reset All Plug-Ins leaves them as they were */
   readonly resets?: boolean;
+  /** its parameters named "__…" are Rodeo's workings, which Object Info doesn't offer as internal fields */
+  readonly ownWorkings?: boolean;
   /** what Object Info calls a parameter (its display name), or undefined for its field name */
   label(field: string): string | undefined;
   /** a tooltip for a parameter's row, saying what reads it or what it does */

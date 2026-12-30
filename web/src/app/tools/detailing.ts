@@ -147,7 +147,7 @@ function addShapes(label: string, shapes: readonly Part[], name?: string, finish
  * a new name is checked against (edit.ts checkName), not only the layers' and objects' names: a name left in the
  * table with nothing holding it would otherwise be offered and refused as "already used in this document".
  */
-export function freeName(label: string): string {
+export function freeNames(label: string, count: number): string[] {
   const doc = store.session?.doc;
   const taken = new Set<string>();
   if (doc) {
@@ -157,10 +157,12 @@ export function freeName(label: string): string {
       for (const o of doc.objects(l.id)) if (o.name) taken.add(o.name);
     }
   }
-  let n = 1;
-  while (taken.has(`${label} ${n}`)) n++;
-  return `${label} ${n}`;
+  const free: string[] = [];
+  for (let n = 1; free.length < count; n++) if (!taken.has(`${label} ${n}`)) free.push(`${label} ${n}`);
+  return free;
 }
+
+export const freeName = (label: string): string => freeNames(label, 1)[0];
 
 /** A drawing's outlines, lines and circles as shapes. */
 export function drawn(d: Drawing): NewShape[] {

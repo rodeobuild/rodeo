@@ -23,5 +23,6 @@ Steps and a ramp are how performers get onto a stage. The **Stage Steps** and **
 
 ## Tips
 
+- Select either one to change its height, width, structure and railings in **Object Info**, and click **3D** in the top bar to see it stand.
 - Press and drag after a click to turn the steps or the ramp to face where you drag.
 - To fit steps to a stage's edge at the stage's height, use **Stage › Event › Create Stair…** instead. See [Add stage stairs fitted to the stage](add-stage-stairs-fitted-to-the-stage.md).

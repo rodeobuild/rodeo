@@ -1,37 +1,32 @@
 // Event Design's Create Stage and Create Stair (Spotlight > Event in Vectorworks; Stage > Event here).
 // Create Stage lays the selected closed shape with standard stage decks, the edge's pieces as
-// smaller decks or stage plugs (stageLayout.ts), each drawn as the Stage Deck and Stage Plug tools
-// draw them with its 3D (a block, or a top on legs) up to the Stage Height, grouped together as a
-// hybrid shows. Create Stair asks a width and style, then takes a click where the steps meet the
-// stage and a click the way they come down; they fit the stage's top found under them (one built
-// in 3D) with risers up to MAX_RISER, else the height given. Vectorworks makes stage deck, plug and
-// steps objects; these are plain groups, in a class chosen (that sets their look) or in None with
-// the fill, pen and texture set here.
+// smaller decks or stage plugs (stageLayout.ts), each the object the Stage Deck or Stage Plug tool
+// places (stageObjects.ts), standing up to the Stage Height. Create Stair asks a width and style, then
+// takes a click where the steps meet the stage and a click the way they come down; they fit the
+// stage's top found under them (one built in 3D) with risers up to MAX_RISER, else the height given,
+// and are the Stage Steps tool's object. Both go in a class chosen (that sets their look) or in None
+// with the fill, pen and texture set here.
 
 import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "@rodeo.build/stage/detailShapes";
-import { startStageWasm } from "../../../app/stageWasm.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import { stageDeck, stagePlug, stageSteps, type Legs, type StagePlan, type StageStructure, type StepStructure } from "@rodeo.build/stage/stageShapes";
+import { stageDeck, stagePlug, type Legs, type StagePlan, type StageStructure, type StepStructure } from "@rodeo.build/stage/stageShapes";
 import { store } from "../../../app/state.ts";
 import { closedOutline, hasClosedSelection } from "../../../app/surfaces.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../../../app/toolPrefs.ts";
-import { placedDrawing } from "../../../app/tools/circulation.ts";
-import { addPart, type Part } from "../../../app/tools/detailing.ts";
-import { markerParts } from "../../../app/tools/markers.ts";
+import { addPart, freeName, freeNames, type Part } from "../../../app/tools/detailing.ts";
+import { addStageDeck, addStagePlug, addStageSteps, legsLeftOut, NO_LEGS, plugCentre, stepsPlan, type DeckSettings, type StageLook, type StepsSettings } from "../../../app/tools/stageObjects.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { stageTop } from "./lectern.ts";
-import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "@rodeo.build/stage/stageLayout";
+import { minimizeLegs, stageLayout, stepsFor, type StagePiece } from "@rodeo.build/stage/stageLayout";
 
 /** setObjectTexture's part for all of an object */
 const WHOLE_OBJECT = 3;
-/** the UP by steps' arrow, on paper, mm */
-const TEXT_MM = 2.5;
 
 const STRUCTURES: readonly { readonly value: StageStructure; readonly label: string }[] = [
   { value: "simple", label: "Simple" },
@@ -136,33 +131,19 @@ export function lookAttrs(look: Look): Partial<Attributes> {
   return { penFore: match(rgb(look.pen)), fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: 100 };
 }
 
-/** A plan placed where it stands. */
-function placePlan(plan: StagePlan, at: Pt, angle: number): StagePlan {
-  startStageWasm();
-  return { ...placedDrawing(plan, at, angle), hidden: plan.hidden.map((pts) => placed(pts, at, angle)), loci: placed(plan.loci, at, angle), count: plan.count };
+/** The look as a stage object takes it. */
+function stageLook(look: Look): StageLook {
+  const own = byClass(look);
+  const texture = store.session?.doc.resources().find((r) => r.kind === "texture" && r.index === look.texture)?.name ?? "";
+  return { classIndex: look.classIndex, attrs: own ? store.drawAttrs : { ...store.drawAttrs, ...lookAttrs(look) }, byClass: own, texture };
 }
 
-/**
- * A placed plan's parts in the look: what shows, what's under it dashed (left out in a drawing
- * without a dashed line type), and the loci of a deck-only structure's legs.
- */
-function planParts(plan: StagePlan, look: Look): Part[] {
-  const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);
-  const own = byClass(look);
-  const attrs = own ? undefined : lookAttrs(look);
-  return [
-    ...markerParts(plan).map((p): Part =>
-      "shape" in p ? { ...p, classIndex: look.classIndex } : own ? { shape: p, classIndex: look.classIndex, byClass: true } : { shape: p, classIndex: look.classIndex, attrs: p.kind === "text" ? undefined : attrs },
-    ),
-    ...(dashed
-      ? plan.hidden.map((pts): Part => ({
-          shape: pts.length > 2 ? { kind: "polygon", points: pts, closed: true } : { kind: "polyline", points: pts, closed: false },
-          classIndex: look.classIndex,
-          attrs: { ...attrs, lineStyle: dashed.style, fillPattern: 0 },
-        }))
-      : []),
-    ...plan.loci.map((at): Part => ({ shape: { kind: "locus", at }, classIndex: look.classIndex })),
-  ];
+/** A piece's plan where it stands, as its object draws it: a message when it can't. */
+function piecePlan(p: StagePiece, l: Legs): StagePlan | string {
+  const at = p.kind === "deck" ? p.at : plugCentre(p.outline);
+  const angle = p.kind === "deck" ? p.angle : 0;
+  const plan = p.kind === "deck" ? stageDeck({ ...l, shape: "rect", width: p.width, depth: p.depth, radius: 0, sweep: 180, rails: [] }) : stagePlug(p.outline.map((q) => ({ x: q.x - at.x, y: q.y - at.y })), l);
+  return typeof plan === "string" ? plan : { ...plan, hidden: plan.hidden.map((pts) => placed(pts, at, angle)), loci: placed(plan.loci, at, angle) };
 }
 
 /** Adds a piece's parts and its 3D as a group in the look; the group's id. */
@@ -235,35 +216,36 @@ export async function createStage(): Promise<void> {
   };
   lastStage = set;
   const legs: Legs = { structure: set.structure, diameter: set.diameter, profile: set.profile, spacing: set.spacing, hideDeck: false };
-  const plain: Legs = { ...legs, structure: "simple" };
   let legless = 0;
-  const laid: { layerId: string; source: string; pieces: { plan: StagePlan; outline: Pt[] }[] }[] = [];
+  const laid: { layerId: string; source: string; pieces: { piece: StagePiece; out: string }[] }[] = [];
   for (const shape of shapes) {
     const pieces = stageLayout(shape.outline, set.width, set.depth);
     if (typeof pieces === "string") {
       toast(`Create Stage: ${pieces}`, "info");
       return;
     }
-    const plan = (p: StagePiece, l: Legs): StagePlan | string =>
-      p.kind === "deck" ? (() => {
-        const deck = stageDeck({ ...l, shape: "rect", width: p.width, depth: p.depth, radius: 0, sweep: 180, rails: [] });
-        return typeof deck === "string" ? deck : placePlan(deck, p.at, p.angle);
-      })() : stagePlug(p.outline, l);
-    let plans = pieces.map((p) => {
-      const withLegs = plan(p, legs);
-      if (typeof withLegs !== "string") return withLegs;
-      // a piece too small for its legs (or too large for so many) goes in without them
-      legless++;
-      return plan(p, plain) as StagePlan;
-    });
-    if (set.minimize && (set.structure === "legsBasic" || set.structure === "deckOnly")) plans = minimizeLegs(plans, set.diameter);
-    laid.push({ layerId: shape.layerId, source: shape.id, pieces: plans.map((p) => ({ plan: p, outline: p.outlines[0] })) });
+    const plans = pieces.map((p) => piecePlan(p, legs));
+    // a piece too small for its legs (or too large for so many) goes in without them
+    legless += plans.filter((p) => typeof p === "string").length;
+    const full = plans.map((p): StagePlan => (typeof p === "string" ? { outlines: [], lines: [], circles: [], filled: [], texts: [], hidden: [], loci: [], count: 0 } : p));
+    const kept = set.minimize ? minimizeLegs(full, set.diameter) : full;
+    laid.push({ layerId: shape.layerId, source: shape.id, pieces: pieces.map((piece, i) => ({ piece, out: typeof plans[i] === "string" ? NO_LEGS : legsLeftOut(full[i], kept[i]) })) });
   }
+  const kinds = laid.flatMap((l) => l.pieces.map((p) => p.piece.kind));
+  const free = { deck: freeNames("Stage Deck", kinds.length), plug: freeNames("Stage Plug", kinds.length) };
+  const look = stageLook(set);
+  const add = (session: EditSession, layerId: string, p: StagePiece, out: string): string => {
+    const d = { ...legs, height: set.height, top: set.top, fewer: { out, on: out !== "" && out !== NO_LEGS } };
+    if (p.kind === "plug") return addStagePlug(session, layerId, p.outline, d, null, look);
+    const deck: DeckSettings = { ...d, shape: "rect", width: p.width, depth: p.depth, radius: p.width / 2, sweep: 180, rails: ["none", "none", "none", "none"] };
+    return addStageDeck(session, layerId, p.at, p.angle, deck, null, look);
+  };
   const r = attempt("Create Stage", (session) =>
     session.batch(() => {
-      const groups = laid.flatMap(({ layerId, pieces }) => pieces.map(({ plan, outline }) => addPiece(session, layerId, planParts(plan, set), pieceSolid(outline, plan, set.structure, set.height, set.top), set)));
+      const ids = laid.flatMap(({ layerId, pieces }) => pieces.map(({ piece, out }) => add(session, layerId, piece, out)));
+      session.setObjectNames(ids.map((id, i) => ({ id, name: free[kinds[i]].shift()! })));
       if (set.deleteShape) session.deleteObjects(laid.map((l) => l.source));
-      return groups;
+      return ids;
     }),
   );
   if (!r) return;
@@ -281,11 +263,11 @@ function firstStair(): StairSettings {
 /** a tread's depth, mm: 11" in inches and feet */
 const treadDepth = (): number => (imperial() ? 279.4 : 280);
 
-/** The steps for a stage `height` high, in the frame stageSteps draws in. */
-function stairPlan(set: StairSettings, height: number, textHeight: number): { plan: StagePlan; steps: number; depth: number } | string {
+/** The steps for a stage `height` high. */
+function stairSteps(set: StairSettings, height: number): StepsSettings {
   const steps = stepsFor(height);
   const depth = treadDepth();
-  const plan = stageSteps({
+  return {
     structure: set.style,
     stageHeight: height,
     width: set.width,
@@ -300,11 +282,10 @@ function stairPlan(set: StairSettings, height: number, textHeight: number): { pl
     left: false,
     right: false,
     extraRails: 0,
+    rail: 1000,
     arrow: "up",
     arrowSize: Math.min(set.width / 3, 300),
-    textHeight,
-  });
-  return typeof plan === "string" ? plan : { plan, steps, depth };
+  };
 }
 
 /** Stage > Event > Create Stair…: the dialog, then a click where the steps meet the stage and a click the way they come down. */
@@ -331,13 +312,12 @@ export async function createStair(): Promise<void> {
   if (!v || store.session !== s) return;
   const set: StairSettings = { width: v.num("width"), style: STYLES.find((o) => o.value === v.choice("style"))?.value ?? "simple", height: v.num("height"), ...lookFrom(v) };
   lastStair = set;
-  const textHeight = TEXT_MM * (layer.scale || 1);
-  const first = stairPlan(set, set.height, textHeight);
+  const first = stepsPlan(stairSteps(set, set.height), 0);
   if (typeof first === "string") {
     toast(`Create Stair: ${first}`, "info");
     return;
   }
-  const outline = (at: Pt, angle: number): Part[] => placePlan(first.plan, at, angle).outlines.map((points): Part => ({ kind: "polygon", points, closed: true }));
+  const outline = (at: Pt, angle: number): Part[] => first.outlines.map((points): Part => ({ kind: "polygon", points: placed(points, at, angle), closed: true }));
   const down = -Math.PI / 2;
   placeAtNextClick({
     what: "Stair",
@@ -349,7 +329,7 @@ export async function createStair(): Promise<void> {
         hint: "Click the way the steps come down · Shift 15° · Esc cancels",
         from: at,
         preview: (to) => [...outline(at, angleTo(at, to)), { kind: "line", a: at, b: to }],
-        place: (to) => placeStair(set, layerId, at, angleTo(at, to), textHeight),
+        place: (to) => placeStair(set, layerId, at, angleTo(at, to)),
       }),
   });
 }
@@ -357,7 +337,7 @@ export async function createStair(): Promise<void> {
 const angleTo = (at: Pt, to: Pt): number => (Math.hypot(to.x - at.x, to.y - at.y) < 1e-9 ? -Math.PI / 2 : Math.atan2(to.y - at.y, to.x - at.x));
 
 /** Places the steps at `at` coming down along `angle`, up to the stage behind them or the height given, and selects them. */
-function placeStair(set: StairSettings, layerId: string, at: Pt, angle: number, textHeight: number): void {
+function placeStair(set: StairSettings, layerId: string, at: Pt, angle: number): void {
   const s = store.session;
   if (!s) return;
   const ground = s.doc.layers().find((l) => l.id === layerId)?.elevation ?? 0;
@@ -366,12 +346,13 @@ function placeStair(set: StairSettings, layerId: string, at: Pt, angle: number, 
   const top = stageTop(layerId, behind, ground);
   const found = top !== null && top - ground > 1;
   const height = found ? top - ground : set.height;
-  const fitted = stairPlan(set, height, textHeight);
-  if (typeof fitted === "string") {
-    toast(`Create Stair: ${fitted}`, "info");
+  const fitted = stairSteps(set, height);
+  const plan = stepsPlan(fitted, 0);
+  if (typeof plan === "string") {
+    toast(`Create Stair: ${plan}`, "info");
     return;
   }
-  const r = attempt("Create Stair", (session) => session.batch(() => addPiece(session, layerId, planParts(placePlan(fitted.plan, at, angle), set), stepsSolid(at, angle, set.width, fitted.steps, fitted.depth, false, height), set)));
+  const r = attempt("Create Stair", (session) => session.batch(() => addStageSteps(session, layerId, at, angle, fitted, freeName("Stage Steps"), stageLook(set))));
   if (!r) return;
   setEditGroup(null, [r.value]);
   const units = s.doc.info.units;

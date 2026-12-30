@@ -1,12 +1,11 @@
 // Event Design's Stage Deck, Stage Plug, Stage Steps, Stage Ramp and Rope and Stanchion
-// (stageShapes.ts). Vectorworks makes plug-in objects of them, with 3D; these draw what those
-// objects draw in Top/Plan, as plain 2D objects grouped in the active class. Their heights,
-// thicknesses, trims, casters, colours, labels and 3D aren't drawn.
+// (stageShapes.ts). The first four place Rodeo plug-in objects (stageObjects.ts): their parameters are
+// in Object Info, and their plan and 3D are drawn again when one changes. Rope and Stanchion draws what
+// Vectorworks' object draws in Top/Plan, as plain 2D objects grouped in the active class.
 //
-// A Stage Deck is a Rodeo plug-in object instead (stageObjects.ts): its parameters are in Object Info,
-// and its plan and 3D are drawn again when one changes. Its Mode bar gives the insertion point (Centre,
-// Corner or Edge Middle: the front-left corner or the middle of the front edge, the front toward the
-// drag), and Click or Click and Rotate: the second click turns the deck toward the pointer.
+// A Stage Deck's Mode bar gives the insertion point (Centre, Corner or Edge Middle: the front-left
+// corner or the middle of the front edge, the front toward the drag), and Click or Click and Rotate:
+// the second click turns the deck toward the pointer.
 //
 // Stage Steps and Stage Ramp take a click, or a press dragged to turn them (Shift in 15° steps): steps
 // or a ramp with the middle of their top (where they meet the stage) on the point, coming down toward
@@ -20,12 +19,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import {
   MAX_LEGS,
-  RAIL_WIDTH,
   ropeAndStanchion,
   stageDeck,
   stagePlug,
-  stageRamp,
-  stageSteps,
   type DeckRail,
   type EndStanchions,
   type LegProfile,
@@ -34,21 +30,17 @@ import {
   type RopeStanchion,
   type StageDeck,
   type StagePlan,
-  type StageRamp,
-  type StageSteps,
   type StageStructure,
   type StepStructure,
   type StringerKind,
   type StringerType,
   type TravelArrow,
 } from "@rodeo.build/stage/stageShapes";
-import { attempt, setEditGroup } from "../commands.ts";
-import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
-import { freeName, layerScale, PlaceTool, type Part } from "./detailing.ts";
-import { addStageDeck, stageParts, type DeckSettings } from "./stageObjects.ts";
+import { layerScale, PlaceTool, type Part } from "./detailing.ts";
+import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, rampPlan, stageParts, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
 import { PathTool } from "./paths.ts";
 
 /** the UP or DN by steps' and ramps' arrows, on paper, mm */
@@ -116,15 +108,13 @@ const ENDS: Options<EndStanchions> = [
   { value: "none", label: "None" },
 ];
 
-const HIDDEN_NOTE = "Legs and inside stringers use the first dashed line type, or are left out.";
-
-const legFields = (l: Legs): PrefField[] => [
+const legFields = (l: Pick<Legs, "diameter" | "profile" | "spacing">): PrefField[] => [
   { kind: "length", key: "legDiameter", label: "Leg Diameter", value: l.diameter },
   { kind: "choice", key: "legProfile", label: "Leg Profile", value: l.profile, options: LEG_PROFILES },
   { kind: "length", key: "spacing", label: "Reference Spacing", value: l.spacing },
 ];
 
-const legsFrom = (v: PrefValues, structure: StageStructure, hideDeck: boolean): Legs => ({
+const legsFrom = (v: PrefValues, structure: StageStructure, hideDeck = false): Legs => ({
   structure,
   diameter: v.num("legDiameter"),
   profile: pick(LEG_PROFILES, v.choice("legProfile"), "round"),
@@ -132,10 +122,11 @@ const legsFrom = (v: PrefValues, structure: StageStructure, hideDeck: boolean): 
   hideDeck,
 });
 
-const railFields = (r: { left: boolean; right: boolean; extraRails: number }): PrefField[] => [
+const railFields = (r: { left: boolean; right: boolean; extraRails: number; rail: number }): PrefField[] => [
   { kind: "check", key: "left", label: "Show Left Railing", value: r.left },
   { kind: "check", key: "right", label: "Show Right Railing", value: r.right },
   { kind: "number", key: "extraRails", label: "Add'l Railings", value: r.extraRails, min: 0, max: 50, integer: true },
+  { kind: "length", key: "rail", label: "Railing Height", value: r.rail },
 ];
 
 const arrowFields = (arrow: TravelArrow, size: number): PrefField[] => [
@@ -281,8 +272,7 @@ export class StageDeckTool extends PlaceTool {
   /** Adds the deck as a Rodeo stage deck object (its parameters, its drawing and 3D), named as the next free Stage Deck name. */
   protected override place(_parts: readonly Part[]): void {
     const placing = this.placing;
-    const layerId = store.activeLayerId;
-    if (!placing || !layerId) return;
+    if (!placing) return;
     const plan = stageDeck(this.d);
     if (typeof plan === "string") {
       toast(plan, "info");
@@ -290,8 +280,7 @@ export class StageDeckTool extends PlaceTool {
     }
     const centre = this.centreAt(placing.at, placing.angle, plan);
     const d = this.settings();
-    const r = attempt(this.label, (s) => s.batch(() => addStageDeck(s, layerId, centre, placing.angle + FACING, d, freeName(this.label))));
-    if (r) setEditGroup(null, [r.value]);
+    placeStageObject(this.label, (s, layerId, name) => addStageDeck(s, layerId, centre, placing.angle + FACING, d, name));
   }
 
   protected refusal(): string {
@@ -303,16 +292,21 @@ export class StageDeckTool extends PlaceTool {
 export class StagePlugTool extends PathTool {
   readonly id = "stageplug";
   protected readonly label = "Stage Plug";
-  private legs: Legs = { structure: "simple", diameter: 50, profile: "round", spacing: 1220, hideDeck: false };
+  private d: PlugSettings = { structure: "simple", height: 600, top: 20, diameter: 50, profile: "round", spacing: 1220 };
 
   async preferences(): Promise<void> {
     const v = await toolPrefs(
       "Stage Plug Preferences",
-      [{ kind: "choice", key: "structure", label: "Structure", value: this.legs.structure, options: DECK_STRUCTURES.filter((s) => s.value !== "legsBraced") }, ...legFields(this.legs)],
-      `The plug fills the outline clicked. ${HIDDEN_NOTE}`,
+      [
+        { kind: "choice", key: "structure", label: "Structure", value: this.d.structure, options: DECK_STRUCTURES.filter((s) => s.value !== "legsBraced") },
+        { kind: "length", key: "height", label: "Stage Height", value: this.d.height },
+        { kind: "length", key: "top", label: "Top Thickness", value: this.d.top },
+        ...legFields(this.d),
+      ],
+      "The plug fills the outline clicked.",
     );
     if (!v) return;
-    this.legs = legsFrom(v, pick(DECK_STRUCTURES, v.choice("structure"), "simple"), false);
+    this.d = { ...legsFrom(v, pick(DECK_STRUCTURES, v.choice("structure"), "simple")), height: v.num("height"), top: v.num("top") };
   }
 
   protected startHint(): string {
@@ -321,8 +315,15 @@ export class StagePlugTool extends PathTool {
 
   protected parts(points: Pt[]): Part[] | string {
     if (points.length < 3) return "Click three corners or more for the stage plug's outline.";
-    const plan = stagePlug(points, this.legs);
+    const plan = stagePlug(points, { ...this.d, hideDeck: false });
     return typeof plan === "string" ? plan : stageParts(plan, { x: 0, y: 0 }, 0);
+  }
+
+  /** The plug is a Rodeo stage plug object, its outline the path clicked. */
+  protected override finish(points: Pt[]): void {
+    const parts = this.parts(points);
+    if (typeof parts === "string") toast(parts, "info");
+    else placeStageObject(this.label, (s, layerId, name) => addStagePlug(s, layerId, points, this.d, name));
   }
 }
 
@@ -331,13 +332,8 @@ export class StageStepsTool extends PlaceTool {
   readonly cursor = "crosshair";
   protected readonly label = "Stage Steps";
 
-  /** Drawn as plain 2D objects: its name is what says what it is. */
-  protected objectName(): string {
-    return freeName(this.label);
-  }
-
   protected readonly clickAngle = -FACING;
-  private s: Omit<StageSteps, "textHeight"> = {
+  private s: StepsSettings = {
     structure: "simple",
     stageHeight: 1000,
     width: 1220,
@@ -352,6 +348,7 @@ export class StageStepsTool extends PlaceTool {
     left: true,
     right: true,
     extraRails: 0,
+    rail: 1000,
     arrow: "up",
     arrowSize: 150,
   };
@@ -375,7 +372,6 @@ export class StageStepsTool extends PlaceTool {
         ...arrowFields(s.arrow, s.arrowSize),
         ...railFields(s),
       ],
-      `The middle of the top goes on the click (where the steps meet the stage), the steps coming down toward the drag (down the screen for a click). Each step is the Single Step Depth deep; self-adjusting steps instead spread their steps over the floor their Stringer Length reaches from the Stage Height. Self-adjusting steps have stringers beside the treads, open free-standing ones inside or outside. ${HIDDEN_NOTE} Railings are ${RAIL_WIDTH} mm wide from above, at the sides (on outside stringers), with Add'l Railings evenly between when both show; the arrow points up to the stage or down to the floor, "UP" or "DN" past its tail.`,
     );
     if (!v) return;
     this.s = {
@@ -393,6 +389,7 @@ export class StageStepsTool extends PlaceTool {
       left: v.flag("left"),
       right: v.flag("right"),
       extraRails: v.num("extraRails"),
+      rail: v.num("rail"),
       arrow: pick(ARROWS, v.choice("arrow"), "up"),
       arrowSize: v.num("arrowSize"),
     };
@@ -403,7 +400,13 @@ export class StageStepsTool extends PlaceTool {
   }
 
   private steps(): StagePlan | string {
-    return stageSteps({ ...this.s, textHeight: TEXT_MM * (layerScale(this.env) ?? 1) });
+    return stepsPlan(this.s, TEXT_MM * (layerScale(this.env) ?? 1));
+  }
+
+  /** Adds the steps as a Rodeo stage steps object: its parameters, its plan and its 3D. */
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addStageSteps(s, layerId, placing.at, placing.angle, this.s, name));
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
@@ -422,13 +425,8 @@ export class StageRampTool extends PlaceTool {
   readonly cursor = "crosshair";
   protected readonly label = "Stage Ramp";
 
-  /** Drawn as plain 2D objects: its name is what says what it is. */
-  protected objectName(): string {
-    return freeName(this.label);
-  }
-
   protected readonly clickAngle = -FACING;
-  private r: Omit<StageRamp, "textHeight"> = {
+  private r: RampSettings = {
     structure: "simple",
     top: 600,
     bottom: 0,
@@ -439,6 +437,8 @@ export class StageRampTool extends PlaceTool {
     left: true,
     right: true,
     extraRails: 0,
+    thick: 20,
+    rail: 1000,
     arrow: "up",
     arrowSize: 300,
   };
@@ -454,11 +454,11 @@ export class StageRampTool extends PlaceTool {
         { kind: "length", key: "width", label: "Width", value: r.width },
         { kind: "choice", key: "basis", label: "Create Based On", value: r.basis, options: RAMP_BASES },
         { kind: "number", key: "value", label: "Length, Angle, Ratio or Percent", value: r.value, min: 0, max: 1e7 },
+        { kind: "length", key: "thick", label: "Top Thickness", value: r.thick },
         ...legFields(r.legs),
         ...arrowFields(r.arrow, r.arrowSize),
         ...railFields(r),
       ],
-      `${HIDDEN_NOTE}`,
     );
     if (!v) return;
     const structure = pick(RAMP_STRUCTURES, v.choice("structure"), "simple");
@@ -469,10 +469,12 @@ export class StageRampTool extends PlaceTool {
       width: v.num("width"),
       basis: pick(RAMP_BASES, v.choice("basis"), "ratio"),
       value: v.num("value"),
-      legs: legsFrom(v, "legsBasic", false),
+      legs: legsFrom(v, "legsBasic"),
+      thick: v.num("thick"),
       left: v.flag("left"),
       right: v.flag("right"),
       extraRails: v.num("extraRails"),
+      rail: v.num("rail"),
       arrow: pick(ARROWS, v.choice("arrow"), "up"),
       arrowSize: v.num("arrowSize"),
     };
@@ -483,7 +485,13 @@ export class StageRampTool extends PlaceTool {
   }
 
   private ramp(): StagePlan | string {
-    return stageRamp({ ...this.r, textHeight: TEXT_MM * (layerScale(this.env) ?? 1) });
+    return rampPlan(this.r, TEXT_MM * (layerScale(this.env) ?? 1));
+  }
+
+  /** Adds the ramp as a Rodeo stage ramp object: its parameters, its plan and its 3D. */
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addStageRamp(s, layerId, placing.at, placing.angle, this.r, name));
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {

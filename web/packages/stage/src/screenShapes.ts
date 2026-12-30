@@ -43,14 +43,14 @@ const STAND_DEPTH = 250;
 const TILE_DEPTH = 80;
 const DISK_DEPTH = 40;
 /** a projector's size from above, mm */
-const PROJECTOR_WIDTH = 500;
-const PROJECTOR_DEPTH = 400;
+export const PROJECTOR_WIDTH = 500;
+export const PROJECTOR_DEPTH = 400;
 /** a goalpost leg's size, mm, and its feet's length as a share of the image height (at least the minimum) */
-const LEG = 50;
-const FOOT_SHARE = 0.35;
-const FOOT_MIN = 600;
+export const LEG = 50;
+export const FOOT_SHARE = 0.35;
+export const FOOT_MIN = 600;
 /** room a case's motor takes at one end, mm */
-const MOTOR = 200;
+export const MOTOR = 200;
 /** most LED modules along one row */
 export const MAX_MODULES = 1000;
 const ARC_STEPS = 48;
@@ -181,7 +181,7 @@ export interface VideoScreen {
 }
 
 /** a video screen's depth from above: a frame's, or a border's or bare screen's 20 mm */
-const thickness = (s: VideoScreen): number => (s.frame === "frame" ? s.frameDepth : 20);
+export const thickness = (s: VideoScreen): number => (s.frame === "frame" ? s.frameDepth : 20);
 
 /** videoScreen's checks, in the order videoScreenTs makes them (their messages come first): the first message that fails, or null. */
 function videoProblem(s: VideoScreen): string | null {

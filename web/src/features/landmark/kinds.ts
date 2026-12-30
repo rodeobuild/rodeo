@@ -109,6 +109,7 @@ export function landmarkDriver(kind: LandmarkKind): PluginDriver {
     builtIn: true,
     note: kind.note,
     resets: kind.resets ?? false,
+    ownWorkings: kind.resets ?? false,
     label: (field) => labels.get(field.toLowerCase()),
     readOnly: (field) => computed.has(field.toLowerCase()),
     choices: (field) => choices.get(field.toLowerCase())?.map((value) => ({ value, label: value })),

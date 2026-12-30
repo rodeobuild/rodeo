@@ -1,7 +1,8 @@
 // Event Design's Soft Goods, Television, Video Screen, Blended Screen, LED Screen and Speaker
-// (softGoodsShapes.ts, screenShapes.ts, mepShapes.ts). Vectorworks makes plug-in objects of them,
-// with 3D; these draw what those objects draw in Top/Plan, as plain 2D objects grouped in the
-// active class. Heights, trims, materials, weights, images, labels and 3D aren't drawn.
+// (softGoodsShapes.ts, screenShapes.ts, mepShapes.ts). A Television, Video Screen, Blended Screen and
+// LED Screen are Rodeo plug-in objects (stageObjects.ts): their parameters are in Object Info, and their
+// plan and 3D are drawn again when one changes. The others draw what Vectorworks' objects draw in
+// Top/Plan, as plain 2D objects grouped in the active class.
 //
 // Soft Goods clicks a path as Railing/Fence does: a curtain or border along it, or a
 // pipe-and-drape run. Television, Video Screen, Blended Screen and LED Screen take a click, or a
@@ -12,23 +13,20 @@
 // shadow thrown from its front.
 // Centre lines and a curtain's open stretch are drawn in the drawing's first dashed line type, and
 // left out in a drawing without one; coverage zones are drawn unfilled.
-//
-// An LED Screen is a Rodeo video wall object (stageObjects.ts): its parameters are in Object Info, and
-// its plan and 3D box (from the Bottom Height up the Height) are drawn again when one changes.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { MAX_ARRAY_BOXES, speaker, speakerArray, type ArraySpeaker, type Speaker, type SpeakerArray, type SpeakerPlan } from "@rodeo.build/building/mepShapes";
 import { blendAreas, blendedScreen, ledScreen, MAX_AREAS, MAX_MODULES, television, videoScreen, type BlendedScreen, type Coverage, type LedBase, type LedBasis, type LedScreen, type LedShape, type MultipleProjector, type ScreenFeet, type ScreenFrame, type ScreenPlan, type ScreenSupport, type ScreenType, type Television, type TvType, type VideoScreen, type ZoneReference } from "@rodeo.build/stage/screenShapes";
+import type { ScreenHeights } from "@rodeo.build/stage/stageSolids";
 import { MAX_UPRIGHTS, PIPE_DIAMETER, softGoods, type CurtainOpening, type EndMarks, type SoftGoods, type SoftGoodsFunction } from "@rodeo.build/stage/softGoodsShapes";
-import { attempt, setEditGroup } from "../commands.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { startBuildingWasm } from "../buildingWasm.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
-import { freeName, PlaceTool, type Part } from "./detailing.ts";
+import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
-import { addVideoWall, newWall, screenParts } from "./stageObjects.ts";
+import { addBlendedScreen, addTelevision, addVideoScreen, addVideoWall, aspectRatio, newWall, placeStageObject, SCREEN_BOTTOM, screenParts } from "./stageObjects.ts";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { PathTool } from "./paths.ts";
 import { startStageWasm } from "../stageWasm.ts";
@@ -81,7 +79,7 @@ const SCREEN_ASPECTS: Options<string> = [
   { value: "1.7778", label: "16:9" },
   { value: "1.85", label: "1.85:1" },
   { value: "2.39", label: "2.39:1" },
-  { value: "custom", label: "Custom (Width and Height)" },
+  { value: "", label: "Custom (Width and Height)" },
 ];
 const FRAMES: Options<ScreenFrame> = [
   { value: "none", label: "No Frame" },
@@ -267,7 +265,14 @@ const coverageFrom = (v: PrefValues): Coverage => ({
   far: v.num("far"),
 });
 
-const ZONE_NOTE = "The coverage zone runs from Near to Far.";
+/** A border's top and bottom widths, which only its 3D shows. */
+const heightFields = (h: ScreenHeights): PrefField[] => [
+  { kind: "length", key: "top", label: "Border Width Top", value: h.borderTop, zero: true },
+  { kind: "length", key: "bottom", label: "Border Width Bottom", value: h.borderBottom, zero: true },
+];
+const bottomField = (value: number): PrefField => ({ kind: "length", key: "up", label: "Bottom Height", value, zero: true });
+const heightsFrom = (v: PrefValues): ScreenHeights => ({ bottom: v.num("up"), borderTop: v.num("top"), borderBottom: v.num("bottom") });
+const HEIGHTS: ScreenHeights = { bottom: SCREEN_BOTTOM, borderTop: 150, borderBottom: 150 };
 
 /** A screen tool's shared gesture: placed facing the drag, its plan or why it can't draw. */
 abstract class ScreenTool extends PlaceTool {
@@ -291,6 +296,13 @@ export class TelevisionTool extends ScreenTool {
   protected readonly label = "Television";
   private aspect: "4:3" | "16:9" = "16:9";
   private t: Television = { type: "flat", aspect: 16 / 9, diagonal: 1397, stand: false, coverage: { show: false, reference: "width", maxAngle: 45, near: 1.5, far: 6 } };
+  private bottom = SCREEN_BOTTOM;
+
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    const d = { tv: this.t, bottom: this.bottom };
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addTelevision(s, layerId, placing.at, placing.angle + FACING, d, name));
+  }
 
   async preferences(): Promise<void> {
     const t = this.t;
@@ -300,12 +312,14 @@ export class TelevisionTool extends ScreenTool {
         { kind: "choice", key: "type", label: "TV Type", value: t.type, options: TV_TYPES },
         { kind: "choice", key: "aspect", label: "Screen Aspect", value: this.aspect, options: TV_ASPECTS },
         { kind: "length", key: "size", label: "Size (diagonal)", value: t.diagonal },
+        bottomField(this.bottom),
         { kind: "check", key: "stand", label: "Add Adjustable Stand (flat panel)", value: t.stand },
         ...coverageFields(t.coverage),
       ],
-      `Its back's middle goes on the click, facing the drag. ${ZONE_NOTE}`,
+      "Its back's middle goes on the click, facing the drag.",
     );
     if (!v) return;
+    this.bottom = v.num("up");
     this.aspect = v.choice("aspect") === "4:3" ? "4:3" : "16:9";
     this.t = { type: pick(TV_TYPES, v.choice("type"), "flat"), aspect: this.aspect === "4:3" ? 4 / 3 : 16 / 9, diagonal: v.num("size"), stand: v.flag("stand"), coverage: coverageFrom(v) };
   }
@@ -342,6 +356,13 @@ export class VideoScreenTool extends ScreenTool {
     throwRatio: 1.5,
     coverage: { show: false, reference: "height", maxAngle: 45, near: 2, far: 6 },
   };
+  private heights = HEIGHTS;
+
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    const d = { screen: this.s, aspect: this.aspect, heights: this.heights };
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addVideoScreen(s, layerId, placing.at, placing.angle + FACING, d, name));
+  }
 
   async preferences(): Promise<void> {
     const s = this.s;
@@ -352,9 +373,11 @@ export class VideoScreenTool extends ScreenTool {
         { kind: "choice", key: "aspect", label: "Aspect", value: this.aspect, options: SCREEN_ASPECTS },
         { kind: "length", key: "width", label: "Width (image)", value: s.width },
         { kind: "length", key: "height", label: "Height (image, custom)", value: s.height },
+        bottomField(this.heights.bottom),
         { kind: "choice", key: "frame", label: "Frame", value: s.frame, options: FRAMES },
         { kind: "length", key: "left", label: "Border Width Left", value: s.borderLeft, zero: true },
         { kind: "length", key: "right", label: "Border Width Right", value: s.borderRight, zero: true },
+        ...heightFields(this.heights),
         { kind: "length", key: "depth", label: "Frame Depth", value: s.frameDepth },
         { kind: "choice", key: "support", label: "Screen Support", value: s.support, options: SUPPORTS },
         { kind: "choice", key: "feet", label: "Show Feet (goalpost)", value: s.feet, options: FEET },
@@ -366,15 +389,16 @@ export class VideoScreenTool extends ScreenTool {
         { kind: "number", key: "throw", label: "Throw Ratio", value: s.throwRatio, min: 0.1, max: 20 },
         ...coverageFields(s.coverage),
       ],
-      `The middle of the image's face goes on the click, the screen facing the drag (down the screen for a click). The image is the Width across and, unless Custom, as high as the Aspect makes it; a frame or border adds its left and right widths, a frame its depth behind. Goalpost legs stand at its sides with feet front and back, a tripod behind it, a case along it (a motor adding room at one end). A front projector stands in front of it, a rear one behind, the Throw Ratio times the image's width away, its cone reaching the image's edges; an LED screen has none. ${ZONE_NOTE} Dress kits, stock sizes and projector models aren't offered.`,
+      "The middle of its face goes on the click, facing the drag.",
     );
     if (!v) return;
     this.aspect = SCREEN_ASPECTS.find((a) => a.value === v.choice("aspect"))?.value ?? "1.3333";
+    this.heights = heightsFrom(v);
     const width = v.num("width");
     this.s = {
       type: pick(SCREEN_TYPES, v.choice("type"), "front"),
       width,
-      height: this.aspect === "custom" ? v.num("height") : width / Number(this.aspect),
+      height: this.aspect ? width / aspectRatio(this.aspect) : v.num("height"),
       frame: pick(FRAMES, v.choice("frame"), "border"),
       borderLeft: v.num("left"),
       borderRight: v.num("right"),
@@ -451,6 +475,13 @@ export class BlendedScreenTool extends ScreenTool {
     centrelines: false,
   };
   private aspect = "1.7778";
+  private heights = HEIGHTS;
+
+  protected override place(_parts: readonly Part[]): void {
+    const placing = this.placing;
+    const d = { blend: this.b, heights: this.heights };
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addBlendedScreen(s, layerId, placing.at, placing.angle + FACING, d, name));
+  }
 
   modes(): readonly ToolModes[] {
     return [{ label: "Blended Screen", options: BLENDED_MODES.map((m, i) => ({ id: m.id, label: m.label, key: String(i + 1) })), active: this.b.projectors ? "both" : "screen" }];
@@ -470,9 +501,11 @@ export class BlendedScreenTool extends ScreenTool {
         { kind: "choice", key: "type", label: "Screen Type", value: s.type, options: PROJECTION_TYPES },
         { kind: "length", key: "width", label: "Width (image)", value: s.width },
         { kind: "length", key: "height", label: "Height (image)", value: s.height },
+        bottomField(this.heights.bottom),
         { kind: "choice", key: "frame", label: "Frame", value: s.frame, options: FRAMES },
         { kind: "length", key: "left", label: "Border Width Left", value: s.borderLeft, zero: true },
         { kind: "length", key: "right", label: "Border Width Right", value: s.borderRight, zero: true },
+        ...heightFields(this.heights),
         { kind: "length", key: "depth", label: "Frame Depth", value: s.frameDepth },
         { kind: "choice", key: "support", label: "Screen Support", value: s.support, options: BLENDED_SUPPORTS },
         { kind: "choice", key: "feet", label: "Show Feet (goalpost)", value: s.feet, options: FEET },
@@ -489,10 +522,11 @@ export class BlendedScreenTool extends ScreenTool {
         { kind: "check", key: "centrelines", label: "Show Centerline (Area)", value: b.centrelines },
         ...coverageFields(s.coverage),
       ],
-      `The middle of the image's face goes on the click, the screen facing the drag (down the screen for a click), drawn as Video Screen draws it. Projectors share its image in areas as high as the image plus the Overshoot and as wide as the Projector Aspect makes that: as many as Area Horiz. Count asks (never fewer than cover the width), overlapping evenly. Each stands the Throw Ratio times its area's width in front of the screen (behind it, rear projected), its cone reaching its area's edges; Stacked pairs are drawn as one from above, Side-by-Side pairs the Horiz Space apart. Place Screen (key 1) leaves the projectors out. ${ZONE_NOTE} Curved screens, dress kits, projector models and lenses, stands, heights, blend references, labels and loads aren't offered.`,
+      "The middle of its face goes on the click, facing the drag.",
     );
     if (!v) return;
     this.aspect = PROJECTOR_ASPECTS.find((a) => a.value === v.choice("aspect"))?.value ?? "1.7778";
+    this.heights = heightsFrom(v);
     this.b = {
       ...b,
       screen: {
@@ -511,7 +545,7 @@ export class BlendedScreenTool extends ScreenTool {
         centreline: v.flag("centreline"),
         coverage: coverageFrom(v),
       },
-      projectorAspect: Number(this.aspect),
+      projectorAspect: aspectRatio(this.aspect),
       overshoot: v.num("overshoot"),
       areas: v.num("areas"),
       throwRatio: v.num("throw"),
@@ -542,11 +576,7 @@ export class LedScreenTool extends ScreenTool {
   /** The wall is a Rodeo video wall object: its middle on the click, its face toward the drag, its 3D a box from the bottom up its height. */
   protected override place(_parts: readonly Part[]): void {
     const placing = this.placing;
-    const layerId = store.activeLayerId;
-    if (!placing || !layerId) return;
-    const led = this.l;
-    const r = attempt(this.label, (s) => s.batch(() => addVideoWall(s, layerId, placing.at, placing.angle + FACING, newWall(led), freeName(this.label))));
-    if (r) setEditGroup(null, [r.value]);
+    if (placing) placeStageObject(this.label, (s, layerId, name) => addVideoWall(s, layerId, placing.at, placing.angle + FACING, newWall(this.l), name));
   }
 
   async preferences(): Promise<void> {

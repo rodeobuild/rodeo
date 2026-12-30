@@ -46,6 +46,8 @@ is speed and memory: the notes under the items say what was measured, tried and 
 - [x] ✅ **Framing** — `web/src/app/tools/framing.ts` — building framingShapes — `web/packages/building/src/framingWasm.check.ts` — nothing left
 - [x] ✅ **Circulation** — `web/src/app/tools/circulation.ts` — building circulationShapes — `web/packages/building/src/circulationWasm.check.ts` — placement transform
 - [x] ✅ **Stage plan objects** — `web/src/app/tools/stage.ts` — stage stageShapes — `web/packages/stage/src/stageShapesWasm.check.ts` — nothing left
+- [ ] ⬜ **Stage steps, ramp, television and screen 3D** — `web/packages/stage/src/stageSolids.ts` — — — — stepsBody, rampBody, televisionBody, videoScreenBody and blendedScreenBody: prisms, tubes and lofts over the plans; once per object placed or edited; 350 lines
+- [ ] ➖ **Stage objects** — `web/src/app/tools/stageObjects.ts`, `web/src/app/tools/stageObjectDraw.ts`, `web/src/app/tools/stageObjectFields.ts` — stage stageShapes, screenShapes, stageLayout (routed) — — — settings to and from records, session edits and Object Info's words
 - [x] ✅ **Power components** — `web/src/app/tools/power.ts` — building powerShapes — `web/packages/building/src/powerWasm.check.ts` — counts
 - [x] ✅ **MEP devices** — `web/src/app/tools/mep.ts` — building mepShapes — `web/packages/building/src/mepWasm.check.ts` — nothing left
 - [x] ✅ **Hatch** — `web/src/app/tools/hatch.ts` — geom 80–81 — `web/packages/geom/src/hatchLinesWasm.check.ts` — angle glue

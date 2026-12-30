@@ -34,29 +34,29 @@ These tools are in the **Stage** group, and the commands in the Stage › Event 
 Click to place a deck (its middle on the point) or steps or a ramp (the middle of their top on the point), a press dragged turning them.
 
 - **Stage Deck**: rectangular or round decks with railings on the sides chosen and their legs at the Reference Spacing. A deck is an object with its own settings in Object Info (shape, size, structure, legs, railings, Stage Height and Top Thickness), and its plan and 3D (a block, or the top on its legs) are drawn again when one changes. The Mode bar sets where the click goes: **Centre** (the middle of the deck), **Corner** (its front-left corner) or **Edge Middle** (the middle of its front edge). **Click** places it on one click, its front toward the drag; **Click and Rotate** places it on the first click and turns it toward the pointer with the second.
-- **Stage Plug**: click a plug's outline.
-- **Stage Steps**: treads, stringers, railings and an UP or DN arrow.
-- **Stage Ramp**: a ramp's run from its rise and pitch.
-- **Rope and Stanchion**: click a barrier's path, for stanchions along the path with belts, ropes or chains between.
+- **Stage Plug**: click a plug's outline. It stands to its Stage Height like a deck, and Reshape moves its corners.
+- **Stage Steps**: treads up to the Stage Height on a solid flight, stringers or frames, with railings and an UP or DN arrow.
+- **Stage Ramp**: a ramp between its Top and Bottom Height, its run from a length, angle, ratio or percent, solid or on legs, with railings.
+- **Rope and Stanchion**: click a barrier's path, for stanchions along the path with belts, ropes or chains between: plain objects in plan, grouped.
 
-Plain objects in plan, grouped.
+The others stand in 3D and keep their settings in Object Info, which shows the ones the object uses: change one and its plan and 3D are drawn again. A deck's railings and braces are in plan only.
 
 ### Soft Goods, Television, Video Screen and LED Screen
 
-- **Soft Goods**: click a path for a pleated curtain or border (its opening, pipe, track and drape breaks) or a pipe-and-drape run on uprights and base plates.
-- **Television**, **Video Screen** and **LED Screen**: click to place a television, a screen with its frame, support and projector, or a row of LED modules on their base structure, a press dragged turning them to face the pointer, with the coverage zone viewers can see a screen from. An LED Screen is a video wall object: its module shape, width, count and base structure are in Object Info, its box runs from the Bottom Height up its Height (the 16:9 height of its Array Width when placed), and its plan and 3D are drawn again when one changes. Create Screen's LED module array is made the same way.
+- **Soft Goods**: click a path for a pleated curtain or border (its opening, pipe, track and drape breaks) or a pipe-and-drape run on uprights and base plates: plain objects in plan, grouped.
+- **Television**, **Video Screen** and **LED Screen**: click to place a television, a screen with its frame, support and projector, or a row of LED modules on their base structure, a press dragged turning them to face the pointer, with the coverage zone viewers can see a screen from.
 
-Plain objects in plan, grouped.
+Each screen stands in 3D from its Bottom Height, with its stand, legs, tripod or case and its projector and cone, and keeps its settings in Object Info. A Video Screen's Width and Height keep its Aspect unless that is Custom. An LED Screen is a video wall: a box from the Bottom Height up its Height (the 16:9 height of its Array Width when placed).
 
 ### Blended Screen
 
-**Blended Screen** places a wide video screen with the projectors that share its image, as many overlapping areas as cover it at their aspect, each projector its throw away with its cone, or the screen alone (key <kbd>1</kbd>). Plain objects in plan, grouped.
+**Blended Screen** places a wide video screen with the projectors that share its image, as many overlapping areas as cover it at their aspect, each projector its throw away with its cone, or the screen alone (key <kbd>1</kbd>). It stands in 3D and is edited in Object Info like a Video Screen.
 
 ### Create Stage, Create Stair and Create Screen
 
-- **Stage › Event › Create Stage**: lay a selected shape with standard stage decks, the pieces its edge cuts as smaller decks or stage plugs, each standing in 3D to the stage height (a block, or a top on legs, fewer where neighbours meet).
-- **Create Stair**: click where steps meet the stage and the way they come down, fitted to the stage's height.
-- **Create Screen**: pick a projection screen, LED screen or television and click it in place.
+- **Stage › Event › Create Stage**: lay a selected shape with standard stage decks, the pieces its edge cuts as smaller decks or stage plugs. Each is the object the Stage Deck or Stage Plug tool places, with fewer legs where neighbours meet; untick Minimize Leg Count in Object Info to give a piece all of its legs.
+- **Create Stair**: click where steps meet the stage and the way they come down, for Stage Steps fitted to the stage's height.
+- **Create Screen**: pick a projection screen, LED screen or television and click it in place, as the object its own tool places.
 
 ### Create Lectern
 

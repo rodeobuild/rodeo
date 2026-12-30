@@ -2218,7 +2218,7 @@ function layoutRows(ctx: RecordCtx, rec: ObjectRecord, layout: readonly PluginWi
     els.set(w.id, [...(els.get(w.id) ?? []), row.el]);
   }
   const listed = new Set(layout.map((w) => w.field?.toLowerCase()));
-  for (const f of rec.fields) if (f.name.startsWith("__") && !listed.has(f.name.toLowerCase())) rows.push(fieldRow(ctx, f));
+  if (!ctx.driver?.ownWorkings) for (const f of rec.fields) if (f.name.startsWith("__") && !listed.has(f.name.toLowerCase())) rows.push(fieldRow(ctx, f));
   ctx.driver?.widgetStates(ctx.id, (states) => {
     for (const [id, list] of els) {
       const st = states.get(id);
