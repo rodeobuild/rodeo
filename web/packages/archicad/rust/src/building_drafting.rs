@@ -740,9 +740,9 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
         setup.approx("image fills are their image's average colour");
     }
     // ---- texts: each paragraph's justification and its first run's size and pen
+    // a label's text is drawn where its label is (building.ts); one with no place of its own is counted and left out
+    let labels: HashMap<&str, &Value> = arr(d.get("labels")).iter().filter_map(|l| Some((l.get("text").as_str()?, l))).collect();
     for t in arr(d.get("texts")) {
-        let order = order_of(t);
-        let Some(sink) = sinks.sink_of(setup, t) else { continue };
         let content = match t.get("content") {
             Value::Str(s) => s.clone(),
             _ => return Err(rodeo_format::wasm::to_typescript("a text with no content")),
@@ -750,9 +750,18 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
         if js::trim(&content).is_empty() {
             continue;
         }
+        let owned = matches!(t.get("owner"), Value::Null) && matches!(t.get("floor"), Value::Null);
+        let label = if owned { t.get("guid").as_str().and_then(|g| labels.get(g)).copied() } else { None };
+        if owned && fnum(t.get("point").get("x")) == 0.0 && fnum(t.get("point").get("y")) == 0.0 {
+            setup.skip(if label.is_some() { "label texts" } else { "texts" }, 1.0);
+            continue;
+        }
+        let place = label.unwrap_or(t);
+        let order = order_of(place);
+        let Some(sink) = sinks.sink_of(setup, place) else { continue };
         let run = arr(t.get("runs")).first();
         let justify = arr(t.get("paragraphs")).first().map_or(&undef, |p| p.get("justify"));
-        let category = setup.category_of(t.get("layer"))?;
+        let category = setup.category_of(place.get("layer"))?;
         let size = match run {
             Some(r) if !nullish(r.get("size")) => fnum(r.get("size")),
             _ => 2.5,

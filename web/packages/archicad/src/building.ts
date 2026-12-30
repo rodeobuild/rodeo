@@ -2588,10 +2588,21 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
   }
   if (hatched) approx("image fills whose image couldn't be opened are their background colour");
   if (averaged) approx("image fills are their image's average colour");
+  // A label's text belongs to its label: it keeps no view, story or layer of its own, so it is drawn where the label is. Its
+  // point is in that view's coordinates, except that (0, 0) means the label alone says where it goes, which isn't read.
+  const labelOf = new Map(d.labels.map((l) => [l.text, l]));
   for (const t of d.texts) {
-    const out = sinkOf(t);
-    order.pending = draftOrder(t);
-    if (!out || !t.content.trim()) continue;
+    if (!t.content.trim()) continue;
+    const owned = t.owner === null && t.floor === null;
+    const label = owned ? labelOf.get(t.guid) : undefined;
+    if (owned && t.point.x === 0 && t.point.y === 0) {
+      setup.skip(label ? "label texts" : "texts");
+      continue;
+    }
+    const place = label ?? t;
+    const out = sinkOf(place);
+    order.pending = draftOrder(place);
+    if (!out) continue;
     const run = t.runs[0];
     const justify = t.paragraphs[0]?.justify;
     // a size of the drawing's own is in metres there, whatever its scale
@@ -2605,7 +2616,7 @@ export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills:
       at.y += along * Math.sin(t.angle);
     }
     out.put(
-      categoryOf(t.layer),
+      categoryOf(place.layer),
       { kind: "text", at, text: t.content, height: Math.max(1, (run?.size ?? 2.5) * unit * FONT_SIZE), angle: deg(t.angle), hAlign, vAlign: 5 - 2 * t.anchorHeight },
       run ? penOf(run.pen) : undefined,
     );

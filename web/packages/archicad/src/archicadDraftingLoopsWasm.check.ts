@@ -101,7 +101,7 @@ function tsDrafting(chain: ReturnType<typeof tsChain>, arch: ArchicadRead, d: un
   };
   const { setup, walls, slabs, objects, stage } = chain;
   // a made-up drafting read holds no layout sheet records and no views' names: none, as the module reads a missing list
-  const r = { ...arch, drafting: { sheets: new Map(), databases: new Map(), databaseNames: new Map(), ...(d as object) } } as unknown as ArchicadRead;
+  const r = { ...arch, drafting: { sheets: new Map(), databases: new Map(), databaseNames: new Map(), labels: [], ...(d as object) } } as unknown as ArchicadRead;
   const out = archicadDrafting(r, setup, { walls, slabs, objects }, stage as any, draw, order, { fillPattern: 0 }, SETUP_PALETTE, imageColors as any, textureImages as any);
   const withOrder = (it: object) => ({ ...it, order: drawOrderOf(it) ?? null });
   return {
@@ -251,7 +251,7 @@ function madeUp(rnd: () => number, pools: Pools) {
     const content = pick(["", "   ", "One line", "Two\rlines here", "A\rB\rC", "tail \r"]);
     const runs = rnd() < 0.2 ? [] : [{ from: 0, count: content.length, font: "Arial", size: pick([2.5, 0, 4, NaN, undefined]), pen: pen(), style: 0 }];
     const paragraphs = rnd() < 0.1 ? [] : [{ from: 0, count: content.length, justify: pick(["left", "center", "right", "full"]), spacing: -1 }];
-    return { ...place(), content, paragraphs, runs, point: pt2(), anchorSide: int(3), anchorHeight: int(3), onPaper: rnd() < 0.7, angle: pick([0, 0.5, 1.6, 3.2, -2, 7, NaN]), width: pick([0, 1, 3.7, 0.0123]), height: 1 };
+    return { ...place(), content, paragraphs, runs, point: rnd() < 0.2 ? { x: 0, y: 0 } : pt2(), anchorSide: int(3), anchorHeight: int(3), onPaper: rnd() < 0.7, angle: pick([0, 0.5, 1.6, 3.2, -2, 7, NaN]), width: pick([0, 1, 3.7, 0.0123]), height: 1 };
   });
   const shared = pt2();
   const dimensions = Array.from({ length: int(3) }, () => {
@@ -281,7 +281,9 @@ function madeUp(rnd: () => number, pools: Pools) {
     };
   });
   const cameras = Array.from({ length: int(3) }, () => ({ ...place(), name: pick(["Cam 1", "", "  view  "]), eye: pt3(), target: pt3(), viewCone: pick([0, 90, 180, 45, 179.5, NaN, 200]) }));
-  return { lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, hotspots, zones, cameras };
+  // labels' texts: some of the texts belong to a label, drawn where it is
+  const labels = Array.from({ length: int(3) }, () => ({ ...place(), text: pick(GUIDS), element: null }));
+  return { lines, arcs, polylines, splines, fills, texts, labels, dimensions, levelDimensions, hotspots, zones, cameras };
 }
 
 /** The image pictures a file's fills show (by imageFileKey), each with a made-up average colour, as the picture reader would give. */
@@ -448,7 +450,7 @@ for (const path of madeUpOn) {
     fill: symbolFill.index, pen: 1, backgroundPen: -1, contourPen: 1, contourLineType: 0, contourShown: false, orientation: 0,
     origin: { x: 0, y: 0 }, matrix: [12, 0, 0, 12] as [number, number, number, number], areaText: null,
   };
-  const d = { lines: [], arcs: [], polylines: [], splines: [], fills: [huge], texts: [], dimensions: [], levelDimensions: [], hotspots: [], zones: [], cameras: [] };
+  const d = { lines: [], arcs: [], polylines: [], splines: [], fills: [huge], texts: [], labels: [], dimensions: [], levelDimensions: [], hotspots: [], zones: [], cameras: [] };
   await wasm.use(null);
   const tsStart = performance.now();
   const tsOut = tsDrafting(tsChain(arch), arch, d, new Map(), new Map());
