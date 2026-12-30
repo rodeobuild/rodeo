@@ -188,15 +188,17 @@ function viewFor(rng: Rng): LayerView {
   return { projection, renderMode, right: axes[0], up: axes[1], toward: axes[2], at } as LayerView;
 }
 
-/** A layer record's bytes with a random matrix, origin, projection and render mode. */
+/** A layer record's bytes with a random matrix, origin, projection, render mode, eye distance and scale. */
 function layerRecord(rng: Rng): Uint8Array {
-  const d = randomRecordBytes(rng, 0x1cb + rng.int(12));
+  const d = randomRecordBytes(rng, 0x1cb + rng.int(24));
   const dv = new DataView(d.buffer);
   for (let k = 0; k < 12; k++) {
     if (0x168 + 8 * k + 8 > d.length) break;
     dv.setFloat64(0x168 + 8 * k, rng.int(5) === 0 ? NaN : rng.next() * 4 - 2, true);
   }
-  if (rng.int(3) === 0) d[0x1c8] = rng.pick([0, 1, 6, 2]);
+  if (rng.int(3) !== 0) d[0x1c8] = rng.pick([0, 1, 1, 6, 2]);
+  if (d.length >= 0x1d4 && rng.int(4) !== 0) dv.setFloat64(0x1cc, rng.pick([0, 247.904, 12395.2, -1, NaN, rng.next() * 5e4]), true);
+  if (rng.int(4) !== 0) dv.setFloat64(0xf8, rng.pick([1, 48, 50, 100, 0, NaN]), true);
   return d;
 }
 

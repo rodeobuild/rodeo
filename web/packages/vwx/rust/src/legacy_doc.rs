@@ -230,6 +230,9 @@ fn layer_body(old: &[u8]) -> R<Vec<u8>> {
     }
     put_u8(&mut out, w(0x1c8), u8_at(old, o(0x1cc))?)?;
     put_u8(&mut out, w(0x1ca), u8_at(old, o(0x1ce))?)?;
+    for k in 0..2 {
+        put_f64(&mut out, w(0x1cc) + 8 * k, f64_at(old, o(0x1d0) + 8 * k)?)?;
+    }
     put_f64(&mut out, w(0x1fc), f64_at(old, o(0x200))?)?;
     put_u8(&mut out, w(0x23c), kind)?;
     put_f64(&mut out, w(0x246), f64_at(old, o(0x240))?)?;

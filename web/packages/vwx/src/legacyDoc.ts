@@ -231,10 +231,10 @@ function classListBody(): Uint8Array {
 
 /**
  * A 2013 layer (764 bytes) as a 2018+ layer: the 2013 fields at their 2013 offsets (vis +0xdc,
- * story +0xf8, scale +0xfc, view matrix +0x16c, t +0x1b4, projection +0x1cc, render mode +0x1ce,
+ * story +0xf8, scale +0xfc, view matrix +0x16c, t +0x1b4, projection +0x1cc, render mode +0x1ce, eye distance +0x1d0,
  * elevation +0x200, kind +0x236, page +0x240, the design name's u8 length at +0x9c and the sheet
  * title's at +0x27c) written at the 2018+ offsets (+0xd8, +0xf4, +0xf8, +0x168, +0x1b0, +0x1c8,
- * +0x1ca, +0x1fc, +0x23c, +0x246, and the name and title strings at +0x292).
+ * +0x1ca, +0x1cc, +0x1fc, +0x23c, +0x246, and the name and title strings at +0x292).
  */
 function layerBody(old: Uint8Array): Uint8Array {
   const o = (x: number) => x - OLD;
@@ -257,6 +257,7 @@ function layerBody(old: Uint8Array): Uint8Array {
   for (let k = 0; k < 3; k++) setF64(out, w(0x1b0) + 8 * k, f64(old, o(0x1b4) + 8 * k));
   out[w(0x1c8)] = old[o(0x1cc)];
   out[w(0x1ca)] = old[o(0x1ce)];
+  for (let k = 0; k < 2; k++) setF64(out, w(0x1cc) + 8 * k, f64(old, o(0x1d0) + 8 * k));
   setF64(out, w(0x1fc), f64(old, o(0x200)));
   out[w(0x23c)] = kind;
   setF64(out, w(0x246), f64(old, o(0x240)));

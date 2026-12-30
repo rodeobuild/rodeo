@@ -140,6 +140,7 @@ function layer13(B: Uint8Array): Uint8Array {
   for (let k = 0; k < 3; k++) setF64(out, o(0x1b4) + 8 * k, f64(B, w(0x1b0) + 8 * k));
   out[o(0x1cc)] = B[w(0x1c8)];
   out[o(0x1ce)] = B[w(0x1ca)];
+  for (let k = 0; k < 2; k++) setF64(out, o(0x1d0) + 8 * k, f64(B, w(0x1cc) + 8 * k));
   setF64(out, o(0x200), f64(B, w(0x1fc)));
   const kind = B[w(0x23c)];
   out[o(0x236)] = kind;
