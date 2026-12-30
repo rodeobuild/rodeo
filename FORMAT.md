@@ -2165,8 +2165,10 @@ come from its edges, an edge wherever two faces meet at more than 0.1°. Where
 they don't (faces that never met edge to edge), Rodeo keeps the component as a
 mesh in its solid addition in the body's place, in the solid's own frame: a
 solid addition with no body draws what it holds in its own class, fill and
-texture, as Rodeo's own solids do. That is Rodeo's own reading, and what
-Vectorworks makes of such a solid isn't known. A mesh-kept component moves
+texture, as Rodeo's own solids do. That is Rodeo's own reading:
+Vectorworks 2026 opens such a wall but draws nothing for that component (its
+Viewer, 2026-12-30), so a body is kept wherever its edges give the solid back to
+0.01% of its volume and 0.1 mm of its extents. A mesh-kept component moves
 and lifts with its wall (the solid's frame takes the move), but doesn't
 follow when the wall's end is stretched or mitred again. On the reported
 house every one of its 33 doors and windows in walls deletes; all of the

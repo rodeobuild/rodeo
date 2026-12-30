@@ -617,7 +617,9 @@ export class WallInserts {
       const d = edgesBody(list);
       const back = bodyGeometry(new Rec(d), null)?.triangles;
       const got = back ? Math.abs(solidVolume(outward(back, 0.01))) : NaN;
-      if (part.body && Math.abs(got - want) <= 1e-6 * Math.max(1, want)) {
+      // (the triangles of a cut don't always close, at a sloped sill say, and their volume is then a little out: 0.002% in
+      // a private sample, where the body was right. It matters: Vectorworks draws nothing for a mesh in a body's place)
+      if (part.body && back && Math.abs(got - want) <= 1e-4 * Math.max(1, want) && sameExtents(back, tris)) {
         // its place in the lists, its class and its attributes stay the old body's
         d.set(p.cur(part.body.index).subarray(0x08, 0x50), 0x08);
         p.set(part.body.index, d);
@@ -807,6 +809,20 @@ export class WallInserts {
       if (!used.has(n)) return n;
     }
   }
+}
+
+/** Whether two solids' triangles reach as far each way, to 0.1 mm. */
+function sameExtents(p: ArrayLike<number>, q: ArrayLike<number>): boolean {
+  const reach = (t: ArrayLike<number>): number[] => {
+    const out = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < t.length; i++) {
+      out[i % 3] = Math.min(out[i % 3], t[i]);
+      out[3 + (i % 3)] = Math.max(out[3 + (i % 3)], t[i]);
+    }
+    return out;
+  };
+  const [a, b] = [reach(p), reach(q)];
+  return a.every((v, i) => Math.abs(v - b[i]) <= 0.1);
 }
 
 /** The length of a wall's component record, or null when it has none. */
