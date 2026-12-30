@@ -26122,5 +26122,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Gradini, rampe e tappi del palco, televisori e schermi sono in 3D appena li posizioni, e si modificano poi in Info oggetto.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "I gradini hanno pedate, longheroni e ringhiere, e la rampa la sua pendenza.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Schermi e televisori stanno all'altezza impostata, su gambe, un treppiede o un supporto.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Crea palco, Crea scala e Crea schermo posizionano gli stessi oggetti."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Crea palco, Crea scala e Crea schermo posizionano gli stessi oggetti.",
+  "Hide Deck": "Nascondi piano",
+  "Stage deck railings in 3D": "Ringhiere delle pedane del palco in 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Le ringhiere di una pedana del palco si alzano su di essa in 3D, sui lati che scegli.",
+  "Railing Height sets how high they stand.": "Altezza ringhiera imposta quanto sono alte.",
+  "A toe board runs along the edge between the posts.": "Uno zoccolino corre lungo il bordo tra i montanti.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Le pedane con gambe controventate mostrano i controventi, e Nascondi piano lascia solo gambe e controventi."
 }

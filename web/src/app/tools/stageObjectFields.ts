@@ -85,8 +85,12 @@ export const FEWER_LEGS: readonly PluginFieldSpec[] = [
 export const fewerLegsValues = (f: FewerLegs | undefined): Record<string, RecordValue> => ({ "minimize legs": f?.on ?? false, __legs: f?.out ?? "" });
 const fewerLegsOf = (p: Params): FewerLegs => ({ out: p.text("__legs"), on: p.flag("minimize legs") });
 
-/** A plan's legs: their outlines under the deck, or their loci. */
-const legsOf = (plan: StagePlan): readonly unknown[] => (plan.loci.length ? plan.loci : plan.hidden.filter((pts) => pts.length > 2));
+/** A plan's legs: their outlines under the deck, or their loci; the outlines themselves where the deck is hidden. */
+function legsOf(plan: StagePlan): readonly unknown[] {
+  if (plan.loci.length) return plan.loci;
+  const under = plan.hidden.filter((pts) => pts.length > 2);
+  return !under.length && plan.count ? plan.outlines : under;
+}
 
 /** Which of `full`'s legs `kept` (the same plan after minimizeLegs) went without, as text: how many it had, then their places in it. "" when it has them all. */
 export function legsLeftOut(full: StagePlan, kept: StagePlan): string {
@@ -104,15 +108,24 @@ export function withoutLegs(plan: StagePlan, out: string): StagePlan {
   const drop = new Set(m[2].split(",").map((i) => legs[Number(i)]));
   const hidden = plan.hidden.filter((pts) => !drop.has(pts));
   const loci = plan.loci.filter((p) => !drop.has(p));
-  return { ...plan, hidden, loci, count: legs.length - drop.size };
+  const outlines = plan.outlines.filter((pts) => !drop.has(pts));
+  return { ...plan, outlines, hidden, loci, count: legs.length - drop.size };
 }
 
-/** A deck's parameters: its plan, and its 3D height and top. */
+/** A deck's parameters: its plan, its 3D height and top, and its railings' height. */
 export interface DeckSettings extends StageDeck {
   readonly height: number;
   readonly top: number;
+  readonly rail: number;
   readonly fewer?: FewerLegs;
 }
+
+/** a railing's height above what it stands on, mm, when it is first placed, and on a deck from before decks kept one */
+export const RAIL_HEIGHT = 1000;
+
+/** the fields an older drawing's decks may lack, as such a deck has them, and a new deck's values for them */
+export const DECK_LATER: readonly PluginFieldSpec[] = [...FEWER_LEGS, { name: "rail height", type: DIMENSION, value: RAIL_HEIGHT }];
+export const deckLaterValues = (d: DeckSettings): Record<string, RecordValue> => ({ ...fewerLegsValues(d.fewer), "rail height": d.rail });
 
 /** The fields a deck keeps, as the Stage Deck tool and Object Info read them. */
 export function deckFields(d: DeckSettings): PluginFieldSpec[] {
@@ -153,6 +166,7 @@ export function deckOf(p: Params): DeckSettings {
     hideDeck: p.flag("hide deck"),
     height: p.num("stage height"),
     top: p.num("top thickness"),
+    rail: p.value("rail height") === undefined ? RAIL_HEIGHT : p.num("rail height"),
     fewer: fewerLegsOf(p),
   };
 }

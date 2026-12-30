@@ -1,13 +1,14 @@
-// The 3D of stage steps, a stage ramp, a television, a video screen and a blended screen: the solids that
-// stand on the plans stageShapes.ts and screenShapes.ts draw, in the same frame (steps and a ramp come
-// down +x from the stage's edge at x = 0; a screen faces −y), z above the floor. Each takes the settings
+// The 3D of a stage deck, stage steps, a stage ramp, a television, a video screen and a blended screen: the
+// solids that stand on the plans stageShapes.ts and screenShapes.ts draw, in the same frame (steps and a
+// ramp come down +x from the stage's edge at x = 0; a screen faces −y), z above the floor. Each takes the settings
 // its plan takes, with the heights a plan doesn't show, so plan and 3D come from the same numbers: rails,
 // stringers and legs are read off the plan itself. TypeScript only (docs/port/tools2d.md).
 
 import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, clipOutline, loft, mapSolid, prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 import { blendAreas, FOOT_MIN, FOOT_SHARE, imageSize, LEG, MOTOR, PROJECTOR_DEPTH, PROJECTOR_WIDTH, television, thickness, type BlendedScreen, type Television, type VideoScreen } from "./screenShapes.ts";
-import { rampFloorLength, type StagePlan, type StageRamp, type StageSteps } from "./stageShapes.ts";
+import { pieceSolid } from "./stageLayout.ts";
+import { rampFloorLength, TOE_THICKNESS, type DeckRail, type StageDeck, type StagePlan, type StageRamp, type StageSteps } from "./stageShapes.ts";
 
 /** a free-standing flight's legs at the stage, mm along the flight */
 const POST = 50;
@@ -20,6 +21,9 @@ const BOARD = 40;
 /** a top or middle rail's depth, and the furthest apart a railing's posts stand, mm */
 const RAIL = 40;
 const RAIL_POSTS = 1500;
+/** a toe board's height, and a brace's thickness, mm */
+const TOE = 100;
+const BRACE = 20;
 /** how far a picture lies behind its bezel or frame, mm */
 const RECESS = 10;
 /** a television stand's plate and pole, mm */
@@ -84,6 +88,155 @@ function railPosts(length: number): number[] {
   if (b - a < RAIL) return [length / 2];
   const n = Math.max(1, Math.ceil((b - a) / RAIL_POSTS - EPS));
   return Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+}
+
+/** A side of a deck with a railing, read off its plan's strip: the deck's edge and the railing's inside edge, point for point, and how far along the edge each point is. */
+interface Side {
+  readonly rail: DeckRail;
+  readonly outer: readonly Pt[];
+  readonly inner: readonly Pt[];
+  readonly along: readonly number[];
+  readonly length: number;
+}
+
+/** a round deck's sides, as its rails are given */
+const START = 0;
+const ARC = 1;
+const END = 2;
+const isWhole = (d: StageDeck): boolean => d.shape === "round" && d.sweep >= 360;
+
+/** A deck's railed sides, each in its place in the deck's rails; the plan's strips are a rectangle's in that order, and a round deck's arc first. */
+function railedSides(d: StageDeck, plan: StagePlan): (Side | undefined)[] {
+  const whole = isWhole(d);
+  const sides: (Side | undefined)[] = [];
+  const order = d.shape === "rect" ? [0, 1, 2, 3] : whole ? [ARC] : [ARC, START, END];
+  order.filter((i) => (d.rails[i] ?? "none") !== "none").forEach((i, k) => {
+    const strip = plan.outlines[k + 1];
+    const half = strip.length / 2;
+    const [outer, inner] = whole ? [plan.outlines[0], strip].map((ring) => [...ring, ring[0]]) : [strip.slice(0, half), strip.slice(half).reverse()];
+    const along = [0];
+    for (let j = 1; j < outer.length; j++) along.push(along[j - 1] + Math.hypot(outer[j].x - outer[j - 1].x, outer[j].y - outer[j - 1].y));
+    sides[i] = { rail: d.rails[i], outer, inner, along, length: along[along.length - 1] };
+  });
+  return sides;
+}
+
+const mix = (a: Pt, b: Pt, k: number): Pt => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+
+/** The strip of a side from `from` to `to` along it, `share` of the way in to the railing's inside edge. */
+function band(s: Side, from: number, to: number, share: number): Pt[] {
+  const [a, b] = [Math.max(0, from), Math.min(s.length, to)];
+  if (b - a < EPS) return [];
+  const at = (x: number, k: number): Pt => {
+    const past = s.along.findIndex((v) => v >= x);
+    const i = past < 0 ? s.along.length - 1 : Math.max(1, past);
+    const t = (x - s.along[i - 1]) / (s.along[i] - s.along[i - 1]);
+    return mix(mix(s.outer[i - 1], s.outer[i], t), mix(s.inner[i - 1], s.inner[i], t), k);
+  };
+  const stops = [a, ...s.along.filter((x) => x > a + EPS && x < b - EPS), b];
+  return [...stops.map((x) => at(x, 0)), ...stops.reverse().map((x) => at(x, share))];
+}
+
+/**
+ * A deck's railings standing on it at `height`: rails `rail` high on posts, and toe boards between the
+ * posts. Where two sides meet square, the wider railing runs through and the other stops at it, one post
+ * for both; a round deck's start and end radius meet along the line halfway between them.
+ */
+function deckRailings(d: StageDeck, sides: readonly (Side | undefined)[], height: number, rail: number): Solid {
+  const out: Solid = [];
+  const under = Math.max(0, rail - RAIL);
+  /** the middle rail's underside and top */
+  const [low, high] = rail > 6 * RAIL ? [(rail - RAIL) / 2, (rail + RAIL) / 2] : [under, under];
+  const round = d.shape === "round";
+  const sweep = (d.sweep * Math.PI) / 180;
+  const sharp = sweep < Math.PI / 2;
+  const railed = (s: Side | undefined): boolean => s !== undefined && s.rail !== "toe";
+  const toed = (s: Side | undefined): boolean => s !== undefined && s.rail !== "straight";
+  const width = (s: Side | undefined): number => (s ? (railed(s) ? RAIL : TOE_THICKNESS) : 0);
+  const stand = (area: readonly Pt[], z0: number, z1: number): void => {
+    const ring = clean(area);
+    if (ring.length > 2 && z1 - z0 > EPS) out.push(...prism([ring], height + z0, height + z1));
+  };
+  sides.forEach((s, i) => {
+    if (!s) return;
+    // where it stops at the sides beside it; a round deck's arc runs through
+    const [before, after] = round ? [sides[i - 1], sides[i + 1]] : [sides[(i + 3) % 4], sides[(i + 1) % 4]];
+    const stop = (next: Side | undefined, through: boolean): number => (width(next) > width(s) || (width(next) === width(s) && through) ? width(next) : 0);
+    const from = stop(before, !round || i === END);
+    const to = s.length - stop(after, round && i === START);
+
+    // a radius, and the one it meets at the middle: halfway, or as far as the deck goes where that one has none
+    const radius = round && i !== ARC;
+    const other = radius ? sides[END - i] : undefined;
+    const cut = (area: readonly Pt[], meets: boolean): readonly Pt[] => {
+      const half = meets ? sweep / 2 : sweep;
+      if (!radius || half >= Math.PI / 2) return area;
+      const [side, line] = i === START ? [1, half - sweep / 2 - Math.PI / 2] : [-1, sweep / 2 - half - Math.PI / 2];
+      return clipOutline(area, (p) => side * (p.x * Math.sin(line) - p.y * Math.cos(line)));
+    };
+
+    let posts: number[] = [];
+    if (railed(s) && isWhole(d)) {
+      const n = Math.max(3, Math.ceil(s.length / RAIL_POSTS - EPS));
+      posts = Array.from({ length: n }, (_, k) => ((k + 0.5) * s.length) / n);
+    } else if (railed(s)) {
+      // in a sharp wedge the post at the middle stands clear of the tip, wholly on the deck
+      const clear = radius && sharp ? Math.min(RAIL / Math.tan(sweep), s.length / 2) : 0;
+      posts = railPosts(s.length - clear).map((x) => (i === START ? x + clear : x));
+      // the start radius's post at the middle serves both
+      if (i === END && railed(other)) posts.pop();
+      posts = posts.filter((x) => x > from && x < to);
+    }
+
+    if (railed(s)) {
+      const top = cut(band(s, from, to, 1), railed(other));
+      stand(top, under, rail);
+      stand(top, low, high);
+      for (const x of posts) {
+        const post = band(s, x - RAIL / 2, x + RAIL / 2, 1);
+        stand(post, 0, low);
+        stand(post, high, under);
+      }
+    }
+    if (toed(s)) {
+      // radii that meet square have the one's post in the other's way
+      const past = railed(other) && Math.abs(sweep - Math.PI / 2) < EPS ? RAIL : 0;
+      const stops = [from + (i === START && !railed(s) ? past : 0), ...posts.flatMap((x) => [x - RAIL / 2, x + RAIL / 2]), to - (i === END ? past : 0)];
+      const [share, top] = railed(s) ? [TOE_THICKNESS / RAIL, Math.min(TOE, under)] : [1, TOE];
+      for (let k = 0; k < stops.length; k += 2) stand(cut(band(s, stops[k], stops[k + 1], share), toed(other)), 0, top);
+    }
+  });
+  return out;
+}
+
+/** Two crossed braces between the feet and heads of each pair of legs a deck's plan braces, `under` its height below the top. */
+function braces(plan: StagePlan, under: number): Solid {
+  const clear = Math.min(100, under / 6);
+  return plan.hidden.filter((pts) => pts.length === 2).flatMap(([a, b]) => {
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    // side by side where they cross
+    const [x, y] = [(-(b.y - a.y) / l) * (BRACE / 2), ((b.x - a.x) / l) * (BRACE / 2)];
+    return [
+      ...tube([[a.x + x, a.y + y, clear], [b.x + x, b.y + y, under - clear]], BRACE / 2, false, 8),
+      ...tube([[a.x - x, a.y - y, under - clear], [b.x - x, b.y - y, clear]], BRACE / 2, false, 8),
+    ];
+  });
+}
+
+/**
+ * A stage deck from the floor up to its Stage Height, its top `top` mm thick and its railings `rail`
+ * high: a block, or its top on its legs with the braces between them. `plan` is its plan with the deck
+ * showing; Hide Deck leaves the top out, and the railings that stand on it. A message when it can't stand.
+ */
+export function deckBody(d: StageDeck, plan: StagePlan, height: number, top: number, rail: number): Solid | string {
+  if (!(height > 0)) return "Set the Stage Height over 0.";
+  const under = Math.max(0, height - Math.min(top, height));
+  const braced = d.structure === "legsBraced" && under > EPS ? braces(plan, under) : [];
+  const legs = plan.hidden.filter((pts) => pts.length > 2);
+  if (d.hideDeck && d.structure === "legsBraced" && legs.length && under > EPS) return [...legs.flatMap((leg) => prism([leg], 0, under)), ...braced];
+  const sides = railedSides(d, plan);
+  if (!(rail > 0) && sides.some((s) => s && s.rail !== "toe")) return "Set the Railing Height over 0.";
+  return [...pieceSolid(plan.outlines[0], plan, d.structure, height, top), ...braced, ...deckRailings(d, sides, height, rail)];
 }
 
 /**

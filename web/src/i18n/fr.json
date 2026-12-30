@@ -26129,5 +26129,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Les marches, rampes et bouchons de scène, les téléviseurs et les écrans sont en 3D dès leur placement, et se modifient ensuite dans Infos objet.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Les marches ont leurs girons, leurs limons et leurs garde-corps, et la rampe sa pente.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Les écrans et les téléviseurs sont à la hauteur choisie, sur des pieds, un trépied ou un support.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Créer une scène, Créer un escalier et Créer un écran placent les mêmes objets."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Créer une scène, Créer un escalier et Créer un écran placent les mêmes objets.",
+  "Hide Deck": "Masquer le praticable",
+  "Stage deck railings in 3D": "Garde-corps des praticables de scène en 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Les garde-corps d'un praticable de scène se dressent dessus en 3D, sur les côtés choisis.",
+  "Railing Height sets how high they stand.": "Hauteur de garde-corps règle leur hauteur.",
+  "A toe board runs along the edge between the posts.": "Une plinthe suit le bord entre les poteaux.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Les praticables à pieds contreventés montrent leurs contreventements, et Masquer le praticable ne laisse que les pieds et les contreventements."
 }

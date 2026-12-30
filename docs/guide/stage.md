@@ -33,13 +33,13 @@ These tools are in the **Stage** group, and the commands in the Stage › Event 
 
 Click to place a deck (its middle on the point) or steps or a ramp (the middle of their top on the point), a press dragged turning them.
 
-- **Stage Deck**: rectangular or round decks with railings on the sides chosen and their legs at the Reference Spacing. A deck is an object with its own settings in Object Info (shape, size, structure, legs, railings, Stage Height and Top Thickness), and its plan and 3D (a block, or the top on its legs) are drawn again when one changes. The Mode bar sets where the click goes: **Centre** (the middle of the deck), **Corner** (its front-left corner) or **Edge Middle** (the middle of its front edge). **Click** places it on one click, its front toward the drag; **Click and Rotate** places it on the first click and turns it toward the pointer with the second.
+- **Stage Deck**: rectangular or round decks with railings on the sides chosen and their legs at the Reference Spacing. A deck is an object with its own settings in Object Info (shape, size, structure, legs, railings, Railing Height, Stage Height and Top Thickness), and its plan and 3D (a block, or the top on its legs, with its railings) are drawn again when one changes. **Legs-Braced** adds crossed braces between the legs, and **Hide Deck** shows the legs and braces alone. The Mode bar sets where the click goes: **Centre** (the middle of the deck), **Corner** (its front-left corner) or **Edge Middle** (the middle of its front edge). **Click** places it on one click, its front toward the drag; **Click and Rotate** places it on the first click and turns it toward the pointer with the second.
 - **Stage Plug**: click a plug's outline. It stands to its Stage Height like a deck, and Reshape moves its corners.
 - **Stage Steps**: treads up to the Stage Height on a solid flight, stringers or frames, with railings and an UP or DN arrow.
 - **Stage Ramp**: a ramp between its Top and Bottom Height, its run from a length, angle, ratio or percent, solid or on legs, with railings.
 - **Rope and Stanchion**: click a barrier's path, for stanchions along the path with belts, ropes or chains between: plain objects in plan, grouped.
 
-The others stand in 3D and keep their settings in Object Info, which shows the ones the object uses: change one and its plan and 3D are drawn again. A deck's railings and braces are in plan only.
+The others stand in 3D and keep their settings in Object Info, which shows the ones the object uses: change one and its plan and 3D are drawn again.
 
 ### Soft Goods, Television, Video Screen and LED Screen
 

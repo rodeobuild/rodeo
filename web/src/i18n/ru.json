@@ -25988,5 +25988,11 @@
   "Steps have their treads, stringers and railings, and a ramp its slope.": "У ступеней есть проступи, косоуры и ограждения, а у пандуса — уклон.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Экраны и телевизоры стоят на заданной высоте: на ножках, штативе или подставке.",
   "Create Stage, Create Stair and Create Screen place the same objects.": "«Создать сцену», «Создать лестницу» и «Создать экран» размещают те же объекты.",
-  "Railings": "Ограждения"
+  "Railings": "Ограждения",
+  "Hide Deck": "Скрыть настил",
+  "Stage deck railings in 3D": "Ограждения сценических подиумов в 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Ограждения сценического подиума стоят на нём в 3D с выбранных сторон.",
+  "Railing Height sets how high they stand.": "«Высота ограждения» задаёт, насколько они высокие.",
+  "A toe board runs along the edge between the posts.": "Бортик идёт вдоль края между стойками.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Подиумы на ножках с раскосами показывают раскосы, а «Скрыть настил» оставляет только ножки и раскосы."
 }

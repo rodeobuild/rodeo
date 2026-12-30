@@ -26159,5 +26159,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Los peldaños, rampas e insertos de escenario, los televisores y las pantallas aparecen en 3D al colocarlos, y después se cambian en Info del objeto.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Los peldaños tienen sus huellas, largueros y barandillas, y la rampa su pendiente.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Las pantallas y los televisores quedan a la altura que se indique, sobre patas, un trípode o un soporte.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Crear escenario, Crear escalera y Crear pantalla colocan los mismos objetos."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Crear escenario, Crear escalera y Crear pantalla colocan los mismos objetos.",
+  "Hide Deck": "Ocultar plataforma",
+  "Stage deck railings in 3D": "Barandillas de la tarima de escenario en 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Las barandillas de una tarima de escenario se levantan sobre ella en 3D, en los lados que elija.",
+  "Railing Height sets how high they stand.": "Altura de la barandilla indica lo altas que son.",
+  "A toe board runs along the edge between the posts.": "Un rodapié recorre el borde entre los postes.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Las tarimas con patas arriostradas muestran sus riostras, y Ocultar plataforma deja solo las patas y las riostras."
 }

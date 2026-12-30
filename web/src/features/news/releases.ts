@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T12:07:00Z",
+    "stage-deck-railings-3d",
+    "Stage deck railings in 3D",
+    `A stage deck's railings stand on it in 3D, on the sides you choose.
+- Railing Height sets how high they stand.
+- A toe board runs along the edge between the posts.
+- Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.`,
+    "rig",
+  ),
+  release(
     "2026-12-30T12:06:00Z",
     "stage-steps-screens-3d",
     "Stage steps, ramps and screens in 3D",

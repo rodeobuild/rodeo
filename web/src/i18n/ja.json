@@ -26130,5 +26130,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "ステージステップ、スロープ、プラグ、テレビ、スクリーンが配置と同時に3Dで立ち、あとからオブジェクト情報で変更できます。",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "ステップには踏板、側桁、手すりが付き、スロープには勾配が付きます。",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "スクリーンとテレビは、設定した高さで脚、三脚、スタンドの上に立ちます。",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "「ステージを作成」「階段を作成」「スクリーンを作成」も同じオブジェクトを配置します。"
+  "Create Stage, Create Stair and Create Screen place the same objects.": "「ステージを作成」「階段を作成」「スクリーンを作成」も同じオブジェクトを配置します。",
+  "Hide Deck": "デッキを非表示",
+  "Stage deck railings in 3D": "ステージデッキの手すりが3Dに",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "ステージデッキの手すりが、選んだ辺で3Dに立ち上がります。",
+  "Railing Height sets how high they stand.": "「手すりの高さ」で高さを設定します。",
+  "A toe board runs along the edge between the posts.": "幅木が支柱の間の縁に沿って付きます。",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "ブレース付きの脚のデッキにはブレースが表示され、「デッキを非表示」にすると脚とブレースだけが残ります。"
 }

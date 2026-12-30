@@ -12453,7 +12453,7 @@
   "Story of {0}": "Kat: {0}",
   "Story {0}": "Kat {0}",
   "Straight": "Düz",
-  "Straight + Toe": "Düz + burun",
+  "Straight + Toe": "Düz + süpürgelik",
   "Straight Duct, Elbow Duct, Flex Duct, Vertical Duct, Transition, Splitter, Damper, Diffuser and Outlet.": "Düz hava kanalı, Dirsek hava kanalı, Esnek hava kanalı, Dikey hava kanalı, Geçiş, Ayırıcı, Damper, Difüzör ve Çıkış.",
   "Straight Truss": "Düz truss",
   "Straight Truss Preferences": "Düz truss tercihleri",
@@ -14136,7 +14136,7 @@
   "To Space": "Hedef mekân",
   "To {0}: {1}": "Hedef {0}: {1}",
   "To {6} : {7}": "Hedef {6} : {7}",
-  "Toe": "Burun",
+  "Toe": "Süpürgelik",
   "Toggle": "Ara çıta",
   "Toggles At Most Apart": "Ara çıtalar arası en çok",
   "Toilet Stall": "Tuvalet kabini",
@@ -26143,5 +26143,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Sahne basamakları, rampalar, dolgu parçaları, televizyonlar ve ekranlar yerleştirildikleri anda 3B durur ve sonra Nesne bilgisi'nden değiştirilir.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Basamakların basma yüzeyleri, kirişleri ve korkulukları, rampanın da eğimi vardır.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Ekranlar ve televizyonlar ayarladığınız yükseklikte, ayaklar, tripod ya da sehpa üzerinde durur.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Sahne oluştur, Merdiven oluştur ve Ekran oluştur aynı nesneleri yerleştirir."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Sahne oluştur, Merdiven oluştur ve Ekran oluştur aynı nesneleri yerleştirir.",
+  "Hide Deck": "Platformu gizle",
+  "Stage deck railings in 3D": "Sahne platformu korkulukları 3B'de",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Bir sahne platformunun korkulukları, seçtiğiniz kenarlarda 3B'de üzerinde durur.",
+  "Railing Height sets how high they stand.": "Korkuluk yüksekliği ne kadar yüksek olduklarını belirler.",
+  "A toe board runs along the edge between the posts.": "Süpürgelik, dikmelerin arasında kenar boyunca uzanır.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Ayakları çaprazlı platformlar çaprazlarını gösterir; Platformu gizle yalnızca ayakları ve çaprazları bırakır."
 }

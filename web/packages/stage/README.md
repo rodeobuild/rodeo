@@ -8,7 +8,7 @@ The editor's stage and theatre lighting maths, with no DOM and no Node APIs, so 
 | `markerShapes` | a drawing's markers, text and dimensions |
 | `labelLegend` | a legend's label sizes and layout |
 | `stageShapes` | a stage's deck, steps and ramp |
-| `stageSolids` | the 3D of stage steps, a ramp, a television, a video screen and a blended screen |
+| `stageSolids` | the 3D of a stage deck with its railings and braces, stage steps, a ramp, a television, a video screen and a blended screen |
 | `stageLayout` | a stage's layout and the minimum number of legs |
 | `fixture` | a lighting fixture's model: its types, its focus plane and its parameters |
 | `gels` | the gel colours |

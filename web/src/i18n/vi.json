@@ -26292,5 +26292,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Bậc, dốc và sân khấu theo hình, tivi và màn hình hiện trong 3D ngay khi đặt, và sau đó sửa được trong Thông tin đối tượng.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Bậc có mặt bậc, dầm và lan can, còn dốc có độ nghiêng.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Màn hình và tivi đứng ở chiều cao bạn đặt, trên chân, giá ba chân hoặc chân đế.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Tạo sân khấu, Tạo cầu thang và Tạo màn hình đặt cùng các đối tượng đó."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Tạo sân khấu, Tạo cầu thang và Tạo màn hình đặt cùng các đối tượng đó.",
+  "Hide Deck": "Ẩn sàn",
+  "Stage deck railings in 3D": "Lan can bục sân khấu trong 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Lan can của bục sân khấu dựng trên bục trong 3D, ở các cạnh bạn chọn.",
+  "Railing Height sets how high they stand.": "Chiều cao lan can đặt độ cao của chúng.",
+  "A toe board runs along the edge between the posts.": "Gờ chân chạy dọc mép giữa các trụ.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Bục có chân giằng hiển thị các thanh giằng, và Ẩn sàn chỉ để lại chân và thanh giằng."
 }

@@ -40,7 +40,7 @@ import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { layerScale, PlaceTool, type Part } from "./detailing.ts";
-import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, rampPlan, stageParts, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
+import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, RAIL_HEIGHT, rampPlan, stageParts, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
 import { PathTool } from "./paths.ts";
 
 /** the UP or DN by steps' and ramps' arrows, on paper, mm */
@@ -175,9 +175,10 @@ export class StageDeckTool extends PlaceTool {
     spacing: 1220,
     hideDeck: false,
   };
-  /** the deck's stage height and top thickness, mm: its 3D */
+  /** the deck's stage height, top thickness and railing height, mm: its 3D */
   private height = 600;
   private top = 20;
+  private rail = RAIL_HEIGHT;
   private insertion: "centre" | "corner" | "edge" = "centre";
   private placement: "click" | "rotate" = "click";
 
@@ -228,6 +229,7 @@ export class StageDeckTool extends PlaceTool {
         rail("rail1", "Right / Arc Railing", 1),
         rail("rail2", "Back / End Radius Railing", 2),
         rail("rail3", "Left Railing", 3),
+        { kind: "length", key: "rail", label: "Railing Height", value: this.rail },
       ],
       `Legs stand no further apart than the Reference Spacing, up to ${MAX_LEGS}.`,
     );
@@ -236,6 +238,7 @@ export class StageDeckTool extends PlaceTool {
     const structure = pick(DECK_STRUCTURES, v.choice("structure"), "simple");
     this.height = v.num("height");
     this.top = v.num("top");
+    this.rail = v.num("rail");
     this.d = {
       ...legsFrom(v, structure, v.flag("hideDeck")),
       shape,
@@ -253,7 +256,7 @@ export class StageDeckTool extends PlaceTool {
   }
 
   private settings(): DeckSettings {
-    return { ...this.d, height: this.height, top: this.top };
+    return { ...this.d, height: this.height, top: this.top, rail: this.rail };
   }
 
   /** The deck's middle for a click at `click` turned `turn` (before its own quarter turn): the insertion point's offset, turned with it, comes off the click. */
@@ -348,7 +351,7 @@ export class StageStepsTool extends PlaceTool {
     left: true,
     right: true,
     extraRails: 0,
-    rail: 1000,
+    rail: RAIL_HEIGHT,
     arrow: "up",
     arrowSize: 150,
   };
@@ -438,7 +441,7 @@ export class StageRampTool extends PlaceTool {
     right: true,
     extraRails: 0,
     thick: 20,
-    rail: 1000,
+    rail: RAIL_HEIGHT,
     arrow: "up",
     arrowSize: 300,
   };

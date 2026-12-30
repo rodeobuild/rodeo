@@ -15,7 +15,7 @@ import { placed } from "@rodeo.build/stage/detailShapes";
 import { blendedScreen, ledScreen, television, videoScreen, type LedScreen, type ScreenPlan } from "@rodeo.build/stage/screenShapes";
 import { pieceSolid } from "@rodeo.build/stage/stageLayout";
 import { stageDeck, stagePlug, stageRamp, stageSteps, type StagePlan, type StageStructure } from "@rodeo.build/stage/stageShapes";
-import { blendedScreenBody, rampBody, stepsBody, televisionBody, videoScreenBody } from "@rodeo.build/stage/stageSolids";
+import { blendedScreenBody, deckBody, rampBody, stepsBody, televisionBody, videoScreenBody } from "@rodeo.build/stage/stageSolids";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { frameOf, paramsOf, pathOf, type Params } from "@rodeo.build/site/landmarkRead";
 import { landmarkDriver, type LandmarkKind } from "../../features/landmark/kinds.ts";
@@ -26,7 +26,7 @@ import { startStageWasm } from "../stageWasm.ts";
 import { placedDrawing } from "./circulation.ts";
 import { freeName, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
-import { addStagePlugin, arrowText, drawStageObject, keepStageLooks, toolLook, type StageDrawing, type StageLook } from "./stageObjectDraw.ts";
+import { addStagePlugin, arrowText, drawStageObject, growKept, keepStageLooks, toolLook, type StageDrawing, type StageLook } from "./stageObjectDraw.ts";
 import {
   ARROWS,
   aspectRatio,
@@ -34,8 +34,10 @@ import {
   blendFields,
   blendOf,
   choices,
+  DECK_LATER,
   DECK_SHAPES,
   deckFields,
+  deckLaterValues,
   deckOf,
   FEET,
   FEWER_LEGS,
@@ -145,16 +147,20 @@ function made<T>(v: T | string): T {
 }
 
 /**
- * A deck's or plug's drawing: `plan` draws it with a structure. One Create Stage took legs from goes
+ * A deck's or plug's plan: `plan` draws it with a structure. One Create Stage took legs from goes
  * without them, and one it made too small for legs stands without for as long as they don't fit.
  */
-function deckDrawing(plan: (structure: StageStructure) => StagePlan | string, d: { structure: StageStructure; height: number; top: number; fewer?: FewerLegs }): StageDrawing {
-  if (!(d.height > 0)) throw new Error("Set the Stage Height over 0.");
+function standing(plan: (structure: StageStructure) => StagePlan | string, d: { structure: StageStructure; fewer?: FewerLegs }): StagePlan {
   const out = d.fewer?.out ?? "";
   const legged = plan(d.structure);
   const full = made(typeof legged === "string" && out === NO_LEGS ? plan("simple") : legged);
-  const kept = d.fewer?.on ? withoutLegs(full, out) : full;
-  return { plan: kept, solid: pieceSolid(kept.outlines[0], kept, d.structure, d.height, d.top) };
+  return d.fewer?.on ? withoutLegs(full, out) : full;
+}
+
+function deckDrawing(d: DeckSettings): StageDrawing {
+  const plan = (hideDeck: boolean): StagePlan => standing((structure) => stageDeck({ ...d, structure, hideDeck }), d);
+  const shown = plan(false);
+  return { plan: d.hideDeck ? plan(true) : shown, solid: made(deckBody(d, shown, d.height, d.top, d.rail)) };
 }
 
 /** Steps' settings as their plan takes them, the arrow's text `textHeight` high. */
@@ -172,15 +178,19 @@ function footprint(plan: ScreenPlan, bottom: number, height: number): Solid {
   return prism([[{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]], bottom, bottom + height);
 }
 
-export const drawStageDeck = (s: EditSession, id: string, layerId: string, d: DeckSettings): void =>
-  drawStageObject(s, id, layerId, deckDrawing((structure) => stageDeck({ ...d, structure }), d));
+export function drawStageDeck(s: EditSession, id: string, layerId: string, d: DeckSettings): void {
+  growKept(s, id, DECK_LATER);
+  drawStageObject(s, id, layerId, deckDrawing(d));
+}
 
 /** Draws a plug on its path, which it holds already. */
 function drawStagePlug(s: EditSession, id: string, layerId: string, d: PlugSettings): void {
   const path = pathOf(s.doc, id);
   if (!path) throw new Error("The stage plug has lost its outline.");
   const outline = path.map(frameOf(s.doc, id).toLocal);
-  drawStageObject(s, id, layerId, deckDrawing((structure) => stagePlug(outline, { ...d, structure, hideDeck: false }), d));
+  if (!(d.height > 0)) throw new Error("Set the Stage Height over 0.");
+  const plan = standing((structure) => stagePlug(outline, { ...d, structure, hideDeck: false }), d);
+  drawStageObject(s, id, layerId, { plan, solid: pieceSolid(plan.outlines[0], plan, d.structure, d.height, d.top) });
 }
 
 function drawStageSteps(s: EditSession, id: string, layerId: string, d: StepsSettings): void {
@@ -224,7 +234,7 @@ const adder =
     return id;
   };
 
-export const addStageDeck = adder(STAGE_DECK, deckFields, drawStageDeck, FEWER_LEGS, (d) => fewerLegsValues(d.fewer));
+export const addStageDeck = adder(STAGE_DECK, deckFields, drawStageDeck, DECK_LATER, deckLaterValues);
 export const addStageSteps = adder(STAGE_STEPS, stepsFields, drawStageSteps);
 export const addStageRamp = adder(STAGE_RAMP, rampFields, drawStageRamp);
 export const addVideoWall = adder(VIDEO_WALL, wallFields, drawVideoWall);
@@ -289,13 +299,14 @@ const DECK_KIND = kindOf({
     { title: "Deck", fields: ["shape", "width", "depth", "radius", "sweep"] },
     { title: "Structure", fields: ["structure", "stage height", "top thickness", "hide deck"] },
     { title: "Legs", fields: ["leg diameter", "leg profile", "leg spacing", "minimize legs"] },
-    { title: "Railings", fields: ["rail front", "rail right", "rail back", "rail left"] },
+    { title: "Railings", fields: ["rail front", "rail right", "rail back", "rail left", "rail height"] },
   ],
   applies(field, value) {
     const round = value("shape") === "Round";
     if (field === "radius" || field === "sweep") return round;
     if (field === "width" || field === "depth" || field === "rail left") return !round;
     if (field === "hide deck") return value("structure") === "Legs-Braced";
+    if (field === "rail height") return ["rail front", "rail right", "rail back", ...(round ? [] : ["rail left"])].some((side) => String(value(side) ?? "").startsWith("Straight"));
     return structureApplies(field, value) ?? true;
   },
   labels: {
@@ -305,11 +316,12 @@ const DECK_KIND = kindOf({
     depth: "Depth",
     radius: "Radius",
     sweep: "Sweep Angle",
-    "hide deck": "Hide Deck (Legs-Braced)",
+    "hide deck": "Hide Deck",
     "rail front": "Front / Start Radius Railing",
     "rail right": "Right / Arc Railing",
     "rail back": "Back / End Radius Railing",
     "rail left": "Left Railing",
+    "rail height": "Railing Height",
   },
   choices: {
     shape: choices(DECK_SHAPES),

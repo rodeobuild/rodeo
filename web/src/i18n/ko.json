@@ -26137,5 +26137,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "무대 계단, 경사로, 채움 데크, 텔레비전, 스크린이 배치하는 즉시 3D로 서고, 이후 오브젝트 정보에서 바꿀 수 있습니다.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "계단에는 디딤판, 스트링거, 난간이 있고 경사로에는 기울기가 있습니다.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "스크린과 텔레비전은 설정한 높이에서 다리, 삼각대 또는 스탠드 위에 섭니다.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "무대 생성, 계단 생성, 스크린 생성도 같은 오브젝트를 배치합니다."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "무대 생성, 계단 생성, 스크린 생성도 같은 오브젝트를 배치합니다.",
+  "Hide Deck": "데크 숨기기",
+  "Stage deck railings in 3D": "3D로 보는 무대 데크 난간",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "무대 데크의 난간이 선택한 쪽에 3D로 세워집니다.",
+  "Railing Height sets how high they stand.": "난간 높이에서 얼마나 높이 세울지 정합니다.",
+  "A toe board runs along the edge between the posts.": "발끝막이가 기둥 사이 가장자리를 따라 이어집니다.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "다리에 가새가 있는 데크는 가새를 표시하고, 데크 숨기기를 켜면 다리와 가새만 남습니다."
 }

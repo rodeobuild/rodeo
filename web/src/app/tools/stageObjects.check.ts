@@ -10,7 +10,7 @@ import { whitePng } from "../../../packages/vwx/src/builtins.ts";
 import { blobSource, openVwx, type EditSession, type Pt, type RecordValue } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { readEntry, readRodeoIndex, RODEO_MODEL_PATH } from "@rodeo.build/vwx/rodeoFile";
-import { stageDeck, stagePlug } from "@rodeo.build/stage/stageShapes";
+import { stageDeck, stagePlug, type StagePlan } from "@rodeo.build/stage/stageShapes";
 import { minimizeLegs } from "@rodeo.build/stage/stageLayout";
 import { paramsOf } from "@rodeo.build/site/landmarkRead";
 import "../../../scripts/node-editor.ts";
@@ -86,6 +86,7 @@ const deck = {
   hideDeck: false,
   height: 600,
   top: 20,
+  rail: 900,
 } as const;
 
 check("a deck's values carry its height and top thickness", () => {
@@ -376,6 +377,45 @@ for (const [what, k] of Object.entries(KINDS)) {
   });
 }
 
+// ---- a deck's railings, braces and Hide Deck
+const facesOf = (s: EditSession, id: string): number => s.doc.model3d().filter((m) => m.objectId === id).reduce((n, m) => n + m.triangles.length, 0);
+check("a deck's railings stand on it, as high as it says", () => {
+  const { s, layer } = open();
+  const id = s.batch(() => addStageDeck(s, layer, at, 0, { ...DECK, rails: ["straight", "none", "toe", "none"] }, "Deck", PLAIN));
+  ok(near(heights(s, id)[1], 1500), `${heights(s, id)}`);
+  ok(shown(s, id, STAGE_DECK).includes("rail height"));
+  edit(id, STAGE_DECK, { "rail height": 1100 });
+  ok(near(heights(s, id)[1], 1700), `${heights(s, id)}`);
+  edit(id, STAGE_DECK, { "rail front": "None" });
+  ok(near(heights(s, id)[1], 700), `its toe board alone: ${heights(s, id)}`);
+  ok(!shown(s, id, STAGE_DECK).includes("rail height"), "no height for a toe board");
+  edit(id, STAGE_DECK, { shape: "Round", "rail left": "Straight" });
+  ok(!shown(s, id, STAGE_DECK).includes("rail height"), "nor for a round deck's side it hasn't");
+});
+check("a braced deck shows its braces, and hidden its legs and braces alone", () => {
+  const { s, layer } = open();
+  const id = s.batch(() => addStageDeck(s, layer, at, 0, DECK, "Deck", PLAIN));
+  const basic = facesOf(s, id);
+  edit(id, STAGE_DECK, { structure: "Legs-Braced" });
+  const braced = facesOf(s, id);
+  ok(braced > basic, `${braced} over ${basic}`);
+  edit(id, STAGE_DECK, { "hide deck": true });
+  ok(facesOf(s, id) < braced && near(heights(s, id)[0], 0) && near(heights(s, id)[1], 580), `${heights(s, id)}`);
+  edit(id, STAGE_DECK, { structure: "Legs-Basic" });
+  strictEqual(facesOf(s, id), basic, "Hide Deck is a braced deck's alone");
+});
+check("a hidden deck goes without the legs Create Stage left out, in plan and in 3D", () => {
+  const { s, layer } = open();
+  const braced = { ...DECK, structure: "legsBraced", hideDeck: true } as const;
+  const legs = (stageDeck({ ...braced, hideDeck: false }) as StagePlan).count;
+  const add = (on: boolean): string => s.batch(() => addStageDeck(s, layer, at, 0, { ...braced, fewer: { out: `${legs}:0,1`, on } }, named("Deck"), PLAIN));
+  const [all, few] = [add(false), add(true)];
+  const polygons = (id: string): number => drawnIn(s, id).filter((o) => o.shape?.kind === "polygon").length;
+  strictEqual(polygons(all), legs);
+  strictEqual(polygons(few), legs - 2);
+  ok(facesOf(s, few) < facesOf(s, all));
+});
+
 // ---- Create Stage's legs
 check("fewer legs are kept by which were left out, and come back when asked for", () => {
   const { s, layer } = open();
@@ -423,6 +463,10 @@ await checkLater("a deck placed before its look was kept still draws, in the loo
   ok(near(heights(s, id)[1], 700), `${heights(s, id)}`);
   const outline = drawnIn(s, id).find((o) => o.shape?.kind === "polygon")!;
   strictEqual(outline.attrs!.fillBack, 40);
+  // its railings, which it had in plan alone
+  strictEqual(text(s, id, "rail height"), 1000);
+  edit(id, STAGE_DECK, { "rail front": "Straight" });
+  ok(near(heights(s, id)[1], 1700), `${heights(s, id)}`);
   // beside a deck of this version
   const next = s.batch(() => addStageDeck(s, layer, at, 0, { ...DECK, fewer: { out: "4:1", on: true } }, "Deck", PLAIN));
   strictEqual(text(s, id, "__legs"), "");

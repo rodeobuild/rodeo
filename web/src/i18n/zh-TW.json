@@ -26113,5 +26113,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "舞台階梯、坡道、補塊、電視與螢幕放置後即以 3D 立起，之後可在「物件資訊」中修改。",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "階梯有踏板、梯梁與欄杆，坡道有其坡度。",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "螢幕與電視依設定的高度立在支腳、三腳架或腳架上。",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "「建立舞台」、「建立階梯」與「建立螢幕」放置的是相同的物件。"
+  "Create Stage, Create Stair and Create Screen place the same objects.": "「建立舞台」、「建立階梯」與「建立螢幕」放置的是相同的物件。",
+  "Hide Deck": "隱藏台面",
+  "Stage deck railings in 3D": "3D 中的舞台平台欄杆",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "舞台平台的欄杆會以 3D 立在您選擇的各邊上。",
+  "Railing Height sets how high they stand.": "「欄杆高度」設定其高度。",
+  "A toe board runs along the edge between the posts.": "踢腳板沿邊緣裝在立柱之間。",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "支腳加固的平台會顯示斜撐，「隱藏台面」則只留下支腳與斜撐。"
 }

@@ -26067,5 +26067,11 @@
   "Steps have their treads, stringers and railings, and a ramp its slope.": "台阶带有踏板、斜梁和栏杆，坡道带有坡度。",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "屏幕和电视按设定的高度立在支腿、三脚架或支架上。",
   "Create Stage, Create Stair and Create Screen place the same objects.": "“创建舞台”“创建楼梯”和“创建屏幕”放置的是相同的对象。",
-  "Railings": "栏杆"
+  "Railings": "栏杆",
+  "Hide Deck": "隐藏台面",
+  "Stage deck railings in 3D": "三维中的舞台台板栏杆",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "舞台台板的栏杆以三维立在您选择的各边上。",
+  "Railing Height sets how high they stand.": "“栏杆高度”设定其高度。",
+  "A toe board runs along the edge between the posts.": "踢脚板沿边缘装在立柱之间。",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "支腿加撑的台板会显示斜撑，“隐藏台面”则只留下支腿和斜撑。"
 }

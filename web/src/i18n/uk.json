@@ -12481,7 +12481,7 @@
   "Story of {0}": "Поверх: {0}",
   "Story {0}": "Поверх {0}",
   "Straight": "Прямий",
-  "Straight + Toe": "Пряма + носок",
+  "Straight + Toe": "Пряма + бортик",
   "Straight Duct, Elbow Duct, Flex Duct, Vertical Duct, Transition, Splitter, Damper, Diffuser and Outlet.": "«Прямий повітровід», «Відвід», «Гнучкий повітровід», «Вертикальний повітровід», «Перехід», «Розгалужувач», «Клапан», «Дифузор» і «Випуск».",
   "Straight Truss": "Пряма ферма",
   "Straight Truss Preferences": "Налаштування прямої ферми",
@@ -14166,7 +14166,7 @@
   "To Space": "До приміщення",
   "To {0}: {1}": "До {0}: {1}",
   "To {6} : {7}": "До {6} : {7}",
-  "Toe": "Носок",
+  "Toe": "Бортик",
   "Toggle": "Поперечка",
   "Toggles At Most Apart": "Макс. крок поперечок",
   "Toilet Stall": "Туалетна кабіна",
@@ -26150,5 +26150,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Сходи, пандуси і вставки сцени, телевізори та екрани одразу стоять у 3D, а потім їх можна змінити в «Інформації про об'єкт».",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Сходи мають сходинки, косоури й огородження, а пандус — свій ухил.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Екрани й телевізори стоять на заданій висоті: на ніжках, штативі або підставці.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "«Створити сцену», «Створити сходи» і «Створити екран» розміщують ті самі об'єкти."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "«Створити сцену», «Створити сходи» і «Створити екран» розміщують ті самі об'єкти.",
+  "Hide Deck": "Приховати настил",
+  "Stage deck railings in 3D": "Огородження помостів сцени у 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Огородження помосту сцени стоїть на ньому у 3D з вибраних боків.",
+  "Railing Height sets how high they stand.": "«Висота огородження» задає, наскільки воно високе.",
+  "A toe board runs along the edge between the posts.": "Бортик проходить уздовж краю між стійками.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Помости на ніжках з розкосами показують розкоси, а «Приховати настил» лишає тільки ніжки й розкоси."
 }

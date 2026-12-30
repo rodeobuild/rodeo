@@ -12400,7 +12400,7 @@
   "Story of {0}": "Geschoss von {0}",
   "Story {0}": "Geschoss {0}",
   "Straight": "Gerade",
-  "Straight + Toe": "Gerade + Spitze",
+  "Straight + Toe": "Gerade + Fußleiste",
   "Straight Duct, Elbow Duct, Flex Duct, Vertical Duct, Transition, Splitter, Damper, Diffuser and Outlet.": "Gerader Kanal, Kanalbogen, Flexkanal, Senkrechter Kanal, Übergang, Abzweig, Klappe, Diffusor und Auslass.",
   "Straight Truss": "Gerade Traverse",
   "Straight Truss Preferences": "Vorgaben: Gerade Traverse",
@@ -14082,7 +14082,7 @@
   "To Space": "Zu Raum",
   "To {0}: {1}": "Nach {0}: {1}",
   "To {6} : {7}": "Nach {6} : {7}",
-  "Toe": "Spitze",
+  "Toe": "Fußleiste",
   "Toggle": "Zwischenriegel",
   "Toggles At Most Apart": "Zwischenriegel max. Abstand",
   "Toilet Stall": "WC-Kabine",
@@ -26142,5 +26142,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Bühnentreppen, Rampen, Passstücke, Fernseher und Bildschirme stehen beim Platzieren in 3D und lassen sich danach in der Objektinfo ändern.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Treppen haben ihre Stufen, Wangen und Geländer, Rampen ihre Neigung.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Bildschirme und Fernseher stehen in der eingestellten Höhe, auf Beinen, einem Stativ oder einem Standfuß.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "„Bühne erstellen“, „Treppe erstellen“ und „Screen erstellen“ platzieren dieselben Objekte."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "„Bühne erstellen“, „Treppe erstellen“ und „Screen erstellen“ platzieren dieselben Objekte.",
+  "Hide Deck": "Podest ausblenden",
+  "Stage deck railings in 3D": "Geländer von Bühnenpodesten in 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Die Geländer eines Bühnenpodests stehen in 3D darauf, an den gewählten Seiten.",
+  "Railing Height sets how high they stand.": "„Geländerhöhe“ legt fest, wie hoch sie stehen.",
+  "A toe board runs along the edge between the posts.": "Eine Fußleiste verläuft an der Kante zwischen den Pfosten.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Podeste mit verstrebten Beinen zeigen ihre Streben, und „Podest ausblenden“ lässt nur Beine und Streben stehen."
 }

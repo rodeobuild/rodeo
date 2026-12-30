@@ -12390,7 +12390,7 @@
   "Story of {0}": "Tingkat {0}",
   "Story {0}": "Tingkat {0}",
   "Straight": "Lurus",
-  "Straight + Toe": "Lurus + toe",
+  "Straight + Toe": "Lurus + papan kaki",
   "Straight Duct, Elbow Duct, Flex Duct, Vertical Duct, Transition, Splitter, Damper, Diffuser and Outlet.": "Duct lurus, Duct siku, Duct fleksibel, Duct vertikal, Transisi, Splitter, Damper, Diffuser, dan Outlet.",
   "Straight Truss": "Truss lurus",
   "Straight Truss Preferences": "Preferensi truss lurus",
@@ -14071,7 +14071,7 @@
   "To Space": "Ke ruang",
   "To {0}: {1}": "Ke {0}: {1}",
   "To {6} : {7}": "Ke {6} : {7}",
-  "Toe": "Toe",
+  "Toe": "Papan kaki",
   "Toggle": "Palang",
   "Toggles At Most Apart": "Jarak maksimum antar palang",
   "Toilet Stall": "Bilik toilet",
@@ -26298,5 +26298,11 @@
   "Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.": "Tangga, ramp, dan plug panggung, televisi, serta layar langsung berdiri dalam 3D saat ditempatkan, dan dapat diubah sesudahnya di Info objek.",
   "Steps have their treads, stringers and railings, and a ramp its slope.": "Tangga memiliki pijakan, stringer, dan railing, dan ramp memiliki kemiringannya.",
   "Screens and televisions stand at the height you set, on legs, a tripod or a stand.": "Layar dan televisi berdiri pada tinggi yang Anda atur, di atas kaki, tripod, atau dudukan.",
-  "Create Stage, Create Stair and Create Screen place the same objects.": "Buat panggung, Buat tangga, dan Buat layar menempatkan objek yang sama."
+  "Create Stage, Create Stair and Create Screen place the same objects.": "Buat panggung, Buat tangga, dan Buat layar menempatkan objek yang sama.",
+  "Hide Deck": "Sembunyikan dek",
+  "Stage deck railings in 3D": "Railing dek panggung dalam 3D",
+  "A stage deck's railings stand on it in 3D, on the sides you choose.": "Railing dek panggung berdiri di atasnya dalam 3D, di sisi yang Anda pilih.",
+  "Railing Height sets how high they stand.": "Tinggi railing mengatur seberapa tinggi railing berdiri.",
+  "A toe board runs along the edge between the posts.": "Papan kaki membentang di sepanjang tepi di antara tiang.",
+  "Legs-Braced decks show their braces, and Hide Deck leaves only the legs and braces.": "Dek dengan kaki berpenopang menampilkan penopangnya, dan Sembunyikan dek hanya menyisakan kaki dan penopang."
 }

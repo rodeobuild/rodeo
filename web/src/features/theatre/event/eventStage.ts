@@ -20,7 +20,7 @@ import { closedOutline, hasClosedSelection } from "../../../app/surfaces.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../../../app/toolPrefs.ts";
 import { addPart, freeName, freeNames, type Part } from "../../../app/tools/detailing.ts";
-import { addStageDeck, addStagePlug, addStageSteps, legsLeftOut, NO_LEGS, plugCentre, stepsPlan, type DeckSettings, type StageLook, type StepsSettings } from "../../../app/tools/stageObjects.ts";
+import { addStageDeck, addStagePlug, addStageSteps, legsLeftOut, NO_LEGS, plugCentre, RAIL_HEIGHT, stepsPlan, type DeckSettings, type StageLook, type StepsSettings } from "../../../app/tools/stageObjects.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { stageTop } from "./lectern.ts";
 import { minimizeLegs, stageLayout, stepsFor, type StagePiece } from "@rodeo.build/stage/stageLayout";
@@ -237,7 +237,7 @@ export async function createStage(): Promise<void> {
   const add = (session: EditSession, layerId: string, p: StagePiece, out: string): string => {
     const d = { ...legs, height: set.height, top: set.top, fewer: { out, on: out !== "" && out !== NO_LEGS } };
     if (p.kind === "plug") return addStagePlug(session, layerId, p.outline, d, null, look);
-    const deck: DeckSettings = { ...d, shape: "rect", width: p.width, depth: p.depth, radius: p.width / 2, sweep: 180, rails: ["none", "none", "none", "none"] };
+    const deck: DeckSettings = { ...d, shape: "rect", width: p.width, depth: p.depth, radius: p.width / 2, sweep: 180, rails: ["none", "none", "none", "none"], rail: RAIL_HEIGHT };
     return addStageDeck(session, layerId, p.at, p.angle, deck, null, look);
   };
   const r = attempt("Create Stage", (session) =>
@@ -282,7 +282,7 @@ function stairSteps(set: StairSettings, height: number): StepsSettings {
     left: false,
     right: false,
     extraRails: 0,
-    rail: 1000,
+    rail: RAIL_HEIGHT,
     arrow: "up",
     arrowSize: Math.min(set.width / 3, 300),
   };

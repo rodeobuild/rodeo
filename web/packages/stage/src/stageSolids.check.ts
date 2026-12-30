@@ -1,11 +1,12 @@
-// The 3D of steps, ramps, televisions and screens (stageSolids.ts): closed solids facing out, over the
+// The 3D of decks, steps, ramps, televisions and screens (stageSolids.ts): closed solids facing out, over the
 // footprint their plans draw and as high as their settings say. From web/:
 //   node --expose-gc --import tsx packages/stage/src/stageSolids.check.ts
 import type { Pt } from "@rodeo.build/vwx";
 import type { Solid } from "@rodeo.build/geom/solids3d";
 import { blendedScreen, imageSize, television, videoScreen, type BlendedScreen, type Coverage, type Television, type VideoScreen } from "./screenShapes.ts";
-import { across, blendedScreenBody, box3, rampBody, stepsBody, televisionBody, videoScreenBody, type ScreenHeights } from "./stageSolids.ts";
-import { stageRamp, stageSteps, type StagePlan, type StageRamp, type StageSteps } from "./stageShapes.ts";
+import { across, blendedScreenBody, box3, deckBody, rampBody, stepsBody, televisionBody, videoScreenBody, type ScreenHeights } from "./stageSolids.ts";
+import { pieceSolid } from "./stageLayout.ts";
+import { stageDeck, stageRamp, stageSteps, type DeckRail, type StageDeck, type StagePlan, type StageRamp, type StageSteps } from "./stageShapes.ts";
 
 let failed = 0;
 let run = 0;
@@ -100,6 +101,98 @@ ok(box3(0, 0, 0, 0, 3, 4).length === 0, "a box without a width is nothing");
   ok(near(volume(wedge), 100) && openEdges(wedge) === 0, `a profile pulled across: ${volume(wedge)}`);
   const holed = across([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }], 0, 1, [[{ x: 2, y: 2 }, { x: 8, y: 2 }, { x: 8, y: 8 }, { x: 2, y: 8 }]]);
   ok(near(volume(holed), 64) && openEdges(holed) === 0, `with a hole: ${volume(holed)}, ${openEdges(holed)} open`);
+}
+
+// ---- decks
+const DECK: StageDeck = { shape: "rect", width: 2440, depth: 1220, radius: 1220, sweep: 180, rails: [], structure: "simple", diameter: 50, profile: "round", spacing: 1220, hideDeck: false };
+const deck = (over: Partial<StageDeck>, rail = 1000): { plan: StagePlan; solid: Solid } => {
+  const d = { ...DECK, ...over };
+  const plan = must(stageDeck({ ...d, hideDeck: false }), "a deck's plan");
+  return { plan, solid: must(deckBody(d, plan, 600, 20, rail), "a deck") };
+};
+/** how far a point is inside a closed outline, under 0 outside it */
+function depthIn(p: Pt, ring: readonly Pt[]): number {
+  let inside = false;
+  let least = Infinity;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2)) : 0;
+    least = Math.min(least, Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y)));
+  });
+  return inside ? least : -least;
+}
+/** how many faces looking up at height `z` have the point well inside them, or within `slack` of them */
+const facesUp = (solid: Solid, z: number, p: Pt, slack = -1): number =>
+  solid.filter((f) => {
+    if (f.length !== 9 || ![f[2], f[5], f[8]].every((v) => near(v, z))) return false;
+    const ring = [0, 3, 6].map((i) => ({ x: f[i], y: f[i + 1] }));
+    const turn = (ring[1].x - ring[0].x) * (ring[2].y - ring[0].y) - (ring[1].y - ring[0].y) * (ring[2].x - ring[0].x);
+    return turn > 0 && depthIn(p, ring) > -slack;
+  }).length;
+{
+  const plain = deck({});
+  ok(JSON.stringify(plain.solid) === JSON.stringify(pieceSolid(plain.plan.outlines[0], plain.plan, "simple", 600, 20)), "a deck without railings is the block Create Stage makes");
+  for (const [shape, sweep] of [["rect", 0], ["round", 360], ["round", 270], ["round", 180], ["round", 120], ["round", 90], ["round", 45]] as const) {
+    const whole = sweep === 360;
+    for (const rails of [["straight", "straight", "straight", "straight"], ["toe", "toe", "toe", "toe"], ["straightToe", "straightToe", "straightToe", "straightToe"], ["straight", "toe", "straightToe", "none"], ["toe", "straight", "none", "straightToe"], ["none", "straightToe", "toe", "straight"], ["straightToe", "none", "straight", "toe"]] satisfies DeckRail[][]) {
+      const what = `a ${shape === "rect" ? "rectangular" : `${sweep}°`} deck, ${rails.join(" ")}`;
+      const { plan, solid } = deck({ shape, sweep: sweep || 180, rails });
+      const edge = plan.outlines[0];
+      const order = shape === "rect" ? [0, 1, 2, 3] : whole ? [1] : [1, 0, 2];
+      const strips = order.map((i) => rails[i]).filter((r) => r !== "none").map((rail, i) => ({ rail, ring: plan.outlines[i + 1] }));
+      const tall = strips.some((s) => s.rail !== "toe");
+      // a rail across the end of an arc's strip is as straight as the plan draws it, a hair past the arc
+      sound(solid, null, what);
+      ok(near(box(solid).z1, tall ? 1600 : strips.length ? 700 : 600), `${what}: up to its rails, ${box(solid).z1}`);
+      ok(solid.every((f) => f.every((_, i) => i % 3 !== 0 || f[i + 2] < 600 - 1e-6 || depthIn({ x: f[i], y: f[i + 1] }, edge) > -2.5)), `${what}: nothing past the deck's edge`);
+      const xs = edge.map((p) => p.x);
+      const ys = edge.map((p) => p.y);
+      let [twice, missing, extra, open] = [0, 0, 0, 0];
+      for (let x = Math.min(...xs) + 7; x < Math.max(...xs); x += 13) {
+        for (let y = Math.min(...ys) + 7; y < Math.max(...ys); y += 13) {
+          const p = { x, y };
+          const in0 = depthIn(p, edge);
+          if (in0 < 3 || in0 > 60) continue;
+          const over = (ring: readonly Pt[]): number => (whole ? Math.min(in0, -depthIn(p, ring)) : depthIn(p, ring));
+          const of = (rail: (r: DeckRail) => boolean): number => Math.max(-Infinity, ...strips.filter((s) => rail(s.rail)).map((s) => over(s.ring)));
+          const [top, toe, post] = [1600, 700, 1080].map((z) => facesUp(solid, z, p));
+          if (top > 1 || post > 1) twice++;
+          if (of((r) => r === "straight" || r === "straightToe") > 3 && !facesUp(solid, 1600, p, 1)) missing++;
+          if (of((r) => r === "straight" || r === "straightToe") < -3 && (top || post)) extra++;
+          // a sharp wedge's boards stop at its post
+          if (sweep !== 45 && of((r) => r === "toe") > 3 && !toe && !facesUp(solid, 700, p, 1) && !facesUp(solid, 1080, p, 1)) open++;
+        }
+      }
+      ok(!twice && !missing && !extra && !open, `${what}: its rails and boards where the plan has them, once: ${[twice, missing, extra, open]}`);
+    }
+  }
+  // posts: at each corner once and no further apart than 1500 along a side
+  const posts = (solid: Solid): number => solid.filter((f) => f.length === 12 && near(f[2], 600) && near(f[8], 1080)).length / 4;
+  ok(posts(deck({ rails: ["straight", "straight", "straight", "straight"] }).solid) === 6, `four sides' posts: ${posts(deck({ rails: ["straight", "straight", "straight", "straight"] }).solid)}`);
+  ok(posts(deck({ rails: ["straight"] }).solid) === 3, "one side's posts");
+  ok(posts(deck({ rails: ["straight", "none", "straight"] }).solid) === 6, "two sides' posts");
+  const low = deck({ rails: ["straightToe"] }, 200).solid;
+  sound(low, null, "a low railing");
+  ok(near(box(low).z1, 800), `a low railing: ${box(low).z1}`);
+  ok(deckBody({ ...DECK, rails: ["straight"] }, must(stageDeck({ ...DECK, rails: ["straight"] }), "plan"), 600, 20, 0) === "Set the Railing Height over 0.", "a railing without a height");
+  ok(typeof deckBody({ ...DECK, rails: ["toe"] }, must(stageDeck({ ...DECK, rails: ["toe"] }), "plan"), 600, 20, 0) !== "string", "a toe board needs no railing height");
+  ok(deckBody(DECK, plain.plan, 0, 20, 1000) === "Set the Stage Height over 0.", "a deck without a height");
+}
+for (const shape of ["rect", "round"] as const) {
+  const basic = deck({ shape, structure: "legsBasic" });
+  const braced = deck({ shape, structure: "legsBraced", rails: ["straight", "toe"] });
+  const pairs = braced.plan.hidden.filter((pts) => pts.length === 2);
+  sound(braced.solid, null, `a braced ${shape} deck`);
+  // each brace's two ends are its only faces of 24 numbers
+  const ends = (solid: Solid): number => solid.filter((f) => f.length === 24).length;
+  ok(pairs.length > 3 && ends(braced.solid) === pairs.length * 4 && ends(basic.solid) === 0, `two braces between each of ${pairs.length} pairs of legs on a ${shape} deck: ${ends(braced.solid)}`);
+  const hidden = deck({ shape, structure: "legsBraced", hideDeck: true, rails: ["straight", "toe"] });
+  sound(hidden.solid, null, `a hidden ${shape} deck`);
+  ok(near(box(hidden.solid).z1, 580) && ends(hidden.solid) === pairs.length * 4, `a hidden ${shape} deck is its legs and braces: ${box(hidden.solid).z1}`);
+  const thick = { ...DECK, shape, structure: "legsBraced", hideDeck: true } as const;
+  ok(near(box(must(deckBody(thick, must(stageDeck({ ...thick, hideDeck: false }), "plan"), 600, 700, 1000), "a thick deck")).z1, 600), "a deck as thick as its stage is high stays, with no legs to show");
 }
 
 // ---- steps

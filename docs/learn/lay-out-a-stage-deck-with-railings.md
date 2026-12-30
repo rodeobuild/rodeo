@@ -23,4 +23,4 @@ A **Stage Deck** is a platform for a stage, drawn in plan with its legs, and wit
 ## Tips
 
 - Set **Deck Shape** to **Round** in the same dialog for a round deck, sized by its **Radius** and **Sweep Angle**.
-- Select the deck and change its size in **Object Info**.
+- Select the deck and change its size or its **Railing Height** in **Object Info**, and click **3D** in the top bar to see the railings stand.

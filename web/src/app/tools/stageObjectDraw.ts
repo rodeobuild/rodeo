@@ -82,12 +82,17 @@ function ownLook(s: EditSession, id: string): OwnLook {
 
 const kept = (s: EditSession, id: string, field: string): string => String(s.doc.records(id).find((r) => r.parametric)?.fields.find((f) => f.name === field)?.value ?? "");
 
+/** Gives an object of an older Rodeo, and those of its kind, the fields of `fields` it lacks. */
+export function growKept(s: EditSession, id: string, fields: readonly PluginFieldSpec[]): void {
+  const rec = s.doc.records(id).find((r) => r.parametric);
+  if (rec && fields.some((f) => !rec.fields.some((g) => g.name === f.name))) s.growPluginFields(rec.name, fields);
+}
+
 /** Sets a field an object of an older Rodeo may lack. */
 export function setKept(s: EditSession, id: string, field: string, value: RecordValue): void {
+  growKept(s, id, LOOK_FIELDS);
   const rec = s.doc.records(id).find((r) => r.parametric);
-  if (!rec) return;
-  if (!rec.fields.some((f) => f.name === field)) s.growPluginFields(rec.name, LOOK_FIELDS);
-  s.setRecordField(id, rec.format, field, value);
+  if (rec) s.setRecordField(id, rec.format, field, value);
 }
 
 /**
