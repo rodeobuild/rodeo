@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,12 @@ const MB = 1024 * 1024;
 const data = mkdtempSync(join(tmpdir(), "rodeo-reports-"));
 let log = "";
 
+// a build of its own, so the checks don't need web/dist
+const dist = join(data, "dist");
+mkdirSync(join(dist, "assets"), { recursive: true });
+writeFileSync(join(dist, "index.html"), "<!doctype html>");
+writeFileSync(join(dist, "assets", "main-abc123.js"), "console.log('new')");
+
 const server: ChildProcess = spawn(process.execPath, ["src/index.ts"], {
   cwd: join(import.meta.dirname, ".."),
   env: {
@@ -22,6 +28,7 @@ const server: ChildProcess = spawn(process.execPath, ["src/index.ts"], {
     NODE_ENV: "development",
     PORT: String(PORT),
     DATA_DIR: data,
+    WEB_DIST: dist,
     PUBLIC_URL: BASE,
     REPORTS_TOKEN: "test-token",
     ADMIN_EMAILS: "admin@example.com",
@@ -175,10 +182,12 @@ try {
     label: string | null;
     autosave: boolean;
   }
+  /** the head version's place in the live session's changes, as its content is served with it */
+  const headSeq = async (): Promise<string> => (await call("GET", `/api/files/${fileId}/content`)).headers.get("x-collab-seq") ?? "";
   // checked against the head by its base, by a live session's seq ("seq"), or not at all
   const save = async (seed: number, autosave?: string, checked: boolean | "seq" = true): Promise<Ver> => {
     const base = ((await (await call("GET", `/api/files/${fileId}`)).json()) as { file: { headVersionId: string } }).file.headVersionId;
-    const check = checked === "seq" ? { "X-Collab-Seq": "0" } : checked ? { "X-Base-Version": base } : {};
+    const check = checked === "seq" ? { "X-Collab-Seq": await headSeq() } : checked ? { "X-Base-Version": base } : {};
     const headers = { ...(autosave ? { "X-Autosave": autosave } : {}), ...check };
     const res = await call("PUT", `/api/files/${fileId}/content`, new Blob([bytes(1000, seed) as Uint8Array<ArrayBuffer>]), headers);
     assert.equal(res.status, 200, await res.clone().text());
@@ -209,6 +218,9 @@ try {
   const a5 = await save(17, "replace", false);
   assert.ok((await kept()).includes(a4.id), "a save not checked against the head replaces nothing");
   assert.equal(a5.autosave, true);
+  // a plain save counts as a change of the live session's, so one from before it is refused
+  const stale = await call("PUT", `/api/files/${fileId}/content`, new Blob(["x"]), { "X-Autosave": "replace", "X-Collab-Seq": "0" });
+  assert.equal(stale.status, 409, "a live session's save older than the head is refused");
   const a6 = await save(18, "replace", "seq");
   ids = await kept();
   assert.ok(!ids.includes(a5.id) && ids.includes(a6.id), "a live session's autosave replaces the one before");
@@ -217,7 +229,7 @@ try {
   assert.equal((await call("PUT", `/api/files/${fileId}/content`, new Blob(["x"]), { "X-Autosave": "sometimes" })).status, 400);
 
   // ---- earlier builds' assets --------------------------------------------------------
-  await until(() => readdirSync(join(data, "assets")).length > 0, "the build's assets to be kept");
+  await until(() => existsSync(join(data, "assets", "main-abc123.js")), "the build's assets to be kept");
   writeFileSync(join(data, "assets", "old-build-abc123.js"), "console.log('old')");
   const old = await fetch(`${BASE}/assets/old-build-abc123.js`);
   assert.equal(old.status, 200, "an earlier build's asset is still served");
