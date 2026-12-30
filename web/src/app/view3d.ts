@@ -3315,7 +3315,11 @@ export class View3D {
         ? "Drag to orbit · Shift-drag selects a box · right-drag pans · wheel zooms"
         : look.left === "select"
           ? "Drag a box to select · Ctrl+middle-drag (Cmd on a Mac) orbits · middle-drag pans · wheel zooms"
-          : `Drag to orbit · middle-drag ${look.middle}s · ${look.right === "menu" ? "right-click for the menu" : `right-drag ${look.right}s`} · wheel zooms`;
+          : look.right === "orbit"
+            ? "Drag to orbit · middle-drag pans · right-drag orbits · wheel zooms"
+            : look.middle === "orbit"
+              ? "Drag to orbit · middle-drag orbits · right-click for the menu · wheel zooms"
+              : "Drag to orbit · middle-drag pans · right-click for the menu · wheel zooms";
     if (hint === this.hint) return;
     this.hint = hint;
     this.canvas.title = hint;

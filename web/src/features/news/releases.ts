@@ -22,6 +22,37 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T12:05:00Z",
+    "select-in-3d",
+    "Select in 3D",
+    `Drag a box over the 3D view to select several objects, and right-click one for its menu. Hold Shift to drag the box, or just drag in the Vectorworks layout.
+- A click in the gaps of a truss or a railing selects it.
+- Shift-click adds objects on other layers without letting go of the rest.
+- Group puts objects from several layers on the active one.
+- An object you drag snaps to its neighbours by its own corners.`,
+    "marquee",
+  ),
+  release(
+    "2026-12-30T12:04:00Z",
+    "stage-decks-video-walls-3d",
+    "Stage decks and video walls in 3D",
+    `Stage decks and LED walls stand in 3D as you place them, and Object Info changes their size, height, legs and railings.
+- Place a deck by its centre, a corner or the middle of an edge.
+- Click once to place it, or click again to turn it.`,
+    "rig",
+  ),
+  release(
+    "2026-12-30T12:03:00Z",
+    "vectorworks-textures-plan",
+    "Textures and plans from Vectorworks",
+    `Textures in Vectorworks drawings show in colour where only their bump picture did.
+- Cut-out people and trees show their picture once, at its real size.
+- Window and door glass takes its class's texture.
+- Shapes last seen in a 3D view are in their place in plan.
+- A symbol you place keeps the data that comes with it.`,
+    "paint",
+  ),
+  release(
     "2026-12-30T12:02:00Z",
     "vectorworks-saves-closer",
     "Saves closer to Vectorworks' own",
