@@ -219,6 +219,16 @@ try {
   const ivyCode = await call("POST", "/api/auth/email/code", { email: "ivy@example.com", code: ivy.code });
   expect("after the link was used, its code fails", ivyCode.status === 400 && ivyCode.body.code === "bad_code");
 
+  // 9b. A used link opened again: on to the editor where its own account is signed in, failed anywhere else.
+  const ivyCookie = ivyLink.cookies.find((ck) => ck.startsWith("ovx_session="))?.split(";")[0];
+  const ivyAgain = await call("GET", `/api/auth/email/callback?token=${ivy.token}`, undefined, ivyCookie);
+  expect("a used link opened again by its own signed-in account goes on, not failed", ivyAgain.status === 302 && !(ivyAgain.location ?? "").includes("signin=failed"), String(ivyAgain.location));
+  expect("and makes no new session", !ivyAgain.cookies.some((ck) => ck.startsWith("ovx_session=") && ck.split(";")[0] !== ivyCookie));
+  const ivyOut = await call("GET", `/api/auth/email/callback?token=${ivy.token}`);
+  expect("with nobody signed in it still fails, and signs nobody in", (ivyOut.location ?? "").includes("signin=failed") && !ivyOut.cookies.some((ck) => ck.startsWith("ovx_session=")), String(ivyOut.location));
+  const ivyOther = await call("GET", `/api/auth/email/callback?token=${ivy.token}`, undefined, cookie?.split(";")[0]);
+  expect("with another account signed in it still fails", (ivyOther.location ?? "").includes("signin=failed"), String(ivyOther.location));
+
   // 10. The rate limit: ten codes an hour for one address, then 429 with rate_limited.
   const lee = await sendLink("lee@example.com");
   const leeAnswers: number[] = [];

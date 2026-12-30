@@ -607,7 +607,11 @@ export function registerAuth(app: Hono): void {
       sha256Hex(token),
     ) : undefined;
     const now = nowIso();
-    if (!row || row.used_at !== null || row.expires_at <= now) return c.redirect(appPath("/?signin=failed"), 302);
+    if (!row || row.used_at !== null || row.expires_at <= now) {
+      // an old link opened again where its own account is signed in already: nothing failed, so on to the editor
+      if (row && currentUser(c)?.email === row.email) return c.redirect(appPath(safePath(row.redirect)), 302);
+      return c.redirect(appPath("/?signin=failed"), 302);
+    }
     const used = run("UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL", now, row.token_hash);
     if (used !== 1) return c.redirect(appPath("/?signin=failed"), 302);
     let user: UserRow;
