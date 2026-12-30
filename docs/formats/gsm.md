@@ -53,7 +53,8 @@ Code: `web/packages/archicad/src/libparts.ts` (`readGsm`, `gsmScript`)
 
 Code: `web/packages/archicad/src/libparts.ts` (sections), `web/packages/archicad/src/gdl/host.ts` (`scriptsOf`, `binary`), `web/packages/archicad/src/pard.ts`
 
-- [ ] 🟡 **1DSC master script** — all — Rodeo: reads (runs) — UTF-8 text, a BOM is skipped; run in front of 2DSC and 3DSC as one program, so labels and subroutines of the master are reached from them; a compile error is kept as a warning and the part is then drawn without it
+- [ ] 🟡 **1DSC master script** — all — Rodeo: reads (runs) — UTF-8 text, a BOM is skipped, lines ended by CR LF, LF or CR alone (82 scripts of the public samples, read as one line until 2026-12-29); run in front of 2DSC and 3DSC as one program, so labels and subroutines of the master are reached from them; a compile error is kept as a warning and the part is then drawn without it
+- [ ] 🟠 **A script section's header (16 bytes)** — all — Rodeo: reads one bit — the u16 at +0x0e: bit 0 set on every section of a part saved with a password (2026-12-29: 38 placed parts of four public projects). Its text can't be read; Rodeo doesn't try, draws nothing for the part and says so. The rest of the header is not named
 - [ ] 🟡 **2DSC plan script** — all — Rodeo: reads (runs) — compiled with the master in front; produces the plan symbol (`PlanItem`s)
 - [ ] 🟡 **3DSC 3D script** — all — Rodeo: reads (runs) — compiled with the master in front; produces the 3D bodies. A part without 3DSC has no 3D from scripts
 - [ ] ⬜ **PRSC parameter script** — all — Rodeo: — — named in `libparts.ts`; not compiled or run. Archicad runs it when a parameter changes (to check or set parameters); the effect of its statements is not reproduced
@@ -62,7 +63,7 @@ Code: `web/packages/archicad/src/libparts.ts` (sections), `web/packages/archicad
 - [ ] ⬜ **FMSC and BMSC migration scripts** — all — Rodeo: — — named in `libparts.ts` (the migration of old parameter sets); not read
 - [ ] 🟡 **ANCS ancestry** — all — Rodeo: reads — u32 count at +0x14, then from +0x30 pairs of main and revision GUIDs (32 bytes each), root first; `kindOf` takes the part's kind (door, window, skylight, lamp, object) from them; `readGsm` returns the list as `ancestry`
 - [ ] 🟡 **PARD parameter defaults** — all — Rodeo: reads — u32 count at +0x41 (`WW`) or +0x70 (`mm`), records from +0x51 (or +0x80); see the parameter area below; read by `readPard` into the variables a run starts from
-- [ ] 🟡 **3DBN binary 3D model** — all — Rodeo: reads (runs as BINARY) — `NBD3` header with layout word 4012 or 4020; a body's polygons, edges and corners; read only when a script says BINARY; layouts other than 4012 and 4020 are refused; line bodies (no polygons) are not drawn; stored materials are not read
+- [ ] 🟡 **3DBN binary 3D model** — all — Rodeo: reads (runs as BINARY) — `NBD3` header with layout word 4012 or 4020; a body's polygons, edges and corners; read only when a script says BINARY, a macro's from the macro's own file (2026-12-29); most parts of the embedded libraries seen are one BINARY and nothing else; layouts other than 4012 and 4020 are refused; line bodies (no polygons) are not drawn; stored materials are not read
 - [ ] ⬜ **Other sections (keywords, comment, copyright, preview picture, call tree, MIGR tables, help text)** — all — Rodeo: — — not named in the code, the survey or any file read here; `readGsm` keeps every directory entry, so a later session can list the names a file holds
 - [ ] 🟠 **Section bodies not read by name** — all — Rodeo: — — any other section is located by its directory entry and not decoded
 
@@ -70,7 +71,7 @@ Code: `web/packages/archicad/src/libparts.ts` (sections), `web/packages/archicad
 
 Code: `web/packages/archicad/src/libparts.ts`
 
-- [ ] 🟡 **LM::EmbeddedLibItem (the project's embedded library tree)** — 25 27 29 — Rodeo: reads — folder and file items: level by level from the root, a name, time (Unix seconds), size and the file itself; read in `libparts.ts`
+- [ ] 🟡 **LM::EmbeddedLibItem (the project's embedded library tree)** — 25 27 29 — Rodeo: reads — folder and file items: level by level from the root, a name, time (Unix seconds), size and the file itself; read in `libparts.ts`; its library parts are run like the packed ones (2026-12-29; until then their objects counted as missing), found by their main GUID, as one may have a packed part's name. Open: in a `.pln` with no packed library they are not used (4 placed in the public Austrian 30 sample, 18 in the German one)
 - [ ] 🟡 **DatabaseLibraryContainerSymbolHeader** — 25 27 29 — Rodeo: reads — the file name of each `.gsm` and `.gdl` in the packed library (`01 00 01 00 01 00 03 00 00` then the name)
 - [ ] 🟠 **DatabaseLibraryContainerLibPartHeader** — 25 27 29 — Rodeo: reads (names only) — the file name of the non-GDL files (images, text, lists); their contents are not used
 - [ ] 🟡 **DatabaseLibraryContainerLibPartContent** — 25 27 29 — Rodeo: reads — file name, MIME type (`model/vnd.gs-gdl` for parts), a 4-letter tag, two time stamps and the file's bytes; not read unless the caller asks (`LIBPART_CONTENT_CLASS`, it is large)

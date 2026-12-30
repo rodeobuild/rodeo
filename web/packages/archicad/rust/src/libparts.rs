@@ -694,7 +694,15 @@ pub fn gsm_script(file: &[u8], gsm: &GsmFile, name: &str) -> Option<String> {
     // subarray(from, end): both ends clamped to the file, and empty when the end is before the start
     let (a, b) = (from.clamp(0, len), end.clamp(0, len));
     let bytes: &[u8] = if b < a { &[] } else { &file[a as usize..b as usize] };
-    Some(js::decode_utf8(bytes))
+    let text = js::decode_utf8(bytes);
+    // the lines end with a line feed; those of a script written on an old Mac, which has none, with a carriage return
+    Some(if text.contains('\n') { text } else { text.replace('\r', "\n") })
+}
+
+/// gsmLocked: whether the part's author locked its scripts with a password, which leaves them unreadable to every program but
+/// Archicad: the lowest bit of the u16 at 0x0e of each script section's header.
+pub fn gsm_locked(file: &[u8], gsm: &GsmFile) -> bool {
+    gsm.sections.iter().any(|s| matches!(s.name.as_str(), "1DSC" | "2DSC" | "3DSC") && s.length >= 16 && file.get(s.offset as usize + 14).is_some_and(|b| b & 1 == 1))
 }
 
 /// A file of the packed library, or of the embedded library (readLibraryFiles' LibraryFile).
@@ -973,8 +981,8 @@ pub fn add_problems(problems: &mut Vec<(&'static str, u64)>, name: &'static str,
     }
 }
 
-/// readLibraryFiles: the packed library's files (DatabaseLibraryContainerLibPartContent objects) and the embedded library's
-/// other files, with their problems.
+/// readLibraryFiles: the packed library's files (DatabaseLibraryContainerLibPartContent objects), then the embedded library's
+/// (the project's own library parts, and its images), with their problems.
 pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(&'static str, u64)>) {
     let mut files: Vec<LibFile<'a>> = Vec::new();
     let mut problems: Vec<(&'static str, u64)> = Vec::new();
@@ -1023,12 +1031,10 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
     for o in objects.get(CLS_EMBEDDED) {
         match read_embedded(o.data) {
             Ok((path, Some(bytes))) => {
-                if read_gsm(bytes).is_some() {
-                    continue;
-                }
+                let gsm = read_gsm(bytes);
                 let file_name = path.last().cloned().unwrap_or_default();
-                let mime = mime_of(&file_name, bytes).encode_utf16().collect();
-                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm: None, library: None, owned_gsm: None });
+                let mime = if gsm.is_some() { "model/vnd.gs-gdl" } else { mime_of(&file_name, bytes) }.encode_utf16().collect();
+                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm, library: None, owned_gsm: None });
             }
             Ok((_, None)) => {}
             Err(_) => add_problem(&mut problems, class_name(CLS_EMBEDDED)),
@@ -1038,8 +1044,8 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
 }
 
 /// The GSM sections the readers after the library read take from a library part: ANCS (the ancestry read_gsm reads), PARD (the
-/// parameters) and the 1DSC, 2DSC and 3DSC scripts (gsm_script). No other section is read after the library read.
-const KEPT_SECTIONS: [&str; 5] = ["ANCS", "PARD", "1DSC", "2DSC", "3DSC"];
+/// parameters), the 1DSC, 2DSC and 3DSC scripts (gsm_script) and 3DBN (the binary 3D model BINARY draws). No other section is read after the library read.
+const KEPT_SECTIONS: [&str; 6] = ["ANCS", "PARD", "1DSC", "2DSC", "3DSC", "3DBN"];
 
 /// A library file as the readers after the library read take it (see `owned_library`): its GUID, name and library, and for a
 /// library part its GSM file compacted (`compact_gsm`). Owned, so the gathered class it was read from can be freed.

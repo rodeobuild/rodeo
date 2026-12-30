@@ -796,6 +796,10 @@ pub trait Rt {
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         super::functions::copy_value(v)
     }
+    /// BINARY: the running part's or macro's binary 3D model, as the run was given it
+    fn binary(&mut self) -> super::interp::PartBinary {
+        None
+    }
     /// PROJECT2: whether the run has a source of the part's 3D (prims2d.ts's projectSources, set for a 2D drawing)
     fn has_project(&mut self) -> bool {
         false

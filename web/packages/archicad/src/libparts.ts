@@ -885,16 +885,28 @@ export function readGsm(file: Uint8Array): GsmFile | null {
   return { version: u16(file, 2), signature: ascii(file, 0x28, 4), mainGuid: guidText(file, 0x48), revisionGuid: guidText(file, 0x58), sections, ancestry };
 }
 
-/** A script section's text (UTF-8), e.g. gsmScript(file, gsm, "2DSC"); null when the part has none. */
+/**
+ * Whether the part's author locked its scripts with a password, which leaves them unreadable to every program but Archicad: the
+ * lowest bit of the u16 at 0x0e of each script section's header.
+ */
+export function gsmLocked(file: Uint8Array, gsm: GsmFile): boolean {
+  return gsm.sections.some((s) => /^[123]DSC$/.test(s.name) && s.length >= 16 && (u16(file, s.offset + 14) & 1) === 1);
+}
+
+/**
+ * A script section's text (UTF-8), e.g. gsmScript(file, gsm, "2DSC"); null when the part has none. Its lines end with a line
+ * feed; those of a script written on an old Mac, which has none, with a carriage return.
+ */
 export function gsmScript(file: Uint8Array, gsm: GsmFile, name: string): string | null {
   const s = gsm.sections.find((x) => x.name === name);
   if (!s || s.length < 16) return null;
   let from = s.offset + 16;
   if (file[from] === 0xef && file[from + 1] === 0xbb && file[from + 2] === 0xbf) from += 3;
-  return new TextDecoder().decode(file.subarray(from, s.offset + s.length));
+  const text = new TextDecoder().decode(file.subarray(from, s.offset + s.length));
+  return text.includes("\n") ? text : text.replaceAll("\r", "\n");
 }
 
-/** A file of the packed library (DatabaseLibraryContainerLibPartContent). */
+/** A file of the packed library (DatabaseLibraryContainerLibPartContent) or of the embedded library (LM::EmbeddedLibItem). */
 export interface LibraryFile {
   readonly guid: string;
   readonly fileName: string;
@@ -920,7 +932,7 @@ function readContent(o: ArchicadObject): LibraryFile {
   return { guid: o.guid, fileName, mime, bytes, gsm: readGsm(bytes) };
 }
 
-/** The packed library's files, from DatabaseLibraryContainerLibPartContent objects (LIBPART_CONTENT_CLASS). */
+/** The packed library's files, from DatabaseLibraryContainerLibPartContent objects (LIBPART_CONTENT_CLASS), then the embedded library's. */
 export function readLibraryFiles(objects: ObjectsByClass): { files: LibraryFile[]; problems: Record<string, number> } {
   const files: LibraryFile[] = [];
   const problems: Record<string, number> = {};
@@ -938,20 +950,23 @@ export function readLibraryFiles(objects: ObjectsByClass): { files: LibraryFile[
       problems[CLASS_NAME[CLASS.content]] = (problems[CLASS_NAME[CLASS.content]] ?? 0) + 1;
     }
   }
-  // the embedded library's other files (images for textures and image fills); its library parts are
-  // catalogued by readLibParts
+  // the embedded library's files: the project's own library parts, and images for textures and image fills
   for (const o of objects.get(CLASS.embedded) ?? []) {
     try {
       const item = readEmbedded(o.data);
-      if (!item.bytes || readGsm(item.bytes)) continue;
+      if (!item.bytes) continue;
       const fileName = item.path[item.path.length - 1];
-      files.push({ guid: o.guid, fileName, mime: mimeOf(fileName, item.bytes), bytes: item.bytes, gsm: null, library: null });
+      const gsm = readGsm(item.bytes);
+      files.push({ guid: o.guid, fileName, mime: gsm ? GSM_MIME : mimeOf(fileName, item.bytes), bytes: item.bytes, gsm, library: null });
     } catch {
       problems[CLASS_NAME[CLASS.embedded]] = (problems[CLASS_NAME[CLASS.embedded]] ?? 0) + 1;
     }
   }
   return { files, problems };
 }
+
+/** The type the packed library gives a library part. */
+const GSM_MIME = "model/vnd.gs-gdl";
 
 /** An embedded file's type, from its first bytes or its name. */
 function mimeOf(name: string, b: Uint8Array): string {

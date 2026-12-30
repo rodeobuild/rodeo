@@ -5,7 +5,9 @@
 //   - partBodies and partPlan of each run, through made-up frames and looks;
 //   - panelPartBodies of made-up curtain wall panels;
 //   - seeded made-up input: library files with bytes changed, placed values of the wrong type, and parts whose library
-//     part is missing, both ways.
+//     part is missing, both ways;
+//   - made-up parts whose 3D is a binary model, one of them under a packed part's name; one whose script ends its lines with
+//     carriage returns alone, and one locked with a password.
 // A trap or any difference is a failure. A part the module hands to the TypeScript (its command or value it doesn't have) is
 // counted and printed. The largest project is timed both ways, the TypeScript's makeLibrary and runPart against the module's
 // one call (copy in and out included), warm, best of two.
@@ -19,11 +21,17 @@ import { readArchicad, type ArchicadRead } from "./read.ts";
 import { readGsm, type LibraryFile, type PlacedObject } from "./libparts.ts";
 import { makeLibrary, runPart, type Library, type Placeable, type PartRun } from "./gdl/host.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { panelPartBodies } from "./building.ts";
+import { panelPartBodies, runOfMaker } from "./building.ts";
 import { recordOf } from "./gdlRoute.ts";
 import { PartMaterials } from "./gdl/runtime.ts";
 import type { Railing, Stair } from "./structure.ts";
 import { wasm } from "./wasm.ts";
+
+/** The text of a GUID of sixteen equal bytes, as a library part's file and its placed elements give it. */
+const makeText = (id: number): string => {
+  const b = id.toString(16).padStart(2, "0").toUpperCase();
+  return [4, 2, 2, 2, 6].map((n) => b.repeat(n)).join("-");
+};
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -434,7 +442,104 @@ if (madeFirst) {
 }
 check(madeCases > 0 && diffs.length === stageStart, `made-up input agrees on ${madeCases} parts (handed over ${madeHanded})${diffs.length > stageStart ? `: ${diffs[stageStart]}` : ""}`);
 
-// ---- stage 5: timing on the largest project -----------------------------------------------------------------------
+// ---- stage 5: made-up parts whose 3D is a binary model (3DBN), as the ones a project's embedded library holds -------
+
+/** A 3DBN section of one body in layout 4020: a box of the given size (../gdl/binary.check.ts checks the reader itself). */
+function boxSection(a: number, b: number, c: number): Uint8Array {
+  const verts = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i % 4 === 1 || i % 4 === 2 ? a : 0, i % 4 > 1 ? b : 0, i > 3 ? c : 0]);
+  const edges: number[][] = [];
+  const pgons = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].map((f) =>
+    f.map((p, i) => {
+      const q = f[(i + 1) % 4]!;
+      const at = edges.findIndex(([x, y]) => (x === p && y === q) || (x === q && y === p));
+      if (at >= 0) return edges[at]![0] === p ? at + 1 : -(at + 1);
+      return edges.push([p, q]);
+    }),
+  );
+  const pgonAt = 0x54 + 136;
+  const [pedgeAt, edgeAt] = [pgonAt + 6 * 32, pgonAt + 6 * 32 + 24 * 4];
+  const vertAt = edgeAt + 12 * 24;
+  const dv = new DataView(new ArrayBuffer(vertAt + 8 * 24 + 6 * 24 + 64));
+  [..."NBD3WW"].forEach((ch, i) => dv.setUint8(i, ch.charCodeAt(0)));
+  dv.setUint16(6, 0x11, true);
+  [dv.byteLength, 1, 4020, 0, 1, 6, 24, 12, 8, 6].forEach((x, i) => dv.setUint32(8 + 4 * i, x, true));
+  [1, 6, 1, 24, 1, 12, 1, 8, 1, 6].forEach((x, i) => dv.setInt32(0x54 + 0x30 + 4 * i, x, true));
+  pgons.forEach((q, i) => {
+    dv.setInt32(pgonAt + 32 * i + 16, 4 * i, true);
+    dv.setInt32(pgonAt + 32 * i + 20, 4 * i + 3, true);
+    q.forEach((s, j) => dv.setInt32(pedgeAt + 4 * (4 * i + j), s, true));
+  });
+  edges.forEach(([p, q], i) => {
+    dv.setInt32(edgeAt + 24 * i + 8, p!, true);
+    dv.setInt32(edgeAt + 24 * i + 12, q!, true);
+  });
+  verts.forEach((v, i) => v.forEach((x, j) => dv.setFloat64(vertAt + 24 * i + 8 * j, x, true)));
+  return new Uint8Array(dv.buffer);
+}
+
+/** A library part file: its main GUID (sixteen times the byte `id`), its 3D script and its binary model; `locked` with a password. */
+function partFile(id: number, script: string, binary: Uint8Array | null, locked = false): Uint8Array {
+  const text = new TextEncoder().encode(script).map((c) => (locked ? c ^ 0xa5 : c));
+  const scriptSection = new Uint8Array(16 + text.length);
+  scriptSection.set(text, 16);
+  scriptSection[14] = locked ? 1 : 0;
+  const sections: [string, Uint8Array][] = [["CSD3", scriptSection], ...(binary ? ([["NBD3", binary]] as [string, Uint8Array][]) : [])];
+  let at = 0x80 + 16 * sections.length;
+  const out = new Uint8Array(at + sections.reduce((n, [, s]) => n + s.length, 0));
+  const dv = new DataView(out.buffer);
+  const ascii = (o: number, s: string): void => [...s].forEach((ch, i) => dv.setUint8(o + i, ch.charCodeAt(0)));
+  ascii(0, "WW");
+  dv.setUint16(2, 0x2b, true);
+  dv.setUint32(0x24, sections.length, true);
+  ascii(0x28, "MYSG");
+  ascii(0x30, "DAEH");
+  dv.setUint32(0x34, 0x80, true);
+  out.fill(id, 0x48, 0x58);
+  out.fill(id + 1, 0x58, 0x68);
+  sections.forEach(([name, s], i) => {
+    ascii(0x80 + 16 * i, name);
+    dv.setUint32(0x84 + 16 * i, at, true);
+    dv.setUint32(0x88 + 16 * i, s.length, true);
+    out.set(s, at);
+    at += s.length;
+  });
+  return out;
+}
+
+if (madeFirst) {
+  const file = (fileName: string, bytes: Uint8Array, guid: string, library: string | null): LibraryFile => ({ guid, fileName, mime: "model/vnd.gs-gdl", bytes, gsm: readGsm(bytes), library });
+  const G = (id: number): string => makeText(id);
+  const files = [
+    file("Bed.gsm", partFile(0x10, "BLOCK 9, 9, 9\n", null), "a1".repeat(16), "A Library"),
+    file("Bed.gsm", partFile(0x20, "BINARY 1, 1\n", boxSection(2, 1, 0.5)), "a2".repeat(16), null),
+    file("Caller.gsm", partFile(0x30, 'ADDZ 1\nCALL "Drawn"\nDEL 1\nBINARY 1, 1\n', null), "a3".repeat(16), null),
+    file("Drawn.gsm", partFile(0x40, "BINARY 1, 1, 1\n", boxSection(1, 1, 3)), "a4".repeat(16), null),
+    file("Old Mac.gsm", partFile(0x50, "! lines ended by carriage returns alone\rBLOCK 1, 2, 3\r", null), "a5".repeat(16), null),
+    file("Locked.gsm", partFile(0x60, "BLOCK 1, 1, 1\n", null, true), "a6".repeat(16), null),
+  ];
+  const part = (id: number, fileName: string): Placeable => ({
+    ...(madeFirst.parts.find((p) => madeFirst.arch.libparts.objects.includes(p as PlacedObject)) as PlacedObject),
+    params: [],
+    libPart: { reference: "", fileName, name: fileName.slice(0, -4), mainGuid: G(id), revisionGuid: G(id + 1), subtype: "", library: "", userParams: null, currentParams: null, programParams: null },
+  });
+  const parts = [part(0x10, "Bed.gsm"), part(0x20, "Bed.gsm"), part(0x30, "Caller.gsm"), part(0x50, "Old Mac.gsm"), part(0x60, "Locked.gsm")];
+  // the catalogue lists the packed "Bed" with its content; the embedded library's parts have none
+  const listed = { ...madeFirst.arch.libparts.libraryParts[0]!, fileName: "Bed.gsm", name: "Bed", mainGuid: G(0x10), content: "a1".repeat(16) };
+  const arch = { ...madeFirst.arch, library: files, libparts: { ...madeFirst.arch.libparts, libraryParts: [listed] } } as unknown as ArchicadRead;
+  const runs = runsTs(makeLibrary(arch, files), parts) as PartRun[];
+  const spans = runs.map((r) => (r?.bodies ?? []).map((b) => [0, 1, 2].map((k) => { const v = b.faces.flatMap((f) => f.pts.map((p) => p[k]!)); return Math.max(...v) - Math.min(...v); }).join("x")).join());
+  check(spans[0] === "9x9x9" && spans[1] === "2x1x0.5", `a part of the embedded library is run from its own file, not a packed one of the same name (${spans[0]}; ${spans[1]})`);
+  check(spans[2] === "1x1x3" && [...(runs[2]?.warnings.keys() ?? [])].some((w) => w.includes("no binary 3D data")), `a macro's BINARY draws the macro's model, and its caller's own BINARY finds none (${spans[2]})`);
+  check(spans[3] === "1x2x3", `a script whose lines end with carriage returns alone runs (${spans[3]})`);
+  const runOf = runOfMaker(arch, null);
+  const why = [parts[1]!, parts[4]!, part(0x70, "Nowhere.gsm")].map((p) => runOf.undrawn(p) ?? "drawn");
+  check(runs[4] === null && why[0] === "drawn" && why[1]!.includes("locked") && why[2]!.includes("missing"), `a part locked with a password isn't run, and is told apart from one the archive lacks (${why.join("; ")})`);
+  const out = wasm.strict(480, { read: readInput(arch), files: files.map((f) => ({ fileName: f.fileName, guid: f.guid, library: f.library ?? null, bytes: f.bytes })), parts: parts.map(recordOf) }) as unknown[];
+  const wrong = runs.map((r, i) => differ(out[i], r ? normRun(r) : null)).filter(Boolean);
+  check(!wrong.length, `the module draws them the same, handing none over${wrong.length ? `: ${wrong[0]}` : ""}`);
+}
+
+// ---- stage 6: timing on the largest project -----------------------------------------------------------------------
 
 // the project with the most library parts: its parts run their own scripts (a project of built-in parts times nothing)
 const largest = allCases.reduce((a, b) => (b.files.length > a.files.length ? b : a));

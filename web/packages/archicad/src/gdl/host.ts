@@ -192,9 +192,13 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
     const k = lower(lp.fileName);
     contentsOf.set(k, [...(contentsOf.get(k) ?? []), { main: lower(lp.mainGuid ?? ""), content: lower(lp.content) }]);
   }
+  // A file of the same name but another main GUID is taken only when no file has the part's own: a project's embedded
+  // library can hold its own part under a packed one's name.
   const contentOf = (fileName: string, main: string): string | undefined => {
     const all = contentsOf.get(lower(fileName));
-    return all ? (all.find((c) => c.main && c.main === lower(main)) ?? all[all.length - 1]).content : undefined;
+    const own = all?.find((c) => c.main && c.main === lower(main));
+    if (own) return own.content;
+    return byMain.has(lower(main)) ? undefined : all?.[all.length - 1].content;
   };
 
   const macros = new Map<string, MacroPart | null>();

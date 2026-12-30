@@ -567,8 +567,9 @@ for (const version of [25, 27, 29] as const) {
   const headers = readLibraryHeaders(objects).headers;
   check(headers.length === 2 && headers.filter((h) => h.gdl).length === 1 && headers.find((h) => h.gdl)?.content === contentGuid, `${v} the packed library's headers list a GDL file and another file`);
   const files = readLibraryFiles(objects).files;
-  check(files.length === 2 && files[0].mime === "model/vnd.gs-gdl" && files[0].gsm?.mainGuid === GUID_TEXT, `${v} the packed library's file reads`);
-  check(files[1]?.fileName === "Grass 01.jpg" && files[1].mime === "image/jpeg" && files[1].gsm === null && files[1].bytes.length === jpeg.length, `${v} the embedded library's image is a file too (its library parts aren't)`);
+  check(files.length === 3 && files[0].mime === "model/vnd.gs-gdl" && files[0].gsm?.mainGuid === GUID_TEXT, `${v} the packed library's file reads`);
+  check(files[1]?.fileName === "Embedded Door.gsm" && files[1].mime === "model/vnd.gs-gdl" && files[1].gsm?.mainGuid === GUID_TEXT && files[1].bytes.length === gsm().length, `${v} the embedded library's own library part is a file, for the parts placed from it`);
+  check(files[2]?.fileName === "Grass 01.jpg" && files[2].mime === "image/jpeg" && files[2].gsm === null && files[2].bytes.length === jpeg.length, `${v} the embedded library's image is a file too`);
   check(files[0]?.library === null, `${v} a packed file whose header names no folder has no library`);
 
   // the same file in a folder of a packed library (.lcf) under a migration library's folder, the
@@ -928,12 +929,12 @@ if (dir) {
     console.log(
       `     ${tag} packed library files ${files.files.length}/${count(LIBPART_CONTENT_CLASS)} (GDL ${gdl.length}, read as parts ${parsed.length}), headers ${headers.filter((h) => h.gdl).length} GDL + ${headers.filter((h) => !h.gdl).length} other, embedded items ${count(CLS.embedded)} (parts ${r.libraryParts.filter((p) => p.embedded).length}); catalogue ${r.libraryParts.length} parts (${[...byKind].map(([k, n]) => `${k} ${n}`).join(", ")}), placed parts with their file ${share(usedFound.length, r.libraryParts.filter((p) => p.uses > 0).length)}`,
     );
-    // the embedded library's images come back in the same list (under their LM::EmbeddedLibItem's GUID), so the
+    // the embedded library's parts and images come back in the same list (under their LM::EmbeddedLibItem's GUID), so the
     // packed files are counted apart from them
     const embeddedGuids = new Set((objects.get(CLS.embedded) ?? []).map((o) => o.guid));
     const packed = files.files.filter((f) => !embeddedGuids.has(f.guid)).length;
     add("DatabaseLibraryContainerLibPartContent", packed, count(LIBPART_CONTENT_CLASS));
-    check(packed === count(LIBPART_CONTENT_CLASS), `${tag} every packed library file reads (${packed}/${count(LIBPART_CONTENT_CLASS)}, embedded images ${files.files.length - packed} apart)`);
+    check(packed === count(LIBPART_CONTENT_CLASS), `${tag} every packed library file reads (${packed}/${count(LIBPART_CONTENT_CLASS)}, embedded files ${files.files.length - packed} apart)`);
     check(gdl.filter((f) => f.fileName.toLowerCase().endsWith(".gsm")).every((f) => f.gsm !== null), `${tag} every packed .gsm reads as a library part file`);
   }
   console.log("     all files:");

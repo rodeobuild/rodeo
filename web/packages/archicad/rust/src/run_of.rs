@@ -268,9 +268,9 @@ impl<'l, 'a> RunOf<'l, 'a> {
         self.lib.is_some()
     }
 
-    /// runOf.missing(part): the project packs its libraries and the part isn't in them.
-    pub fn missing(&self, part: &crate::gdl_host::PartIn) -> bool {
-        self.lib.is_some_and(|l| l.missing(part))
+    /// runOf.undrawn(part): why a part that gave no run can't be drawn, as the report says it.
+    pub fn undrawn(&self, part: &crate::gdl_host::PartIn) -> Option<&'static str> {
+        self.lib.and_then(|l| l.undrawn(part))
     }
 
     /// runOf(part, key): Ok(None) for null; Err where the run must be made in the TypeScript (the module's hand-over).

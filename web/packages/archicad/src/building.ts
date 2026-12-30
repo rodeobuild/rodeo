@@ -53,7 +53,7 @@ import { makeLibrary, objectTurn, runPart, type Library, type PartRun, type Plac
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { at3, partBodies, partKey, partLines, partPlan, SANE_MM, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { openingStand, SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
+import { gsmLocked, openingStand, SUBTYPE, type GdlParam, type Lamp, type PlacedObject, type Skylight, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { AutotextSource } from "./pln.ts";
 import type { DrawnPictures, PicturePen } from "./drawingPictures.ts";
@@ -1428,8 +1428,11 @@ export function archicadCurtainWalls(
 export type RunOf = ((part: Placeable, key: string | null | (() => string | null)) => PartRun | null) & {
   /** Whether the project has a library (`r.library`): the stair and railing parts ask it, whether or not a run has built the TypeScript's copy yet. */
   hasLibrary(): boolean;
-  /** Whether the project packs its libraries (an archive) and the part isn't in them: Archicad has nothing to draw it by either. */
-  missing(part: Placeable): boolean;
+  /**
+   * Why a part that gave no run can't be drawn, as the report says it: the project packs its libraries (an archive) and the part
+   * isn't in them, so Archicad has nothing to draw it by either, or its scripts are locked; null for neither.
+   */
+  undrawn(part: Placeable): string | null;
 };
 /** The GDL parameter sets a placed part's properties are read into (archicadObjects' gdlSet). */
 type GdlSetOf = (name: string | undefined, params: readonly GdlParam[]) => PropertySets;
@@ -1660,7 +1663,12 @@ export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | nul
     return run;
   };
   const packed = r.library?.some((f) => f.library) ?? false;
-  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library, missing: (part: Placeable): boolean => packed && tsLibrary()?.find(part) === null });
+  const undrawn = (part: Placeable): string | null => {
+    const found = tsLibrary()?.find(part);
+    if (found) return gsmLocked(found.file.bytes, found.file.gsm) ? "objects whose library part is locked with a password" : null;
+    return packed ? "objects whose library part is missing from the archive" : null;
+  };
+  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library, undrawn });
 }
 
 /**
@@ -2103,10 +2111,11 @@ export function archicadPlacedObjects(
       for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
       continue;
     }
-    if (!bodies.length && !run && runOf.missing(o)) {
+    const undrawn = !bodies.length && !run ? runOf.undrawn(o) : null;
+    if (undrawn) {
       // an archive packs every library part it has: one it lacks, Archicad doesn't draw in 3D either (a dot stands for it)
       if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
-      skip("objects whose library part is missing from the archive");
+      skip(undrawn);
       continue;
     }
     if (!bodies.length && !lines.length) boxed++;

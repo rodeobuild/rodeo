@@ -1,7 +1,7 @@
 //! binary.ts in Rust (slice F3c of the GDL port): a library part's 3D model kept as binary data in its own file (the .gsm's 3DBN
 //! section), read as the B-rep GDL's VERT, EDGE and PGON statements would make, body by body (see binary.ts's header for the
 //! layouts). The section reader (binaryLayoutProblem, readBinary3d) is pure and gives the TypeScript's bodies to the bit (probes
-//! 326 and 327). BINARY itself draws the part's model, which the run does not carry yet, so the command hands over to the
+//! 326 and 327). BINARY itself draws the part's model, which the host's runs carry; a run without it hands over to the
 //! TypeScript (Rt::hand); `draw` is the command's drawing for when the run is given the section.
 
 use super::ast::Expr;
@@ -227,9 +227,14 @@ pub fn draw(rt: &mut dyn Rt, model: &Binary3d, args: &[Expr]) {
     }
 }
 
-/// BINARY: the part's binary model is not in the run yet (the run's input carries no 3DBN section), so the TypeScript draws it.
-fn binary_cmd(rt: &mut dyn Rt, _args: &[Expr]) {
-    rt.hand("BINARY: the part's binary model is drawn by the TypeScript");
+/// BINARY: draws the running part's or macro's binary model. A run whose caller doesn't say whether the part has one (the
+/// probes' runs of a script alone) is the TypeScript's.
+fn binary_cmd(rt: &mut dyn Rt, args: &[Expr]) {
+    match rt.binary() {
+        None => rt.hand("BINARY: the part's binary model is drawn by the TypeScript"),
+        Some(None) => super::prisms::warn(rt, "BINARY: no binary 3D data in the part"),
+        Some(Some(model)) => draw(rt, &model, args),
+    }
 }
 
 /// The binary command by name (binary.ts's registerCommands).

@@ -11,13 +11,14 @@
 
 use crate::building_geom::truthy;
 use crate::component_globals::{self, Placed as CPlaced, Read as CRead};
-use crate::libparts::{gsm_script, read_gsm, GsmFile};
+use crate::libparts::{gsm_locked, gsm_script, read_gsm, GsmFile};
 use crate::libparts_read::units_of;
 use crate::pard::read_pard;
 use crate::railing_globals::{self, Read as RRead};
 use crate::gdl::attribute_requests::{attribute_requests, AttributeRequests, Attributes};
 use crate::gdl::ast::Program;
 use crate::gdl::functions::{copy_value, random_draws, seed_random, Param, RequestHost, RequestIo};
+use crate::gdl::binary::{read_binary3d, Binary3d};
 use crate::gdl::interp::{run_host_project, Hand, MacroSrc, OrdMap};
 use crate::gdl::parser::{parse, Fail};
 use crate::gdl::runtime::{
@@ -194,6 +195,8 @@ pub struct HostFile<'a> {
     pard: OnceCell<Vec<(Units, Value)>>,
     scripts: OnceCell<PartScripts>,
     macro_src: OnceCell<MacroSrc>,
+    /// its binary 3D model (the 3DBN section BINARY draws), read on first call and kept; None when it has none
+    binary: OnceCell<Option<Rc<Binary3d>>>,
 }
 
 impl HostFile<'_> {
@@ -365,6 +368,7 @@ impl<'a> Library<'a> {
                 pard: OnceCell::new(),
                 scripts: OnceCell::new(),
                 macro_src: OnceCell::new(),
+                binary: OnceCell::new(),
             });
         }
         let mut by_content = HashMap::new();
@@ -451,16 +455,28 @@ impl<'a> Library<'a> {
     fn content_of(&self, file_name: &[u16], main: &str) -> Option<String> {
         let all = self.contents_of.get(&lower(file_name))?;
         let want = lower_s(main);
-        let hit = all.iter().find(|(m, _)| !m.is_empty() && *m == want).or_else(|| all.last())?;
-        Some(hit.1.clone())
+        if let Some(own) = all.iter().find(|(m, _)| !m.is_empty() && *m == want) {
+            return Some(own.1.clone());
+        }
+        // a file of the same name but another main GUID is taken only when no file has the part's own: a project's embedded
+        // library can hold its own part under a packed one's name
+        if self.by_main.contains_key(&want) {
+            return None;
+        }
+        Some(all.last()?.1.clone())
+    }
+
+    /// Why a part that gave no run can't be drawn (building.ts's runOf.undrawn): the project packs its libraries (an archive) and
+    /// the part isn't in them, or its scripts are locked; None for neither.
+    pub fn undrawn(&self, part: &PartIn) -> Option<&'static str> {
+        if let Some(found) = self.find(part) {
+            return gsm_locked(found.file.bytes, &found.file.gsm).then_some("objects whose library part is locked with a password");
+        }
+        let packed = self.files.iter().any(|f| f.library.as_ref().is_some_and(|l| !l.is_empty()));
+        packed.then_some("objects whose library part is missing from the archive")
     }
 
     /// host.ts's find(part): the file a placed part uses, by content GUID, main or revision GUID, ancestry, then name.
-    /// Whether the project packs its libraries (an archive) and the part isn't in them (building.ts's runOf.missing).
-    pub fn missing(&self, part: &PartIn) -> bool {
-        self.files.iter().any(|f| f.library.as_ref().is_some_and(|l| !l.is_empty())) && self.find(part).is_none()
-    }
-
     fn find(&self, part: &PartIn) -> Option<Found<'_, 'a>> {
         let u = part.lib.as_ref()?;
         if let Some(c) = self.content_of(&u.file_name, &u.main) {
@@ -568,6 +584,15 @@ impl<'a> HostFile<'a> {
         Ok(PartScripts { master, script2d, script3d, errors, master_text, text2d, text3d })
     }
 
+    fn binary(&self) -> Option<Rc<Binary3d>> {
+        self.binary
+            .get_or_init(|| {
+                let s = self.gsm.sections.iter().find(|s| s.name == "3DBN")?;
+                read_binary3d(&self.bytes[s.offset as usize..(s.offset + s.length) as usize]).map(Rc::new)
+            })
+            .clone()
+    }
+
     /// The macro's scripts and parameters (host.ts's macroOf): the stored model view option where it keeps a value.
     fn macro_src(&self, lib: &Library<'a>) -> &MacroSrc {
         if let Some(m) = self.macro_src.get() {
@@ -591,7 +616,7 @@ impl<'a> HostFile<'a> {
             Some(s) => (s.master_text.clone(), s.text2d.clone(), s.text3d.clone()),
             None => (None, None, None),
         };
-        let _ = self.macro_src.set(MacroSrc::new(params, master, s2, s3));
+        let _ = self.macro_src.set(MacroSrc::new(params, master, s2, s3, Some(self.binary())));
         self.macro_src.get().expect("set just now")
     }
 }
@@ -961,7 +986,7 @@ fn drawing(
     let macro_of = |n: &[u16]| lib.macro_for(n, file.library.as_ref());
     let attr_of = |kind: AttrKind, n: &[u16]| lib.attribute(kind, n);
     let request = Requests { attr: &lib.attr_requests, part_name: strip_gsm(&file.file_name), main: file.gsm.main.clone() };
-    let run_warnings = run_host_project(&mut rt, prog, script, &mut state_vars, &globals, &macro_of, &attr_of, Some(&request), project, PART_BUDGET)?;
+    let run_warnings = run_host_project(&mut rt, prog, script, &mut state_vars, &globals, &macro_of, &attr_of, Some(&request), project, Some(file.binary()), PART_BUDGET)?;
     for (k, v) in run_warnings.iter() {
         bump(warnings, k.clone(), *v);
     }

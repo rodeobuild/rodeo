@@ -91,6 +91,10 @@ impl<K: Hash + Eq + Clone, V> OrdMap<K, V> {
 
 // ---- the run's shared state -----------------------------------------------------------------------------
 
+/// A part's binary 3D model as a run is given it, for BINARY: None where the caller doesn't say (the TypeScript draws it then),
+/// Some(None) for a part known to have none.
+pub type PartBinary = Option<Option<Rc<super::binary::Binary3d>>>;
+
 /// A library part's macro as the caller gives it: its scripts' text (each already with the master in front, as Archicad runs
 /// it; None where the part has no such script) and its parameters with their defaults.
 pub struct MacroSrc {
@@ -98,14 +102,16 @@ pub struct MacroSrc {
     pub master: Option<Rc<Units>>,
     pub script2d: Option<Rc<Units>>,
     pub script3d: Option<Rc<Units>>,
+    /// its binary 3D model (its file's 3DBN section), as Machine's `binary` has it
+    pub binary: PartBinary,
     /// the scripts compiled once for this source (what every run that calls the macro gets): the text parses once per
     /// library, as the TypeScript's scriptsOf does, not once per run that calls it. The error is a hand-over's reason.
     compiled: OnceCell<Result<Rc<Compiled>, String>>,
 }
 
 impl MacroSrc {
-    pub fn new(params: Vec<Param>, master: Option<Rc<Units>>, script2d: Option<Rc<Units>>, script3d: Option<Rc<Units>>) -> MacroSrc {
-        MacroSrc { params, master, script2d, script3d, compiled: OnceCell::new() }
+    pub fn new(params: Vec<Param>, master: Option<Rc<Units>>, script2d: Option<Rc<Units>>, script3d: Option<Rc<Units>>, binary: PartBinary) -> MacroSrc {
+        MacroSrc { params, master, script2d, script3d, binary, compiled: OnceCell::new() }
     }
 
     /// The macro's compiled scripts, compiled on first use (compile_macro's result, kept: a hand-over is kept too).
@@ -123,6 +129,7 @@ struct Compiled {
     master: Option<Program>,
     script2d: Option<Program>,
     script3d: Option<Program>,
+    binary: PartBinary,
 }
 
 /// What a run keeps while it goes: the runtime, the budget, the warnings, the globals, the macros, the attribute indices, the
@@ -139,6 +146,8 @@ pub struct Machine<'a> {
     request: Option<&'a dyn RequestHost>,
     /// the part's 3D for PROJECT2, given by the host (None where the run has no 3D source): run again for each call
     project: Option<&'a dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>>,
+    /// the binary 3D model of the part or macro whose script is running
+    binary: PartBinary,
     cache: HashMap<Units, Option<Rc<Compiled>>>,
     depth: usize,
     too_deep: Option<String>,
@@ -267,6 +276,7 @@ fn compile_macro(src: &MacroSrc) -> Result<Compiled, Hand> {
         master: comp(&src.master)?,
         script2d: comp(&src.script2d)?,
         script3d: comp(&src.script3d)?,
+        binary: src.binary.clone(),
     })
 }
 
@@ -410,6 +420,9 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
     }
     fn project_bodies(&mut self) -> Vec<Body> {
         self.m.project_bodies()
+    }
+    fn binary(&mut self) -> PartBinary {
+        self.m.binary.clone()
     }
 }
 
@@ -833,12 +846,14 @@ fn call_macro(
     };
     f.m.depth += 1;
     f.m.rt.materials.macros += 1;
+    let callers_binary = std::mem::replace(&mut f.m.binary, part.binary.clone());
     let ran = match prog {
         Some(p) => run_frame(&mut *f.m, &mut vars, p, kind),
         None => Ok(Vec::new()),
     };
     f.m.depth -= 1;
     f.m.rt.materials.macros -= 1;
+    f.m.binary = callers_binary;
     f.m.rt.space.restore(depth);
     f.m.rt.space.base = base;
     f.m.rt.state = saved_state;
@@ -1562,7 +1577,7 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
                 Param { name, value }
             })
             .collect();
-        macros.insert(units_of(&k), MacroSrc::new(params, text_opt(v.get("master")), text_opt(v.get("script2d")), text_opt(v.get("script3d"))));
+        macros.insert(units_of(&k), MacroSrc::new(params, text_opt(v.get("master")), text_opt(v.get("script2d")), text_opt(v.get("script3d")), None));
     }
     let mut answers: HashMap<Units, (Option<f64>, Vec<Option<Value>>)> = HashMap::new();
     for item in list(input.get("requests")) {
@@ -1604,6 +1619,7 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
         attrs: &attr_of,
         request: Some(&replay),
         project,
+        binary: None,
         cache: HashMap::new(),
         depth: 0,
         too_deep: None,
@@ -1804,10 +1820,10 @@ pub fn run_host<'a>(
     request: Option<&'a dyn RequestHost>,
     budget: i64,
 ) -> Result<OrdMap<Units, f64>, Hand> {
-    run_host_project(rt, prog, kind, vars, globals, macros, attrs, request, None, budget)
+    run_host_project(rt, prog, kind, vars, globals, macros, attrs, request, None, None, budget)
 }
 
-/// run_host with the part's 3D source for PROJECT2 (`project`: None where the run has none).
+/// run_host with the part's 3D source for PROJECT2 (`project`: None where the run has none) and its binary 3D model for BINARY.
 #[allow(clippy::too_many_arguments)]
 pub fn run_host_project<'a>(
     rt: &'a mut Runtime,
@@ -1819,6 +1835,7 @@ pub fn run_host_project<'a>(
     attrs: &'a dyn Fn(AttrKind, &[u16]) -> f64,
     request: Option<&'a dyn RequestHost>,
     project: Option<&'a dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>>,
+    binary: PartBinary,
     budget: i64,
 ) -> Result<OrdMap<Units, f64>, Hand> {
     let mut m = Machine {
@@ -1830,6 +1847,7 @@ pub fn run_host_project<'a>(
         attrs,
         request,
         project,
+        binary,
         cache: HashMap::new(),
         depth: 0,
         too_deep: None,
