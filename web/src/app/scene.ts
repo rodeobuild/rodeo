@@ -95,6 +95,16 @@ class LiveEntry implements TopEntry {
   }
 }
 
+/** An object of a selection drawn by plan lines (a mesh, a solid), not a shape. */
+export interface PlanSelected {
+  readonly obj: ObjectInfo;
+  readonly lines: Float64Array;
+  /** its lines' bounds, where they are drawn */
+  readonly box: BBox;
+  /** the top-level id it belongs to */
+  readonly top: string;
+}
+
 export interface Selected {
   /** a drawable object (shape != null) */
   readonly obj: ObjectInfo;
@@ -910,7 +920,6 @@ export class Scene {
     return g;
   }
 
-  /** Drawable objects belonging to the given top-level ids, descendants included. */
   /** The point-cloud objects of the objects `ids` (each, or inside it), with the top object they are in. */
   cloudsIn(ids: Iterable<string>): { cloud: PlanCloud; top: string }[] {
     const out: { cloud: PlanCloud; top: string }[] = [];
@@ -930,6 +939,26 @@ export class Scene {
     return out;
   }
 
+  /** The objects drawn by plan lines (meshes, solids) of the objects `ids` (each, or inside it), with the top object they are in. */
+  planLinesIn(ids: Iterable<string>): PlanSelected[] {
+    const out: PlanSelected[] = [];
+    for (const top of ids) {
+      const root = this.doc?.object(top);
+      if (!root) continue;
+      const idx = this.index(root.layerId);
+      const stack: ObjectInfo[] = [root];
+      for (let o = stack.pop(); o !== undefined; o = stack.pop()) {
+        const lines = o.shape ? undefined : o.planLines;
+        const box = lines ? planLinesBox(o) : null;
+        if (lines && box) out.push({ obj: o, lines, box, top });
+        const kids = idx.children.get(o.id);
+        if (kids) for (const k of kids) stack.push(k);
+      }
+    }
+    return out;
+  }
+
+  /** Drawable objects belonging to the given top-level ids, descendants included. */
   expand(ids: Iterable<string>): Selected[] {
     const out: Selected[] = [];
     for (const top of ids) {

@@ -45,7 +45,7 @@ import { selectedCropGrips } from "./viewportGrips.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { lockedVersion } from "./lockedObjects.ts";
-import type { Scene, Selected } from "./scene.ts";
+import type { PlanSelected, Scene, Selected } from "./scene.ts";
 import type { View } from "./view.ts";
 import type { CropPreview, FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
@@ -445,7 +445,7 @@ export class Renderer {
   /** counts the fonts that arrived: text drawn before one did is drawn again */
   private fonts = 0;
   /** the selection's drawable objects with their geometry and boxes (drawHandles), while neither it nor the drawing changes */
-  private expanded: { readonly ids: ReadonlySet<string>; readonly revision: number; readonly selected: readonly Selected[]; geoms: readonly (Geom | null)[] | null; boxes: ReadonlyMap<string, BBox> | null } | null = null;
+  private expanded: { readonly ids: ReadonlySet<string>; readonly revision: number; readonly selected: readonly Selected[]; readonly plan: readonly PlanSelected[]; geoms: readonly (Geom | null)[] | null; boxes: ReadonlyMap<string, BBox> | null } | null = null;
   /** the view of the last frame, to tell a moving view from one at rest */
   private shown = { cx: 0, cy: 0, scale: 0 };
   private settle = 0;
@@ -574,6 +574,7 @@ export class Renderer {
     const pre = store.preselect;
     if (pre && store.tool === "select" && !store.selection.has(pre)) {
       this.drawSelection(scene.expand(new Set([pre])), null, PRESELECT_ALPHA, PRESELECT);
+      this.drawPlanSelection(scene.planLinesIn([pre]), null, PRESELECT_ALPHA, PRESELECT);
       this.drawCloudSelection(new Set([pre]), null, PRESELECT_ALPHA, PRESELECT);
       ctx.globalAlpha = 1;
     }
@@ -631,6 +632,7 @@ export class Renderer {
     this.toDocument(ctx);
     ctx.globalAlpha = 1;
     this.drawSelection(selected, move);
+    this.drawPlanSelection(this.planSelected(selected), move);
     this.drawCloudSelection(store.selection, move);
     this.drawViewportOutlines(store.selection, move);
     return true;
@@ -661,7 +663,7 @@ export class Renderer {
     const was = this.expanded;
     if (was && was.ids === store.selection && was.revision === scene.revision) return was.selected;
     const selected = scene.expand(store.selection);
-    this.expanded = { ids: store.selection, revision: scene.revision, selected, geoms: null, boxes: null };
+    this.expanded = { ids: store.selection, revision: scene.revision, selected, plan: scene.planLinesIn(store.selection), geoms: null, boxes: null };
     return selected;
   }
 
@@ -1138,7 +1140,14 @@ export class Renderer {
     ctx.strokeStyle = this.scene.isLocked(obj) ? LOCKED_PEN : attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT;
     const weightPx = attrs ? Math.max(1, attrs.lineWeight * 0.072) : 1;
     ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
-    const [dx, dy] = [off?.dx ?? 0, off?.dy ?? 0];
+    this.strokePlanLines(obj, lines, off?.dx ?? 0, off?.dy ?? 0);
+    ctx.lineWidth = 1 / this.px;
+    ctx.globalAlpha = alpha;
+  }
+
+  /** Strokes an object's plan lines, moved by (dx, dy), with the pen as it is set. */
+  private strokePlanLines(obj: ObjectInfo, lines: Float64Array, dx: number, dy: number): void {
+    const { ctx } = this;
     // a symbol's mesh's lines are its own, placed by the instance (planPlace)
     const m = obj.planPlace;
     ctx.beginPath();
@@ -1153,8 +1162,6 @@ export class Renderer {
       }
     }
     ctx.stroke();
-    ctx.lineWidth = 1 / this.px;
-    ctx.globalAlpha = alpha;
   }
 
   /** `style` is what a viewport's data visualisations change about how the object draws. */
@@ -1926,6 +1933,27 @@ export class Renderer {
     }
   }
 
+  /** What of the selection draws as plan lines (Scene.planLinesIn), found once with `selected`. */
+  private planSelected(selected: readonly Selected[]): readonly PlanSelected[] {
+    return this.expanded?.selected === selected ? this.expanded.plan : this.scene.planLinesIn(store.selection);
+  }
+
+  /** The plan lines of each selected mesh or solid, in the selection colour. */
+  private drawPlanSelection(plan: readonly PlanSelected[], move: MoveDelta | null, alpha = 1, color = ACCENT): void {
+    if (!plan.length) return;
+    const { ctx, view } = this;
+    const cull = this.cullRect();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2 / view.scale;
+    for (const { obj, lines, box, top } of plan) {
+      const dx = move && move.ids.has(top) ? move.dx : 0;
+      const dy = move && move.ids.has(top) ? move.dy : 0;
+      if (touches(box, dx, dy, cull)) this.strokePlanLines(obj, lines, dx, dy);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /** The box round each selected point cloud, in the selection colour: its points are too many to outline. */
   private drawCloudSelection(ids: ReadonlySet<string>, move: MoveDelta | null, alpha = 1, color = ACCENT): void {
     const clouds = this.scene.cloudsIn(ids);
@@ -1996,6 +2024,12 @@ export class Renderer {
       const cur = boxes.get(top);
       boxes.set(top, cur ? unionBBox(cur, b)! : b);
     }
+    for (const { box: q, top } of this.planSelected(selected)) {
+      const corners = [{ x: q.x0, y: q.y0 }, { x: q.x1, y: q.y0 }, { x: q.x1, y: q.y1 }, { x: q.x0, y: q.y1 }];
+      const b = view.rotation === 0 ? q : bboxOfPoints(corners.map((p) => view.toPlan(p)));
+      const cur = boxes.get(top);
+      if (b) boxes.set(top, cur ? unionBBox(cur, b)! : b);
+    }
     if (own) own.boxes = boxes;
     return boxes;
   }
@@ -2034,7 +2068,7 @@ export class Renderer {
       return;
     }
 
-    if (selected.length === 0) return;
+    if (selected.length === 0 && this.planSelected(selected).length === 0) return;
     const only = selected.length === 1 && store.selection.size === 1 ? selected[0] : null;
     if (only && only.obj.id === only.top) {
       const geom = scene.geometry(only.obj);
