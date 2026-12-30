@@ -129,8 +129,22 @@ const DECK_KIND: LandmarkKind = {
     { title: "Legs", fields: ["leg diameter", "leg profile", "leg spacing"] },
     { title: "Railings", fields: ["rail front", "rail right", "rail back", "rail left"] },
   ],
+  resets: true,
+  applies(field, value) {
+    const round = value("shape") === "Round";
+    const structure = value("structure");
+    if (field === "radius" || field === "sweep") return round;
+    if (field === "width" || field === "depth" || field === "rail left") return !round;
+    if (field === "hide deck") return structure === "Legs-Braced";
+    if (field === "top thickness") return structure !== "Simple" && structure !== "Border";
+    if (field === "leg diameter" || field === "leg profile") return structure === "Legs-Basic" || structure === "Legs-Braced";
+    if (field === "leg spacing") return structure !== "Simple" && structure !== "Border";
+    return true;
+  },
   labels: {
     shape: "Deck Shape",
+    width: "Width",
+    depth: "Depth",
     radius: "Radius",
     sweep: "Sweep Angle",
     structure: "Structure",
@@ -165,6 +179,17 @@ const WALL_KIND: LandmarkKind = {
     { title: "Array", fields: ["build basis", "array width", "horizontal spacing", "horizontal count", "base structure"] },
     { title: "Height", fields: ["bottom height", "height"] },
   ],
+  resets: true,
+  applies(field, value) {
+    const shape = value("shape");
+    const basis = value("build basis");
+    if (field === "cap depth") return shape === "Tile Cap" || shape === "Disk Cap";
+    if (field === "tube orientation" || field === "tube length") return shape === "Tube";
+    if (field === "array width") return basis !== "Module Counts and Spacing";
+    if (field === "horizontal spacing") return basis !== "Overall Dimensions and Module Counts";
+    if (field === "horizontal count") return basis !== "Overall Dimensions and Spacing";
+    return true;
+  },
   labels: {
     shape: "Module Shape",
     "module width": "Module Width",

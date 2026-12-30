@@ -27,6 +27,10 @@ export interface LandmarkKind {
   readonly groups: readonly Group[];
   /** what Landmark's Object Info calls parameters whose names say less */
   readonly labels?: Readonly<Record<string, string>>;
+  /** whether a parameter says anything for the values the object has (a round deck's radius); all do when this is left out */
+  applies?(field: string, value: (field: string) => RecordValue | undefined): boolean;
+  /** false (the default) leaves it as it was at Reset All Plug-Ins; true for what Rodeo itself drew */
+  readonly resets?: boolean;
   /** parameters it works out itself (areas, counts): shown, not typed */
   readonly computed?: readonly string[];
   /** popups' choices, as far as Rodeo knows them (what an object holds is offered too) */
@@ -59,7 +63,9 @@ function setPathOf(s: EditSession, id: string, corners: readonly Pt[], closed: b
   else s.setGeometry(pathId, { kind: "polyline", points, closed, vertices: points.map(() => "corner"), radii: points.map(() => 0) });
 }
 
-function layout(kind: LandmarkKind, fields: readonly string[]): PluginWidget[] {
+function layout(kind: LandmarkKind, held: readonly { readonly name: string; readonly value: RecordValue }[]): PluginWidget[] {
+  const fields = held.map((f) => f.name);
+  const value = (field: string): RecordValue | undefined => held.find((f) => f.name.toLowerCase() === field.toLowerCase())?.value;
   const have = new Map(fields.map((f): [string, string] => [f.toLowerCase(), f]));
   const out: PluginWidget[] = [];
   const listed = new Set<string>();
@@ -69,6 +75,7 @@ function layout(kind: LandmarkKind, fields: readonly string[]): PluginWidget[] {
       const name = have.get(f.toLowerCase());
       if (!name || listed.has(name)) return [];
       listed.add(name);
+      if (kind.applies && !kind.applies(name.toLowerCase(), value)) return [];
       return [{ id: ++n, kind: "param", field: name, label: "", level: 0 } as const];
     });
     if (rows.length) out.push({ id: ++n, kind: "divider", label: group.title, level: 0 }, ...rows);
@@ -101,7 +108,7 @@ export function landmarkDriver(kind: LandmarkKind): PluginDriver {
     shape: "point",
     builtIn: true,
     note: kind.note,
-    resets: false,
+    resets: kind.resets ?? false,
     label: (field) => labels.get(field.toLowerCase()),
     readOnly: (field) => computed.has(field.toLowerCase()),
     choices: (field) => choices.get(field.toLowerCase())?.map((value) => ({ value, label: value })),
@@ -120,7 +127,7 @@ export function landmarkDriver(kind: LandmarkKind): PluginDriver {
         return errorMessage(err);
       }
     },
-    layout: (_ready, rec) => (rec ? layout(kind, rec.fields.map((f) => f.name)) : null),
+    layout: (_ready, rec) => (rec ? layout(kind, rec.fields) : null),
     widgetStates: () => {},
     press: () => {},
     ...(kind.path && kind.redraw

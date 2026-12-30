@@ -2088,7 +2088,9 @@ function groupedByDivider(title: string, nodes: readonly Node[]): HTMLElement[] 
     if (n instanceof HTMLElement && n.classList.contains("info-divider") && n.style.getPropertyValue("--indent") === "") groups.push({ title: n.textContent ?? "", nodes: [] });
     else groups[groups.length - 1].nodes.push(n);
   }
-  return groups.filter((g, i) => i === 0 || g.nodes.length).map((g) => section(g.title, ...g.nodes));
+  // the first keeps its title when there is nothing else to show
+  const some = groups.some((g) => g.nodes.length);
+  return groups.filter((g, i) => g.nodes.length || (i === 0 && !some)).map((g) => section(g.title, ...g.nodes));
 }
 
 /** Data > Attach: a choice of the document's data record formats the object has no record of yet; null when there are none. */
