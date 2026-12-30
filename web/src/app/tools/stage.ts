@@ -40,7 +40,7 @@ import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { layerScale, PlaceTool, type Part } from "./detailing.ts";
-import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, deckOf, NO_LEGS, plugOf, RAIL_HEIGHT, rampOf, rampPlan, STAGE_DECK, STAGE_PLUG, STAGE_RAMP, STAGE_STEPS, stageParamsOf, stageParts, stepsOf, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
+import { addStageDeck, addStagePlug, addStageRamp, addStageSteps, placeStageObject, deckOf, NO_LEGS, PITCH_FIELDS, rampPitch, plugOf, RAIL_HEIGHT, rampOf, rampPlan, STAGE_DECK, STAGE_PLUG, STAGE_RAMP, STAGE_STEPS, stageParamsOf, stageParts, stepsOf, stepsPlan, type DeckSettings, type PlugSettings, type RampSettings, type StepsSettings } from "./stageObjects.ts";
 import { PathTool } from "./paths.ts";
 
 /** the UP or DN by steps' and ramps' arrows, on paper, mm */
@@ -477,6 +477,16 @@ export class StageRampTool extends PlaceTool {
 
   async preferences(): Promise<void> {
     const r = this.r;
+    // the pitch every way it can be given, so choosing another starts from the same ramp
+    const pitch = rampPitch(r);
+    const pitchField = ({ value: basis, label }: (typeof RAMP_BASES)[number]): PrefField => {
+      const key = PITCH_FIELDS[basis];
+      const shownIf = { key: "basis", is: basis };
+      // the two lengths are in the drawing's units, as every length here is
+      if (basis === "rampLength" || basis === "floorLength") return { kind: "length", key, label, value: pitch[key], shownIf };
+      const value = basis === r.basis ? pitch[key] : Math.round(pitch[key] * 100) / 100;
+      return { kind: "number", key, label, value, min: 0, max: 1e7, unit: basis === "angle" ? "°" : basis === "percent" ? "%" : "", shownIf };
+    };
     const v = await toolPrefs(
       "Stage Ramp Preferences",
       [
@@ -485,7 +495,7 @@ export class StageRampTool extends PlaceTool {
         { kind: "length", key: "bottom", label: "Bottom Height", value: r.bottom, zero: true, signed: true },
         { kind: "length", key: "width", label: "Width", value: r.width },
         { kind: "choice", key: "basis", label: "Create Based On", value: r.basis, options: RAMP_BASES },
-        { kind: "number", key: "value", label: "Length, Angle, Ratio or Percent", value: r.value, min: 0, max: 1e7 },
+        ...RAMP_BASES.map(pitchField),
         { kind: "length", key: "thick", label: "Top Thickness", value: r.thick },
         ...legFields(r.legs),
         ...arrowFields(r.arrow, r.arrowSize),
@@ -494,13 +504,14 @@ export class StageRampTool extends PlaceTool {
     );
     if (!v) return;
     const structure = pick(RAMP_STRUCTURES, v.choice("structure"), "simple");
+    const basis = pick(RAMP_BASES, v.choice("basis"), "ratio");
     this.r = {
       structure,
       top: v.num("top"),
       bottom: v.num("bottom"),
       width: v.num("width"),
-      basis: pick(RAMP_BASES, v.choice("basis"), "ratio"),
-      value: v.num("value"),
+      basis,
+      value: v.num(PITCH_FIELDS[basis]),
       legs: legsFrom(v, "legsBasic"),
       thick: v.num("thick"),
       left: v.flag("left"),

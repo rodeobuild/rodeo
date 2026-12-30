@@ -16,6 +16,8 @@ const PHRASE = 13;
 interface FieldBase {
   readonly key: string;
   readonly label: string;
+  /** shown only while the choice `key` is at `is`; hidden, it keeps the value it came with and isn't checked */
+  readonly shownIf?: { readonly key: string; readonly is: string };
 }
 
 /** A length greater than 0 (or 0 too, with `zero`; any, with `signed`), in mm. */
@@ -103,13 +105,17 @@ export async function toolPrefs(
   // what the box shows: each group's heading and fields together, or a field before any heading alone
   const body: HTMLElement[] = [];
   let group: HTMLElement | null = null;
+  const rowOf = new Map<string, HTMLElement>();
+  let key = "";
   const place = (row: HTMLElement): void => {
     rows.push(row);
+    rowOf.set(key, row);
     if (group) group.append(row);
     else body.push(row);
   };
   const reads = new Map<string, () => Read>();
   for (const f of fields) {
+    key = f.key;
     if (f.kind === "heading") {
       group = h("div", { cls: "menu-dialog-group-box" }, h("div", { cls: "menu-dialog-title menu-dialog-heading menu-dialog-group", text: f.label }));
       body.push(group);
@@ -154,6 +160,18 @@ export async function toolPrefs(
     const input = h("input", { cls: "menu-dialog-input", value: shown, attrs: { type: "text", inputmode: "decimal", "aria-label": f.label } });
     place(field(f.label, input, f.kind === "length" ? lengthSuffix(units) : (f.unit ?? "")));
     reads.set(f.key, () => (f.kind === "length" ? (input.value === shown ? { value: f.value } : readLength(f, input, units)) : readNumber(f, input)));
+  }
+  for (const f of fields) {
+    if (!f.shownIf) continue;
+    const { is } = f.shownIf;
+    const by = rowOf.get(f.shownIf.key)?.querySelector("select");
+    const row = rowOf.get(f.key);
+    const read = reads.get(f.key);
+    if (!by || !row || !read || f.kind === "heading") continue;
+    const follow = (): void => void (row.style.display = by.value === is ? "" : "none");
+    by.addEventListener("change", follow);
+    follow();
+    reads.set(f.key, () => (by.value === is ? read() : { value: f.value }));
   }
   // in Rodeo's own layout a long form's groups sit side by side on a wide screen (frameDialogs.css)
   // (the note flows with the groups, so the columns end level and the box keeps to the window)
