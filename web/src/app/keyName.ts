@@ -176,6 +176,17 @@ export function keyDigit(e: Pick<KeyboardEvent, "code" | "key">): string | null 
 }
 
 /**
+ * What a number-row key pressed without Shift can be named, first choice first: its digit by its place, then what it
+ * types (AZERTY's "é" is the 2 key, and Vectorworks takes it for 2 there). A key that types one of the zoom symbols
+ * (AZERTY PC's "-") is that first. Empty for other keys, with Shift, and where it types its own digit.
+ */
+export function numberRowNames(e: Pick<KeyboardEvent, "code" | "key" | "shiftKey">): string[] {
+  if (e.shiftKey || !/^Digit\d$/.test(e.code) || /^[0-9]$/.test(e.key)) return [];
+  const digit = e.code.slice(5);
+  return NUMBER_ROW_SYMBOLS.has(e.key) ? [e.key, digit] : [digit, e.key];
+}
+
+/**
  * The symbol a key press types for a shortcut, or null. Shift is taken away from a typed symbol QWERTY would have
  * as ⇧ (⇧= types "+"), so the shortcut keeps its Shift. Option or a non-printing key gives the symbol by its place.
  */

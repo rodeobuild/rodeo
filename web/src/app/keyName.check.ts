@@ -1,7 +1,7 @@
 // Checks the key names of keyName.ts with table-driven key presses: each layout's real key and code pairs, plain,
 // with Shift, with ⌘ or Ctrl, and with Option. Run with: npx tsx src/app/keyName.check.ts
 
-import { keyDigit, keyLetter, keyName, observeKey, resetKeyLearning, typesWithAltGr } from "./keyName.ts";
+import { keyDigit, keyLetter, keyName, numberRowNames, observeKey, resetKeyLearning, typesWithAltGr } from "./keyName.ts";
 
 type Mods = { shift?: boolean; alt?: boolean; meta?: boolean };
 interface Press {
@@ -166,6 +166,10 @@ check(keyLetter(event("KeyW", "z")) === "z", "keyLetter: AZERTY's W types z");
 check(keyLetter(event("KeyZ", "Ω", { alt: true })) === "z", "keyLetter: Option+Z with nothing taught is the position");
 check(keyLetter(event("Digit1", "1")) === null, "keyLetter: a digit is no letter");
 check(keyDigit(event("Digit0", "à")) === "0", "keyDigit: AZERTY's unshifted 0 is 0");
+check(numberRowNames(event("Digit2", "é")).join(" ") === "2 é", "numberRowNames: AZERTY's é is the 2 key, for a layout's number keys");
+check(numberRowNames(event("Digit6", "-")).join(" ") === "- 6", "numberRowNames: AZERTY PC's - is that first, then 6");
+check(numberRowNames(event("Digit2", "2")).length === 0, "numberRowNames: a key that types its digit needs no other name");
+check(numberRowNames(event("KeyA", "a")).length === 0, "numberRowNames: a letter is no number-row key");
 check(keyDigit(event("Numpad5", "5")) === "5", "keyDigit: a number-pad 5 types 5 (padView still reads the pad by position)");
 
 // AltGr types "@" on a German PC, which some browsers call Ctrl+Alt+Q: a character, not a shortcut

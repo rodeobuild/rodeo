@@ -25,7 +25,7 @@ import { setLookMenus } from "../menuLayout.ts";
 import { setPaper } from "../renderer.ts";
 import { setGrid, store, type ToolId } from "../state.ts";
 import { setLookMenuKeys } from "../menuKeys.ts";
-import { keyLetter } from "../keyName.ts";
+import { keyLetter, numberRowNames } from "../keyName.ts";
 import { setLookToolKeys } from "../toolKeys.ts";
 import { setModeKeys, type ToolModes } from "../tools.ts";
 import { setTheme, theme, type Theme } from "../theme.ts";
@@ -636,8 +636,8 @@ function placeChar(code: string): string | null {
  * The names a key typed over the drawing goes by in a look's `keys`, tried in turn: a number-pad
  * digit as "Num2" (Vectorworks' standard views, apart from its number-row tools); Shift with a key
  * that has no capital, a number or punctuation key by where it sits ("⇧1", "⇧-": Shift+1 types "!")
- * and a named key by its name ("⇧ArrowLeft", "⇧Home"); then keyName's, so a look's "Home" still
- * takes Shift+Home when it has no "⇧Home".
+ * and a named key by its name ("⇧ArrowLeft", "⇧Home"); a number-row key that types something else without
+ * Shift (AZERTY) by its digit; then keyName's, so a look's "Home" still takes Shift+Home when it has no "⇧Home".
  */
 function keyNames(e: KeyboardEvent): string[] {
   const names: string[] = [];
@@ -647,7 +647,7 @@ function keyNames(e: KeyboardEvent): string[] {
     if (place !== null) names.push(`⇧${place}`);
     else if (e.key.length > 1 && e.key !== "Shift") names.push(`⇧${e.key}`);
   }
-  names.push(keyName(e));
+  names.push(...numberRowNames(e), keyName(e));
   return names;
 }
 
