@@ -6504,6 +6504,8 @@ export class Session implements EditSession {
     setU16(copies[0], 0x1a, index);
     tex.formatOf.forEach((format, i) => {
       if (format) setU16(copies[i], 0x50, formats.get(format)!);
+      // a shader put in for another says nothing of the ones after it: Vectorworks finds a list's end by this mark alone
+      if (i > 0) setNext(copies[i], tex.recs.parent.includes(tex.recs.parent[i], i + 1));
     });
     if (old) {
       setNext(copies[0], old.hasNext);

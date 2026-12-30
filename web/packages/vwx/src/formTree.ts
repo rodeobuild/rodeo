@@ -138,7 +138,9 @@ export function readForm(records: readonly Uint8Array[]): Form | null {
         if (attached && nodes.length && open.some((o) => sameOwner(d, o))) break;
         // records of another owner, straight after one that says it has none: that record's aux list
         const last = nodes[nodes.length - 1];
-        if (!last || last.aux.length || last.end || attached) even = false;
+        // or the rest of it, where one of its records said too soon that it was the last (a colour texture before 2026-12-30)
+        if (last?.aux.length && !last.end && sameOwner(last.aux[0].data, d)) last.aux = [...last.aux, ...run()];
+        else if (!last || last.aux.length || last.end || attached) even = false;
         else last.aux = run();
         continue;
       }

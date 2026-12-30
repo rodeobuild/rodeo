@@ -29,6 +29,7 @@ import { joinRecordBytes, Rec, setNewGuidBytes, splitRecords } from "./records.t
 import type { EditSession, NewViewport, Pt, RecordValue } from "./types.ts";
 import { plainWallTemplate } from "./wallLayers.ts";
 import { readTextureParts } from "./texmap.ts";
+import { vectorworksForm } from "./vectorworksForm.ts";
 import { lintVectorworks } from "./vectorworksLint.ts";
 import { partFits } from "./xtBody.ts";
 import { fileYear, madeHeader, recordsForYear } from "./yearExport.ts";
@@ -746,6 +747,33 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   // before 2018 a plug-in object is written as what it draws
   const lost = VWX_EXPORT_YEARS.filter((year) => year >= 2018 && openVwx(exportForAnyYear(s.doc.toVectorworksBytes(undefined, year), year).bytes, "t.vwx").doc.cameras().length !== 2);
   check(lost.length === 0, `saved for each year from 2018, both are there${lost.length ? ` (not ${lost.join()})` : ""}`);
+}
+
+// ---- colour textures ---------------------------------------------------------------------------------------------
+
+{
+  const s = newDrawing();
+  const l = designLayer(s);
+  const made = ["Red", "Green", "Blue"].map((name, i) => s.createColorTexture(name, ["#c83232", "#32c832", "#3232c8"][i], 600, { large: whitePng(256, 256), small: whitePng(64, 64) }));
+  const box = s.extrudeObjects(s.addObjects(l, [{ kind: "rect", x0: 0, y0: 0, x1: 500, y1: 500 }]), 500)[0];
+  s.setObjectTexture(box, 3, { texture: made[1] });
+  const own = splitRecords(readContainer(s.doc.toBytes()).raw).map((r) => r.data);
+  const shaders = (records: readonly Uint8Array[]): string =>
+    readForm(records)!.document.flatMap((n) => [n, ...n.aux, ...n.members]).filter((n) => typeOf(n.data) === 97).map((n) => n.aux.filter((a) => typeOf(a.data) === 48).length).join();
+  const lists = shaders(own);
+  check(/^(3,)*3$/.test(lists) && lists.split(",").length >= 3, `each colour texture of a drawing keeps its three shaders (${lists})`);
+  check(linted(s.doc.toVectorworksBytes()).length === 0, "nothing is wrong with a drawing of three");
+  // as they were written before: a colour shader that says none follows it, so that the lists didn't come out even
+  const broken = own.map((d, i) => {
+    if (typeOf(d) !== 48 || typeOf(own[i - 1]) !== 119) return d;
+    const out = d.slice();
+    setU64(out, 0x08, 0n);
+    return out;
+  });
+  const header = readContainer(s.doc.toBytes()).header;
+  const mended = vectorworksForm(header, broken);
+  check(formFaults(broken).length > 0 && shaders(broken) === lists, "one saved with a break in that list reads as it should");
+  check(lintVectorworks(mended.header, mended.records).length === 0, "  and is mended as it is saved");
 }
 
 // ---- how walls look ----------------------------------------------------------------------------------------------
