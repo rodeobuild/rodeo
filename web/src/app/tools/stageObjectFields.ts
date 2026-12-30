@@ -168,6 +168,3 @@ export function wallValues(w: WallSettings): Record<string, RecordValue> {
   return Object.fromEntries(wallFields(w).map((f) => [f.name, f.value]));
 }
 
-/** The 16:9 height of a wall `width` wide, mm: what a new wall's Height is. */
-export const wallHeight = (width: number): number => (width * 9) / 16;
-

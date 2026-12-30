@@ -26,7 +26,6 @@ import {
   stagePlug,
   stageRamp,
   stageSteps,
-  TOE_THICKNESS,
   type DeckRail,
   type EndStanchions,
   type LegProfile,
@@ -239,7 +238,7 @@ export class StageDeckTool extends PlaceTool {
         rail("rail2", "Back / End Radius Railing", 2),
         rail("rail3", "Left Railing", 3),
       ],
-      `The deck is a Rodeo stage deck object: its parameters are in Object Info, and Object Info's changes draw it again. Its Mode bar sets the insertion point (Centre, or the front-left Corner, or the Edge Middle of its front), which goes on the click, its front toward the drag (down the screen for a click); Click and Rotate places it on one click and turns it on the next. A round deck sweeps its angle about its centre, centred on its front. A rectangular deck's railings are its front, right, back and left; a round one's its start radius, arc and end radius. Legs stand half a diameter in from the edge, at the corners and evenly between no further apart than the Reference Spacing, then on a grid that far apart inside; up to ${MAX_LEGS}. A deck-only structure marks them with loci. ${HIDDEN_NOTE} Railings run inside each side: a top rail ${RAIL_WIDTH} mm wide from above (hiding a toe board under it), a toe board alone ${TOE_THICKNESS} mm. Its 3D is a block from the floor to the Stage Height, or its top on its legs.`,
+      `Legs stand no further apart than the Reference Spacing, up to ${MAX_LEGS}.`,
     );
     if (!v) return;
     const shape = v.choice("shape") === "round" ? "round" : "rect";

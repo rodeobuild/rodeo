@@ -3,7 +3,7 @@
 // deck or wall with its own fields reads back what the tool gave it. Run from web/:
 //   node --max-old-space-size=8000 --expose-gc --import tsx src/app/tools/stageObjects.check.ts
 import { deepStrictEqual, strictEqual } from "node:assert";
-import { deckValues, wallHeight, wallValues } from "./stageObjectFields.ts";
+import { deckValues, wallValues } from "./stageObjectFields.ts";
 
 let fails = 0;
 const check = (name: string, fn: () => void) => {
@@ -32,11 +32,6 @@ const deck = {
   top: 20,
 } as const;
 
-check("a 16:9 wall is its width times 9/16", () => {
-  strictEqual(wallHeight(4000), 2250);
-  strictEqual(wallHeight(1920), 1080);
-});
-
 check("a deck's values carry its height and top thickness", () => {
   const v = deckValues(deck as never);
   strictEqual(v["stage height"], 600);
@@ -53,7 +48,7 @@ check("a deck with a different height keeps its own value", () => {
 
 check("a video wall's values carry its bottom and height", () => {
   const led = { shape: "tileFlat", width: 500, capDepth: 30, tubeVertical: true, tubeLength: 1000, basis: "countsSpacing", arrayWidth: 4000, spacing: 0, count: 8, base: "frame" };
-  const v = wallValues({ led, bottom: 1000, height: wallHeight(4000) } as never);
+  const v = wallValues({ led, bottom: 1000, height: 2250 } as never);
   strictEqual(v["bottom height"], 1000);
   strictEqual(v["height"], 2250);
 });

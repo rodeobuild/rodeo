@@ -28,7 +28,7 @@ import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { freeName, PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
-import { addVideoWall, screenParts, wallHeight, WALL_BOTTOM } from "./stageObjects.ts";
+import { addVideoWall, newWall, screenParts } from "./stageObjects.ts";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { PathTool } from "./paths.ts";
 import { startStageWasm } from "../stageWasm.ts";
@@ -545,7 +545,7 @@ export class LedScreenTool extends ScreenTool {
     const layerId = store.activeLayerId;
     if (!placing || !layerId) return;
     const led = this.l;
-    const r = attempt(this.label, (s) => s.batch(() => addVideoWall(s, layerId, placing.at, placing.angle + FACING, { led, bottom: WALL_BOTTOM, height: wallHeight(led.arrayWidth) }, freeName(this.label))));
+    const r = attempt(this.label, (s) => s.batch(() => addVideoWall(s, layerId, placing.at, placing.angle + FACING, newWall(led), freeName(this.label))));
     if (r) setEditGroup(null, [r.value]);
   }
 

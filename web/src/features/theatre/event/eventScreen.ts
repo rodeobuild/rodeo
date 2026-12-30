@@ -11,7 +11,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { addPieces, freeName, type Part } from "../../../app/tools/detailing.ts";
-import { addVideoWall, screenParts, wallHeight, WALL_BOTTOM } from "../../../app/tools/stageObjects.ts";
+import { addVideoWall, newWall, screenParts } from "../../../app/tools/stageObjects.ts";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { startStageWasm } from "../../../app/stageWasm.ts";
@@ -57,7 +57,7 @@ const tileArray = (width: number): LedScreen => ({ shape: "tileFlat", width: 500
 function placeWall(at: Pt, angle: number, width: number): void {
   const layerId = store.activeLayerId;
   if (!layerId) return;
-  const r = attempt("Create Screen", (s) => s.batch(() => addVideoWall(s, layerId, at, angle, { led: tileArray(width), bottom: WALL_BOTTOM, height: wallHeight(width) }, freeName("LED Screen"))));
+  const r = attempt("Create Screen", (s) => s.batch(() => addVideoWall(s, layerId, at, angle, newWall(tileArray(width)), freeName("LED Screen"))));
   if (r) setEditGroup(null, [r.value]);
 }
 

@@ -11,7 +11,7 @@
 
 import type { EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
-import { ledScreen, type ScreenPlan } from "@rodeo.build/stage/screenShapes";
+import { ledScreen, type LedScreen, type ScreenPlan } from "@rodeo.build/stage/screenShapes";
 import { pieceSolid } from "@rodeo.build/stage/stageLayout";
 import { stageDeck, type StagePlan } from "@rodeo.build/stage/stageShapes";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
@@ -29,9 +29,16 @@ export * from "./stageObjectFields.ts";
 export const STAGE_DECK = "Rodeo Stage Deck";
 export const VIDEO_WALL = "Rodeo Video Wall";
 
+/** a wall's bottom above the floor, mm, when it is placed */
+const WALL_BOTTOM = 1000;
 
-/** a wall's bottom above the floor, mm, when it is placed; its height is its width's 16:9 */
-export const WALL_BOTTOM = 1000;
+/** A new wall of these modules: its bottom at WALL_BOTTOM, and as high as 16:9 makes it for the width the modules come to. */
+export function newWall(led: LedScreen): WallSettings {
+  const plan = ledScreen(led);
+  const xs = typeof plan === "string" ? [] : plan.outlines.flat().map((p) => p.x);
+  const width = xs.length ? Math.max(...xs) - Math.min(...xs) : led.arrayWidth;
+  return { led, bottom: WALL_BOTTOM, height: (width * 9) / 16 };
+}
 
 /** The plan's parts placed at `at`, turned by `angle` (radians): what shows, what's under it dashed, and the loci. */
 export function stageParts(plan: StagePlan, at: Pt, angle: number): Part[] {
@@ -116,7 +123,6 @@ const DECK_FIELD_NAMES = ["shape", "width", "depth", "radius", "sweep", "structu
 
 const DECK_KIND: LandmarkKind = {
   name: STAGE_DECK,
-  note: "A Rodeo stage deck: its plan and 3D are drawn again when a parameter changes.",
   groups: [
     { title: "Deck", fields: ["shape", "width", "depth", "radius", "sweep"] },
     { title: "Structure", fields: ["structure", "stage height", "top thickness", "hide deck"] },
@@ -152,10 +158,8 @@ const DECK_KIND: LandmarkKind = {
   redraw: (s, p) => drawStageDeck(s, p.id, p.layerId, deckOf(p)),
 };
 
-
 const WALL_KIND: LandmarkKind = {
   name: VIDEO_WALL,
-  note: "A Rodeo LED wall: its plan and box are drawn again when a parameter changes.",
   groups: [
     { title: "Modules", fields: ["shape", "module width", "cap depth", "tube orientation", "tube length"] },
     { title: "Array", fields: ["build basis", "array width", "horizontal spacing", "horizontal count", "base structure"] },
