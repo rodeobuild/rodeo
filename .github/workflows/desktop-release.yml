@@ -13,7 +13,8 @@
 #
 # Builds are UNSIGNED until the signing secrets exist (see desktop/SIGNING.md). What users see meanwhile:
 #   macOS: the app is ad-hoc signed, which Apple Silicon needs to run at all, but Gatekeeper still blocks the
-#     first launch. Right-click Rodeo.app and choose Open, or run: xattr -dr com.apple.quarantine /Applications/Rodeo.app
+#     first launch. Press Done, then System Settings > Privacy & Security > Security > Open Anyway (macOS 15 on:
+#     right-click > Open no longer gets past it).
 #   Windows: SmartScreen says it protected your PC. Choose More info, then Run anyway.
 #   Linux: nothing to get past. Each file has a .sha256 beside it; make the AppImage executable with chmod +x.
 # The release notes say so for each platform whose build is unsigned.
@@ -490,7 +491,7 @@ jobs:
             if [ "$unsigned_mac" = yes ]; then
               # the single quotes keep the backticks literal
               # shellcheck disable=SC2016
-              printf '**macOS (unsigned build).** Gatekeeper blocks the first launch. Right-click Rodeo.app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/Rodeo.app` in Terminal.\n\n'
+              printf '**macOS (unsigned build).** macOS stops the first launch of a downloaded copy. Press Done, then open System Settings › Privacy & Security, scroll down to Security, press Open Anyway beside Rodeo and enter your password. The button is there for about an hour after you try to open it.\n\n'
             fi
             if [ "$unsigned_win" = yes ]; then
               # the single quotes keep the backticks literal

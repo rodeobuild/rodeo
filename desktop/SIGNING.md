@@ -59,6 +59,6 @@ A fork that makes its own releases needs its own key, its public half in `tauri.
 
 ## What users see today
 
-- macOS: Gatekeeper blocks the first launch. Right-click Rodeo.app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/Rodeo.app`.
+- macOS: Gatekeeper stops the first launch of a downloaded copy. Press Done, then System Settings › Privacy & Security › Security › Open Anyway, and enter the password. The button stays for about an hour after the try. Right-click › Open no longer gets past it (macOS 15 on).
 - Windows: SmartScreen says it protected your PC. Choose More info, then Run anyway.
 - Linux: nothing to get past. For the AppImage, run `chmod +x` on it first.

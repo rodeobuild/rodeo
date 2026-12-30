@@ -129,7 +129,7 @@ Downloads are on the project's releases page at [github.com/rodeobuild/rodeo/rel
 - **Linux:** a `.deb` and an AppImage.
 - **Any browser:** `Rodeo-<version>-web.zip`, the same editor as a plain folder. Unzip it and serve the folder with any static file server.
 
-The builds are not signed yet, so the first launch needs one step. On a Mac, right-click **Rodeo** in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. On Windows, when SmartScreen stops the app, choose **More info**, then **Run anyway**.
+The builds are not signed yet, so the first launch needs one step. On a Mac, open Rodeo, press **Done** on the warning, then go to **System Settings › Privacy & Security**, scroll down to **Security**, press **Open Anyway** and enter your password. The button is there for about an hour after you try to open it. On Windows, when SmartScreen stops the app, choose **More info**, then **Run anyway**.
 
 ### What works with no connection
 
