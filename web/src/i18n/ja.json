@@ -26150,5 +26150,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks用に保存した図面が、Rodeoと同じ見た目で表示されます。",
   "Solids are filled, not just outlined.": "ソリッドは輪郭だけでなく、塗りつぶされて表示されます。",
   "Each layer of a wall has its own colour.": "壁の各層がそれぞれの色で表示されます。",
-  "Hatched shapes keep their hatch.": "ハッチングした図形はハッチングを保ちます。"
+  "Hatched shapes keep their hatch.": "ハッチングした図形はハッチングを保ちます。",
+  "Solids show in the 2D plan": "2D平面図にソリッドを表示",
+  "More of a Vectorworks drawing shows in the plan.": "Vectorworks図面のより多くの内容が平面図に表示されます。",
+  "Solids show their edges from above.": "ソリッドは上から見た稜線で表示されます。",
+  "So do symbols made of solids.": "ソリッドで作られたシンボルも同様です。"
 }

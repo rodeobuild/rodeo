@@ -26179,5 +26179,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Los dibujos guardados para Vectorworks se ven allí como en Rodeo.",
   "Solids are filled, not just outlined.": "Los sólidos tienen relleno, no solo contorno.",
   "Each layer of a wall has its own colour.": "Cada capa de un muro tiene su propio color.",
-  "Hatched shapes keep their hatch.": "Las formas con sombreado conservan su sombreado."
+  "Hatched shapes keep their hatch.": "Las formas con sombreado conservan su sombreado.",
+  "Solids show in the 2D plan": "Los sólidos se ven en la planta 2D",
+  "More of a Vectorworks drawing shows in the plan.": "En la planta se ve más de un dibujo de Vectorworks.",
+  "Solids show their edges from above.": "Los sólidos muestran sus aristas desde arriba.",
+  "So do symbols made of solids.": "También los símbolos hechos de sólidos."
 }

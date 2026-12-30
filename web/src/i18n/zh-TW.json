@@ -26133,5 +26133,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "為 Vectorworks 儲存的圖面在其中的顯示效果與 Rodeo 中一致。",
   "Solids are filled, not just outlined.": "實體會顯示填滿，而不只是輪廓。",
   "Each layer of a wall has its own colour.": "牆的每一層都有自己的顏色。",
-  "Hatched shapes keep their hatch.": "帶剖面線的形狀會保留其剖面線。"
+  "Hatched shapes keep their hatch.": "帶剖面線的形狀會保留其剖面線。",
+  "Solids show in the 2D plan": "實體在 2D 平面圖中顯示",
+  "More of a Vectorworks drawing shows in the plan.": "平面圖中會顯示 Vectorworks 圖面的更多內容。",
+  "Solids show their edges from above.": "實體顯示從上方看到的邊線。",
+  "So do symbols made of solids.": "由實體組成的符號也是如此。"
 }

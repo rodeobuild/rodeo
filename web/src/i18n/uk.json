@@ -26170,5 +26170,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Креслення, збережені для Vectorworks, виглядають там так само, як у Rodeo.",
   "Solids are filled, not just outlined.": "Тіла залиті, а не лише обведені контуром.",
   "Each layer of a wall has its own colour.": "Кожен шар стіни має власний колір.",
-  "Hatched shapes keep their hatch.": "Заштриховані фігури зберігають штриховку."
+  "Hatched shapes keep their hatch.": "Заштриховані фігури зберігають штриховку.",
+  "Solids show in the 2D plan": "Тіла видно на 2D-плані",
+  "More of a Vectorworks drawing shows in the plan.": "На плані видно більше вмісту креслення Vectorworks.",
+  "Solids show their edges from above.": "Тіла показують свої ребра у вигляді згори.",
+  "So do symbols made of solids.": "Символи з тіл теж."
 }

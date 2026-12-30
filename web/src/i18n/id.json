@@ -26318,5 +26318,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Gambar yang disimpan untuk Vectorworks tampil di sana seperti di Rodeo.",
   "Solids are filled, not just outlined.": "Benda padat terisi, bukan hanya garis tepinya.",
   "Each layer of a wall has its own colour.": "Setiap lapisan dinding punya warnanya sendiri.",
-  "Hatched shapes keep their hatch.": "Bentuk berarsir tetap memiliki arsirannya."
+  "Hatched shapes keep their hatch.": "Bentuk berarsir tetap memiliki arsirannya.",
+  "Solids show in the 2D plan": "Solid tampil di denah 2D",
+  "More of a Vectorworks drawing shows in the plan.": "Lebih banyak isi gambar Vectorworks tampil di denah.",
+  "Solids show their edges from above.": "Solid menampilkan tepinya dari atas.",
+  "So do symbols made of solids.": "Begitu juga simbol yang terbuat dari solid."
 }

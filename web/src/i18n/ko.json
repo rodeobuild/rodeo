@@ -26157,5 +26157,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks용으로 저장한 도면이 Rodeo에서와 같은 모습으로 보입니다.",
   "Solids are filled, not just outlined.": "솔리드가 윤곽선만이 아니라 채워져 보입니다.",
   "Each layer of a wall has its own colour.": "벽의 각 레이어가 고유한 색상을 가집니다.",
-  "Hatched shapes keep their hatch.": "해치가 있는 도형이 해치를 그대로 유지합니다."
+  "Hatched shapes keep their hatch.": "해치가 있는 도형이 해치를 그대로 유지합니다.",
+  "Solids show in the 2D plan": "2D 평면도에 솔리드 표시",
+  "More of a Vectorworks drawing shows in the plan.": "Vectorworks 도면의 더 많은 내용이 평면도에 표시됩니다.",
+  "Solids show their edges from above.": "솔리드는 위에서 본 모서리로 표시됩니다.",
+  "So do symbols made of solids.": "솔리드로 만든 심볼도 마찬가지입니다."
 }

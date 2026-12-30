@@ -26008,5 +26008,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Rysunki zapisane dla Vectorworks wyglądają tam tak jak w Rodeo.",
   "Solids are filled, not just outlined.": "Bryły są wypełnione, a nie tylko obrysowane.",
   "Each layer of a wall has its own colour.": "Każda warstwa ściany ma własny kolor.",
-  "Hatched shapes keep their hatch.": "Kreskowane kształty zachowują kreskowanie."
+  "Hatched shapes keep their hatch.": "Kreskowane kształty zachowują kreskowanie.",
+  "Solids show in the 2D plan": "Bryły widoczne na rzucie 2D",
+  "More of a Vectorworks drawing shows in the plan.": "Na rzucie widać więcej z rysunku Vectorworks.",
+  "Solids show their edges from above.": "Bryły pokazują swoje krawędzie z góry.",
+  "So do symbols made of solids.": "Tak samo symbole zbudowane z brył."
 }

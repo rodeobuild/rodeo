@@ -26312,5 +26312,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Bản vẽ lưu cho Vectorworks hiển thị ở đó giống như trong Rodeo.",
   "Solids are filled, not just outlined.": "Khối đặc được tô đầy, không chỉ có đường viền.",
   "Each layer of a wall has its own colour.": "Mỗi lớp của tường có màu riêng.",
-  "Hatched shapes keep their hatch.": "Hình có nét gạch vẫn giữ nét gạch."
+  "Hatched shapes keep their hatch.": "Hình có nét gạch vẫn giữ nét gạch.",
+  "Solids show in the 2D plan": "Khối đặc hiện trong mặt bằng 2D",
+  "More of a Vectorworks drawing shows in the plan.": "Mặt bằng hiện nhiều nội dung hơn của bản vẽ Vectorworks.",
+  "Solids show their edges from above.": "Khối đặc hiện các cạnh nhìn từ trên xuống.",
+  "So do symbols made of solids.": "Ký hiệu làm từ khối đặc cũng vậy."
 }

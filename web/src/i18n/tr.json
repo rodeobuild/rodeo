@@ -26163,5 +26163,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Vectorworks için kaydedilen çizimler orada Rodeo'daki gibi görünür.",
   "Solids are filled, not just outlined.": "Katılar yalnızca dış çizgileriyle değil, dolgulu görünür.",
   "Each layer of a wall has its own colour.": "Bir duvarın her katmanının kendi rengi var.",
-  "Hatched shapes keep their hatch.": "Taramalı şekiller taramalarını korur."
+  "Hatched shapes keep their hatch.": "Taramalı şekiller taramalarını korur.",
+  "Solids show in the 2D plan": "Katı cisimler 2B planda görünüyor",
+  "More of a Vectorworks drawing shows in the plan.": "Planda bir Vectorworks çiziminin daha fazlası görünüyor.",
+  "Solids show their edges from above.": "Katı cisimler üstten görünen kenarlarıyla çizilir.",
+  "So do symbols made of solids.": "Katı cisimlerden oluşan semboller de öyle."
 }

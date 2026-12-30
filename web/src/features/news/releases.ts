@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T23:00:00Z",
+    "solids-in-plan",
+    "Solids show in the 2D plan",
+    `More of a Vectorworks drawing shows in the plan.
+- Solids show their edges from above.
+- So do symbols made of solids.`,
+    "solids",
+  ),
+  release(
     "2026-12-30T22:00:00Z",
     "vectorworks-colours",
     "Colours kept in Vectorworks",

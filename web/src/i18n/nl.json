@@ -26122,5 +26122,9 @@
   "Drawings saved for Vectorworks look there as they do in Rodeo.": "Tekeningen die je voor Vectorworks opslaat, zien er daar uit zoals in Rodeo.",
   "Solids are filled, not just outlined.": "Volumes zijn gevuld, niet alleen omlijnd.",
   "Each layer of a wall has its own colour.": "Elke laag van een muur heeft zijn eigen kleur.",
-  "Hatched shapes keep their hatch.": "Gearceerde vormen houden hun arcering."
+  "Hatched shapes keep their hatch.": "Gearceerde vormen houden hun arcering.",
+  "Solids show in the 2D plan": "Massieven zichtbaar in de 2D-plattegrond",
+  "More of a Vectorworks drawing shows in the plan.": "In de plattegrond is meer van een Vectorworks-tekening te zien.",
+  "Solids show their edges from above.": "Massieven tonen hun randen van bovenaf.",
+  "So do symbols made of solids.": "Symbolen van massieven ook."
 }
