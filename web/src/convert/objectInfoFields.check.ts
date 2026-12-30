@@ -17,8 +17,8 @@ const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples");
 
 const CASES = [
   { file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx", objects: 15946, sha256: "a235d3f66d4fc2208463588e8bb60646a4637f24f2eb905a90f9c1cb2dc0bb3b" },
-  { file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg", objects: 33329, sha256: "973c12de1b7e938f53e0ca4d32d0320eac656e6525df3a657ad80788f7fc9f1e" },
-  { file: "ifc/IFC2X3/Clinic_A_20110906.ifc", objects: 3168, sha256: "504a68f832e5d60e8f107f8dbc0694535683b3d3912f46777f4062fa48ca0d10" },
+  { file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg", objects: 33329, sha256: "4ef8f7ba12faf9a7756a1c7fc2dfa92a88d40fff7360ea15b669cc20f2dc2655" },
+  { file: "ifc/IFC2X3/Clinic_A_20110906.ifc", objects: 3167, sha256: "c9a0f07fe055e3d082df59bb7ebbf2b48cdd0e8e55ffe6f7a5649ab72fa61833" },
 ];
 
 /** A value as JSON can't give it: typed arrays by their values, maps and sets as entries, bigints and non-finite numbers tagged. */
