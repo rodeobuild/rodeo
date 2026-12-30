@@ -82,18 +82,19 @@ self.addEventListener("fetch", (event) => {
   // nor the OAuth sign-in pages and metadata: server-written, never the editor's shell
   if (url.pathname.startsWith(OAUTH) || url.pathname.startsWith(WELL_KNOWN)) return;
   if (req.mode === "navigate") {
-    event.respondWith(networkFirstPage(req));
+    event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith(ASSETS)) {
-    event.respondWith(cacheFirst(req));
+    event.respondWith(cacheFirst(event));
   }
 });
 
-async function networkFirstPage(req) {
+async function networkFirstPage(event) {
+  const req = event.request;
   const cache = await caches.open(SHELL_CACHE);
   try {
     const res = await fetch(req);
     // a link's page (its preview tags, an embed's poster) is that link's, not the app shell to keep
-    if (res.ok && !res.headers.has("X-Openvwx-Page")) cache.put(INDEX, res.clone()).catch(() => undefined);
+    if (res.ok && !res.headers.has("X-Openvwx-Page")) event.waitUntil(cache.put(INDEX, res.clone()).catch(() => undefined));
     return res;
   } catch (err) {
     const cached = (await cache.match(INDEX)) || (await cache.match(req));
@@ -102,14 +103,39 @@ async function networkFirstPage(req) {
   }
 }
 
-async function cacheFirst(req) {
+async function cacheFirst(event) {
+  const req = event.request;
   const cache = await caches.open(ASSET_CACHE);
   const hit = await cache.match(req);
-  if (hit) return hit;
+  if (hit) {
+    event.waitUntil(readToEnd(hit.clone()));
+    return hit;
+  }
   const res = await fetchAsset(req);
   // a copy cut off on its way isn't kept here, but the browser may have kept it: ask for a whole one for next time
-  if (res.ok && res.type === "basic") cache.put(req, res.clone()).catch(() => fetch(req.url, { cache: "reload" }).then((again) => (again.ok ? cache.put(req, again) : undefined)).catch(() => undefined));
+  if (res.ok && res.type === "basic") event.waitUntil(cache.put(req, res.clone()).catch(() => refill(cache, req)));
+  else event.waitUntil(readToEnd(res.clone()));
   return res;
+}
+
+// Safari takes a request as answered once its headers are, and stops this worker for a newer build's with the file still
+// on its way through: the import fails, and that page can't load the file again. Waiting for the end of each file keeps
+// the worker until the page has it (scripts/sw-check).
+async function readToEnd(res) {
+  try {
+    await res.body?.pipeTo(new WritableStream());
+  } catch {
+    // cut off, or the page went away: nothing to wait for
+  }
+}
+
+async function refill(cache, req) {
+  try {
+    const again = await fetch(req.url, { cache: "reload" });
+    if (again.ok) await cache.put(req, again);
+  } catch {
+    // offline: the next visit asks again
+  }
 }
 
 /** A file of the build; when the browser's own copy won't load (it keeps each for a year), a new one from the server. */

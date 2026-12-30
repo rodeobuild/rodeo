@@ -1,9 +1,9 @@
 // Replaces the browser's own copy of a file of the build that would not load.
 //
 // The build's files are named by their content and kept for a year, so a copy that was stored broken is never asked for
-// again: the same part of the editor then fails on every visit, whatever is released, until that file's content changes
-// (a Safari user's agent tools, 2026-12-30). A module that failed also stays failed for the life of the page, so the new
-// copy serves the next one.
+// again: the same part of the editor then fails on every visit, whatever is released, until that file's content changes.
+// A module that failed also stays failed for the life of the page, so the new copy serves the next one. (Safari's failures
+// on the first visit after a release were something else: see readToEnd in public/sw.js.)
 
 const asked = new Set<string>();
 

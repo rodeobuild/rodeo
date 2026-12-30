@@ -51,8 +51,11 @@ export function registerServiceWorker(): void {
       console.warn("openvwx: offline use is off:", errorMessage(err));
     });
   };
-  if (document.readyState === "complete") register();
-  else window.addEventListener("load", register, { once: true });
+  // Safari stops the last build's worker with files still on their way through it, and a page can't load a file that failed
+  // that way again: a page that already has a worker starts first, then brings in the new one.
+  const start = (): void => void (navigator.serviceWorker.controller ? setTimeout(register, 20_000) : register());
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
   // Another page of the editor installed its build's worker. That page may be a newer build than
   // this one, or this very page (its worker replaces the old build's on its first load), so the
   // server is asked which build it hands out rather than taking the change as news.

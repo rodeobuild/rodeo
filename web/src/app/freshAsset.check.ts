@@ -65,7 +65,7 @@ function storage(cut: { on: boolean }) {
 }
 
 // ---- the service worker
-async function worker(fetcher: (r: Request | string, o?: RequestInit) => Promise<unknown>, cut = false) {
+async function worker(fetcher: (r: Request | string, o?: RequestInit) => Promise<unknown>, cut = false, stored?: unknown) {
   const handlers = new Map<string, (e: unknown) => void>();
   const store = storage({ on: cut });
   const self = {
@@ -73,12 +73,16 @@ async function worker(fetcher: (r: Request | string, o?: RequestInit) => Promise
     registration: { scope: HERE },
     addEventListener: (n: string, f: (e: unknown) => void) => handlers.set(n, f),
   };
-  runInNewContext(readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8"), { self, URL, caches: store, fetch: fetcher });
+  runInNewContext(readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8"), { self, URL, WritableStream, caches: store, fetch: fetcher });
+  if (stored) await (await store.open("openvwx-assets-main-1")).put(PART, stored);
   let answer: Promise<unknown> | undefined;
-  handlers.get("fetch")!({ request: { method: "GET", url: PART, mode: "cors" }, respondWith: (p: Promise<unknown>) => (answer = p) });
+  const waits: Promise<unknown>[] = [];
+  handlers.get("fetch")!({ request: { method: "GET", url: PART, mode: "cors" }, respondWith: (p: Promise<unknown>) => (answer = p), waitUntil: (p: Promise<unknown>) => waits.push(p) });
   const got = await answer!.catch((e: Error) => e);
+  let over = false;
+  const end = Promise.all(waits).then(() => (over = true));
   await new Promise((r) => setTimeout(r, 5));
-  return { got, kept: store.all.get("openvwx-assets-main-1")?.get(PART) };
+  return { got, kept: store.all.get("openvwx-assets-main-1")?.get(PART), over: () => over, end };
 }
 const reply = (body: string) => ({ ok: true, type: "basic", body, clone: () => ({ body }) });
 {
@@ -106,6 +110,22 @@ const reply = (body: string) => ({ ok: true, type: "basic", body, clone: () => (
   let n = 0;
   await worker(async () => (n++, reply("whole")));
   check(n === 1, "a file that loads is fetched once");
+}
+
+{
+  // Safari stops a worker that has answered, with the file still on its way (scripts/sw-check runs that in WebKit)
+  let finish = (): void => undefined;
+  const body = new ReadableStream({
+    start(c) {
+      c.enqueue(new Uint8Array(4));
+      finish = () => c.close();
+    },
+  });
+  const { got, over, end } = await worker(async () => reply("unused"), false, new Response(body));
+  check(got instanceof Response && !over(), "the worker stays until a stored file has gone through whole");
+  finish();
+  await end;
+  check(over(), "and no longer");
 }
 
 console.log(failed ? `${failed} failed` : "all passed");
