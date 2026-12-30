@@ -60,7 +60,7 @@ export type Ins = (
   | { readonly op: "cmd"; readonly name: string; readonly args: readonly Expr[] }
   /**
    * CALL "macro" [,] PARAMETERS [ALL] [name = value, …] [RETURNED_PARAMETERS v1, v2…], or the old
-   * form CALL "macro", x1, x2… (positional: the macro's parameters in their order).
+   * form CALL "macro", x1, x2… (positional: the macro's own parameters in their order).
    */
   | {
       readonly op: "call";

@@ -655,7 +655,8 @@ impl<'a> Parser<'a> {
                 }
                 self.advance();
             }
-        } else if comma {
+        } else if comma || !(self.at_end(0) || self.is_word(0, "ELSE") || self.is_word(0, "ENDIF") || self.is_word(0, "RETURNED_PARAMETERS")) {
+            // the comma after the name may be left out: CALL "macro" x1, x2
             positional.extend(self.expr_list()?);
         }
         let mut returned: Vec<LValue> = Vec::new();

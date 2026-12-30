@@ -271,6 +271,15 @@ for (const [i, text] of literalTexts.entries()) {
   }
 }
 
+// calls by position, a comma after the name or none, past the parameters Archicad gives every part; more values than parameters
+{
+  const macros = new Map<string, MacroIn>([["Cab", { master: null, script2d: null, script3d: "END a, b, ZZYZX, AC_show2DHotspotsIn3D, ac_bottomlevel, ac_toplevel, c, d\n", params: [["A", 1], ["B", 2], ["ZZYZX", 3], ["AC_show2DHotspotsIn3D", 4], ["ac_bottomlevel", 5], ["ac_toplevel", 6], ["C", 7], ["D", "x"]] }]]);
+  for (const [i, call] of ['"Cab" 10, 20, 30', '"Cab", 10, 20', '"Cab" 1, 2, 3, 4, 5, 6', '"Cab", PARAMETERS c = 4', '"Cab" "a", q[1], -3'].entries()) {
+    const text = `DIM q[2]\nCALL ${call} RETURNED_PARAMETERS r1, r2, r3, r4, r5, r6, r7, r8\nEND r1, r2, r3, r4, r5, r6, r7, r8\n`;
+    checkCases.push({ c: { label: `by position ${i}`, text, kind: "3d", vars: [], globals: [], macros, requests: [], attributes: [], budget: 200_000 }, macros });
+  }
+}
+
 // ---- the public projects: every script of every library part, with its PARD defaults and its project's macros -------
 
 const roots = process.env.ARCHICAD_SAMPLES ? [process.env.ARCHICAD_SAMPLES] : [join(homedir(), "Desktop/openvwx-scratch/version-samples/pln")];

@@ -411,7 +411,8 @@ class Parser {
         if (!this.isOp(",")) break;
         this.advance();
       }
-    } else if (comma) {
+    } else if (comma || !(this.atEnd() || this.isWord("ELSE") || this.isWord("ENDIF") || this.isWord("RETURNED_PARAMETERS"))) {
+      // the comma after the name may be left out: CALL "macro" x1, x2
       positional.push(...this.exprList());
     }
     const returned: LValue[] = [];

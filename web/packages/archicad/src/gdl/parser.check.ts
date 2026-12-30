@@ -202,6 +202,13 @@ eq("CALL with ALL and returned parameters", dumpAll(parse('CALL "m" PARAMETERS A
 eq("CALL with a comma before PARAMETERS", dumpAll(parse('CALL "m", PARAMETERS a = 1, b = "x"')), [
   '0 call "m" all=false named[A=1, B="x"] pos[] returned[]',
 ]);
+eq("CALL positional form without a comma", dumpAll(parse('CALL "m" x, y RETURNED_PARAMETERS r\nIF a THEN CALL "m" ELSE CALL "n" 1\n')), [
+  '0 call "m" all=false named[] pos[X, Y] returned[R]',
+  "1 ifnot A -> 4",
+  '2 call "m" all=false named[] pos[] returned[]',
+  "3 jump 5",
+  '4 call "n" all=false named[] pos[1] returned[]',
+]);
 eq("CALL old positional form", dumpAll(parse('CALL "m", x, y, z')), ['0 call "m" all=false named[] pos[X, Y, Z] returned[]']);
 eq("CALL with the macro named by a variable", dumpAll(parse("CALL mname PARAMETERS a = 1")), ["0 call MNAME all=false named[A=1] pos[] returned[]"]);
 eq("CALL with no arguments", dumpAll(parse('CALL "m"')), ['0 call "m" all=false named[] pos[] returned[]']);

@@ -288,6 +288,15 @@ const leaf: MacroPart = {
   check(get(h4, "A") === 7, "the macro's variables do not leak back into the caller");
 }
 {
+  // By position, the values go to the macro's own parameters, past the four Archicad gives every part (a public kitchen's
+  // CALL "nmlwal" WAA, WAB, WH1, 3, H to a cabinet whose parameters are A, B, ZZYZX, … C, D, E).
+  const params = [["A", 1], ["B", 2], ["ZZYZX", 3], ["AC_show2DHotspotsIn3D", 4], ["ac_bottomlevel", 5], ["ac_toplevel", 6], ["C", 7], ["D", 8]].map(([name, value]) => ({ name: name as string, value: value as number }));
+  const h = harness();
+  runWith(h, parse('CALL "cab" 10, 20, 30 RETURNED_PARAMETERS a, b, z, h, l, t, c, d\n'), { macro: resolver({ CAB: { name: "CAB", master: null, script2d: null, script3d: parse("END a, b, ZZYZX, AC_show2DHotspotsIn3D, ac_bottomlevel, ac_toplevel, c, d\n"), params } }) });
+  const got = ["a", "b", "z", "h", "l", "t", "c", "d"].map((n) => get(h, n)).join();
+  check(got === "10,20,3,4,5,6,30,8", `CALL by position passes over the parameters Archicad adds (${got})`);
+}
+{
   // Unknown macro: counted, and the script goes on.
   const h = harness();
   runWith(h, prog([ins({ op: "call", macro: S("bar"), all: false, named: [], positional: [], returned: [] }), set("after", N(1))]), { macro: resolver({}) });

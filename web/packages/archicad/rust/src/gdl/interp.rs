@@ -823,8 +823,11 @@ fn call_macro(
         let c = f.copy_for(&v);
         vars.set(vkey(n).as_ref(), c);
     }
-    for (i, e) in positional.iter().enumerate() {
-        if let Some(p) = part.params.get(i) {
+    // by position, past the parameters Archicad gives every part of its own accord (interp.ts's ADDED_PARAMS)
+    let added = ["ZZYZX", "AC_SHOW2DHOTSPOTSIN3D", "AC_BOTTOMLEVEL", "AC_TOPLEVEL"].map(jsx::ascii);
+    let mut own = part.params.iter().filter(|p| !added.contains(&jsx::to_upper(&p.name)));
+    for e in positional {
+        if let Some(p) = own.next() {
             let k = string_key(&jsx::to_upper(&p.name))?;
             let v = eval(f, e);
             let c = f.copy_for(&v);

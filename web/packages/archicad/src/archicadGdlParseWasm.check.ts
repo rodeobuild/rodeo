@@ -89,6 +89,7 @@ const HAND: string[] = [
   "IF a THEN 100\n100: x = 1", "1\": x = 2\nGOTO 1\"", "1\" : x = 2\n", "if a Then x = 1 endif",
   // CALL, PARAMETERS, DIM, DICT, PARAGRAPH
   'CALL "m" PARAMETERS ALL a = 1 RETURNED_PARAMETERS r1, r2', 'CALL "m", PARAMETERS a = 1, b = "x"', 'CALL "m", x, y, z',
+  'CALL "m" x, y RETURNED_PARAMETERS r\nIF a THEN CALL "m" ELSE CALL "n" 1\nIF a THEN CALL "m" ENDIF', 'CALL "m" RETURNED_PARAMETERS r', 'CALL "m" (1 + 2) * 3, "a"', 'CALL "m" 1 2', 'CALL "m" -1',
   "CALL mname PARAMETERS a = 1", 'CALL "m"', 'PARAMETERS a = 1, b = "x"', "DIM a[], b[3], c[2][4], d[][5]", "DICT d, e",
   "PARAGRAPH p 1, 2\nPEN 3\nSET STYLE \"s\"\n\"text\", x\nENDPARAGRAPH", "PARAGRAPH p\n\"a\" \"b\" ENDPARAGRAPH",
   "PARAGRAPH p\nSET MATERIAL 2\nx, y\n", "PARAGRAPH p\n", "PARAMETERS a = 1, t[n][1] = 2", 'VALUES "x" RANGE(0, ]\nVALUES "y" RANGE[0, )',

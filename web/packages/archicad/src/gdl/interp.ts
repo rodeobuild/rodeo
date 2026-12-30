@@ -75,6 +75,8 @@ export interface RunOptions {
 
 const DEFAULT_BUDGET = 50_000_000;
 const MAX_DEPTH = 64;
+/** The parameters Archicad gives every part of its own accord: a call by position passes over them, to the ones its author made. */
+const ADDED_PARAMS = new Set(["ZZYZX", "AC_SHOW2DHOTSPOTSIN3D", "AC_BOTTOMLEVEL", "AC_TOPLEVEL"]);
 /** the most elements one array may hold: a script that asks for more is stopped, not allowed to exhaust memory */
 const MAX_ELEMS = 10_000_000;
 /** equality of reals: GDL treats numbers this close as equal */
@@ -497,8 +499,9 @@ function callMacro(c: Extract<Ins, { op: "call" }>, env: Env): void {
     }
   }
   for (const n of c.named) vars.set(n.name.toUpperCase(), copyFor(evalExpr(n.value, env), ctx));
+  const own = c.positional.length ? part.params.filter((p) => !ADDED_PARAMS.has(p.name.toUpperCase())) : [];
   c.positional.forEach((e, i) => {
-    const p = part.params[i];
+    const p = own[i];
     if (p) vars.set(p.name.toUpperCase(), copyFor(evalExpr(e, env), ctx));
   });
 
