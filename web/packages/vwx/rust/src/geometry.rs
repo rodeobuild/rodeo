@@ -542,6 +542,9 @@ pub fn rect_frame_of(d: &[u8]) -> Result<Option<RectFrame>, String> {
 pub fn rect_frame_in(rec: &Rec) -> Result<Option<RectFrame>, String> {
     let d = rec.data;
     let drawn = rect_frame_of(d)?;
+    if drawn.is_none() {
+        return Ok(None);
+    }
     let b = bbox_at(d, 0x68)?;
     let (b, owner) = match (b, rec.parent.as_deref()) {
         (Some(b), Some(o)) if o.ty == EXTRUDE && o.data.len() >= GROUP_BOUNDS_3D + 48 => (b, o),

@@ -1,7 +1,8 @@
 // Checks that every ObjectInfo the object index gives, for every object of three public drawings, is the same as when
 // it was made by the walk that visits each record (model.ts visit, info_, guidOf): the whole list of each layer's
 // objects, every field, is dumped to JSON and hashed. The expected hashes are those of the walk before it was made
-// cheaper. A DWG or IFC import makes its GUIDs at random, so each GUID is named by the order it first appears in.
+// cheaper, but for the nine shapes of the Vectorworks sample that plan drew flat or out of place until 2026-12-30
+// (staleBox.check.ts). A DWG or IFC import makes its GUIDs at random, so each GUID is named by the order it first appears in.
 // Run from web/:  node --import tsx src/convert/objectInfoFields.check.ts
 // The samples are read from ~/Desktop/openvwx-scratch/version-samples (a missing one is skipped and says so).
 
@@ -15,7 +16,7 @@ import { readAny } from "./read.ts";
 const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples");
 
 const CASES = [
-  { file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx", objects: 15946, sha256: "4150927762ab1f55235936657e0b332c2e7d3a5eb9f3cb1edffbfd2718b226c6" },
+  { file: "vwx/found-2026-12-07/Ladybug-sample_v2018.vwx", objects: 15946, sha256: "5aa2b2e33478e9501c7ba7333fd6337d86f4a970925ee6cff4e015386ed9a1ee" },
   { file: "dwg/found-2026-12-08/libredwg-2018-Dynblocks.dwg", objects: 33329, sha256: "973c12de1b7e938f53e0ca4d32d0320eac656e6525df3a657ad80788f7fc9f1e" },
   { file: "ifc/IFC2X3/Clinic_A_20110906.ifc", objects: 3168, sha256: "504a68f832e5d60e8f107f8dbc0694535683b3d3912f46777f4062fa48ca0d10" },
 ];

@@ -95,8 +95,13 @@ const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= t
 }
 
 {
-  // a frame whose bounds don't read: no shape, so the oval is not drawn
-  const bad = ovalRecord({ x: 0, y: 0 }, { x: 1, y: 0 }, 10, 10);
+  // bounds that don't read, as a 3D view can leave them: the frame is drawn all the same
+  const view = ovalRecord({ x: 0, y: 0 }, { x: 1, y: 0 }, 10, 10);
+  new DataView((view.data as Uint8Array).buffer).setFloat64(0x68, NaN, true);
+  const s = decodeShape(view);
+  check(!!s?.bbox && s.bbox.x1 - s.bbox.x0 === 10 && s.bbox.y1 - s.bbox.y0 === 10, "an oval whose bounds don't read is drawn from its frame");
+  // and no width either: nothing to draw
+  const bad = ovalRecord({ x: 0, y: 0 }, { x: 1, y: 0 }, NaN, 10);
   new DataView((bad.data as Uint8Array).buffer).setFloat64(0x68, NaN, true);
   check(decodeShape(bad) === null, "an oval whose frame doesn't read has no shape");
 }

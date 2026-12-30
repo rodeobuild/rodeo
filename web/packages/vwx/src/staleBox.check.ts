@@ -9,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
 import { setF64 } from "./bytes.ts";
+import { rectFrameIn } from "./geometry.ts";
+import type { Rec } from "./records.ts";
 import { wasm } from "./wasm.ts";
 import type { EditSession, ObjectInfo } from "./types.ts";
 
@@ -79,6 +81,20 @@ function cases(by: string): void {
     const o = s.doc.object(profile);
     check(boxIs(o, [1000, 2000, 7000, 2080]), `an extrude on its side shows its length in plan${by} (${boxOf(o)})`);
   }
+}
+
+// a rectangle's record cut off after its box, in an extrude: no frame to read, and no failure
+{
+  const data = new Uint8Array(0x90);
+  [1100, 100, 500, 700].forEach((v, i) => setF64(data, 0x68 + 8 * i, v));
+  const rec = { type: 3, data, parent: { type: 24, data: new Uint8Array(0x400) } } as unknown as Rec;
+  let frame: unknown;
+  try {
+    frame = rectFrameIn(rec);
+  } catch (e) {
+    frame = e;
+  }
+  check(frame === null, "a rectangle's record cut short in an extrude has no frame");
 }
 
 // as TypeScript reads it, then as vwx.wasm builds the object index

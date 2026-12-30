@@ -511,12 +511,12 @@ export function rectFrameIn(rec: Rec): RectFrame | null {
   const drawn = rectFrameOf(d);
   const owner = rec.parent;
   const b = bboxAt(d);
-  if (!b || owner?.type !== EXTRUDE || owner.data.length < GROUP_BOUNDS_3D + 48) return drawn;
+  if (!drawn || !b || owner?.type !== EXTRUDE || owner.data.length < GROUP_BOUNDS_3D + 48) return drawn;
   const r = readRectFrame(d);
   if (frameMatches(r, b)) return drawn;
   const v = (k: number): number => f64(owner.data, GROUP_BOUNDS_3D + 8 * k);
   const own = { x0: v(3), y0: v(4), x1: v(0), y1: v(1) };
-  return frameMatches(r, own) && !frameMatches(drawn!, own) ? r : drawn;
+  return frameMatches(r, own) && !frameMatches(drawn, own) ? r : drawn;
 }
 
 /** The bounds of a rectangle's (oval's, rounded rectangle's) frame where rectFrameIn finds its cached bbox stale; else null. */
