@@ -340,11 +340,11 @@ pub(crate) fn symbol_drawables(doc: &Doc<'_, '_>, sym: usize, m: Affine, depth: 
         return Ok(found);
     }
     let plan = has_plan_geometry(doc, sym)?;
-    collect_drawables(doc, sym, m, plan, depth, None, &mut found)?;
+    collect_drawables(doc, sym, m, plan, depth, None, None, &mut found)?;
     Ok(found)
 }
 
-fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, depth: usize, run: Option<Pt>, found: &mut Vec<Drawable>) -> R<()> {
+fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, depth: usize, run: Option<Pt>, trim: Option<&P::Trim>, found: &mut Vec<Drawable>) -> R<()> {
     let t = &doc.tree;
     for c in T::object_children(t, parent) {
         if not_in_plan(doc, parent, c)? || unlisted_path(doc, parent, c)? {
@@ -374,7 +374,7 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
             Some(s) => Some(s),
             None => P::placed_shape(t, c, &m, false)?,
         };
-        if let Some(s) = placed {
+        if let Some(s) = P::trimmed_shape(placed, trim)? {
             found.push(Drawable { rec: c, shape: s, m, within: Vec::new() });
         }
         if ty == PLUGIN {
@@ -383,12 +383,13 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
             }
             let inner = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
             let plan_here = plan || has_plan_geometry(doc, c)?;
-            collect_drawables(doc, c, inner, plan_here, depth, None, found)?;
+            collect_drawables(doc, c, inner, plan_here, depth, None, None, found)?;
         } else if OWN_FRAME.contains(&ty) {
             let f = plan_frame(t.data[c], ty)?.unwrap_or(IDENTITY);
-            collect_drawables(doc, c, compose_affine(&m, &f), plan, depth, P::frame_run(t, c, &m)?, found)?;
+            let inside = P::frame_trim(t, c, &m, trim)?;
+            collect_drawables(doc, c, compose_affine(&m, &f), plan, depth, P::frame_run(t, c, &m)?, inside.as_ref(), found)?;
         } else {
-            collect_drawables(doc, c, m, plan, depth, None, found)?;
+            collect_drawables(doc, c, m, plan, depth, None, trim, found)?;
         }
     }
     Ok(())
@@ -591,6 +592,8 @@ struct Frame {
     unlisted: bool,
     /// inside an extrude on its side: how far it runs in plan (frame_run)
     run: Option<Pt>,
+    /// inside a solid subtraction: what is left of it in plan (frame_trim)
+    trim: Option<P::Trim>,
 }
 
 /// A hand-over marker: the object the module leaves to the TypeScript, in its place.
@@ -680,6 +683,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
     } else {
         P::placed_shape(t, c, &m, f.upright)?.unwrap_or(Value::Null)
     };
+    let shape = P::trimmed_shape(Some(shape), f.trim.as_ref())?.unwrap_or(Value::Null);
     let mut info = info_of(doc, c, &id, layer_id, parent_id, shape, &m)?;
     if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
         if let Some(lines) = P::mesh_plan(t, c)? {
@@ -752,6 +756,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
         held: held.clone(),
         unlisted: hidden,
         run: None,
+        trim: None,
     };
     if let Some(list) = expanded {
         for mut s in list {
@@ -793,10 +798,11 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
             Some(fr) => compose_affine(&m, &fr),
             None => m,
         };
-        let inside = Frame { run: P::frame_run(t, c, &m)?, ..here(view, clip, None, f.upright, f.plan, &gives) };
+        let inside = Frame { run: P::frame_run(t, c, &m)?, trim: P::frame_trim(t, c, &m, f.trim.as_ref())?, ..here(view, clip, None, f.upright, f.plan, &gives) };
         visit(doc, out, layer_id, c, Some(&id), &inside, units)?;
     } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
-        visit(doc, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &gives), units)?;
+        let inside = Frame { trim: f.trim.clone(), ..here(m, clip, None, f.upright, f.plan, &gives) };
+        visit(doc, out, layer_id, c, Some(&id), &inside, units)?;
     }
     Ok(())
 }
@@ -909,7 +915,7 @@ pub(crate) fn last_of(t: &Tree, i: usize) -> usize {
 }
 
 fn top_frame() -> Frame {
-    Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false, run: None }
+    Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false, run: None, trim: None }
 }
 
 /// What the index keeps of one layer to patch it after an edit (objectIndex.ts's Layer): its id, its records (the layer

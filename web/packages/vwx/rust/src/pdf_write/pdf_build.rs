@@ -87,6 +87,8 @@ struct TFrame {
     held: THeld,
     unlisted: bool,
     run: Option<Pt>,
+    /// inside a solid subtraction: what is left of it in plan (frame_trim)
+    trim: Option<P::Trim>,
 }
 
 /// The objects the typed index leaves out or has not finished, for the parity check: exact ids, and prefixes (each ends in
@@ -122,6 +124,7 @@ fn top_frame() -> TFrame {
         held: THeld { shadow: None, fill: 1.0, pen: 1.0 },
         unlisted: false,
         run: None,
+        trim: None,
     }
 }
 
@@ -381,10 +384,14 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     let shape: Option<Shape> = if f.upright && ty == LIGHT {
         None
     } else if is_identity(&m) {
-        P::shape_of(t, c)?.map(canon_shape)
+        match (P::shape_of(t, c)?, &f.trim) {
+            (Some(s), Some(trim)) => P::trimmed_shape(Some(s.to_value()), Some(trim))?.map(|v| Shape::from_value(&v)),
+            (s, _) => s.map(canon_shape),
+        }
     } else {
         let swept = P::swept_shape(t, c, &m, f.run)?;
-        match match swept { Some(s) => Some(s), None => P::placed_shape(t, c, &m, f.upright)? } {
+        let placed = match swept { Some(s) => Some(s), None => P::placed_shape(t, c, &m, f.upright)? };
+        match P::trimmed_shape(placed, f.trim.as_ref())? {
             Some(v) if truthy(&v) => Some(Shape::from_value(&v)),
             _ => None,
         }
@@ -484,6 +491,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         held: held.clone(),
         unlisted: hidden,
         run: None,
+        trim: None,
     };
     if ty == VIEWPORT {
         match S::viewport_placement(t.data[c])? {
@@ -507,10 +515,11 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
             Some(fr) => compose_affine(&m, &fr),
             None => m,
         };
-        let inside = TFrame { run: P::frame_run(t, c, &m)?, ..here(view, clip, None, f.upright, f.plan, &gives) };
+        let inside = TFrame { run: P::frame_run(t, c, &m)?, trim: P::frame_trim(t, c, &m, f.trim.as_ref())?, ..here(view, clip, None, f.upright, f.plan, &gives) };
         visit(doc, st, out, layer_id, c, Some(id), &inside)?;
     } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
-        visit(doc, st, out, layer_id, c, Some(id), &here(m, clip, None, f.upright, f.plan, &gives))?;
+        let inside = TFrame { trim: f.trim.clone(), ..here(m, clip, None, f.upright, f.plan, &gives) };
+        visit(doc, st, out, layer_id, c, Some(id), &inside)?;
     }
     Ok(())
 }

@@ -217,6 +217,45 @@ pub fn plan_sweep(d: &[u8], ty: u32) -> R<Option<Pt>> {
     Ok(if rodeo_format::js::hypot2(x, y) > 1e-6 && depth > 0.0 && depth < NO_BOUNDS { Some(Pt { x: depth * x, y: depth * y }) } else { None })
 }
 
+/// the solid (84) record type, where it says how its operands combine, and the code for the later ones taken from the first
+const SOLID: u32 = 84;
+const SOLID_KIND: usize = 0x17d;
+const SOLID_SUBTRACT: u8 = 3;
+
+/// isSubtraction: whether a record is a solid subtraction (its first operand with the others taken away).
+pub fn is_subtraction(d: &[u8], ty: u32) -> bool {
+    ty == SOLID && d.get(SOLID_KIND) == Some(&SOLID_SUBTRACT)
+}
+
+/// planCut: the corners of a solid subtraction's own 3D box in plan, in the coordinates plan_frame places its operands in.
+/// None for anything else, and with no box.
+pub fn plan_cut(d: &[u8], ty: u32) -> R<Option<Vec<Pt>>> {
+    if !is_subtraction(d, ty) {
+        return Ok(None);
+    }
+    let mut v = [0.0f64; 6];
+    for (k, slot) in v.iter_mut().enumerate() {
+        *slot = f(d, BOX3D + 8 * k)?;
+    }
+    let [x1, y1, z1, x0, y0, z0] = v;
+    if !v.iter().all(|n| n.is_finite() && n.abs() < NO_BOUNDS) || !(x1 > x0 && y1 > y0) {
+        return Ok(None);
+    }
+    let row = |k: usize| f(d, FRAME_ROWS + 8 * k);
+    let mut out = Vec::with_capacity(8);
+    for z in [z0, z1] {
+        for y in [y0, y1] {
+            for x in [x0, x1] {
+                out.push(Pt {
+                    x: x * row(0)? + y * row(3)? + z * row(6)? + f(d, FRAME_OFFSET)?,
+                    y: x * row(1)? + y * row(4)? + z * row(7)? + f(d, FRAME_OFFSET + 8)?,
+                });
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
 /// points3d's answer: where a 3D polygon's, mesh's or 3D locus's points start, how many, how far apart.
 pub struct Points3 {
     pub at: usize,

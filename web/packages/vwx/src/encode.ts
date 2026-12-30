@@ -218,6 +218,36 @@ export function planSweep(d: Uint8Array, type: number): Pt | null {
   return Math.hypot(x, y) > 1e-6 && depth > 0 && depth < NO_BOUNDS ? { x: depth * x, y: depth * y } : null;
 }
 
+/** the solid (84) record type, where it says how its operands combine, and the code for the later ones taken from the first */
+const SOLID = 84;
+const SOLID_KIND = 0x17d;
+const SOLID_SUBTRACT = 3;
+
+/** Whether a record is a solid subtraction: its first operand with the others taken away. */
+export function isSubtraction(d: Uint8Array, type: number): boolean {
+  return type === SOLID && d.length > SOLID_KIND && d[SOLID_KIND] === SOLID_SUBTRACT;
+}
+
+/**
+ * The corners of a solid subtraction's own 3D box in plan, in the coordinates planFrame places its operands in: what is
+ * left of it, which what it was cut with can reach far past. Null for anything else, and with no box.
+ */
+export function planCut(d: Uint8Array, type: number): Pt[] | null {
+  if (!isSubtraction(d, type)) return null;
+  const [x1, y1, z1, x0, y0, z0] = [0, 1, 2, 3, 4, 5].map((k) => f64(d, BOX3D + 8 * k));
+  if (![x1, y1, z1, x0, y0, z0].every((v) => Number.isFinite(v) && Math.abs(v) < NO_BOUNDS) || !(x1 > x0 && y1 > y0)) return null;
+  const row = (k: number): number => f64(d, FRAME_ROWS + 8 * k);
+  const out: Pt[] = [];
+  for (const z of [z0, z1]) {
+    for (const y of [y0, y1]) {
+      for (const x of [x0, x1]) {
+        out.push({ x: x * row(0) + y * row(3) + z * row(6) + f64(d, FRAME_OFFSET), y: x * row(1) + y * row(4) + z * row(7) + f64(d, FRAME_OFFSET + 8) });
+      }
+    }
+  }
+  return out;
+}
+
 /** Where a 3D polygon's, mesh's or 3D locus's points start, how many there are and how far apart; null when they don't fit the record. */
 export function points3d(d: Uint8Array, type: number): { at: number; n: number; size: number } | null {
   if (type === LOCUS3D) return d.length >= LOCUS3D_LENGTH ? { at: LOCUS3D_AT, n: 1, size: 24 } : null;

@@ -11,10 +11,10 @@ use rodeo_format::{Obj, Value};
 
 use crate::affine::apply_affine;
 use crate::bounds::bbox_of_points;
-use crate::encode::{instance_scale, is_identity, plan_frame, plan_sweep, write_bbox};
+use crate::encode::{instance_scale, is_identity, is_subtraction, plan_cut, plan_frame, plan_sweep, write_bbox};
 use crate::encode_xform::{plan_bounds, transform_record};
 use crate::geometry::{decode_shape, read_text_frame, stale_rect_bounds, Rec};
-use crate::model_tree::{missing_property, Tree, MIN_RECORD, R, SOLIDS};
+use crate::model_tree::{missing_property, object_children, Tree, MIN_RECORD, R, SOLIDS};
 use crate::text_lines::text_corners;
 use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape, Vertex};
 
@@ -283,6 +283,115 @@ pub fn frame_run(t: &Tree, c: usize, m: &Affine) -> R<Option<Pt>> {
         let to = apply_affine(m, run);
         Pt { x: to.x - from.x, y: to.y - from.y }
     }))
+}
+
+/// What is left of a solid subtraction, in plan (the hull of its own box), and whether a part of it is one taken away.
+#[derive(Clone)]
+pub struct Trim {
+    pub outline: Vec<Pt>,
+    pub cutter: bool,
+}
+
+/// frameView's trim: what the parts of `c` show within in plan under `m`, the placement outside its own frame, inside
+/// `over` (what `c` itself shows within, when it is a part of a subtraction).
+pub fn frame_trim(t: &Tree, c: usize, m: &Affine, over: Option<&Trim>) -> R<Option<Trim>> {
+    let d = t.data[c];
+    if plan_frame(d, t.ty(c))?.is_none() {
+        return Ok(over.cloned());
+    }
+    let left = plan_cut(d, t.ty(c))?.map(|ps| {
+        // + 0: no −0, which the two languages would sort apart
+        let placed: Vec<Pt> = ps.iter().map(|&p| apply_affine(m, p)).map(|p| Pt { x: p.x + 0.0, y: p.y + 0.0 }).collect();
+        hull_of(&placed)
+    });
+    let cutter = over.is_some_and(|o| o.cutter || is_taken_away(t, c));
+    Ok(match (left, over) {
+        (Some(b), Some(o)) if b.len() >= 3 => Some(Trim { outline: clip_to_convex(&b, &o.outline), cutter }),
+        (Some(b), None) if b.len() >= 3 => Some(Trim { outline: b, cutter }),
+        (_, Some(o)) => Some(Trim { outline: o.outline.clone(), cutter }),
+        _ => None,
+    })
+}
+
+/// isTakenAway: whether a part of a solid is one a subtraction takes away (any but its first).
+fn is_taken_away(t: &Tree, c: usize) -> bool {
+    t.parent_of(c).is_some_and(|p| is_subtraction(t.data[p], t.ty(p)) && object_children(t, p).first() != Some(&c))
+}
+
+/// TRIM_SLACK: how far past what is left of a solid a part of it may reach and still be drawn whole, mm
+const TRIM_SLACK: f64 = 0.01;
+
+/// clipToConvex: the points of a closed outline inside a convex one (anticlockwise), cut along its sides.
+fn clip_to_convex(points: &[Pt], outline: &[Pt]) -> Vec<Pt> {
+    let mut out = points.to_vec();
+    for k in 0..outline.len() {
+        if out.is_empty() {
+            break;
+        }
+        let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+        let side = |p: Pt| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        let from = std::mem::take(&mut out);
+        for i in 0..from.len() {
+            let (p, q) = (from[i], from[(i + 1) % from.len()]);
+            let (dp, dq) = (side(p), side(q));
+            if dp >= 0.0 {
+                out.push(p);
+            }
+            if (dp >= 0.0) != (dq >= 0.0) {
+                let s = dp / (dp - dq);
+                out.push(Pt { x: p.x + (q.x - p.x) * s, y: p.y + (q.y - p.y) * s });
+            }
+        }
+    }
+    out
+}
+
+/// doubleArea: twice the area a closed outline goes round, positive anticlockwise.
+fn double_area(points: &[Pt]) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..points.len() {
+        let (p, q) = (points[i], points[(i + 1) % points.len()]);
+        sum += p.x * q.y - q.x * p.y;
+    }
+    sum
+}
+
+/// trimmedShape: a part of a subtraction as plan shows it, whole when it stays within what is left of the solid, else cut
+/// off there; None for one taken away that covers all that is left. A shape under no subtraction is given back as it is.
+pub fn trimmed_shape(shape: Option<Value>, trim: Option<&Trim>) -> R<Option<Value>> {
+    let (v, trim) = match (shape, trim) {
+        (Some(v), Some(trim)) => (v, trim),
+        (shape, _) => return Ok(shape),
+    };
+    if !truthy(&v) {
+        return Ok(Some(v));
+    }
+    let s = Shape::from_value(&v);
+    let round = s.kind == "arc" && s.sweep_angle.unwrap_or(360.0).abs() >= 360.0;
+    if !s.closed && !round {
+        return Ok(Some(v));
+    }
+    let outline = &trim.outline;
+    if outline.len() < 3 {
+        return Ok(None);
+    }
+    let points = if round { outline_through(&s, &IDENTITY)?.points } else { s.points }.unwrap_or_default();
+    let inside = (0..outline.len()).all(|k| {
+        let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+        let slack = -TRIM_SLACK * js::hypot2(b.x - a.x, b.y - a.y);
+        points.iter().all(|p| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= slack)
+    });
+    if inside {
+        return Ok(Some(v));
+    }
+    let cut = clip_to_convex(&points, outline);
+    let area = double_area(&cut).abs();
+    let whole = double_area(outline);
+    if cut.len() < 3 || !(area > 1e-9 * whole) || (trim.cutter && area >= whole * (1.0 - 1e-6)) {
+        return Ok(None);
+    }
+    let shape = Shape { kind: "polygon".to_string(), closed: true, bbox: bbox_of_points(&cut), points: Some(cut), ..Shape::default() };
+    Ok(Some(shape.to_value()))
 }
 
 /// hullOf: the convex hull of `points`, anticlockwise.

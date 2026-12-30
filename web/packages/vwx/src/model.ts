@@ -33,7 +33,9 @@ import {
   SLAB_THICKNESS,
   applyAffine,
   childrenMoveWith,
+  isSubtraction,
   planBounds,
+  planCut,
   planFrame,
   planSweep,
   points3d,
@@ -544,6 +546,13 @@ export function shapeOf(r: Rec): Shape | null {
  * `m` would skew are traced as polygons.
  */
 export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
+  const s = placedWhole(r, m, upright);
+  const trim = s && trims.get(m);
+  return trim ? trimmedShape(s, trim) : s;
+}
+
+/** placedShape, whatever the record is a part of. */
+function placedWhole(r: Rec, m: Affine, upright: boolean): Shape | null {
   const s = shapeOf(r);
   if (!s || isIdentity(m)) return s;
   const sweep = r.parent?.type === EXTRUDE && s.kind !== "text" && s.kind !== "locus" ? sweeps.get(m) : undefined;
@@ -566,20 +575,105 @@ export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
 /** how far an extrude on its side runs, in plan, by the placement frameView gives what it holds */
 const sweeps = new WeakMap<Affine, Pt>();
 
+/** What is left of a solid subtraction, in plan (the hull of its own box), and whether a part of it is one taken away. */
+interface Trim {
+  readonly box: readonly Pt[];
+  readonly cutter: boolean;
+}
+
+/** what the parts of a subtraction show within, by the placement frameView gives what it and they hold */
+const trims = new WeakMap<Affine, Trim>();
+
 /**
  * Where plan puts what an extrude or solid `c` under `m` holds: its own frame (planFrame). An extrude on its side is
- * squashed flat by that, so the length it runs is kept for placedShape to draw.
+ * squashed flat by that, so the length it runs is kept for placedShape to draw; and what a subtraction is cut with can
+ * reach far past what is left of it, so that is kept for placedShape to stop at.
  */
 function frameView(c: Rec, m: Affine): Affine {
   const f = planFrame(c.data, c.type);
-  const view = f ? composeAffine(m, f) : m;
-  const run = f && planSweep(c.data, c.type);
+  if (!f) return m;
+  const view = composeAffine(m, f);
+  const over = trims.get(m);
+  const left = planCut(c.data, c.type);
+  // + 0: no −0, which the two languages would sort apart
+  const box = left && hullOf(left.map((p) => applyAffine(m, p)).map((p) => ({ x: p.x + 0, y: p.y + 0 })));
+  const cutter = over !== undefined && (over.cutter || isTakenAway(c));
+  if (box && box.length >= 3) trims.set(view, { box: over ? clipToConvex(box, over.box) : box, cutter });
+  else if (over) trims.set(view, { box: over.box, cutter });
+  const run = planSweep(c.data, c.type);
   if (run) {
     const from = applyAffine(m, { x: 0, y: 0 });
     const to = applyAffine(m, run);
     sweeps.set(view, { x: to.x - from.x, y: to.y - from.y });
   }
   return view;
+}
+
+/** Whether a part of a solid is one a subtraction takes away: any but its first. */
+function isTakenAway(c: Rec): boolean {
+  const p = c.parent;
+  return !!p && isSubtraction(p.data, p.type) && objectChildren(p)[0] !== c;
+}
+
+/** how far past what is left of a solid a part of it may reach and still be drawn whole, mm */
+const TRIM_SLACK = 0.01;
+
+/** The points of a closed outline inside a convex one (anticlockwise), cut along its sides. */
+function clipToConvex(points: readonly Pt[], box: readonly Pt[]): Pt[] {
+  let out = [...points];
+  for (let k = 0; k < box.length && out.length > 0; k++) {
+    const a = box[k];
+    const b = box[(k + 1) % box.length];
+    const side = (p: Pt): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    const from = out;
+    out = [];
+    for (let i = 0; i < from.length; i++) {
+      const p = from[i];
+      const q = from[(i + 1) % from.length];
+      const dp = side(p);
+      const dq = side(q);
+      if (dp >= 0) out.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const t = dp / (dp - dq);
+        out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      }
+    }
+  }
+  return out;
+}
+
+/** Twice the area a closed outline goes round, positive anticlockwise. */
+function doubleArea(points: readonly Pt[]): number {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[(i + 1) % points.length];
+    sum += p.x * q.y - q.x * p.y;
+  }
+  return sum;
+}
+
+/**
+ * A part of a subtraction as plan shows it: whole when it stays within what is left of the solid, else cut off there. One
+ * taken away that covers all that is left (a block that cut the top off) has no edge to show.
+ */
+function trimmedShape(s: Shape, trim: Trim): Shape | null {
+  const round = s.kind === "arc" && Math.abs(s.sweepAngle ?? 360) >= 360;
+  if (!s.closed && !round) return s;
+  const { box } = trim;
+  if (box.length < 3) return null;
+  const points = round ? outlineThrough(s, IDENTITY).points : s.points;
+  const inside = box.every((a, k) => {
+    const b = box[(k + 1) % box.length];
+    const slack = -TRIM_SLACK * Math.hypot(b.x - a.x, b.y - a.y);
+    return points.every((p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= slack);
+  });
+  if (inside) return s;
+  const cut = clipToConvex(points, box);
+  const area = Math.abs(doubleArea(cut));
+  const whole = doubleArea(box);
+  if (cut.length < 3 || !(area > 1e-9 * whole) || (trim.cutter && area >= whole * (1 - 1e-6))) return null;
+  return { kind: "polygon", points: cut, closed: true, bbox: bboxOfPoints(cut) };
 }
 
 /** A profile swept sideways, seen from above: the hull of its outline at both ends (exact for a convex profile). */
@@ -2498,7 +2592,7 @@ export class Model implements VwxDocument {
           // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
           const framed = pdf?.frame === c ? pdf : null;
           const drawnAs = framed?.crop ?? c;
-          const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(drawnAs) : placedShape(drawnAs, m, upright);
+          const shape = upright && c.type === LIGHT ? null : placedShape(drawnAs, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
           if (framed) info.attrs = this.placedPdfAttrs(parent, framed, true);
           if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) planLinesWhenRead(info, c);
