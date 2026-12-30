@@ -375,6 +375,9 @@ Code: `web/packages/archicad/src/gdl/interp.ts` (unknown command warning)
 - `VARTYPE` codes and REQUEST's fixed answers (story 0, scale 100, version 2700) are the interpreter's own guesses where the code says so.
 - REQUEST names beyond those listed in the ledger are not answered and count as warnings; the list of the ones the sample corpus asks for is not kept.
 - Commit `147edda4` says the stair beam scripts call Archicad's add-on functions through CALLFUNCTION; the functions they call are not identified.
+- Seen on 2026-12-29 while running every placed part of nine public projects, and left: cabinets with doors warn of INITADDONSCOPE, PREPAREFUNCTION, CALLFUNCTION and CLOSEADDONSCOPE (add-on calls; 6 placed parts); the macro `Resize_A_B_ZZYZX` is called and packed in none of the archives; POLY_ of fewer than three corners is refused (Recessed Spot); FPRISM_'s and HPRISM_'s ramp angle and CONE's end inclinations are not applied; XWALL_{2} is unknown (a cash register of the Gino sample).
+- Electrical symbols of the M2V House sample (wall and ceiling lights 77, sockets about 47) and 79 parts of the Japanese 28 sample give no 3D: some have macros the archive lacks, some may be plan symbols only. Which, and what Archicad shows for them, is not looked into (2026-12-29).
+- Placed parts alike share one run of their scripts, so a part whose script reads SYMB_ROTANGLE, SYMB_MIRRORED or SYMB_POS_X, _Y, _Z gets the first one's. No sample was found where it shows (2026-12-29).
 - PICTURE, PICTURE2 and the texture pictures are not brought in. Which parts depend on a picture for their shape or colour is not recorded.
 
 ## Next
