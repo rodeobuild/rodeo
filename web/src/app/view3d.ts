@@ -15,6 +15,7 @@ import "./view3d.css";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/viewLook.ts";
+import { pickNear } from "./pickNear.ts";
 import { objectsInBox, type ObjectOnScreen, type ScreenBox } from "./view3dBox.ts";
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, PlacedCloud, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
@@ -3078,8 +3079,7 @@ export class View3D {
       this.onFacePick(this.faceAt(e), e.shiftKey, e);
       return;
     }
-    const hit = this.hitAt(e);
-    this.onPick?.(hit ? this.objectOfHit(hit) : null, e.shiftKey);
+    this.onPick?.(this.objectAt(e.clientX, e.clientY), e.shiftKey);
   }
 
   /**
@@ -3282,10 +3282,13 @@ export class View3D {
     return [...out];
   }
 
-  /** The object under a point of the screen (client px), or null over empty space: what a right-click picks. */
+  /** The object a click picks at a point of the screen (client px), thin ones it just missed too (pickNear.ts), or null over empty space. */
   objectAt(clientX: number, clientY: number): string | null {
-    const hit = this.hitAt({ clientX, clientY } as MouseEvent);
-    return hit ? this.objectOfHit(hit) : null;
+    return pickNear((dx, dy) => {
+      const hit = this.hitAt({ clientX: clientX + dx, clientY: clientY + dy } as MouseEvent);
+      const id = hit ? this.objectOfHit(hit) : null;
+      return hit && id !== null ? { id, far: hit.distance } : null;
+    });
   }
 
   /** The buttons' drags: the left as the navigation has it, the middle and right as Rodeo or the look (setLookMouse) has them. */
