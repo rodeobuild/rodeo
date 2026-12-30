@@ -72,7 +72,7 @@
 // categories and stamps; hotlinked modules' transforms.
 
 import { axisRatio } from "./geometry.ts";
-import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { OBJECT_DATA, chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 export interface Point {
   readonly x: number;
@@ -290,6 +290,8 @@ export interface Drafting {
   readonly databaseNames: ReadonlyMap<string, string>;
   /** each layout's sheet record (sheetsOf): its number, name and master layout */
   readonly sheets: ReadonlyMap<string, SheetRecord>;
+  /** the page each layout and master layout is drawn on, mm (pagesOf); absent where the file says none */
+  readonly pages?: ReadonlyMap<string, LayoutPage>;
   readonly lines: readonly DraftLine[];
   readonly arcs: readonly DraftArc[];
   readonly polylines: readonly DraftPolyline[];
@@ -356,6 +358,13 @@ export const VIEW_NAME_AT: Partial<Record<DatabaseKind, number>> = { section: 61
 export const SHEET_CLASS = "736fb13919c440468ceb682d7a0e8ff9";
 const SHEET_NUMBER_AT = 56;
 
+/**
+ * What leads from a master layout to its page's size, each naming the next: the master, its settings (5111de93…), aace9220…,
+ * f2ee769d…, then the page format, with its width and height as f64s in metres at PAGE_SIZE_AT and its four margins after them.
+ */
+const PAGE_CHAIN = ["5111de930adce64fb39454d7430988b5", "aace92200d502045b62a63403a643735", "f2ee769dcfa7b243b09b6d83d9607baa", "77c780f02e1ddf4091b4c6169b14e516"] as const;
+const PAGE_SIZE_AT = 94;
+
 /** Class GUID → class name, for the element classes read. */
 export const DRAFTING_CLASS_NAMES: ReadonlyMap<string, string> = new Map([
   [LINE, "VBElem::Line"],
@@ -377,7 +386,7 @@ export const DRAFTING_CLASS_NAMES: ReadonlyMap<string, string> = new Map([
 ]);
 
 // the sheet records (SHEET_CLASS) are gathered too: a layout's number, name and master layout come from them
-export const DRAFTING_CLASSES: ReadonlySet<string> = new Set([...DRAFTING_CLASS_NAMES.keys(), ...DATABASE_CLASSES.keys(), SHEET_CLASS]);
+export const DRAFTING_CLASSES: ReadonlySet<string> = new Set([...DRAFTING_CLASS_NAMES.keys(), ...DATABASE_CLASSES.keys(), SHEET_CLASS, ...PAGE_CHAIN]);
 
 const K_OWNER = "0b279bbd4703cf4d92cfd2d872117ba1";
 const K_FLOOR = "0312b67984ae884da9c620ead705e0bc";
@@ -654,6 +663,7 @@ export function draftingFrom(raw: unknown): Drafting {
     databases: r.databases as Map<string, DatabaseKind>,
     databaseNames: r.databaseNames as Map<string, string>,
     sheets: r.sheets as Map<string, SheetRecord>,
+    pages: r.pages as Map<string, LayoutPage>,
     lines: r.lines as DraftLine[],
     arcs: r.arcs as DraftArc[],
     polylines: r.polylines as DraftPolyline[],
@@ -705,6 +715,38 @@ export function sheetsOf(list: (cls: string) => readonly ArchicadObject[], names
   return sheets;
 }
 
+/** A layout's page, mm: its contents are measured from its bottom left corner. */
+export interface LayoutPage {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The page of each master layout (PAGE_CHAIN), then of each layout, its master's. */
+export function pagesOf(list: (cls: string) => readonly ArchicadObject[], sheets: ReadonlyMap<string, SheetRecord>): Map<string, LayoutPage> {
+  const pages = new Map<string, LayoutPage>();
+  const chain = PAGE_CHAIN.map((cls) => new Map(list(cls).map((o) => [o.guid, o])));
+  // the first object of a step that `d` names, after its own class's GUID
+  const named = (d: Uint8Array, step: ReadonlyMap<string, ArchicadObject>): ArchicadObject | null => {
+    for (let p = 16; p + 16 <= d.length; p++) {
+      const o = step.get(hex(d, p, 16));
+      if (o) return o;
+    }
+    return null;
+  };
+  for (const master of list("dd231e04ca9f534a96338865f82a3a40")) {
+    let at: ArchicadObject | null = master;
+    for (const step of chain) at = at && named(at.data, step);
+    if (!at || at.data.length < PAGE_SIZE_AT + 16) continue;
+    const [width, height] = [f64(at.data, PAGE_SIZE_AT), f64(at.data, PAGE_SIZE_AT + 8)].map((v) => Math.round(v * 1e6) / 1e3);
+    if (width >= 10 && width <= 20000 && height >= 10 && height <= 20000) pages.set(master.guid, { width, height });
+  }
+  for (const [layout, sheet] of sheets) {
+    const page = sheet.master ? pages.get(sheet.master) : undefined;
+    if (page) pages.set(layout, page);
+  }
+  return pages;
+}
+
 /** The views' own names by owner GUID (VIEW_NAME_AT), an interior elevation's its ID, then its name. */
 function viewNamesOf(list: (cls: string) => readonly ArchicadObject[]): Map<string, string> {
   const names = new Map<string, string>();
@@ -745,6 +787,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
   const names = viewNamesOf(list);
   const sheets = sheetsOf(list, names);
   const databaseNames = databaseNamesOf(names, sheets);
+  const pages = pagesOf(list, sheets);
 
   function common(o: ArchicadObject, expect: ((gen: Gen) => number) | null): Common {
     const d = o.data;
@@ -997,7 +1040,7 @@ export function readDraftingTs(objects: ObjectsByClass): Drafting {
 
   const labels = each(LABEL, atNote, (x): DraftLabel => ({ ...x.placement, text: linkTo(x.links, K_LABEL_WORD), element: linkTo(x.links, K_LABEL_ELEM) }));
 
-  return { databases, databaseNames, sheets, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
+  return { databases, databaseNames, sheets, pages, lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, zones, cameras, hotspots, groups, labels, problems };
 }
 
 /** A paragraph's justification by its stored number. */

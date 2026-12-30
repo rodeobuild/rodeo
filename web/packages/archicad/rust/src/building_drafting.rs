@@ -95,6 +95,8 @@ struct Sinks {
     view_count: HashMap<String, f64>,
     /// the views' own names by owner GUID (the drafting's databaseNames); a view with none is called by its label
     names: HashMap<String, String>,
+    /// each layout's and master layout's page, mm, by owner GUID (the drafting's pages)
+    pages: HashMap<String, (f64, f64)>,
     /// the names views have, each taken once (a second view of one name gets " 2", " 3"…)
     taken: HashSet<String>,
     /// the scale each view is drawn for, by its owner's GUID (placed_scales)
@@ -318,12 +320,14 @@ impl Sinks {
     /// (undefined when it has none), with their attributes and category in the answer's `drawnStyles` and `drawnCategory`.
     fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value, packed: bool) -> Value {
         let (styles, category) = (self.drawn_styles, self.drawn_category.unwrap_or(Value::Undefined));
+        let pages = self.pages;
         // the items are made as they are put (put_all), so the answer takes them as they are
         let views = self
             .views
             .into_iter()
             .filter(|v| v.has_items() || !v.drawings.is_empty())
             .map(|v| {
+                let page = pages.get(&v.owner).copied();
                 let mut view = Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet));
                 if packed {
                     if v.behind > 0 && !v.drawn.kinds.is_empty() {
@@ -341,6 +345,9 @@ impl Sinks {
                 }
                 if let Some(s) = v.scale {
                     view = view.set("scale", s);
+                }
+                if let Some((w, h)) = page {
+                    view = view.set("page", Value::from(Obj::new().set("width", w).set("height", h)));
                 }
                 if !v.drawings.is_empty() {
                     view = view.set("drawings", Value::Arr(v.drawings));
@@ -2046,6 +2053,9 @@ pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects
     let mut sinks = Sinks::default();
     if let Value::Map(entries) = d.get("databaseNames") {
         sinks.names = entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string()))).collect();
+    }
+    if let Value::Map(entries) = d.get("pages") {
+        sinks.pages = entries.iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), (v.get("width").as_f64()?, v.get("height").as_f64()?)))).collect();
     }
     let placed = read_placed_drawings(objects);
     // a drawing read from its picture is a view of its own

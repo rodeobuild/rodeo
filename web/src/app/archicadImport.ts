@@ -305,6 +305,17 @@ function writeViews(
     made += placed.made;
     onSheets += placed.made;
     if (placed.failed) failed["drawings on layouts"] = (failed["drawings on layouts"] ?? 0) + placed.failed;
+    // a layout is drawn from its page's bottom left corner; a sheet's page is centred on its origin
+    views.forEach((view, i) => {
+      if (!view.page) return;
+      try {
+        s.setSheetPage(viewLayers[i], view.page);
+      } catch {
+        return; // a page the drawing can't take: the sheet keeps its own, and its contents their place
+      }
+      const all = s.doc.objects(viewLayers[i]).flatMap((o) => (o.parentId === null ? [o.id] : []));
+      if (all.length) s.moveObjects(all, -view.page.width / 2, -view.page.height / 2);
+    });
   });
   return { all: made, onSheets };
 }

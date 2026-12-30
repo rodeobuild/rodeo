@@ -587,6 +587,10 @@ const LAYOUT_CLASS: &str = "3cafac32b8269345926cf81a205550ba";
 /// The master layout's class (DATABASE_CLASSES' masterLayout).
 const MASTER_CLASS: &str = "dd231e04ca9f534a96338865f82a3a40";
 
+/// PAGE_CHAIN (drafting.ts): what leads from a master layout to its page's size, each naming the next.
+const PAGE_CHAIN: [&str; 4] = ["5111de930adce64fb39454d7430988b5", "aace92200d502045b62a63403a643735", "f2ee769dcfa7b243b09b6d83d9607baa", "77c780f02e1ddf4091b4c6169b14e516"];
+const PAGE_SIZE_AT: usize = 94;
+
 /// The views' own names by owner GUID (drafting.ts's viewNamesOf, VIEW_NAME_AT), an interior elevation's its ID, then its name.
 fn view_names_of(objects: &Objects) -> Indexed<String> {
     let mut names: Indexed<String> = Indexed::new();
@@ -651,6 +655,32 @@ fn sheets_of(objects: &Objects, names: &Indexed<String>) -> Vec<Sheet> {
     out
 }
 
+/// pagesOf (drafting.ts): the page of each master layout, mm, then of each layout, its master's.
+fn pages_of(objects: &Objects, sheets: &[Sheet]) -> Indexed<(f64, f64)> {
+    let mut pages: Indexed<(f64, f64)> = Indexed::new();
+    // a GUID given to two objects of a step is the later one's, as in the TypeScript's maps
+    let chain: Vec<HashMap<Guid, &[u8]>> = PAGE_CHAIN.iter().map(|cls| objects.get(cls).iter().map(|o| (o.guid, o.data)).collect()).collect();
+    for master in objects.get(MASTER_CLASS) {
+        let mut at = Some(master.data);
+        for step in &chain {
+            at = at.and_then(|d| (16..d.len().saturating_sub(15)).find_map(|p| step.get(&guid_at(d, p as i64)).copied()));
+        }
+        let Some(d) = at.filter(|d| d.len() >= PAGE_SIZE_AT + 16) else { continue };
+        let mm = |o: usize| (f64::from_le_bytes(d[o..o + 8].try_into().unwrap()) * 1e6).round() / 1e3;
+        let (width, height) = (mm(PAGE_SIZE_AT), mm(PAGE_SIZE_AT + 8));
+        if (10.0..=20000.0).contains(&width) && (10.0..=20000.0).contains(&height) {
+            pages.set(master.guid, (width, height));
+        }
+    }
+    for sh in sheets {
+        let page = sh.master.and_then(|m| pages.index(&m)).map(|i| pages.vals[i].1);
+        if let Some(page) = page {
+            pages.set(sh.layout, page);
+        }
+    }
+    pages
+}
+
 /// databaseNamesOf (drafting.ts): the view names, with each layout's sheet name ("<number> <name>") from its sheet record in place of its own.
 fn database_names_of(mut names: Indexed<String>, sheets: &[Sheet]) -> Indexed<String> {
     for sh in sheets {
@@ -674,6 +704,7 @@ pub fn read_drafting(objects: &Objects) -> Value {
     let names = view_names_of(objects);
     let sheets = sheets_of(objects, &names);
     let database_names = database_names_of(names, &sheets);
+    let pages = pages_of(objects, &sheets);
 
     // the drawn part is version 3 in Archicad 25 and 4 in 26: see drafting.ts
     let lines = r.each(LINE, Some(at_drawn), |x| {
@@ -1020,12 +1051,14 @@ pub fn read_drafting(objects: &Objects) -> Value {
             })
             .collect(),
     );
+    let pages_value = Value::Map(pages.vals.iter().map(|(g, (w, h))| (Value::Str(hex_of(g)), Value::from(Obj::new().set("width", *w).set("height", *h)))).collect());
     let problems = r.problems.iter().fold(Obj::new(), |o, (name, c)| o.set(name.clone(), *c));
 
     let out = Obj::new()
         .set("databases", databases)
         .set("databaseNames", database_names_value)
         .set("sheets", sheets_value)
+        .set("pages", pages_value)
         .set("lines", Value::Arr(lines.into_iter().map(Value::from).collect()))
         .set("arcs", Value::Arr(arcs.into_iter().map(Value::from).collect()))
         .set("polylines", Value::Arr(polylines.into_iter().map(Value::from).collect()))

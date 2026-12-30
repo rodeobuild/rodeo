@@ -131,6 +131,8 @@ export interface ArchicadView {
   items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine; symbol?: true }[];
   /** the scale its texts, dashes and hatches are drawn for (50 for 1:50): its first placed drawing's; 1:100 when not given */
   scale?: number;
+  /** a layout's page, mm: its items are measured from its bottom left corner; none given when the file says none */
+  page?: { width: number; height: number };
   /** the drawings placed on a layout, lowest first; none given when it has none */
   drawings?: ArchicadPlacedView[];
   /** a schedule's or an index's table, where its picture makes one (schedules.ts) */
@@ -3146,6 +3148,8 @@ export function placedOnLayouts(r: Pick<ArchicadRead, "attributes" | "drafting" 
   const place = new Map(kept.map(([owner], i) => [owner, i]));
   for (const [owner, v] of kept) {
     const drawings = drawingsOf(owner);
+    const page = d.pages?.get(owner);
+    if (page) v.page = { ...page };
     if (drawings.length) v.drawings = drawings.map(({ drawing, shows }) => (shows === null ? { ...drawing } : { ...drawing, view: place.get(shows)! }));
   }
   return kept.map(([, v]) => v);
