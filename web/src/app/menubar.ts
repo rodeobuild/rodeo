@@ -1365,7 +1365,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Mode Bar", checked: () => palettes.barShown("modebar"), run: () => palettes.toggleBar("modebar") },
         { label: "Snapping Bar", checked: () => palettes.barShown("snapbar"), run: () => palettes.toggleBar("snapbar") },
         { label: "Reset Bars", why: () => "The bars are where they started", enabled: () => palettes.barsMoved(), run: () => palettes.resetBars() },
-        { label: "Top Bar", items: () => palettes.topRows() },
+        { label: "Top Bar", enabled: () => palettes.topRows().length > 0, why: () => "This layout has no top bar", items: () => palettes.topRows() },
         "-",
         { label: "Reset Palette Layout", run: () => palettes.reset() },
         "-",

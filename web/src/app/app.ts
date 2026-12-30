@@ -1370,7 +1370,8 @@ export class App {
       bar.addEventListener("contextmenu", (e) => {
         if ((e.target as Element).closest("input, select, textarea")) return;
         e.preventDefault();
-        openContextMenu(palettes.topRows(), e.clientX, e.clientY);
+        const rows = palettes.topRows();
+        if (rows.length) openContextMenu(rows, e.clientX, e.clientY);
       });
     }
     // the pills over the drawing are for the 2D drawing of an open document

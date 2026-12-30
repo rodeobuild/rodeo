@@ -770,9 +770,14 @@ export class Palettes {
     this.commit();
   }
 
-  /** The top bar's menu (a right-click on it) and Window > Top Bar: a row per group, then Show All. */
+  /**
+   * The top bar's menu (a right-click on it) and Window > Top Bar: a row per group, then Show All.
+   * A Work Like layout with no top bar has none of its groups, only the menu bar if that may go; empty when it may not.
+   */
   topRows(): Row[] {
-    const ids = TOP_IDS.filter((id) => this.topGroups.has(id) && !(id === "menus" && this.menusStay()));
+    const bar = document.documentElement.dataset.lkTopbar !== "off";
+    const ids = TOP_IDS.filter((id) => this.topGroups.has(id) && (id === "menus" ? !this.menusStay() : bar));
+    if (!ids.length) return [];
     return [
       ...ids.map((id): Row => ({ label: TOP_NAMES[id], checked: () => this.layout.top[id], run: () => this.toggleTop(id) })),
       "-",
