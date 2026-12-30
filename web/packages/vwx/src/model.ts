@@ -35,6 +35,7 @@ import {
   childrenMoveWith,
   planBounds,
   planFrame,
+  planSweep,
   points3d,
   composeAffine,
   isIdentity,
@@ -45,6 +46,7 @@ import {
   readInstancePlacement,
   readPluginMatrix,
   transformRecord,
+  writeBBox,
 } from "./encode.ts";
 import {
   VIEWPORT,
@@ -75,6 +77,7 @@ import {
   viewportGroupDrawn,
   viewportLists,
   viewportScale,
+  staleRectBounds,
 } from "./geometry.ts";
 import { ALL_OBJECTS, type DataViz, MATERIAL, OBJECT_STYLE, type VizStyle, fieldText, readDataViz, viewportDataViz, vizFieldValue, vizMatches } from "./dataviz.ts";
 import { FONT_LIST, readFontList } from "./fonts.ts";
@@ -360,6 +363,7 @@ const SOLID_PEN = 2;
  *  solid additions and subtractions (84) and generic solids (113). */
 const SOLIDS: ReadonlySet<number> = new Set([24, 25, 34, 38, 40, 84, 113]);
 
+const EXTRUDE = 24;
 const POLY3D = 25;
 const LOCUS3D = 9;
 const MESH = 40;
@@ -542,14 +546,63 @@ export function shapeOf(r: Rec): Shape | null {
 export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
   const s = shapeOf(r);
   if (!s || isIdentity(m)) return s;
+  const sweep = r.parent?.type === EXTRUDE && s.kind !== "text" && s.kind !== "locus" ? sweeps.get(m) : undefined;
+  if (sweep) return sweptOutline(s, m, sweep);
   if (s.kind === "text") return upright ? uprightText(placedText(s, m), r, m) : placedText(s, m);
   try {
-    const d = transformRecord(r.data, r.type, m);
+    // A profile's cached box can be stale (rectFrameIn settles it from the extrude it is in). The placed copy
+    // is read with no extrude round it, so it is given the right box first, or it is drawn where the old one is.
+    let src = r.data;
+    const stale = staleRectBounds(r);
+    if (stale) writeBBox((src = src.slice()), stale);
+    const d = transformRecord(src, r.type, m);
     if (d) return decodeShape(new Rec(d));
   } catch {
     // unknown layout: fall back to mapping the outline
   }
   return outlineThrough(s, m);
+}
+
+/** how far an extrude on its side runs, in plan, by the placement frameView gives what it holds */
+const sweeps = new WeakMap<Affine, Pt>();
+
+/**
+ * Where plan puts what an extrude or solid `c` under `m` holds: its own frame (planFrame). An extrude on its side is
+ * squashed flat by that, so the length it runs is kept for placedShape to draw.
+ */
+function frameView(c: Rec, m: Affine): Affine {
+  const f = planFrame(c.data, c.type);
+  const view = f ? composeAffine(m, f) : m;
+  const run = f && planSweep(c.data, c.type);
+  if (run) {
+    const from = applyAffine(m, { x: 0, y: 0 });
+    const to = applyAffine(m, run);
+    sweeps.set(view, { x: to.x - from.x, y: to.y - from.y });
+  }
+  return view;
+}
+
+/** A profile swept sideways, seen from above: the hull of its outline at both ends (exact for a convex profile). */
+function sweptOutline(s: Shape, m: Affine, run: Pt): Shape {
+  const near = outlineThrough(s, m).points;
+  const points = hullOf([...near, ...near.map((p) => ({ x: p.x + run.x, y: p.y + run.y }))]);
+  return { kind: "polygon", points, closed: true, bbox: bboxOfPoints(points) };
+}
+
+/** The convex hull of `points`, anticlockwise. */
+function hullOf(points: readonly Pt[]): Pt[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (pts: Pt[]): Pt[] => {
+    const h: Pt[] = [];
+    for (const p of pts) {
+      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+      h.push(p);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
 }
 
 /** One of the things a symbol definition draws (Model.symbolDrawables); `pdf` for a placed PDF's outline and page. */
@@ -2497,8 +2550,7 @@ export class Model implements VwxDocument {
             visit(c, id, composeAffine(m, readPluginMatrix(c.data)), clip, undefined, inner, true, plan || this.hasPlanGeometry(c), gives, hidden);
           } else if (OWN_FRAME.has(c.type)) {
             // an extrude's profile and a solid's operands are in its own frame
-            const f = planFrame(c.data, c.type);
-            visit(c, id, f ? composeAffine(m, f) : m, clip, undefined, inner, upright, plan, gives, hidden);
+            visit(c, id, frameView(c, m), clip, undefined, inner, upright, plan, gives, hidden);
           } else if (parent.type !== VIEWPORT || viewportGroupDrawn(c)) {
             visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden, undefined, within?.through.has(c) ? within : undefined);
           }
@@ -2720,7 +2772,7 @@ export class Model implements VwxDocument {
         const s = placedShape(c, m);
         if (s) found.push({ rec: c, shape: s, m, within: [] });
         if (c.type === PLUGIN) collect(c, composeAffine(m, readPluginMatrix(c.data)), plan || this.hasPlanGeometry(c));
-        else if (OWN_FRAME.has(c.type)) collect(c, composeAffine(m, planFrame(c.data, c.type) ?? IDENTITY), plan);
+        else if (OWN_FRAME.has(c.type)) collect(c, frameView(c, m), plan);
         else collect(c, m, plan);
       }
     };
@@ -2877,18 +2929,7 @@ export class Model implements VwxDocument {
       return out;
     }
     // too many to draw as faces: the convex outline of all their corners
-    const sorted = [...corners].sort((a, b) => a.x - b.x || a.y - b.y);
-    const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-    const half = (pts: Pt[]): Pt[] => {
-      const h: Pt[] = [];
-      for (const p of pts) {
-        while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
-        h.push(p);
-      }
-      h.pop();
-      return h;
-    };
-    const hull = [...half(sorted), ...half([...sorted].reverse())];
+    const hull = hullOf(corners);
     if (hull.length < 3) return [];
     const bbox = hull.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
     return [{ kind: "polygon", points: hull, closed: true, bbox }];

@@ -21,7 +21,7 @@ function oval(x0: number, y0: number, w: number, h: number, quarter = 0): Rec {
   const sin = quarter === 1 ? 1 : 0;
   const cos = quarter === 0 ? 1 : 0;
   // the stored bounds: top, left, bottom, right
-  const [top, left, bottom, right] = [y0 + (quarter === 0 ? h : w), x0, y0, x0 + (quarter === 0 ? w : h)];
+  const [top, left, bottom, right] = quarter === 0 ? [y0 + h, x0, y0, x0 + w] : [y0 + w, x0 - h, y0, x0];
   dv.setFloat64(0x68, top, true);
   dv.setFloat64(0x70, left, true);
   dv.setFloat64(0x78, bottom, true);
@@ -31,8 +31,8 @@ function oval(x0: number, y0: number, w: number, h: number, quarter = 0): Rec {
   dv.setFloat64(0x94, x0, true);
   dv.setFloat64(0x9c, sin, true);
   dv.setFloat64(0xa4, cos, true);
-  dv.setFloat64(0xac, quarter === 0 ? w : h, true);
-  dv.setFloat64(0xb4, quarter === 0 ? h : w, true);
+  dv.setFloat64(0xac, w, true);
+  dv.setFloat64(0xb4, h, true);
   return { type: 4, data: d, children: [], parent: undefined } as unknown as Rec;
 }
 
@@ -69,8 +69,9 @@ function extent(xy: number[]): { x: number; y: number; cx: number; cy: number } 
 }
 
 {
-  // no bounds (NaN top): the frame has nothing to read
+  // no width: the frame has nothing to read
   const bad = oval(0, 0, 10, 10);
+  new DataView((bad.data as Uint8Array).buffer).setFloat64(0xac, NaN, true);
   new DataView((bad.data as Uint8Array).buffer).setFloat64(0x68, NaN, true);
   check(ovalRing(bad, 48) === null, "an oval whose frame doesn't read gives no outline");
 }

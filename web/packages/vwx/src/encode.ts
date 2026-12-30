@@ -206,6 +206,18 @@ export function planFrame(d: Uint8Array, type: number): Affine | null {
   return Object.values(m).every(Number.isFinite) ? m : null;
 }
 
+/**
+ * How far an extrude laid on its side runs in plan, in the coordinates planFrame places its profile in: its length
+ * along the x and y of its own z axis. Null for an upright one, and anything else.
+ */
+export function planSweep(d: Uint8Array, type: number): Pt | null {
+  if (type !== EXTRUDE || d.length < FRAME_OFFSET + 24) return null;
+  const x = f64(d, FRAME_ROWS + 48);
+  const y = f64(d, FRAME_ROWS + 56);
+  const depth = f64(d, BOX3D + 16) - f64(d, BOX3D + 40);
+  return Math.hypot(x, y) > 1e-6 && depth > 0 && depth < NO_BOUNDS ? { x: depth * x, y: depth * y } : null;
+}
+
 /** Where a 3D polygon's, mesh's or 3D locus's points start, how many there are and how far apart; null when they don't fit the record. */
 export function points3d(d: Uint8Array, type: number): { at: number; n: number; size: number } | null {
   if (type === LOCUS3D) return d.length >= LOCUS3D_LENGTH ? { at: LOCUS3D_AT, n: 1, size: 24 } : null;

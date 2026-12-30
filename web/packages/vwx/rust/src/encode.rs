@@ -205,6 +205,18 @@ pub fn plan_frame(d: &[u8], ty: u32) -> R<Option<Affine>> {
     Ok(if all.iter().all(|v| v.is_finite()) { Some(m) } else { None })
 }
 
+/// planSweep: how far an extrude laid on its side runs in plan, in the coordinates plan_frame places its profile in.
+/// None for an upright one, and anything else.
+pub fn plan_sweep(d: &[u8], ty: u32) -> R<Option<Pt>> {
+    if ty != 24 || d.len() < FRAME_OFFSET + 24 {
+        return Ok(None);
+    }
+    let x = f(d, FRAME_ROWS + 48)?;
+    let y = f(d, FRAME_ROWS + 56)?;
+    let depth = f(d, BOX3D + 16)? - f(d, BOX3D + 40)?;
+    Ok(if rodeo_format::js::hypot2(x, y) > 1e-6 && depth > 0.0 && depth < NO_BOUNDS { Some(Pt { x: depth * x, y: depth * y }) } else { None })
+}
+
 /// points3d's answer: where a 3D polygon's, mesh's or 3D locus's points start, how many, how far apart.
 pub struct Points3 {
     pub at: usize,

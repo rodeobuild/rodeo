@@ -340,11 +340,11 @@ pub(crate) fn symbol_drawables(doc: &Doc<'_, '_>, sym: usize, m: Affine, depth: 
         return Ok(found);
     }
     let plan = has_plan_geometry(doc, sym)?;
-    collect_drawables(doc, sym, m, plan, depth, &mut found)?;
+    collect_drawables(doc, sym, m, plan, depth, None, &mut found)?;
     Ok(found)
 }
 
-fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, depth: usize, found: &mut Vec<Drawable>) -> R<()> {
+fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, depth: usize, run: Option<Pt>, found: &mut Vec<Drawable>) -> R<()> {
     let t = &doc.tree;
     for c in T::object_children(t, parent) {
         if not_in_plan(doc, parent, c)? || unlisted_path(doc, parent, c)? {
@@ -370,7 +370,11 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
             }
             continue;
         }
-        if let Some(s) = P::placed_shape(t, c, &m, false)? {
+        let placed = match P::swept_shape(t, c, &m, run)? {
+            Some(s) => Some(s),
+            None => P::placed_shape(t, c, &m, false)?,
+        };
+        if let Some(s) = placed {
             found.push(Drawable { rec: c, shape: s, m, within: Vec::new() });
         }
         if ty == PLUGIN {
@@ -379,12 +383,12 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
             }
             let inner = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
             let plan_here = plan || has_plan_geometry(doc, c)?;
-            collect_drawables(doc, c, inner, plan_here, depth, found)?;
+            collect_drawables(doc, c, inner, plan_here, depth, None, found)?;
         } else if OWN_FRAME.contains(&ty) {
             let f = plan_frame(t.data[c], ty)?.unwrap_or(IDENTITY);
-            collect_drawables(doc, c, compose_affine(&m, &f), plan, depth, found)?;
+            collect_drawables(doc, c, compose_affine(&m, &f), plan, depth, P::frame_run(t, c, &m)?, found)?;
         } else {
-            collect_drawables(doc, c, m, plan, depth, found)?;
+            collect_drawables(doc, c, m, plan, depth, None, found)?;
         }
     }
     Ok(())
@@ -585,6 +589,8 @@ struct Frame {
     plan: bool,
     held: Held,
     unlisted: bool,
+    /// inside an extrude on its side: how far it runs in plan (frame_run)
+    run: Option<Pt>,
 }
 
 /// A hand-over marker: the object the module leaves to the TypeScript, in its place.
@@ -669,6 +675,8 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
             Some(s) => s.to_value(),
             None => Value::Null,
         }
+    } else if let Some(swept) = P::swept_shape(t, c, &m, f.run)? {
+        swept
     } else {
         P::placed_shape(t, c, &m, f.upright)?.unwrap_or(Value::Null)
     };
@@ -743,6 +751,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
         plan,
         held: held.clone(),
         unlisted: hidden,
+        run: None,
     };
     if let Some(list) = expanded {
         for mut s in list {
@@ -784,7 +793,8 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Sink, layer_id: &str, parent: usize, p
             Some(fr) => compose_affine(&m, &fr),
             None => m,
         };
-        visit(doc, out, layer_id, c, Some(&id), &here(view, clip, None, f.upright, f.plan, &gives), units)?;
+        let inside = Frame { run: P::frame_run(t, c, &m)?, ..here(view, clip, None, f.upright, f.plan, &gives) };
+        visit(doc, out, layer_id, c, Some(&id), &inside, units)?;
     } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
         visit(doc, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &gives), units)?;
     }
@@ -899,7 +909,7 @@ pub(crate) fn last_of(t: &Tree, i: usize) -> usize {
 }
 
 fn top_frame() -> Frame {
-    Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false }
+    Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false, run: None }
 }
 
 /// What the index keeps of one layer to patch it after an edit (objectIndex.ts's Layer): its id, its records (the layer

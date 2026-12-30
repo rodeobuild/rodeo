@@ -11,9 +11,9 @@ use rodeo_format::{Obj, Value};
 
 use crate::affine::apply_affine;
 use crate::bounds::bbox_of_points;
-use crate::encode::{instance_scale, is_identity};
+use crate::encode::{instance_scale, is_identity, plan_frame, plan_sweep, write_bbox};
 use crate::encode_xform::{plan_bounds, transform_record};
-use crate::geometry::{decode_shape, read_text_frame, Rec};
+use crate::geometry::{decode_shape, read_text_frame, stale_rect_bounds, Rec};
 use crate::model_tree::{missing_property, Tree, MIN_RECORD, R, SOLIDS};
 use crate::text_lines::text_corners;
 use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape, Vertex};
@@ -228,8 +228,15 @@ pub fn placed_shape(t: &Tree, i: usize, m: &Affine, upright: bool) -> R<Option<V
         let shape = Shape::from_value(&placed);
         return Ok(Some(upright_text(&placed, &shape, t, i, m)?.0.into()));
     }
-    let d = t.data[i];
-    match transform_record(d, t.ty(i), m) {
+    // A profile's cached box can be stale (rect_frame_in settles it from the extrude it is in). The placed copy
+    // is read with no extrude round it, so it is given the right box first, or it is drawn where the old one is.
+    let mut d = std::borrow::Cow::Borrowed(t.data[i]);
+    match stale_rect_bounds(&t.geo(i, 0, 1)) {
+        Ok(Some(b)) => write_bbox(d.to_mut(), b, 0x68)?,
+        Err(e) if is_to_typescript(&e) => return Err(e),
+        _ => {}
+    }
+    match transform_record(&d, t.ty(i), m) {
         Ok(Some(bytes)) if bytes.len() >= MIN_RECORD => {
             let rec = Rec { ty: bytes[0x19] as f64, data: &bytes, children: Vec::new(), parent: None };
             match decode_shape(&rec) {
@@ -243,6 +250,60 @@ pub fn placed_shape(t: &Tree, i: usize, m: &Affine, upright: bool) -> R<Option<V
         _ => {}
     }
     Ok(Some(outline_through(&s, m)?.to_value()))
+}
+
+/// sweptOutline: a profile in an extrude on its side, seen from above: the hull of its outline at both ends (exact for a
+/// convex profile), where placed_shape would draw it squashed flat. `run` is how far the extrude runs in plan under the
+/// placement outside its frame (frame_run); None when this record isn't such a profile.
+pub fn swept_shape(t: &Tree, i: usize, m: &Affine, run: Option<Pt>) -> R<Option<Value>> {
+    let run = match run {
+        Some(run) if t.geo(i, 0, 1).parent.as_deref().is_some_and(|p| p.ty == 24.0) => run,
+        _ => return Ok(None),
+    };
+    let s = match shape_of(t, i)? {
+        Some(s) if s.kind != "text" && s.kind != "locus" => s,
+        _ => return Ok(None),
+    };
+    let mut points = outline_through(&s, m)?.points.unwrap_or_default();
+    let far: Vec<Pt> = points.iter().map(|p| Pt { x: p.x + run.x, y: p.y + run.y }).collect();
+    points.extend(far);
+    let points = hull_of(&points);
+    let shape = Shape { kind: "polygon".to_string(), closed: true, bbox: bbox_of_points(&points), points: Some(points), ..Shape::default() };
+    Ok(Some(shape.to_value()))
+}
+
+/// frameView's run: how far the extrude `c` on its side runs in plan under `m`, the placement outside its own frame.
+pub fn frame_run(t: &Tree, c: usize, m: &Affine) -> R<Option<Pt>> {
+    let d = t.data[c];
+    if plan_frame(d, t.ty(c))?.is_none() {
+        return Ok(None);
+    }
+    Ok(plan_sweep(d, t.ty(c))?.map(|run| {
+        let from = apply_affine(m, Pt { x: 0.0, y: 0.0 });
+        let to = apply_affine(m, run);
+        Pt { x: to.x - from.x, y: to.y - from.y }
+    }))
+}
+
+/// hullOf: the convex hull of `points`, anticlockwise.
+fn hull_of(points: &[Pt]) -> Vec<Pt> {
+    let mut sorted = points.to_vec();
+    sorted.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let cross = |o: &Pt, a: &Pt, b: &Pt| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let half = |pts: &mut dyn Iterator<Item = &Pt>| {
+        let mut h: Vec<Pt> = Vec::new();
+        for p in pts {
+            while h.len() >= 2 && cross(&h[h.len() - 2], &h[h.len() - 1], p) <= 0.0 {
+                h.pop();
+            }
+            h.push(*p);
+        }
+        h.pop();
+        h
+    };
+    let mut hull = half(&mut sorted.iter());
+    hull.extend(half(&mut sorted.iter().rev()));
+    hull
 }
 
 /// outlineThrough: a shape's outline (an arc sampled at 48 steps) carried through `m`, as a polygon.

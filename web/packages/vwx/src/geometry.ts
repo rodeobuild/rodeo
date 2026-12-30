@@ -459,23 +459,43 @@ export function roundedRectPoints(r: RectFrame, rx: number, ry: number): Pt[] {
   return out;
 }
 
+/** A frame with two sides and an axis of length 1. */
+function wellFormed(r: RectFrame): boolean {
+  return r.w > 0 && r.h > 0 && Math.abs(Math.hypot(r.u.x, r.u.y) - 1) <= 1e-6;
+}
+
 /** True when a frame is well formed and its corners span the cached bbox. */
 function frameMatches(r: RectFrame, b: BBox): boolean {
-  if (!(r.w > 0 && r.h > 0) || Math.abs(Math.hypot(r.u.x, r.u.y) - 1) > 1e-6) return false;
+  if (!wellFormed(r)) return false;
   const fb = bboxOfPoints(rectCorners(r));
   const tol = 1e-6 * Math.max(1, b.x1 - b.x0, b.y1 - b.y0);
   return !!fb && [fb.x0 - b.x0, fb.y0 - b.y0, fb.x1 - b.x1, fb.y1 - b.y1].every((e) => Math.abs(e) <= tol);
 }
 
 /**
- * A rectangle's frame as drawn: the stored one when it agrees with the cached bbox, else the
- * bbox's own (some plug-ins leave a stale frame, sized in other units). Null without a bbox.
+ * A well formed frame whose bounds are another size than the cached bbox: the bbox is then a 3D view's. Vectorworks
+ * keeps an object's bounds as the view it was last drawn in shows it, so a layer left in a perspective leaves every
+ * rectangle edited there with a box that is smaller, larger or sheared, while the frame stays the object's own.
+ */
+function boxFromAView(r: RectFrame, b: BBox): boolean {
+  if (!wellFormed(r)) return false;
+  const fb = bboxOfPoints(rectCorners(r));
+  const tol = 1e-6 * Math.max(1, b.x1 - b.x0, b.y1 - b.y0);
+  return !!fb && (Math.abs(fb.x1 - fb.x0 - (b.x1 - b.x0)) > tol || Math.abs(fb.y1 - fb.y0 - (b.y1 - b.y0)) > tol);
+}
+
+/**
+ * A rectangle's frame as drawn: the stored one when it agrees with the cached bbox or the bbox is a 3D view's
+ * (boxFromAView), else the bbox's own (some plug-ins leave a stale frame, sized in other units, its axis not of
+ * length 1). Vectorworks leaves the bbox empty on some profiles in an extrude: the frame is all there is then, and null
+ * without one.
  */
 export function rectFrameOf(d: Uint8Array): RectFrame | null {
   const b = bboxAt(d);
-  if (!b) return null;
+  if (d.length < 0xbc) return null;
   const r = readRectFrame(d);
-  return frameMatches(r, b) ? r : { o: { x: b.x0, y: b.y0 }, u: { x: 1, y: 0 }, w: b.x1 - b.x0, h: b.y1 - b.y0 };
+  if (!b) return wellFormed(r) ? r : null;
+  return frameMatches(r, b) || boxFromAView(r, b) ? r : { o: { x: b.x0, y: b.y0 }, u: { x: 1, y: 0 }, w: b.x1 - b.x0, h: b.y1 - b.y0 };
 }
 
 const EXTRUDE = 24;
@@ -499,9 +519,9 @@ export function rectFrameIn(rec: Rec): RectFrame | null {
   return frameMatches(r, own) && !frameMatches(drawn!, own) ? r : drawn;
 }
 
-/** The bounds of a rectangle's frame where rectFrameIn finds its cached bbox stale; else null. */
+/** The bounds of a rectangle's (oval's, rounded rectangle's) frame where rectFrameIn finds its cached bbox stale; else null. */
 export function staleRectBounds(rec: Rec): BBox | null {
-  const b = rec.type === 3 ? bboxAt(rec.data) : null;
+  const b = rec.type === 3 || rec.type === OVAL || rec.type === 13 ? bboxAt(rec.data) : null;
   const r = b && rectFrameIn(rec);
   return b && r && !frameMatches(r, b) ? bboxOfPoints(rectCorners(r)) : null;
 }
@@ -1225,10 +1245,11 @@ const OVAL_STEPS = 96;
  * the record is a whole turn, whose box `box` is the circle's, when its ends don't say a circle
  * (never filled in, or at two distances), or when it is an ellipse's arc as Rodeo writes one: a
  * box centred on the centre with unequal sides, which no part of a circle has. Those keep the
- * box's half-sizes as their radii.
+ * box's half-sizes as their radii. A whole turn's box is centred on its centre: one that isn't is a
+ * 3D view's (boxFromAView), and the ends give the circle.
  */
 function partArcRadius(d: Uint8Array, box: BBox, center: Pt, startAngle: number, sweepAngle: number): number | null {
-  if (!(Math.abs(sweepAngle) > 0) || Math.abs(sweepAngle) >= 360 - 1e-9) return null;
+  if (!(Math.abs(sweepAngle) > 0)) return null;
   const a = pointAt(d, 0x90);
   const b = pointAt(d, 0xa0);
   const r = Math.hypot(a.x - center.x, a.y - center.y);
@@ -1237,6 +1258,7 @@ function partArcRadius(d: Uint8Array, box: BBox, center: Pt, startAngle: number,
   const hx = (box.x1 - box.x0) / 2;
   const hy = (box.y1 - box.y0) / 2;
   const centred = Math.abs((box.x0 + box.x1) / 2 - center.x) <= 1e-6 * r && Math.abs((box.y0 + box.y1) / 2 - center.y) <= 1e-6 * r;
+  if (Math.abs(sweepAngle) >= 360 - 1e-9) return centred ? null : r;
   if (centred && Math.abs(hx - hy) > 1e-6 * r) return null;
   const at = (deg: number): Pt => ({ x: center.x + r * Math.cos((deg * Math.PI) / 180), y: center.y + r * Math.sin((deg * Math.PI) / 180) });
   const off = (p: Pt, q: Pt): number => Math.hypot(p.x - q.x, p.y - q.y);
@@ -1279,20 +1301,21 @@ export function decodeShape(rec: Rec): Shape | null {
       // rectangle: frame (origin, rotation, size), see readRectFrame
       const b = bboxAt(d);
       const r = rectFrameIn(rec);
-      if (!b || !r) return null;
+      if (!r) return null;
       const points = rectCorners(r);
-      // a stale bbox (see rectFrameIn) gives way to the frame's
-      return { kind: "rect", points, closed: true, bbox: frameMatches(r, b) ? b : (bboxOfPoints(points) ?? b) };
+      // a stale or empty bbox (see rectFrameOf) gives way to the frame's
+      return { kind: "rect", points, closed: true, bbox: b && frameMatches(r, b) ? b : bboxOfPoints(points) };
     }
     case 13: {
       // rounded rectangle: a rectangle's frame, then f64 corner diameters (y, x) at +0xbc / +0xc4.
       // Drawn as its outline; editing its geometry stays with the type-3 rectangle.
       const b = bboxAt(d);
       const r = rectFrameOf(d);
-      if (!b || !r || d.length < 0xcc) return null;
+      if (!r || d.length < 0xcc) return null;
       const rx = Math.max(0, Math.min(f64(d, 0xc4) / 2, r.w / 2));
       const ry = Math.max(0, Math.min(f64(d, 0xbc) / 2, r.h / 2));
-      return { kind: "polygon", points: roundedRectPoints(r, rx, ry), closed: true, bbox: b, roundRect: { corners: rectCorners(r), rx, ry } };
+      const corners = rectCorners(r);
+      return { kind: "polygon", points: roundedRectPoints(r, rx, ry), closed: true, bbox: b && frameMatches(r, b) ? b : bboxOfPoints(corners), roundRect: { corners, rx, ry } };
     }
     case 5: {
       // polygon: u8 closed at +0x8d, u16 n at +0x8e, n x (y, x) at +0x90. Bounds come from the

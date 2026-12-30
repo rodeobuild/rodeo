@@ -152,7 +152,7 @@ fn byte(d: &[u8], i: usize) -> Option<u8> {
 /// None for a whole turn, ends that don't say a circle, or an ellipse's arc as Rodeo writes one (a box centred on the
 /// centre with unequal sides).
 fn part_arc_radius(d: &[u8], b: &BBox, center: Pt, start_angle: f64, sweep_angle: f64) -> Result<Option<f64>, String> {
-    if !(sweep_angle.abs() > 0.0) || sweep_angle.abs() >= 360.0 - 1e-9 {
+    if !(sweep_angle.abs() > 0.0) {
         return Ok(None);
     }
     let a = point_at(d, 0x90)?;
@@ -165,6 +165,10 @@ fn part_arc_radius(d: &[u8], b: &BBox, center: Pt, start_angle: f64, sweep_angle
     let hx = (b.x1 - b.x0) / 2.0;
     let hy = (b.y1 - b.y0) / 2.0;
     let centred = ((b.x0 + b.x1) / 2.0 - center.x).abs() <= 1e-6 * r && ((b.y0 + b.y1) / 2.0 - center.y).abs() <= 1e-6 * r;
+    // a whole turn's box is centred on its centre: one that isn't is a 3D view's, and the ends give the circle
+    if sweep_angle.abs() >= 360.0 - 1e-9 {
+        return Ok(if centred { None } else { Some(r) });
+    }
     if centred && (hx - hy).abs() > 1e-6 * r {
         return Ok(None);
     }
@@ -483,9 +487,14 @@ pub fn rounded_rect_points(r: &RectFrame, rx: f64, ry: f64) -> Vec<Pt> {
     out
 }
 
+/// wellFormed: a frame with two sides and an axis of length 1.
+fn well_formed(r: &RectFrame) -> bool {
+    r.w > 0.0 && r.h > 0.0 && (js::hypot2(r.u.x, r.u.y) - 1.0).abs() <= 1e-6
+}
+
 /// frameMatches: a frame is well formed and its corners span the cached box.
 fn frame_matches(r: &RectFrame, b: &BBox) -> bool {
-    if !(r.w > 0.0 && r.h > 0.0) || (js::hypot2(r.u.x, r.u.y) - 1.0).abs() > 1e-6 {
+    if !well_formed(r) {
         return false;
     }
     let fb = match bbox_of_points(&rect_corners(r)) {
@@ -496,14 +505,33 @@ fn frame_matches(r: &RectFrame, b: &BBox) -> bool {
     [fb.x0 - b.x0, fb.y0 - b.y0, fb.x1 - b.x1, fb.y1 - b.y1].iter().all(|e| e.abs() <= tol)
 }
 
-/// rectFrameOf: a rectangle's frame as drawn: the stored one when it agrees with the cached box, else the box's own.
-pub fn rect_frame_of(d: &[u8]) -> Result<Option<RectFrame>, String> {
-    let b = match bbox_at(d, 0x68)? {
-        Some(b) => b,
-        None => return Ok(None),
+/// boxFromAView: a well formed frame whose bounds are another size than the cached box, which is then a 3D view's
+/// (geometry.ts says why).
+fn box_from_a_view(r: &RectFrame, b: &BBox) -> bool {
+    if !well_formed(r) {
+        return false;
+    }
+    let fb = match bbox_of_points(&rect_corners(r)) {
+        Some(fb) => fb,
+        None => return false,
     };
+    let tol = 1e-6 * js::max_of(&[1.0, b.x1 - b.x0, b.y1 - b.y0]);
+    ((fb.x1 - fb.x0) - (b.x1 - b.x0)).abs() > tol || ((fb.y1 - fb.y0) - (b.y1 - b.y0)).abs() > tol
+}
+
+/// rectFrameOf: a rectangle's frame as drawn: the stored one when it agrees with the cached box or the box is a 3D view's,
+/// else the box's own. With an empty box (some profiles in an extrude) the frame is all there is.
+pub fn rect_frame_of(d: &[u8]) -> Result<Option<RectFrame>, String> {
+    let b = bbox_at(d, 0x68)?;
+    if d.len() < 0xbc {
+        return Ok(None);
+    }
     let r = read_rect_frame(d)?;
-    Ok(Some(if frame_matches(&r, &b) {
+    let b = match b {
+        Some(b) => b,
+        None => return Ok(Some(r).filter(well_formed)),
+    };
+    Ok(Some(if frame_matches(&r, &b) || box_from_a_view(&r, &b) {
         r
     } else {
         RectFrame { o: Pt { x: b.x0, y: b.y0 }, u: Pt { x: 1.0, y: 0.0 }, w: b.x1 - b.x0, h: b.y1 - b.y0 }
@@ -539,7 +567,7 @@ pub fn rect_frame_in(rec: &Rec) -> Result<Option<RectFrame>, String> {
 
 /// staleRectBounds: the bounds of a rectangle's frame where rectFrameIn finds its cached box stale, else None.
 pub fn stale_rect_bounds(rec: &Rec) -> Result<Option<BBox>, String> {
-    let b = if rec.ty == 3.0 { bbox_at(rec.data, 0x68)? } else { None };
+    let b = if rec.ty == 3.0 || rec.ty == OVAL || rec.ty == 13.0 { bbox_at(rec.data, 0x68)? } else { None };
     let r = match b {
         Some(_) => rect_frame_in(rec)?,
         None => None,
@@ -1390,31 +1418,38 @@ pub fn decode_shape(rec: &Rec) -> Result<Option<Shape>, String> {
         // rectangle: frame (origin, rotation, size), see readRectFrame
         let b = bbox_at(d, 0x68)?;
         let r = rect_frame_in(rec)?;
-        let (b, r) = match (b, r) {
-            (Some(b), Some(r)) => (b, r),
-            _ => return Ok(None),
+        let r = match r {
+            Some(r) => r,
+            None => return Ok(None),
         };
         let points = rect_corners(&r).to_vec();
-        // a stale bbox (see rectFrameIn) gives way to the frame's
-        let bbox = if frame_matches(&r, &b) { b } else { bbox_of_points(&points).unwrap_or(b) };
-        return Ok(Some(Shape { points: Some(points), closed: true, bbox: Some(bbox), ..shape_of("rect") }));
+        // a stale or empty bbox (see rectFrameOf) gives way to the frame's
+        let bbox = match b {
+            Some(b) if frame_matches(&r, &b) => Some(b),
+            _ => bbox_of_points(&points),
+        };
+        return Ok(Some(Shape { points: Some(points), closed: true, bbox, ..shape_of("rect") }));
     }
     if ty == 13.0 {
         // rounded rectangle: a rectangle's frame, then f64 corner diameters (y, x) at +0xbc / +0xc4
         let b = bbox_at(d, 0x68)?;
         let r = rect_frame_of(d)?;
-        let (b, r) = match (b, r) {
-            (Some(b), Some(r)) if d.len() >= 0xcc => (b, r),
+        let r = match r {
+            Some(r) if d.len() >= 0xcc => r,
             _ => return Ok(None),
         };
         let rx = js::max(0.0, js::min(rf64(d, 0xc4)? / 2.0, r.w / 2.0));
         let ry = js::max(0.0, js::min(rf64(d, 0xbc)? / 2.0, r.h / 2.0));
         let points = rounded_rect_points(&r, rx, ry);
         let corners = rect_corners(&r).to_vec();
+        let bbox = match b {
+            Some(b) if frame_matches(&r, &b) => Some(b),
+            _ => bbox_of_points(&corners),
+        };
         return Ok(Some(Shape {
             points: Some(points),
             closed: true,
-            bbox: Some(b),
+            bbox,
             round_rect: Some(RoundRect { corners, rx, ry }),
             ..shape_of("polygon")
         }));

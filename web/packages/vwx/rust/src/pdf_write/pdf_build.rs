@@ -86,6 +86,7 @@ struct TFrame {
     plan: bool,
     held: THeld,
     unlisted: bool,
+    run: Option<Pt>,
 }
 
 /// The objects the typed index leaves out or has not finished, for the parity check: exact ids, and prefixes (each ends in
@@ -120,6 +121,7 @@ fn top_frame() -> TFrame {
         plan: false,
         held: THeld { shadow: None, fill: 1.0, pen: 1.0 },
         unlisted: false,
+        run: None,
     }
 }
 
@@ -381,7 +383,8 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     } else if is_identity(&m) {
         P::shape_of(t, c)?.map(canon_shape)
     } else {
-        match P::placed_shape(t, c, &m, f.upright)? {
+        let swept = P::swept_shape(t, c, &m, f.run)?;
+        match match swept { Some(s) => Some(s), None => P::placed_shape(t, c, &m, f.upright)? } {
             Some(v) if truthy(&v) => Some(Shape::from_value(&v)),
             _ => None,
         }
@@ -480,6 +483,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         plan,
         held: held.clone(),
         unlisted: hidden,
+        run: None,
     };
     if ty == VIEWPORT {
         match S::viewport_placement(t.data[c])? {
@@ -503,7 +507,8 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
             Some(fr) => compose_affine(&m, &fr),
             None => m,
         };
-        visit(doc, st, out, layer_id, c, Some(id), &here(view, clip, None, f.upright, f.plan, &gives))?;
+        let inside = TFrame { run: P::frame_run(t, c, &m)?, ..here(view, clip, None, f.upright, f.plan, &gives) };
+        visit(doc, st, out, layer_id, c, Some(id), &inside)?;
     } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
         visit(doc, st, out, layer_id, c, Some(id), &here(m, clip, None, f.upright, f.plan, &gives))?;
     }
