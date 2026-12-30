@@ -25,6 +25,7 @@ import { archicadBuilding, type ArchicadModel } from "./building.ts";
 import { archicadBuildingOfFile } from "./buildingRoute.ts";
 import { imageFillKeys, libraryImages, textureKeys } from "./imageColors.ts";
 import { type ArchicadPictures, paletteOf, paletteTable } from "./model.ts";
+import { withPartPictures } from "./partPictures.ts";
 import { ARCHICAD_CLASSES, readArchicad } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
@@ -69,7 +70,8 @@ async function tsModel(bytes: Uint8Array, name: string): Promise<ArchicadModel> 
   const r = await readArchicad(async (off: number, len: number) => bytes.subarray(off, off + len), bytes.length);
   const imageColors = await stub.imageFillColors(libraryImages(r, imageFillKeys(r)));
   const textureImages = await stub.surfaceTextureImages(libraryImages(r, textureKeys(r)));
-  return archicadBuilding(r, name, palette(), imageColors, textureImages);
+  // and, as the program does after it, the pictures the library's parts show (photo trees and people)
+  return withPartPictures(archicadBuilding(r, name, palette(), imageColors, textureImages), () => r.library ?? [], stub);
 }
 
 /** The routed path with the stub's pictures: archicadBuildingOfFile (null when the module hands the file back). */
