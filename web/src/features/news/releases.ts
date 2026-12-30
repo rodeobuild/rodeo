@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-30T12:06:00Z",
+    "stage-steps-screens-3d",
+    "Stage steps, ramps and screens in 3D",
+    `Stage steps, ramps, plugs, televisions and screens stand in 3D as you place them, and Object Info changes them afterwards.
+- Steps have their treads, stringers and railings, and a ramp its slope.
+- Screens and televisions stand at the height you set, on legs, a tripod or a stand.
+- Create Stage, Create Stair and Create Screen place the same objects.`,
+    "rig",
+  ),
+  release(
     "2026-12-30T12:05:00Z",
     "select-in-3d",
     "Select in 3D",
