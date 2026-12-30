@@ -11,6 +11,7 @@
 import { serverConfig } from "../platform/api.ts";
 import type { ErrorReportKind, NewErrorReport, ReportValue } from "../platform/protocol.ts";
 import { documentSource } from "./ext.ts";
+import { refetchAsset } from "./freshAsset.ts";
 import { describeRejection, isLostDeviceRejection } from "./rejection.ts";
 import { store } from "./state.ts";
 import { onToast } from "./toast.ts";
@@ -84,6 +85,7 @@ function install(): void {
       if (target instanceof HTMLScriptElement || target instanceof HTMLLinkElement) {
         const url = target instanceof HTMLScriptElement ? target.src : target.href;
         note(`could not load ${pathOf(url)}`);
+        void refetchAsset(url);
         return;
       }
       if (!(event instanceof ErrorEvent)) return;

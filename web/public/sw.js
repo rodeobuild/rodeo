@@ -106,7 +106,17 @@ async function cacheFirst(req) {
   const cache = await caches.open(ASSET_CACHE);
   const hit = await cache.match(req);
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok && res.type === "basic") cache.put(req, res.clone()).catch(() => undefined);
+  const res = await fetchAsset(req);
+  // a copy cut off on its way isn't kept here, but the browser may have kept it: ask for a whole one for next time
+  if (res.ok && res.type === "basic") cache.put(req, res.clone()).catch(() => fetch(req.url, { cache: "reload" }).then((again) => (again.ok ? cache.put(req, again) : undefined)).catch(() => undefined));
   return res;
+}
+
+/** A file of the build; when the browser's own copy won't load (it keeps each for a year), a new one from the server. */
+async function fetchAsset(req) {
+  try {
+    return await fetch(req);
+  } catch {
+    return fetch(req.url, { cache: "reload" });
+  }
 }
