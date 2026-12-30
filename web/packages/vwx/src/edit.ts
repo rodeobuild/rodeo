@@ -7199,7 +7199,10 @@ export class Session implements EditSession {
     p.insert(where, made);
     this.refitGroups(p, [], new Map([[sheet, [made[0]]]]));
     const id = recOfData(made[0]).guid;
-    this.commit(p, "objects", [id]);
+    this.batch(() => {
+      this.commit(p, "objects", [id]);
+      this.ensureViewportCrop(id);
+    });
     return id;
   }
 
@@ -7210,6 +7213,11 @@ export class Session implements EditSession {
     const inside = new Set(tpl.children.filter((c) => c.type === 11).flatMap((g) => objectChildren(g)));
     // a new viewport starts without the class overrides of the one it is copied from (web/src/app/viewportOverrides.ts)
     const overrides = (r: Rec): boolean => r.type === RECORD && this.doc.names.get(recordFormat(r.data)) === VIEWPORT_OVERRIDES;
+    // its crop group keeps the tag alone, as Rodeo's own has: that says it is cropped to its box (formCrops.ts)
+    for (const g of tpl.children) {
+      const own = g.type === 11 && isViewportCrop(g) ? g.children.slice(0, auxCount(g)) : [];
+      if (own.length > 1 && isOnSheetTagData(own[own.length - 1].data)) own.slice(0, -1).forEach((r) => inside.add(r));
+    }
     return templateOf(tpl, (r) => inside.has(r) || overrides(r));
   }
 

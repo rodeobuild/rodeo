@@ -1,8 +1,8 @@
 // A drawing's records in the form Vectorworks itself writes them, for a .vwx that leaves Rodeo.
 //
-// Rodeo keeps an object it made as the plainest record that draws right here, and until December 2026 it saved it so. Nobody
-// here has Vectorworks, and a drawing of such records crashed it, so what a file may hold is learned from files it wrote
-// (FORMAT.md, "What a genuine file always has"), and vectorworksForm makes a drawing keep to that:
+// Rodeo keeps an object it made as the plainest record that draws right here, and until December 2026 it saved it so. A
+// drawing of such records crashed Vectorworks, so what a file may hold is learned from files it wrote (FORMAT.md, "What a
+// genuine file always has") and, since 2026-12-30, from opening ours in its Viewer; vectorworksForm makes a drawing keep to it:
 //
 //   formTree.ts      the lists: every aux list, member list and terminator where Vectorworks looks for them
 //   formSkeleton.ts  the records every drawing has beside its objects
@@ -13,6 +13,7 @@
 //   formJoins.ts     walls that meet, joined as Vectorworks joins them
 //   formTexts.ts     texts laid out as Vectorworks lays them out
 //   formPlanes.ts    the plane each 2D object lies in, and what a plug-in object, symbol or group says it holds
+//   formCrops.ts     the crop of a viewport Rodeo made
 //   formViews.ts     what the drawing says of its layers and classes: which is active, how each shows
 //   formDirectory.ts  the directory that leads from a name index to its record
 //   this file        resources in their own lists, names, viewports, and the objects (formObjects.ts)
@@ -28,6 +29,7 @@ import { settleArcs } from "./formArcs.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
 import { settleCameras } from "./formCameras.ts";
+import { settleCrops } from "./formCrops.ts";
 import { settleParameters } from "./formOpenings.ts";
 import { toYear } from "./formLayouts.ts";
 import { blankStyle, blankView, completeSkeleton, Names } from "./formSkeleton.ts";
@@ -154,6 +156,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   markActiveLayer(form, active);
   const oldest = Math.min(year, forYear ?? year);
   if (oldest < HINTS_YEAR) leaveOutHints(form.layers);
+  settleCrops(form);
   toYear(form.document, year, blankStyle);
   toYear(form.layers, year, blankStyle);
   const names = new Names(form);

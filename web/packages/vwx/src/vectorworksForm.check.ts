@@ -776,6 +776,50 @@ const linted = (bytes: Uint8Array): string[] => lintVectorworks(readContainer(by
   check(lintVectorworks(mended.header, mended.records).length === 0, "  and is mended as it is saved");
 }
 
+// ---- viewport crops ------------------------------------------------------------------------------------------------
+
+{
+  const crops = (records: readonly Uint8Array[]): FormNode[] => {
+    const out: FormNode[] = [];
+    const look = (nodes: readonly FormNode[]): void => {
+      for (const n of nodes) {
+        if (typeOf(n.data) === 122) out.push(...n.aux.filter((g) => typeOf(g.data) === 11 && g.aux.some((x) => tagOf(x.data) === "porc")));
+        look(n.members);
+      }
+    };
+    look(readForm(records)!.layers);
+    return out;
+  };
+  const rect = (g: FormNode): string => (g.members.length === 1 && typeOf(g.members[0].data) === 3 ? [0x68, 0x70, 0x78, 0x80].map((at) => f64(g.members[0].data, at)).join() : `${g.members.length} objects`);
+  const s = newDrawing();
+  const l = designLayer(s);
+  s.addObjects(l, [{ kind: "rect", x0: 0, y0: 0, x1: 9000, y1: 9000 }]);
+  const sheet = s.createLayer("Sheet 1", "sheet");
+  const view: NewViewport = { scale: 50, box: { x0: 10, y0: 20, x1: 110, y1: 80 }, at: P(0, 0), layers: [{ id: l, visibility: "visible" }], classes: [] };
+  s.createViewport(sheet, view);
+  check(rect(crops(recordsOf(s.doc.toBytes()))[0]) === "0 objects", "a viewport Rodeo makes is cropped to its box, with nothing in its crop");
+  const saved = s.doc.toVectorworksBytes();
+  check(rect(crops(recordsOf(saved))[0]) === "4000,500,1000,5500", `  and is saved for Vectorworks with that box, times its scale, as its crop (${rect(crops(recordsOf(saved))[0])})`);
+  check(linted(saved).length === 0, "  with nothing wrong");
+  const again = openVwx(saved, "t.vwx").doc;
+  const seen = again.viewport(again.objects(sheet).find((o) => o.type === 122)!.id)!;
+  check(JSON.stringify(seen.crop) !== "null" && JSON.stringify(seen.box) === JSON.stringify(view.box), "  and opens again showing as much");
+  check(same(again.toVectorworksBytes(), saved), "  and saves again as the same file");
+  // Vectorworks' own uncropped viewport: its crop group is empty too, with the dictionaries its groups have
+  const form = readForm(recordsOf(s.doc.toBytes()))!;
+  for (const g of form.layers.flatMap((n) => n.members).flatMap((v) => v.aux).filter((g) => typeOf(g.data) === 11 && tagOf(g.aux[0]?.data ?? new Uint8Array()) === "porc")) {
+    const twin = g.aux[0].data.slice();
+    twin.set([0x54, 0x44, 0x43, 0x53], 0x50);
+    g.aux = [{ data: twin, aux: [], members: [], end: null }, ...g.aux];
+  }
+  const theirs = vectorworksForm(readContainer(s.doc.toBytes()).header, writeForm(form));
+  check(rect(crops(theirs.records)[0]) === "0 objects", "one Vectorworks left uncropped stays so");
+  const other = openVwx(writeContainer(theirs.header, joinRecordBytes(theirs.records)), "t.vwx");
+  other.createViewport(sheet, { ...view, box: { x0: 0, y0: 0, x1: 20, y1: 10 } });
+  const both = crops(recordsOf(other.doc.toVectorworksBytes())).map(rect).sort();
+  check(both.join(" | ") === "0 objects | 500,0,0,1000", `  while one Rodeo makes beside it is cropped (${both.join(" | ")})`);
+}
+
 // ---- how walls look ----------------------------------------------------------------------------------------------
 
 {
