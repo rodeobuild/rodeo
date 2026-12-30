@@ -1,7 +1,7 @@
 // Where a floor runs out in a wall's face. Archicad stores both whole and lets their building materials' intersection
-// priorities say which is drawn where they share a place: a floor all of whose skins are weaker than the wall's stops at
-// them, so none of its edge shows in the wall's face. Here a floor's edges that lie in a wall's face are found, and the
-// strips of the floor that the wall takes there given (docs/formats/pln.md, Slab; slabEdges.check.ts).
+// priorities say which is drawn where they share a place: each of a floor's skins stops at the wall's skins that are
+// stronger than it, so nothing of it shows in the wall's face. Here a floor's edges that lie in a wall's face are found, and
+// the strips of the floor that the wall takes there given, height by height (docs/formats/pln.md, Slab; slabEdges.check.ts).
 //
 // The Rust twin is rust/src/slab_edges.rs: change both together (web/packages/RUST.md).
 
@@ -26,7 +26,7 @@ export interface EdgeWall {
   gaps: readonly { from: number; to: number; bottom: number; top: number }[];
 }
 
-/** A floor, mm: its outline and holes, its heights, and the highest priority of its skins. */
+/** A floor over some of its height, mm: its outline and holes, those heights, and the priority of its skin there. */
 export interface EdgeSlab {
   outline: readonly Pt[];
   holes: readonly (readonly Pt[])[];
@@ -50,6 +50,36 @@ const HAIR = 0.01;
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 
 type Run = [number, number];
+
+/** heights this near each other make no band of their own */
+const THIN = 1;
+
+/** A floor's height band: its skin there, and the strips the walls take. */
+export interface FloorBand {
+  bottom: number;
+  top: number;
+  strips: Pt[][];
+}
+
+/**
+ * The floor `s` cut into bands, top down, at each of its `skins`' boundaries (top down, their thickness and priority) and at
+ * each height a wall or a door in one begins or ends, with what the walls take of each (wallStrips).
+ */
+export function floorBands(s: Omit<EdgeSlab, "priority">, skins: readonly { priority: number; thickness: number }[], walls: readonly EdgeWall[]): FloorBand[] {
+  const under: number[] = [];
+  let at = s.top;
+  for (const skin of skins) under.push((at -= skin.thickness));
+  const heights = [...under.slice(0, -1), ...walls.flatMap((w) => (w.group === s.group ? [w.bottom, w.top, ...w.gaps.flatMap((g) => [g.bottom, g.top])] : []))];
+  const breaks = [s.top];
+  for (const z of heights.filter((z) => z > s.bottom + THIN && z < s.top - THIN).sort((a, b) => b - a)) if (breaks[breaks.length - 1]! - z > THIN) breaks.push(z);
+  breaks.push(s.bottom);
+  return breaks.slice(1).map((bottom, i) => {
+    const top = breaks[i]!;
+    const skin = under.findIndex((z) => z < (top + bottom) / 2);
+    const priority = skins[skin < 0 ? skins.length - 1 : skin]?.priority ?? 0;
+    return { bottom, top, strips: wallStrips({ ...s, bottom, top, priority }, walls) };
+  });
+}
 
 /** How far into a wall, from its left face (`side` 1) or its right (-1), its skins are stronger than `priority`. */
 function strongFrom(w: EdgeWall, side: 1 | -1, priority: number): number {

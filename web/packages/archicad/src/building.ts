@@ -43,7 +43,7 @@ import earcut from "earcut";
 import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
 import { cutFaces, endsFit, type WallEndCut } from "@rodeo.build/vwx/wallEnds";
 import { intersectMeshes, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
-import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Roof as ArchicadRoof, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
+import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Roof as ArchicadRoof, type Slab as ArchicadSlab, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { Drafting, DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import type { PlacedPicture } from "./pictures.ts";
 import type { PlacedDrawing } from "./placedDrawings.ts";
@@ -59,7 +59,7 @@ import type { AutotextSource } from "./pln.ts";
 import type { DrawnPictures, PicturePen } from "./drawingPictures.ts";
 import type { ScheduleTable } from "./schedules.ts";
 import type { SolidOperation } from "./solidOperations.ts";
-import { wallStrips, type EdgeWall } from "./slabEdges.ts";
+import { floorBands, type EdgeWall } from "./slabEdges.ts";
 import { wallJoints, type JointCut, type JointWall } from "./wallJoints.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -968,10 +968,10 @@ const CRUMB = 100;
 
 /**
  * The floors' edges in the walls' faces, after archicadObjects (whose doors and windows leave a wall open) and before the
- * solid element operations: a floor all of whose skins have a lower intersection priority than the wall's stops at them where
- * it runs out in the wall's face, as Archicad draws it (slabEdges.ts), and the wall's face shows whole. The slabs are cut in
- * place. A floor with a skin as strong as the wall's keeps its edge, and so does one the wall would leave nothing of, and
- * what an opening cut off a floor.
+ * solid element operations: a floor's skin stops at the wall's skins of a higher intersection priority where it runs out in
+ * the wall's face, as Archicad draws it (slabEdges.ts), and the wall's face shows whole. The slabs are cut in place; a floor
+ * whose heights are cut differently becomes a slab for each. What the wall would leave nothing of stays, and so does what an
+ * opening cut off a floor.
  */
 export function archicadSlabEdges(
   r: ArchicadRead,
@@ -1016,28 +1016,74 @@ export function archicadSlabEdges(
     if (w.faces.outside < w.faces.insideBegin) skins.reverse();
     standing.push({ start, end, thickness, bottom, top: bottom + height, ends, group: groups.get(w.layer) ?? 0, skins, gaps: gaps.get(k!) ?? [] });
   }
+  // an element cut by a solid operation or trimmed to a roof is cut as one solid, so it isn't split by height
+  const oneSolid = new Set([...(r.solidOperations?.operations ?? []).flatMap((o) => [o.target, o.operator]), ...(r.solidOperations?.trims ?? []).map((t) => t.target)]);
   for (const s of c.slabs) {
     const k = slabAt.get(s.guid)?.slab;
     if (k === undefined) continue;
     const slab = slabs[k];
-    const skins = s.structure === "composite" ? (composites.get(s.composite)?.skins ?? []) : [s];
-    const priority = skins.reduce((most, x) => Math.max(most, priorityOf(x.buildingMaterial)), 0);
-    const strips = wallStrips({ outline: slab.outline, holes: slab.holes ?? [], bottom: slab.bottom, top: slab.bottom + slab.thickness, group: groups.get(s.layer) ?? 0, priority }, standing);
-    if (!strips.length) continue;
-    let left: MultiPolygon;
-    try {
-      left = polygonClipping.difference([closed(slab.outline), ...(slab.holes ?? []).map(closed)], ...strips.map((ring): ClipPolygon => [closed(ring)]));
-    } catch {
-      continue;
+    let skins =
+      s.structure === "composite"
+        ? (composites.get(s.composite)?.skins ?? []).map((x) => ({ priority: priorityOf(x.buildingMaterial), thickness: x.thickness * M }))
+        : [{ priority: priorityOf(s.buildingMaterial), thickness: slab.thickness }];
+    if (oneSolid.has(s.guid)) skins = [{ priority: skins.reduce((most, x) => Math.max(most, x.priority), 0), thickness: slab.thickness }];
+    const floor = { outline: slab.outline, holes: slab.holes ?? [], bottom: slab.bottom, top: slab.bottom + slab.thickness, group: groups.get(s.layer) ?? 0 };
+    let bands = floorBands(floor, skins, standing);
+    if (oneSolid.has(s.guid)) bands = [{ bottom: floor.bottom, top: floor.top, strips: bands.every((b) => b.strips.length) ? bands[0]!.strips : [] }];
+    if (!bands.some((b) => b.strips.length)) continue;
+    // what is left of each band, and the bands next to each other that are left the same
+    const parts: { bottom: number; top: number; key: string; pieces: Pt[][][] | null }[] = [];
+    for (const band of bands) {
+      let pieces: Pt[][][] | null = null;
+      if (band.strips.length) {
+        try {
+          const left = polygonClipping.difference([closed(slab.outline), ...(slab.holes ?? []).map(closed)], ...band.strips.map((ring): ClipPolygon => [closed(ring)]));
+          pieces = left.map((poly) => poly.map((ring) => cleanRing(open(ring)))).filter((poly) => poly[0]!.length >= 3 && Math.abs(area2(poly[0]!)) > 2 * CRUMB);
+          // (a band the wall would leave nothing of stays whole)
+          if (!pieces.length) pieces = null;
+        } catch {
+          pieces = null;
+        }
+      }
+      const key = JSON.stringify(pieces);
+      const last = parts[parts.length - 1];
+      if (last && last.key === key) last.bottom = band.bottom;
+      else parts.push({ bottom: band.bottom, top: band.top, key, pieces });
     }
-    const pieces = left.map((poly) => poly.map((ring) => cleanRing(open(ring)))).filter((poly) => poly[0].length >= 3 && Math.abs(area2(poly[0])) > 2 * CRUMB);
-    // cut in two, it is two slabs
-    pieces.forEach((poly, j) => {
-      const piece = { ...slab, outline: poly[0], holes: poly.length > 1 ? poly.slice(1) : undefined };
-      if (j === 0) slabs[k] = piece;
-      else slabs.push(piece);
-    });
+    let first = true;
+    for (const part of parts) {
+      const layer = parts.length > 1 ? slabBand(setup, s, slab, part.bottom, part.top) : slab;
+      const pieces = part.pieces ?? [[slab.outline, ...(slab.holes ?? [])]];
+      // cut in two, it is two slabs
+      for (const poly of pieces) {
+        const piece = part.pieces ? { ...layer, outline: poly[0]!, holes: poly.length > 1 ? poly.slice(1) : undefined } : layer;
+        if (first) slabs[k] = piece;
+        else slabs.push(piece);
+        first = false;
+      }
+    }
   }
+}
+
+/** The part of a floor between two heights, as a slab of its own: the skins there, and the surfaces its faces show. */
+function slabBand(setup: ArchicadSetup, s: ArchicadSlab, slab: Slab, bottom: number, top: number): Slab {
+  const { materialOfSurface, materialOfBuilding } = setup;
+  const slabTop = slab.bottom + slab.thickness;
+  const [atTop, atBottom] = [top > slabTop - 1, bottom < slab.bottom + 1];
+  let at = slabTop;
+  const components = slab.components?.flatMap((c) => {
+    const [high, low] = [at, (at -= c.thickness)];
+    const thickness = round(Math.min(high, top) - Math.max(low, bottom));
+    return thickness > 0.5 ? [{ ...c, thickness }] : [];
+  });
+  const own = s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined;
+  const material = atTop ? slab.material : own;
+  const face = faceMaterial({ material, components });
+  const other = (m: number | undefined): number | undefined => (m === face ? undefined : m);
+  const sides = other(s.surfaces.side?.overridden ? materialOfSurface(s.surfaces.side.index) : components?.length ? components.reduce((a, b) => (b.thickness > a.thickness ? b : a)).material : own);
+  const underside = other(atBottom ? (slab.underside ?? faceMaterial(slab)) : components?.length ? components[components.length - 1]!.material : own);
+  const { sides: _s, underside: _u, ...rest } = slab;
+  return { ...rest, material, components, bottom: round(bottom), thickness: round(top - bottom), ...(sides !== undefined ? { sides } : {}), ...(underside !== undefined ? { underside } : {}) };
 }
 
 /**

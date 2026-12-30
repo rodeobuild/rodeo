@@ -110,7 +110,8 @@ function stage(what: string, r: ArchicadRead, openings: Opening[] = []): { befor
   const { slabs, slabAt } = archicadSlabs(r, setup);
   const before = slabs.slice();
   const input = { attributes: r.attributes, penColours: [], penIndexes: [], classifications: null, properties: null, wallsRead: r.construction.walls, slabsRead: r.construction.slabs };
-  const rs = wasm.call(466, { ...input, walls, hosts: [...hosts].map(([guid, h]) => [guid, { wall: h.wall }]), slabs: before, slabAt: [...slabAt], openings });
+  const oneSolid = [...(r.solidOperations?.operations ?? []).flatMap((o) => [o.target, o.operator]), ...(r.solidOperations?.trims ?? []).map((t) => t.target)];
+  const rs = wasm.call(466, { ...input, oneSolid, walls, hosts: [...hosts].map(([guid, h]) => [guid, { wall: h.wall }]), slabs: before, slabAt: [...slabAt], openings });
   archicadSlabEdges(r, setup, walls, hosts, slabs, slabAt, openings);
   const d = (rs as unknown) === NO_WASM ? "handed over" : differ(rs, slabs);
   check(!d, `${what}: the module builds the same${d ? ` (${d})` : ""}`);
@@ -123,8 +124,20 @@ const box = (s: Slab): string => {
 };
 const room: XY[] = [[0, 0], [4, 0], [4, 3], [0, 3]];
 {
-  const { after } = stage("a weak floor in a corner", readOf([readWall([0, 0.15], [3.85, 0.15]), readWall([3.85, 0.15], [3.85, 3])], [readSlab(room), readSlab(room, { buildingMaterial: 1 }), readSlab(room, { structure: "composite", composite: 1 })]));
-  is(after.map(box), ["0..3700 300..3000", "0..4000 0..3000", "0..4000 0..3000"], "it stops at both walls; one of the walls' own material, and one with a skin stronger than theirs, don't");
+  const { after } = stage("a weak floor in a corner", readOf([readWall([0, 0.15], [3.85, 0.15]), readWall([3.85, 0.15], [3.85, 3])], [readSlab(room), readSlab(room, { buildingMaterial: 1 })]));
+  is(after.map(box), ["0..3700 300..3000", "0..4000 0..3000"], "it stops at both walls; one of the walls' own material doesn't");
+}
+const heights = (s: Slab): string => `${Math.round(s.bottom)}..${Math.round(s.bottom + s.thickness)} ${box(s)}`;
+{
+  // 20 of a finish weaker than the wall on 80 of a core stronger than it
+  const { after } = stage("a floor of two skins", readOf([readWall([0, 0.15], [4, 0.15])], [readSlab(room, { structure: "composite", composite: 1 })]));
+  is(after.map(heights), ["180..200 0..4000 300..3000", "100..180 0..4000 0..3000"], "each skin by its own priority: the finish stops at the wall, the core runs on");
+  is(after.map((s) => s.components?.map((c) => Math.round(c.thickness))), [[20], [80]], "each part keeps the skin that is there");
+}
+{
+  // the wall stands from 150, half way up the floor
+  const { after } = stage("a wall over part of a floor", readOf([readWall([0, 0.15], [4, 0.15], { bottomOffset: 0.15 })], [readSlab(room)]));
+  is(after.map(heights), ["150..200 0..4000 300..3000", "100..150 0..4000 0..3000"], "it is cut over the heights the wall covers");
 }
 {
   const { after } = stage("a wall on a hidden layer", readOf([readWall([0, 0.15], [4, 0.15], { layer: 2 })], [readSlab(room)]));

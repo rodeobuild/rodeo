@@ -1,14 +1,14 @@
 //! slabEdges.ts (../../src/slabEdges.ts) and building.ts's archicadSlabEdges, step for step: the floors that stop at stronger
 //! walls where they run out in the walls' faces. The rule is told there and in docs/formats/pln.md (Slab).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rodeo_format::{js, polyclip, Obj, Value};
 
 use crate::bodies::{area2, clean_ring, P};
 use crate::building_geom::{field, fnum, pts_value, truthy, M};
 use crate::building_openings::{closed, open, points_of, xy};
-use crate::building_setup::{arr, entries_get, map_set, nullish, round3, Setup};
+use crate::building_setup::{arr, entries_get, map_set, nullish, round3, strict_eq, Setup};
 use crate::building_walls::unit_along;
 
 /// What one end of a wall is cut to over some of its height (WallEndCut), up from its foot.
@@ -42,7 +42,7 @@ struct EdgeWall {
     gaps: Vec<Gap>,
 }
 
-/// A floor: its outline and holes, its heights, and the highest priority of its skins (EdgeSlab).
+/// A floor over some of its height: its outline and holes, those heights, and the priority of its skin there (EdgeSlab).
 struct EdgeSlab {
     outline: Vec<P>,
     holes: Vec<Vec<P>>,
@@ -58,6 +58,7 @@ const OUT: f64 = 1.0;
 const SHORT: f64 = 1.0;
 const HAIR: f64 = 0.01;
 const CRUMB: f64 = 100.0;
+const THIN: f64 = 1.0;
 
 type Run = (f64, f64);
 
@@ -94,6 +95,108 @@ fn strong_across(w: &EdgeWall, priority: f64) -> Vec<Run> {
 /// The parts of `runs` outside `from` to `to`.
 fn without(runs: &[Run], from: f64, to: f64) -> Vec<Run> {
     runs.iter().flat_map(|&(c, d)| [(c, js::min(d, from)), (js::max(c, to), d)]).filter(|(c, d)| d > c).collect()
+}
+
+/// floorBands: the floor cut into bands, top down, at each of its skins' boundaries and at each height a wall or a door in one
+/// begins or ends, with what the walls take of each: (bottom, top, strips).
+fn floor_bands(s: &mut EdgeSlab, skins: &[(f64, f64)], walls: &[EdgeWall]) -> Vec<(f64, f64, Vec<Vec<P>>)> {
+    let (bottom, top) = (s.bottom, s.top);
+    let mut under: Vec<f64> = Vec::new();
+    let mut at = top;
+    for skin in skins {
+        at -= skin.1;
+        under.push(at);
+    }
+    let mut heights: Vec<f64> = under[..under.len().saturating_sub(1)].to_vec();
+    for w in walls.iter().filter(|w| w.group == s.group) {
+        heights.extend([w.bottom, w.top]);
+        heights.extend(w.gaps.iter().flat_map(|g| [g.bottom, g.top]));
+    }
+    heights.retain(|&z| z > bottom + THIN && z < top - THIN);
+    heights.sort_by(|a, b| b.total_cmp(a));
+    let mut breaks = vec![top];
+    for z in heights {
+        if breaks[breaks.len() - 1] - z > THIN {
+            breaks.push(z);
+        }
+    }
+    breaks.push(bottom);
+    breaks
+        .windows(2)
+        .map(|pair| {
+            let (high, low) = (pair[0], pair[1]);
+            let skin = under.iter().position(|&z| z < (high + low) / 2.0).unwrap_or(skins.len().saturating_sub(1));
+            s.bottom = low;
+            s.top = high;
+            s.priority = skins.get(skin).map_or(0.0, |x| x.0);
+            (low, high, wall_strips(s, walls))
+        })
+        .collect()
+}
+
+/// slabBand: the part of a floor between two heights, as a slab of its own: the skins there, and the surfaces its faces show.
+fn slab_band(setup: &Setup, s: &Value, slab: &Value, bottom: f64, top: f64) -> Value {
+    let slab_bottom = field(slab, "bottom");
+    let slab_top = slab_bottom + field(slab, "thickness");
+    let (at_top, at_bottom) = (top > slab_top - 1.0, bottom < slab_bottom + 1.0);
+    let mut at = slab_top;
+    let components: Value = match slab.get("components") {
+        Value::Arr(list) => Value::Arr(
+            list.iter()
+                .filter_map(|c| {
+                    let high = at;
+                    at -= field(c, "thickness");
+                    let thickness = round3(js::min(high, top) - js::max(at, bottom));
+                    if !(thickness > 0.5) {
+                        return None;
+                    }
+                    let mut piece = obj_of(c);
+                    piece.put("thickness", Value::Num(thickness));
+                    Some(Value::Obj(piece.0))
+                })
+                .collect(),
+        ),
+        _ => Value::Undefined,
+    };
+    let own = if s.get("structure").as_str() == Some("basic") { setup.material_of_building(s.get("buildingMaterial")) } else { Value::Undefined };
+    let material = if at_top { slab.get("material").clone() } else { own.clone() };
+    let face_of = |material: &Value, components: &Value| if nullish(material) { arr(components).first().map_or(Value::Undefined, |c| c.get("material").clone()) } else { material.clone() };
+    let face = face_of(&material, &components);
+    let other = |m: Value| if nullish(&m) || strict_eq(&m, &face) { None } else { Some(m) };
+    let surfaces = s.get("surfaces");
+    let side = surfaces.get("side");
+    let list = arr(&components);
+    let sides = other(if truthy(side.get("overridden")) {
+        setup.material_of_surface(side.get("index"))
+    } else {
+        list.iter().reduce(|a, b| if field(b, "thickness") > field(a, "thickness") { b } else { a }).map_or_else(|| own.clone(), |c| c.get("material").clone())
+    });
+    let underside = other(if at_bottom {
+        let kept = slab.get("underside");
+        if nullish(kept) { face_of(slab.get("material"), slab.get("components")) } else { kept.clone() }
+    } else {
+        list.last().map_or_else(|| own.clone(), |c| c.get("material").clone())
+    });
+    let mut piece = obj_of(slab);
+    piece.0.retain(|(key, _)| key != "sides" && key != "underside");
+    piece.put("material", material);
+    piece.put("components", components.clone());
+    piece.put("bottom", Value::Num(round3(bottom)));
+    piece.put("thickness", Value::Num(round3(top - bottom)));
+    if let Some(m) = sides {
+        piece.put("sides", m);
+    }
+    if let Some(m) = underside {
+        piece.put("underside", m);
+    }
+    Value::Obj(piece.0)
+}
+
+fn obj_of(v: &Value) -> Obj {
+    match v.clone() {
+        Value::Obj(entries) => Obj(entries),
+        _ => Obj::new(),
+    }
 }
 
 /// The frame of one face: a point of it, the unit direction along it and the one into the wall.
@@ -191,10 +294,16 @@ fn wall_strips(s: &EdgeSlab, walls: &[EdgeWall]) -> Vec<Vec<P>> {
     out
 }
 
+/// Whether two bands are left the same.
+fn same_pieces(a: &Option<Vec<Vec<Vec<P>>>>, b: &Option<Vec<Vec<Vec<P>>>>) -> bool {
+    let flat = |v: &Option<Vec<Vec<Vec<P>>>>| v.as_ref().map(|list| list.iter().map(|poly| poly.iter().map(|ring| ring.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>()).collect::<Vec<_>>()).collect::<Vec<_>>());
+    flat(a) == flat(b)
+}
+
 /// archicadSlabEdges: the slabs cut in place where they stop at stronger walls. `walls_in` and `slabs_in` are the construction
 /// read's, `layers` the attributes', `hosts` and `slab_at` the walls' and slabs' places by guid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn slab_edges_stage(setup: &Setup, layers: &[Value], walls_in: &[Value], slabs_in: &[Value], walls: &[Value], hosts: &[(Value, Value)], slabs: &mut Vec<Value>, slab_at: &[(Value, Value)], openings: &[Value]) -> Result<(), String> {
+pub(crate) fn slab_edges_stage(setup: &Setup, layers: &[Value], walls_in: &[Value], slabs_in: &[Value], walls: &[Value], hosts: &[(Value, Value)], slabs: &mut Vec<Value>, slab_at: &[(Value, Value)], openings: &[Value], one_solid: &HashSet<&str>) -> Result<(), String> {
     let mut groups: Vec<(Value, Value)> = Vec::new();
     for l in layers {
         map_set(&mut groups, l.get("index").clone(), l.get("intersectionGroup").clone());
@@ -251,42 +360,76 @@ pub(crate) fn slab_edges_stage(setup: &Setup, layers: &[Value], walls_in: &[Valu
     for s in slabs_in {
         let Some(&k) = s.get("guid").as_str().and_then(|g| slab_of.get(g)) else { continue };
         let slab = slabs[k].clone();
-        let skins = if s.get("structure").as_str() == Some("composite") { skins_of(s.get("composite")) } else { vec![(priority_of(s.get("buildingMaterial")), 0.0)] };
+        let whole_solid = s.get("guid").as_str().is_some_and(|g| one_solid.contains(g));
+        let thickness = field(&slab, "thickness");
+        let mut skins = if s.get("structure").as_str() == Some("composite") { skins_of(s.get("composite")) } else { vec![(priority_of(s.get("buildingMaterial")), thickness)] };
+        if whole_solid {
+            skins = vec![(skins.iter().fold(0.0, |most, x| js::max(most, x.0)), thickness)];
+        }
         let bottom = field(&slab, "bottom");
-        let floor = EdgeSlab {
-            outline: points_of(slab.get("outline")),
-            holes: arr(slab.get("holes")).iter().map(points_of).collect(),
-            bottom,
-            top: bottom + field(&slab, "thickness"),
-            group: group_of(s.get("layer")),
-            priority: skins.iter().fold(0.0, |most, x| js::max(most, x.0)),
-        };
-        let strips = wall_strips(&floor, &standing);
-        if strips.is_empty() {
+        let top = bottom + thickness;
+        let mut floor = EdgeSlab { outline: points_of(slab.get("outline")), holes: arr(slab.get("holes")).iter().map(points_of).collect(), bottom, top, group: group_of(s.get("layer")), priority: 0.0 };
+        let mut bands = floor_bands(&mut floor, &skins, &standing);
+        if whole_solid {
+            let strips = if bands.iter().all(|b| !b.2.is_empty()) { bands.first().map_or(Vec::new(), |b| b.2.clone()) } else { Vec::new() };
+            bands = vec![(bottom, top, strips)];
+        }
+        if bands.iter().all(|b| b.2.is_empty()) {
             continue;
         }
-        let mut whole: polyclip::Poly = vec![closed(&floor.outline)?];
-        for h in &floor.holes {
-            whole.push(closed(h)?);
+        // what is left of each band, and the bands next to each other that are left the same
+        type Pieces = Option<Vec<Vec<Vec<P>>>>;
+        let mut parts: Vec<(f64, f64, Pieces)> = Vec::new();
+        for (low, high, strips) in bands {
+            let mut pieces: Pieces = None;
+            if !strips.is_empty() {
+                let mut whole: polyclip::Poly = vec![closed(&floor.outline)?];
+                for h in &floor.holes {
+                    whole.push(closed(h)?);
+                }
+                let clips = strips.iter().map(|ring| Ok(vec![vec![closed(ring)?]])).collect::<Result<Vec<polyclip::MultiPoly>, String>>()?;
+                if let Ok(left) = polyclip::difference(&vec![whole], &clips) {
+                    let kept: Vec<Vec<Vec<P>>> = left
+                        .iter()
+                        .map(|poly| poly.iter().map(|ring| clean_ring(&open(ring))).collect::<Vec<_>>())
+                        .filter(|poly| poly[0].len() >= 3 && area2(&poly[0]).abs() > 2.0 * CRUMB)
+                        .collect();
+                    // (a band the wall would leave nothing of stays whole)
+                    if !kept.is_empty() {
+                        pieces = Some(kept);
+                    }
+                }
+            }
+            let same = parts.last().is_some_and(|last| same_pieces(&last.2, &pieces));
+            match parts.last_mut() {
+                Some(last) if same => last.0 = low,
+                _ => parts.push((low, high, pieces)),
+            }
         }
-        let clips = strips.iter().map(|ring| Ok(vec![vec![closed(ring)?]])).collect::<Result<Vec<polyclip::MultiPoly>, String>>()?;
-        let Ok(left) = polyclip::difference(&vec![whole], &clips) else { continue };
-        let pieces = left
-            .iter()
-            .map(|poly| poly.iter().map(|ring| clean_ring(&open(ring))).collect::<Vec<_>>())
-            .filter(|poly| poly[0].len() >= 3 && area2(&poly[0]).abs() > 2.0 * CRUMB);
-        // cut in two, it is two slabs
-        for (j, poly) in pieces.enumerate() {
-            let mut piece = match slab.clone() {
-                Value::Obj(entries) => Obj(entries),
-                _ => Obj::new(),
+        let mut first = true;
+        let split = parts.len() > 1;
+        for (low, high, pieces) in parts {
+            let layer = if split { slab_band(setup, s, &slab, low, high) } else { slab.clone() };
+            // cut in two, it is two slabs
+            let made: Vec<Value> = match pieces {
+                None => vec![layer],
+                Some(list) => list
+                    .into_iter()
+                    .map(|poly| {
+                        let mut piece = obj_of(&layer);
+                        piece.put("outline", pts_value(poly[0].clone()));
+                        piece.put("holes", if poly.len() > 1 { Value::Arr(poly[1..].iter().map(|h| pts_value(h.clone())).collect()) } else { Value::Undefined });
+                        Value::Obj(piece.0)
+                    })
+                    .collect(),
             };
-            piece.put("outline", pts_value(poly[0].clone()));
-            piece.put("holes", if poly.len() > 1 { Value::Arr(poly[1..].iter().map(|h| pts_value(h.clone())).collect()) } else { Value::Undefined });
-            if j == 0 {
-                slabs[k] = Value::Obj(piece.0);
-            } else {
-                slabs.push(Value::Obj(piece.0));
+            for piece in made {
+                if first {
+                    slabs[k] = piece;
+                    first = false;
+                } else {
+                    slabs.push(piece);
+                }
             }
         }
     }
@@ -299,6 +442,6 @@ pub(crate) fn probe(input: &Value) -> Result<Value, String> {
     let setup = Setup::new(input)?;
     let places = |key: &str| -> Vec<(Value, Value)> { arr(input.get(key)).iter().map(|e| (e.at(0).clone(), e.at(1).clone())).collect() };
     let mut slabs = arr(input.get("slabs")).to_vec();
-    slab_edges_stage(&setup, arr(input.get("attributes").get("layers")), arr(input.get("wallsRead")), arr(input.get("slabsRead")), arr(input.get("walls")), &places("hosts"), &mut slabs, &places("slabAt"), arr(input.get("openings")))?;
+    slab_edges_stage(&setup, arr(input.get("attributes").get("layers")), arr(input.get("wallsRead")), arr(input.get("slabsRead")), arr(input.get("walls")), &places("hosts"), &mut slabs, &places("slabAt"), arr(input.get("openings")), &arr(input.get("oneSolid")).iter().filter_map(Value::as_str).collect())?;
     Ok(Value::Arr(slabs))
 }

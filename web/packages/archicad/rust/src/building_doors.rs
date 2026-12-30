@@ -945,7 +945,9 @@ pub(crate) fn objects_stages(
     }
     // archicadBuilding's floors that stop at stronger walls (slab_edges.rs), once the doors and windows are known
     if drafting.as_ref().is_some_and(|d| d.packed) {
-        slab_edges_stage(setup, arr(attributes.get("layers")), walls_now, arr(construction.get("slabs")), &stage.walls, &stage.hosts, slabs, slab_at, &openings)?;
+        // (an element cut by a solid operation or trimmed to a roof is cut as one solid, so it isn't split by height)
+        let one_solid = solid.map_or_else(Default::default, |ops| ops.operations.iter().flat_map(|o| [o.target.as_str(), o.operator.as_str()]).chain(ops.trims.iter().map(|t| t.target.as_str())).collect());
+        slab_edges_stage(setup, arr(attributes.get("layers")), walls_now, arr(construction.get("slabs")), &stage.walls, &stage.hosts, slabs, slab_at, &openings, &one_solid)?;
     }
     // archicadBuilding's solid element operations, after archicadObjects and before the drafting (building_solid.rs)
     if let Some(ops) = solid {
