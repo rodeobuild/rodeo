@@ -28,6 +28,8 @@ import { isDerivedId, type Scene } from "../scene.ts";
 import type { View } from "../view.ts";
 import { orthoOn, orthoPoint } from "../ortho.ts";
 import { prefs } from "../prefs.ts";
+import type { MovedSnaps } from "../moveSnap.ts";
+import type { SnapKind, SnapResult } from "../snap.ts";
 import { store } from "../state.ts";
 import { annotatableViewport, editAnnotations, editSymbol } from "../symbolEdit.ts";
 import { editWorksheet } from "../worksheetEditor.ts";
@@ -43,6 +45,7 @@ import {
   ALT_KEY,
   BaseTool,
   MOD_KEY,
+  drawSnapMarker,
   type CropPreview,
   type MoveDelta,
   type Painter,
@@ -51,6 +54,8 @@ import {
 } from "../tools.ts";
 
 const DRAG_PX = 3;
+/** The snaps that put the cursor on another object (or the datum), not only in line with one. */
+const ON_OBJECT: ReadonlySet<SnapKind> = new Set<SnapKind>(["end", "mid", "center", "quadrant", "intersection", "nearest", "datum"]);
 /** screen distance between the points a lasso keeps */
 const LASSO_STEP_PX = 4;
 /** a polygon marquee closes with a click this near its first point */
@@ -181,6 +186,10 @@ export class SelectTool extends BaseTool {
   /** snapped position the drag is measured from */
   private anchor: Pt = { x: 0, y: 0 };
   private moveIds: ReadonlySet<string> = new Set<string>();
+  /** what the moved objects snap by, and whether they were picked up by a point of their own */
+  private moved: { own: MovedSnaps; picked: Pt | null } | null = null;
+  /** the snap the drag is on, for its marker */
+  private moveSnap: SnapResult | null = null;
   private delta: Pt = { x: 0, y: 0 };
   private grip: Grip | null = null;
   /** geometry the grip drag would write, null while it would not change anything */
@@ -436,7 +445,9 @@ export class SelectTool extends BaseTool {
       if (!this.dragged) return;
       if (this.pressedTop !== null) {
         this.moveIds = new Set(store.selection);
-        this.anchor = this.env.snap.snap(this.startRaw, this.env.view, this.moveIds).pos;
+        this.moved = this.env.snap.movedSnaps(this.moveIds, this.startRaw, this.env.view);
+        // picked up by a corner of its own, the drag is measured from the corner
+        this.anchor = this.moved.picked ?? this.env.snap.snap(this.startRaw, this.env.view, this.moveIds).pos;
         this.mode = "move";
       } else {
         this.mode = "marquee";
@@ -452,7 +463,19 @@ export class SelectTool extends BaseTool {
       // pointer path does for drawing tools (tools.ts); an object snap still wins, Shift lets go
       const s = this.env.snap.snap(p.raw, this.env.view, this.moveIds);
       const to = !p.shift && orthoOn() && (s.kind === null || s.kind === "grid") ? orthoPoint(this.anchor, s.pos) : s.pos;
-      this.delta = this.alongWall({ x: to.x - this.anchor.x, y: to.y - this.anchor.y });
+      const d = { x: to.x - this.anchor.x, y: to.y - this.anchor.y };
+      this.delta = this.alongWall(d);
+      this.moveSnap = s.kind === "grid" ? null : s;
+      // the objects' own points meet the others', wherever they were picked up; the point they were picked up by comes first
+      if (this.delta === d && this.moved && !(this.moved.picked && s.kind !== null && ON_OBJECT.has(s.kind))) {
+        const raw = { x: p.raw.x - this.startRaw.x, y: p.raw.y - this.startRaw.y };
+        const free = !p.shift && orthoOn() ? orthoPoint({ x: 0, y: 0 }, raw) : raw;
+        const met = this.env.snap.snapMoved(this.moved.own, free, this.env.view, this.moveIds);
+        if (met) {
+          this.delta = met.d;
+          this.moveSnap = { pos: met.pos, kind: met.kind };
+        }
+      }
       this.showMove();
     }
   }
@@ -536,6 +559,8 @@ export class SelectTool extends BaseTool {
     if (mode === "move") {
       const { x: dx, y: dy } = this.delta;
       this.delta = { x: 0, y: 0 };
+      this.moved = null;
+      this.moveSnap = null;
       dataBar.reset();
       moveObjects([...this.moveIds], dx, dy);
       return;
@@ -567,6 +592,8 @@ export class SelectTool extends BaseTool {
     this.clearPreselect();
     this.mode = "idle";
     this.delta = { x: 0, y: 0 };
+    this.moved = null;
+    this.moveSnap = null;
     this.grip = null;
     this.reshaped = null;
     this.cropFrom = null;
@@ -622,6 +649,7 @@ export class SelectTool extends BaseTool {
       return;
     }
     if (this.mode === "idle") this.drawScaleHandles(g);
+    if (this.mode === "move" && this.moveSnap?.kind) drawSnapMarker(g, this.moveSnap.pos, this.moveSnap.kind, this.moveSnap.guides);
     if (this.mode === "reshape") {
       this.drawReshape(g);
       return;

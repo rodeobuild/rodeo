@@ -70,7 +70,7 @@ Holding <kbd>J</kbd> (the Coincident Selection key, as Vectorworks keys it) whil
 
 ### Moving and scaling with the mouse
 
-Move the selection by dragging or with the arrow keys. Scale it by the eight handles round the selection (Interactive Scaling): a single object, or several together. Shift keeps the proportions.
+Move the selection by dragging or with the arrow keys. As you drag, its own corners, midpoints and sides snap to the objects round it, wherever you picked it up, and one picked up by a corner is held by that corner. The Snapping palette turns this on and off with the other object snaps. Scale it by the eight handles round the selection (Interactive Scaling): a single object, or several together. Shift keeps the proportions.
 
 ### Reshaping with grips
 

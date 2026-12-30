@@ -392,7 +392,7 @@ function snapLabel(ctx: CanvasRenderingContext2D, s: Pt, english: string): void 
   ctx.fillText(text, x + 5, y + h / 2 + 0.5);
 }
 
-function drawSnapMarker(g: Painter, world: Pt, kind: SnapKind, guides: readonly Pt[] = []): void {
+export function drawSnapMarker(g: Painter, world: Pt, kind: SnapKind, guides: readonly Pt[] = []): void {
   const s = g.toScreen(world);
   const { ctx } = g;
   ctx.save();

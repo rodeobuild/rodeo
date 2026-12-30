@@ -30,6 +30,7 @@ import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import { ownLayout } from "./ownLayout.ts";
+import { edgeOnPoint, movedSnaps, pickedPoint, type MovedSnaps } from "./moveSnap.ts";
 import { niceStep } from "@rodeo.build/geom/geom";
 import {
   edgeSnap,
@@ -86,6 +87,8 @@ function pointKindOn(on: Record<ObjectSnapKind, boolean>, kind: "end" | "mid" | 
 
 /** The snaps that can be acquired as smart points: those that stay put whatever the tool draws from. */
 const ACQUIRABLE: ReadonlySet<SnapKind> = new Set<SnapKind>(["end", "mid", "center", "quadrant", "intersection"]);
+/** Ends round a dragged object tried against its edges; where there are more it only snaps by its points. */
+const MAX_POINTS_ROUND = 600;
 /** Smart points kept; acquiring another drops the oldest. */
 const MAX_ACQUIRED = 4;
 
@@ -202,6 +205,72 @@ export class Snapper {
       return { pos: view.fromPlan({ x: Math.round(q.x / g) * g, y: Math.round(q.y / g) * g }), kind: "grid" };
     }
     return { pos: raw, kind: null };
+  }
+
+  /** What the objects of `ids` snap by as they are dragged, and the point of theirs the press at `at` picked them up by, if it was on one. */
+  movedSnaps(ids: ReadonlySet<string>, at: Pt, view: View): { own: MovedSnaps; picked: Pt | null } {
+    const own = movedSnaps(this.scene.expand(ids).flatMap(({ obj }) => (this.scene.isObjectVisible(obj) ? [obj] : [])));
+    const on = store.snapKinds;
+    return { own, picked: store.snapObjects ? pickedPoint(own, at, store.snapSettings.radiusPx / view.scale, (k) => pointKindOn(on, k)) : null };
+  }
+
+  /**
+   * The snap of a selection dragged by `d`: the shift nearest it that puts a point of the selection's own on another
+   * object's, else a point of either on the other's edge. `exclude` are the objects moved. Null when nothing is near.
+   */
+  snapMoved(own: MovedSnaps, d: Pt, view: View, exclude: ReadonlySet<string>): { d: Pt; pos: Pt; kind: SnapKind } | null {
+    if (!store.snapObjects) return null;
+    try {
+      this.ensureBuilt();
+      const r = store.snapSettings.radiusPx / view.scale;
+      const on = store.snapKinds;
+      const leaves = this.leavesOf(exclude);
+      let best: { hit: Hit; d: Pt } | null = null;
+      for (const p of own.points) {
+        if (!pointKindOn(on, p.kind)) continue;
+        const at = { x: p.x + d.x, y: p.y + d.y };
+        const hit = this.objectSnap(at, r, view.scale, leaves, null);
+        // a point anywhere on an edge ranks after every point, the nearest of each kind first
+        if (hit && (!best || (hit.kind === "nearest") < (best.hit.kind === "nearest") || ((hit.kind === "nearest") === (best.hit.kind === "nearest") && hit.d < best.hit.d))) {
+          best = { hit, d: { x: d.x + hit.x - at.x, y: d.y + hit.y - at.y } };
+        }
+      }
+      if (best && best.hit.kind !== "nearest") return { d: best.d, pos: { x: best.hit.x, y: best.hit.y }, kind: best.hit.kind };
+      const flush = on.nearest ? edgeOnPoint(own, d, this.pointsRound(own, d, r, leaves), r) : null;
+      if (flush && (!best || flush.off < best.hit.d)) return { d: flush.d, pos: flush.pos, kind: "nearest" };
+      return best && { d: best.d, pos: { x: best.hit.x, y: best.hit.y }, kind: best.hit.kind };
+    } catch (e) {
+      if (!(e instanceof ModuleLost)) throw e;
+      // made again in TypeScript at the next move
+      this.moduleFailed = true;
+      this.stale = true;
+      return null;
+    }
+  }
+
+  /** The ends of other objects round the moved edges; none where the drawing is so dense that no one of them is meant. */
+  private pointsRound(own: MovedSnaps, d: Pt, r: number, exclude: ReadonlySet<string>): Pt[] {
+    if (!own.edges.length || !store.snapKinds.end) return [];
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const e of own.edges) {
+      x0 = Math.min(x0, e.ax, e.bx);
+      y0 = Math.min(y0, e.ay, e.by);
+      x1 = Math.max(x1, e.ax, e.bx);
+      y1 = Math.max(y1, e.ay, e.by);
+    }
+    const win = [x0 + d.x - r, y0 + d.y - r, x1 + d.x + r, y1 + d.y + r] as const;
+    const hidden = this.hiddenOwner();
+    const skipped = (owner: string): boolean => !!(exclude.has(owner) || hidden?.(owner));
+    const out: Pt[] = [];
+    if (this.mode === "module") {
+      const sig = [exclude, store.editGroupId, prefs().showOthersEditing, this.scene.document, this.scene.revision];
+      const got = this.held.points(...win, sig, skipped);
+      if (got === null) throw new ModuleLost();
+      for (let i = 0; i < got.length; i += 3) if (got[i + 2] === 0) out.push({ x: got[i], y: got[i + 1] });
+    } else {
+      for (const c of this.points.query(...win)) if (c.kind === "end" && !skipped(c.owner)) out.push({ x: c.x, y: c.y });
+    }
+    return out.length > MAX_POINTS_ROUND ? [] : out;
   }
 
   /** Forgets the smart points. */
