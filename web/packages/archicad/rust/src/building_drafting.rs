@@ -1140,6 +1140,13 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
             drawn.push(m);
         }
     }
+    for s in parts.slabs {
+        for m in [s.get("sides"), s.get("underside")] {
+            if !drawn.iter().any(|x| key_eq(x, m)) {
+                drawn.push(m.clone());
+            }
+        }
+    }
     let own = if parts.object_materials.is_some() { &[][..] } else { parts.objects };
     for o in parts.openings.iter().chain(own.iter()) {
         for b in arr(o.get("bodies")) {

@@ -52,6 +52,7 @@ pub mod building_doors;
 pub mod building_placed;
 pub mod building_drafting;
 pub mod building_slabs;
+pub mod slab_edges;
 pub mod building_openings;
 pub mod building_solid;
 pub mod solid_operations;
@@ -174,7 +175,7 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// chain_probe; archicadSlabs, archicadOpenings, archicadRoofs, archicadMeshesMorphs in building.ts).
 /// 461 archicadWalls on the construction read's walls (building_walls.rs); 462 the whole file's walls, the bytes read by the
 /// crate's readers (`wanted`: the class texts to gather, as readArchicad's readObjects takes them); 463 the same cut short
-/// after stage k, for the phase timing (archicadBuildingPhasesWasm.check.ts).
+/// after stage k, for the phase timing (archicadBuildingPhasesWasm.check.ts). 466 archicadSlabEdges (slab_edges.rs, probe-only).
 /// 337 one of the frame stages (building_frame.rs: "beams" = archicadBeamsColumns, "stairs" = archicadStairsRailings, "curtain"
 /// = archicadCurtainWalls) over the structure read's values; the chains 336 and 462 run them after the roofs, meshes and morphs.
 /// 434 archicadObjects' plan marks (building_objects.rs: `mode` "grid" gridMarkerShapes, "section" sectionMarkShapes), probe-only.

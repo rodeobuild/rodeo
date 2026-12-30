@@ -6,7 +6,7 @@ use crate::bodies::{area2, prism_faces, terrain_faces, P, V3};
 use crate::building_draft::{cut_prisms, rings};
 use crate::building_geom::{edge_chains, field, fnum, nums_of, pt_value, pts_value, revolved_faces, revolved_of, swept_ring, truthy, M};
 use crate::building_openings::openings_stage;
-use crate::building_setup::{arr, map_set, round3, strict_eq, text_row, Setup};
+use crate::building_setup::{arr, map_set, nullish, round3, strict_eq, text_row, Setup};
 use crate::building_walls::{body_value, length_row, lowest_corner};
 use rodeo_format::{js, Obj, Value};
 
@@ -97,30 +97,45 @@ pub fn slabs_stage(setup: &mut Setup, slabs_in: &[Value]) -> Result<(Vec<Value>,
             &setup.classified(s.get("guid"))?,
         );
         let surfaces_top = s.get("surfaces").get("top");
-        let material = if truthy(surfaces_top.get("overridden")) {
-            setup.material_of_surface(surfaces_top.get("index"))
-        } else if strict_eq(structure, &Value::Str("basic".to_string())) {
-            setup.material_of_building(building_material)
-        } else {
-            Value::Undefined
-        };
-        let holes = if outline.len() > 1 { Value::Arr(outline[1..].iter().map(|h| pts_value(h.clone())).collect()) } else { Value::Undefined };
         let components = setup.components_of(structure, composite)?;
-        slabs.push(Value::Obj(
-            Obj::new()
-                .set("storey", storey.clone())
-                .set("category", category)
-                .set("name", id)
-                .set("type", type_name)
-                .set("properties", props)
-                .set("material", material)
-                .set("outline", pts_value(outline[0].clone()))
-                .set("holes", holes)
-                .set("bottom", round3(top - thickness * M))
-                .set("thickness", round3(thickness * M))
-                .set("components", components)
-                .0,
-        ));
+        let own = if strict_eq(structure, &Value::Str("basic".to_string())) { setup.material_of_building(building_material) } else { Value::Undefined };
+        let material = if truthy(surfaces_top.get("overridden")) { setup.material_of_surface(surfaces_top.get("index")) } else { own.clone() };
+        // its edges and underside: their own surface where it overrides, else its building material's (a composite's thickest
+        // skin's for the edges, its lowest skin's for the underside), given where they show another than its top
+        let skins = arr(&components);
+        let face = if nullish(&material) { skins.first().map_or(Value::Undefined, |c| c.get("material").clone()) } else { material.clone() };
+        let other = |m: Value| if nullish(&m) || strict_eq(&m, &face) { None } else { Some(m) };
+        let of = |setup: &Setup, name: &str, skin: Option<&Value>| {
+            let surface = s.get("surfaces").get(name);
+            if truthy(surface.get("overridden")) {
+                setup.material_of_surface(surface.get("index"))
+            } else {
+                skin.map_or_else(|| own.clone(), |c| c.get("material").clone())
+            }
+        };
+        let thickest = skins.iter().reduce(|a, b| if field(b, "thickness") > field(a, "thickness") { b } else { a });
+        let sides = other(of(setup, "side", thickest));
+        let underside = other(of(setup, "bottom", skins.last()));
+        let holes = if outline.len() > 1 { Value::Arr(outline[1..].iter().map(|h| pts_value(h.clone())).collect()) } else { Value::Undefined };
+        let mut slab = Obj::new()
+            .set("storey", storey.clone())
+            .set("category", category)
+            .set("name", id)
+            .set("type", type_name)
+            .set("properties", props)
+            .set("material", material)
+            .set("outline", pts_value(outline[0].clone()))
+            .set("holes", holes)
+            .set("bottom", round3(top - thickness * M))
+            .set("thickness", round3(thickness * M))
+            .set("components", components);
+        if let Some(m) = sides {
+            slab = slab.set("sides", m);
+        }
+        if let Some(m) = underside {
+            slab = slab.set("underside", m);
+        }
+        slabs.push(Value::Obj(slab.0));
         // the corner its openings are measured from: the lowest-numbered vertex of its outline's first contour
         if let Some(first) = lowest_corner(s.get("outline")) {
             slab_at.push(SlabAt { guid: s.get("guid").clone(), slab: slabs.len() - 1, origin: first });

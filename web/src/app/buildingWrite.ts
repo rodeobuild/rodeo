@@ -10,8 +10,9 @@
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
+import { encodePng } from "@rodeo.build/codecs";
 import { faceCount } from "@rodeo.build/format";
-import { faceMaterial, type Body, type BodyLine, type BuildingModel, type DrawnGradient, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
+import { faceMaterial, type Body, type BodyLine, type BuildingModel, type DrawnGradient, type Placement, type Property, type PropertySets, type Rgb, type Slab, type Wall } from "@rodeo.build/vwx/building";
 import { cornersInBatches, cornersOfBatch, type CornerOut } from "@rodeo.build/vwx/buildingCorners";
 import { areasOf, boxUvsOf, firstAlike, framesOf, openingHoles, ownBodies, slabRing, ALIKE } from "@rodeo.build/building/writeShapes";
 import { addSpace } from "./space/make.ts";
@@ -101,20 +102,51 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       }
       return textureIndexes.get(material!) ?? undefined;
     };
-    // walls and floors that show a picture, by texture, each texture laid on them in one change
-    const textured = new Map<number, string[]>();
-    const showTexture = (id: string, material: number | undefined): void => {
-      const t = textureOf(material);
-      if (t !== undefined && id) (textured.get(t) ?? textured.set(t, []).get(t)!).push(id);
-    };
-    const layTextures = (): void => {
-      for (const [texture, ids] of textured)
+    // a wall or floor in a material with no picture shows its plain colour as a texture of that colour, so that its 2D plan
+    // keeps its class's fill; one whose category has a colour keeps that
+    const colourTextures = new Map<number, number | null>();
+    const colourTextureOf = (material: number | undefined): number | undefined => {
+      const m = material === undefined ? undefined : model.materials[material];
+      if (!m?.color) return undefined;
+      if (!colourTextures.has(material!)) {
+        const rgb = hexOf(m.color);
         try {
-          s.setObjectsTexture(ids, OVERALL, { texture });
+          colourTextures.set(material!, named(m.name, (n) => s.createColorTexture(n, rgb, COLOUR_TEXTURE_MM, { large: plainPng(256, rgb), small: plainPng(64, rgb) })));
         } catch {
+          colourTextures.set(material!, null);
           fail("textures");
         }
-      textured.clear();
+      }
+      return colourTextures.get(material!) ?? undefined;
+    };
+    const lookOf = (material: number | undefined, category: number): number | undefined => textureOf(material) ?? (model.categories[category]?.color ? undefined : colourTextureOf(material));
+    // walls and floors by what they show: each texture laid on them in one change, the whole objects first, then a floor's
+    // edges and underside where they show another
+    const textured = new Map<number, Map<number, string[]>>([OVERALL, UNDERSIDE, SIDES].map((part) => [part, new Map()]));
+    const showOn = (part: number, id: string, texture: number): void => {
+      const on = textured.get(part)!;
+      (on.get(texture) ?? on.set(texture, []).get(texture)!).push(id);
+    };
+    const showTexture = (id: string, e: Wall | Slab): void => {
+      const whole = lookOf(faceMaterial(e), e.category);
+      if (whole === undefined || !id) return;
+      showOn(OVERALL, id, whole);
+      if (!("outline" in e)) return;
+      for (const [part, material] of [[UNDERSIDE, e.underside], [SIDES, e.sides]] as const) {
+        const own = lookOf(material, e.category);
+        if (own !== undefined && own !== whole) showOn(part, id, own);
+      }
+    };
+    const layTextures = (): void => {
+      for (const [part, on] of textured) {
+        for (const [texture, ids] of on)
+          try {
+            s.setObjectsTexture(ids, part, { texture });
+          } catch {
+            fail("textures");
+          }
+        on.clear();
+      }
     };
 
     // a record format per property set, its fields every property any element gives it
@@ -169,7 +201,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       ids.forEach((id, j) => {
         if (!id) return fail("walls");
         carry(id, model.walls[list[j]].properties);
-        showTexture(id, faceMaterial(model.walls[list[j]]));
+        showTexture(id, model.walls[list[j]]);
         walls++;
       });
     }
@@ -183,7 +215,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         const [id] = s.extrudeObjects([outline], f.thickness);
         s.moveObjects3D([id], 0, 0, f.bottom - elevation(f.storey));
         carry(id, f.properties);
-        showTexture(id, faceMaterial(f));
+        showTexture(id, f);
         slabs++;
       } catch {
         fail("floors");
@@ -229,7 +261,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         for (const [dz, ids] of byFoot) if (dz) s.moveObjects3D(ids, 0, 0, dz);
         group.forEach((f, k) => {
           carry(solids[k], f.properties);
-          showTexture(solids[k], faceMaterial(f));
+          showTexture(solids[k], f);
         });
         slabs += group.length;
       } catch {
@@ -504,6 +536,11 @@ function linesAlike(a: readonly BodyLine[], b: readonly BodyLine[]): boolean {
 
 /** whole-object texture part (setObjectTexture) */
 const OVERALL = 3;
+/** an extrude's own texture parts for its bottom and its sides */
+const UNDERSIDE = 5;
+const SIDES = 6;
+/** how big one copy of a plain colour's texture is, mm: any size looks the same */
+const COLOUR_TEXTURE_MM = 1000;
 
 
 /** A property's value as its field holds it: areas in m² or square feet, volumes in m³ or cubic feet. */
@@ -629,14 +666,22 @@ function named<T>(name: string, make: (name: string) => T): T {
   }
 }
 
+/** A colour as #rrggbb. */
+const hexOf = (c: Rgb): string => `#${[c.r, c.g, c.b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+
+/** A plain colour's square picture, `side` pixels, for its texture's previews. */
+function plainPng(side: number, rgb: string): Uint8Array {
+  const pixel = [1, 3, 5].map((at) => parseInt(rgb.slice(at, at + 2), 16));
+  return encodePng(side, side, 3, new Uint8Array(3 * side * side).map((_, i) => pixel[i % 3]));
+}
+
 /** The drawing's colour index for each colour the model uses: its own where it has it exactly, else one added to its colours (one change for them all). */
 function exactColors(s: EditSession, model: BuildingModel): (c: Rgb) => number {
-  const hex = (c: Rgb): string => `#${[c.r, c.g, c.b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
   const used = new Set<string>();
-  for (const c of model.categories) if (c.color) used.add(hex(c.color));
-  for (const o of [...model.openings, ...model.objects]) for (const b of o.bodies) if (b.color) used.add(hex(b.color));
+  for (const c of model.categories) if (c.color) used.add(hexOf(c.color));
+  for (const o of [...model.openings, ...model.objects]) for (const b of o.bodies) if (b.color) used.add(hexOf(b.color));
   const css = [...used];
   const indices = css.length ? s.addColors(css) : [];
   const index = new Map(css.map((c, k) => [c, indices[k]]));
-  return (c) => index.get(hex(c)) ?? s.addColors([hex(c)])[0];
+  return (c) => index.get(hexOf(c)) ?? s.addColors([hexOf(c)])[0];
 }

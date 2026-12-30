@@ -17,6 +17,7 @@ use crate::building_geom::{fnum, pt_value, pts_value, swept_ring, truthy};
 use crate::building_openings::OPENING_NOT_CUT;
 use crate::building_setup::{arr, text_row, Setup};
 use crate::building_solid::{outward, solid_stage, split_mesh_surfaces, Parts, WELD_MM};
+use crate::slab_edges::slab_edges_stage;
 use crate::solid_operations::SolidOperations;
 use crate::building_slabs::stages_after_walls;
 use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
@@ -941,6 +942,10 @@ pub(crate) fn objects_stages(
         }
         placed_out = Some(placed);
         drafting_read = Some(drafting);
+    }
+    // archicadBuilding's floors that stop at stronger walls (slab_edges.rs), once the doors and windows are known
+    if drafting.as_ref().is_some_and(|d| d.packed) {
+        slab_edges_stage(setup, arr(attributes.get("layers")), walls_now, arr(construction.get("slabs")), &stage.walls, &stage.hosts, slabs, slab_at, &openings)?;
     }
     // archicadBuilding's solid element operations, after archicadObjects and before the drafting (building_solid.rs)
     if let Some(ops) = solid {

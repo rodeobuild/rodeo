@@ -1938,7 +1938,10 @@ export interface EditSession {
    * mostly are.
    */
   setObjectTexture(id: string, part: number, change: TexturePartChange): void;
-  /** setObjectTexture on each of `ids` in one change (a model import's walls and floors). */
+  /**
+   * setObjectTexture on each of `ids` in one change (a model import's walls and floors). The top, bottom or sides (part 4, 5 or
+   * 6) of an extrude, sweep or multiple extrude that has a texture is given a part of its own where it has none yet.
+   */
   setObjectsTexture(ids: readonly string[], part: number, change: TexturePartChange): void;
   /**
    * Gives an object an override texture part (one of texturePartChoices): a copy of its whole-object

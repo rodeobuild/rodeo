@@ -496,6 +496,50 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
 }
 
 {
+  // materials with no picture: a wall and a floor in one show its colour, as a texture of that colour, and a floor's edges
+  // and underside their own materials where it names them; in a category with a colour they keep that
+  const white = { r: 1, g: 1, b: 1 };
+  const outline = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
+  const plain = (color?: typeof white): BuildingModel => ({
+    name: "Colours",
+    units: "mm",
+    storeys: [{ name: "Ground", elevation: 0 }],
+    categories: [{ name: "Model", ...(color ? { color } : {}) }],
+    materials: [{ name: "White", color: white }, { name: "Oak", color: oak }, { name: "Grey", color: { r: 0.5, g: 0.5, b: 0.5 } }, { name: "Nothing" }],
+    walls: [0, 3].map((material) => ({ ...base, storey: 0, category: 0, start: { x: 0, y: 1000 * material }, end: { x: 4000, y: 1000 * material }, thickness: 200, bottom: 0, height: 2500, material })),
+    slabs: [
+      { ...base, storey: 0, category: 0, outline, bottom: -200, thickness: 200, material: 1, sides: 0, underside: 2 },
+      { ...base, storey: 0, category: 0, outline, bottom: 2500, thickness: 200, material: 1, sides: 1 },
+      { ...base, storey: 0, category: 0, outline, bottom: 5000, thickness: 200, material: 1, sides: 0 },
+    ],
+    openings: [],
+    objects: [],
+    drawing: [],
+    skipped: {},
+    notes: [],
+  });
+  const written = (m: BuildingModel) => {
+    const s = openVwx(blankDrawing("mm"));
+    const w = writeBuilding(s, m);
+    check(w.walls === 2 && w.slabs === 3 && !Object.keys(w.failed).length, `the walls and floors are made (${JSON.stringify(w)})`);
+    const doc = openVwx(s.doc.toBytes()).doc;
+    const textures = doc.resources().filter((r) => r.kind === "texture");
+    const nameOf = (index: number | undefined): string => textures.find((t) => t.index === index)?.name ?? "none";
+    const all = doc.layers().flatMap((l) => doc.objects(l.id)).filter((o) => !o.parentId);
+    const parts = (id: string): string => (doc.objectTextures(id) ?? []).map((p) => `${p.part} ${nameOf(p.texture)}`).join(", ") || "none";
+    return { doc, textures: textures.map((t) => t.name).sort().join(", "), walls: all.filter((o) => o.type === 68).map((o) => parts(o.id)), floors: all.filter((o) => o.type !== 68).map((o) => parts(o.id)), nameOf, wall: all.find((o) => o.type === 68)! };
+  };
+  const own = written(plain());
+  check(own.textures === "Grey, Oak, White", `one texture for each colour shown (${own.textures})`);
+  check(own.walls.join(" | ") === "3 White, 7 White, 8 White | none", `a wall shows its material's colour, one whose material has none nothing (${own.walls.join(" | ")})`);
+  check(own.floors.join(" | ") === "3 Oak, 5 Grey, 6 White | 3 Oak | 3 Oak, 6 White", `a floor shows its top's, and its underside and edges their own where they aren't its top's (${own.floors.join(" | ")})`);
+  const drawn = own.doc.model3dTree().objects.filter((o) => o.id === own.wall.id).flatMap((o) => o.pieces.map((p) => p.color));
+  check(drawn.length > 0 && drawn.every((c) => c === "#ffffff"), `3D draws the wall in the colour itself (${[...new Set(drawn)].join(", ")})`);
+  const coloured = written(plain(oak));
+  check(coloured.textures === "" && [...coloured.walls, ...coloured.floors].every((p) => p === "none" || p === "3 none"), `in a category with a colour they keep it (${[...coloured.walls, ...coloured.floors].join(" | ")})`);
+}
+
+{
   // drafting items with a drawing order (an Archicad model's, packages/vwx/src/drawOrder.ts) are written in that order across
   // classes: a fill of one class between two lines of another stays between them, where items with no order are
   // gathered by class (the two lines first, then the fill)

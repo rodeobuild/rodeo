@@ -32,7 +32,7 @@ fn list_for<'a, K: PartialEq, T>(map: &'a mut Vec<(K, Vec<T>)>, k: K) -> &'a mut
 }
 
 /// A point of a Value (x, y) as plan millimetres are read (the TypeScript's `p.x`, a missing coordinate NaN).
-fn xy(v: &Value) -> P {
+pub(crate) fn xy(v: &Value) -> P {
     P { x: field(v, "x"), y: field(v, "y") }
 }
 
@@ -76,7 +76,7 @@ fn opening_outline(op: &Value) -> Result<Option<Vec<Point3>>, String> {
 }
 
 /// A ring of [x, y] pairs as the TypeScript's `closed`: its points then its first again. A ring with no points throws there.
-fn closed(ring: &[P]) -> Result<Ring, String> {
+pub(crate) fn closed(ring: &[P]) -> Result<Ring, String> {
     let first = ring.first().ok_or_else(|| rodeo_format::wasm::to_typescript("a ring with no points"))?;
     let mut out: Ring = ring.iter().map(|p| [p.x, p.y]).collect();
     out.push([first.x, first.y]);
@@ -84,7 +84,7 @@ fn closed(ring: &[P]) -> Result<Ring, String> {
 }
 
 /// building.ts's open: a ring of [x, y] pairs as points, each rounded to a thousandth, its closing point dropped.
-fn open(ring: &[[f64; 2]]) -> Vec<P> {
+pub(crate) fn open(ring: &[[f64; 2]]) -> Vec<P> {
     let pts: Vec<P> = ring.iter().map(|q| P { x: round3(q[0]), y: round3(q[1]) }).collect();
     let n = pts.len();
     if n > 1 && pts[0].x == pts[n - 1].x && pts[0].y == pts[n - 1].y {
@@ -95,7 +95,7 @@ fn open(ring: &[[f64; 2]]) -> Vec<P> {
 }
 
 /// A list of points of a Value, as the TypeScript's `Pt[]` (each read by its x and y).
-fn points_of(v: &Value) -> Vec<P> {
+pub(crate) fn points_of(v: &Value) -> Vec<P> {
     arr(v).iter().map(xy).collect()
 }
 

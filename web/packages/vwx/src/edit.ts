@@ -2445,6 +2445,8 @@ export class Session implements EditSession {
       const current = dict && holdsParts(dict.data) ? readTextureParts(dict.data, r.type).find((x) => x.part === part) : undefined;
       const own = defaultMapping(this.doc, r, current, change);
       if (dict && holdsParts(dict.data)) {
+        // the top, bottom or sides of an extrude, sweep or multiple extrude that has no part of its own there yet gets one
+        if (!current && OVERRIDE_TYPES.has(r.type) && OVERRIDE_PARTS.includes(part)) p.set(dict.index, addTexturePartTo(p.cur(dict.index), part));
         if (!writeTexturePart(p.mut(dict.index), part, own)) throw new Error(`this object has no texture part ${part}`);
       } else {
         if (part !== OVERALL) throw new Error("an object without texture parts takes a texture on the whole object");

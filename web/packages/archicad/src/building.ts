@@ -59,6 +59,7 @@ import type { AutotextSource } from "./pln.ts";
 import type { DrawnPictures, PicturePen } from "./drawingPictures.ts";
 import type { ScheduleTable } from "./schedules.ts";
 import type { SolidOperation } from "./solidOperations.ts";
+import { wallStrips, type EdgeWall } from "./slabEdges.ts";
 import { wallJoints, type JointCut, type JointWall } from "./wallJoints.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -801,18 +802,29 @@ export function archicadSlabs(r: ArchicadRead, setup: ArchicadSetup): SlabStage 
       continue;
     }
     const top = elevation(storey) + s.top * M;
+    const components = componentsOf(s.structure, s.composite);
+    const own = s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined;
+    const material = s.surfaces.top.overridden ? materialOfSurface(s.surfaces.top.index) : own;
+    // its edges and underside: their own surface where it overrides, else its building material's (a composite's thickest
+    // skin's for the edges, its lowest skin's for the underside), given where they show another than its top
+    const face = faceMaterial({ material, components });
+    const other = (m: number | undefined): number | undefined => (m === face ? undefined : m);
+    const sides = other(s.surfaces.side?.overridden ? materialOfSurface(s.surfaces.side.index) : components ? components.reduce((a, b) => (b.thickness > a.thickness ? b : a)).material : own);
+    const underside = other(s.surfaces.bottom.overridden ? materialOfSurface(s.surfaces.bottom.index) : components ? components[components.length - 1].material : own);
     slabs.push({
       storey,
       category: categoryOf(s.layer),
       name: s.id,
       type: typeOf(s.structure, s.buildingMaterial, s.composite),
       properties: { "Archicad Slab": [text("Element ID", s.id), length("Thickness", s.thickness), length("Top", s.top), area("Area", outline)], ...classified(s.guid) },
-      material: s.surfaces.top.overridden ? materialOfSurface(s.surfaces.top.index) : s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined,
+      material,
       outline: outline[0],
       holes: outline.length > 1 ? outline.slice(1) : undefined,
       bottom: round(top - s.thickness * M),
       thickness: round(s.thickness * M),
-      components: componentsOf(s.structure, s.composite),
+      components,
+      ...(sides !== undefined ? { sides } : {}),
+      ...(underside !== undefined ? { underside } : {}),
     });
     const ids = s.outline.vertexIds[0] ?? [];
     const first = s.outline.contours[0][ids.length ? ids.indexOf(Math.min(...ids)) : 0];
@@ -947,6 +959,83 @@ export function archicadOpenings(
     });
   }
   return roofCutters;
+}
+
+/** A floor's piece smaller than this (mm²) is what rounding leaves of one, and is dropped. */
+const CRUMB = 100;
+
+/**
+ * The floors' edges in the walls' faces, after archicadObjects (whose doors and windows leave a wall open) and before the
+ * solid element operations: a floor all of whose skins have a lower intersection priority than the wall's stops at them where
+ * it runs out in the wall's face, as Archicad draws it (slabEdges.ts), and the wall's face shows whole. The slabs are cut in
+ * place. A floor with a skin as strong as the wall's keeps its edge, and so does one the wall would leave nothing of, and
+ * what an opening cut off a floor.
+ */
+export function archicadSlabEdges(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  walls: readonly Wall[],
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  slabs: Slab[],
+  slabAt: SlabStage["slabAt"],
+  openings: readonly Opening[],
+): void {
+  const { buildingMaterials, composites, categories } = setup;
+  const c = r.construction;
+  const groups = new Map(r.attributes.layers.map((l) => [l.index, l.intersectionGroup]));
+  const priorityOf = (index: number): number => buildingMaterials.get(index)?.priority ?? 0;
+  const gaps = new Map<number, EdgeWall["gaps"][number][]>();
+  const openAt = (k: number, along: readonly number[], bottom: number, top: number): void => {
+    (gaps.get(k) ?? gaps.set(k, []).get(k)!).push({ from: Math.min(...along), to: Math.max(...along), bottom, top });
+  };
+  for (const o of openings) {
+    if (o.wall === undefined || !walls[o.wall]) continue;
+    const w = walls[o.wall];
+    const u = unitAlong(w);
+    const at = (o.at.x - w.start.x) * u.x + (o.at.y - w.start.y) * u.y;
+    openAt(o.wall, [at - o.width / 2, at + o.width / 2], o.sill, o.sill + o.height);
+  }
+  walls.forEach((w, k) => {
+    for (const hole of w.cutOuts ?? []) {
+      const ys = hole.map((p) => p.y);
+      openAt(k, hole.map((p) => p.x), w.bottom + Math.min(...ys), w.bottom + Math.max(...ys));
+    }
+  });
+  const standing: EdgeWall[] = [];
+  for (const w of c.walls) {
+    const k = hosts.get(w.guid)?.wall;
+    const wall = k === undefined ? undefined : walls[k];
+    // (a wall that starts hidden would leave its floors short with nothing there to see)
+    if (!wall || categories[wall.category]?.hidden) continue;
+    const { start, end, thickness, bottom, height, ends } = wall;
+    const skins =
+      w.structure === "composite" ? (composites.get(w.composite)?.skins ?? []).map((s) => ({ priority: priorityOf(s.buildingMaterial), thickness: s.thickness * M })) : [{ priority: priorityOf(w.buildingMaterial), thickness }];
+    // a composite's skins are kept from the wall's outside face
+    if (w.faces.outside < w.faces.insideBegin) skins.reverse();
+    standing.push({ start, end, thickness, bottom, top: bottom + height, ends, group: groups.get(w.layer) ?? 0, skins, gaps: gaps.get(k!) ?? [] });
+  }
+  for (const s of c.slabs) {
+    const k = slabAt.get(s.guid)?.slab;
+    if (k === undefined) continue;
+    const slab = slabs[k];
+    const skins = s.structure === "composite" ? (composites.get(s.composite)?.skins ?? []) : [s];
+    const priority = skins.reduce((most, x) => Math.max(most, priorityOf(x.buildingMaterial)), 0);
+    const strips = wallStrips({ outline: slab.outline, holes: slab.holes ?? [], bottom: slab.bottom, top: slab.bottom + slab.thickness, group: groups.get(s.layer) ?? 0, priority }, standing);
+    if (!strips.length) continue;
+    let left: MultiPolygon;
+    try {
+      left = polygonClipping.difference([closed(slab.outline), ...(slab.holes ?? []).map(closed)], ...strips.map((ring): ClipPolygon => [closed(ring)]));
+    } catch {
+      continue;
+    }
+    const pieces = left.map((poly) => poly.map((ring) => cleanRing(open(ring)))).filter((poly) => poly[0].length >= 3 && Math.abs(area2(poly[0])) > 2 * CRUMB);
+    // cut in two, it is two slabs
+    pieces.forEach((poly, j) => {
+      const piece = { ...slab, outline: poly[0], holes: poly.length > 1 ? poly.slice(1) : undefined };
+      if (j === 0) slabs[k] = piece;
+      else slabs.push(piece);
+    });
+  }
 }
 
 /**
@@ -2954,6 +3043,7 @@ export function archicadDrafting(
   const textures: TextureImage[] = [];
   if (textureImages?.size) {
     const drawn = new Set<number | undefined>([...walls, ...slabs].map(faceMaterial));
+    for (const s of slabs) drawn.add(s.sides).add(s.underside);
     for (const o of [...openings, ...objects]) for (const b of o.bodies) drawn.add(b.material);
     const imageAt = new Map<string, number>();
     for (const m of drawn) {
@@ -3127,6 +3217,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   // ---- doors, windows, skylights, objects, lamps: archicadObjects (its GDL runs, placed bodies and the holes cut in walls)
   const lp = r.libparts;
   const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = archicadObjects(r, setup, objects, draw, outlineAttrs, hosts, moduleCopyWalls, stairsDrawn, lights);
+
+  // ---- the floors that stop at stronger walls: archicadSlabEdges (once the walls' doors and windows are known)
+  archicadSlabEdges(r, setup, walls, hosts, slabs, slabAt, openings);
 
   // ---- solid element operations: archicadSolidOperations (one element cut by another, once every element is made)
   archicadSolidOperations(r, setup, { walls, slabs, objects, openings }, hosts, slabAt);

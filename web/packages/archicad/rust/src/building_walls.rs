@@ -276,6 +276,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         462 => walls_from_file_probe(input)?,
         463 => walls_phase_probe(input)?,
         464 => walls_from_file_chain(input, 9, true, true)?,
+        466 => crate::slab_edges::probe(input)?,
         _ => return Err(format!("no operation {op}")),
     })
 }

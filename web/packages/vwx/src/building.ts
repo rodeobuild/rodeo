@@ -131,6 +131,9 @@ export interface Slab extends Element {
   bottom: number;
   thickness: number;
   components?: Component[];
+  /** the materials its edges and its underside show, where they aren't its top's (faceMaterial) */
+  sides?: number;
+  underside?: number;
 }
 
 /** A body: its faces flat (x, y, z corner triples in mm, absolute z; `xyz` and `starts` as format's FlatFaces). */
