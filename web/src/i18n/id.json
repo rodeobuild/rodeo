@@ -26243,5 +26243,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "Dinding bertemu di sudut seperti cara Archicad menyambungnya, dan berhenti di bawah balok miring di tempat Archicad memotongnya.",
   "Stairs show only the parts they are built from.": "Tangga hanya menampilkan bagian yang menyusunnya.",
   "Curtain walls and skylights have their frames and bars in place.": "Dinding tirai dan jendela atap memiliki bingkai dan jeruji di tempatnya.",
-  "What the renovation filter hides stays hidden.": "Yang disembunyikan filter renovasi tetap tersembunyi."
+  "What the renovation filter hides stays hidden.": "Yang disembunyikan filter renovasi tetap tersembunyi.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "Lemari dapur dan komponen yang disimpan proyek di pustakanya sendiri kini digambar.",
+  "Copies of an object each face the way they were placed.": "Setiap salinan objek menghadap ke arah saat ditempatkan."
 }

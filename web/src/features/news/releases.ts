@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-29T12:05:00Z",
+    "2026-12-30T12:02:00Z",
     "vectorworks-saves-closer",
     "Saves closer to Vectorworks' own",
     `Drawings saved as Vectorworks files keep their parts the way Vectorworks writes them.
@@ -33,7 +33,7 @@ export const RELEASES: readonly Release[] = [
     "walls",
   ),
   release(
-    "2026-12-29T12:04:00Z",
+    "2026-12-30T12:01:00Z",
     "vectorworks-2021-text",
     "Text in Vectorworks 2021 files",
     `Text in drawings saved by Vectorworks 2021 shows at its real size. It was too small to see.
@@ -41,12 +41,14 @@ export const RELEASES: readonly Release[] = [
     "filecheck",
   ),
   release(
-    "2026-12-29T12:03:00Z",
+    "2026-12-30T12:00:00Z",
     "archicad-corners-and-stairs",
     "Archicad corners and stairs",
     `Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.
 - Stairs show only the parts they are built from.
 - Curtain walls and skylights have their frames and bars in place.
+- Kitchen cabinets and the parts a project keeps in its own library are drawn.
+- Copies of an object each face the way they were placed.
 - What the renovation filter hides stays hidden.`,
     "building",
   ),

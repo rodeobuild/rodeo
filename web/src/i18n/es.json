@@ -26104,5 +26104,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "Los muros se encuentran en las esquinas como los une Archicad y terminan bajo una viga inclinada donde Archicad los corta.",
   "Stairs show only the parts they are built from.": "Las escaleras muestran solo las partes con las que están construidas.",
   "Curtain walls and skylights have their frames and bars in place.": "Los muros cortina y las claraboyas tienen sus marcos y barras en su sitio.",
-  "What the renovation filter hides stays hidden.": "Lo que oculta el filtro de renovación sigue oculto."
+  "What the renovation filter hides stays hidden.": "Lo que oculta el filtro de renovación sigue oculto.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "Se dibujan los muebles de cocina y las piezas que un proyecto guarda en su propia biblioteca.",
+  "Copies of an object each face the way they were placed.": "Cada copia de un objeto mira hacia donde se colocó."
 }

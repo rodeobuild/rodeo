@@ -26082,5 +26082,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "벽은 모서리에서 Archicad가 잇는 방식대로 만나고, 경사진 보 아래에서는 Archicad가 자르는 곳에서 멈춥니다.",
   "Stairs show only the parts they are built from.": "계단은 실제로 이루는 부분만 보여 줍니다.",
   "Curtain walls and skylights have their frames and bars in place.": "커튼월과 천창의 프레임과 살이 제자리에 있습니다.",
-  "What the renovation filter hides stays hidden.": "리노베이션 필터가 숨긴 것은 숨겨진 채로 있습니다."
+  "What the renovation filter hides stays hidden.": "리노베이션 필터가 숨긴 것은 숨겨진 채로 있습니다.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "주방 캐비닛과 프로젝트 자체 라이브러리에 있는 부품이 그려집니다.",
+  "Copies of an object each face the way they were placed.": "객체의 사본은 각각 배치된 방향을 향합니다."
 }

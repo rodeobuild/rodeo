@@ -26075,5 +26075,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "壁の角はArchicadの結合どおりにつながり、傾いた梁の下ではArchicadが切る位置で止まります。",
   "Stairs show only the parts they are built from.": "階段は実際に組まれている部分だけを表示します。",
   "Curtain walls and skylights have their frames and bars in place.": "カーテンウォールと天窓の枠と桟が正しい位置に入ります。",
-  "What the renovation filter hides stays hidden.": "リノベーションフィルタで隠したものは隠れたままです。"
+  "What the renovation filter hides stays hidden.": "リノベーションフィルタで隠したものは隠れたままです。",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "キッチンキャビネットと、プロジェクト独自のライブラリにある部品が描画されます。",
+  "Copies of an object each face the way they were placed.": "オブジェクトのコピーは、それぞれ配置したときの向きになります。"
 }

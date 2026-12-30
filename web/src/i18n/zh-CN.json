@@ -26011,5 +26011,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "墙体在转角处按 Archicad 的方式相接，并在斜梁下方 Archicad 切断的位置结束。",
   "Stairs show only the parts they are built from.": "楼梯只显示实际组成它的部分。",
   "Curtain walls and skylights have their frames and bars in place.": "幕墙和天窗的框架和分格条都在正确的位置。",
-  "What the renovation filter hides stays hidden.": "改造筛选器隐藏的内容会保持隐藏。"
+  "What the renovation filter hides stays hidden.": "改造筛选器隐藏的内容会保持隐藏。",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "橱柜以及项目自带图库中的构件都会绘制出来。",
+  "Copies of an object each face the way they were placed.": "对象的每个副本都朝向放置时的方向。"
 }

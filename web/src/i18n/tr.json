@@ -26088,5 +26088,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "Duvarlar köşelerde Archicad'in birleştirdiği gibi buluşuyor ve eğimli kirişin altında Archicad'in kestiği yerde bitiyor.",
   "Stairs show only the parts they are built from.": "Merdivenler yalnızca yapıldıkları parçaları gösteriyor.",
   "Curtain walls and skylights have their frames and bars in place.": "Giydirme cephelerin ve çatı pencerelerinin çerçeve ve çıtaları yerinde.",
-  "What the renovation filter hides stays hidden.": "Yenileme filtresinin gizlediği şeyler gizli kalıyor."
+  "What the renovation filter hides stays hidden.": "Yenileme filtresinin gizlediği şeyler gizli kalıyor.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "Mutfak dolapları ve projenin kendi kütüphanesinde tuttuğu parçalar çizilir.",
+  "Copies of an object each face the way they were placed.": "Bir nesnenin her kopyası yerleştirildiği yöne bakar."
 }

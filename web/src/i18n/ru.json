@@ -25932,5 +25932,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "Стены сходятся в углах так, как их соединяет Archicad, и заканчиваются под наклонной балкой там, где их обрезает Archicad.",
   "Stairs show only the parts they are built from.": "Лестницы показывают только те части, из которых они собраны.",
   "Curtain walls and skylights have their frames and bars in place.": "У навесных стен и мансардных окон рамы и переплёты на своих местах.",
-  "What the renovation filter hides stays hidden.": "То, что скрывает фильтр реконструкции, остаётся скрытым."
+  "What the renovation filter hides stays hidden.": "То, что скрывает фильтр реконструкции, остаётся скрытым.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "Кухонные шкафы и детали из собственной библиотеки проекта отображаются.",
+  "Copies of an object each face the way they were placed.": "Каждая копия объекта повёрнута так, как её разместили."
 }

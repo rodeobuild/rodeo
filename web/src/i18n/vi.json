@@ -26237,5 +26237,7 @@
   "Walls meet at corners the way Archicad joins them, and stop under a sloping beam where Archicad cuts them.": "Tường gặp nhau ở góc theo cách Archicad nối, và dừng dưới dầm nghiêng tại chỗ Archicad cắt.",
   "Stairs show only the parts they are built from.": "Cầu thang chỉ hiện những phần cấu tạo nên nó.",
   "Curtain walls and skylights have their frames and bars in place.": "Tường kính và cửa sổ mái có khung và thanh đúng chỗ.",
-  "What the renovation filter hides stays hidden.": "Những gì bộ lọc cải tạo ẩn đi vẫn được ẩn."
+  "What the renovation filter hides stays hidden.": "Những gì bộ lọc cải tạo ẩn đi vẫn được ẩn.",
+  "Kitchen cabinets and the parts a project keeps in its own library are drawn.": "Tủ bếp và các bộ phận mà dự án lưu trong thư viện riêng đều được vẽ.",
+  "Copies of an object each face the way they were placed.": "Mỗi bản sao của một đối tượng quay về hướng nó được đặt."
 }
