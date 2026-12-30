@@ -1,12 +1,15 @@
 // Checks that a class's changed look remakes the 3D meshes it is drawn on, and only those (model3d.ts, keptAfter): on each
 // drawing every class (the first 12) gets another fill colour, opacity and texture in turn, alone and with an object moved in
 // the same step, and a worksheet is made and typed in (which must keep every mesh), and after each the meshes the drawing has are compared, value for value, with those built from nothing.
-// It says how many meshes were kept. Not covered: a group with its class's texture, which only another program makes. Drawings: given as arguments (.vwx). Run from web/:
-//   npx tsx packages/vwx/src/model3dClasses.check.ts <file.vwx> …
+// It says how many meshes were kept. Not covered: a group with its class's texture, which only another program makes. Drawings: a small one it
+// makes, and any given as arguments (.vwx). Run from web/:
+//   npx tsx packages/vwx/src/model3dClasses.check.ts [file.vwx …]
 
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { openVwx } from "./index.ts";
+import { openVwx, type EditSession } from "./index.ts";
+import { blankDrawing } from "./blank.ts";
+import { whitePng } from "./builtins.ts";
 import { buildModel3d } from "./model3d.ts";
 import type { Model } from "./model.ts";
 import type { Mesh3D } from "./types.ts";
@@ -24,11 +27,32 @@ const same = (a: unknown, b: unknown): boolean => {
   return x.length === y.length && x.every(([k, v]) => same(v, (b as Record<string, unknown>)[k]));
 };
 
-for (const [n, file] of process.argv.slice(2).entries()) {
-  let s;
+/** Three classes, each giving the fill and texture of a cube of its own and of one in a symbol placed twice, and a cube of no class's look. */
+function own(): EditSession {
+  const s = openVwx(blankDrawing("mm"));
+  const layer = s.doc.layers().find((l) => l.kind === "design")!.id;
+  const cube = (x: number): number[][] => {
+    const at = (i: number): number[] => [x + (i & 1) * 500, ((i >> 1) & 1) * 500, ((i >> 2) & 1) * 500];
+    return [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].map((f) => f.flatMap(at));
+  };
+  s.createColorTexture("Check red", "#cc2200", 1000, { large: whitePng(256, 256), small: whitePng(64, 64) });
+  const classes = ["A", "B", "C"].map((name) => s.createClass(`Check ${name}`));
+  classes.forEach((c, i) => {
+    const [solid, part] = s.addMeshes(layer, [cube(i * 1000), cube(i * 1000 + 5000)], c);
+    s.setAttributesByClass([solid!, part!], ["fill", "opacity"], true);
+    s.createSymbol([part!], `Check ${i}`);
+  });
+  s.addMeshes(layer, [cube(9000)]);
+  return s;
+}
+
+const files = process.argv.slice(2);
+for (const [n, file] of [null, ...files].entries()) {
+  let s: EditSession;
   try {
-    s = openVwx(new Uint8Array(readFileSync(file)), basename(file));
-  } catch {
+    s = file === null ? own() : openVwx(new Uint8Array(readFileSync(file)), basename(file));
+  } catch (e) {
+    if (file === null) throw e;
     continue;
   }
   const doc = s.doc as Model;
