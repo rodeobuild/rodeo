@@ -4031,8 +4031,9 @@ export class App {
 
   /**
    * A box drawn over the 3D view selects what 2D's Rectangle would: the objects wholly inside it, or the ones it touches
-   * when it was drawn leftwards, on the layers the 2D select picks from and not locked or kept out by their class. As in
-   * 2D, the hits are on one layer: the first of the pick order that has any becomes active, and Shift adds to them.
+   * when it was drawn leftwards, on the layers the 2D select picks from and not locked or kept out by their class. The
+   * storeys and stage of a model are on layers of their own, so it takes from all of them; the active layer changes only
+   * when nothing caught is on it. Shift adds to what is selected.
    */
   private box3d(box: ScreenBox, crossing: boolean, additive: boolean): void {
     const doc = store.session?.doc;
@@ -4047,11 +4048,14 @@ export class App {
       if (!additive) setSelection([]);
       return;
     }
+    if (additive && store.selection.size > 0) {
+      setSelection([...store.selection, ...hits]);
+      return;
+    }
     const layer = this.scene.pickableLayers(active).find((l) => hits.some((id) => doc.object(id)?.layerId === l)) ?? active;
     // the layer changes first: choosing a layer prunes the selection to it, so the hits are set after
     if (layer !== store.activeLayerId) setActiveLayer(layer);
-    const picked = hits.filter((id) => doc.object(id)?.layerId === layer);
-    setSelection(additive ? [...store.selection, ...picked] : picked);
+    setSelection(hits);
   }
 
   /**
@@ -4071,7 +4075,7 @@ export class App {
     this.drawingMenu(clientX, clientY, target?.id ?? null);
   }
 
-  /** A click in the 3D view selects the object, making its layer active. */
+  /** A click in the 3D view selects the object, making its layer active; Shift adds it to the selection. */
   private pick3d(id: string | null, additive: boolean): void {
     const doc = store.session?.doc;
     // a locked object can't be picked in 3D either (View > Lock Selection): a click on it picks nothing
@@ -4081,7 +4085,8 @@ export class App {
       if (!additive) setSelection([]);
       return;
     }
-    if (obj.layerId !== store.activeLayerId) setActiveLayer(obj.layerId);
+    // choosing a layer lets go of what's selected on the others, so a Shift-click that adds leaves it
+    if (obj.layerId !== store.activeLayerId && !(additive && store.selection.size > 0)) setActiveLayer(obj.layerId);
     const next = new Set(additive ? store.selection : []);
     if (additive && next.has(obj.id)) next.delete(obj.id);
     else next.add(obj.id);

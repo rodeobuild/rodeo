@@ -393,8 +393,12 @@ export class SelectTool extends BaseTool {
 
     let top: string | null = null;
     if (hit) {
-      if (hit.layerId !== store.activeLayerId) setActiveLayer(hit.layerId);
       const path = p.mod && !isDerivedId(hit.id) ? groupPath(doc, hit) : null;
+      // choosing a layer lets go of what's selected on the others, so a Shift-click that adds to a selection leaves it,
+      // and so does a press on a selected object, which may drag them all (a click alone chooses it, on release)
+      const picked = path?.length ? null : scene.pickedUnitOf(hit, store.editGroupId);
+      const keeps = picked !== null && (store.selection.has(picked) || (p.shift && store.selection.size > 0));
+      if (hit.layerId !== store.activeLayerId && !keeps) setActiveLayer(hit.layerId);
       if (path && path.length > 0) {
         // Cmd+click: straight to the object, editing inside its innermost group
         const inner = path[path.length - 1];
@@ -580,7 +584,11 @@ export class SelectTool extends BaseTool {
     if (mode === "press" && this.pressedTop !== null && this.pressedWasSelected) {
       const top = this.pressedTop;
       if (p.shift) setSelection([...store.selection].filter((id) => id !== top));
-      else setSelection([top]);
+      else {
+        const layerId = store.session?.doc.object(top)?.layerId;
+        if (layerId && layerId !== store.activeLayerId) setActiveLayer(layerId);
+        setSelection([top]);
+      }
     }
     const settings = this.openOnRelease;
     this.openOnRelease = null;
@@ -684,10 +692,9 @@ export class SelectTool extends BaseTool {
   /** The selection's bounds in the plan's coordinates: along the screen in a rotated plan, else the drawing's. */
   private planBounds(): BBox | null {
     const { scene, view } = this.env;
-    const layerId = store.activeLayerId;
-    if (view.rotation === 0 || !layerId) return selectionBounds(scene);
+    if (view.rotation === 0) return selectionBounds(scene);
     let box: BBox | null = null;
-    for (const e of selectionEntries(scene)) box = unionBBox(box, boundsInFrame(scene, layerId, e.id, (q) => view.toPlan(q)));
+    for (const e of selectionEntries(scene)) box = unionBBox(box, boundsInFrame(scene, e.layerId, e.id, (q) => view.toPlan(q)));
     return box;
   }
 
@@ -886,18 +893,25 @@ export class SelectTool extends BaseTool {
   /**
    * Selects what a marquee catches on the active layer (inside the group being edited, if any).
    * When it catches nothing there, the topmost visible layer it does catch something on becomes
-   * active instead.
+   * active instead; with Shift and a selection to add to, the active layer stays and that layer's
+   * objects are added.
    */
   private marqueeSelect(shift: boolean, hitsOn: (layerId: string, scope: string | null) => string[]): void {
     const scope = store.editGroupId;
     for (const layerId of pickLayers(this.env.scene)) {
       const hits = hitsOn(layerId, layerId === store.activeLayerId ? scope : null);
       if (hits.length === 0) continue;
+      if (shift && store.selection.size > 0) {
+        // a layer whose hits are all selected has nothing to add: the next one down may
+        if (hits.every((id) => store.selection.has(id))) continue;
+        setSelection([...store.selection, ...hits]);
+        return;
+      }
       if (layerId !== store.activeLayerId) {
         setActiveLayer(layerId);
         setSelection(hits);
       } else {
-        setSelection(shift ? [...store.selection, ...hits] : hits);
+        setSelection(hits);
       }
       return;
     }

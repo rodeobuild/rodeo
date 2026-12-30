@@ -78,21 +78,23 @@ export { setSelection };
 
 /**
  * True when `id` is a direct child of group `scope` (or top-level when scope is null), or a door,
- * window or symbol set in a wall that is (as a click picks it out, Scene.pickedUnitOf).
+ * window or symbol set in a wall that is (as a click picks it out, Scene.pickedUnitOf), on the active
+ * layer or, with `anyLayer`, on any.
  */
-function inScope(doc: VwxDocument, id: string, scope: string | null): boolean {
+function inScope(doc: VwxDocument, id: string, scope: string | null, anyLayer: boolean): boolean {
   const o = doc.object(id);
-  if (!o || o.layerId !== store.activeLayerId) return false;
+  if (!o || (!anyLayer && o.layerId !== store.activeLayerId)) return false;
   if (o.parentId === scope) return true;
   const wall = o.parentId ? doc.object(o.parentId) : null;
   return (o.type === PLUGIN_TYPE || o.type === SYMBOL_TYPE) && wall?.type === WALL_TYPE && wall.parentId === scope;
 }
 
 /**
- * Keeps only ids that still exist on the active layer, inside the group being
- * edited. Leaves the group when it is gone. Emits when something was dropped.
+ * Keeps only ids that still exist inside the group being edited, on the active layer; with `anyLayer`, top-level
+ * ones on the other layers too (Shift adds those without changing the active layer). Leaves the group when it is
+ * gone. Emits when something was dropped.
  */
-export function pruneSelection(): void {
+export function pruneSelection(anyLayer = false): void {
   const doc = store.session?.doc;
   if (!doc) {
     store.editGroupId = null;
@@ -101,7 +103,7 @@ export function pruneSelection(): void {
   }
   const g = store.editGroupId ? doc.object(store.editGroupId) : null;
   if (store.editGroupId && (!g || g.layerId !== store.activeLayerId)) store.editGroupId = null;
-  const kept = [...store.selection].filter((id) => inScope(doc, id, store.editGroupId));
+  const kept = [...store.selection].filter((id) => inScope(doc, id, store.editGroupId, anyLayer && store.editGroupId === null && !store.symbolEdit));
   if (kept.length !== store.selection.size) setSelection(kept);
 }
 
@@ -262,7 +264,7 @@ export function reconcile(): void {
     const fallback = classes.find((c) => c.name === "None") ?? classes[0];
     store.activeClassIndex = fallback ? fallback.index : 0;
   }
-  pruneSelection();
+  pruneSelection(true);
 }
 
 // ---- selection ------------------------------------------------------------
@@ -291,13 +293,28 @@ export function invertSelection(scene: Scene): void {
   );
 }
 
-/** Each selected object with the bounds of its whole subtree; objects without geometry are left out. */
-export function selectionEntries(scene: Scene): { readonly id: string; readonly box: BBox }[] {
-  const layerId = store.activeLayerId;
-  if (!layerId) return [];
-  const out: { readonly id: string; readonly box: BBox }[] = [];
-  for (const e of scene.topLevelEntries(layerId, store.editGroupId)) {
-    if (e.bbox && store.selection.has(e.id)) out.push({ id: e.id, box: e.bbox });
+/** The layers the selection is on, the active one first: found once per selection and revision, as this is read on every paint. */
+let selectionOn: { readonly sel: ReadonlySet<string>; readonly doc: VwxDocument; readonly rev: number; readonly active: string | null; readonly layers: readonly string[] } | null = null;
+function selectionLayers(doc: VwxDocument): readonly string[] {
+  const { selection: sel, activeLayerId: active } = store;
+  const rev = doc.revision();
+  if (selectionOn && selectionOn.sel === sel && selectionOn.doc === doc && selectionOn.rev === rev && selectionOn.active === active) return selectionOn.layers;
+  const on = new Set<string>(active ? [active] : []);
+  if (store.editGroupId === null) for (const id of sel) on.add(doc.object(id)?.layerId ?? active ?? "");
+  on.delete("");
+  selectionOn = { sel, doc, rev, active, layers: [...on] };
+  return selectionOn.layers;
+}
+
+/** Each selected object with its layer and the bounds of its whole subtree; objects without geometry are left out. */
+export function selectionEntries(scene: Scene): { readonly id: string; readonly layerId: string; readonly box: BBox }[] {
+  const doc = store.session?.doc;
+  if (!doc || !store.activeLayerId || store.selection.size === 0) return [];
+  const out: { readonly id: string; readonly layerId: string; readonly box: BBox }[] = [];
+  for (const layerId of selectionLayers(doc)) {
+    for (const e of scene.topLevelEntries(layerId, store.editGroupId)) {
+      if (e.bbox && store.selection.has(e.id)) out.push({ id: e.id, layerId, box: e.bbox });
+    }
   }
   return out;
 }
@@ -480,11 +497,22 @@ export function duplicateSelection(view: View): void {
 
 // ---- objects --------------------------------------------------------------
 
-/** Groups the selection (two or more objects in one container) and selects the group. */
+/**
+ * Groups the selection (two or more objects in one container) and selects the group. Objects on several layers are
+ * grouped on the active one, as in Vectorworks: the others move to it, as high above it as they were above their own.
+ */
 export function groupSelection(): void {
   const ids = [...store.selection];
   if (ids.length < 2) return;
-  const r = attempt("Group", (s) => s.groupObjects(ids));
+  const doc = store.session?.doc;
+  const layerId = store.activeLayerId;
+  const off = store.editGroupId === null && layerId ? ids.filter((id) => doc?.object(id)?.layerId !== layerId) : [];
+  const r = attempt("Group", (s) =>
+    s.batch(() => {
+      if (off.length) s.setObjectLayer(off, layerId!);
+      return s.groupObjects(ids);
+    }),
+  );
   if (r) setSelection([r.value]);
 }
 

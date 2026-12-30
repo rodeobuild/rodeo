@@ -68,7 +68,7 @@ While a drawing tool is chosen, and always in the SketchUp look, the 2D objects 
 
 Orbit, pan and zoom to the cursor; click a face to select its object. The selection shows highlighted in the 3D view, objects in groups as they are in plan (see [Render modes](#render-modes)). Double-click a point to orbit about it.
 
-Shift-drag over the view draws a box that selects what the 2D rectangle would: the objects lying wholly inside it, or, dragged from right to left, the ones it touches. Shift adds to the selection, and a click on empty space clears it. A box takes objects hidden behind others too, as Vectorworks does, but not objects on hidden or locked layers or classes. Right-click an object for its menu; a right-drag pans and opens no menu.
+Shift-drag over the view draws a box that selects what the 2D rectangle would: the objects lying wholly inside it, or, dragged from right to left, the ones it touches. Shift adds to the selection, and a click on empty space clears it. A box takes objects on every layer you can select on, and those hidden behind others, but not objects on hidden or locked layers or classes. Right-click an object for its menu; a right-drag pans and opens no menu.
 
 In the [Vectorworks](workspace.md#work-like) look a plain drag draws the box, and Ctrl (Cmd on a Mac) with the middle button orbits.
 

@@ -6,7 +6,7 @@ This page covers selecting objects, moving and reshaping them, cutting, copying 
 
 ### Clicking and marquee selection
 
-Click any object on a visible layer to select it (its layer becomes active), or shift-click.
+Click any object on a visible layer to select it (its layer becomes active). Shift-click adds an object to the selection or takes it out, on any visible layer, and the active layer stays as it is.
 
 Select with a box: drag it rightwards for what is inside, leftwards for what it touches. You can also select with a polygon clicked point by point or a freehand lasso (the Selection tool's Marquee modes): what is inside, or with Option what it touches.
 
@@ -138,7 +138,7 @@ One undo step; the copies are selected.
 
 ### Group and ungroup
 
-Group and ungroup are in the Modify menu. Group bounds are updated when their contents change.
+Group and ungroup are in the Modify menu. Objects on several layers are grouped on the active one. Group bounds are updated when their contents change.
 
 ### Editing inside a group
 

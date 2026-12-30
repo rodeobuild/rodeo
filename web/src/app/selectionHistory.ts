@@ -39,9 +39,9 @@ function previous(): { at: number; ids: string[]; layerId: string } | null {
   for (let at = history.length - 1; at >= 0; at--) {
     // what a click can select now: on a layer, or in the group being edited
     const objs = history[at].map((id) => doc.object(id)).filter((o): o is ObjectInfo => !!o && o.parentId === store.editGroupId);
-    const layerId = objs[0]?.layerId;
-    // a selection is of one layer's objects
-    const ids = objs.filter((o) => o.layerId === layerId).map((o) => o.id);
+    // the active layer stays when some of them are on it
+    const layerId = objs.some((o) => o.layerId === store.activeLayerId) ? store.activeLayerId : objs[0]?.layerId;
+    const ids = objs.map((o) => o.id);
     if (layerId && ids.length && !same(ids, current)) return { at, ids, layerId };
   }
   return null;
