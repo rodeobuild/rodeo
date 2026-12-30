@@ -1557,6 +1557,8 @@ export interface VwxDocument {
   readonly info: DocumentInfo;
   /** the file's container header as it will be written: version text, format number (fileYear), units, page */
   readonly header: Uint8Array;
+  /** every name the file holds, by name index (layers, classes, objects, symbols, resources): a name is taken while it's here */
+  readonly names: ReadonlyMap<number, string>;
   layers(): LayerInfo[];
   classes(): ClassInfo[];
   /** The ids of layers(), in its order, without the object index (layers() builds it for the counts). */

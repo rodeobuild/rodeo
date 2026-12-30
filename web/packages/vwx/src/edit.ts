@@ -7810,11 +7810,14 @@ export class Session implements EditSession {
     const out: string[] = [];
     const removed: Rec[] = [];
     const added = new Map<Rec, Uint8Array[]>();
+    // a dissolved group's own name goes with it (its children keep theirs), unless something else still names itself by it
+    const freed = new Set<number>();
     for (const g of this.topmost(ids)) {
       if (g.type !== 11) {
         out.push(g.guid);
         continue;
       }
+      if (g.nameIndex && !this.doc.recChunks.some((r) => r !== g && r.nameIndex === g.nameIndex)) freed.add(g.nameIndex);
       const kids = objectChildren(g);
       const moved: Uint8Array[] = [];
       kids.forEach((k, i) => {
@@ -7836,6 +7839,11 @@ export class Session implements EditSession {
       removed.push(g);
     }
     if (!removed.length) return out;
+    if (freed.size) {
+      const names = new Map(this.doc.names);
+      for (const n of freed) names.delete(n);
+      this.writeNames(p, names);
+    }
     this.refitGroups(p, removed, added);
     this.commit(p, "objects", out);
     return out;

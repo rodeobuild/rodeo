@@ -142,10 +142,14 @@ function addShapes(label: string, shapes: readonly Part[], name?: string, finish
   addPieces(label, [shapes], name, undefined, finish);
 }
 
-/** "Stage Deck 1", "Stage Deck 2" …: the first no layer or object has, as Vectorworks keeps names to one each. */
+/**
+ * "Stage Deck 1", "Stage Deck 2" …: the first no name in the file has. That is the file's name table, which is what
+ * a new name is checked against (edit.ts checkName), not only the layers' and objects' names: a name left in the
+ * table with nothing holding it would otherwise be offered and refused as "already used in this document".
+ */
 export function freeName(label: string): string {
   const doc = store.session?.doc;
-  const taken = new Set(doc?.layers().flatMap((l) => [l.name, ...doc.objects(l.id).map((o) => o.name)]));
+  const taken = new Set<string>([...(doc?.names.values() ?? []), ...(doc?.layers().flatMap((l) => [l.name, ...doc.objects(l.id).map((o) => o.name)]) ?? [])]);
   let n = 1;
   while (taken.has(`${label} ${n}`)) n++;
   return `${label} ${n}`;
