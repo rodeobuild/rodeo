@@ -8,6 +8,7 @@ import { isActive } from "./activeLayer.ts";
 import { u16, u32, u64 } from "./bytes.ts";
 import { directoryFaults } from "./formDirectory.ts";
 import { arcFaults } from "./formArcs.ts";
+import { fillFaults } from "./formFills.ts";
 import { cameraFaults } from "./formCameras.ts";
 import { cropFaults } from "./formCrops.ts";
 import { joinFaults } from "./formJoins.ts";
@@ -183,6 +184,7 @@ export function lintVectorworks(header: Uint8Array, records: readonly Uint8Array
   for (const what of wallLookFaults(form)) say(what);
   for (const what of joinFaults(form, year)) say(what);
   for (const what of arcFaults(form)) say(what);
+  for (const what of fillFaults(form)) say(what);
   for (const what of slabFaults(form, new Names(form).names)) say(what);
   for (const what of parameterFaults(form, new Names(form).names, year)) say(what);
   for (const what of cameraFaults(form, new Names(form).names, year)) say(what);

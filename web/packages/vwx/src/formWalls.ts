@@ -278,7 +278,7 @@ function fill(like: Uint8Array, ring: Ring, part: number, layer: number): FormNo
 function line(like: Uint8Array, [a, b]: readonly [Pt, Pt], layer: number, aux: FormNode[] = []): FormNode {
   const d = record(LINE, 0x8c, like, like.subarray(HEAD, HEAD + 0x18));
   d[0x63] = layer === WHOLE ? 0 : 1;
-  setU16(d, 0x64, 1);
+  setI32(d, 0x64, 1);
   [a.y, a.x, b.y, b.x].forEach((v, i) => setF64(d, BOX + 8 * i, v));
   return node(d, [...aux, ofLayer(layer)]);
 }

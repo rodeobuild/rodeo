@@ -26,6 +26,7 @@ import { isActive, isObject, setActive, settledLayer } from "./activeLayer.ts";
 import { type Form, formFaults, type FormNode, readForm, tagOf, typeOf, writeForm } from "./formTree.ts";
 import { nameOf, writeDirectory } from "./formDirectory.ts";
 import { settleArcs } from "./formArcs.ts";
+import { settleFills } from "./formFills.ts";
 import { completeJoins } from "./formJoins.ts";
 import { completeObjects, type SolidTriangles } from "./formObjects.ts";
 import { settleCameras } from "./formCameras.ts";
@@ -175,6 +176,7 @@ export function vectorworksForm(header: Uint8Array, records: readonly Uint8Array
   if (oldest < HINTS_YEAR) leaveOutHints(form.layers);
   settlePlanes(form, year);
   settleViews(form, year, () => blankView(year));
+  settleFills(form);
   names.finish();
   const named = new Map<number, { type: number; address: bigint }>();
   const written = writeForm(form, (d, address) => {

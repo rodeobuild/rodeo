@@ -270,7 +270,7 @@ pub fn write_attrs(d: &mut [u8], a: &Attrs) -> R<()> {
         put_u8(d, 0x5f, byte(v));
     }
     if let Some(v) = a.fill_pattern {
-        put_u16(d, 0x64, js::max(-32768.0, js::min(32767.0, js::round(v))));
+        put_i32(d, 0x64, js::max(-32768.0, js::min(32767.0, js::round(v))));
     }
     Ok(())
 }

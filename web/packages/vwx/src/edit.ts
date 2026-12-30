@@ -8319,7 +8319,7 @@ export class Session implements EditSession {
     // a fill resource this drawing lacks becomes a solid fill
     if (g.fill !== undefined && i16(d, FILL_PATTERN) < 0) {
       const index = refs.fills.get(g.fill);
-      setI16(d, FILL_PATTERN, index !== undefined ? -index : SOLID_FILL);
+      setI32(d, FILL_PATTERN, index !== undefined ? -index : SOLID_FILL);
     }
     // a material this drawing lacks leaves it without one
     if (g.material !== undefined && MATERIAL_TYPES.has(d[0x19]) && d.length >= MATERIAL_AT + 4) setU32(d, MATERIAL_AT, refs.materials.get(g.material) ?? 0);

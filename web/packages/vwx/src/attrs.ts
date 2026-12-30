@@ -9,7 +9,7 @@
 //   +0x5c  u16  pen background colour index
 //   +0x5e  u8   fill opacity (0..100)
 //   +0x5f  u8   pen opacity (0..100)
-//   +0x64  i16  fill pattern: 0 none, 1 solid (in the background colour), 2 and
+//   +0x64  i32  fill pattern: 0 none, 1 solid (in the background colour), 2 and
 //               up an 8x8 bitmap pattern (see fillPatternBits; unknown ones draw
 //               as 1 does), -n the fill resource named n (hatch type 66, tile 108,
 //               gradient 120, image fill)
@@ -239,7 +239,7 @@ export function byClassGroupTs(key: keyof Attributes): ByClassGroup {
 /**
  * A class's attributes (type-94 record): +0x52 u16 fill foreground and +0x54 background colour,
  * +0x56 pen foreground and +0x58 background colour, +0x5a i32 line style (0 none, 2 solid, -n a
- * line type), +0x5e u8 weight in mils, +0x60 i16 fill pattern, +0x65 u8 fill and +0x66 pen opacity.
+ * line type), +0x5e u8 weight in mils, +0x60 i32 fill pattern, +0x65 u8 fill and +0x66 pen opacity.
  */
 export function readClassAttrs(d: Uint8Array): Attributes | null {
   if (d.length < 0x67) return null;
@@ -275,7 +275,7 @@ export function writeClassAttrs(d: Uint8Array, a: Partial<Attributes>): void {
   if (a.penBack !== undefined) setU16(d, 0x58, word(a.penBack));
   if (a.fillOpacity !== undefined) d[0x65] = byte(a.fillOpacity);
   if (a.penOpacity !== undefined) d[0x66] = byte(a.penOpacity);
-  if (a.fillPattern !== undefined) setU16(d, 0x60, Math.max(-0x8000, Math.min(0x7fff, Math.round(a.fillPattern))) & 0xffff);
+  if (a.fillPattern !== undefined) setI32(d, 0x60, Math.max(-0x8000, Math.min(0x7fff, Math.round(a.fillPattern))));
 }
 
 /** An object's attributes as drawn: each its +0x24 flags take from the class does. */
@@ -304,7 +304,7 @@ export function writeAttrs(d: Uint8Array, a: Partial<Attributes>): void {
   if (a.penBack !== undefined) setU16(d, 0x5c, word(a.penBack));
   if (a.fillOpacity !== undefined) d[0x5e] = byte(a.fillOpacity);
   if (a.penOpacity !== undefined) d[0x5f] = byte(a.penOpacity);
-  if (a.fillPattern !== undefined) setU16(d, 0x64, Math.max(-0x8000, Math.min(0x7fff, Math.round(a.fillPattern))) & 0xffff);
+  if (a.fillPattern !== undefined) setI32(d, 0x64, Math.max(-0x8000, Math.min(0x7fff, Math.round(a.fillPattern))));
 }
 
 /** Most dash/gap entries a line type record has room for (+0x62..+0xba). */

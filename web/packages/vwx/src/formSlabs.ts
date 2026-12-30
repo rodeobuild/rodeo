@@ -15,7 +15,7 @@
 
 import earcut from "earcut";
 import { meshShell, recordFormatTemplate } from "./builtins.ts";
-import { f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
+import { f64, setF64, setI32, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { applyAffine, PLUGIN_MATRIX, transformRecord } from "./encode.ts";
 import { attached, BOX, BOX_3D, constant, dictionary, DICTIONARY, GROUP, groupRecord, guidFrom, HEAD, MAX, maker, type Rect, rectOf, SCDT, unpack } from "./formParts.ts";
 import type { Names } from "./formSkeleton.ts";
@@ -435,7 +435,7 @@ function complete(n: FormNode, own: Format, slab: Format, data: Format, year: nu
   // Rodeo tints a slab once: the plans under the top one are left without a fill
   const plans = s.layers.map((_, i) => {
     const plan = polyline(s.outline.data, s.ring, s.cuts.map((c) => polyline(s.outline.data, c)));
-    if (i > 0) setU16(plan.data, 0x64, 0);
+    if (i > 0) setI32(plan.data, 0x64, 0);
     return plan;
   });
   const path = node(groupRecord(look, null), [constant(PATH)], [polyline(s.outline.data, s.ring, s.cuts.map((c) => polyline(s.outline.data, c)))]);

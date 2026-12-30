@@ -1301,7 +1301,7 @@ Public entries, measured 2026-12-06 (344 entries in 343 files; Arial, Meiryo UI,
 | +0x56 / +0x58 | u16 fill foreground / background colour | likely |
 | +0x5a / +0x5c | u16 pen foreground / background colour (coloured dashed lines vary here) | likely |
 | +0x5e / +0x5f | u8 fill / pen opacity, 0–100 | likely |
-| +0x64 | i16 fill pattern: 0 none, 1 solid, 2 and up an 8×8 bitmap pattern from the application's own table (see below), −n the hatch/tile/gradient resource with name index n | confirmed |
+| +0x64 | i32 fill pattern: 0 none, 1 solid, 2 and up an 8×8 bitmap pattern from the application's own table (see below), −n the hatch/tile/gradient resource with name index n. Below zero its upper half is 0xffff in every file (190 of them, 2018 to 2027); with 0 there, as Rodeo wrote it until 2026-12-30, Vectorworks 2026 draws the object solid black | confirmed |
 
 **Material** (confirmed). Rectangles, arcs, polygons, polylines, extrudes,
 3D polygons, solids and plug-ins (types 3, 5, 6, 21, 24, 25, 84, 113, 86)
@@ -1460,7 +1460,7 @@ story as text (data visualisations test a story by name, §7.4).
 | +0x56 / +0x58 | u16 pen foreground / background colour | confirmed (grid lines take the Grid class's teal) |
 | +0x5a | i32 line style (as §4.2: 0 none, 2 solid, −n a line type) | confirmed |
 | +0x5e | u8 line weight, mils | confirmed |
-| +0x60 | fill pattern | likely |
+| +0x60 | i32 fill pattern (as an object's +0x64) | likely |
 | +0x65 / +0x66 | u8 fill / pen opacity | likely |
 | +0xb6 | i16 visibility: 0 visible, −1 hidden, 2 grayed | likely |
 | +0x9e | i32 RenderWorks texture name index (0 none), used by objects set to "by class" | confirmed (2023 and 2026) |

@@ -8,7 +8,7 @@
 // (the wall's own) or the layer's texture. Rodeo wrote part 3 alone, so Vectorworks had no layer to colour (FORMAT.md §7).
 
 import { addTableColors, readColorTable } from "./attrs.ts";
-import { f64, i32, setU16, setU32, u16 } from "./bytes.ts";
+import { f64, i16, i32, setI32, setU16, setU32, u16 } from "./bytes.ts";
 import { constant, DICTIONARY, maker } from "./formParts.ts";
 import { type Form, type FormNode, tagOf, typeOf } from "./formTree.ts";
 import { DEFAULT_COLOR } from "./model3d.ts";
@@ -91,7 +91,7 @@ const change = (n: FormNode, f: (d: Uint8Array) => void): void => {
   n.data = n.data.slice();
   f(n.data);
 };
-const fillOf = (n: FormNode | undefined): number => (n ? u16(n.data, FILL) : 0);
+const fillOf = (n: FormNode | undefined): number => (n ? i16(n.data, FILL) : 0);
 
 /** The index of `colour` in the drawing's table, put there when it isn't. */
 function indexOf(form: Form, colour: string): number | null {
@@ -113,7 +113,7 @@ function settleFill({ wall, count, wholes, plans, solids }: WallParts, bare: () 
   const first = plans.flat().find((p) => fillOf(p));
   if (!fillOf(wall) && first) {
     change(wall, (d) => {
-      setU16(d, FILL, count === 1 ? fillOf(first) : 1);
+      setI32(d, FILL, count === 1 ? fillOf(first) : 1);
       if (count === 1) d.set(first.data.subarray(FILL_COLOURS, FILL_COLOURS + 4), FILL_COLOURS);
     });
   }
@@ -123,7 +123,7 @@ function settleFill({ wall, count, wholes, plans, solids }: WallParts, bare: () 
     if (n.data.subarray(FILL_COLOURS, FILL_COLOURS + 4).every((b, i) => b === look[FILL_COLOURS + i]) && fillOf(n) === fillOf(wall)) continue;
     change(n, (d) => {
       d.set(look.subarray(FILL_COLOURS, FILL_COLOURS + 4), FILL_COLOURS);
-      setU16(d, FILL, fillOf(wall));
+      setI32(d, FILL, fillOf(wall));
     });
   }
   solids.forEach((of, i) => {
@@ -134,7 +134,7 @@ function settleFill({ wall, count, wholes, plans, solids }: WallParts, bare: () 
       change(n, (d) => {
         setU16(d, FILL_COLOURS, colour);
         setU16(d, FILL_COLOURS + 2, colour);
-        setU16(d, FILL, 1);
+        setI32(d, FILL, 1);
       });
     }
   });
