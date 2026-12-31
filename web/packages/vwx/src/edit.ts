@@ -76,7 +76,7 @@ import {
   writeGeometry,
   writePlacement,
 } from "./encode.ts";
-import { boxAt, carrySurface, moveSurfacePoints, NURBS_SURFACE, shiftSurfacePart, type Map3, type XtRefusal } from "./nurbsSurface.ts";
+import { boxAt, carrySurface, isSavedMesh, moveSurfacePoints, NURBS_SURFACE, shiftSurfacePart, type Map3, type XtRefusal } from "./nurbsSurface.ts";
 import {
   LIGHT,
   TEXT_STYLE_BY_CLASS,
@@ -503,6 +503,13 @@ export function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean):
   };
   visit(rec, -1, 0);
   return t;
+}
+
+/** Ends the list of what recs[at] holds, some of it left out, at the last there is; one left with nothing has no address. */
+function closeList(recs: readonly Uint8Array[], parent: readonly number[], at: number): void {
+  const last = parent.lastIndexOf(at);
+  if (last < 0) setU64(recs[at], 0x10, 0n);
+  else setNext(recs[last], false);
 }
 
 /** True when two boxes are the same to within a millionth of their size. */
@@ -5646,10 +5653,25 @@ export class Session implements EditSession {
     }
   }
 
-  /** What goes with a NURBS surface whose points went through m: its body and its boxes. */
+  /** What goes with a NURBS surface whose points went through m: its body and its boxes. The meshes saved of the body are left out. */
   private carrySurface(p: Plan, r: Rec, m: Map3): void {
     const goes = (c: Rec): boolean => c.type === BODY || boxAt(p.cur(c.index)) >= 0;
     surfaceGoes(carrySurface(p.mut(r.index), r.children.map((c) => ({ type: c.type, data: goes(c) ? p.mut(c.index) : p.cur(c.index) })), m));
+    for (const b of r.children) if (b.type === BODY) this.dropSavedMeshes(p, b);
+  }
+
+  /** Takes the meshes Vectorworks saved of a body out of it (nurbsSurface.ts isSavedMesh). */
+  private dropSavedMeshes(p: Plan, body: Rec): void {
+    const kept: Rec[] = [];
+    for (const c of body.children) {
+      if (isSavedMesh(c.type, c.data)) p.remove(c.index, subtreeEnd(c));
+      else kept.push(c);
+    }
+    if (kept.length === body.children.length) return;
+    // the last one kept ends the list; a body that holds nothing has no address
+    const last = kept.at(-1);
+    if (!last) setU64(p.mut(body.index), 0x10, 0n);
+    else if (last !== body.children.at(-1)) setNext(p.mut(last.index), false);
   }
 
   /** Move a viewport's annotations and crop by (dx, dy) in their own units (sheet units times the scale). */
@@ -5856,12 +5878,20 @@ export class Session implements EditSession {
       for (const o of sheet.keys()) {
         if (objects.has(o) && o.type !== AUX_RECORD && !TRANSLATABLE.has(o.type)) throw new Error(`duplicating ${typeLabel(o.type)} objects isn't supported yet`);
       }
-      const t = templateOf(r);
+      // (a surface that moves leaves the meshes saved of its body behind)
+      const stale = (c: Rec): boolean => (dx !== 0 || dy !== 0) && isSavedMesh(c.type, c.data) && c.parent?.type === BODY && c.parent.parent?.type === NURBS_SURFACE && moved.has(c.parent.parent);
+      const t = templateOf(r, stale);
       const copies = this.instantiate(t, r.owner);
       // translate the copies of object records (same pre-order as templateOf); what a 3D object
       // holds in its own frame is copied as it is
       let i = 0;
+      let past = -1;
       for (const src of r.walk()) {
+        if (src.index <= past) continue;
+        if (stale(src)) {
+          past = subtreeEnd(src);
+          continue;
+        }
         const s = sheet.get(src);
         if (objects.has(src)) {
           if (moved.has(src)) translateRecord(copies[i], src.type, dx, dy);
@@ -5876,6 +5906,7 @@ export class Session implements EditSession {
           moveBodyPoints(copies[i], translation(dx, dy));
         } else if (src.parent?.type === NURBS_SURFACE && moved.has(src.parent)) {
           surfaceGoes(shiftSurfacePart(copies[i], src.type, [dx, dy, 0]));
+          if (src.type === BODY && src.children.some(stale)) closeList(copies, t.parent, i);
         } else if (src.type === RECORD && src.parent && moved.has(src.parent)) {
           const cam = this.cameraParams(src.parent);
           if (cam?.rec === src) copies[i] = cameraRecordThrough(copies[i], cam.fmt, translation(dx, dy));
@@ -8102,6 +8133,12 @@ export class Session implements EditSession {
       }
       return null;
     };
+    /** True for a mesh saved of the body of a surface that is moved as it is pasted: it stays out. */
+    const staleMesh = (k: number): boolean => {
+      if ((dx === 0 && dy === 0) || !isSavedMesh(items[k].data[0x19], items[k].data) || items[k].parent < 0) return false;
+      const body = items[items[k].parent];
+      return body.data[0x19] === BODY && body.parent >= 0 && !items[body.parent].held && items[body.parent].data[0x19] === NURBS_SURFACE;
+    };
     // plug-ins' parameter formats among them
     const formats = new Map(this.doc.recs.flatMap((r) => (r.type === RECORD_FORMAT && r.nameIndex ? [[this.doc.names.get(r.nameIndex) ?? "", r.nameIndex] as const] : [])));
     const copied = new Map(readClipboardFormats(data).map((f) => [f.name, f]));
@@ -8118,7 +8155,7 @@ export class Session implements EditSession {
       const left = new Set<number>();
       for (let i = start; i < end; i++) {
         const g = items[i];
-        if ((g.format !== undefined && !formats.has(g.format)) || left.has(g.parent)) left.add(i);
+        if ((g.format !== undefined && !formats.has(g.format)) || left.has(g.parent) || staleMesh(i)) left.add(i);
       }
       const kept = [...Array(end - start).keys()].map((k) => start + k).filter((i) => !left.has(i));
       const position = new Map(kept.map((i, k) => [i, k]));
@@ -8144,6 +8181,7 @@ export class Session implements EditSession {
         }
         if (g.parent >= 0 && !items[g.parent].held && items[g.parent].data[0x19] === NURBS_SURFACE) {
           surfaceGoes(shiftSurfacePart(copies[i], copies[i][0x19], [dx, dy, 0]));
+          if (copies[i][0x19] === BODY && items.some((c, k) => left.has(k) && c.parent === kept[i])) closeList(copies, t.parent, i);
         }
         if (g.format !== undefined) copies[i] = this.recordForFormat(copies[i], here ? undefined : copied.get(g.format), formats.get(g.format)!);
         // a camera's eye and look-to point go with it (carryCamera)

@@ -16,7 +16,7 @@ import { liftRecord, planMap, transformRecord, translateRecord, turnMap, type Tu
 import * as M from "./model.ts";
 import { objectTriangles } from "./model3d.ts";
 import { isBareSurface, surfaceFaces } from "./nurbsMesh.ts";
-import { boxAt, carrySurface, keptBox, moveSurfacePoints, NURBS_SURFACE, shiftSurfacePart, surfaceBox, type SurfacePart } from "./nurbsSurface.ts";
+import { boxAt, carrySurface, isSavedMesh, keptBox, moveSurfacePoints, NURBS_SURFACE, shiftSurfacePart, surfaceBox, type SurfacePart } from "./nurbsSurface.ts";
 import { Rec } from "./records.ts";
 import { wasm } from "./wasm.ts";
 import { moveXt, XT_FIELDS, type Map3 } from "./xtMove.ts";
@@ -520,6 +520,15 @@ if (existsSync(rosetta)) {
     if (!m || m[0] * m[4] === 1) for (const { triangles: q } of objectTriangles(doc, r)) for (let i = 0; i < q.length; i += 3) add(q[i], q[i + 1], q[i + 2]);
     return out;
   };
+  /** How many meshes Vectorworks saved of a surface's body it holds; -1 when a list in it doesn't end where it should. */
+  const savedMeshes = (r: Rec): number => {
+    let n = 0;
+    for (const o of [r, ...r.children.filter((c) => c.type === 114)]) {
+      if (!o.children.every((c, i) => f64(c.data, 0x08) === 0 === (i === o.children.length - 1))) return -1;
+      if (o !== r) n += o.children.filter((c) => isSavedMesh(c.type, c.data)).length;
+    }
+    return n;
+  };
   const near = (a: number[], b: number[]): boolean => a.length > 0 && b.length >= a.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
   for (const dir of ["nurbs.surface.rational", "nurbs.from_conversion.extrude", "solid.tapered_extrude.circle"]) {
     const file = join(rosetta, dir, `${dir}.v2023.vwx`);
@@ -530,7 +539,7 @@ if (existsSync(rosetta)) {
     const ids = first.doc.layers().flatMap((l) => first.doc.objects(l.id)).filter((o) => o.type === NURBS_SURFACE && !o.id.includes("/")).map((o) => o.id);
     const untouched = first.doc.toBytes();
     for (const [what, m, run] of moves) {
-      let [held, kept, back, refused] = [0, 0, 0, 0];
+      let [held, kept, back, refused, stale, others] = [0, 0, 0, 0, 0, 0];
       for (const id of ids) {
         const d = open();
         let now: string;
@@ -550,10 +559,13 @@ if (existsSync(rosetta)) {
         const drawn = [...M.meshPlan(r)!];
         if (near(want, shown(d.doc, r, null)) && lines.length === drawn.length && near(lines, drawn)) held++;
         if (r2 && near(want, shown(again, r2, null)) && !differ(M.meshPlan(r2), M.meshPlan(r))) kept++;
+        // the meshes saved of its body, which are where it was, are gone; the other surfaces keep theirs
+        if (savedMeshes(surfaceOf(first.doc, id)) < 1 || savedMeshes(r) !== 0 || !r2 || savedMeshes(r2) !== 0) stale++;
+        if (ids.some((o) => (o !== id || now !== id) && savedMeshes(surfaceOf(again, o)) !== savedMeshes(surfaceOf(first.doc, o)))) others++;
         d.undo();
         if (same(d.doc.toBytes(), untouched)) back++;
       }
-      check(held === ids.length - refused && kept === held && back === held && (refused === 0 || what === "stretched"), `${dir}: ${held} of ${ids.length} ${what} in the drawing${refused ? ` (${refused} refused, left as it was)` : ""}, ${kept} the same saved and opened again, ${back} undone`);
+      check(held === ids.length - refused && kept === held && back === held && (refused === 0 || what === "stretched") && stale === 0 && others === 0, `${dir}: ${held} of ${ids.length} ${what} in the drawing${refused ? ` (${refused} refused, left as it was)` : ""}, ${kept} the same saved and opened again, ${back} undone`);
     }
   }
 } else console.log("     (no public files here: made-up surfaces only)");

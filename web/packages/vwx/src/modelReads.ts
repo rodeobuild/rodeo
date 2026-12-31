@@ -3,6 +3,7 @@
 // a drawing the module does not hold in step, or a body whose Parasolid faces are not decoded yet (the TypeScript queues it).
 // vwxModelReadsWasm.check.ts compares both with the TypeScript on every public sample and on made-up drawings.
 
+import { isBareSurface } from "./nurbsMesh.ts";
 import type { Rec } from "./records.ts";
 import type { Pt, Shape } from "./types.ts";
 
@@ -56,6 +57,8 @@ const NOTHING_DEPTH = 32;
 export function showsNothing(r: Rec, depth = 0): boolean {
   if (SKIPPED.has(r.type)) return true;
   if (ACTIVE.has(r.type) || depth >= NOTHING_DEPTH) return false;
+  // (a NURBS surface with no body is drawn from its points)
+  if (isBareSurface(r.type, r.children)) return false;
   for (const c of r.children) if (c.type === BODY) return false;
   for (const c of r.children) if (!showsNothing(c, depth + 1)) return false;
   return true;

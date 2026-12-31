@@ -70,6 +70,10 @@ fn shows_nothing(doc: &crate::model_doc::Doc, r: usize) -> bool {
             return false;
         }
         let kids = doc.tree.children(i);
+        // (a NURBS surface with no body is drawn from its points)
+        if crate::nurbs_mesh::is_bare_surface(ty, kids.iter().map(|&c| doc.tree.ty(c))) {
+            return false;
+        }
         kids.iter().all(|&c| doc.tree.ty(c) != BODY) && kids.iter().all(|&c| empty(doc, c, depth + 1))
     }
     r < doc.tree.data.len() && empty(doc, r, 0)

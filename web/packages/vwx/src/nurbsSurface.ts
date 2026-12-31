@@ -2,7 +2,9 @@
 // moves (FORMAT.md §3D). It is its control points and knots, in the coordinates of what holds it, and Vectorworks keeps
 // beside it, as children:
 //   111  the curves it is trimmed by, on the surface: x and y are its u and v, so they stay as they are when it moves
-//   114  its body, in the same coordinates as its points: the edges, and the Parasolid part its faces come from (xtMove.ts)
+//   114  its body, in the same coordinates as its points: the edges, and the Parasolid part its faces come from (xtMove.ts).
+//        It holds the meshes Vectorworks saved of those faces (isSavedMesh), which go when it moves: Vectorworks draws them
+//        where they were, and makes them again from the part when there are none (seen in Vectorworks 2026)
 //    76  a dictionary "bcns" with its 3D box
 // The Rust is rust/src/nurbs_surface.rs (vwxNurbsSurface.check.ts).
 
@@ -31,6 +33,11 @@ const BODY_XT = 19;
 
 /** A 3D box: x, y, z of its low corner, then of its high one. */
 export type Box3 = number[];
+
+/** True for a dictionary ("TDCT") a body holds a mesh of its faces in: a body of its own, with section 17 alone. */
+export function isSavedMesh(type: number, d: Uint8Array): boolean {
+  return type === AUX && d.length >= 0x54 && String.fromCharCode(...d.subarray(0x50, 0x54)) === "TDCT";
+}
 
 /** Where a surface's control points (x w, y w, z w, w) are and how many; null when its record isn't as long as its counts say. */
 export function surfacePoints(d: Uint8Array): { at: number; n: number } | null {

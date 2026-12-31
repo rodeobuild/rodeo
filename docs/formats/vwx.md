@@ -87,7 +87,7 @@ Code: `web/packages/vwx/src/snappy.ts`, `web/packages/vwx/src/container.ts`, `we
 
 - [x] ✅ **Raw Snappy block codec** — §2 — Rodeo: reads, writes — no framing; the length is a little-endian varint; literals and copies; Rodeo's encoder is greedy with a 4-byte hash and a 64 KiB window
 - [x] ✅ **Chunk framing: `[u32 LE compressed size][raw Snappy block]`** — §2 — Rodeo: reads, writes — each block decodes to 1 MiB or more, the last to less (swept 2026-12-29 over 364 public files: 14 have longer ones, the longest 24,709,098 bytes, one long write in a block of its own); the size must end where the block does (`bad chunk` otherwise); the record stream round-trips byte for byte. Compressed bytes need not match Vectorworks'
-- [ ] 🟠 **Held parts: 3D body sections 17 and 19 (Parasolid caches) and picture bytes (14)** — 2018 on — keeps — left in the file while it is open and put back on save (`held.ts`); their contents are not read here
+- [ ] 🟠 **Held parts: 3D body sections 17 (saved meshes) and 19 (the Parasolid part) and picture bytes (14)** — 2018 on — keeps — left in the file while it is open and put back on save (`held.ts`); their contents are not read here
 
 ### 2013 layout (narrow records)
 
@@ -446,6 +446,7 @@ As the Rust port reads them (checked against the TypeScript on every public samp
 
 - Sections table at 0x5a: u16 count, then a u32 end (relative to 0x60) and entries of u16 id plus u32 offset (from 0x60), 6 bytes each from 0x5a+6·i.
 - Section 0 is points, 24 bytes each. Section 13 is curves and 14 is lines: 6-byte entries of a u16 count and a u32 first point index.
+- Section 17 is a mesh Vectorworks saved of the body's faces, alone in a body of its own inside a `TDCT` dictionary (76) of the body it is of; two to a solid's body (2026-12-31, all 542 in the public files). It starts with seven u64s: polygons, faces, corners, points and (likely) normals, then 128 in the fine one and 1 in the coarse, then 1 (a box: 6, 6, 24, 8, 6). ⬜ The rest isn't read: the faces' records come next, each with GUIDs, one of them the surface's own. Vectorworks shades from it, so it has to go when a body's own points move (`nurbsSurface.ts` isSavedMesh); it is made again on opening.
 - Mesh (40): u32 vertex count at 0xd0, vertices from 0xd4 at 28 bytes each. Faces are type 41: a u16 corner count at 0xcc and u32 corners at 0xce, 1-based.
 - TDMD aux (76): tag at 0x50, kind at 0x56, u16 count at 0x5a, entries from 0x60.
 - Polygon (25): u16 count at 0xd0, vertices from 0xd2 at 24 bytes each, closed flag byte at 0x8d.

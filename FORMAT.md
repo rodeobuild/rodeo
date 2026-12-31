@@ -1692,8 +1692,20 @@ come together. Beside it are its trim (111), its body (114) and a dictionary (76
 of kind `bcns` whose one key holds its 3D box, six f64s; that box and the plan one
 are the body's when it is trimmed, else the control points'. All but the trim move
 with it, the body's Parasolid part (section 19) too: `xtMove.ts`,
-docs/formats/x_t.md. openvwx draws its body. Vectorworks draws one with no body
+docs/formats/x_t.md. The meshes saved of the body (below) are left out of one that
+moves. openvwx draws its body. Vectorworks draws one with no body
 from its points, and nothing of one that has a trim and no body; so does openvwx.
+
+**Saved meshes (TDCT).** A body (114) of a solid holds two dictionaries (76) with
+`TDCT` at +0x50 and nothing after it, each with a body of its own whose one section
+is 17: a mesh of the solid's faces, a fine one and a coarse one (271 bodies in the
+public files, of types 24, 34, 38, 84, 95 and 113; none has one or three). They
+are in the coordinates of the body that holds them. Vectorworks 2026 shades a solid
+from them as they are, so a NURBS surface moved without them kept its faces where
+it was, its edges and points moved on; without them it makes them again from the
+Parasolid part (seen in the free Viewer: surfaces moved, turned, mirrored, raised,
+tilted and stretched). The additions (84) and multiple extrudes (38) openvwx moves
+show right with theirs kept.
 
 **Solids in Top/Plan.** Vectorworks draws a NURBS surface (113), and an addition
 or subtraction (84), as all the edges of its body from above, hidden ones too:
