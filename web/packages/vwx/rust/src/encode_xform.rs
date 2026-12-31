@@ -38,8 +38,10 @@ use crate::encode_text::{read_text, write_text_frame};
 use crate::encode::{body_points_at, f_at, move_body_points, s_at};
 use crate::encode_write::{write_geometry, NewShape};
 use crate::geometry::{decode_shape, read_text_frame, rect_corners, rect_frame_of, RectFrame, Rec};
+use crate::nurbs_surface::{move_surface_points, surface_box, write_plan_box, NURBS_SURFACE};
 use crate::text_lines::TextFrame;
 use crate::types::{Affine, BBox, Pt};
+use crate::xt_move::Map3;
 use crate::jsx;
 use rodeo_format::js;
 
@@ -527,6 +529,22 @@ fn arc_record(d: &[u8], center: Pt, radius: f64, radius_y: Option<f64>, start: f
     Ok(Some(write_geometry(d, &shape)?))
 }
 
+/// planMap: a plan transform with a raise, as a map of 3D points.
+pub fn plan_map(m: &Affine, dz: f64) -> Map3 {
+    [m.a, m.c, 0.0, m.b, m.d, 0.0, 0.0, 0.0, 1.0, m.e, m.f, dz]
+}
+
+/// turnMap: a 3D turn as a map of 3D points.
+pub fn turn_map(t: &Turn3D) -> Map3 {
+    let c = t.centre;
+    let mut out = [0.0; 12];
+    for (i, r) in t.rows.iter().enumerate() {
+        out[3 * i..3 * i + 3].copy_from_slice(r);
+        out[9 + i] = c[i] - (r[0] * c[0] + r[1] * c[1] + r[2] * c[2]);
+    }
+    out
+}
+
 /// transformRecord: a record carried through the affine `m`, a new buffer, or None when the shape can't keep its type under
 /// `m` (a rectangle that would be skewed, an arc that would become elliptical). Throws (Err) as the TypeScript does.
 pub fn transform_record(src: &[u8], ty: u32, m: &Affine) -> R<Option<Vec<u8>>> {
@@ -762,6 +780,16 @@ pub fn transform_record(src: &[u8], ty: u32, m: &Affine) -> R<Option<Vec<u8>>> {
             Ok(Some(d))
         }
         24 | 34 | 38 | 84 => Ok(Some(transform_framed(d, m)?)),
+        NURBS_SURFACE => {
+            // its control points; a trimmed one's plan box is its body's, which its caller fits (carrySurface)
+            if !move_surface_points(&mut d, &plan_map(m, 0.0))? {
+                return Ok(None);
+            }
+            if let Some(b) = surface_box(&d)? {
+                write_plan_box(&mut d, &b)?;
+            }
+            Ok(Some(d))
+        }
         POLY3D | MESH => {
             let Some(pts) = points3d(&d, ty)? else { return Ok(None) };
             let mut lo = [f64::INFINITY; 3];

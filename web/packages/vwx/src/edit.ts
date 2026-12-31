@@ -47,6 +47,7 @@ import {
   moveBodyPoints,
   placeScaledExtrude,
   placeScaledSweep,
+  planMap,
   encodeText,
   encodeTextStyle,
   readBBox,
@@ -57,6 +58,7 @@ import {
   turnBodyTurn,
   turnFrame3D,
   turnInstance3D,
+  turnMap,
   turnPoints3D,
   type Turn3D,
   unturnFrame,
@@ -74,6 +76,7 @@ import {
   writeGeometry,
   writePlacement,
 } from "./encode.ts";
+import { boxAt, carrySurface, moveSurfacePoints, NURBS_SURFACE, shiftSurfacePart, type Map3, type XtRefusal } from "./nurbsSurface.ts";
 import {
   LIGHT,
   TEXT_STYLE_BY_CLASS,
@@ -587,8 +590,6 @@ const STYLE_TYPES = new Set([...RESOURCE_TYPES].filter(([, kind]) => kind.endsWi
 const NONE_CLASS = "None";
 const SYMBOL_INSTANCE = 15;
 
-/** Generic solids: copied as they are inside a solid's own frame, where they need no moving. */
-const GENERIC_SOLID = 113;
 /** a mesh's face: its attributes and the numbers of the mesh's points round it */
 const MESH_FACE = 41;
 /**
@@ -600,7 +601,7 @@ export function withFaces(r: Rec): Rec[] {
   return r.type === MESH ? [r, ...r.children.filter((c) => c.type === MESH_FACE)] : [r];
 }
 /** Objects the clipboard carries as they are inside a 3D object (see childrenMoveWith). */
-const CARRIED: ReadonlySet<number> = new Set([...MOVABLE, GENERIC_SOLID, MESH_FACE]);
+const CARRIED: ReadonlySet<number> = new Set([...MOVABLE, MESH_FACE]);
 /**
  * What Duplicate copies, and the clipboard within one drawing: shapes, and walls, slabs, plug-in
  * objects, lights, viewports and dimensions. Another drawing takes MOVABLE objects and viewports with CARRIED
@@ -613,6 +614,12 @@ const TRANSFERRED: ReadonlySet<number> = new Set([...MOVABLE, VIEWPORT]);
 const VIEWPORT_OVERRIDES = "Rodeo Viewport Overrides";
 /** What a symbol holds: shapes, plug-in objects and lights (walls and slabs not yet). */
 const SYMBOL_PARTS: ReadonlySet<number> = new Set([...MOVABLE, PLUGIN, LIGHT]);
+
+/** Throws when a NURBS surface can't go where it is sent (carrySurface). */
+function surfaceGoes(why: XtRefusal | null): void {
+  if (why === "round") throw new Error("scaling NURBS surfaces with round edges or faces isn't supported yet");
+  if (why) throw new Error("moving NURBS surfaces with a body that can't be read isn't supported yet");
+}
 
 /**
  * The records a move changes. A viewport's drawing is placed through the viewport's own shift, a
@@ -5629,13 +5636,20 @@ export class Session implements EditSession {
 
   /**
    * What goes with an object moved through m in plan and raised by dz: its fill mapping, and a body
-   * cached in its parent's coordinates (multiple extrudes and solid additions).
+   * cached in its parent's coordinates (multiple extrudes, solid additions and NURBS surfaces).
    */
   private carry(p: Plan, r: Rec, m: Affine, dz = 0): void {
+    if (r.type === NURBS_SURFACE) this.carrySurface(p, r, planMap(m, dz));
     for (const c of r.children) {
       if (c.type === FILL_MAPPING && !isIdentity(m)) transformFillMapping(p.mut(c.index), m);
       else if (c.type === BODY && BODY_IN_PARENT.has(r.type)) moveBodyPoints(p.mut(c.index), m, dz);
     }
+  }
+
+  /** What goes with a NURBS surface whose points went through m: its body and its boxes. */
+  private carrySurface(p: Plan, r: Rec, m: Map3): void {
+    const goes = (c: Rec): boolean => c.type === BODY || boxAt(p.cur(c.index)) >= 0;
+    surfaceGoes(carrySurface(p.mut(r.index), r.children.map((c) => ({ type: c.type, data: goes(c) ? p.mut(c.index) : p.cur(c.index) })), m));
   }
 
   /** Move a viewport's annotations and crop by (dx, dy) in their own units (sheet units times the scale). */
@@ -5760,6 +5774,11 @@ export class Session implements EditSession {
       } else if (r.type === POLY3D || r.type === MESH || r.type === LOCUS3D) {
         if (!turnPoints3D(d, r.type, turn)) return void left++;
         p.set(r.index, d);
+      } else if (r.type === NURBS_SURFACE) {
+        const m = turnMap(turn);
+        if (!moveSurfacePoints(d, m)) return void left++;
+        p.set(r.index, d);
+        this.carrySurface(p, r, m);
       } else if (r.type === SYMBOL_INSTANCE && this.only3D(r)) {
         // its bounds in plan: what it shows in 3D, turned
         let box: BBox | null = null;
@@ -5855,6 +5874,8 @@ export class Session implements EditSession {
           transformFillMapping(copies[i], translation(dx * k, dy * k));
         } else if (src.type === BODY && src.parent && moved.has(src.parent) && BODY_IN_PARENT.has(src.parent.type)) {
           moveBodyPoints(copies[i], translation(dx, dy));
+        } else if (src.parent?.type === NURBS_SURFACE && moved.has(src.parent)) {
+          surfaceGoes(shiftSurfacePart(copies[i], src.type, [dx, dy, 0]));
         } else if (src.type === RECORD && src.parent && moved.has(src.parent)) {
           const cam = this.cameraParams(src.parent);
           if (cam?.rec === src) copies[i] = cameraRecordThrough(copies[i], cam.fmt, translation(dx, dy));
@@ -8120,6 +8141,9 @@ export class Session implements EditSession {
         }
         if (copies[i][0x19] === BODY && g.parent >= 0 && !items[g.parent].held && BODY_IN_PARENT.has(items[g.parent].data[0x19])) {
           moveBodyPoints(copies[i], translation(dx, dy));
+        }
+        if (g.parent >= 0 && !items[g.parent].held && items[g.parent].data[0x19] === NURBS_SURFACE) {
+          surfaceGoes(shiftSurfacePart(copies[i], copies[i][0x19], [dx, dy, 0]));
         }
         if (g.format !== undefined) copies[i] = this.recordForFormat(copies[i], here ? undefined : copied.get(g.format), formats.get(g.format)!);
         // a camera's eye and look-to point go with it (carryCamera)
@@ -11694,7 +11718,7 @@ export function typeLabel(type: number): string {
     81: "light",
     84: "solid",
     86: "plug-in",
-    113: "generic solid",
+    113: "NURBS surface",
     114: "3D body",
     122: "viewport",
     18: "worksheet",

@@ -13,6 +13,7 @@ use crate::geometry::{viewport_scale, LIGHT_AT, WALL_LINE};
 use crate::types::{Affine, BBox, Pt};
 use crate::worksheet::{IMAGE_FRAME, WORKSHEET_IMAGE};
 use crate::jsx;
+use crate::nurbs_surface::{move_surface_points, NURBS_SURFACE};
 
 pub type R<T> = Result<T, String>;
 
@@ -321,6 +322,8 @@ pub fn lift_record(d: &mut [u8], ty: u32, dz: f64, bare_solid: bool) -> R<()> {
             tz(d, pts.at + pts.size * i + 16, dz)?;
         }
         box3d(d, dz)?;
+    } else if ty == NURBS_SURFACE {
+        move_surface_points(d, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, dz])?;
     } else if ty == 11 {
         box3d(d, dz)?;
     } else if ty == 15 {
@@ -501,6 +504,14 @@ pub fn translate_record(d: &mut [u8], ty: u32, dx: f64, dy: f64) -> R<bool> {
                 ty_(d, off, dy)?;
                 tx_(d, off + 8, dx)?;
             }
+            Ok(true)
+        }
+        NURBS_SURFACE => {
+            // bbox and its control points; its body and its 3D box are its children's (carrySurface)
+            if !move_surface_points(d, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, dx, dy, 0.0])? {
+                return Ok(false);
+            }
+            bx(d)?;
             Ok(true)
         }
         WORKSHEET_IMAGE => {
@@ -867,10 +878,10 @@ pub fn body_sections(d: &[u8]) -> R<Option<Vec<(u16, u64, u64)>>> {
     Ok(Some(out))
 }
 
-/// The types of encode.ts's MOVABLE_3D: the objects with their own frame, 3D polygons, meshes and 3D loci.
+/// The types of encode.ts's MOVABLE_3D: the objects with their own frame, 3D polygons, meshes, 3D loci and NURBS surfaces.
 pub fn movable_3d() -> Vec<u32> {
     let mut v = OWN_FRAME.to_vec();
-    v.extend([POLY3D, MESH, LOCUS3D]);
+    v.extend([POLY3D, MESH, LOCUS3D, NURBS_SURFACE]);
     v
 }
 
@@ -898,7 +909,8 @@ pub fn body_in_parent() -> Vec<u32> {
     vec![38, 84, SLAB]
 }
 
-/// encode.ts's childrenMoveWith: a mesh's faces only number its points; a viewport and a plug-in keep theirs.
+/// encode.ts's childrenMoveWith: a mesh's faces only number its points; a viewport and a plug-in keep theirs; a NURBS
+/// surface's trim is on it, and its body goes its own way (carrySurface).
 pub fn children_move_with(ty: u32) -> bool {
-    ty != VIEWPORT && ty != PLUGIN && !OWN_FRAME.contains(&ty) && ty != MESH
+    ty != VIEWPORT && ty != PLUGIN && !OWN_FRAME.contains(&ty) && ty != MESH && ty != NURBS_SURFACE
 }

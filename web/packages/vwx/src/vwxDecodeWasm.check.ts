@@ -961,12 +961,12 @@ function geometryMadeUp(): void {
   for (let k = 0; k < 40; k++) {
     recordChecks(mkRec(10, textRecord(r, r.pick(texts), r.pick([1, 2, 3, 7, 1000]))), `made-up text ${k}`, true);
   }
-  // an extrude's profile (24 holds the rectangle), a generic solid's curve, a viewport with a cache
+  // an extrude's profile (24 holds the rectangle), a NURBS surface's trim, a viewport with a cache
   for (let k = 0; k < 60; k++) {
     const owner = mkRec(24, randomBody(r, 0x100, 24));
     recordChecks(mkRec(3, randomBody(r, 0xc0, 3), [], owner), `made-up rect in extrude ${k}`, true);
     const solid = mkRec(113, randomBody(r, 0x100, 113));
-    recordChecks(mkRec(111, randomBody(r, 0x140, 111), [], solid), `made-up nurbs in solid ${k}`, true);
+    recordChecks(mkRec(111, randomBody(r, 0x140, 111), [], solid), `made-up nurbs in a surface ${k}`, true);
     const cache = mkRec(11, randomBody(r, 0x100, 11), [mkRec(76, tagRecord("hcac"))]);
     const cached = mkRec(10, textRecord(r, "cached", 1));
     const box = mkRec(5, randomBody(r, 0x100, 5), [cached], cache);

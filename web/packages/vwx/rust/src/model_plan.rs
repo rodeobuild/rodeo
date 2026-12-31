@@ -15,6 +15,7 @@ use crate::encode::{instance_scale, is_identity, is_subtraction, plan_cut, plan_
 use crate::encode_xform::{plan_bounds, transform_record};
 use crate::geometry::{decode_shape, read_text_frame, stale_rect_bounds, Rec};
 use crate::model_tree::{missing_property, object_children, Tree, MIN_RECORD, R, SOLIDS};
+use crate::nurbs_mesh::is_bare_surface;
 use crate::text_lines::text_corners;
 use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape, Vertex};
 
@@ -34,7 +35,7 @@ const SYMBOL: u32 = 15;
 const MESH: u32 = 40;
 const LAYER: u32 = 31;
 const SOLID_ADDITION: u32 = 84;
-const GENERIC_SOLID: u32 = 113;
+const NURBS_SURFACE: u32 = 113;
 /// a solid's body record, whose edges plan draws a solid by when it has no outlines of its own (shows_edges)
 const BODY: u32 = 114;
 
@@ -74,8 +75,11 @@ pub fn in_solid(t: &Tree, i: usize) -> bool {
 /// the same TypeScript function, on the same numbers. The hash-map version this replaced took 4 to 5 times as long on a
 /// mesh of 600,000 faces (the object index of a held drawing, op 1092, was 275 ms against 57 for the flat routine).
 ///
-/// A solid (shows_edges) gives every edge of its body instead (solid_plan_lines.rs).
+/// A solid (shows_edges) gives every edge of its body instead (solid_plan_lines.rs), and a NURBS surface with none its sides.
 pub fn mesh_plan_through(t: &Tree, i: usize, place: Option<&Placement3>) -> R<Option<Vec<f64>>> {
+    if is_bare_surface(t.ty(i), t.children(i).iter().map(|&c| t.ty(c))) {
+        return crate::solid_plan_lines::surface_plan_lines(t.data[i], place);
+    }
     if t.ty(i) != MESH {
         let bodies: Vec<&[u8]> = t.children(i).iter().filter(|&&c| t.ty(c) == BODY).map(|&c| t.data[c]).collect();
         return crate::solid_plan_lines::solid_plan_lines(&bodies, place);
@@ -162,7 +166,7 @@ fn has_outline(t: &Tree, i: usize) -> R<bool> {
 /// drawnByOutlines: whether plan draws all of a solid's part by the outlines it is made from.
 fn drawn_by_outlines(t: &Tree, i: usize) -> R<bool> {
     match t.ty(i) {
-        GENERIC_SOLID | MESH | SYMBOL => Ok(false),
+        NURBS_SURFACE | MESH | SYMBOL => Ok(false),
         SOLID_ADDITION | GROUP => {
             let kids = object_children(t, i);
             for &c in &kids {
@@ -176,11 +180,12 @@ fn drawn_by_outlines(t: &Tree, i: usize) -> R<bool> {
     }
 }
 
-/// showsEdges: whether Top/Plan shows a solid by its body's edges, a generic solid or an addition or subtraction that isn't
-/// drawn whole by the outlines of its parts. Not a part of another solid.
+/// showsEdges: whether Top/Plan shows a solid by its body's edges, a NURBS surface (by its sides with no body) or an addition
+/// or subtraction that isn't drawn whole by the outlines of its parts. Not a part of another solid.
 pub fn shows_edges(t: &Tree, i: usize) -> R<bool> {
     let ty = t.ty(i);
-    if (ty != GENERIC_SOLID && ty != SOLID_ADDITION) || !t.children(i).iter().any(|&c| t.ty(c) == BODY) {
+    let types = || t.children(i).iter().map(|&c| t.ty(c));
+    if (ty != NURBS_SURFACE && ty != SOLID_ADDITION) || !(types().any(|c| c == BODY) || is_bare_surface(ty, types())) {
         return Ok(false);
     }
     Ok(!in_solid(t, i) && !drawn_by_outlines(t, i)?)
@@ -190,7 +195,7 @@ pub fn shows_edges(t: &Tree, i: usize) -> R<bool> {
 /// model.ts), held by nothing or by groups: one in a wall, a roof, a slab or a plug-in is its 3D part.
 pub fn edges_show_on_layer(t: &Tree, i: usize) -> R<bool> {
     let ty = t.ty(i);
-    if ty != GENERIC_SOLID && ty != SOLID_ADDITION {
+    if ty != NURBS_SURFACE && ty != SOLID_ADDITION {
         return Ok(false);
     }
     let mut p = t.parent_of(i);

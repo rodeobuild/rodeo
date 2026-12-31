@@ -25,7 +25,7 @@ export interface Kind {
 export const MOST = 4;
 
 const FLAT: ReadonlySet<string> = new Set(["rectangle", "rounded-rectangle", "polygon", "polyline", "arc"]);
-const SOLID: ReadonlySet<string> = new Set(["extrude", "multiple-extrude", "sweep", "solid", "generic-solid"]);
+const SOLID: ReadonlySet<string> = new Set(["extrude", "multiple-extrude", "sweep", "solid", "nurbs-surface"]);
 
 const tool = (label: string, id: ToolId): Suggestion => ({ label, tool: id });
 const run = (label: string, path: string, icon: string): Suggestion => ({ label, run: path, icon });

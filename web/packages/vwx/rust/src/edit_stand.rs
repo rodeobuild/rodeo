@@ -39,7 +39,6 @@ const TEXTURE: u32 = 97;
 const LIGHT: u32 = 81;
 const VIEWPORT: u32 = 122;
 const DIMENSION: u32 = 63;
-const GENERIC_SOLID: u32 = 113;
 const MESH_FACE: u32 = 41;
 
 const FACE_COUNT: usize = 0xcc;
@@ -968,10 +967,10 @@ fn transferred_set() -> Vec<u32> {
     v
 }
 
-/// edit.ts's CARRIED: MOVABLE, GENERIC_SOLID and MESH_FACE.
+/// edit.ts's CARRIED: MOVABLE and MESH_FACE.
 fn carried_set() -> Vec<u32> {
     let mut v = movable();
-    v.extend([GENERIC_SOLID, MESH_FACE]);
+    v.push(MESH_FACE);
     v
 }
 

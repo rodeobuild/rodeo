@@ -44,14 +44,14 @@ _BUTTON_SETS = {
 _BITS = {
     "line": 4, "arc": 4, "polyline": 4, "polygon": 4, "rectangle": 4, "rounded-rectangle": 4,
     "locus": 1, "3d-locus": 1, "text": 512, "symbol": 4096, "mesh": 32, "light": 256,
-    "extrude": 16, "multiple-extrude": 16, "solid": 16, "generic-solid": 16, "sweep": 16,
+    "extrude": 16, "multiple-extrude": 16, "solid": 16, "nurbs-surface": 16, "sweep": 16,
     "wall": 16, "slab": 16,
 }
 # the type names by Vectorworks' object type number, for a record that carries no name
 _TYPE_NAMES = {
     2: "line", 3: "rectangle", 5: "polygon", 6: "arc", 9: "3d-locus", 10: "text", 13: "rounded-rectangle",
     15: "symbol", 17: "locus", 21: "polyline", 24: "extrude", 25: "3d-polygon", 34: "sweep",
-    38: "multiple-extrude", 40: "mesh", 68: "wall", 71: "slab", 81: "light", 84: "solid", 113: "generic-solid",
+    38: "multiple-extrude", 40: "mesh", 68: "wall", 71: "slab", 81: "light", 84: "solid", 113: "nurbs-surface",
 }
 
 

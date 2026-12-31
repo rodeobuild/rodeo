@@ -41,6 +41,7 @@
 //! given by the caller. Map and Set keys made of coordinates are keyed as String() keys them (see key_of).
 
 use crate::geometry::{decode_shape, rect_frame_in, Rec as GRec};
+use crate::nurbs_mesh::is_bare_surface;
 use crate::types::{field, items, num, Pt};
 use rodeo_csg::{subtract, union};
 use rodeo_format::earcut::earcut;
@@ -337,7 +338,7 @@ fn any_shows_3d(r: &SRec, depth: usize) -> Result<bool, String> {
             && !is_source_group(c)
             && !is_selection_group(c)
             && !is_wall_hole_group(c)
-            && (SHOWS_3D.contains(&c.ty) || any_shows_3d(c, depth + 1)?)
+            && (SHOWS_3D.contains(&c.ty) || is_bare_surface(c.ty as u32, c.children.iter().map(|k| k.ty as u32)) || any_shows_3d(c, depth + 1)?)
         {
             return Ok(true);
         }

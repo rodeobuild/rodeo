@@ -102,7 +102,7 @@ const OPEN_CONTAINERS: [u32; 2] = [11, 68];
 /// the types whose drawing is in its own frame (OWN_FRAME)
 const OWN_FRAME: [u32; 4] = [24, 34, 38, 84];
 /// the types whose objects move with their own matrix (MOVABLE_3D)
-const MOVABLE_3D: [u32; 7] = [24, 34, 38, 84, 25, 40, 9];
+const MOVABLE_3D: [u32; 8] = [24, 34, 38, 84, 25, 40, 9, 113];
 const MESH_TYPE: u32 = MESH;
 const GROUP: u32 = 11;
 const LIGHT: u32 = 81;

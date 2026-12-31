@@ -125,17 +125,18 @@ const same = (a: unknown, b: unknown): boolean => {
   const extrude = (): Rec => rec(24, [], [outline()]);
   const cases: [string, Rec, Rec, boolean][] = [];
   const on = (what: string, asked: Rec, shows: boolean, hold: (r: Rec) => Rec = (r) => r): void => void cases.push([what, rec(31, [], [hold(asked)]), asked, shows]);
-  on("a generic solid on a layer shows its edges", solid(), true);
+  on("a NURBS surface on a layer shows its edges", solid(), true);
   on("one in a group in a group does", solid(), true, (r) => rec(11, [], [rec(11, [], [r])]));
   on("one in a wall doesn't: the wall has its own plan", solid(), false, (r) => rec(68, [], [r]));
   on("nor one in a group in a wall", solid(), false, (r) => rec(68, [], [rec(11, [], [r])]));
   on("nor one in a roof or slab", solid(), false, (r) => rec(71, [], [r]));
   on("nor one in a plug-in object", solid(), false, (r) => rec(86, [], [r]));
   on("nor one that is a part of another solid", solid(), false, (r) => cut(r));
-  on("a generic solid without a body has none to show", rec(113), false);
+  on("one with no body shows its sides (vwxNurbsSurface.check.ts)", rec(113), true);
+  on("one with no body that is trimmed has none to show", rec(113, [rec(111)]), false);
   on("a subtraction kept as its result alone shows its edges", cut(), true);
   on("one of two extrudes is drawn by their outlines", cut(extrude(), extrude()), false);
-  on("one of an extrude and a generic solid shows its edges", cut(extrude(), solid()), true);
+  on("one of an extrude and a NURBS surface shows its edges", cut(extrude(), solid()), true);
   on("one of a group of extrudes is drawn by their outlines", cut(extrude(), rec(11, [], [extrude()])), false);
   on("an extrude is drawn by its outline", extrude(), false);
   for (const [what, top, asked, shows] of cases) {

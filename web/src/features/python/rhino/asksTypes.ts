@@ -33,7 +33,7 @@ const TYPE_BITS: Readonly<Record<string, number>> = {
   extrude: RHINO_BITS.polysurface,
   "multiple-extrude": RHINO_BITS.polysurface,
   solid: RHINO_BITS.polysurface,
-  "generic-solid": RHINO_BITS.polysurface,
+  "nurbs-surface": RHINO_BITS.polysurface,
   sweep: RHINO_BITS.polysurface,
   wall: RHINO_BITS.polysurface,
   slab: RHINO_BITS.polysurface,

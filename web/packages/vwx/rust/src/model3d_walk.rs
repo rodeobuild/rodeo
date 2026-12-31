@@ -46,6 +46,7 @@ use crate::model_doc::Doc;
 use crate::model_layers::layer_kind_at;
 use crate::model_resources::{walk_resources, Fill, Shade, Texture, WalkRes};
 use crate::model_tree::{object_children, Links, Tree};
+use crate::nurbs_mesh::{is_bare_surface, surface_faces};
 
 type R<T> = Result<T, String>;
 type Xf = [f64; 12];
@@ -1186,6 +1187,14 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 }
                 continue;
             }
+            if is_bare_surface(ty as u32, c.children.iter().map(|k| k.ty as u32)) {
+                if let Some((triangles, edges)) = surface_faces(c.data)? {
+                    let g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
+                    let g = self.overall_uvs(cidx, c, g)?;
+                    self.emit(g, m, cidx, c, top_s!())?;
+                }
+                continue;
+            }
             if ty == SOLID_ADDITION {
                 // a solid saved without its body (only those openvwx makes): its operands, in its own frame
                 let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
@@ -1679,7 +1688,12 @@ fn any_shown(r: &SRec, depth: usize) -> R<bool> {
         return Err(to_typescript("a record nested deeper than the module follows"));
     }
     for c in &r.children {
-        if c.ty != AUX && !solids::is_source_group(c) && !solids::is_selection_group(c) && !solids::is_wall_hole_group(c) && (SHOWS_3D.contains(&c.ty) || any_shown(c, depth + 1)?) {
+        if c.ty != AUX
+            && !solids::is_source_group(c)
+            && !solids::is_selection_group(c)
+            && !solids::is_wall_hole_group(c)
+            && (SHOWS_3D.contains(&c.ty) || is_bare_surface(c.ty as u32, c.children.iter().map(|k| k.ty as u32)) || any_shown(c, depth + 1)?)
+        {
             return Ok(true);
         }
     }

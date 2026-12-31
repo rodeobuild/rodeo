@@ -1,6 +1,7 @@
-// A solid's plan lines (ObjectInfo.planLines): the edges of its body as they are seen from above. A generic solid (113), and
+// A solid's plan lines (ObjectInfo.planLines): the edges of its body as they are seen from above. A NURBS surface (113), and
 // a solid addition or subtraction (84) that keeps only its result, has no outline of its own for Top/Plan to draw; the
 // edges Vectorworks draws it with are kept in its body record (bodyWire.ts), and Vectorworks' own previews show them all.
+// A surface with no body gives its sides (nurbsMesh.ts).
 // solid_plan_lines.rs is the same in Rust, number for number.
 
 import { bodyWire } from "./bodyWire.ts";
@@ -53,11 +54,15 @@ class Lines {
  * another are one. Null when no body has edges to read.
  */
 export function solidPlanLines(bodies: readonly Uint8Array[], to: readonly number[] | null): Float64Array | null {
+  return wirePlanLines(bodies.map(bodyWire), to);
+}
+
+/** solidPlanLines of edges already read, each list as bodyWire gives it (null: none to read). */
+export function wirePlanLines(wires: readonly (Float64Array | null)[], to: readonly number[] | null): Float64Array | null {
   const out: number[] = [];
   const met = new Lines();
   let read = false;
-  for (const d of bodies) {
-    const wire = bodyWire(d);
+  for (const wire of wires) {
     if (!wire) continue;
     read = true;
     for (let i = 0; i < wire.length; i += 1 + 3 * wire[i]) {

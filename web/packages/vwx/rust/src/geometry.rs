@@ -79,7 +79,7 @@ const ARC_POINTS_PER_RADIAN: f64 = 16.0 / std::f64::consts::PI;
 const EXTRUDE: f64 = 24.0;
 const CORNER_STEPS: usize = 8;
 const OVAL: f64 = 4.0;
-const GENERIC_SOLID: f64 = 113.0;
+const NURBS_SURFACE: f64 = 113.0;
 const OVAL_STEPS: usize = 96;
 const NURBS_CURVE: f64 = 111.0;
 
@@ -1501,8 +1501,8 @@ pub fn decode_shape(rec: &Rec) -> Result<Option<Shape>, String> {
         return Ok(Some(Shape { points: Some(points), closed: byte(d, 0x8d).unwrap_or(0) != 0 && n >= 3, bbox, ..shape_of("polygon") }));
     }
     if ty == NURBS_CURVE {
-        // NURBS curve, as plan sees it: sampled along the curve. A generic solid's (113) are its profile, drawn by its 3D
-        if rec.parent.as_deref().is_some_and(|p| p.ty == GENERIC_SOLID) {
+        // NURBS curve, as plan sees it: sampled along the curve. A NURBS surface's (113) are what it is trimmed by
+        if rec.parent.as_deref().is_some_and(|p| p.ty == NURBS_SURFACE) {
             return Ok(None);
         }
         let curve = match nurbs_plan_points(d)? {

@@ -26,7 +26,7 @@ const FILL = 0x64;
 const CLASS_LIST = 57;
 const CLASS = 94;
 const MESH = 40;
-/** extrude, sweep, multiple extrude, mesh, solid, generic solid */
+/** extrude, sweep, multiple extrude, mesh, solid, NURBS surface */
 const SOLIDS: ReadonlySet<number> = new Set([24, 34, 38, MESH, 84, 113]);
 /** a wall and a slab: their layers' solids are theirs to fill (formWallLooks.ts, formSlabs.ts) */
 const OWN_LOOKS: ReadonlySet<number> = new Set([68, 71]);

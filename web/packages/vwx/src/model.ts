@@ -88,7 +88,9 @@ import { readLayerView } from "./layerView.ts";
 import { DROP_SHADOW, readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
-import { solidPlanLines } from "./solidPlanLines.ts";
+import { isBareSurface, surfaceWire } from "./nurbsMesh.ts";
+import { NURBS_SURFACE } from "./nurbsSurface.ts";
+import { solidPlanLines, wirePlanLines } from "./solidPlanLines.ts";
 import { csgLimit } from "./csg.ts";
 import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
@@ -363,7 +365,7 @@ const NONE_CLASS = "None";
 const SOLID_PEN = 2;
 
 /** 3D solids: extrudes (24), 3D polygons (25), sweeps (34), multiple extrudes (38), meshes (40),
- *  solid additions and subtractions (84) and generic solids (113). */
+ *  solid additions and subtractions (84) and NURBS surfaces (113). */
 const SOLIDS: ReadonlySet<number> = new Set([24, 25, 34, 38, 40, 84, 113]);
 
 const EXTRUDE = 24;
@@ -371,7 +373,6 @@ const POLY3D = 25;
 const LOCUS3D = 9;
 const MESH = 40;
 const SOLID_ADDITION = 84;
-const GENERIC_SOLID = 113;
 /** a solid's body record, whose edges plan draws a solid by when it has no outlines of its own (showsEdges) */
 const BODY = 114;
 const MESH_FACE = 41;
@@ -450,18 +451,18 @@ function hasOutline(r: Rec): boolean {
 
 /** Whether plan draws all of a solid's part by the outlines it is made from: an extrude by its profile, a solid addition or group when all it holds is. */
 function drawnByOutlines(r: Rec): boolean {
-  if (r.type === GENERIC_SOLID || r.type === MESH || r.type === 15) return false;
+  if (r.type === NURBS_SURFACE || r.type === MESH || r.type === 15) return false;
   if (r.type !== SOLID_ADDITION && r.type !== 11) return hasOutline(r);
   const kids = objectChildren(r);
   return kids.length > 0 && kids.every(drawnByOutlines);
 }
 
 /**
- * Whether Top/Plan shows a solid by its body's edges (solidPlanLines): a generic solid (113), or an addition or subtraction
- * (84) that isn't drawn whole by the outlines of its parts. Not a part of another solid, whose own edges show it.
+ * Whether Top/Plan shows a solid by its body's edges (solidPlanLines): a NURBS surface (113; by its sides with no body), or
+ * an addition or subtraction (84) that isn't drawn whole by the outlines of its parts. Not a part of another solid, whose own edges show it.
  */
 function showsEdges(r: Rec): boolean {
-  if ((r.type !== GENERIC_SOLID && r.type !== SOLID_ADDITION) || !r.children.some((c) => c.type === BODY)) return false;
+  if ((r.type !== NURBS_SURFACE && r.type !== SOLID_ADDITION) || !(r.children.some((c) => c.type === BODY) || isBareSurface(r.type, r.children))) return false;
   return !inSolid(r) && !drawnByOutlines(r);
 }
 
@@ -470,7 +471,7 @@ function showsEdges(r: Rec): boolean {
  * a roof, a slab or a plug-in is its 3D part, and what of that shows in plan is the holder's to say.
  */
 export function edgesShowOnLayer(r: Rec): boolean {
-  if (r.type !== GENERIC_SOLID && r.type !== SOLID_ADDITION) return false;
+  if (r.type !== NURBS_SURFACE && r.type !== SOLID_ADDITION) return false;
   let p = r.parent;
   while (p?.type === 11) p = p.parent;
   return (!p || p.type === LAYER) && showsEdges(r);
@@ -551,6 +552,7 @@ export function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; up
 
 /** meshPlan's lines with the mesh's or solid's points placed by `place` first (none: as stored). */
 export function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
+  if (isBareSurface(r.type, r.children)) return wirePlanLines([surfaceWire(r.data)], place);
   if (r.type !== MESH) return solidPlanLines(r.children.filter((c) => c.type === BODY).map((c) => c.data), place);
   return meshPlanLines(r.data, r.children, place, MESH_PLAN_CREASE);
 }

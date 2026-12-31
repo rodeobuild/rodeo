@@ -573,7 +573,7 @@ pub fn type_label(t: f64) -> String {
         81.0 => "light",
         84.0 => "solid",
         86.0 => "plug-in",
-        113.0 => "generic solid",
+        113.0 => "NURBS surface",
         114.0 => "3D body",
         122.0 => "viewport",
         18.0 => "worksheet",

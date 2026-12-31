@@ -81,7 +81,7 @@ const CUBIC = {
   const shape = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: undefined } as unknown as Rec);
   check(shape?.kind === "polyline" && !shape.closed && shape.points.length === plan?.length, "a free curve's plan shape is an open polyline");
   const inSolid = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: { type: 113 } } as unknown as Rec);
-  check(inSolid === null, "a generic solid's curve has no plan shape of its own");
+  check(inSolid === null, "a NURBS surface's trim has no plan shape of its own");
   // a quarter circle of radius 10 as a rational quadratic: the middle weight is cos 45°
   const w = Math.SQRT1_2;
   const quarter = readNurbsCurves(nurbsRecord([{ degree: 2, points: [[10, 0, 0, 1], [10, 10, 0, w], [0, 10, 0, 1]], knots: [0, 0, 0, 1, 1, 1] }]));

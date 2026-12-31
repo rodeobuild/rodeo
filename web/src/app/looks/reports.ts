@@ -24,7 +24,7 @@ function measureOf(o: ObjectInfo): Measurement | null {
 }
 
 /** Type names Object Info writes otherwise than as their words in Title Case. */
-const TYPE_TITLES: Readonly<Record<string, string>> = { locus: "2D Locus", "plug-in-object": "Plug-in Object" };
+const TYPE_TITLES: Readonly<Record<string, string>> = { locus: "2D Locus", "nurbs-surface": "NURBS Surface", "plug-in-object": "Plug-in Object" };
 
 /**
  * An object's kind as Object Info names it in its heading: "Rectangle", "3D Polygon", a plug-in

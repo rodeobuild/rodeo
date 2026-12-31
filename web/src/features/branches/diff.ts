@@ -163,8 +163,8 @@ export function unitLabel(item: DiffItem): string {
   return `${type}${item.name ? ` "${item.name}"` : ""} on ${item.layerName || "a layer"}`;
 }
 
-/** "rounded-rectangle" reads "Rounded rectangle": a capital and plain words. */
+/** "rounded-rectangle" reads "Rounded rectangle": a capital and plain words ("NURBS surface"). */
 function capitalise(typeName: string): string {
-  const words = typeName.replace(/-/g, " ");
+  const words = typeName.replace(/-/g, " ").replace("nurbs", "NURBS");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

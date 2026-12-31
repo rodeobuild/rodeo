@@ -34,7 +34,7 @@ export interface ReportColumn {
 
 /** "rounded-rectangle" → "Rounded rectangle", "3d-polygon" → "3D polygon". */
 export function typeLabel(typeName: string): string {
-  const words = typeName.replace(/-/g, " ").replace(/\b3d\b/g, "3D");
+  const words = typeName.replace(/-/g, " ").replace(/\b3d\b/g, "3D").replace(/\bnurbs\b/g, "NURBS");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

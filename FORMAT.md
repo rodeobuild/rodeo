@@ -1221,7 +1221,7 @@ outlines often are such polylines: the 2023 kitchen counters are a slab
 plug-in whose dark component lies under a white open top outline, and they
 print white. A plug-in or symbol with 2D geometry besides its 3D solids
 (extrudes 24, 3D polygons 25, sweeps 34, multiple extrudes 38, meshes 40,
-solid additions 84, generic solids 113) prints only that 2D part: the
+solid additions 84, NURBS surfaces 113) prints only that 2D part: the
 cabinet plug-ins keep their footprint beside the extruded panels of their
 3D model, whose profiles, drawn flat, land up to a metre outside it, where
 the published plan shows bare floor. Every plug-in with 3D solids in the
@@ -1678,7 +1678,8 @@ f64 knots. The kind is 0, or 2 for a straight line kept as its start and its
 run: its second point is the way from the first to the end, and 48 bytes
 follow its knots, the same start and run (a private sample).
 A free NURBS curve holds one, or several end to end that are one outline (the
-same sample's 4 to 8); a NURBS surface's (113) holds its trim's one to four. The lengths add up on all 19 in the
+same sample's 4 to 8); a NURBS surface's (113) holds what it is trimmed by, one to
+four, in the surface's u and v and not in mm. The lengths add up on all 19 in the
 public 2023 saves, and the free curve, unweighted, runs through its body's
 cached edges and its DWG export's SPLINE (`vwxNurbs.ts`). Plan draws a free
 curve as its projection.
@@ -1686,13 +1687,19 @@ curve as its projection.
 **NURBS surfaces (113).** After the bounds, u32 point counts u and v at +0x98, u32
 knot counts at +0xa0 (points + degree + 1 each), u32 degrees at +0xa8, then u × v
 points from +0xb0 as (x·w, y·w, z·w, w) f64s and the u and v knots, f64s, to the
-end of the record (all 3,806 in the public and private files). Its body (114), when
-it has one, is what openvwx draws; one without isn't drawn yet.
+end of the record (all 3,806 in the public and private files). The points along v
+come together. Beside it are its trim (111), its body (114) and a dictionary (76)
+of kind `bcns` whose one key holds its 3D box, six f64s; that box and the plan one
+are the body's when it is trimmed, else the control points'. All but the trim move
+with it, the body's Parasolid part (section 19) too: `xtMove.ts`,
+docs/formats/x_t.md. openvwx draws its body. Vectorworks draws one with no body
+from its points, and nothing of one that has a trim and no body; so does openvwx.
 
 **Solids in Top/Plan.** Vectorworks draws a NURBS surface (113), and an addition
 or subtraction (84), as all the edges of its body from above, hidden ones too:
 the polylines of the body's sections 13 and 14 over section 0's points, in the
-coordinates of what holds the solid (a private sample's plan preview). `solidPlanLines.ts` leaves out an edge
+coordinates of what holds the solid (a private sample's plan preview); a surface with
+no body is its four sides. `solidPlanLines.ts` leaves out an edge
 seen end on and draws edges over one another once.
 
 **3D.** Bodies (114) hold points and edges; openvwx rebuilds planar faces by

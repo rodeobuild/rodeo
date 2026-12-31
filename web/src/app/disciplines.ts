@@ -191,7 +191,7 @@ const TELLING = 3;
 export function workOf(objects: Iterable<{ readonly type: string; readonly plugin?: string }>): string | null {
   const n = new Map<string, number>();
   for (const o of objects) {
-    const work = o.plugin !== undefined ? WORK_WORDS.find(([, re]) => re.test(o.plugin!))?.[0] : o.type === "wall" ? "architecture" : /^(extrude|solid|sweep|multiple-extrude|generic-solid)$/.test(o.type) ? "model" : undefined;
+    const work = o.plugin !== undefined ? WORK_WORDS.find(([, re]) => re.test(o.plugin!))?.[0] : o.type === "wall" ? "architecture" : /^(extrude|solid|sweep|multiple-extrude|nurbs-surface)$/.test(o.type) ? "model" : undefined;
     if (work !== undefined) n.set(work, (n.get(work) ?? 0) + 1);
   }
   // solids are in every kind of drawing: they say 3D modelling only where nothing else does

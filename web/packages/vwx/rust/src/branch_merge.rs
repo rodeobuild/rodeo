@@ -455,7 +455,7 @@ fn unit_label(item: &Item) -> String {
     let ty = if item.type_name.starts_with("type-") {
         "Object".to_string()
     } else {
-        let s = item.type_name.replace('-', " ");
+        let s = item.type_name.replace('-', " ").replacen("nurbs", "NURBS", 1);
         let mut c = s.chars();
         match c.next() {
             Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),

@@ -46,6 +46,13 @@
 //!   463 moveBodyPoints(d, m, dz)               -> {d}
 //!   464 typeSet(name)                          -> the set's types, sorted
 //!   465 childrenMoveWith(type)                 -> boolean
+//!   466, 467 the list forms of writeGeometry and transformRecord, for timing
+//!   468 moveXt(xt, m)                          -> {d, r}   m: the 12 numbers of a Map3; r: "unread" | "round" | null
+//!   469 moveSurfacePoints(d, m)                -> {d, r: boolean}
+//!   470 carrySurface(d, parts, m)              -> {d, parts: each part's bytes, r}   parts: [{type, data}]
+//!   471 shiftSurfacePart(d, type, by)          -> {d, r}
+//!   472 keptBox(d, parts)                      -> number[] | null
+//!   473 planMap(m, dz), 474 turnMap(t)         -> number[]
 
 use crate::encode::*;
 use crate::encode_text;
@@ -53,6 +60,8 @@ use crate::encode_write;
 use crate::affine::apply_affine;
 use crate::encode_xform::{self, extrude_scale, fit_plan_boxes, place_scaled_extrude, place_scaled_sweep, plan_bounds, reshape_record, turn_body_points, turn_frame3d, unturn_frame, unturn_instance, write_rect_frame, Move, Turn3D};
 use crate::geometry::RectFrame;
+use crate::nurbs_surface;
+use crate::xt_move::{move_xt, Map3, Refusal};
 use crate::types::{field, items, num, Affine, BBox, Pt};
 use rodeo_format::{Obj, Value};
 
@@ -362,7 +371,55 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             }
             Ok(Value::Arr(out))
         }
+        468 => {
+            let mut xt = bytes_of(a(0))?;
+            let r = move_xt(&mut xt, &map3_of(a(1)));
+            Ok(with_d(xt, refusal(r)))
+        }
+        469 => {
+            let mut d = bytes_of(a(0))?;
+            let r = nurbs_surface::move_surface_points(&mut d, &map3_of(a(1)))?;
+            Ok(with_d(d, Value::Bool(r)))
+        }
+        470 => {
+            let mut d = bytes_of(a(0))?;
+            let mut parts = parts_of(a(1))?;
+            let r = nurbs_surface::carry_surface(&mut d, &mut parts, &map3_of(a(2)))?;
+            let parts = Value::Arr(parts.into_iter().map(|c| Value::Bytes(c.data)).collect());
+            Ok(Obj::new().set("d", Value::Bytes(d)).set("parts", parts).set("r", refusal(r)).into())
+        }
+        471 => {
+            let mut d = bytes_of(a(0))?;
+            let by = a(2).nums().unwrap_or_default();
+            let r = nurbs_surface::shift_surface_part(&mut d, usz(a(1)) as u32, [by[0], by[1], by[2]])?;
+            Ok(with_d(d, refusal(r)))
+        }
+        472 => Ok(match nurbs_surface::kept_box(&bytes_of(a(0))?, &parts_of(a(1))?)? {
+            Some(b) => Value::Nums(b.to_vec()),
+            None => Value::Null,
+        }),
+        473 => Ok(Value::Nums(encode_xform::plan_map(&Affine::from_value(a(0)), num(a(1))).to_vec())),
+        474 => Ok(Value::Nums(encode_xform::turn_map(&Turn3D::from_value(a(0))).to_vec())),
         _ => Err(format!("no encode operation {op}")),
+    }
+}
+
+fn map3_of(v: &Value) -> Map3 {
+    let list = v.nums().unwrap_or_default();
+    let mut m = [0.0; 12];
+    m.copy_from_slice(&list[..12]);
+    m
+}
+
+fn parts_of(v: &Value) -> R<Vec<nurbs_surface::SurfacePart>> {
+    items(v).iter().map(|c| Ok(nurbs_surface::SurfacePart { ty: usz(field(c, "type")) as u32, data: bytes_of(field(c, "data"))? })).collect()
+}
+
+fn refusal(r: Option<Refusal>) -> Value {
+    match r {
+        Some(Refusal::Unread) => Value::from("unread"),
+        Some(Refusal::Round) => Value::from("round"),
+        None => Value::Null,
     }
 }
 

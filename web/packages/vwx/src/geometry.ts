@@ -1234,7 +1234,7 @@ function startsWith(b: Uint8Array, sig: number[]): boolean {
 
 /** The type of an oval: a rectangle's frame with the ellipse inside it (vwx-objects.md, type 4). */
 const OVAL = 4;
-const GENERIC_SOLID = 113;
+const NURBS_SURFACE = 113;
 /** Points an oval whose axes are turned is drawn with (its arc shape has no turn). */
 const OVAL_STEPS = 96;
 
@@ -1342,9 +1342,9 @@ export function decodeShape(rec: Rec): Shape | null {
       return { kind: "polygon", points, closed: d[0x8d] !== 0 && n >= 3, bbox: bboxOfPoints(points) ?? bboxAt(d) };
     }
     case NURBS_CURVE: {
-      // NURBS curve (vwxNurbs.ts), as plan sees it: sampled along the curve. A generic solid's (113) are its
-      // profile, drawn by its 3D, so only a curve standing on its own has a plan shape
-      if (rec.parent?.type === GENERIC_SOLID) return null;
+      // NURBS curve (vwxNurbs.ts), as plan sees it: sampled along the curve. A NURBS surface's (113) are what
+      // it is trimmed by, in its own u and v, so only a curve standing on its own has a plan shape
+      if (rec.parent?.type === NURBS_SURFACE) return null;
       const points = nurbsPlanPoints(d);
       if (!points) return null;
       const last = points[points.length - 1];

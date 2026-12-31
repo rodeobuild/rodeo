@@ -6,6 +6,7 @@
 
 import { bodySections } from "./bodyWire.ts";
 export { bodySections };
+import { moveSurfacePoints, NURBS_SURFACE, surfaceBox, writePlanBox, type Map3 } from "./nurbsSurface.ts";
 import { f64, readUtf16, setF64, setI32, setU16, setU64, u16, u32, setU32 } from "./bytes.ts";
 import {
   LIGHT,
@@ -145,7 +146,7 @@ const MESH_COUNT = 0xd0;
 const MESH_VERTS = 0xd4;
 const MESH_VERT_SIZE = 28;
 /** 3D objects translateRecord and transformRecord know. */
-export const MOVABLE_3D: ReadonlySet<number> = new Set([...OWN_FRAME, POLY3D, MESH, LOCUS3D]);
+export const MOVABLE_3D: ReadonlySet<number> = new Set([...OWN_FRAME, POLY3D, MESH, LOCUS3D, NURBS_SURFACE]);
 
 /** a rectangle's frame (readRectFrame), then f64 corner diameters across (+0xbc) and along (+0xc4) it */
 export const ROUNDED_RECT = 13;
@@ -179,8 +180,19 @@ export const TURNABLE: ReadonlySet<number> = new Set([WALL, BODY, PLUGIN, SLAB])
 
 /** False where a record's children are in its own coordinates, so moving it leaves them as they are. */
 export function childrenMoveWith(type: number): boolean {
-  // a mesh's faces only number its points
-  return type !== VIEWPORT && type !== PLUGIN && !OWN_FRAME.has(type) && type !== MESH;
+  // a mesh's faces only number its points; a NURBS surface's trim is on it, and its body goes its own way (carrySurface)
+  return type !== VIEWPORT && type !== PLUGIN && !OWN_FRAME.has(type) && type !== MESH && type !== NURBS_SURFACE;
+}
+
+/** A plan transform with a raise, as a map of 3D points. */
+export function planMap(m: Affine, dz = 0): Map3 {
+  return [m.a, m.c, 0, m.b, m.d, 0, 0, 0, 1, m.e, m.f, dz];
+}
+
+/** A 3D turn as a map of 3D points. */
+export function turnMap(t: Turn3D): Map3 {
+  const c = t.centre;
+  return [...t.rows.flat(), ...t.rows.map((r, i) => c[i] - (r[0] * c[0] + r[1] * c[1] + r[2] * c[2]))];
 }
 
 const EXTRUDE = 24;
@@ -278,6 +290,8 @@ export function liftRecord(d: Uint8Array, type: number, dz: number, bareSolid = 
     if (!pts) return;
     for (let i = 0; i < pts.n; i++) tz(pts.at + pts.size * i + 16);
     box3d();
+  } else if (type === NURBS_SURFACE) {
+    moveSurfacePoints(d, [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, dz]);
   } else if (type === 11) {
     box3d();
   } else if (type === 15) {
@@ -389,6 +403,10 @@ export function translateRecord(d: Uint8Array, type: number, dx: number, dy: num
         ty(off);
         tx(off + 8);
       }
+      return true;
+    case NURBS_SURFACE: // bbox and its control points; its body and its 3D box are its children's (carrySurface)
+      if (!moveSurfacePoints(d, [1, 0, 0, 0, 1, 0, 0, 0, 1, dx, dy, 0])) return false;
+      box();
       return true;
     case WORKSHEET_IMAGE: // its bounds and the worksheet's frame
       box();
@@ -1063,7 +1081,7 @@ export function writeRectFrame(d: Uint8Array, r: RectFrame): void {
  * skewed, an arc that would become elliptical). Text turns but keeps its
  * size; images stay upright and scale; symbol instances compose the
  * transform into their matrix, and extrudes and solids into their frame
- * (turns and mirrors only); 3D polygons and meshes move their points in plan.
+ * (turns and mirrors only); 3D polygons, meshes and NURBS surfaces move their points in plan.
  * Group bounds are left to the caller (they follow the children).
  */
 export function transformRecord(src: Uint8Array, type: number, m: Affine): Uint8Array | null {
@@ -1280,6 +1298,13 @@ export function transformRecord(src: Uint8Array, type: number, m: Affine): Uint8
     case 38:
     case 84:
       return transformFramed(d, m);
+    case NURBS_SURFACE: {
+      // its control points; a trimmed one's plan box is its body's, which its caller fits (carrySurface)
+      if (!moveSurfacePoints(d, planMap(m))) return null;
+      const box = surfaceBox(d);
+      if (box) writePlanBox(d, box);
+      return d;
+    }
     case POLY3D:
     case MESH: {
       const pts = points3d(d, type);

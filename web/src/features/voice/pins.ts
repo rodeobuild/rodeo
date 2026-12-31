@@ -35,7 +35,7 @@ export function objectNoun(doc: VwxDocument, o: ObjectInfo): string {
   const plugin = doc.records(o.id).find((r) => r.parametric);
   if (plugin) return plugin.name;
   if (o.kind === "other") {
-    const words = o.typeName.replace(/-/g, " ").replace(/3d/gi, "3D");
+    const words = o.typeName.replace(/-/g, " ").replace(/3d/gi, "3D").replace("nurbs", "NURBS");
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
   return kindName(o);

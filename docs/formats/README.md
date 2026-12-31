@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-89 pages, 4831 parts: 752 ✅, 2969 🟡, 427 🟠, 683 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+89 pages, 4837 parts: 755 ✅, 2973 🟡, 428 🟠, 681 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -98,8 +98,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
 | [My Virtual Rig (.mvr)](mvr.md) | 39 | 19 | 12 | 0 | 8 | 49% | 79% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
+| [Parasolid (.x_t, .x_b)](x_t.md) | 39 | 3 | 25 | 5 | 6 | 8% | 72% | 2026-12-27 | Try real `.x_b` files from SolidWorks, NX and Onshape, whole parts and assemblies. Moves the version row. |
 | [JT (.jt)](jt.md) | 36 | 7 | 20 | 2 | 7 | 19% | 75% | 2026-12-07 | Normals, colours and texture coordinates of the topologically compressed rep (JT 9 and 10: the Deering normal… |
-| [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 21 | 4 | 8 | 0% | 64% | 2026-12-27 | Try real `.x_b` files from SolidWorks, NX and Onshape, whole parts and assemblies. Moves the version row. |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
 | [OpenCascade BREP (.brep, .brp)](brep.md) | 16 | 14 | 2 | 0 | 0 | 88% | 100% | 2026-12-07 | Find a V2 file written by OpenCascade (an OCCT 7.0 to 7.5 era tool) and tick V2. |
 | [OpenSCAD (.scad)](scad.md) | 14 | 5 | 7 | 0 | 2 | 36% | 86% | 2026-12-28 | `text()`, from a bundled font (2D primitives). |

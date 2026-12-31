@@ -5,8 +5,8 @@
 //          then n points as four f64 (x·w, y·w, z·w, w), weighted, then k f64 knots (k = n + p + 1)
 //          kind 2 is a straight line kept as its start and its run: the second point is the way from the first
 //          to the end, not a place, and 48 bytes follow the knots (the same start and run, x, y, z each)
-// A NURBS curve drawn on its own (nurbs.curve.cubic) holds one; a generic solid's (113) child holds its
-// profile's curves (two to four in the public files). The lengths add up to the record's on all 19 type-111
+// A NURBS curve drawn on its own (nurbs.curve.cubic) holds one; a NURBS surface's (113) child holds the
+// curves it is trimmed by (two to four in the public files), their x and y its u and v. The lengths add up to the record's on all 19 type-111
 // records of the public corpus, and the one free curve, evaluated with weighted points, passes through
 // Vectorworks' own cached edges (its 114 child) and the points of the SPLINE its DWG export holds
 // (vwxNurbs.check.ts).

@@ -498,7 +498,7 @@ function emptyPanel(doc: VwxDocument): HTMLElement {
 }
 
 /** Type names Vectorworks writes otherwise than as their words in Title Case. */
-const TYPE_TITLES: Readonly<Record<string, string>> = { locus: "2D Locus", "plug-in-object": "Plug-in Object" };
+const TYPE_TITLES: Readonly<Record<string, string>> = { locus: "2D Locus", "nurbs-surface": "NURBS Surface", "plug-in-object": "Plug-in Object" };
 
 /**
  * A type name as the palette shows it, in Title Case as Vectorworks names it ("rounded-rectangle" as

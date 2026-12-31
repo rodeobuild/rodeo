@@ -56,7 +56,7 @@ export const TYPE_NAMES: Record<number, string> = {
   92: "symbol-folder",
   94: "class",
   101: "drop-shadow",
-  113: "generic-solid",
+  113: "nurbs-surface",
   119: "preview-image",
 
   122: "viewport",};

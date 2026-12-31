@@ -2,7 +2,7 @@
 // world millimetres, z up. See Mesh3D in types.ts.
 //
 // Vectorworks keeps every solid (extrude 24, solid addition/subtraction 84,
-// multiple extrude 38, sweep 34, generic solid 113 via its NURBS child 111,
+// multiple extrude 38, sweep 34, NURBS surface 113,
 // roof face 71, the bodies of walls and plug-in objects, ...) as a Parasolid
 // body in a type-114 child. Next to the Parasolid transmit data the record
 // holds the body's edges, already tessellated:
@@ -119,6 +119,7 @@ import { CLASS_VIS, guidOf, LAYER_VIS, layerElevationOf, layerKindAt, objectChil
 import { type Box, facesArea, onXtFaces, queueXt, xtAnswered, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
+import { isBareSurface, surfaceFaces } from "./nurbsMesh.ts";
 import { REPEAT_BUDGET, REPEAT_FLOOR } from "./repeat.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
 import { FONT_LIST } from "./fonts.ts";
@@ -1728,7 +1729,7 @@ function isMark(ctx: Ctx, locus: Rec): boolean {
 export function selectionHidden3d(plugin: Rec): boolean {
   let has = shows3d.get(plugin);
   if (has === undefined) {
-    const any = (r: Rec): boolean => r.children.some((c) => c.type !== AUX && !isSourceGroup(c) && !isSelectionGroup(c) && !isWallHoleGroup(c) && (SHOWS_3D.has(c.type) || any(c)));
+    const any = (r: Rec): boolean => r.children.some((c) => c.type !== AUX && !isSourceGroup(c) && !isSelectionGroup(c) && !isWallHoleGroup(c) && (SHOWS_3D.has(c.type) || isBareSurface(c.type, c.children) || any(c)));
     has = any(plugin);
     shows3d.set(plugin, has);
   }
@@ -3080,6 +3081,11 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null, only?:
       if (c.type === GROUP) walk(ctx, c, m, top);
       continue;
     }
+    if (isBareSurface(c.type, c.children)) {
+      const g = surfaceFaces(c.data);
+      if (g) emit(ctx, overallUvs(ctx, c, g), m, c, top);
+      continue;
+    }
     if (c.type === SOLID_ADDITION) {
       // a solid saved without its body (only those openvwx makes): its operands, in its own frame
       const own = readXf(c.data, OWNER_MATRIX, OWNER_OFFSET);
@@ -3575,7 +3581,8 @@ const MESH_MAKING = new Set([9, EXTRUDE, 25, SWEEP, MULTI_EXTRUDE, MESH, SOLID_A
 
 /**
  * How many records make meshes in the design layers, counted before a build (model.ts's meshRecordCount keeps it until the
- * records change): walkChildren's kinds (MESH_MAKING, and any record holding a body: a body is the owner's whole result),
+ * records change): walkChildren's kinds (MESH_MAKING, any record holding a body: a body is the owner's whole result, and a
+ * NURBS surface with none),
  * over each design layer's objects as the walk reaches them, a symbol's definition once for each placement (to the walk's
  * depth). Layers that are not design layers, and a viewport's layers, are left out as the walk leaves them out.
  */
@@ -3583,7 +3590,7 @@ export function countMeshRecords(doc: Model): number {
   let n = 0;
   const count = (parent: Rec, depth: number): void => {
     for (const c of parent.children) {
-      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY)) || isBareSurface(c.type, c.children)) n++;
       if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {
         const def = doc.symbols.get(u16(c.data, 0x8e));
         if (def) count(def, depth + 1);
@@ -3624,7 +3631,7 @@ function meshShareReached(doc: Model, need: number): boolean {
     for (const c of parent.children) {
       seen++;
       if (c.type === MESH) n += Math.max(1, c.children.length);
-      else if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      else if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY)) || isBareSurface(c.type, c.children)) n++;
       if (n >= need) return STOP;
       if (seen >= ROUTE_MESH_PROBE && n * ROUTE_MESH_SHARE < seen) return STOP;
       if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {

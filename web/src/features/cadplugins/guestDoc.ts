@@ -139,7 +139,7 @@ export interface AppSide {
 
 const MM_PER_MIL = 0.0254;
 const EPS = 1e-9;
-const SOLIDS: ReadonlySet<string> = new Set(["extrude", "multiple-extrude", "sweep", "mesh", "solid", "generic-solid", "wall", "slab"]);
+const SOLIDS: ReadonlySet<string> = new Set(["extrude", "multiple-extrude", "sweep", "mesh", "solid", "nurbs-surface", "wall", "slab"]);
 
 const v3 = (p: Pt, z = 0): V3 => [p.x, p.y, z];
 const flat = (p: V3): Pt => ({ x: p[0], y: p[1] });
