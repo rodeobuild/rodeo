@@ -26185,5 +26185,9 @@
   "Solids show in the 2D plan": "Los sólidos se ven en la planta 2D",
   "More of a Vectorworks drawing shows in the plan.": "En la planta se ve más de un dibujo de Vectorworks.",
   "Solids show their edges from above.": "Los sólidos muestran sus aristas desde arriba.",
-  "So do symbols made of solids.": "También los símbolos hechos de sólidos."
+  "So do symbols made of solids.": "También los símbolos hechos de sólidos.",
+  "Move NURBS surfaces": "Mover superficies NURBS",
+  "NURBS surfaces from Vectorworks can be edited.": "Las superficies NURBS de Vectorworks se pueden editar.",
+  "Move, turn, mirror, scale and copy them.": "Muévelas, gíralas, refléjalas, escálalas y cópialas.",
+  "Surfaces with no saved 3D shape are drawn too.": "También se dibujan las superficies sin forma 3D guardada."
 }

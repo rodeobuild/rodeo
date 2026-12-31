@@ -26318,5 +26318,9 @@
   "Solids show in the 2D plan": "Khối đặc hiện trong mặt bằng 2D",
   "More of a Vectorworks drawing shows in the plan.": "Mặt bằng hiện nhiều nội dung hơn của bản vẽ Vectorworks.",
   "Solids show their edges from above.": "Khối đặc hiện các cạnh nhìn từ trên xuống.",
-  "So do symbols made of solids.": "Ký hiệu làm từ khối đặc cũng vậy."
+  "So do symbols made of solids.": "Ký hiệu làm từ khối đặc cũng vậy.",
+  "Move NURBS surfaces": "Di chuyển bề mặt NURBS",
+  "NURBS surfaces from Vectorworks can be edited.": "Có thể chỉnh sửa bề mặt NURBS từ Vectorworks.",
+  "Move, turn, mirror, scale and copy them.": "Di chuyển, xoay, lật gương, co giãn và sao chép chúng.",
+  "Surfaces with no saved 3D shape are drawn too.": "Bề mặt không có hình 3D đã lưu cũng được vẽ."
 }

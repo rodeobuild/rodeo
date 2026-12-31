@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-31T10:00:00Z",
+    "nurbs-surfaces",
+    "Move NURBS surfaces",
+    `NURBS surfaces from Vectorworks can be edited.
+- Move, turn, mirror, scale and copy them.
+- Surfaces with no saved 3D shape are drawn too.`,
+    "solids",
+  ),
+  release(
     "2026-12-30T23:00:00Z",
     "solids-in-plan",
     "Solids show in the 2D plan",

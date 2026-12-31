@@ -26163,5 +26163,9 @@
   "Solids show in the 2D plan": "2D 평면도에 솔리드 표시",
   "More of a Vectorworks drawing shows in the plan.": "Vectorworks 도면의 더 많은 내용이 평면도에 표시됩니다.",
   "Solids show their edges from above.": "솔리드는 위에서 본 모서리로 표시됩니다.",
-  "So do symbols made of solids.": "솔리드로 만든 심볼도 마찬가지입니다."
+  "So do symbols made of solids.": "솔리드로 만든 심볼도 마찬가지입니다.",
+  "Move NURBS surfaces": "NURBS 곡면 이동",
+  "NURBS surfaces from Vectorworks can be edited.": "Vectorworks의 NURBS 곡면을 편집할 수 있습니다.",
+  "Move, turn, mirror, scale and copy them.": "이동, 회전, 대칭, 크기 조절, 복사할 수 있습니다.",
+  "Surfaces with no saved 3D shape are drawn too.": "저장된 3D 형상이 없는 곡면도 그려집니다."
 }

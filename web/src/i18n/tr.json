@@ -26169,5 +26169,9 @@
   "Solids show in the 2D plan": "Katı cisimler 2B planda görünüyor",
   "More of a Vectorworks drawing shows in the plan.": "Planda bir Vectorworks çiziminin daha fazlası görünüyor.",
   "Solids show their edges from above.": "Katı cisimler üstten görünen kenarlarıyla çizilir.",
-  "So do symbols made of solids.": "Katı cisimlerden oluşan semboller de öyle."
+  "So do symbols made of solids.": "Katı cisimlerden oluşan semboller de öyle.",
+  "Move NURBS surfaces": "NURBS yüzeylerini taşıma",
+  "NURBS surfaces from Vectorworks can be edited.": "Vectorworks'ten gelen NURBS yüzeyleri düzenlenebilir.",
+  "Move, turn, mirror, scale and copy them.": "Taşıyın, döndürün, yansıtın, ölçekleyin ve kopyalayın.",
+  "Surfaces with no saved 3D shape are drawn too.": "Kayıtlı 3B biçimi olmayan yüzeyler de çizilir."
 }

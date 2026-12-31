@@ -26168,5 +26168,9 @@
   "Solids show in the 2D plan": "Volumenkörper im 2D-Plan sichtbar",
   "More of a Vectorworks drawing shows in the plan.": "Im Plan ist mehr von einer Vectorworks-Zeichnung zu sehen.",
   "Solids show their edges from above.": "Volumenkörper zeigen ihre Kanten von oben.",
-  "So do symbols made of solids.": "Symbole aus Volumenkörpern ebenso."
+  "So do symbols made of solids.": "Symbole aus Volumenkörpern ebenso.",
+  "Move NURBS surfaces": "NURBS-Flächen verschieben",
+  "NURBS surfaces from Vectorworks can be edited.": "NURBS-Flächen aus Vectorworks lassen sich bearbeiten.",
+  "Move, turn, mirror, scale and copy them.": "Verschieben, drehen, spiegeln, skalieren und kopieren.",
+  "Surfaces with no saved 3D shape are drawn too.": "Flächen ohne gespeicherte 3D-Form werden ebenfalls gezeichnet."
 }

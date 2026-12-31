@@ -26014,5 +26014,9 @@
   "Solids show in the 2D plan": "Bryły widoczne na rzucie 2D",
   "More of a Vectorworks drawing shows in the plan.": "Na rzucie widać więcej z rysunku Vectorworks.",
   "Solids show their edges from above.": "Bryły pokazują swoje krawędzie z góry.",
-  "So do symbols made of solids.": "Tak samo symbole zbudowane z brył."
+  "So do symbols made of solids.": "Tak samo symbole zbudowane z brył.",
+  "Move NURBS surfaces": "Przesuwanie powierzchni NURBS",
+  "NURBS surfaces from Vectorworks can be edited.": "Powierzchnie NURBS z Vectorworks można edytować.",
+  "Move, turn, mirror, scale and copy them.": "Przesuwaj je, obracaj, odbijaj, skaluj i kopiuj.",
+  "Surfaces with no saved 3D shape are drawn too.": "Powierzchnie bez zapisanego kształtu 3D też są rysowane."
 }

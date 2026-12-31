@@ -26176,5 +26176,9 @@
   "Solids show in the 2D plan": "Тіла видно на 2D-плані",
   "More of a Vectorworks drawing shows in the plan.": "На плані видно більше вмісту креслення Vectorworks.",
   "Solids show their edges from above.": "Тіла показують свої ребра у вигляді згори.",
-  "So do symbols made of solids.": "Символи з тіл теж."
+  "So do symbols made of solids.": "Символи з тіл теж.",
+  "Move NURBS surfaces": "Переміщення NURBS-поверхонь",
+  "NURBS surfaces from Vectorworks can be edited.": "NURBS-поверхні з Vectorworks можна редагувати.",
+  "Move, turn, mirror, scale and copy them.": "Їх можна переміщувати, повертати, віддзеркалювати, масштабувати й копіювати.",
+  "Surfaces with no saved 3D shape are drawn too.": "Поверхні без збереженої 3D-форми теж малюються."
 }

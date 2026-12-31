@@ -26324,5 +26324,9 @@
   "Solids show in the 2D plan": "Solid tampil di denah 2D",
   "More of a Vectorworks drawing shows in the plan.": "Lebih banyak isi gambar Vectorworks tampil di denah.",
   "Solids show their edges from above.": "Solid menampilkan tepinya dari atas.",
-  "So do symbols made of solids.": "Begitu juga simbol yang terbuat dari solid."
+  "So do symbols made of solids.": "Begitu juga simbol yang terbuat dari solid.",
+  "Move NURBS surfaces": "Pindahkan permukaan NURBS",
+  "NURBS surfaces from Vectorworks can be edited.": "Permukaan NURBS dari Vectorworks dapat diedit.",
+  "Move, turn, mirror, scale and copy them.": "Pindahkan, putar, cerminkan, skalakan, dan salin.",
+  "Surfaces with no saved 3D shape are drawn too.": "Permukaan tanpa bentuk 3D tersimpan juga digambar."
 }
